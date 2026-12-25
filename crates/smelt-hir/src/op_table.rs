@@ -1788,32 +1788,17 @@ macro_rules! op_group_transcribed {
             }
                 mutates(Some(list))
                 => (format!("list_resize {list}, {length}{}", if *length_checked { " checked" } else { "" }));
-            /// Fill a list range with one value.
-            ListFill {
+            /// Empty one slot of a list (`delete xs[i]`): the slot holds what a
+            /// store past the end leaves in a gap, the length stays, and an
+            /// index the list does not have changes nothing. Answers `true`.
+            ListVacate {
                 /// List value to mutate.
-                list: one @ALIAS_MUT,
-                /// Value to assign.
-                value: one @STORED,
-                /// Inclusive start index, or omitted for zero.
-                start: opt,
-                /// Exclusive end index, or omitted for collection length.
-                end: opt,
+                list: one @RECV_MUT,
+                /// The number of the slot.
+                index: one @READ,
             }
                 mutates(Some(list))
-                => (format!("list_fill {}, {}, {}, {}", list, value, opt(&start), opt(&end)));
-            /// Copy a range inside a list.
-            ListCopyWithin {
-                /// List value to mutate.
-                list: one @ALIAS_MUT,
-                /// Target index.
-                target: one,
-                /// Source start index.
-                start: one,
-                /// Source end index, or omitted for collection length.
-                end: opt,
-            }
-                mutates(Some(list))
-                => (format!("list_copy_within {}, {}, {}, {}", list, target, start, opt(&end)));
+                => (format!("list_vacate {list}, {index}"));
             /// Return a copied list with one replaced item.
             ListWith {
                 /// List value to copy.
@@ -3750,6 +3735,32 @@ macro_rules! op_group_custom {
             }
                 mutates(Some(list))
                 => (format!("list_reverse {list}"));
+            /// Fill a list range with one value.
+            ListFill {
+                /// List value to mutate.
+                list: one @ALIAS_MUT,
+                /// Value to assign.
+                value: one @STORED,
+                /// Inclusive start index, or omitted for zero.
+                start: opt,
+                /// Exclusive end index, or omitted for collection length.
+                end: opt,
+            }
+                mutates(Some(list))
+                => (format!("list_fill {}, {}, {}, {}", list, value, opt(&start), opt(&end)));
+            /// Copy a range inside a list.
+            ListCopyWithin {
+                /// List value to mutate.
+                list: one @ALIAS_MUT,
+                /// Target index.
+                target: one,
+                /// Source start index.
+                start: one,
+                /// Source end index, or omitted for collection length.
+                end: opt,
+            }
+                mutates(Some(list))
+                => (format!("list_copy_within {}, {}, {}, {}", list, target, start, opt(&end)));
             /// Python's `del xs[start:end:step]`: removes, in place, the items
             /// at the positions `CPython`'s `slice.indices` picks (out-of-range
             /// bounds clamp, a zero step is a `ValueError`).

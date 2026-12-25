@@ -65,8 +65,8 @@ impl RepresentationPlan {
     /// Decide the plan of `mir`, a settled program.
     ///
     /// The trial renders bodies, and a body render reads what the runtime
-    /// carries. A program whose generic items are its only reason to carry the
-    /// erased runtime is therefore decided without it first. A trial that
+    /// carries. A program whose generic items or converting views are its only
+    /// reason to carry the erased runtime is therefore decided without it first. A trial that
     /// needs the carrier abandons that attempt before it answers, and the
     /// program is decided with the carrier. The plan keeps which runtime
     /// answered, and holds for both: an emission retried with the carrier
@@ -80,7 +80,7 @@ impl RepresentationPlan {
 
     /// [`Self::decide`], untraced.
     fn decide_with_the_runtime_needed(mir: &Mir) -> Result<Self, EmitError> {
-        if runtime_demand::has_generic_items(mir) {
+        if runtime_demand::may_do_without_the_carrier(mir) {
             match Self::decide_with(mir, GenericsCarrier::Speculative) {
                 // A call that failed may have failed for want of the carrier.
                 Ok(plan) if !call_decision::any_failed(&plan.calls) => {

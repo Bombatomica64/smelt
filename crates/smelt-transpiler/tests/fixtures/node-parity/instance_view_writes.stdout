@@ -1,0 +1,30 @@
+true 2 true id,next
+{"id":1,"next":{"id":2}} {"id":1,"next":{"id":2}}
+Cell { id: 1, next: { id: 2 } }
+3 {"id":1,"next":{"id":3}}
+undefined true id,next {"id":1}
+undefined false id {"id":1}
+4 {"id":1,"next":{"id":4}}
+true 1
+true true true 2
+2 2
+5 5 10 10
+7 14
+10 10
+x
+[ 9 ] [ 9 ] 1
+5 5 10 10
+2
+3 5 { size: [Getter], n: 3 }
+10 20 10 true
+100 200
+1,1,2,9 3 7 3 0
+true true true
+4 0 2
+1,1,2,9 3 7 7 0
+true true true
+4 0 11
+9 3 3 4 0
+true true false
+4 3 1
+9,1,2,1 2 7 3 0

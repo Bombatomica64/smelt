@@ -1,0 +1,60 @@
+1 2 3 4
+2 2
+before
+asked
+4
+asked
+asked
+8
+1
+no value false
+set 50
+10 50
+set 60
+15 15
+62
+true Cannot set property f of #<Fixed> which has only a getter
+7 1
+77 17 17,2,6
+1 1
+302
+5
+finally
+got 6
+finally
+no value
+thrown
+big 1
+kept 1 1
+lost 1
+TypeError Cannot set property f of #<Fixed> which has only a getter
+set 4
+RangeError too cold -4
+too cold -8 Cannot set property f of #<Fixed> which has only a getter
+2
+8 3
+1
+finally
+got 1
+finally
+no value
+small 3
+set 5 RangeError low -5 set 10 RangeError low -10
+low -3 done 572
+3
+2 3
+4 4
+11 12 true
+0
+2
+caught Error: tired
+caught Error: tired
+3
+caught Error: bad
+8
+[ 9, 3, 6 ]
+caught Error: bad
+4
+2 1 1 undefined
+6 11 function
+far 11

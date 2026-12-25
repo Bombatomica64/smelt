@@ -155,7 +155,7 @@ module examples/typescript/end-to-end/93_nullish_assign_and_optional_receiver/in
     s9: #44 = #45
     s10: #46 = #39
     s11: let %2: Optional<Headers>
-    s12: if #41 then BlockId(1) else BlockId(2)
+    s12: if #41 then BlockId(6) else BlockId(7)
     s13: let %4: Headers = #47
     s14: #51
     s15: #64
@@ -164,7 +164,7 @@ module examples/typescript/end-to-end/93_nullish_assign_and_optional_receiver/in
     s18: #70 = #71
     s19: #72 = #65
     s20: let %5: Optional<Headers>
-    s21: if #67 then BlockId(3) else BlockId(4)
+    s21: if #67 then BlockId(12) else BlockId(13)
     s22: let %7: Headers = #73
     s23: #80
     s24: let %8: String = #81
@@ -173,7 +173,7 @@ module examples/typescript/end-to-end/93_nullish_assign_and_optional_receiver/in
     s27: #88 = #89
     s28: #90 = #82
     s29: let %9: String
-    s30: if #85 then BlockId(5) else BlockId(6)
+    s30: if #85 then BlockId(16) else BlockId(17)
     s31: let %11: String = #91
     s32: #95
     s33: let %12: Response = #100

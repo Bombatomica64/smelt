@@ -196,6 +196,9 @@ fn smelt_json_property(replacer: &SmeltJsonReplacer, holder: &SmeltUnknown, key:
 // @smelt:end
         value = function(Vec::from([SmeltUnknown::String(key.text().into()), value])).unwrap_or_else(|error| smelt_panic_throw(error));
     }
+// @smelt:if boxed_primitives
+    if let SmeltUnknown::Object(object) = &value && let Some(primitive) = smelt_boxed_primitive(object) { return primitive; }
+// @smelt:end
     value
 }
 

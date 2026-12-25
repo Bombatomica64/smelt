@@ -64,7 +64,12 @@ fn smelt_object_structural_eq(left: &SmeltObject, right: &SmeltObject, seen: &mu
     let left_entries = left.iter().filter(|(key, _)| smelt_is_own_structural_key(key)).collect::<Vec<_>>();
     let right_own = right.iter().filter(|(key, _)| smelt_is_own_structural_key(key)).count();
     if left_entries.len() != right_own { return false; }
-    left_entries.into_iter().all(|(key, left_value)| right.get(&key).is_some_and(|right_value| smelt_unknown_structural_eq(&left_value, &right_value, seen)))
+// @smelt:if stored_getters
+    //~ Deep equality compares what the properties answer: a stored getter runs.
+    left_entries.into_iter().all(|(key, left_value)| right.get(&key).is_some_and(|right_value| { let left_value = smelt_resolve_accessor(left_value, || SmeltUnknown::Object(left.clone())); let right_value = smelt_resolve_accessor(right_value, || SmeltUnknown::Object(right.clone())); smelt_unknown_structural_eq(&left_value, &right_value, seen) }))
+// @smelt:else
+//=     left_entries.into_iter().all(|(key, left_value)| right.get(&key).is_some_and(|right_value| smelt_unknown_structural_eq(&left_value, &right_value, seen)))
+// @smelt:end
 }
 
 // @smelt:item-end
@@ -113,7 +118,7 @@ fn smelt_object_structural_hash<H: ::std::hash::Hasher>(object: &SmeltObject, st
     let mut entries = object.iter().filter(|(key, _)| smelt_is_own_structural_key(key)).collect::<Vec<_>>();
     entries.sort_by(|left, right| left.0.cmp(&right.0));
     entries.len().hash(state);
-    for (key, value) in entries { key.hash(state); smelt_unknown_structural_hash(&value, state, seen); }
+    for (key, value) in entries { key.hash(state); /*@if stored_getters*/let value = smelt_resolve_accessor(value, || SmeltUnknown::Object(object.clone())); /*@end*/smelt_unknown_structural_hash(&value, state, seen); }
 }
 
 // @smelt:item-end

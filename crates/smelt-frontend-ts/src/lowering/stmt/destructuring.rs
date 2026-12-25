@@ -264,9 +264,19 @@ impl ModuleBuilder<'_> {
                     };
                     // A place has a declared type: the item is stored as
                     // `place = items[index]` stores it.
-                    let may_miss = !matches!(element.shape(), PatternShape::Place(_));
+                    let may_miss = !matches!(element.shape(), PatternShape::Place(_))
+                        || self.checker_types_as_tuple(span);
                     let extracted =
                         self.pattern_item(receiver, index, element.span(), may_miss, body)?;
+                    // A tuple stored as a list types all its positions as one.
+                    let extracted = self.checker_tuple_pattern_element(
+                        span,
+                        index,
+                        matches!(element.shape(), PatternShape::Default { .. }),
+                        element.span().end,
+                        extracted,
+                        body,
+                    );
                     let item_ty = Self::expr_ty(body, extracted);
                     self.destructure(
                         element,
@@ -280,6 +290,8 @@ impl ModuleBuilder<'_> {
                 if let Some(rest) = &rest {
                     let extracted =
                         self.pattern_rest_items(receiver, elements.len(), rest.span, body)?;
+                    let extracted =
+                        self.checker_tuple_pattern_rest(span, elements.len(), extracted, body);
                     let rest_ty = Self::expr_ty(body, extracted);
                     self.destructure(
                         rest.argument,

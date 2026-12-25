@@ -104,46 +104,7 @@ impl ModuleBuilder<'_> {
                 self.expression(&satisfies.expression, body)
             }
             ArrayExpressionElement::ArrayExpression(array) => {
-                if let [ArrayExpressionElement::SpreadElement(spread)] = array.elements.as_slice() {
-                    return self.expression(&spread.argument, body);
-                }
-                let mut items = Vec::new();
-                for nested_element in &array.elements {
-                    let item = match nested_element {
-                        ArrayExpressionElement::SpreadElement(_) => {
-                            return Err(SmeltError::unsupported(
-                                self.span(nested_element.span().start, nested_element.span().end),
-                                "array spread elements are not lowered yet",
-                            ));
-                        }
-                        ArrayExpressionElement::Elision(_) => {
-                            // A hole reads as `undefined` (see the sibling
-                            // elision arm in `array_expression`).
-                            let ty = self.erase_with(ErasureReason::DynamicOperator, "array hole");
-                            body.push_expr(Expr {
-                                kind: ExprKind::Literal(Literal::Undefined),
-                                ty,
-                                span: self
-                                    .span(nested_element.span().start, nested_element.span().end),
-                            })
-                        }
-                        _ => self.array_element(nested_element, body)?,
-                    };
-                    items.push(item);
-                }
-                let Some(first) = items.first().copied() else {
-                    return Err(SmeltError::unsupported(
-                        self.span(array.span.start, array.span.end),
-                        "empty nested arrays require an explicit type annotation",
-                    ));
-                };
-                let item_ty = Self::expr_ty(body, first);
-                let ty = self.ctx.krate.types.intern(Type::List(item_ty));
-                Ok(body.push_expr(Expr {
-                    kind: ExprKind::ListLit(items),
-                    ty,
-                    span: self.span(array.span.start, array.span.end),
-                }))
+                self.array_expression(array, body, None)
             }
             ArrayExpressionElement::ObjectExpression(object) => {
                 self.object_expression(object, body, None)
@@ -647,6 +608,15 @@ impl ModuleBuilder<'_> {
         // assembly lets homogeneous literals such as `[...typedArrays,
         // 'DataView']` keep their concrete item type instead of erasing to
         // `List<Unknown>` and mismatching against the typed spread operand.
+        // An element that is a literal takes the type of its slot, as it does
+        // in a list without a spread.
+        let slot = type_hint
+            .and_then(|hint| self.array_literal_hint(Some(hint)))
+            .and_then(|hint| match self.ctx.krate.types.get(hint) {
+                Some(Type::List(item)) => Some(*item),
+                _ => None,
+            })
+            .filter(|item| !self.type_param_is_out_of_scope(*item));
         let mut pieces = Vec::new();
         for element in &array.elements {
             match element {
@@ -661,12 +631,7 @@ impl ModuleBuilder<'_> {
                     ));
                 }
                 _ => {
-                    let value = self.array_element(element, body)?;
-                    let slot = type_hint.and_then(|hint| match self.ctx.krate.types.get(hint) {
-                        Some(Type::List(item)) => Some(*item),
-                        _ => None,
-                    });
-                    self.class_at_object_slot(value, slot, body);
+                    let value = self.array_element_with_hint(element, body, slot)?;
                     pieces.push(SpreadPiece::Item(value));
                 }
             }
