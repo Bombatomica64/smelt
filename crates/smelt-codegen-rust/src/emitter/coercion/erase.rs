@@ -957,9 +957,11 @@ impl FunctionEmitter<'_> {
                         accessor_read()
                     } else {
                         let stored = field_place(field.name, &field_name)?.cloned_value();
-                        // A callable field is erased at its declaration's ABI (above).
+                        // A callable field is erased at the ABI its class declares
+                        // (above). One a generic base stores is bridged to it.
                         if matches!(self.mir.types.get(field.ty), Some(Type::Function(_))) {
-                            stored
+                            self.record_slot_read_at_substituted_abi(&stored, target, field)?
+                                .unwrap_or(stored)
                         } else {
                             self.slot_read_at_substituted_abi(stored, target, field.name)?
                         }

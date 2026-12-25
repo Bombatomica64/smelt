@@ -6368,7 +6368,6 @@ impl Router {
     let _smelt_tmp_8: TrieNode;
     let _smelt_tmp_9: SmeltList<JsString>;
     let _smelt_tmp_10: ::std::rc::Rc<dyn Fn(JsString, i64, &SmeltList<JsString>) -> bool>;
-    let _smelt_tmp_12: Option<()>;
     let _smelt_tmp_13: bool;
     smelt_optional_link = self.0.borrow().tries.clone().get(&method);
     _smelt_tmp_6 = smelt_optional_link.is_none();
@@ -6380,16 +6379,32 @@ impl Router {
     let _smelt_tmp_1: bool = closure_arg_0 != "";
     _smelt_tmp_1
     });
-    match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
+    let e;
+    'smelt_catch_3: {
+    'smelt_try_3: {
+    let _smelt_tmp_11: SmeltList<JsString> = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: i64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: bool = closure_arg_0 != "";
     _smelt_tmp_1
     }); let smelt_array = _smelt_tmp_9; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value }))); smelt_panic_catch_leave(); smelt_caught } {
-        Ok(__smelt_value) => {
-            let _smelt_tmp_11: SmeltList<JsString> = __smelt_value;
-    _smelt_tmp_12 = Some(_smelt_tmp_8.insert(_smelt_tmp_11)?);
+        Ok(__smelt_value) => __smelt_value,
+        Err(__smelt_panic) => {
+            e = smelt_panic_error_value(&*__smelt_panic);
+            break 'smelt_try_3;
+        }
+    };
+    let _smelt_tmp_12: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| _smelt_tmp_8.insert(_smelt_tmp_11))); smelt_panic_catch_leave(); smelt_caught } {
+        Ok(Ok(__smelt_value)) => __smelt_value,
+        Ok(Err(__smelt_error)) => {
+            e = smelt_thrown_value(&*__smelt_error);
+            break 'smelt_try_3;
         }
         Err(__smelt_panic) => {
-            let e = smelt_panic_error_value(&*__smelt_panic);
+            e = smelt_panic_error_value(&*__smelt_panic);
+            break 'smelt_try_3;
+        }
+    };
+    break 'smelt_catch_3;
+    }
     _smelt_tmp_13 = e.clone().js_strict_eq(&SmeltSymbol::from_spelling("Symbol()@237").clone().into_smelt_unknown());
     if _smelt_tmp_13 {
     let _smelt_tmp_14: UnsupportedPathError = UnsupportedPathError::new(Some(path));
@@ -6397,7 +6412,6 @@ impl Router {
     } else {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(e));
     }
-        }
     }
     }
     return Ok(());
