@@ -52,6 +52,27 @@ fn smelt_object_items(object: &SmeltObject, limit: usize) -> Vec<SmeltUnknown> {
 /// Throw JavaScript's `TypeError: <value> is not iterable`.
 fn smelt_throw_not_iterable(value: &str) -> ! { smelt_throw_builtin_error("TypeError", format!("{value} is not iterable")) }
 
+//~ A list slot also takes what iterates in JavaScript (`Iterable<T>`): a
+//~ string by code points, the elements of a buffer or an `arguments` object,
+//~ the entries of a `Map`, the members of a `Set`, and what an iterator yields.
+/// The elements of an erased value read as a list, none when it holds none.
+fn smelt_unknown_elements(value: SmeltUnknown) -> Vec<SmeltUnknown> {
+    match value {
+        SmeltUnknown::Array(values) => values.into_vec(),
+        SmeltUnknown::String(text) => text.code_point_strings().into_iter().map(SmeltUnknown::String).collect(),
+        SmeltUnknown::Object(object) if smelt_is_iterable_object(&object) => smelt_object_items(&object, usize::MAX),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether iterating an erased object gives items (see [`smelt_object_items`]).
+fn smelt_is_iterable_object(object: &SmeltObject) -> bool {
+    ["__smelt_map", "__smelt_set"].into_iter().any(|marker| object.contains_key(marker))
+        || smelt_host_buffer_elements(&SmeltUnknown::Object(object.clone())).is_some()
+        || smelt_arguments_elements(object).is_some()
+        || matches!(smelt_get_object_field(object, "__smelt_symbol_iterator"), SmeltUnknown::Function(_))
+}
+
 //~ `Function.prototype.apply`/`call` on an erased receiver. A
 //~ `SmeltUnknown::Function` receiver is not an object, so the plain
 //~ erased-object field read (`smelt_get_object_field`) finds nothing and

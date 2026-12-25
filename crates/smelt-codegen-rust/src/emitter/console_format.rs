@@ -10,7 +10,9 @@
 //! No value is erased for it. A record, list or class is drawn and converted
 //! (`%j`, `%d`) by the walk `console.log` draws it with, `SmeltInspect`, in a
 //! style of its own (`SmeltInspectStyle`), so a program without erased values
-//! stays one. Only what `console.log` itself prints erased is erased here.
+//! stays one. Only what `console.log` itself prints erased is erased here, when
+//! it is drawn (`SmeltInspectErased`): a text or a number beside it in a union
+//! is read as itself.
 
 use super::console_inspect::is_printed_scalar;
 use super::{EmitError, FunctionEmitter};
@@ -44,6 +46,17 @@ pub(crate) fn is_format_object(types: &TypeInterner, ty: TypeId) -> bool {
                 | Type::Class { .. }
         )
     )
+}
+
+/// Whether a type parameter is among the values of `ty`: only the running
+/// program knows whether one is a primitive.
+fn is_format_generic(types: &TypeInterner, ty: TypeId) -> bool {
+    match types.get(ty) {
+        Some(Type::Optional(inner, _)) => is_format_generic(types, *inner),
+        Some(Type::Union(arms)) => arms.iter().any(|arm| is_format_generic(types, *arm)),
+        Some(Type::TypeParam { .. }) => true,
+        _ => false,
+    }
 }
 
 /// Whether `directive` draws an [object](is_format_object) by one call.
@@ -216,24 +229,37 @@ impl FunctionEmitter<'_> {
         // object as its `this`.
         let holds_untyped = matches!(self.mir.types.get(ty), Some(Type::Dict(_, value))
             if self.renders_erased(*value).unwrap_or(false));
-        if holds_untyped || !self.type_is_console_inspectable(ty) {
+        let undrawn = holds_untyped || !self.type_is_console_inspectable(ty);
+        if undrawn && is_format_generic(&self.mir.types, ty) {
             let own = RustExpr::path(held.trim_start_matches('&')).cloned_value();
             return Ok(FormatArg {
                 made: Some(self.erase_rendered(&own, ty)?.into_string()),
                 value: format!("SmeltFormatArg::of({name})"),
             });
         }
-        Ok(match self.console_inspector(ty)? {
-            Some(inspector) => {
-                let value = self.format_value(held, ty, Some(name));
-                FormatArg {
-                    made: value.contains(name).then(|| {
-                        format!("SmeltInspectWith {{ value: {held}, inspect: &{inspector} }}")
-                    }),
-                    value,
-                }
+        let drawer = if undrawn {
+            let own = RustExpr::path("smelt_value").cloned_value();
+            let erased = self.erase_rendered(&own, ty)?;
+            Some(format!(
+                "SmeltInspectErased {{ value: {held}, erase: |smelt_value| {} }}",
+                erased.tight()
+            ))
+        } else {
+            // An absent value is no value to draw.
+            let mut present = ty;
+            while let Some(&Type::Optional(inner, _)) = self.mir.types.get(present) {
+                present = inner;
             }
-            None => FormatArg::of(self.format_value(held, ty, None)),
+            self.console_inspector(present)?
+                .and(self.console_inspector(ty)?)
+                .map(|inspector| {
+                    format!("SmeltInspectWith {{ value: {held}, inspect: &{inspector} }}")
+                })
+        };
+        let value = self.format_value(held, ty, drawer.as_ref().map(|_| name));
+        Ok(FormatArg {
+            made: drawer.filter(|_| value.contains(name)),
+            value,
         })
     }
 
@@ -268,7 +294,10 @@ impl FunctionEmitter<'_> {
                 let mut arms = members
                     .iter()
                     .enumerate()
-                    .filter(|(_, member)| is_format_scalar(&self.mir.types, **member))
+                    .filter(|(_, member)| {
+                        is_format_scalar(&self.mir.types, **member)
+                            || self.renders_erased(**member).unwrap_or(false)
+                    })
                     .map(|(index, member)| {
                         format!(
                             "{name}::M{index}(smelt_value) => {}",

@@ -614,6 +614,27 @@ fn smelt_unmodeled_import() -> SmeltUnknown { SmeltUnknown::Object(SmeltObject::
 
 // @smelt:item-end
 
+// @smelt:item smelt_record_source when unknown & builtin_record
+/// The object a record of type `expected` with the properties `members` is
+/// converted from: `value` itself, or for a string, number, array, function or
+/// other non-object the members JavaScript reads off it (`"abc".length`).
+/// Those of a function or an array keep its identity. `null` and `undefined`
+/// have no members and throw.
+fn smelt_record_source(expected: &str, value: &SmeltUnknown, members: &[&str]) -> SmeltObject {
+    let id = match value {
+        SmeltUnknown::Object(object) => return object.clone(),
+        SmeltUnknown::Null | SmeltUnknown::Undefined => smelt_throw_not_a_record(expected, value),
+        SmeltUnknown::Array(array) => array.id(),
+        SmeltUnknown::Function(function) => /*@if function_identity*/smelt_function_identity_of(/*@end*/::std::rc::Rc::as_ptr(function).cast::<()>() as usize/*@if function_identity*/)/*@end*/,
+        _ => smelt_next_object_id(),
+    };
+    SmeltObject::with_id(id, members.iter().filter_map(|member| {
+        let read = if *member == "__smelt_call" { if matches!(value, SmeltUnknown::Function(_)) { value.clone() } else { SmeltUnknown::Undefined } } else { smelt_get_unknown_field(value, *member) };
+        (!matches!(read, SmeltUnknown::Undefined)).then(|| ((*member).to_owned(), read))
+    }).collect::<Vec<_>>())
+}
+// @smelt:item-end
+
 // @smelt:item smelt_adopt_containers when unknown & argument_aliases
 thread_local! {
     //~ The method and argument number whose containers are being adopted, and

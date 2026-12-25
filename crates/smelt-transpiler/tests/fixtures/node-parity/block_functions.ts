@@ -1,4 +1,5 @@
 // A function declared in a block belongs to that block: sibling blocks and the enclosing scope may use its name for others.
+export {};
 {
   function twin(a: number): number {
     return a + 1;

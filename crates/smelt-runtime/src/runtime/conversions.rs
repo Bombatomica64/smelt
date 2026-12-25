@@ -427,6 +427,8 @@ impl SmeltFromUnknown for () {
 //~ converts each element/entry through the element type's own
 //~ `SmeltFromUnknown`. A non-matching `SmeltUnknown` variant yields an empty
 //~ container (the JS-coercion fallback, matching the scalar impls above).
+//~ A list takes the elements of whatever iterates (`smelt_unknown_elements`),
+//~ as the conversion written out at a known element type does.
 //~
 //~ A list a generic body erases stays the caller's list, through its live view
 //~ (`SmeltLiveListWith`), as a typed list handed to `unknown` at a concrete site
@@ -448,7 +450,7 @@ impl<T: SmeltFromUnknown /*@if argument_aliases*/+ SmeltSharedErasure /*@end*/+ 
 //=     }
     // @smelt:end
     // @smelt:end
-    /*@if list_links*/const LIST_ITEM_KIND: &'static str = "array"; /*@end*/const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match value { SmeltUnknown::Array(array) => { /*@if live_arrays*/if let Some(list) = array.live_typed::<T>() { return list; } /*@end*//*@if list_links*/if let Some(list) = smelt_shared_list::<T>(&array) { return list; } /*@end*/let id = array.id(); /*@if argument_aliases*/let source = array.clone(); /*@end*/let list = if T::HOLDS_RECORD { let _smelt_conv_list = smelt_conv_enter_list(); Self::with_id(id, array.into_vec().into_iter().map(|item| { smelt_conv_next_item(); T::smelt_from_unknown(item) }).collect()) } else { SmeltList::with_id(id, array.into_vec().into_iter().map(T::smelt_from_unknown).collect()) }; smelt_array_props_adopt(id, &list.storage()); /*@if argument_aliases*/let list = source.smelt_adopt_list(list); /*@end*/list }, _ => SmeltList::new(Vec::new()) } } }
+    /*@if list_links*/const LIST_ITEM_KIND: &'static str = "array"; /*@end*/const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match value { SmeltUnknown::Array(array) => { /*@if live_arrays*/if let Some(list) = array.live_typed::<T>() { return list; } /*@end*//*@if list_links*/if let Some(list) = smelt_shared_list::<T>(&array) { return list; } /*@end*/let id = array.id(); /*@if argument_aliases*/let source = array.clone(); /*@end*/let list = if T::HOLDS_RECORD { let _smelt_conv_list = smelt_conv_enter_list(); Self::with_id(id, array.into_vec().into_iter().map(|item| { smelt_conv_next_item(); T::smelt_from_unknown(item) }).collect()) } else { SmeltList::with_id(id, array.into_vec().into_iter().map(T::smelt_from_unknown).collect()) }; smelt_array_props_adopt(id, &list.storage()); /*@if argument_aliases*/let list = source.smelt_adopt_list(list); /*@end*/list }, other => SmeltList::new(smelt_unknown_elements(other).into_iter().map(T::smelt_from_unknown).collect()) } } }
 
 //~ A string-keyed record that a generic body erases is a live view of itself
 //~ (`SmeltLiveDict`, `into_live_smelt_unknown_with`), as a typed dictionary

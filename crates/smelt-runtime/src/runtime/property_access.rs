@@ -246,13 +246,7 @@ fn smelt_record_own_value(record: &SmeltRecord<JsString, SmeltUnknown>, value: S
 #[allow(dead_code)]
 fn smelt_copied_properties(value: &SmeltUnknown) -> Vec<(JsString, SmeltUnknown)> {
     match value {
-        SmeltUnknown::Object(object) => {
-            if let Some(elements) = smelt_host_buffer_own_elements(value) { return elements.into_iter().enumerate().map(|(index, element)| (JsString::from(index.to_string()), element)).collect(); }
-            /*@if construct*/smelt_proxy_sync(object);/*@end*/
-            /*@if class_value*/if let Some(view) = smelt_class_value_view(object) { return view.iter().filter(|(key, _)| !key.eq_str_prefix("__smelt_proto:")).collect(); }/*@end*/
-            let shape = smelt_for_in_object_shape(object);
-            object.iter().filter(|(key, _)| smelt_is_for_in_shape_key(shape, key) || (key.eq_str_prefix("__smelt_symbol") && !shape.host)).map(|(key, value)| { let value = smelt_resolve_accessor(value, || SmeltUnknown::Object(object.clone())); (key, value) }).collect()
-        }
+        SmeltUnknown::Object(object) => smelt_copied_entries(object),
         SmeltUnknown::Function(function) => smelt_function_members(function),
         SmeltUnknown::Array(values) => values.own_keys().into_iter().map(|key| { let value = smelt_get_array_field(values, &key); (key.into(), value) }).collect(),
         SmeltUnknown::String(text) => text.units().iter().enumerate().map(|(index, unit)| (JsString::from(index.to_string()), SmeltUnknown::String(JsString::from_units(&[*unit])))).collect(),
@@ -260,10 +254,26 @@ fn smelt_copied_properties(value: &SmeltUnknown) -> Vec<(JsString, SmeltUnknown)
     }
 }
 
-/// [`smelt_copied_properties`] of the erased record `record`.
+/// The properties of `object` as a copy of it (`{ ...object }`,
+/// `Object.assign`, an object rest) takes them: its own enumerable ones, each
+/// read, so an accessor runs. What its prototype holds stays behind, and so
+/// does the class of an instance: the copy is a plain object.
 #[allow(dead_code)]
-fn smelt_copied_entries(record: &SmeltRecord<JsString, SmeltUnknown>) -> Vec<(JsString, SmeltUnknown)> {
-    smelt_copied_properties(&SmeltUnknown::Object(record.shared_object()))
+fn smelt_copied_entries(object: &SmeltObject) -> Vec<(JsString, SmeltUnknown)> {
+    if let Some(elements) = smelt_host_buffer_own_elements(&SmeltUnknown::Object(object.clone())) { return elements.into_iter().enumerate().map(|(index, element)| (JsString::from(index.to_string()), element)).collect(); }
+    /*@if construct*/smelt_proxy_sync(object);/*@end*/
+    let shape = smelt_for_in_object_shape(object);
+// @smelt:if class_value
+    //~ A class value's own statics are in their storage.
+    let statics = smelt_class_value_view(object);
+    let entries = statics.as_ref().map_or_else(|| object.iter(), SmeltRecord::iter);
+// @smelt:else
+//=     let entries = object.iter();
+// @smelt:end
+    entries
+        .filter(|(key, _)| smelt_is_for_in_shape_key(shape, key) || !shape.host && key.eq_str_prefix("__smelt_symbol"))
+        .map(|(key, value)| (key, smelt_resolve_accessor(value, || SmeltUnknown::Object(object.clone()))))
+        .collect()
 }
 
 /// A dotted property read on a string-keyed record of erased values: the own

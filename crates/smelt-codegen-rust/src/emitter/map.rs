@@ -1140,7 +1140,7 @@ impl FunctionEmitter<'_> {
                 // the source as its `this`.
                 if holds_accessors && !own_properties {
                     RustExpr::chain(format!(
-                        "smelt_copied_entries(&{}).into_iter()",
+                        "smelt_copied_entries(&{}.shared_object())",
                         source_text.tight()
                     ))
                 } else {
@@ -1432,7 +1432,7 @@ impl FunctionEmitter<'_> {
                 // `...rest` reads the properties it copies.
                 if self.dict_holds_erased_values(dict_ty) {
                     return Ok(RustExpr::chain(format!(
-                        "smelt_copied_entries(&{}).into_iter().collect::<SmeltRecord<_, _>>()",
+                        "smelt_copied_entries(&{}.shared_object()).into_iter().collect::<SmeltRecord<_, _>>()",
                         receiver.tight()
                     )));
                 }
