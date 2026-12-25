@@ -503,6 +503,12 @@ fn erased_callable_adapter(
     // which only its emitter knows (`FunctionEmitter::erased_proto_argument`).
     let mut method_emitter = crate::emitter::FunctionEmitter::new(mir, context, function)?;
     let mut generics_erased = false;
+    // The method as the source spells it, for the errors its arguments raise.
+    let source_name = mir
+        .names
+        .get(function.name)
+        .or_else(|| mir.symbols.get(function.name))
+        .unwrap_or(rust_method);
     for (index, (position, param)) in function.params.iter().enumerate().skip(skipped).enumerate() {
         let local = local_decl(function, *param)
             .ok_or_else(|| EmitError::new("class method parameter has no local declaration"))?;
@@ -515,7 +521,7 @@ fn erased_callable_adapter(
             .filter(|_| context.demand().has(Need::ArgumentAliases));
         let adopting = |value: String| match adopts {
             Some(adoption) => format!(
-                "{{ let _smelt_adopts = smelt_adopt_containers({rust_method:?}, {number}, {copies}); {value} }}",
+                "{{ let _smelt_adopts = smelt_adopt_containers({source_name:?}, {number}, {copies}); {value} }}",
                 number = index.saturating_add(1),
                 copies = adoption == Adoption::OrCopy,
             ),

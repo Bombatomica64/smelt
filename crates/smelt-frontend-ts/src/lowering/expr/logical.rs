@@ -1603,6 +1603,19 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Whether a value of type `ty`, its optional layers peeled, can still be
+    /// `null`: a `null` itself, an erased value, and one of a type parameter,
+    /// which a type argument can make either.
+    pub(in crate::lowering) fn may_hold_null(&self, ty: smelt_hir::TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::None(smelt_hir::Absence::Null) | Type::Unknown | Type::TypeParam { .. }) => {
+                true
+            }
+            Some(Type::Union(items)) => items.iter().any(|item| self.may_hold_null(*item)),
+            _ => false,
+        }
+    }
+
     /// Whether a value of type `ty` can be `null`/`undefined` at run time: an
     /// optional, a union with a `None` arm, `None` itself, or an erased surface
     /// (which can hold anything).
