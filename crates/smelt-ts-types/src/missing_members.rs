@@ -355,8 +355,8 @@ fn left_out(
             }
             Kind::ConditionalExpression => {
                 let choice = node.as_conditional_expression();
-                work.push((choice.when_true(), place, outermost));
-                work.push((choice.when_false(), place, outermost));
+                let ways = [choice.when_true(), choice.when_false()];
+                work.extend(ways.map(|way| (way, place, outermost)));
             }
             Kind::ArrayLiteralExpression => {
                 for arm in arms(place) {
@@ -364,11 +364,8 @@ fn left_out(
                         continue;
                     }
                     if let Some(&item) = type_arguments(converter, arm).first() {
-                        work.extend(
-                            node.elements()
-                                .iter()
-                                .map(|&item_node| (item_node, item, false)),
-                        );
+                        let written = node.elements().iter();
+                        work.extend(written.map(|&item_node| (item_node, item, false)));
                     }
                 }
             }
