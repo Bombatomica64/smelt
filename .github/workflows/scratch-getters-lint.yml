@@ -1,0 +1,31 @@
+name: Scratch getter lint
+on:
+  push:
+    branches: [ scratch/captures-916-924 ]
+    paths: [ '.github/workflows/scratch-getters-lint.yml' ]
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: scratch/getter-reads
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-lint
+          save-if: false
+      - run: |
+          cargo fmt --all -- --check
+          python3 scripts/check_source_rules.py
+          python3 scripts/check_ci_gates.py
+          python3 -m unittest discover -s scripts -p 'test_*.py'
+      - run: |
+          set +e
+          cargo clippy --workspace --all-targets --keep-going --message-format=json > clippy.json
+          status=$?
+          set -e
+          python3 scripts/check_clippy_ratchet.py --baseline blocker-logs/clippy-baseline.json --messages clippy.json --cargo-status "$status"
+# round 1
