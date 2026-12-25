@@ -3,8 +3,8 @@ import re, sys
 R = 'crates/smelt-codegen-rust/src/'
 V, C, N, S, D = (R + p for p in ('structural_views.rs', 'structural_views/code.rs', 'structural_views/nested.rs', 'stray_storage/records.rs', 'runtime_demand.rs'))
 DEFECTS = {
- # a type the object shares only methods with is taken for a view below a property
- 'methods-only': (N, '.filter(shares_state)?', '?'),
+ # below a property a type is compared more strictly than at the top, as in main
+ 'methods-only': (N, '.filter(shares_state)?', '.filter(|found| shares_state(found) && found.fields.iter().any(|field| field.held.is_some()))?'),
  # the pairs that do not stand are judged one after another
  'one-by-one': (N, '            .filter(|pair| !stands(*pair, &reach))\n', '            .filter(|pair| !stands(*pair, &reach))\n            .take(1)\n'),
  # the first of the steps goes instead of the last
@@ -32,4 +32,4 @@ path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
-# nested views 1
+# nested views 2
