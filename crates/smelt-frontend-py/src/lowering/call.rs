@@ -1102,9 +1102,7 @@ impl ModuleBuilder<'_> {
         let callback_meta = self.scope.local_callbacks.get(name).cloned();
         let defaults = callback_meta
             .as_ref()
-            .map_or_else(|| vec![None; function.params.len()], |callback| {
-                callback.defaults.clone()
-            });
+            .map_or_else(|| self.omitted_values(&function.params, self.span(call.range()), body), |callback| callback.defaults.clone());
         let names = callback_meta.as_ref().map(|callback| callback.names.as_slice()).filter(|names| names.len() == function.params.len());
         let callee = self.identifier_expression(name, call.func.range(), body)?;
         let args = self.callable_call_args(
@@ -1154,7 +1152,7 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let callee = self.identifier_expression(name, call.func.range(), body)?;
-        let defaults = vec![None; function.params.len()];
+        let defaults = self.omitted_values(&function.params, self.span(call.range()), body);
         let args = self.callable_call_args(
             call,
             body,
@@ -1176,6 +1174,14 @@ impl ModuleBuilder<'_> {
         })))
     }
 
+    /// What a call of a callable value passes for each parameter it leaves out:
+    /// nothing, where the callable's type says that the parameter may be left
+    /// to its default.
+    fn omitted_values(&self, params: &[TypeId], span: Span, body: &mut Body) -> Vec<Option<smelt_hir::ExprId>> {
+        let may_omit = |ty: TypeId| matches!(self.ctx.krate.types.get(ty), Some(Type::Optional(_, smelt_hir::Absence::Undefined)));
+        params.iter().map(|ty| may_omit(*ty).then(|| body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: *ty, span }))).collect()
+    }
+
     /// Lower a call whose callee expression has a statically known function type.
     fn callable_expression_call(
         &mut self,
@@ -1190,7 +1196,7 @@ impl ModuleBuilder<'_> {
         let Some(Type::Function(function)) = self.ctx.krate.types.get(callee_ty).cloned() else {
             return Ok(None);
         };
-        let defaults = vec![None; function.params.len()];
+        let defaults = self.omitted_values(&function.params, self.span(call.range()), body);
         let args = self.callable_call_args(
             call,
             body,

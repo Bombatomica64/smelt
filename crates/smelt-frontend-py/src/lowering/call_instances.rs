@@ -284,6 +284,7 @@ impl ModuleBuilder<'_> {
         };
         let mut solution = CallSolution::default();
         let spec = self.param_spec_of(&function).unwrap_or_default();
+        self.solve_from_passed(&function, call, &mut solution, body)?;
         let mut positional = function.parameters.posonlyargs.iter().chain(&function.parameters.args);
         for arg in &mut rewritten.arguments.args {
             if let Some(annotation) = positional.next().and_then(|param| param.annotation()) {
@@ -309,6 +310,25 @@ impl ModuleBuilder<'_> {
         Ok(Some(rewritten))
     }
 
+    /// Take the parameter list from the arguments `call` passes on, where the
+    /// callable it passes has no declared parameters: `run(str.upper, "a")`.
+    fn solve_from_passed(&mut self, function: &StmtFunctionDef, call: &ruff_python_ast::ExprCall, solution: &mut CallSolution, body: &mut Body) -> Result<(), SmeltError> {
+        let spec = self.param_spec_of(function).unwrap_or_default();
+        let given = call.arguments.args.get(positional_parameters(&function.parameters)..).unwrap_or_default();
+        let takes_packed = matches!(function.parameters.vararg.as_deref().and_then(|param| param.annotation.as_deref()), Some(Expr::Attribute(_)));
+        let mut callables = function.parameters.posonlyargs.iter().chain(&function.parameters.args).zip(&call.arguments.args);
+        let is_undeclared = callables.any(|(param, arg)| {
+            param.annotation().is_some_and(|annotation| mentions_one_of(annotation, [spec.as_str()])) && (arg.is_lambda_expr() || self.callable_reference(arg, given.len(), body).is_some())
+        });
+        if !takes_packed || !is_undeclared || !call.arguments.keywords.is_empty() {
+            return Ok(());
+        }
+        // Lowered once for the types: the call lowers them again.
+        let types = given.iter().map(|arg| self.expression(arg, body).map(|value| Self::expr_ty(body, value))).collect::<Result<Vec<_>, _>>()?;
+        solution.pack = Some(types.into_iter().map(|ty| PackedParameter { name: None, ty, kind: PackedKind::Required }).collect());
+        Ok(())
+    }
+
     /// The generic function of this module that `call` names.
     fn called_generic(&self, call: &ruff_python_ast::ExprCall) -> Option<std::rc::Rc<StmtFunctionDef>> {
         let Expr::Name(name) = call.func.as_ref() else {
@@ -330,7 +350,8 @@ impl ModuleBuilder<'_> {
         solution: &mut CallSolution,
         (held, block, body): (&mut Vec<String>, smelt_hir::BlockId, &mut Body),
     ) -> Result<(), SmeltError> {
-        if !mentions_one_of(annotation, open.iter().copied()) {
+        let is_known = solution.pack.as_ref().is_some_and(|pack| arg.is_lambda_expr() || self.callable_reference(arg, pack.len(), body).is_some());
+        if is_known || !mentions_one_of(annotation, open.iter().copied()) {
             return Ok(());
         }
         let (given, ty) = match self.named_callable(arg, body) {
