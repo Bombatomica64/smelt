@@ -3355,6 +3355,12 @@ impl<T> SmeltFuture<T> {
             Err(reason) => view.smelt_settle(Err(reason)),
         })
     }
+    fn smelt_seen_as<U: 'static>(&self, convert: impl FnOnce(T) -> Result<U, Box<dyn std::error::Error>> + 'static) -> SmeltFuture<U> where T: Clone + 'static {
+        self.smelt_view(move |settled, view| match settled {
+            Ok(value) => view.smelt_settle_result(convert(value)),
+            Err(reason) => view.smelt_settle(Err(reason)),
+        })
+    }
     fn smelt_detached(&self) -> Self { Self { state: self.state.clone(), waiters: self.waiters.clone(), handled: self.handled.clone(), notes_rejection: self.notes_rejection, erased: ::std::rc::Rc::new(::std::cell::RefCell::new(None)) } }
     fn smelt_settled(&self) -> Option<Result<T, SmeltUnknown>> where T: Clone {
         match &*self.state.borrow() {

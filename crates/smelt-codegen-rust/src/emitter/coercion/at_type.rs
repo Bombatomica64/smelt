@@ -1067,14 +1067,11 @@ impl FunctionEmitter<'_> {
                 *target_item,
                 scope,
             )?;
-            // Evaluate the source future expression BEFORE the `async move`
-            // block: `value_text` (e.g. `reduce_async(arr.clone(), ..)`) only
-            // borrows its outer captures, but an `async move` block would move
-            // every named binding it references into the returned task (E0382).
-            // Binding the source future outside moves just that handle in.
-            return Ok(RustExpr::atom(format!(
-                "{{ let smelt_source_future = {value_text}; SmeltFuture::from_future(Box::pin(async move {{ let smelt_future_value = smelt_source_future.await?; Ok::<_, {ERROR_BOX}>({awaited}) }})) }}",
-                value_text = value_text.delimited(),
+            // The same promise, seen at the other type: an adapter that awaited
+            // it would settle some turns later.
+            return Ok(RustExpr::chain(format!(
+                "{value_text}.smelt_seen_as(move |smelt_future_value| Ok::<_, {ERROR_BOX}>({awaited}))",
+                value_text = value_text.tight(),
                 awaited = awaited.delimited()
             )));
         }
