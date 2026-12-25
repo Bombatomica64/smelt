@@ -289,10 +289,13 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // erases: the views live in the carrier's block, and a wholly typed
         // program must not pull the carrier in for them.
         "live_containers" => Some(demand.has(Need::LiveContainers) && demand.has(Need::Unknown)),
-        // What a live view shows inside itself is live too.
-        "nested_containers" => {
-            Some(demand.has(Need::NestedContainers) && demand.has(Need::Unknown))
-        }
+        // What a live view shows inside itself is live too, where the program
+        // erases a container or adopts one as an argument of an erased call.
+        "nested_containers" => Some(
+            demand.has(Need::NestedContainers)
+                && (demand.has(Need::SharedContainers) || demand.has(Need::ArgumentAliases))
+                && demand.has(Need::Unknown),
+        ),
         // The items of a wide tuple, one by one.
         "tuple_positions" => Some(
             flag_for(demand, facts, "py_tuple_keys") == Some(true)

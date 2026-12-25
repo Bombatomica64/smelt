@@ -392,6 +392,10 @@ declare_needs! {
     /// another, or a `Set` a generic body erases
     /// (`SmeltErasure`).
     NestedContainers,
+    /// The erasure of a value that can hold such a container, recorded by the
+    /// emitter when it writes one ([`EMITTED_NEEDS`]): a program that only
+    /// stores nested containers carries nothing for them.
+    SharedContainers,
     /// Live erased views of typed arrays (`SmeltLiveList`).
     LiveArrays,
     /// Live erased views of typed JavaScript dictionaries (`SmeltLiveDict`):
@@ -977,6 +981,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::PanicRaise,
     Need::PanicRoute,
     Need::ListWalks,
+    Need::SharedContainers,
     Need::PyListSort,
     Need::PyException,
     Need::PyRepr,
@@ -2643,22 +2648,25 @@ fn a_set_holds_both_absences(mir: &Mir, reachable: &ReachableTypes) -> bool {
     generic_set && both
 }
 
+/// Whether `ty` is a list, a `Set`, a `Map` or a dictionary.
+const fn is_container(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::List(_) | Type::Set(_) | Type::JsMap(..) | Type::Dict(..)
+    )
+}
+
 /// Whether `ty` is a container that holds another one, in a tuple or an
 /// optional too.
 fn holds_nested_container(mir: &Mir, ty: &Type) -> bool {
-    let is_container = |ty: &Type| {
-        matches!(
-            ty,
-            Type::List(_) | Type::Set(_) | Type::JsMap(..) | Type::Dict(..)
-        )
-    };
-    let mut held: Vec<smelt_hir::TypeId> = if is_container(ty) {
-        ty.children().collect()
-    } else {
-        Vec::new()
-    };
+    is_container(ty) && ty.children().any(|held| reaches(mir, held, is_container))
+}
+
+/// Whether `ty`, or what it holds in a tuple or an optional, is `wanted`.
+fn reaches(mir: &Mir, ty: smelt_hir::TypeId, wanted: impl Fn(&Type) -> bool) -> bool {
+    let mut held = vec![ty];
     while let Some(next) = held.pop().and_then(|id| mir.types.get(id)) {
-        if is_container(next) {
+        if wanted(next) {
             return true;
         }
         if matches!(next, Type::Tuple(_) | Type::Optional(..)) {
@@ -2666,4 +2674,23 @@ fn holds_nested_container(mir: &Mir, ty: &Type) -> bool {
         }
     }
     false
+}
+
+/// Whether what a container holds at the type `element` can be a container.
+pub(crate) fn can_be_a_container(mir: &Mir, element: smelt_hir::TypeId) -> bool {
+    reaches(mir, element, |ty| {
+        is_container(ty) || matches!(ty, Type::TypeParam { .. })
+    })
+}
+
+/// Whether a value of type `ty` can hold a container: `ty` is a type parameter,
+/// or a container, a tuple or an optional of something that can be one.
+pub(crate) fn can_hold_a_container(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
+    mir.types.get(ty).is_some_and(|value| match value {
+        Type::TypeParam { .. } => true,
+        Type::Tuple(_) | Type::Optional(..) => {
+            value.children().any(|held| can_be_a_container(mir, held))
+        }
+        _ => is_container(value) && value.children().any(|held| can_be_a_container(mir, held)),
+    })
 }
