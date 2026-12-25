@@ -33,3 +33,4 @@ jobs:
       - run: cargo nextest run -p smelt-transpiler --partition slice:${{ matrix.shard }}/8 --no-fail-fast
 # round 3
 # on train3, 1
+# on train3, 2
