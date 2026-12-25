@@ -89,3 +89,11 @@ fn typed_record_getters_run_by_read() -> TestResult {
 fn keyed_record_getters_run() -> TestResult {
     verified_program("keyed_record_getters", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a getter or a setter of a value typed as an interface still
+/// runs at each read or write after the value became `unknown`, `any` or a type
+/// parameter, and after it was typed again; becoming untyped runs none.
+#[test]
+fn erased_record_getters_run_by_read() -> TestResult {
+    verified_program("erased_record_getters", &[]).map(drop)
+}
