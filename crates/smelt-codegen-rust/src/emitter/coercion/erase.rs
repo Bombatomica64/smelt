@@ -343,6 +343,39 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// The erased value of the owned `value`, a `T | null | undefined` of type
+    /// `ty`: each absence is the tag it stands for. `None` when `ty` holds
+    /// fewer.
+    pub(super) fn erased_absences(
+        &self,
+        value: &RustExpr,
+        ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(&Type::Optional(inner, smelt_hir::Absence::Undefined)) = self.mir.types.get(ty)
+        else {
+            return Ok(None);
+        };
+        let Some(&Type::Optional(base, smelt_hir::Absence::Null)) = self.mir.types.get(inner)
+        else {
+            return Ok(None);
+        };
+        let held = RustExpr::path("smelt_value").given_up();
+        let erased = self.erase_rendered(&held, base)?;
+        let layers = if erased.delimited() == held.delimited() {
+            value.clone()
+        } else {
+            value.postfix(format!(
+                ".map(|smelt_held| smelt_held.map(|smelt_value| {}))",
+                erased.delimited()
+            ))
+        };
+        let call = self.carrier_format(
+            self.carrier()?,
+            format_args!("smelt_absences_unknown({})", layers.delimited()),
+        );
+        Ok(Some(RustExpr::atom(call)))
+    }
+
     /// Re-render a typed callback local from its erased callable source when it
     /// is immediately being boxed back into `SmeltUnknown`.
     ///
@@ -626,6 +659,10 @@ impl FunctionEmitter<'_> {
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!("SmeltUnknown::Array(vec![{values}].into())"))))
             }
             Some(Type::Optional(inner, _)) => {
+                let owned = value.expr().cloned_value();
+                if let Some(erased) = self.erased_absences(&owned, ty)? {
+                    return Ok(erased);
+                }
                 let value_wrap =
                     self.erase_rendered(&RustExpr::path("smelt_value").given_up(), *inner)?;
                 let absent = self.optional_absent_value(ty, *inner);

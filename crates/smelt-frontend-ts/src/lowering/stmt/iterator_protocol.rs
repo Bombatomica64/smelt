@@ -1112,6 +1112,24 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// The synchronous generator `iterator` stepped as one of type
+    /// `generator_ty`, each value it yields converted to that type's. `None`
+    /// for any other value.
+    pub(in crate::lowering) fn generator_seen_as(
+        &mut self,
+        iterator: ExprId,
+        generator_ty: TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> Option<ExprId> {
+        let own_ty = Self::expr_ty(body, iterator);
+        if own_ty == generator_ty {
+            return Some(iterator);
+        }
+        let access = self.iterator_protocol_access(own_ty)?;
+        self.protocol_generator(access, vec![iterator], generator_ty, span, body)
+    }
+
     /// `value` converted for a slot typed `hint`, where the iterator protocol
     /// gives the conversion: a hand-written iterator instance in an
     /// `Iterator<T>` slot is driven through the adapter generator, and an

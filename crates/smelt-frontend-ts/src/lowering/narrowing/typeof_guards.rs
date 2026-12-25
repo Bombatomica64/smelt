@@ -109,6 +109,15 @@ impl ModuleBuilder<'_> {
         )
     }
 
+    /// Whether `ty`, or an arm of the union it is, may answer any `typeof`
+    /// kind ([`Self::typeof_any_kind`]): such a union is stored erased.
+    pub(in crate::lowering) fn holds_any_kind(&self, ty: smelt_hir::TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Union(arms)) => arms.iter().any(|arm| self.typeof_any_kind(*arm)),
+            _ => self.typeof_any_kind(ty),
+        }
+    }
+
     /// Recognize `typeof value === "kind"` guard expressions.
     pub(in crate::lowering) fn typeof_guard(
         &mut self,
@@ -410,6 +419,10 @@ impl ModuleBuilder<'_> {
                 retained
             };
             if let Some(narrowed) = self.intern_filtered_union(retained) {
+                // An erased value holds its absences itself.
+                if self.holds_any_kind(narrowed) {
+                    return Some((name.to_owned(), narrowed));
+                }
                 let kept = smelt_hir::type_normalize::rebuild_optional(
                     &mut self.ctx.krate.types,
                     narrowed,

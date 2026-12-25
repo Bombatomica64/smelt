@@ -523,7 +523,7 @@ impl ModuleBuilder<'_> {
     /// A fresh iterator over the union `value`: the one the arm it holds makes
     /// of itself ([`Self::fresh_iterator`]), each re-typed to the element type
     /// of the whole, which is the union of the arms'. `None` when some arm has
-    /// no iterator Smelt can drive, or its elements do not convert.
+    /// no iterator Smelt can drive.
     ///
     /// # Errors
     /// As [`Self::fresh_iterator`].
@@ -534,9 +534,26 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<Option<ExprId>, SmeltError> {
+        // A record is no iterable. `Array.from` still takes one, as an object
+        // with a `length`, and reads the whole value for it.
+        let is_record =
+            |arm: &TypeId| matches!(self.ctx.krate.types.get(*arm), Some(Type::Dict(..)));
+        if arms.iter().any(is_record) {
+            return Ok(None);
+        }
         let mut iterators = Vec::new();
         let mut elements = Vec::new();
-        for arm in arms {
+        // `[]` in `set ?? []` is a list of nothing: it gives no element type,
+        // and iterates as the empty list of what the others give.
+        let is_empty_literal = |builder: &Self, arm: TypeId| {
+            let types = &builder.ctx.krate.types;
+            matches!(types.get(arm), Some(Type::List(item)) if types.get(*item) == Some(&Type::Never))
+        };
+        let (empty, giving) = arms
+            .iter()
+            .copied()
+            .partition::<Vec<_>, _>(|arm| is_empty_literal(self, *arm));
+        for arm in &giving {
             let held = body.push_expr(Expr {
                 kind: ExprKind::UnknownCast {
                     value,
@@ -562,14 +579,34 @@ impl ModuleBuilder<'_> {
         }
         let element = self.union_of_types_or_unknown(elements);
         let iterator_ty = self.collection_iterator_type(element);
+        for arm in empty {
+            let list_ty = self.ctx.krate.types.intern(Type::List(element));
+            let none = body.push_expr(Expr {
+                kind: ExprKind::ListLit(Vec::new()),
+                ty: list_ty,
+                span,
+            });
+            let iterator = self.list_iterator(ListProjectionOp::Values, none, element, span, body);
+            iterators.push((arm, iterator));
+        }
+        Ok(self.iterator_of_held_arm(value, iterators, iterator_ty, span, body))
+    }
+
+    /// The iterator, among those of `iterators`, of the arm the union `value`
+    /// holds, stepped as one of type `iterator_ty`. `None` when one cannot be.
+    fn iterator_of_held_arm(
+        &mut self,
+        value: ExprId,
+        iterators: Vec<(TypeId, ExprId)>,
+        iterator_ty: TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> Option<ExprId> {
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
         let mut chosen = None;
         // The last arm is what is left when no test before it passed.
         for (arm, iterator) in iterators.into_iter().rev() {
-            let retyped = self.iterator_value_at_slot(iterator, Some(iterator_ty), body)?;
-            if Self::expr_ty(body, retyped) != iterator_ty {
-                return Ok(None);
-            }
+            let retyped = self.generator_seen_as(iterator, iterator_ty, span, body)?;
             let Some(otherwise) = chosen else {
                 chosen = Some(retyped);
                 continue;
@@ -592,7 +629,7 @@ impl ModuleBuilder<'_> {
                 span,
             }));
         }
-        Ok(chosen)
+        chosen
     }
 
     /// `value` in a slot typed `Iterable<T>` (`hint`, an iterable thunk): an

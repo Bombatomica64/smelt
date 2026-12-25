@@ -567,7 +567,7 @@ impl ModuleBuilder<'_> {
             && ty != inner
             && ty != base_ty
             && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(_)))
-            && self.reads_as_projected_arm(ty)
+            && self.reads_as_projected_arm(ty, inner)
         {
             return Ok(Self::projected_optional_arm(
                 local,
@@ -577,27 +577,47 @@ impl ModuleBuilder<'_> {
                 body,
             ));
         }
+        // Fewer arms that may still be absent (`typeof v === "object"` on
+        // `string | number[] | null`): each absence stays, and the arms are
+        // projected out of the present value.
+        let (kept, _, _) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        if inner != base_ty
+            && kept != ty
+            && kept != inner
+            && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(_)))
+            && self.union_payload_is_concrete(inner)
+        {
+            if let Some(read) = body.expr_at_mut(local_expr) {
+                read.ty = base_ty;
+            }
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: local_expr },
+                ty,
+                span: self.span(start, end),
+            }));
+        }
         Ok(local_expr)
     }
 
-    /// Whether a read narrowed to `ty`, some arm or arms of an optional union,
-    /// is projected where it is read: a class, a primitive, or the union of the
-    /// arms that are left.
-    fn reads_as_projected_arm(&self, ty: smelt_hir::TypeId) -> bool {
-        matches!(
-            self.ctx.krate.types.get(ty),
+    /// Whether a read narrowed to `ty`, some arm or arms of the optional
+    /// `union`, is projected where it is read: a class, a primitive, or the
+    /// union of the arms that are left. A union stored erased is read as it
+    /// stands, and converted where it is used.
+    fn reads_as_projected_arm(&self, ty: smelt_hir::TypeId, union: smelt_hir::TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Class { .. }) => true,
             Some(
-                Type::Class { .. }
-                    | Type::Float
-                    | Type::Int
-                    | Type::String
-                    | Type::Bool
-                    | Type::BigInt
-                    | Type::Symbol
-                    | Type::PropKey
-                    | Type::Union(_)
-            )
-        )
+                Type::Float
+                | Type::Int
+                | Type::String
+                | Type::Bool
+                | Type::BigInt
+                | Type::Symbol
+                | Type::PropKey
+                | Type::Union(_),
+            ) => self.union_payload_is_concrete(union),
+            _ => false,
+        }
     }
 
     /// The place a [`FrameAlias`] names: the frame field, reached from its

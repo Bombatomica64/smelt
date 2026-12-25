@@ -733,21 +733,36 @@ impl ModuleBuilder<'_> {
     /// for on trust. An object literal with a property no `other` declares
     /// (`point ?? { x: 1, label: "a" }`) would lose it, and an array literal
     /// (`texts ?? [1]`) would convert its elements. Beside an `Iterable<T>`, an
-    /// array literal is a `T[]`.
+    /// array literal is a `T[]`, and an empty one beside a `Set` or a `Map` is
+    /// the array of what that gives (`set ?? []`).
     pub(in crate::lowering) fn operand_hint(
         &mut self,
         operand: &Expression<'_>,
         other: TypeId,
     ) -> Option<TypeId> {
-        let hint = if matches!(
-            peel(operand, Wrappers::Parens),
-            Expression::ArrayExpression(_)
-        ) {
-            self.iterable_shape_hint(other)
-        } else {
-            other
+        let hint = match peel(operand, Wrappers::Parens) {
+            Expression::ArrayExpression(array) => {
+                let collection = array
+                    .elements
+                    .is_empty()
+                    .then(|| self.collection_as_array(other))
+                    .flatten();
+                collection.unwrap_or_else(|| self.iterable_shape_hint(other))
+            }
+            _ => other,
         };
         self.literal_can_be(operand, hint).then_some(hint)
+    }
+
+    /// The array of what iterating the `Set` or `Map` of type `ty` gives.
+    fn collection_as_array(&mut self, ty: TypeId) -> Option<TypeId> {
+        let base = peel_optional(&self.ctx.krate.types, ty).0;
+        let item = match self.ctx.krate.types.get(base).cloned()? {
+            Type::Set(item) => item,
+            Type::JsMap(key, value) => self.ctx.krate.types.intern(Type::Tuple(vec![key, value])),
+            _ => return None,
+        };
+        Some(self.ctx.krate.types.intern(Type::List(item)))
     }
 
     /// Whether the literal `operand` can be a value of `ty`. `true` for any

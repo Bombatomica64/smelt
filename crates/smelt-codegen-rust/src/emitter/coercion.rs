@@ -804,6 +804,9 @@ impl FunctionEmitter<'_> {
                     .postfix(self.carrier_format(self.carrier()?, format_args!("{method}"))))
             }
             Some(Type::Optional(inner, _)) => {
+                if let Some(erased) = self.erased_absences(&smelt_owned_text, ty)? {
+                    return Ok(erased);
+                }
                 let value_wrap =
                     self.erase_rendered(&RustExpr::path("smelt_value").given_up(), *inner)?;
                 let absent = self.optional_absent_value(ty, *inner);

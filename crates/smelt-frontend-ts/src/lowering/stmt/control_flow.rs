@@ -1207,6 +1207,25 @@ impl ModuleBuilder<'_> {
                     span: self.expression_span(source),
                 })
             }
+            // A union with an arm no typed iterator steps
+            // (`ModuleBuilder::union_iterator`) and one that has no index is
+            // read as an erased iterable, never position by position.
+            Some(Type::Union(arms))
+                if arms.iter().any(|arm| {
+                    !matches!(
+                        self.ctx.krate.types.get(*arm),
+                        Some(Type::List(_) | Type::Tuple(_) | Type::String)
+                    )
+                }) =>
+            {
+                let item_ty = self.erase_with(ErasureReason::ByName, "for-of iterable");
+                let ty = self.ctx.krate.types.intern(Type::List(item_ty));
+                body.push_expr(Expr {
+                    kind: ExprKind::TypeAssert { value: iter },
+                    ty,
+                    span: self.expression_span(source),
+                })
+            }
             _ => iter,
         }
     }

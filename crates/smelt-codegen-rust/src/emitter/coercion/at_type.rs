@@ -1551,7 +1551,7 @@ impl FunctionEmitter<'_> {
             let mapped_value =
                 self.rendered_at_type(&RustExpr::path("smelt_value"), source, base, scope)?;
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {smelt_owned_value} {{ SmeltUnknown::Undefined => None, SmeltUnknown::Null => Some(None), smelt_value => Some(Some({mapped_value})) }}", smelt_owned_value = smelt_owned_value.delimited(), mapped_value = mapped_value.delimited()
+                "match smelt_unknown_absences({smelt_owned_value}) {{ None => None, Some(None) => Some(None), Some(Some(smelt_value)) => Some(Some({mapped_value})) }}", smelt_owned_value = smelt_owned_value.delimited(), mapped_value = mapped_value.delimited()
             ))));
         }
         // A type parameter that renders as a real Rust generic (a lifted `T`)
