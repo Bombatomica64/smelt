@@ -866,6 +866,7 @@ fn an_instance_compared_as_its_interface_is_shared() {
         let names = program(body);
         assert!(names.contains(&"Link".to_owned()), "{body}: {names:?}");
     }
-    let names = program("console.log(link.next.n);");
-    assert!(!names.contains(&"Link".to_owned()), "{names:?}");
+    // The getter answers the instance itself as a `Ring`, a view of it.
+    let names = program("link.next.n = 2; console.log(link.n);");
+    assert!(names.contains(&"Link".to_owned()), "{names:?}");
 }

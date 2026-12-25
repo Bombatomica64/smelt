@@ -84,6 +84,10 @@ impl FunctionEmitter<'_> {
             if let Some(check) = live {
                 return Ok(check);
             }
+            let receiver = self.operand_borrow_expr(dict)?;
+            if let Some(test) = self.instance_presence(&receiver, dict_ty, &field) {
+                return Ok(test);
+            }
             return Ok(RustExpr::path(
                 self.type_has_property_statically(dict_ty, &field)
                     .to_string(),

@@ -5,10 +5,11 @@
 //! `Point` stores; elsewhere the conversion builds a new object. Codegen asks
 //! which of the two it is when it plans its views
 //! (`structural_views::view_instance`), and the TypeScript frontend asks when
-//! it types an expression that answers one of two records (`a ?? b`): both
-//! answer a stored property by [`property_widens`]. Codegen also sees an object
-//! as a record with an optional property the object has no field for, which
-//! depends on every conversion of the program; [`seen_in_place`] does not.
+//! it types an expression that answers one of two records (`a ?? b`): both ask
+//! [`slot_of`] about each stored property and [`seen_as`] about the records they
+//! hold. Codegen also sees an object as a record with an optional property the
+//! object has no field for, which depends on every conversion of the program;
+//! neither [`slot_of`] nor [`seen_in_place`] does.
 
 use crate::{Type, TypeId, TypeInterner};
 
@@ -93,4 +94,102 @@ pub fn widened_arm(types: &TypeInterner, items: &[TypeId], held: TypeId) -> Opti
             .iter()
             .position(|item| counts_as_number(types, held, *item))
     })
+}
+
+/// The type an object has and the one it is seen as.
+pub type RecordPair = (TypeId, TypeId);
+
+/// How an object answers one property of the record it is seen as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    /// By its own field, a getter or a method, or by keeping that it is missing.
+    Stored,
+    /// By its field, which holds a record of the first type and is read as the
+    /// second: the reader gets a view of that record.
+    Nested(TypeId, TypeId),
+    /// By nothing: the types are unlike.
+    Apart,
+}
+
+/// The [`Slot`] of a property that is stored at `held` and seen at `wanted`.
+#[must_use]
+pub fn slot_of(types: &TypeInterner, held: TypeId, wanted: TypeId) -> Slot {
+    if held == wanted || property_widens(types, held, wanted) {
+        return Slot::Stored;
+    }
+    nested_records(types, held, wanted).map_or(Slot::Apart, |(own, seen)| Slot::Nested(own, seen))
+}
+
+/// The record a property stored at `held` holds and the one it is read as at
+/// `wanted`: `(Cell, Link)` for `next?: Cell` seen as `next?: Link`.
+///
+/// Among the arms of a union only one can be the record read: with two, which one
+/// an object enters is decided as the value is converted.
+#[must_use]
+pub fn nested_records(
+    types: &TypeInterner,
+    held: TypeId,
+    wanted: TypeId,
+) -> Option<(TypeId, TypeId)> {
+    match (types.get(held)?, types.get(wanted)?) {
+        (Type::Optional(stored, own), Type::Optional(seen, asked)) if own == asked => {
+            nested_records(types, *stored, *seen)
+        }
+        (Type::Class { .. }, Type::Optional(seen, _)) => nested_records(types, held, *seen),
+        (Type::Class { .. }, Type::Union(items)) => {
+            nested_arm(types, items).and_then(|(_, arm)| nested_records(types, held, arm))
+        }
+        (Type::Class { name, .. }, Type::Class { name: seen, .. }) if name != seen => {
+            Some((held, wanted))
+        }
+        _ => None,
+    }
+}
+
+/// The one arm of the union `items` that is a record, with its position.
+#[must_use]
+pub fn nested_arm(types: &TypeInterner, items: &[TypeId]) -> Option<(usize, TypeId)> {
+    let mut records = items
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, arm)| matches!(types.get(*arm), Some(Type::Class { .. })));
+    records.next().filter(|_| records.next().is_none())
+}
+
+/// The most pairs of records [`seen_as`] follows. A generic record may hold itself
+/// at ever larger type arguments (`Box<T>` a `Box<Box<T>>`), which is a new pair
+/// each time.
+const MOST_PAIRS: usize = 64;
+
+/// The pairs of records reached by reads through a view of `pair`, that pair first.
+///
+/// They are there when the view answers every property on the way. `None` when one
+/// has no answer, and past [`MOST_PAIRS`]: the object is then converted, as one of
+/// unlike types is.
+///
+/// `slots` answers the properties of a pair, `None` for two types that are no
+/// records of that kind.
+///
+/// A record that holds itself asks for its own pair again, which is taken for a view
+/// while it is asked. `proofs/src/Seen.antt` proves that this is no circle in the
+/// argument: no chain of reads, however long, comes to a property without an answer.
+pub fn seen_as(
+    pair: RecordPair,
+    mut slots: impl FnMut(RecordPair) -> Option<Vec<Slot>>,
+) -> Option<Vec<RecordPair>> {
+    let mut reached = vec![pair];
+    let mut next = 0;
+    while let Some(found) = reached.get(next).copied() {
+        next = next.saturating_add(1);
+        for slot in slots(found)? {
+            match slot {
+                Slot::Stored => {}
+                Slot::Nested(own, seen) if reached.contains(&(own, seen)) => {}
+                Slot::Nested(own, seen) if reached.len() < MOST_PAIRS => reached.push((own, seen)),
+                Slot::Nested(..) | Slot::Apart => return None,
+            }
+        }
+    }
+    Some(reached)
 }

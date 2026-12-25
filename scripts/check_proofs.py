@@ -42,7 +42,7 @@ BUILD_PROFILE = {
 
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
-              "views")
+              "views", "seen")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -52,6 +52,7 @@ CALL_ANSWERS = ("writes", "keeps")
 MEMBERS = ("string", "number", "boolean")
 VERDICTS = ("view", "kept", "copy")
 CAPTURE_ANSWERS = ("copied", "shared")
+SEEN_ANSWERS = ("viewed", "copied")
 CAPTURE_STEPS = ("assign", "start", "other")
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
 # The operations of int32.json, by what follows `left`.
@@ -319,6 +320,29 @@ def render_captures(case):
     return f"capture {len(blocks) + 1} [ {body} ] {' '.join(blocks[0])} ≡ {case['answer']}"
 
 
+def render_seen(case):
+    """The AnTT type of one case of seen.json."""
+    only_keys(case, ("name", "table", "pair", "answer"))
+    if case["answer"] not in SEEN_ANSWERS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    numbers = {}
+
+    def number(name):
+        return numbers.setdefault(name, len(numbers))
+
+    def slot(value):
+        if value in ("stored", "apart"):
+            return f"Seen.{value}"
+        held, wanted = value
+        return f"Seen.nested {number(held)} {number(wanted)}"
+
+    first, second = (number(name) for name in case["pair"])
+    table = ", ".join(f"((({number(held)}, {number(wanted)}), {slot(value)}))"
+                      for held, wanted, value in case["table"])
+    # Each read that arrives at a new pair takes an entry of the table.
+    return f"Seen.plan {len(case['table'])} [ {table} ] {first} {second} ≡ Seen.{case['answer']}"
+
+
 def optional(value, one):
     """An AnTT option: `none` for null, or what `one` makes of the value."""
     return "none" if value is None else f"(some ({one(value)}))"
@@ -483,6 +507,7 @@ use smelt.Int32
 use smelt.Integers
 from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
+use smelt.Seen
 from smelt.Point use assign, assume, havoc
 from smelt.Shrink use mask, quotient, remainder, shift
 from smelt.View use copy, judge, kept, members, view
@@ -494,18 +519,18 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Int32.runs Integers.runs Interval.runs View.runs
+  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Int32.runs Integers.runs Interval.runs Seen.runs View.runs
 """
 
 
-def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views):
+def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, seen_as):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
     kinds = (("zone", zones, render_zone), ("interval", intervals, render_interval), ("calls", calls, render_calls),
              ("captures", captures, render_captures), ("int32", int32s, render_int32), ("integers", integers, render_integers),
              ("cycle", cycles, render_cycle), ("default", defaults, render_default),
-             ("view", views, render_view))
+             ("view", views, render_view), ("seen", seen_as, render_seen))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -531,6 +556,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(VERDICTS) - {case["answer"] for case in views}
     if missing:
         raise CaseError(f"no view case expects {sorted(missing)}")
+    missing = set(SEEN_ANSWERS) - {case["answer"] for case in seen_as}
+    if missing:
+        raise CaseError(f"no seen case expects {sorted(missing)}")
     return "\n".join(text)
 
 

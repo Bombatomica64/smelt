@@ -243,11 +243,7 @@ impl FunctionEmitter<'_> {
             // getter, so the property stays live through the narrowing.
             if let Some(source_field) = source_field_match.as_ref().filter(|source_field| {
                 source_field.ty == target_field.ty
-                    && crate::accessor_prelude::is_accessor_field_of_type(
-                        self.mir,
-                        source,
-                        source_field.name,
-                    )
+                    && self.reads_accessor(source, source_field.name)
                     && crate::accessor_prelude::is_accessor_field(
                         self.mir,
                         *name,
@@ -292,11 +288,7 @@ impl FunctionEmitter<'_> {
                     self.context.names().field_text(self.mir, source_field.name);
                 // A reference-class source keeps its fields inside the shared
                 // `Rc<RefCell<Inner>>` cell, so they are read through it.
-                let source_accessor = crate::accessor_prelude::is_accessor_field_of_type(
-                    self.mir,
-                    source,
-                    source_field.name,
-                );
+                let source_accessor = self.reads_accessor(source, source_field.name);
                 let source_value = if self.is_reference_class_type(source) {
                     let place = RustExpr::chain(self.reference_field_read_place(
                         "smelt_struct_value",

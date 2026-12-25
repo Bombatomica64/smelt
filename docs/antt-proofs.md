@@ -60,6 +60,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
+| `Seen` | `seen_as` in `record_views.rs`: is an object seen at another record type one object there, though its properties hold records that are seen at others in turn? | `viewed_sound`: where the plan answers `viewed`, no chain of reads through the view, however long, comes to a property the object does not answer. So a type that holds itself may be taken for a view while it is asked, and nothing is copied at any depth |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
 those programs, and the shared cases run them.
@@ -127,6 +128,9 @@ The proofs do not show that the Rust is correct. Trusted are:
 - **for `Default`, what a default value makes**: that `walk_default` names every record the generated
   `Default` of a type builds (a missed one is a stack overflow), and that no read of `this` comes before
   the place `construction.rs` calls its first use;
+- for `Seen`, how each property is answered: that `slot_of` says `Stored` only where an accessor reads and writes the
+  property itself, and that the program is given every view a property needs (`structural_views/nested.rs`). The bound
+  on the number of pairs only ever answers `copied`;
 - for `Int32`: the kill rule in `refinements` (a test narrows a local only while nothing else can write
   it: no other write under the test, the statement's own write at the same loop depth, no capture); that
   the walk visits every store; that a read of an `int32` slot gives an `int32`; the bounds of a string's
@@ -262,6 +266,20 @@ A block is its steps and the blocks that may run next. The closure is made just 
 
 The Rust test is `the_walk_answers_the_shared_cases` in `capture_paths.rs`.
 
+### `seen.json`
+
+```json
+{"name": "holds_itself", "table": [["Cell", "Link", ["Cell", "Link"]]], "pair": ["Cell", "Link"], "answer": "viewed"}
+```
+
+- `table`: `[a, b, slot]`, a property of `b` and how an object of type `a` answers it: `"stored"`, `"apart"` when
+  nothing does, or `[c, d]` when it holds a `c` that is read as a `d`.
+- `pair`: the object's type and the one it is seen as.
+- `answer`: `"viewed"` if it is the same object there, `"copied"` if it is converted. `"viewed"` where the file says
+  `"copied"` is Rust that does not compile, or a **wrong value**.
+
+The Rust test is `the_records_seen_in_place_are_those_of_the_shared_cases` in `structural_view_tests.rs`.
+
 ### `int32.json`
 
 The Rust test is `the_prover_answers_the_shared_cases` in `int32/shared_cases.rs`. There are three kinds of case.
@@ -350,6 +368,14 @@ Planted defects (2026-12-23, each restored after):
 | `covers_args` that asks for the callee's position and not the argument's (2026-12-24) | refused at `args_covered` |
 | `a != b` that takes 2 off the bound; that adds a fact with nothing known; that swaps the two offsets (2026-12-24) | refused at `tightened_sound`, `tightened_sound`, `differ_sound`; cases fail for each |
 | `constant_in_bounds` without `0 <= c`; with `c <= len` (2026-12-24) | refused at `constant_in_bounds_sound` |
+
+In `Seen` (2026-12-24):
+
+| Planted | Refused at | Cases |
+| --- | --- | --- |
+| a property of unlike types counts as answered | `viewed_sound` | 3 |
+| the pair a held record needs, not looked at | `stays` | 0: the reads find it |
+| no step from a pair to the ones its properties need, which is sound | none | 1 |
 
 In `Shrink` and `Store` (2026-12-24):
 

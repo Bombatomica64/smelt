@@ -53,6 +53,7 @@ mod inferred_returns;
 mod inline_object_types;
 mod instance_forms;
 mod instance_printing;
+mod instance_views;
 mod int32_slots;
 mod integers;
 mod interface_accessors;

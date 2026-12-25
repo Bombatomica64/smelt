@@ -4,8 +4,8 @@
 //! function, whether the class declares the getter or inherits it. An interface
 //! stores a getter of the object literal or the class instance behind it, and
 //! runs it on each read: a member of an interface counts when an object literal
-//! computes it, or when a class with a getter of that name can be assigned to the
-//! interface ([`ClassShape::fits`]). An object literal with a `get` and no declared type is a
+//! computes it, or when a class with a getter of that name, or the type of such a
+//! literal, can be assigned to the interface ([`ClassShape::fits`]). An object literal with a `get` and no declared type is a
 //! string-keyed record of erased values, and a read of any member of such a
 //! record can call it.
 //!
@@ -139,6 +139,25 @@ impl ClassShape {
         }
     }
 
+    /// The members of `interfaces` that one of these getters answers, in an
+    /// interface an instance can be assigned to.
+    fn seen_as(&self, interfaces: &Interfaces) -> Vec<(Symbol, Symbol)> {
+        if self.getters.is_empty() {
+            return Vec::new();
+        }
+        let mut answered = Vec::new();
+        for (interface, wanted) in interfaces {
+            let mut own = wanted
+                .iter()
+                .filter(|want| self.getters.contains(&want.name))
+                .peekable();
+            if own.peek().is_some() && self.fits(wanted) {
+                answered.extend(own.map(|want| (*interface, want.name)));
+            }
+        }
+        answered
+    }
+
     /// Whether an instance can be assigned to an interface with the members
     /// `wanted`: it has every required one, and each it has at a type that can be
     /// the declared one. Answers yes when the types do not decide.
@@ -264,18 +283,20 @@ impl Getters {
         for class in classes.keys() {
             let whole = with_inherited(classes, *class);
             members.extend(whole.getters.iter().map(|name| (*class, *name)));
-            if whole.getters.is_empty() {
-                continue;
-            }
-            for (interface, wanted) in interfaces {
-                let mut answered = wanted
+            members.extend(whole.seen_as(interfaces));
+        }
+        // An object literal's own shape is seen as others too.
+        for (interface, wanted) in interfaces {
+            let own = ClassShape {
+                getters: computed
                     .iter()
-                    .filter(|want| whole.getters.contains(&want.name))
-                    .peekable();
-                if answered.peek().is_some() && whole.fits(wanted) {
-                    members.extend(answered.map(|want| (*interface, want.name)));
-                }
-            }
+                    .filter(|(owner, _)| owner == interface)
+                    .map(|(_, name)| *name)
+                    .collect(),
+                members: wanted.iter().map(|it| (it.name, it.kind)).collect(),
+                ..ClassShape::default()
+            };
+            members.extend(own.seen_as(interfaces));
         }
         Self { members }
     }
@@ -314,11 +335,7 @@ impl Getters {
                 .iter()
                 .any(|arm| self.read_may_run(types, *arm, member));
         }
-        if let Some(Type::Dict(key, value)) = types.get(present) {
-            return matches!(types.get(*key), Some(Type::String | Type::PyStr))
-                && matches!(types.get(*value), Some(Type::Unknown));
-        }
-        false
+        is_untyped_record(types, present)
     }
 
     /// Whether a read of the declared property `member` of a value of type
@@ -365,6 +382,14 @@ impl Getters {
         body.local_decl(base)
             .is_some_and(|decl| self.read_may_run(types, decl.ty, member))
     }
+}
+
+/// Whether `ty` is a string-keyed record of values without a type, which keeps a
+/// getter as one of them.
+pub(crate) fn is_untyped_record(types: &TypeInterner, ty: TypeId) -> bool {
+    matches!(types.get(ty), Some(Type::Dict(key, value))
+        if matches!(types.get(*key), Some(Type::String | Type::PyStr))
+            && matches!(types.get(*value), Some(Type::Unknown)))
 }
 
 /// The classes, interfaces and type parameters `ty` is a union of, its absences

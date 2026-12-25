@@ -221,3 +221,24 @@ fn an_accessor_behind_an_interface_is_guarded() {
     let plain = source("Plain", "try { h.m = 2; return h.m; } catch { return 0; }");
     assert_eq!(guarded(&plain).len(), 0);
 }
+
+/// A read whose value nothing takes still runs a getter that may answer it.
+#[test]
+fn a_discarded_read_runs_its_getter() {
+    let reads = |class: &str| {
+        let mir = lower_source(&format!(
+            "interface Seen {{ n: number }}\nclass Held {{ {class} }}\n\
+             export function see(): Seen {{ return new Held(); }}\n\
+             function f(o: Seen, on: boolean) {{ o.n; on ? o.n : 0; }}\n"
+        ));
+        function(&mir)
+            .blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .filter_map(Statement::value)
+            .filter(|value| is_read(value))
+            .count()
+    };
+    assert_eq!(reads("get n() { return 1; }"), 2);
+    assert_eq!(reads("n = 1;"), 0);
+}
