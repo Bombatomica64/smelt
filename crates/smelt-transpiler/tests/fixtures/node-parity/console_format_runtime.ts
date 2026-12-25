@@ -73,6 +73,9 @@ for (const index of [0, 1]) console.error(strict(index), "x");
 for (const index of [0, 1]) console.log(strict(index), "x");
 
 // An untyped value that may also be absent.
-class Slot<T> { constructor(readonly value: T | null) {} }
-const slots: Slot<unknown>[] = [new Slot<unknown>("x"), new Slot<unknown>(null), new Slot<unknown>([1, "y"])];
+class Slot<T> { value: T | null; constructor(value: T | null) { this.value = value; } }
+const words = new Slot<string>("x");
+const nothing = new Slot<string>(null);
+const rows = new Slot<(string | number)[]>([1, "y"]);
+const slots: Slot<unknown>[] = [words, nothing, rows];
 for (const slot of slots) for (const format of ["%s", "%j", "%d", "-"]) console.log(given(format), slot.value, slot.value);
