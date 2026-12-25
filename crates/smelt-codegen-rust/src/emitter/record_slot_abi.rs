@@ -934,16 +934,18 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(rendered);
         };
-        let record_ty = self.local_decl(*base)?.ty;
+        let record_ty = self.slot_record_ty(*base)?;
+        let read_ty = self.operand_ty(operand)?;
         if matches!(self.local_decl(dest)?.kind, LocalKind::Temp)
-            && !self.is_optional(self.operand_ty(operand)?)
+            && !self.is_optional(read_ty)
             && !self.slot_is_erased_apart(record_ty, *field, operand)?
         {
             return Ok(rendered);
         }
         // The shape adapter has read a nested level's slot at its declared ABI.
-        if self.operand_ty(operand)? != self.local_decl(dest)?.ty
-            || self.record_slot_is_nested(record_ty, *field)
+        // It adapts a function, and leaves one that may be absent as it is.
+        if read_ty != self.local_decl(dest)?.ty
+            || !self.is_optional(read_ty) && self.record_slot_is_nested(record_ty, *field)
         {
             return Ok(rendered);
         }

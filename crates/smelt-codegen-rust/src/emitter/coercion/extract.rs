@@ -248,12 +248,24 @@ impl FunctionEmitter<'_> {
     fn unknown_function_call_args_expr(
         &self,
         function: &FunctionType,
+        substitution: &TypeSubstitution<'_>,
     ) -> Result<RustExpr, EmitError> {
+        // The parameters are spelled at what `substitution` binds (`string[]`
+        // for the `T[]` a subclass inherits), so they erase at it.
+        let bound = |ty: TypeId| {
+            substitution
+                .bindings()
+                .and_then(|bindings| {
+                    crate::generic_bindings::substituted_type_id_interning(self.mir, ty, bindings)
+                })
+                .unwrap_or(ty)
+        };
         let mut statements = Vec::new();
         for (index, param_ty) in function.params.iter().enumerate() {
             if function.rest == Some(index)
-                && let Some(Type::List(item_ty)) = self.mir.types.get(*param_ty)
+                && let Some(Type::List(item)) = self.mir.types.get(*param_ty)
             {
+                let item_ty = &bound(*item);
                 let item_text = if matches!(
                     self.mir.types.get(*item_ty),
                     Some(Type::Unknown | Type::Never | Type::None(_))
@@ -299,7 +311,8 @@ impl FunctionEmitter<'_> {
                 // `TypeSubstitution::erased()` (see `callback_arg_decls` at the
                 // caller), which renders every type parameter as
                 // `SmeltUnknown`.
-                let item_text = if self.erased_param_is_unknown_list(*param_ty) {
+                let given_ty = bound(*param_ty);
+                let item_text = if self.erased_param_is_unknown_list(given_ty) {
                     self.carrier_format(
                         self.carrier()?,
                         format_args!(
@@ -308,7 +321,7 @@ impl FunctionEmitter<'_> {
                         ),
                     )
                 } else {
-                    self.erase_rendered(&arg_text, *param_ty)?.into_string()
+                    self.erase_rendered(&arg_text, given_ty)?.into_string()
                 };
                 statements.push(format!("smelt_call_args.push({item_text});"));
             }
@@ -966,7 +979,7 @@ impl FunctionEmitter<'_> {
         let params = self
             .callback_arg_decls(function, substitution, MutablePrefix::Apply)?
             .join(", ");
-        let args = self.unknown_function_call_args_expr(function)?;
+        let args = self.unknown_function_call_args_expr(function, substitution)?;
         let call_text = if function.may_throw {
             format!("(smelt_function)({args})?", args = args.delimited())
         } else {
