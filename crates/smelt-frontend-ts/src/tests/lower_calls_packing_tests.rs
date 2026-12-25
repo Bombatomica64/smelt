@@ -8807,8 +8807,8 @@ function run(routes: Array<{ path: string }>, prefix: string) {
 }
 
 #[test]
-fn lowers_unknown_object_spread_before_callback_field_with_static_call_shape() -> Result<(), String>
-{
+fn lowers_unknown_object_spread_before_callback_field_keeping_the_values_of_the_spread()
+-> Result<(), String> {
     let mut ctx = HirCtx::new();
     let module_id = lower_ok(
         ts!(r"
@@ -8831,8 +8831,8 @@ const merged = {
         return Err("expected spread result to be a dictionary".to_owned());
     };
     ensure!(
-        matches!(ctx.krate.types.get(*value_ty), Some(Type::Function(_))),
-        "expected explicit callback field to define the static record value type",
+        matches!(ctx.krate.types.get(*value_ty), Some(Type::Unknown)),
+        "expected the record to hold whatever `base` holds beside the callback",
     );
     let errors = smelt_hir::validate(&ctx.krate);
     ensure!(errors.is_empty(), "validation errors: {errors:?}");

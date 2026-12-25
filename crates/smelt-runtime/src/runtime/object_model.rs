@@ -15,7 +15,7 @@ fn smelt_fresh_identity(value: SmeltUnknown) -> SmeltUnknown { match value { Sme
 // delegates to the platform). Primitives/functions/promises pass through.
 // @smelt:item smelt_structured_clone when structured_clone
 //~ The copy is a new object: the write-through hook naming the source instance stays behind.
-fn smelt_structured_clone(value: SmeltUnknown) -> SmeltUnknown { match value { SmeltUnknown::Object(map) => { let cloned: Vec<(JsString, SmeltUnknown)> = map.iter().filter(|(key, _)| key.to_string_lossy() != "__smelt_method:__smelt_set_field").map(|(key, field)| { /*@if stored_getters*/let field = smelt_copied_value(&key, field, || SmeltUnknown::Object(map.clone())); /*@end*/(key, smelt_structured_clone(field)) }).collect(); SmeltUnknown::Object(SmeltObject::with_id(smelt_next_object_id(), cloned)) }, SmeltUnknown::Array(array) => SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), array.into_vec().into_iter().map(smelt_structured_clone).collect())), other => other } }
+fn smelt_structured_clone(value: SmeltUnknown) -> SmeltUnknown { match value { SmeltUnknown::Object(map) => { let cloned: Vec<(JsString, SmeltUnknown)> = map.iter().filter(|(key, _)| key.to_string_lossy() != "__smelt_method:__smelt_set_field").map(|(key, field)| { /*@if stored_getters*/let field = if key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:") { field } else { smelt_resolve_accessor(field, || SmeltUnknown::Object(map.clone())) }; /*@end*/(key, smelt_structured_clone(field)) }).collect(); SmeltUnknown::Object(SmeltObject::with_id(smelt_next_object_id(), cloned)) }, SmeltUnknown::Array(array) => SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), array.into_vec().into_iter().map(smelt_structured_clone).collect())), other => other } }
 // @smelt:item-end
 
 // `Object.create(proto)` must mint a FRESH object. Two failure modes make
@@ -299,7 +299,7 @@ fn smelt_intern_class_value(tag: &str, value: SmeltUnknown) -> SmeltUnknown {
     };
     if let (SmeltUnknown::Object(found), SmeltUnknown::Object(built)) = (&found, &value) {
         if found.remove(SMELT_CLASS_PENDING_KEY).is_some() {
-            for (key, entry) in built.iter() { found.insert(key, entry); }
+            for (key, entry) in built.iter() { if &key == "__smelt_call" && matches!(entry, SmeltUnknown::Undefined) { continue; } found.insert(key, entry); }
         } else if matches!(found.get("__smelt_call"), None | Some(SmeltUnknown::Undefined)) && let Some(call) = built.get("__smelt_call") {
             found.insert("__smelt_call", call);
         }
@@ -307,19 +307,29 @@ fn smelt_intern_class_value(tag: &str, value: SmeltUnknown) -> SmeltUnknown {
     found
 }
 
+// @smelt:if class_value
+/// The classes with statics an `x.constructor` read may answer: the tag of
+/// each and what builds its class value.
+const SMELT_CLASS_VALUE_BUILDERS: &[(&str, fn() -> SmeltUnknown)] = &[
+// @smelt:slot class_value_builders
+];
+
+// @smelt:end
 /// The class value of the class tagged `tag`, created on first need.
 //~ Before the program reads the class, the runtime creates it: named, covering
 //~ the tag and its subclasses for `instanceof` (`smelt_program_class_coverage`),
 //~ and callable through the per-tag constructor (`smelt_class_constructor`,
 //~ which builds through the class's erased constructor once an instance
-//~ recorded it). The program's first read fills it in
-//~ (`smelt_intern_class_value`). A tag no unique program class claims keeps
-//~ the per-tag constructor function itself.
+//~ recorded it). Its statics come from the class's builder
+//~ (`SMELT_CLASS_VALUE_BUILDERS`), and the program's first read fills in the
+//~ constructor (`smelt_intern_class_value`). A tag no unique program class
+//~ claims keeps the per-tag constructor function itself.
 fn smelt_class_value_of(tag: &str) -> SmeltUnknown {
     if let Some(found) = SMELT_CLASS_VALUES.with(|values| values.borrow().get(tag).cloned()) { return found; }
     if smelt_program_class(tag).is_none() { return smelt_class_constructor(tag.to_owned()); }
     let value = SmeltUnknown::Object(SmeltObject::new(Vec::from([("name".to_owned(), SmeltUnknown::String(tag.into())), ("__smelt_class_value".to_owned(), SmeltUnknown::String(smelt_program_class_coverage(tag).as_str().into())), ("__smelt_call".to_owned(), smelt_class_constructor(tag.to_owned())), (SMELT_CLASS_PENDING_KEY.to_owned(), SmeltUnknown::Bool(true))])));
     SMELT_CLASS_VALUES.with(|values| { values.borrow_mut().insert(tag.to_owned(), value.clone()); });
+    /*@if class_value*/if let Some((_, build)) = SMELT_CLASS_VALUE_BUILDERS.iter().find(|(name, _)| *name == tag) && let SmeltUnknown::Object(class) = &value { build(); class.insert(SMELT_CLASS_PENDING_KEY, SmeltUnknown::Bool(true)); }/*@end*/
     value
 }
 // @smelt:item-end

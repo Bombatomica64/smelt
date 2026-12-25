@@ -58,104 +58,36 @@ impl FunctionEmitter<'_> {
                 } else {
                     "SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter())"
                 };
-            // A callable-object struct (`LazyMeta & ((...args) => LazyFn)`,
-            // stored as `{ single, __smelt_call }`) is, in JavaScript, a
-            // FUNCTION carrying own properties. An erased plain function is
-            // therefore a value of it: its `__smelt_call` is the function
-            // itself and every other field is the function's own property
-            // (absent when never assigned). Defaulting it instead replaced
-            // the function with a no-op that answers `null` (remeda's
-            // `purryFromLazy` handed every `lazy` through this path, so
-            // `pipe` ran a no-op evaluator and every lazy pipe came back
-            // empty).
-            //
-            // A plain record is the same case without the call slot: a
-            // function is an object, and TypeScript accepts one at a record
-            // type whose members it owns (`name`, `length`) or that are
-            // optional, so the record is rebuilt from the function's own
-            // property reads and the adapter judges what is missing.
-            let function_arm = if let Some((has_call, fields)) =
-                self.record_data_keys(target)?.filter(|(has_call, fields)| {
-                    *has_call
-                        || fields
-                            .iter()
-                            .any(|key| matches!(key.as_str(), "name" | "length"))
-                }) {
-                let call_entry = if has_call {
-                    format!("(JsString::from(\"{SMELT_CALL}\"), smelt_function_value.clone()), ")
-                } else {
-                    String::new()
-                };
-                let entries = fields
-                    .iter()
-                    .map(|key| {
-                        format!(
-                            "(JsString::from({key:?}), smelt_get_unknown_field(&smelt_function_value, {key:?}))"
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                // A function that is its own property is found open under its
-                // identity (`crate::self_holding`).
-                let members = if self.is_self_holding_record_type(target)
-                    && crate::runtime_prelude::flag(self.context, "js_string") == Some(true)
-                {
-                    format!(
-                        "smelt_function_as_members(&smelt_function_value, [{call_entry}{entries}])"
-                    )
-                } else {
-                    format!(
-                        "SmeltRecord::from_iter([{call_entry}{entries}].into_iter().filter(|(_, smelt_value)| !matches!(smelt_value, SmeltUnknown::Undefined)))"
-                    )
-                };
-                self.carrier_format(self.carrier()?, format_args!(
-                    " smelt_function_value @ SmeltUnknown::Function(_) => {{ let smelt_record_map = {members}; {adapter} }},", adapter = adapter.delimited()
-                ))
-            } else {
-                String::new()
-            };
-            let not_a_record = format!(
-                "smelt_throw_not_a_record({:?}, &smelt_other)",
-                json_decode::ts_type_text(self.mir, target)
-            );
+            let record_text = json_decode::ts_type_text(self.mir, target);
+            let fields = self.structural_record_fields(target).unwrap_or_default();
+            // A string, a number, an array or a function has members too, so
+            // it is a value of a record type that declares only members it
+            // has: the record is rebuilt from the value's own member reads and
+            // the adapter judges what is missing (`smelt_record_source`). A
+            // callable-object struct (`LazyMeta & ((...args) => LazyFn)`,
+            // stored as `{ single, __smelt_call }`) is in JavaScript a
+            // FUNCTION carrying own properties, so a plain function fills its
+            // `__smelt_call` with itself (remeda's `purryFromLazy` hands every
+            // `lazy` through this path). The members carry the function's
+            // identity, by which one that is its own property is found open
+            // (`crate::self_holding`).
+            if let Some(keys) = record::builtin_member_keys(self.mir, &fields) {
+                let source = record::record_source_expr(
+                    self.context,
+                    &record_text,
+                    &format!("&({text}).into_smelt_unknown()", text = text.delimited()),
+                    &keys,
+                );
+                return Ok(Some(self.carrier_format(self.carrier()?, format_args!(
+                    "{{ let smelt_values = {source}; let smelt_record_map = {record_view}; {adapter} }}", adapter = adapter.delimited()
+                ))));
+            }
+            let not_a_record = format!("smelt_throw_not_a_record({record_text:?}, &smelt_other)");
             return Ok(Some(self.carrier_format(self.carrier()?, format_args!(
-                "match ({text}).into_smelt_unknown() {{ SmeltUnknown::Object(smelt_values) => {{ let smelt_record_map = {record_view}; {adapter} }},{function_arm} smelt_other => {not_a_record} }}", text = text.delimited(), adapter = adapter.delimited()
+                "match ({text}).into_smelt_unknown() {{ SmeltUnknown::Object(smelt_values) => {{ let smelt_record_map = {record_view}; {adapter} }}, smelt_other => {not_a_record} }}", text = text.delimited(), adapter = adapter.delimited()
             ))));
         }
         Ok(None)
-    }
-
-    /// The source keys of a record's data fields (every field but
-    /// `__smelt_call`) and whether it has that call slot (a callable-object
-    /// struct), or `None` when `target` is not a class or interface, or is a
-    /// plain record no function can be: one with a required member other
-    /// than the `name` and `length` every function owns (TypeScript rejects a
-    /// function there, so such a conversion never sees one).
-    fn record_data_keys(&self, target: TypeId) -> Result<Option<(bool, Vec<String>)>, EmitError> {
-        let Some(Type::Class { name, .. }) = self.mir.types.get(target) else {
-            return Ok(None);
-        };
-        let fields = if let Some(class) = crate::classes::find_class(self.mir, *name) {
-            class.fields.clone()
-        } else if let Some(interface) = self.mir.interface_named(*name) {
-            crate::classes::effective_interface_fields(self.mir, interface)
-        } else {
-            return Ok(None);
-        };
-        let mut has_call = false;
-        let mut function_fits = true;
-        let mut keys = Vec::new();
-        for field in &fields {
-            let key = self.symbol_source_name(field.name)?;
-            if key == SMELT_CALL {
-                has_call = true;
-            } else {
-                function_fits &= matches!(key, "name" | "length")
-                    || matches!(self.mir.types.get(field.ty), Some(Type::Optional(..)));
-                keys.push(key.to_owned());
-            }
-        }
-        Ok((has_call || function_fits).then_some((has_call, keys)))
     }
 
     /// Rebuilds generated record `target` from erased `text` through its own
@@ -248,15 +180,27 @@ impl FunctionEmitter<'_> {
     fn unknown_function_call_args_expr(
         &self,
         function: &FunctionType,
+        substitution: &TypeSubstitution<'_>,
     ) -> Result<RustExpr, EmitError> {
+        // The parameters are spelled at what `substitution` binds (`string[]`
+        // for the `T[]` a subclass inherits), so they erase at it.
+        let bound = |ty: TypeId| {
+            substitution
+                .bindings()
+                .and_then(|bindings| {
+                    crate::generic_bindings::substituted_type_id_interning(self.mir, ty, bindings)
+                })
+                .unwrap_or(ty)
+        };
         let mut statements = Vec::new();
         for (index, param_ty) in function.params.iter().enumerate() {
             if function.rest == Some(index)
-                && let Some(Type::List(item_ty)) = self.mir.types.get(*param_ty)
+                && let Some(Type::List(item)) = self.mir.types.get(*param_ty)
             {
+                let item_ty = &bound(*item);
                 let item_text = if matches!(
                     self.mir.types.get(*item_ty),
-                    Some(Type::Unknown | Type::Never | Type::None(_) | Type::TypeParam { .. })
+                    Some(Type::Unknown | Type::Never | Type::None(_))
                 ) {
                     "smelt_value".to_owned()
                 } else {
@@ -299,7 +243,8 @@ impl FunctionEmitter<'_> {
                 // `TypeSubstitution::erased()` (see `callback_arg_decls` at the
                 // caller), which renders every type parameter as
                 // `SmeltUnknown`.
-                let item_text = if self.erased_param_is_unknown_list(*param_ty) {
+                let given_ty = bound(*param_ty);
+                let item_text = if self.erased_param_is_unknown_list(given_ty) {
                     self.carrier_format(
                         self.carrier()?,
                         format_args!(
@@ -308,7 +253,7 @@ impl FunctionEmitter<'_> {
                         ),
                     )
                 } else {
-                    self.erase_rendered(&arg_text, *param_ty)?.into_string()
+                    self.erase_rendered(&arg_text, given_ty)?.into_string()
                 };
                 statements.push(format!("smelt_call_args.push({item_text});"));
             }
@@ -705,8 +650,6 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
             "SmeltList::new({elements}.into_iter().map(|smelt_value| {item}).collect::<Vec<_>>())"
         ),
     };
-    let byte_buffer_elements = smelt_stdlib::runtime_symbols::byte_buffer::ELEMENTS;
-    let arguments_elements = smelt_stdlib::runtime_symbols::host::ARGUMENTS_ELEMENTS;
     let array_arm = match item_text {
         // The aliasing re-wrap: same identity, same buffer, no copy.
         None => "SmeltList::with_storage(smelt_values.id(), smelt_values.storage())".to_owned(),
@@ -733,33 +676,18 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
         "SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| {char_text}).collect::<Vec<_>>())",
         char_text = char_text.delimited()
     );
-    let bytes_arm = convert("smelt_bytes");
-    let arguments_arm = convert("smelt_args");
-    let map_arm = convert("pairs.into_vec()");
-    let set_arm = convert("members.into_vec()");
-    let iterator_arm = match limit {
-        None => {
-            convert("smelt_unknown_iterator_items(iterator(vec![]).unwrap_or(SmeltUnknown::Null))")
-        }
-        Some(count) => convert(&format!(
-            "smelt_unknown_iterator_take(iterator(vec![]).unwrap_or(SmeltUnknown::Null), {count})"
-        )),
-    };
+    let object_arm = convert(&limit.map_or_else(
+        || "smelt_object_items(&smelt_value, usize::MAX)".to_owned(),
+        |count| format!("smelt_object_items(&smelt_value, {count})"),
+    ));
     RustExpr::atom(format!(
         "{{ let smelt_src = {smelt_owned_text}.into_smelt_unknown(); \
          match smelt_src {{ \
          SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), \
          SmeltUnknown::Array(smelt_values) => {array_arm}, \
          SmeltUnknown::String(smelt_value) => {string_arm}, \
-         SmeltUnknown::Object(smelt_value) => \
-         if let Some(smelt_bytes) = {byte_buffer_elements}(&SmeltUnknown::Object(smelt_value.clone())) {{ {bytes_arm} }} \
-         else if let Some(smelt_args) = {arguments_elements}(&smelt_value) {{ {arguments_arm} }} \
-         else if let Some(SmeltUnknown::Array(pairs)) = smelt_value.get(\"{SMELT_MAP}\") {{ {map_arm} }} \
-         else if let Some(SmeltUnknown::Array(members)) = smelt_value.get(\"{SMELT_SET}\") {{ {set_arm} }} \
-         else {{ match smelt_value.get(\"{SMELT_SYMBOL_ITERATOR}\") {{ \
-         Some(SmeltUnknown::Function(iterator)) => {iterator_arm}, \
-         _ => panic!(\"unknown is not iterable\") }} }}, \
-         _ => panic!(\"unknown is not iterable\") }} }}",
+         SmeltUnknown::Object(smelt_value) => {object_arm}, \
+         _ => smelt_throw_not_iterable(\"value\") }} }}",
         smelt_owned_text = smelt_owned_text.tight()
     ))
 }
@@ -973,7 +901,7 @@ impl FunctionEmitter<'_> {
         let params = self
             .callback_arg_decls(function, substitution, MutablePrefix::Apply)?
             .join(", ");
-        let args = self.unknown_function_call_args_expr(function)?;
+        let args = self.unknown_function_call_args_expr(function, substitution)?;
         let call_text = if function.may_throw {
             format!("(smelt_function)({args})?", args = args.delimited())
         } else {

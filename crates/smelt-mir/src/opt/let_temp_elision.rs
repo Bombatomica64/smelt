@@ -63,6 +63,19 @@
 //! between a definition and the move on any path, so writing `u` there instead
 //! changes no read.
 //!
+//! An op that can throw inside a `try` is the callee of a call terminator, so
+//! its pair spans two blocks:
+//!
+//! ```text
+//! bb1: ..; %5 = op [list_copy copy %1] -> bb2, unwind bb3
+//! bb2: %2 = move %5; ..
+//! ```
+//!
+//! The op writes `u` itself under the pair's guards, plus three: `u` has one
+//! initializer, the call is the only way into the block that starts with the
+//! move, and no closure captures `u`. When the op throws neither spelling writes
+//! `u`, so the handler sees the same state.
+//!
 //! The pass covers function and closure bodies alike.
 //!
 //! Behaviour requirement: unchanged (the same value reaches the same local).
@@ -154,6 +167,22 @@ fn elide_body(
             index = after;
         }
     }
+    for index in 0..blocks.len() {
+        let Some((user, target)) = elidable_op_result(Body { locals, blocks }, &facts, index)
+        else {
+            continue;
+        };
+        if let Some(Terminator::Call { dest, .. }) = blocks
+            .get_mut(index)
+            .and_then(|block| block.terminator.as_mut())
+        {
+            *dest = user;
+        }
+        if let Some(block) = blocks.get_mut(target) {
+            block.statements.remove(0);
+        }
+        changed = true;
+    }
     // Joins go last: a join rewrite gives its user local one initializer per
     // arm, which the pair guard reads as a reassigned binding. Each arm's own
     // `t2 = rv; t = move t2` pair has to collapse first, so joins wait until a
@@ -204,6 +233,59 @@ fn elide_joins(locals: &[LocalDecl], blocks: &mut [BasicBlock], facts: &BodyFact
         }
     }
     !joins.is_empty()
+}
+
+/// The local `u` and the index of the block that starts with `u = move t`,
+/// when block `index` ends in an op that writes the temporary `t` and every
+/// guard of the module docs holds.
+fn elidable_op_result(
+    body: Body<'_>,
+    facts: &BodyFacts<'_>,
+    index: usize,
+) -> Option<(LocalId, usize)> {
+    let Some(Terminator::Call {
+        callee: crate::Callee::Op(op, Some(_)),
+        dest: temp,
+        target,
+        ..
+    }) = &body.blocks.get(index)?.terminator
+    else {
+        return None;
+    };
+    let at = body.blocks.iter().position(|block| block.id == *target)?;
+    let Statement::Assign {
+        dest: user,
+        value:
+            Rvalue::Use(moved @ (Operand::Copy(Place::Local(_)) | Operand::Move(Place::Local(_)))),
+    } = body.blocks.get(at)?.statements.first()?
+    else {
+        return None;
+    };
+    let mut reads_user = false;
+    op.reads(|operand| reads_user |= operand.reads_local(*user));
+    let entries = body
+        .blocks
+        .iter()
+        .filter_map(|block| block.terminator.as_ref())
+        .map(|terminator| {
+            terminator
+                .successors()
+                .into_iter()
+                .filter(|next| next == target)
+                .count()
+        })
+        .sum::<usize>();
+    let ty = body.local_decl(*temp)?.ty;
+    (moved.local() == Some(*temp)
+        && facts.single_use.contains(temp)
+        && facts.initializers.get(user) == Some(&1)
+        && !facts.captures.contains(user)
+        && !facts.closure_captured.contains(user)
+        && !reads_user
+        && entries == 1
+        && body.local_decl(*user)?.ty == ty
+        && !matches!(facts.types.get(ty), Some(Type::Function(_))))
+    .then_some((*user, at))
 }
 
 /// One elidable branch join: the block whose first statement moves the

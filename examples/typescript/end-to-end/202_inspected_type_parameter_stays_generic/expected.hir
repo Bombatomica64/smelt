@@ -72,7 +72,7 @@ module examples/typescript/end-to-end/202_inspected_type_parameter_stays_generic
     #49: BigInt = 1n
     #50: fn(T) -> String = @4(kind)<#42 = type 46>
     #51: String = call #50(#49)
-    #52: None = @19(console_log)
+    #52: None = @19(console_format)
     #53: None = call #52(#39, #42, #45, #48, #51)
     #54: Box = global_get @0(box)
     #55: fn(T) -> Bool = @5(truthy)<#42 = type 1>
@@ -136,7 +136,7 @@ module examples/typescript/end-to-end/202_inspected_type_parameter_stays_generic
     #113: List<String> = call #112(#111)
     #114: String = ","
     #115: String = string_join #113, #114
-    #116: None = @22(console_log)
+    #116: None = @22(console_format)
     #117: None = call #116(#107, #115)
     #118: String = "a"
     #119: String = "b"
@@ -188,7 +188,7 @@ module examples/typescript/end-to-end/202_inspected_type_parameter_stays_generic
     #165: List<Float> = %1
     #166: List<Float> = %0
     #167: Bool = JsStrictEq #165, #166
-    #168: None = @25(console_log)
+    #168: None = @25(console_format)
     #169: None = call #168(#164, #167)
     #170: List<Float> = %0
     #171: Float = 5.0

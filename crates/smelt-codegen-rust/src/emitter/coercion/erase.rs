@@ -640,13 +640,15 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Union(_)) => Ok(value_text.to_owned()),
             Some(Type::Future(item)) => self.promise_future_unknown_expr(value_text, *item),
-            // Same dynamic boundary as the operand-based erase above: route the
-            // generator through the prelude's `IntoSmeltUnknown` iterator
-            // adapter rather than failing emission.
-            Some(Type::Generator { .. }) => Ok(RustExpr::postfix_on(value.expr(), self.carrier_format(self.carrier()?, format_args!(
-                "{}.into_smelt_unknown()",
-                value.expr().cloned_value().tight()
-            )))),
+            // Genuine dynamic boundary: a generator crossing into source
+            // `unknown` is a live resumable state machine that no concrete
+            // type, generated union, or scoped generic can represent on the
+            // erased side. The runtime's `into_erased` reproduces the
+            // JavaScript iterator protocol (`next` → `{ value, done }` steps)
+            // over the same shared state machine.
+            Some(Type::Generator { .. }) => {
+                self.erased_generator(&value.expr().cloned_value(), ty)
+            }
             Some(Type::GeneratorResult { yield_ty, return_ty }) => {
                 self.erased_iterator_result_expr(&RustExpr::opaque(value.parenthesized_if_needed()), *yield_ty, *return_ty)
             }
@@ -883,7 +885,7 @@ impl FunctionEmitter<'_> {
         // declaration (`&T`), and the erasure adapter must call it with that
         // ABI whatever `T` is bound to here.
         let declared_fields = self.class_or_interface_fields(*name);
-        let fields = match self.structural_record_fields(target) {
+        let mut fields = match self.structural_record_fields(target) {
             Some(substituted) if substituted.len() == declared_fields.len() => substituted
                 .into_iter()
                 .zip(&declared_fields)
@@ -926,6 +928,11 @@ impl FunctionEmitter<'_> {
         // (`emitter::statics_frame`), never copied into the object.
         let frame = self.is_statics_frame_class(*name);
         let error_base = self.error_base_name(*name);
+        if error_base.is_some()
+            && let Some(class) = crate::classes::find_class(self.mir, *name)
+        {
+            crate::classes::place_error_name(self.mir, class, &mut fields);
+        }
         // A method's virtual slot (the stored closure a polymorphic class
         // dispatches through, `virtual_slots`) is not an own property in
         // JavaScript: the method lives on the prototype, and the erased

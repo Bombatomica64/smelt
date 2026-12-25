@@ -36,7 +36,7 @@ module examples/typescript/end-to-end/82_data_view_shared_buffer/input.ts (Modul
     #23: String = primitive_cast_string #22
     #24: ArrayBuffer = %1
     #25: String = primitive_cast_string #24
-    #26: None = @3(console_log)
+    #26: None = @3(console_format)
     #27: None = call #26(#23, #25)
     #28: SharedArrayBuffer = %0
     #29: Uint8Array = typed_array_new Uint8Array #28
@@ -50,7 +50,7 @@ module examples/typescript/end-to-end/82_data_view_shared_buffer/input.ts (Modul
     #37: Uint8Array = %2
     #38: ArrayBuffer = byte_array_buffer #37
     #39: Bool = instanceof #38, class0
-    #40: None = @4(console_log)
+    #40: None = @4(console_format)
     #41: None = call #40(#36, #39)
     #42: SharedArrayBuffer = %0
     #43: Float = 0.0
@@ -191,13 +191,13 @@ module examples/typescript/end-to-end/82_data_view_shared_buffer/input.ts (Modul
     #178: DataView = %5
     #179: List<String> = []
     #180: Float = len #179
-    #181: None = @18(console_log)
+    #181: None = @18(console_format)
     #182: None = call #181(#177, #180)
     #183: DataView = %5
     #184: String = object_to_string_tag #183
     #185: SharedArrayBuffer = %0
     #186: String = object_to_string_tag #185
-    #187: None = @19(console_log)
+    #187: None = @19(console_format)
     #188: None = call #187(#184, #186)
     #189: DataView = %5
     #190: Bool = instanceof #189, class4

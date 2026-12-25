@@ -509,8 +509,15 @@ fn callee_text(callee: &Callee) -> String {
         // dump: it is a property of the site's language, and printing it would
         // churn every fixture that logs an optional without telling a reader
         // anything the file path does not already say.
-        Callee::Builtin(BuiltinFn::ConsoleLog { stderr: false, .. }) => "@console_log".to_owned(),
-        Callee::Builtin(BuiltinFn::ConsoleLog { stderr: true, .. }) => "@console_error".to_owned(),
+        Callee::Builtin(BuiltinFn::ConsoleLog { stderr, args, .. }) => format!(
+            "@console_{}{}",
+            if *stderr { "error" } else { "log" },
+            match args {
+                crate::ConsoleArgs::Printed => "",
+                crate::ConsoleArgs::Format => "_format",
+                crate::ConsoleArgs::Spread => "_spread",
+            }
+        ),
         Callee::Builtin(BuiltinFn::ConsoleWrite) => "@console_write".to_owned(),
         Callee::Builtin(BuiltinFn::ConsoleErrorWrite) => "@console_error_write".to_owned(),
         Callee::Builtin(BuiltinFn::ErasedListWriteBack) => "@erased_list_write_back".to_owned(),

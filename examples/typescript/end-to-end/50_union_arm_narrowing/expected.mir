@@ -126,7 +126,7 @@ fn main (FuncId(4)) -> None
   bb3:
     %9 = call fn2(move %8) -> bb4
   bb4:
-    %10 = call @console_log(move %7, move %9) -> bb5
+    %10 = call @console_log_format(move %7, move %9) -> bb5
   bb5:
     %11 = call fn1(true) -> bb6
   bb6:
@@ -136,7 +136,7 @@ fn main (FuncId(4)) -> None
   bb8:
     %14 = call fn2(move %13) -> bb9
   bb9:
-    %15 = call @console_log(move %12, move %14) -> bb10
+    %15 = call @console_log_format(move %12, move %14) -> bb10
   bb10:
     %16 = call fn0(true) -> bb11
   bb11:
@@ -163,7 +163,7 @@ fn main (FuncId(4)) -> None
     %32 = move %2
     %33 = unknown_cast move %32 as t5
     %34 = blob_size move %33
-    %35 = call @console_log(move %28, move %31, move %34) -> bb16
+    %35 = call @console_log_format(move %28, move %31, move %34) -> bb16
   bb15:
     %36 = call @console_log("not a file") -> bb18
   bb16:

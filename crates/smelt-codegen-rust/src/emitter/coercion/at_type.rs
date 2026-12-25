@@ -74,7 +74,7 @@ impl FunctionEmitter<'_> {
     /// upstream of this function, and the annotation is only naming what the
     /// iterator really holds. Where the parameter IS spellable the entries keep
     /// it and so does this.
-    pub(super) fn collected_container_type(
+    pub(in crate::emitter) fn collected_container_type(
         &self,
         target: TypeId,
         scope: &RenderScope,
@@ -1768,6 +1768,10 @@ impl FunctionEmitter<'_> {
             )?
         {
             return Ok(adapter);
+        }
+        if self.builtin_value_at_record(source, target) {
+            let erased = self.erase_rendered(&value_text.cloned_value(), source)?;
+            return self.extract_rendered(&erased, target, scope);
         }
         // Last resort, after every structural rule above has declined: a value
         // asked for at `string` is its STRING CONVERSION. That is what

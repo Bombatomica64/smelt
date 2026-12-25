@@ -87,3 +87,22 @@ fn delete_answers() -> TestResult {
 fn reflect_delete_sealed() -> TestResult {
     verified_program("reflect_delete_sealed", &[]).map(drop)
 }
+
+/// Rule: a spread, `Object.assign` and an object rest copy the own properties of an
+/// instance into a plain object.
+///
+/// Behaviour, against Node: the copy of an instance, typed or behind `any`, of a
+/// subclass and of an object with a prototype has no class name when it is printed, alone
+/// and beside a text, has `Object.prototype`, is not the instance, and has none of its
+/// methods and getters.
+#[test]
+fn copied_instances() -> TestResult {
+    verified_program("copied_instances", &[]).map(drop)
+}
+
+/// An instance taken out of an untyped object at its class type is the instance
+/// the object holds: a method's write to a list and to a number both land there.
+#[test]
+fn typed_handle_on_untyped_instance() -> TestResult {
+    verified_program("typed_handle_on_untyped_instance", &[]).map(drop)
+}

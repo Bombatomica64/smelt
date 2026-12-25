@@ -1,0 +1,43 @@
+a { c: true, b: undefined }
+{ c: true, b: undefined }
+rest { c: true, b: undefined }
+{ c: true, b: undefined }
+x { c: true, b: undefined } true false false undefined undefined false false true
+[ 'c', 'b' ] {"c":true} [object Object] [object Object]
+held { c: true, b: 9 }
+{ c: true, b: 9 }
+x { c: true, b: 9 } true false false undefined undefined false false true
+[ 'c', 'b' ] {"c":true,"b":9} [object Object] [object Object]
+true true a
+any { a: 'a', b: 9 }
+{ a: 'a', b: 9 }
+x { a: 'a', b: 9 } true false false undefined undefined false false true
+[ 'a', 'b' ] {"a":"a","b":9} [object Object] [object Object]
+9 true
+sub { a: 'a', c: true, b: undefined }
+{ a: 'a', c: true, b: undefined }
+x { a: 'a', c: true, b: undefined } true false false undefined undefined false false true
+[ 'a', 'c', 'b' ] {"a":"a","c":true} [object Object] [object Object]
+spread { a: 'a', c: true, b: 9 }
+{ a: 'a', c: true, b: 9 }
+x { a: 'a', c: true, b: 9 } true false false undefined undefined false false true
+[ 'a', 'c', 'b' ] {"a":"a","c":true,"b":9} [object Object] [object Object]
+spreadAny { a: 'a', c: true, b: 9 }
+{ a: 'a', c: true, b: 9 }
+x { a: 'a', c: true, b: 9 } true false false undefined undefined false false true
+[ 'a', 'c', 'b' ] {"a":"a","c":true,"b":9} [object Object] [object Object]
+more { a: 'a', c: true, b: 9, z: 1 }
+{ a: 'a', c: true, b: 9, z: 1 }
+x { a: 'a', c: true, b: 9, z: 1 } true false false undefined undefined false false true
+[ 'a', 'c', 'b', 'z' ] {"a":"a","c":true,"b":9,"z":1} [object Object] [object Object]
+assign { a: 'a', c: true, b: 9 }
+{ a: 'a', c: true, b: 9 }
+x { a: 'a', c: true, b: 9 } true false false undefined undefined false false true
+[ 'a', 'c', 'b' ] {"a":"a","c":true,"b":9} [object Object] [object Object]
+a { c: true, b: 9 }
+param { c: true, b: 9 }
+{ c: true, b: 9 }
+x { c: true, b: 9 } true false false undefined undefined false false true
+[ 'c', 'b' ] {"c":true,"b":9} [object Object] [object Object]
+kid { q: 2 } undefined false true false
+kid2 { q: 2 } undefined false true false

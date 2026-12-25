@@ -29,11 +29,15 @@ pub(crate) fn emit_linked_function_impls(
     } else {
         ""
     };
+    output.push_str(&context.stored_shapes().impls_text(kind));
     // Two source signatures may share one Rust type, which takes one impl.
     let mut written = HashSet::new();
     let mut functions = context.linked_functions().iter().collect::<Vec<_>>();
     functions.sort_unstable_by_key(|function| function.0);
     for function in functions {
+        if context.stored_shapes().serve(mir, context, *function)? {
+            continue;
+        }
         let target = host_emitter
             .rust_type(*function, false, &TypeSubstitution::erased())?
             .into_string();
@@ -50,11 +54,18 @@ pub(crate) fn emit_linked_function_impls(
     if context.demand().has(Need::ArgumentAliases) {
         let linked = context.linked_functions();
         let mut erased = HashSet::new();
+        let held = held_types(mir);
         for index in 0..mir.types.all().len() {
             let Ok(ty) = u32::try_from(index).map(TypeId) else {
                 continue;
             };
-            if !linked.contains(&ty) && !is_container_of_functions(mir, ty, linked) {
+            if !linked.contains(&ty) && !is_container_of_functions(mir, ty, linked)
+                || context.stored_shapes().serve(mir, context, ty)?
+            {
+                continue;
+            }
+            // A field that may be absent erases what it holds itself.
+            if absent_erasure(mir, ty).is_some() && !held.contains(&ty) {
                 continue;
             }
             let target = host_emitter
@@ -95,15 +106,45 @@ fn container_erasure(mir: &Mir, ty: TypeId) -> Option<RustExpr> {
             "self.into_live_smelt_unknown_with(|value| value.clone().smelt_shared_erasure())"
                 .to_owned()
         }
-        Type::Optional(_, absence) => format!(
-            "self.map_or(SmeltUnknown::{}, {shared})",
-            match absence {
-                smelt_hir::Absence::Undefined => "Undefined",
-                smelt_hir::Absence::Null => "Null",
-            }
-        ),
+        Type::Optional(..) => format!("self.map_or({}, {shared})", absent_erasure(mir, ty)?),
         _ => return None,
     }))
+}
+
+/// The erased form of the absent value of the optional type `ty`; `None` when
+/// `ty` is no optional.
+pub(in crate::emitter) fn absent_erasure(mir: &Mir, ty: TypeId) -> Option<&'static str> {
+    if let Some(Type::Optional(_, absence)) = mir.types.get(ty) {
+        return Some(match absence {
+            smelt_hir::Absence::Undefined => "SmeltUnknown::Undefined",
+            smelt_hir::Absence::Null => "SmeltUnknown::Null",
+        });
+    }
+    None
+}
+
+/// The types some container of the program holds: a list's or a set's items, a
+/// map's or a dictionary's keys and values, a tuple's positions, the value of an
+/// optional.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "only the containers hold values of other types"
+)]
+fn held_types(mir: &Mir) -> HashSet<TypeId> {
+    let mut held = HashSet::new();
+    for ty in mir.types.all() {
+        match ty {
+            Type::List(item) | Type::Set(item) | Type::Optional(item, _) => {
+                held.insert(*item);
+            }
+            Type::JsMap(key, value) | Type::Dict(key, value) => {
+                held.extend([*key, *value]);
+            }
+            Type::Tuple(items) => held.extend(items.iter().copied()),
+            _ => {}
+        }
+    }
+    held
 }
 
 /// Whether `ty` is a container of functions of the set `linked`: like a function

@@ -465,14 +465,25 @@ pub(crate) fn bind_record_instantiation(
     record_type_params: &[Symbol],
     record_ty: TypeId,
 ) -> CalleeTypeParamBindings {
-    let mut bindings = unbound_bindings(record_type_params);
     let Some(Type::Class { args, .. }) = mir.types.get(record_ty) else {
         return unsupported_bindings(record_type_params, BindingUnsupportedReason::ShapeMismatch);
     };
     if args.len() != record_type_params.len() {
         return unsupported_bindings(record_type_params, BindingUnsupportedReason::ShapeMismatch);
     }
-    for (name, arg) in record_type_params.iter().zip(args) {
+    bind_to_arguments(mir, record_type_params, args)
+}
+
+/// Bind each of `type_params` to the type argument in `args` at its position. An
+/// argument that is itself a type parameter is one of the scope the record is
+/// named in.
+pub(crate) fn bind_to_arguments(
+    mir: &Mir,
+    type_params: &[Symbol],
+    args: &[TypeId],
+) -> CalleeTypeParamBindings {
+    let mut bindings = unbound_bindings(type_params);
+    for (name, arg) in type_params.iter().zip(args) {
         let observation = if matches!(mir.types.get(*arg), Some(Type::Never) | None) {
             TypeParamBinding::Erased
         } else {

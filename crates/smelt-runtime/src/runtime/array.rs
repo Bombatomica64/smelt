@@ -223,6 +223,8 @@ impl SmeltArray {
     //~ it can fill (`smelt_adopt_list`).
     // @smelt:if argument_aliases
     fn empty_view() -> ::std::rc::Rc<::std::cell::RefCell<Option<::std::rc::Rc<dyn SmeltLiveList>>>> { ::std::rc::Rc::new(::std::cell::RefCell::new(None)) }
+    //~ This array with such a cell.
+    fn with_empty_view(mut self) -> Self { self.live = Some(Self::empty_view()); self }
     // @smelt:end
     //~ Create an identity-bearing erased JavaScript array.
     fn new(values: Vec<SmeltUnknown>) -> Self { Self { identity: SmeltArrayIdentity::owned(smelt_next_object_id()), values: ::std::rc::Rc::new(::std::cell::RefCell::new(values)), /*@if live_arrays*/live: None/*@end*//*@if argument_aliases*/.or_else(|| Some(Self::empty_view()))/*@end*//*@if live_arrays*/, /*@end*/} }
@@ -324,7 +326,7 @@ impl<'smelt_array> IntoIterator for &'smelt_array SmeltArray { type Item = Smelt
 //~ Identity-registry keys are `Rc` addresses, so sharing relies on the
 //~ address-reuse guarantee in `callable_registry` (see
 //~ `callable_object_identity_runtime`).
-impl From<SmeltList<SmeltUnknown>> for SmeltArray { fn from(list: SmeltList<SmeltUnknown>) -> Self { /*@if argument_aliases*/if ::std::rc::Rc::strong_count(&list.values) == 1 { let id = list.id(); return Self { identity: SmeltArrayIdentity::owned(id), values: list.storage(), live: Some(Self::empty_view()) }; } /*@end*/SmeltArray::with_storage(list.id(), list.storage()) } }
+impl From<SmeltList<SmeltUnknown>> for SmeltArray { fn from(list: SmeltList<SmeltUnknown>) -> Self { let id = list.id(); SmeltArray::with_storage(id, list.storage())/*@if argument_aliases*/.with_empty_view()/*@end*/ } }
 //~ A callback that declares a list parameter receives it by shared reference
 //~ (see `callback_param_is_shared_reference`), so the erasure adapters need to
 //~ build an erased array from `&SmeltList` as well as from an owned one. The

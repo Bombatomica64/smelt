@@ -583,7 +583,15 @@ impl FunctionEmitter<'_> {
         let closure_return_ty = mir
             .types
             .stored(return_override.unwrap_or(closure.return_ty));
-        let closure_is_async = matches!(mir.types.get(closure.return_ty), Some(Type::Future(_)))
+        // The body of an `async function*` settles a `Result` at every step, so it
+        // can always fail, whatever its own statements do.
+        let async_generator = closure.is_generator
+            && matches!(
+                mir.types.get(closure.return_ty),
+                Some(Type::Generator { is_async: true, .. })
+            );
+        let closure_is_async = async_generator
+            || matches!(mir.types.get(closure.return_ty), Some(Type::Future(_)))
             || closure.blocks.iter().any(|block| {
                 matches!(block.terminator, Some(Terminator::Await { .. }))
                     || block.statements.iter().any(|statement| {
@@ -607,7 +615,7 @@ impl FunctionEmitter<'_> {
             is_async: closure_is_async,
             is_generator: closure.is_generator,
             is_test: false,
-            can_throw: closure.can_throw,
+            can_throw: closure.can_throw || async_generator,
             is_module_body: false,
             params: closure.params.clone(),
             rest: closure.rest,
@@ -755,7 +763,26 @@ impl FunctionEmitter<'_> {
                         return Ok(format!("{name}: {target_ty_text}", name = name.delimited()));
                     }
                     let by_ref = by_ref_prefix(index, local.ty);
-                    if !by_ref.is_empty() && (needs_mut || body_moves_into_static_block) {
+                    // A type that passes by value everywhere else is by reference
+                    // here because a generic class stores the function
+                    // (`crate::stored_callables`): the body uses the value.
+                    let takes_value =
+                        !by_ref.is_empty() && !emitter.param_type_is_by_shared_reference(local.ty);
+                    if takes_value
+                        && !needs_mut
+                        && matches!(
+                            emitter.mir.types.get(local.ty),
+                            Some(Type::Float | Type::Int | Type::Bool)
+                        )
+                    {
+                        return Ok(format!(
+                            "&{name}: &{local_ty_text}",
+                            name = name.delimited()
+                        ));
+                    }
+                    if !by_ref.is_empty()
+                        && (needs_mut || body_moves_into_static_block || takes_value)
+                    {
                         // The contextual `dyn Fn` passes this parameter by shared
                         // reference, but this particular closure body cannot use a
                         // borrow. Either it needs a MUTABLE binding — it reassigns the
@@ -926,8 +953,9 @@ impl FunctionEmitter<'_> {
                     )
                 } else {
                     let resume = FunctionEmitter::sync_generator_resume_closure(closure.can_throw);
+                    let [completion, body_completion, completing] = emitter.completion_cell();
                     format!(
-                        "|{params_text}| {{ {owned_param_prelude}{capture_lines} let smelt_generator_input = ::std::rc::Rc::new(::std::cell::RefCell::new(None)); let smelt_generator_producer_input = smelt_generator_input.clone(); let mut smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| {{ let smelt_generator_input = smelt_generator_producer_input; async move {{\n{body_text}    }} }}); SmeltGenerator{generator_turbofish}::new({resume}){erase_suffix} }}"
+                        "|{params_text}| {{ {owned_param_prelude}{capture_lines} let smelt_generator_input = ::std::rc::Rc::new(::std::cell::RefCell::new(None)); let smelt_generator_producer_input = smelt_generator_input.clone(); {completion}let mut smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| {{ let smelt_generator_input = smelt_generator_producer_input; {body_completion}async move {{\n{body_text}    }} }}); SmeltGenerator{generator_turbofish}::new({resume}){completing}{erase_suffix} }}"
                     )
                 }
             } else if is_async_block {

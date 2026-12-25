@@ -25,8 +25,8 @@ mod op_needs;
 
 use smelt_hir::Type;
 use smelt_mir::{
-    BasicBlock, Callee, Constant, LocalDecl, LocalId, Mir, Operand, Place, Read, Rvalue, Statement,
-    Terminator,
+    BasicBlock, Callee, ConsoleArgs, Constant, LocalDecl, LocalId, Mir, Operand, Place, Read,
+    Rvalue, Statement, Terminator,
 };
 use smelt_stdlib::{BackendDependency, ClassRuntime, StdlibClass};
 
@@ -252,6 +252,12 @@ declare_needs! {
     PyPrint,
     /// The lines of JavaScript's `console`.
     ConsoleLine,
+    /// A `console` format string that only the running program knows.
+    ConsoleFormat,
+    /// An argument of such a call that is no primitive: a directive reads it erased.
+    ConsoleFormatObject,
+    /// `util.inspect` at the depth a format directive asks for.
+    InspectStyles,
     /// Failed writes remembered until the turn of the event loop ends.
     OutputErrors,
     /// Text written to standard output or error as it is.
@@ -436,6 +442,10 @@ declare_needs! {
     /// The check of a linked list before a use of it inside a `try`
     /// (`smelt_list_check`, `Rvalue::ListCheck`).
     ListCheck,
+    /// A conversion to a record type whose members a string, an array, a
+    /// number or a function has (`{ length: number }`), read off the value
+    /// (`smelt_record_source`, `record_coercion::builtin_member_keys`).
+    BuiltinRecord,
     /// Typed deep equality of generated records (`SmeltDeepEq`,
     /// `crate::deep_equality`).
     DeepEq,
@@ -837,7 +847,30 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::ProcessStream,
         &[Need::Unknown, Need::StreamWrite, Need::TextEncoding],
     ),
-    (Need::ConsoleObject, &[Need::Unknown, Need::ConsoleLine]),
+    (
+        Need::ConsoleObject,
+        &[Need::Unknown, Need::ConsoleLine, Need::ConsoleFormatObject],
+    ),
+    (
+        Need::ConsoleFormat,
+        &[
+            Need::ConsoleLine,
+            Need::JsString,
+            Need::ParseNumber,
+            Need::StringToNumber,
+        ],
+    ),
+    (Need::InspectStyles, &[Need::JsString]),
+    (
+        Need::ConsoleFormatObject,
+        &[
+            Need::ConsoleFormat,
+            Need::InspectStyles,
+            Need::Unknown,
+            Need::DepSerdeJson,
+            Need::PanicRaise,
+        ],
+    ),
     (Need::StreamWrite, &[Need::ConsoleLine, Need::OutputErrors]),
     (
         Need::Sqlite,
@@ -1001,6 +1034,7 @@ pub(crate) struct CarrierUse {
 pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UnionArmExcluded,
     Need::AbsentRead,
+    Need::BuiltinRecord,
     Need::PanicRaise,
     Need::PanicRoute,
     Need::ListWalks,
@@ -1202,6 +1236,11 @@ impl RuntimeDemand {
                 closure.return_ty,
             );
         }
+        // `x.constructor` is the class value of the instance's class, which the
+        // runtime builds when the program does not name the class.
+        if !crate::class_observation::ObservedClasses::constructed_with_statics(mir).is_empty() {
+            demand.add(Need::ClassValue);
+        }
         // A class value converted to a typed dictionary is a live view of the
         // class (`SmeltClassStatics`), which the live-view runtime runs.
         if demand.has(Need::ClassValue)
@@ -1252,6 +1291,26 @@ impl RuntimeDemand {
         }
         if deep_equality.has_impls() {
             demand.add(Need::DeepEq);
+        }
+        demand.close();
+        // A class converts itself under a directive by its own methods. What
+        // its own type cannot draw or convert is erased, which only a program
+        // with the carrier has.
+        if demand.has(Need::InspectStyles) {
+            let (erased, throws) = crate::emitter::conversion_needs(mir);
+            if erased {
+                demand.add(Need::Unknown);
+            }
+            if throws {
+                demand.add(Need::PanicRoute);
+            }
+        }
+        if demand.has(Need::InspectStyles) && demand.has(Need::Unknown) {
+            demand.add(Need::ConsoleFormatObject);
+        }
+        // `%j` of a bigint throws.
+        if demand.has(Need::ConsoleFormat) && demand.has(Need::BigInt) {
+            demand.add(Need::PanicRaise);
         }
         demand.close();
         // With the carrier, every concrete union in the type table gets its
@@ -1863,6 +1922,22 @@ impl RuntimeDemand {
                         self.add(Need::ConsoleLine);
                     }
                 }
+                if let Terminator::Call {
+                    callee: Callee::Builtin(smelt_mir::BuiltinFn::ConsoleLog { args: read, .. }),
+                    args,
+                    ..
+                } = terminator
+                    && *read != ConsoleArgs::Printed
+                {
+                    self.add(Need::ConsoleFormat);
+                    let spread = *read == ConsoleArgs::Spread;
+                    if args
+                        .iter()
+                        .any(|arg| !is_scalar_argument(mir, locals, arg, spread))
+                    {
+                        self.add(Need::InspectStyles);
+                    }
+                }
                 // What a decorator printed when Python ran it, written again.
                 if let Terminator::Call {
                     callee:
@@ -1993,6 +2068,24 @@ impl RuntimeDemand {
             && python_sort_follows_cpython(mir, locals, sort_dest, value)
         {
             self.add(Need::PySort);
+        }
+        if let Rvalue::ConsoleText {
+            directive,
+            value: argument,
+        } = value
+        {
+            let ty = crate::place_types::operand_ty(mir, locals, argument);
+            let is = |wanted: fn(&smelt_hir::TypeInterner, smelt_hir::TypeId) -> bool| {
+                ty.is_some_and(|found| wanted(&mir.types, found))
+            };
+            if !is_scalar_argument(mir, locals, argument, false) {
+                self.add(Need::InspectStyles);
+            }
+            if !is(crate::emitter::is_format_object)
+                || !crate::emitter::is_drawn_directive(*directive)
+            {
+                self.add(Need::ConsoleFormat);
+            }
         }
         // A `JSON.stringify` typed `string | undefined` answers through the
         // helper that maps a value with no JSON text to `undefined`.
@@ -2385,6 +2478,77 @@ fn class_method_read_as_value(mir: &Mir, locals: &[LocalDecl], place: &Place) ->
             .and_then(|base_name| crate::classes::find_class(mir, base_name));
     }
     false
+}
+
+/// Whether a format directive reads `argument` as a primitive: a literal, a character
+/// of a text, an element of a typed array, or a place of such a type, or a list of them
+/// with `spread`. A place whose type is not known is read off an untyped value, which
+/// can be an object.
+fn is_scalar_argument(mir: &Mir, locals: &[LocalDecl], argument: &Operand, spread: bool) -> bool {
+    let Some(place) = argument.place() else {
+        return true;
+    };
+    if is_host_scalar(mir, locals, place) {
+        return true;
+    }
+    place_ty_at_arguments(mir, locals, place).is_some_and(|ty| {
+        let read = match mir.types.get(ty) {
+            Some(Type::List(item)) if spread => *item,
+            _ => ty,
+        };
+        crate::emitter::is_format_scalar(&mir.types, read)
+    })
+}
+
+/// Whether `place` is a character of a text, an element of a typed array or a property
+/// of a `RegExp`: primitives whose type no record of the program declares.
+fn is_host_scalar(mir: &Mir, locals: &[LocalDecl], place: &Place) -> bool {
+    if let Place::Index { base, .. } = place {
+        return crate::place_types::local_ty(mir, locals, *base)
+            .and_then(|ty| mir.types.get(ty))
+            .is_some_and(|ty| ty.is_text() || is_typed_array(mir, ty));
+    }
+    let (Place::Field { field, .. }
+    | Place::Global {
+        projection: smelt_mir::GlobalProjection::Field(field),
+        ..
+    }) = place
+    else {
+        return false;
+    };
+    let owner = crate::place_types::owner_ty(mir, locals, place).and_then(|ty| mir.types.get(ty));
+    matches!(owner, Some(Type::Class { name, .. })
+        if stdlib_class_of_class_symbol(mir, *name)
+            == Some(StdlibClass::RegExp))
+        && mir
+            .symbols
+            .get(*field)
+            .is_some_and(|name| smelt_stdlib::regexp_member(name).is_some())
+}
+
+/// Whether `ty` is a typed array, whose elements are numbers.
+fn is_typed_array(mir: &Mir, ty: &Type) -> bool {
+    matches!(ty, Type::Class { name, .. }
+        if mir.symbols.get(*name).is_some_and(smelt_stdlib::is_typed_array_class_name))
+}
+
+/// The type of the slot `place` names, at the type arguments of the record it is in:
+/// `first` of a `Slot<string, number>` is a `string`.
+fn place_ty_at_arguments(
+    mir: &Mir,
+    locals: &[LocalDecl],
+    place: &Place,
+) -> Option<smelt_hir::TypeId> {
+    let declared = crate::place_types::place_ty(mir, locals, place)?;
+    let owner = crate::place_types::owner_ty(mir, locals, place).and_then(|ty| mir.types.get(ty));
+    let Some(Type::Class { name, args }) = owner else {
+        return Some(declared);
+    };
+    let params = crate::structural_views::record_type_params(mir, *name);
+    let bound = crate::generic_bindings::CalleeTypeParamBindings::stated(
+        params.into_iter().zip(args.iter().copied()),
+    );
+    crate::generic_bindings::substituted_type_id(mir, declared, &bound)
 }
 
 /// Whether `value`, assigned to `dest`, is a Python sort the emitter writes

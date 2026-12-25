@@ -1,0 +1,8 @@
+a,b,c,name {"a":1,"b":2,"c":3,"name":"A2"} a,b,c,name a,1|b,2|c,3|name,A2
+a,b,c,name,d,e {"a":1,"b":2,"c":3,"name":"A3","d":4,"e":5} a,b,c,name,d,e a,1|b,2|c,3|name,A3|d,4|e,5
+b,name,c {"b":1,"name":"B1","c":2} b,name,c b,1|name,B1|c,2
+b,name,c,d {"b":1,"name":"B2","c":2,"d":3} b,name,c,d b,1|name,B2|c,2|d,3
+status,name {"status":4,"name":"C1"} status,name status,4|name,C1
+status,name,extra {"status":5,"name":"C1","extra":"x"} status,name,extra status,5|name,C1|extra,x
+a,name {"a":1,"name":"late"} a,name a,1|name,late
+status,name,extra {"status":6,"name":"C1","extra":"x"} 6,C1,x

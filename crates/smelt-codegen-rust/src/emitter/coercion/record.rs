@@ -1,6 +1,7 @@
 //! Record-shaped coercion: a generated record's crossings to and from the
 //! erased carrier, field by field.
 
+use crate::emitter::SMELT_CALL;
 use crate::rust::RustExpr;
 use std::collections::{HashMap, HashSet};
 
@@ -344,13 +345,14 @@ pub(crate) fn type_round_trips_with(
 /// Whether a record FIELD of type `ty` is restored when its record is rebuilt
 /// from an erased object (`SmeltFromUnknown` of a generated record).
 ///
-/// Everything that round trips except a function. A field left out keeps its
+/// Everything that round trips, a container of functions included. A function
+/// itself is restored by [`emit_function_field`]. A field left out keeps its
 /// `Default`, which loses the value: a class instance recovered
 /// as a generic's `T` had an epoch date, an empty pattern and a hollow nested
 /// instance. A nested reference record hands its live cell back through the
 /// origin its erasure stamped, so restoring it does not fork it.
 pub(crate) fn field_recovers_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId) -> bool {
-    rebuilds_from_unknown(mir, context, ty, Recovery::RoundTrip(&HashSet::new()))
+    type_round_trips_unknown(mir, context, ty)
 }
 
 /// Which values [`rebuilds_from_unknown`] admits.
@@ -486,7 +488,15 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                     }
                     fn_writer.line("let mut result = Self::default();");
                     let record_text = name.to_owned();
-                    fn_writer.block("if let SmeltUnknown::Object(object) = value.clone()", |body| {
+                    // A value that is not an object is one of these records only when
+                    // it has the members (`builtin_member_keys`).
+                    let keys = builtin_member_keys(mir, fields);
+                    let head = if keys.is_some() { "" } else { "if let SmeltUnknown::Object(object) = value.clone()" };
+                    fn_writer.block(head, |body| {
+                        if let Some(members) = &keys {
+                            // No program name is in scope here for `object` to hide.
+                            body.line(["let object = ", &record_source_expr(context, &record_text, "&value", members), ";"].concat());
+                        }
                         // The object's own keys the record type does not
                         // declare stay the record's (`crate::json_extras`).
                         if let Some(owner) = presence_owner
@@ -617,16 +627,74 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                             }
                         }
                     });
-                    // `else` of the object test: the value is not a record.
-                    fn_writer.block("else", |absent| {
-                        absent.line(format!("smelt_throw_not_a_record({name:?}, &value);"));
-                    });
+                    if keys.is_none() {
+                        fn_writer.block("else", |absent| {
+                            absent.line(format!("smelt_throw_not_a_record({name:?}, &value);"));
+                        });
+                    }
                     fn_writer.line("result");
                 },
             );
         },
     );
     Ok(())
+}
+
+/// The members a conversion to a record with `fields` reads off a value that is
+/// not an object, or `None` when no such value is one of these records: every
+/// required member has to be one that a string, an array, a number, a function
+/// or a promise has, and at least one member has to be (`{ length: number }`,
+/// not `{ id: number }`). A record with a call slot is a function, whose other
+/// members are its own properties.
+pub(crate) fn builtin_member_keys<'mir>(
+    mir: &'mir Mir,
+    fields: &[smelt_mir::MirField],
+) -> Option<Vec<&'mir str>> {
+    // A private field makes the class nominal: only its own instances fit.
+    if !fields
+        .iter()
+        .all(|field| matches!(field.visibility, smelt_hir::Visibility::Public))
+    {
+        return None;
+    }
+    let members = fields
+        .iter()
+        .map(|field| {
+            let key = mir
+                .names
+                .get(field.name)
+                .or_else(|| mir.symbols.get(field.name))?;
+            // Only a member that may be `undefined` may be missing.
+            let required = !matches!(
+                mir.types.get(field.ty),
+                Some(Type::Optional(_, smelt_hir::Absence::Undefined))
+            );
+            Some((key, required))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let is_a_record_of = |has: &dyn Fn(&str) -> bool| {
+        members.iter().any(|(key, _)| has(key))
+            && members.iter().all(|(key, required)| !required || has(key))
+    };
+    (members.iter().any(|(key, _)| *key == SMELT_CALL)
+        || smelt_stdlib::BUILTIN_VALUE_KINDS
+            .iter()
+            .any(|kind| is_a_record_of(&|key| kind.has_member(key))))
+    .then(|| members.iter().map(|(key, _)| *key).collect())
+}
+
+/// The erased object the record type `record` with the members `keys`
+/// ([`builtin_member_keys`]) is converted from, given `value`, a reference to the
+/// erased value: the object itself, or the members JavaScript reads off any
+/// other value (`smelt_record_source`).
+pub(crate) fn record_source_expr(
+    context: &EmitContext,
+    record: &str,
+    value: &str,
+    keys: &[&str],
+) -> String {
+    context.note_emitted_need(crate::runtime_demand::Need::BuiltinRecord);
+    format!("smelt_record_source({record:?}, {value}, &{keys:?})")
 }
 
 /// The conversions of each accessor field among `fields`, those of the record
@@ -810,6 +878,17 @@ pub(crate) fn function_field_text(
         Some(Type::Optional(inner, _)) => *inner,
         _ => ty,
     };
+    // A slot a subclass redeclares is stored at the type of the class that has it.
+    let stored_ty = class
+        .and_then(|own| {
+            crate::class_polymorphism::redeclared_field_storage(
+                mir,
+                context.polymorphic_classes(),
+                own,
+                field.name,
+            )
+        })
+        .unwrap_or(field.ty);
     let inherited = class.and_then(|own| {
         let storing = emitter.nested_slot_level(own, field.name);
         crate::classes::inherited_generic_slot(mir, own, storing, field.name)
@@ -826,16 +905,16 @@ pub(crate) fn function_field_text(
             }
             emitter.extract_function_with_bindings(&value, present(declared), function, &bindings)
         }
-        _ => match mir.types.get(present(field.ty)) {
+        _ => match mir.types.get(present(stored_ty)) {
             Some(Type::Function(function))
                 if matches!(
                     mir.types.get(function.return_ty),
                     Some(Type::Generator { .. } | Type::GeneratorResult { .. })
                 ) =>
             {
-                emitter.restored_function(&value, present(field.ty), function)
+                emitter.restored_function(&value, present(stored_ty), function)
             }
-            _ => emitter.extract_rendered(&value, present(field.ty), &emitter.render_scope()),
+            _ => emitter.extract_rendered(&value, present(stored_ty), &emitter.render_scope()),
         },
     })?;
     Ok(Some(converted.into_string()))
@@ -1081,7 +1160,9 @@ pub(crate) fn erased_function_field_expr(
     value_text: &RustExpr,
     ty: TypeId,
 ) -> Option<RustExpr> {
-    if let Some(container) = erased_function_container_expr(mir, context, value_text, ty) {
+    if let Some(container) =
+        erased_function_container_expr(mir, context, scoped_type_params, value_text, ty)
+    {
         return Some(container);
     }
     let (optional, function_ty) = match mir.types.get(ty)? {
@@ -1170,20 +1251,36 @@ pub(crate) fn erased_function_field_expr(
 }
 
 /// The erased form of a field that is a container of functions
-/// (`hooks: Map<string, Handler>`), where the program shares those with its
-/// erased calls: a live view of the field, as a method called through an erased
-/// value gets and keeps it.
+/// (`hooks: Map<string, Handler>`): what the container is at `unknown`
+/// anywhere else. Where the program shares its containers with erased calls it
+/// is a live view of the field, as a method called through an erased value gets
+/// and keeps it.
 fn erased_function_container_expr(
     mir: &Mir,
     context: &EmitContext,
+    scoped_type_params: &HashSet<smelt_hir::Symbol>,
     value_text: &RustExpr,
     ty: TypeId,
 ) -> Option<RustExpr> {
-    let shared = context
+    if !super::super::is_container_of_functions(mir, ty, context.linked_functions()) {
+        return None;
+    }
+    if context
         .demand()
         .has(crate::runtime_demand::Need::ArgumentAliases)
-        && super::super::is_container_of_functions(mir, ty, context.linked_functions());
-    shared.then(|| value_text.postfix(".smelt_shared_erasure()"))
+    {
+        // Only the container has an erased form of its own to share.
+        return Some(match super::super::absent_erasure(mir, ty) {
+            Some(absent) => value_text.postfix(format!(
+                ".map_or({absent}, |smelt_present| smelt_present.smelt_shared_erasure())"
+            )),
+            None => value_text.postfix(".smelt_shared_erasure()"),
+        });
+    }
+    let host = mir.functions.first()?;
+    let emitter =
+        FunctionEmitter::for_generated_item(mir, context, host, scoped_type_params.clone()).ok()?;
+    emitter.erase_rendered(value_text, ty).ok()
 }
 
 /// Whether a value of `ty` holds a function anywhere inside it.

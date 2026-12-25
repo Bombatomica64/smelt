@@ -289,6 +289,10 @@ impl FunctionEmitter<'_> {
                     .structural_record_fields(instance_ty)
                     .and_then(|fields| fields.into_iter().find(|field| field.name == slot))
                 {
+                    // Bound at the type the slot is stored at.
+                    Some(_) if self.redeclared_field_storage(instance_ty, slot).is_some() => {
+                        substituted_closure
+                    }
                     Some(field) => self
                         .record_slot_abi_adapter(&substituted_closure, instance_ty, &field)?
                         .unwrap_or(substituted_closure),
@@ -326,6 +330,33 @@ impl FunctionEmitter<'_> {
         } else {
             TypeSubstitution::erased()
         }
+    }
+
+    /// The method `function` of an instance of `source` as a function of its
+    /// parameters after the receiver.
+    fn method_callable_type(
+        &self,
+        source: TypeId,
+        function: &MirFunction,
+    ) -> Result<smelt_hir::FunctionType, EmitError> {
+        let params = function
+            .params
+            .iter()
+            .skip(1)
+            .map(|param| {
+                let declared = self.function_local_decl(function, *param)?.ty;
+                Ok(self.source_method_substituted_ty(source, function, declared))
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?;
+        Ok(smelt_hir::FunctionType {
+            params,
+            rest: function.rest.and_then(|index| index.checked_sub(1)),
+            required_params: None,
+            mutable_params: Vec::new(),
+            return_ty: function.return_ty,
+            is_async: function.is_async,
+            may_throw: false,
+        })
     }
 
     /// The slot closure behind [`Self::virtual_method_storage_field_expr`],
@@ -414,7 +445,12 @@ impl FunctionEmitter<'_> {
         let Some(function_ty) = self
             .structural_record_fields(target)
             .and_then(|fields| fields.into_iter().find(|field| field.name == method))
-            .and_then(|field| self.optional_callable(field.ty).1)
+            // A subclass that narrows what the method returns shares the slot of
+            // the class that stores it, at that class's type.
+            .and_then(|field| {
+                let stored = self.redeclared_field_storage(target, method);
+                self.optional_callable(stored.unwrap_or(field.ty)).1
+            })
         else {
             return Ok(None);
         };
@@ -563,13 +599,42 @@ impl FunctionEmitter<'_> {
         } else {
             source_function.params.len().saturating_sub(1)
         };
+        // The method as its own parameters take the slot's arguments, where the
+        // two do not match one by one: an override may collect in a rest
+        // parameter what the base names, name what the base collects, or take more.
+        let regrouped = (!dispatches_to_source_field)
+            .then(|| self.method_callable_type(source, source_function))
+            .transpose()?
+            .filter(|own| {
+                own.rest != function_ty.rest || own.params.len() > function_ty.params.len()
+            });
+        let is_regrouped = |index: usize| {
+            regrouped.as_ref().filter(|own| {
+                own.rest == Some(index)
+                    || function_ty.rest.is_some_and(|rest| index >= rest)
+                    || index >= function_ty.params.len()
+            })
+        };
         let mut arg_preludes = Vec::new();
-        let args = function_ty
-            .params
-            .iter()
-            .take(source_arity)
-            .enumerate()
-            .map(|(index, target_param)| {
+        let args = (0..source_arity)
+            .map(|index| {
+                if let Some(own) = is_regrouped(index)
+                    && let Some(param) = own.params.get(index)
+                {
+                    let argument = self.forwarded_adapter_argument(
+                        own,
+                        function_ty,
+                        index,
+                        *param,
+                        None,
+                        &field_substitution,
+                        false,
+                    )?;
+                    return Ok(RustExpr::opaque(argument));
+                }
+                let Some(target_param) = function_ty.params.get(index) else {
+                    return Err(EmitError::new("a virtual method slot lacks a parameter"));
+                };
                 let source_param = if dispatches_to_source_field {
                     *target_param
                 } else {
@@ -679,7 +744,14 @@ impl FunctionEmitter<'_> {
         let source_return_ty = if dispatches_to_source_field {
             function_ty.return_ty
         } else {
-            self.source_method_return_ty(source, source_function)
+            let settled = self.source_method_return_ty(source, source_function);
+            // An async method declares what its promise settles with, and
+            // answers the promise.
+            if source_function.is_async && !source_function.is_generator {
+                self.mir.types.intern_late(Type::Future(settled))
+            } else {
+                settled
+            }
         };
         // An error leaves through the slot's `Result`, or as the panic a `try`
         // around the slot's call catches.

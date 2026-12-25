@@ -1318,6 +1318,22 @@ fn callback_only_params_are_pinned_at_every_call_site(
     true
 }
 
+/// Whether the type of a value parameter of `function` pins its type parameter
+/// `name`.
+fn spelled_by_a_parameter(
+    mir: &Mir,
+    function: &MirFunction,
+    elision: &TypeParamElision,
+    name: Symbol,
+) -> bool {
+    function.params.iter().any(|param| {
+        id_index(param.0, "local index does not fit usize")
+            .ok()
+            .and_then(|index| function.locals.get(index))
+            .is_some_and(|local| type_param_preserved_in_emitted_type(mir, elision, local.ty, name))
+    })
+}
+
 /// Whether `name`, a type parameter of `function`, is inferable ONLY through
 /// an owned callback (`Rc<dyn Fn(..)>`, [`type_param_inferable_through_callback`]):
 /// no value parameter spells it, and neither a borrowed `&F{n}` callback nor an
@@ -1339,13 +1355,7 @@ fn inferable_only_through_owned_callback(
     elision: &TypeParamElision,
     name: Symbol,
 ) -> bool {
-    let directly = function.params.iter().any(|param| {
-        id_index(param.0, "local index does not fit usize")
-            .ok()
-            .and_then(|index| function.locals.get(index))
-            .is_some_and(|local| type_param_preserved_in_emitted_type(mir, elision, local.ty, name))
-    });
-    !directly
+    !spelled_by_a_parameter(mir, function, elision, name)
         && callback_position_of(
             mir,
             function,
@@ -1367,12 +1377,48 @@ fn inferable_only_through_owned_callback(
         .is_some()
 }
 
+/// Whether the only place `function` infers `name` from is a callback that takes
+/// the rest of its arguments as a list of a type parameter
+/// (`(...args: T[]) => R`).
+fn inferable_only_through_rest_callback(
+    mir: &Mir,
+    function: &MirFunction,
+    owned: &HashSet<(FuncId, LocalId)>,
+    elision: &TypeParamElision,
+    name: Symbol,
+) -> bool {
+    let ty_of = |param: &LocalId| {
+        let index = id_index(param.0, "local index does not fit usize").ok()?;
+        function.locals.get(index).map(|local| local.ty)
+    };
+    if spelled_by_a_parameter(mir, function, elision, name) {
+        return false;
+    }
+    let shapes = CallbackShapes::BorrowedOrOwned;
+    callback_position_of(mir, function, owned, elision, name, shapes)
+        .and_then(|index| function.params.get(index))
+        .and_then(ty_of)
+        .is_some_and(|ty| {
+            let Some(Type::Function(callback)) = mir.types.get(ty) else {
+                return false;
+            };
+            let rest = callback.rest.and_then(|slot| callback.params.get(slot));
+            matches!(
+                rest.and_then(|slot| mir.types.get(*slot)),
+                Some(Type::List(item))
+                    if matches!(mir.types.get(*item), Some(Type::TypeParam { .. }))
+            )
+        })
+}
+
 /// Whether the lift of `lifted`, the parameters of `function` the gate passed,
 /// is judged per parameter by MIR opacity rather than by the body-cleanliness
 /// trial: a partial lift (the parameters that did not lift put erased tokens in
 /// the body by design), one with a parameter only an owned callback infers
-/// ([`inferable_only_through_owned_callback`]), or one with a parameter whose
-/// bound names no member (`T extends object`, `K extends PropertyKey`, see
+/// ([`inferable_only_through_owned_callback`]) or one over a list of a type
+/// parameter ([`inferable_only_through_rest_callback`]: `R` of
+/// `(...args: T[]) => R`, which must not take `T` down with it when the body
+/// leaves holes in an `R[]`), or one with a parameter whose bound names no member (`T extends object`, `K extends PropertyKey`, see
 /// [`crate::bound_traits::constraint_names_no_member`]). That last one
 /// erased whole before such bounds lifted, so its OTHER parameters were
 /// already judged as a partial lift; the trial would now demote them all
@@ -1388,9 +1434,10 @@ pub(crate) fn lift_judged_by_mir_opacity(
     lifted: &HashSet<Symbol>,
 ) -> bool {
     lifted.len() < function.type_params.len()
-        || lifted
-            .iter()
-            .any(|&name| inferable_only_through_owned_callback(mir, function, owned, elision, name))
+        || lifted.iter().any(|&name| {
+            inferable_only_through_owned_callback(mir, function, owned, elision, name)
+                || inferable_only_through_rest_callback(mir, function, owned, elision, name)
+        })
         || function.type_params.iter().any(|param| {
             param.constraint.is_some()
                 && lifted.contains(&param.name)

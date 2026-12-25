@@ -12,6 +12,16 @@ use crate::ty::TypeInterner;
 pub const CONSOLE_LOG_SYMBOL: &str = "console_log";
 /// Symbol name used for `console.error` and `console.warn`.
 pub const CONSOLE_ERROR_SYMBOL: &str = "console_error";
+/// [`CONSOLE_LOG_SYMBOL`] whose first argument may be a format string that
+/// only the running program knows.
+pub const CONSOLE_FORMAT_SYMBOL: &str = "console_format";
+/// [`CONSOLE_ERROR_SYMBOL`] whose first argument may be such a format string.
+pub const CONSOLE_ERROR_FORMAT_SYMBOL: &str = "console_error_format";
+/// [`CONSOLE_FORMAT_SYMBOL`] whose one argument is the list of the arguments
+/// (`console.log("a", ...rest)`).
+pub const CONSOLE_SPREAD_SYMBOL: &str = "console_spread";
+/// [`CONSOLE_ERROR_FORMAT_SYMBOL`] whose one argument is that list.
+pub const CONSOLE_ERROR_SPREAD_SYMBOL: &str = "console_error_spread";
 /// Internal exact stdout write builtin used for specialization replay.
 pub const CONSOLE_WRITE_SYMBOL: &str = "console_write";
 /// Internal exact stderr write builtin used for specialization replay.

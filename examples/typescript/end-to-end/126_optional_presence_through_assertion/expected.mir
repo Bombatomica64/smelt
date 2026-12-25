@@ -202,7 +202,7 @@ fn main (FuncId(4)) -> None
     %38 = copy %4.field14
     %38["k"] = "v"
     %39 = copy %4.field14?.["k"]
-    %40 = call @console_log(copy %4.field2, copy %4.field3, move %39) -> bb19
+    %40 = call @console_log_format(copy %4.field2, copy %4.field3, move %39) -> bb19
   bb19:
     return undefined
 

@@ -671,10 +671,15 @@ impl FunctionEmitter<'_> {
         let Some(Type::List(rest_item)) = self.mir.types.get(*rest_param) else {
             return Ok(None);
         };
-        if !matches!(
-            self.mir.types.get(*rest_item),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Never)
-        ) {
+        // A type parameter this body spells keeps its own type.
+        let takes_erased = match self.mir.types.get(*rest_item) {
+            Some(Type::Unknown | Type::Never) => true,
+            Some(Type::TypeParam { .. }) => {
+                self.list_items_render_as_unknown(*rest_param, &self.render_scope())
+            }
+            _ => false,
+        };
+        if !takes_erased {
             return Ok(None);
         }
         // When producing an owned value (not a borrowed `&` argument) and the
@@ -687,13 +692,23 @@ impl FunctionEmitter<'_> {
         if !borrowed && self.is_erased_unknown_rest_function(source) && !source.may_throw {
             return Ok(None);
         }
-        let function_text = self.operand_expr(operand)?;
         let is_borrowed_param = match operand {
             Operand::Copy(place) | Operand::Move(place) => {
                 self.is_function_parameter_place(place)?
             }
             Operand::Const(_) => false,
         };
+        // Nor is there anything to adapt between two types that render alike
+        // (`(...args: any[]) => any` returned as a `(...args: U[]) => V` whose
+        // `U` stays erased): the function itself fills the slot.
+        if !borrowed && !is_borrowed_param && source.may_throw == target_function.may_throw {
+            let scope = self.current_function_type_params();
+            let lexical = TypeSubstitution::lexical(&scope);
+            if self.is_same_rust_function(source, target_function, &scope, &lexical)? {
+                return Ok(None);
+            }
+        }
+        let function_text = self.operand_expr(operand)?;
         let args =
             self.function_args_from_smelt_args_text(source, ErasedCallTargetAbi::Declared)?;
         let callback_text = if is_borrowed_param {
@@ -897,9 +912,7 @@ impl FunctionEmitter<'_> {
         param_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let scope = self.render_scope();
-        if let Some(Type::TypeParam { name }) = self.mir.types.get(param_ty)
-            && !scope.spells(*name)
-        {
+        if self.is_unspelled(param_ty) {
             return Ok(RustExpr::atom(self.carrier_format(
                 self.carrier()?,
                 format_args!(
@@ -909,6 +922,16 @@ impl FunctionEmitter<'_> {
             )));
         }
         self.extract_rendered(item, param_ty, &scope)
+    }
+
+    /// Whether `ty` is a type parameter with no Rust name here, or an optional
+    /// or a list of one.
+    fn is_unspelled(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::TypeParam { name }) => !self.render_scope().spells(*name),
+            Some(Type::Optional(inner, _) | Type::List(inner)) => self.is_unspelled(*inner),
+            _ => false,
+        }
     }
 
     /// The typed list a rest parameter at `index` takes from an erased argument
@@ -923,7 +946,7 @@ impl FunctionEmitter<'_> {
             return Ok(format!("{rest}.collect::<SmeltList<_>>()"));
         }
         let item = RustExpr::path("smelt_value");
-        let item_text = self.extract_rendered(&item, item_ty, &self.render_scope())?;
+        let item_text = self.erased_argument_at_param_expr(&item, item_ty)?;
         Ok(format!(
             "{rest}.map(|smelt_value| {item_text}).collect::<SmeltList<_>>()",
             item_text = item_text.delimited()
@@ -966,10 +989,19 @@ impl FunctionEmitter<'_> {
                     format_args!("smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Null)"),
                 ));
                 let value = self.erased_argument_at_param_expr(&item, *param_ty)?;
-                let arg = if function
+                let may_be_omitted = function
                     .required_params
-                    .is_some_and(|required_params| index >= required_params)
-                {
+                    .is_some_and(|required_params| index >= required_params);
+                let arg = if may_be_omitted && self.is_unspelled(*param_ty) {
+                    let absent = RustExpr::chain(self.carrier_format(
+                        self.carrier()?,
+                        format_args!(
+                            "smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
+                        ),
+                    ));
+                    self.erased_argument_at_param_expr(&absent, *param_ty)?
+                        .into_string()
+                } else if may_be_omitted {
                     let default = self.default_value(*param_ty)?;
                     format!(
                         "if smelt_args.get({index}).is_some() {{ {value} }} else {{ {default} }}",
@@ -1665,7 +1697,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The argument an adapter forwards to source parameter `index`: its own parameter converted, the rest list, or the default for a surplus parameter.
-    fn forwarded_adapter_argument(
+    pub(in crate::emitter) fn forwarded_adapter_argument(
         &self,
         source: &FunctionType,
         target_function: &FunctionType,

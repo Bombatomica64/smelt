@@ -111,7 +111,12 @@ impl FunctionEmitter<'_> {
             receiver_ty,
             field,
         )?;
-        self.settled_read(read, self.field_access_type(receiver_ty, field)?)
+        // A slot a subclass redeclares is stored, and read, at its base's type.
+        let read_ty = match self.redeclared_field_storage(receiver_ty, field) {
+            Some(stored) => stored,
+            None => self.field_access_type(receiver_ty, field)?,
+        };
+        self.settled_read(read, read_ty)
     }
 
     /// The type a read of `field` answers when a getter of `receiver_ty` runs.

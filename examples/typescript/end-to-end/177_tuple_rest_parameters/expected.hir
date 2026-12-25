@@ -37,7 +37,7 @@ module examples/typescript/end-to-end/177_tuple_rest_parameters/input.ts (Module
     #20: String = "ab"
     #21: Float = 2.0
     #22: String = #18.put(#20, #21)
-    #23: None = @14(console_log)
+    #23: None = @14(console_format)
     #24: None = call #23(#8, #12, #17, #22)
     #25: fn(String, ...Float) -> String = %1
     #26: String = "h"
@@ -57,7 +57,7 @@ module examples/typescript/end-to-end/177_tuple_rest_parameters/input.ts (Module
     #40: String = block BlockId(3)
     #41: fn(String, Optional<Float>) -> String = @4(pair)
     #42: String = call #41(#40, #39)
-    #43: None = @15(console_log)
+    #43: None = @15(console_format)
     #44: None = call #43(#28, #32, #42)
     #45: Ctx = new Ctx()
     #46: Ctx = %5
@@ -81,7 +81,7 @@ module examples/typescript/end-to-end/177_tuple_rest_parameters/input.ts (Module
     #64: String = "x"
     #65: fn(String, Optional<Float>, Optional<String>) -> String = assert_type #60
     #66: String = closure_call #65(#62, #63, #64)
-    #67: None = @16(console_log)
+    #67: None = @16(console_format)
     #68: None = call #67(#51, #58, #66)
   stmts
     s0: let %0: fn(String, Float, ...Bool) -> String = #0

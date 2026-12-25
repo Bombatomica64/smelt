@@ -129,10 +129,35 @@ fn emit_slot(
             }
             Ok(())
         }
+        "class_value_builders" => {
+            for line in class_value_builders(mir, context)? {
+                writer.line(line);
+            }
+            Ok(())
+        }
         _ => Err(EmitError::new(format!(
             "the runtime names an unknown slot `{slot}`"
         ))),
     }
+}
+
+/// The rows of the runtime's `SMELT_CLASS_VALUE_BUILDERS`: for each class
+/// `x.constructor` may answer that has statics, its tag and a closure building
+/// its class value.
+fn class_value_builders(mir: &Mir, context: &EmitContext) -> Result<Vec<String>, EmitError> {
+    let mut rows = Vec::new();
+    for class in crate::class_observation::ObservedClasses::constructed_with_statics(mir) {
+        let Some(tag) = mir
+            .names
+            .get(class.name)
+            .or_else(|| mir.symbols.get(class.name))
+        else {
+            continue;
+        };
+        let value = emitter::FunctionEmitter::class_value_text(mir, context, class.name)?;
+        rows.push(format!("        ({tag:?}, || {value}),"));
+    }
+    Ok(rows)
 }
 
 /// The table rows of the runtime's `smelt_program_class`: one per class tag
@@ -295,6 +320,11 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // erases: the views live in the carrier's block, and a wholly typed
         // program must not pull the carrier in for them.
         "live_containers" => Some(demand.has(Need::LiveContainers) && demand.has(Need::Unknown)),
+        "json_quote" => Some(
+            demand.has(Need::ConsoleFormat)
+                || demand.has(Need::InspectStyles)
+                || demand.has(Need::DepSerdeJson) && demand.has(Need::Unknown),
+        ),
         // What a live view shows inside itself is live too, where the program
         // erases a container or adopts one as an argument of an erased call.
         "nested_containers" => Some(
@@ -456,6 +486,9 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "output_errors" => Need::OutputErrors,
         "stream_write" => Need::StreamWrite,
         "process_stream" => Need::ProcessStream,
+        "console_format" => Need::ConsoleFormat,
+        "console_format_object" => Need::ConsoleFormatObject,
+        "inspect_styles" => Need::InspectStyles,
         "console_object" => Need::ConsoleObject,
         "event_emitter" => Need::EventEmitter,
         "http_server" => Need::HttpServer,
@@ -481,6 +514,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_json_loads" => Need::PyJsonLoads,
         "py_json_indent" => Need::PyJsonIndent,
         "list_check" => Need::ListCheck,
+        "builtin_record" => Need::BuiltinRecord,
         "binding" => Need::Binding,
         "binding_tdz" => Need::BindingTdz,
         "binding_py" => Need::BindingPy,

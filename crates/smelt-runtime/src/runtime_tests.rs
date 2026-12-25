@@ -914,6 +914,26 @@ mod generator_family {
         assert!(generator.try_resume(SmeltGeneratorCommand::Next(None)).is_err(), "the throw is returned");
         assert!(matches!(generator.try_resume(SmeltGeneratorCommand::Next(None)), Ok(SmeltGeneratorResult::Complete(_))), "a generator that threw is done");
     }
+
+    /// A step says whose value it completed with: a default the body returned
+    /// is its own, not the one handed to `return(v)`.
+    #[test]
+    fn a_completed_step_says_whose_value_it_holds() {
+        let own = ::std::rc::Rc::new(::std::cell::Cell::new(SmeltCompletion::Own));
+        let body = own.clone();
+        let generator: SmeltGenerator<f64, f64, f64> = SmeltGenerator::new(move |command| Ok(match command {
+            SmeltGeneratorCommand::Return(_) => { body.set(SmeltCompletion::Own); SmeltGeneratorResult::Complete(0.0) }
+            _ => SmeltGeneratorResult::Yielded(1.0),
+        })).completing(own);
+        generator.resume(SmeltGeneratorCommand::Next(None));
+        generator.resume(SmeltGeneratorCommand::Return(Some(5.0)));
+        assert_eq!(generator.completion.get(), SmeltCompletion::Own, "the body returned its own 0");
+        generator.resume(SmeltGeneratorCommand::Return(Some(5.0)));
+        assert_eq!(generator.completion.get(), SmeltCompletion::Finished, "it had finished before");
+        let fresh: SmeltGenerator<f64, f64, f64> = SmeltGenerator::new(|_| Ok(SmeltGeneratorResult::Yielded(1.0)));
+        fresh.resume(SmeltGeneratorCommand::Return(Some(5.0)));
+        assert_eq!(fresh.completion.get(), SmeltCompletion::Returned, "one not entered yet ends with the value");
+    }
 }
 
 mod vitest_family {

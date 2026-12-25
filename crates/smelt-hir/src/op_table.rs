@@ -2316,6 +2316,15 @@ macro_rules! op_group_transcribed {
                 space: one @READ,
             }
                 => (format!("json_indent {text}, {space}"));
+            /// The text one argument of a `console` call has under a directive
+            /// of the call's format string.
+            ConsoleText {
+                /// The directive that takes the argument.
+                directive: [$crate::ConsoleDirective],
+                /// The argument.
+                value: one @READ,
+            }
+                => (format!("console_text %{} {value}", directive.letter()));
             /// Perform a blocking HTTP GET request and return response text.
             HttpGetText {
                 /// URL to request.
@@ -3668,6 +3677,7 @@ macro_rules! op_group_custom {
                 /// Call arguments.
                 args: many @CALLED,
             }
+                side_effect(true)
                 => (format!("{receiver}?.{method}{type_args}({})", args.join(", ")));
             /// Return an optional value's content or a fallback operand.
             OptionalCoalesce {

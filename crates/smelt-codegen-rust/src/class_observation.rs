@@ -24,12 +24,44 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
-    BasicBlock, BuiltinFn, Callee, GlobalProjection, LocalDecl, Mir, Operand, Place, Read,
-    Terminator,
+    BasicBlock, BuiltinFn, Callee, GlobalProjection, HirOrigin, LocalDecl, Mir, MirClass, Operand,
+    Place, Read, Rvalue, Statement, Terminator,
 };
 
 use crate::class_upcasts::Stored;
 use crate::place_types::{operand_ty, owner_ty};
+
+/// The locals and blocks of every function and closure of `mir`.
+fn bodies(mir: &Mir) -> impl Iterator<Item = (&[LocalDecl], &[BasicBlock])> {
+    let functions = mir
+        .functions
+        .iter()
+        .map(|function| (function.locals.as_slice(), function.blocks.as_slice()));
+    let closures = mir
+        .closures
+        .iter()
+        .map(|closure| (closure.locals.as_slice(), closure.blocks.as_slice()));
+    functions.chain(closures)
+}
+
+/// Whether `class` or an ancestor declares a static method.
+fn inherits_static_method(mir: &Mir, class: &MirClass) -> bool {
+    let mut seen = HashSet::new();
+    let mut current = Some(class);
+    while let Some(declaring) = current
+        && seen.insert(declaring.name)
+    {
+        if mir.functions.iter().any(|function| {
+            matches!(function.origin, HirOrigin::ClassStaticMethod { class: owner, .. } if owner == declaring.name)
+        }) {
+            return true;
+        }
+        current = declaring
+            .base
+            .and_then(|base| crate::classes::find_class(mir, base));
+    }
+    false
+}
 
 /// The static classes of the instances whose constructed class a program
 /// observes.
@@ -55,13 +87,34 @@ impl ObservedClasses {
         for (held, slot) in stored.upcasts.iter().chain(&stored.conforming) {
             observed.stored.entry(*slot).or_default().push(*held);
         }
-        for function in &mir.functions {
-            observed.scan(mir, &function.locals, &function.blocks);
-        }
-        for closure in &mir.closures {
-            observed.scan(mir, &closure.locals, &closure.blocks);
+        for (locals, blocks) in bodies(mir) {
+            observed.constructor_reads(mir, locals, blocks);
+            for block in blocks {
+                if let Some(terminator) = &block.terminator {
+                    observed.printed(mir, locals, terminator);
+                }
+            }
         }
         observed
+    }
+
+    /// The program classes whose class value the runtime may have to build for
+    /// an `x.constructor` read, with their statics: those that have any, when
+    /// the read's operand may hold an instance of a program class. A class made
+    /// at each evaluation of its declaration has no one class value.
+    pub(crate) fn constructed_with_statics(mir: &Mir) -> Vec<&MirClass> {
+        let mut observed = Self::default();
+        for (locals, blocks) in bodies(mir) {
+            observed.constructor_reads(mir, locals, blocks);
+        }
+        if !observed.any && !observed.named.iter().any(|class| mir.has_class(*class)) {
+            return Vec::new();
+        }
+        mir.classes
+            .iter()
+            .filter(|class| class.statics_of.is_none())
+            .filter(|class| !class.static_fields.is_empty() || inherits_static_method(mir, class))
+            .collect()
     }
 
     /// Whether the program observes an instance whose static type is `class`.
@@ -69,8 +122,8 @@ impl ObservedClasses {
         self.any || self.named.contains(&class)
     }
 
-    /// The observations of one body.
-    fn scan(&mut self, mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) {
+    /// The `x.constructor` reads of one body.
+    fn constructor_reads(&mut self, mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) {
         for block in blocks {
             for statement in &block.statements {
                 statement.reads(|read| {
@@ -78,10 +131,17 @@ impl ObservedClasses {
                         self.constructor_read(mir, locals, operand);
                     }
                 });
+                if let Statement::Assign {
+                    value: Rvalue::ConsoleText { value, .. },
+                    ..
+                } = statement
+                    && let Some(ty) = operand_ty(mir, locals, value)
+                {
+                    self.everything_in(mir, ty);
+                }
             }
             if let Some(terminator) = &block.terminator {
                 terminator.reads(|operand| self.constructor_read(mir, locals, operand));
-                self.printed(mir, locals, terminator);
             }
         }
     }

@@ -42,7 +42,7 @@ BUILD_PROFILE = {
 
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
-              "views", "handles", "tuples", "keys", "seen")
+              "views", "handles", "tuples", "keys", "seen", "plain")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -57,6 +57,7 @@ TUPLE_ANSWERS = ("value", "shared")
 NAMED_STEPS = 4
 CAPTURE_ANSWERS = ("copied", "shared")
 SEEN_ANSWERS = ("viewed", "copied")
+PLAIN_ANSWERS = ("printed", "formatted")
 CAPTURE_STEPS = ("assign", "start", "other")
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
 # The operations of int32.json, by what follows `left`.
@@ -347,6 +348,38 @@ def render_seen(case):
     return f"Seen.plan {len(case['table'])} [ {table} ] {first} {second} ≡ Seen.{case['answer']}"
 
 
+def render_plain(case):
+    """The AnTT type of one case of plain.json."""
+    only_keys(case, ("name", "definitions", "asked", "answer"))
+    if case["answer"] not in PLAIN_ANSWERS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    numbers = {}
+
+    def number(name):
+        return numbers.setdefault(name, len(numbers))
+
+    def made(value):
+        if value is None:
+            return "Plain.opaque"
+        if isinstance(value, str):
+            return f"(Plain.name {number(value)})"
+        (kind, inner), = value.items()
+        if kind == "text":
+            units = ", ".join(str(ord(unit)) for unit in inner)
+            return f"(Plain.text [ {units} ])" if units else "(Plain.text [])"
+        if kind == "both":
+            first, second = inner
+            return f"(Plain.both {made(first)} {made(second)})"
+        if kind == "part":
+            return f"(Plain.part {made(inner)})"
+        raise CaseError(f"unknown text `{kind}`")
+
+    asked = number(case["asked"])
+    definitions = ", ".join(f"({number(name)}, {made(value)})" for name, value in case["definitions"])
+    # Each round before the last takes out at least one variable.
+    return f"Plain.plan {len(case['definitions'])} [ {definitions} ] {asked} ≡ Plain.{case['answer']}"
+
+
 def optional(value, one):
     """An AnTT option: `none` for null, or what `one` makes of the value."""
     return "none" if value is None else f"(some ({one(value)}))"
@@ -629,6 +662,7 @@ from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
 from smelt.Keys use lacked
 use smelt.Keys
+use smelt.Plain
 use smelt.Seen
 from smelt.Point use assign, assume, havoc
 from smelt.Shrink use mask, quotient, remainder, shift
@@ -644,11 +678,11 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Seen.runs Tuples.runs View.runs
+  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Seen.runs Tuples.runs View.runs
 """
 
 
-def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as):
+def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -656,7 +690,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("captures", captures, render_captures), ("int32", int32s, render_int32), ("integers", integers, render_integers),
              ("cycle", cycles, render_cycle), ("default", defaults, render_default),
              ("view", views, render_view), ("handle", handles, render_handle), ("tuple", tuples, render_tuple),
-             ("keys", keys, render_keys), ("seen", seen_as, render_seen))
+             ("keys", keys, render_keys), ("seen", seen_as, render_seen), ("plain", texts, render_plain))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -691,6 +725,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(TUPLE_ANSWERS) - {case["answer"] for case in tuples}
     if missing:
         raise CaseError(f"no tuple case expects {sorted(missing)}")
+    missing = set(PLAIN_ANSWERS) - {case["answer"] for case in texts}
+    if missing:
+        raise CaseError(f"no plain case expects {sorted(missing)}")
     return "\n".join(text)
 
 

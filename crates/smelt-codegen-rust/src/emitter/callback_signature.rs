@@ -177,8 +177,9 @@ impl FunctionEmitter<'_> {
 
     /// Whether parameter `index` of a callback type is passed as a shared `&T`.
     ///
-    /// A mutable or rest parameter never is, whatever its type; every other
-    /// parameter follows [`Self::param_type_is_by_shared_reference`].
+    /// A mutable or rest parameter never is, whatever its type. Any other is one
+    /// when its type says so ([`Self::param_type_is_by_shared_reference`]) or when
+    /// a generic class stores functions of this type.
     pub(super) fn callback_param_is_shared_reference(
         &self,
         function: &FunctionType,
@@ -187,7 +188,26 @@ impl FunctionEmitter<'_> {
     ) -> bool {
         !self.param_passed_by_mut_ref(function, index)
             && function.rest != Some(index)
-            && self.param_type_is_by_shared_reference(param)
+            && (self.param_type_is_by_shared_reference(param)
+                || self.class_stores_it_by_reference(function, index))
+    }
+
+    /// Whether a generic class stores functions of the type `function`, whose
+    /// parameter `index` is one of the class's own ([`crate::stored_callables`]).
+    fn class_stores_it_by_reference(&self, function: &FunctionType, index: usize) -> bool {
+        let stored = self.context.stored_callables();
+        if stored.is_empty() {
+            return false;
+        }
+        let params: Vec<TypeId> = function
+            .params
+            .iter()
+            .map(|param| match self.mir.types.get(*param) {
+                Some(Type::TypeParam { name }) => self.inherited_bound(*name).unwrap_or(*param),
+                _ => *param,
+            })
+            .collect();
+        stored.takes_by_reference(&params, index)
     }
 
     /// Render `arg0: T0, arg1: T1, ..` declarations for one callback shape.

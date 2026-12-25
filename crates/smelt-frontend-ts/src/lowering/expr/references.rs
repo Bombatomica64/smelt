@@ -2066,11 +2066,6 @@ impl ModuleBuilder<'_> {
     /// A value read of the const item `item`, named `name`: its shared slot
     /// when the value is an object (see `identity_slots`), else the
     /// initializer.
-    ///
-    /// A value whose source annotation is itself erased (`unknown[]`) keeps its
-    /// per-read rebuild (see the known gap in `identity_slots`); the item's own
-    /// type cannot tell, as a folded literal may lower to an erased record
-    /// whatever its annotation (a date-fns `Locale`).
     pub(in crate::lowering) fn const_item_value_read(
         &mut self,
         name: &str,
@@ -2080,14 +2075,7 @@ impl ModuleBuilder<'_> {
         end: u32,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let source_erased =
-            crate::lowering::support::source_spelling(&self.ctx.krate, const_item.name)
-                .is_some_and(|text| {
-                    self.ctx
-                        .source_erased_consts
-                        .contains(&(const_item.span.file, text.to_owned()))
-                });
-        if self.has_reference_identity(const_item.ty) && !source_erased {
+        if self.has_reference_identity(const_item.ty) {
             let span = self.span(start, end);
             return self.identity_slot_read(
                 IdentitySlotKey::Item(item),

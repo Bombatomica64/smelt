@@ -23,7 +23,7 @@ module examples/typescript/end-to-end/194_structural_record_names_keep_source_ke
     #13: SmeltRecordeb2c9e7c403ea014 = %0
     #14: String = #13.first_name
     #15: Float = len #14
-    #16: None = @4(console_log)
+    #16: None = @4(console_format)
     #17: None = call #16(#8, #12, #15)
     #18: SmeltRecordeb2c9e7c403ea014 = %0
     #19: fn(SmeltRecordeb2c9e7c403ea014) -> SmeltRecordb0f9eed1febccdc3 = @3(camel)
@@ -34,7 +34,7 @@ module examples/typescript/end-to-end/194_structural_record_names_keep_source_ke
     #24: Float = #23.user_id
     #25: Float = 2.0
     #26: Float = Mul #24, #25
-    #27: None = @5(console_log)
+    #27: None = @5(console_format)
     #28: None = call #27(#22, #26)
   stmts
     s0: let %0: SmeltRecordeb2c9e7c403ea014 = #6

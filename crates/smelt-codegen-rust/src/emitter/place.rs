@@ -284,9 +284,15 @@ impl<'mir> FunctionEmitter<'mir> {
                 self.symbol_name(field).unwrap_or("<field>"),
             )));
         }
-        let write_ty = descriptor
+        let declared_ty = descriptor
             .write_ty
             .ok_or_else(|| EmitError::new("read-only descriptor cannot be assigned"))?;
+        // `set only(value: T)` takes the receiver's own `T`: a number on a
+        // `Some<number>`.
+        let write_ty = match descriptor.setter.and_then(|id| self.function_by_id(id)) {
+            Some(setter) => self.member_type_at_receiver(setter, receiver_ty, declared_ty),
+            None => declared_ty,
+        };
         let rendered = self.rvalue_expr_for_dest(value, write_ty)?;
         self.descriptor_setter_on(
             base_text,
@@ -1826,12 +1832,24 @@ impl FunctionEmitter<'_> {
             let base_text = self.local_value(base)?;
             let place = self.reference_field_read_place_at("_smelt_value", base, *inner, field)?;
             // An accessor field runs its getter (`crate::accessor_prelude`).
-            let read = if self.reads_accessor(*inner, field) {
+            let stored_read = if self.reads_accessor(*inner, field) {
                 crate::accessor_prelude::read_shared_expr(&RustExpr::path(place))
                     .tight()
                     .to_string()
             } else {
                 format!("{place}.clone()")
+            };
+            // Stored at the type of the base that declares it, as in `place_expr`.
+            let read = match self.redeclared_field_storage(*inner, field) {
+                Some(stored) => self
+                    .rendered_at_type(
+                        &RustExpr::path(stored_read),
+                        stored,
+                        field_ty,
+                        &self.render_scope(),
+                    )?
+                    .into_string(),
+                None => stored_read,
             };
             return if matches!(self.mir.types.get(field_ty), Some(Type::Optional(..))) {
                 Ok(base_text.postfix(format!(".as_ref().and_then(|_smelt_value| {read})")))

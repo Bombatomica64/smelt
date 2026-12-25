@@ -54,7 +54,7 @@ module examples/typescript/end-to-end/197_object_literal_takes_its_checker_recor
     #43: List<String> = #42.tags
     #44: Float = 1.0
     #45: String = #43[#44]
-    #46: None = @13(console_log)
+    #46: None = @13(console_format)
     #47: None = call #46(#34, #38, #41, #45)
     #48: SmeltRecorddb69fa9d0b776f56 = %2
     #49: String = json_stringify #48

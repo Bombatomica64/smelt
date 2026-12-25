@@ -22,7 +22,7 @@ module examples/typescript/end-to-end/159_spread_join_tuple_return_finally/input
     #4: String = call #3(#2)
     #5: fn(Optional<Dict<String, String>>) -> String = @1(with_defaults)
     #6: String = call #5()
-    #7: None = @15(console_log)
+    #7: None = @15(console_format)
     #8: None = call #7(#4, #6)
     #9: String = "json"
     #10: fn(String) -> (Float, Optional<Accept>) = @2(next_accept)
