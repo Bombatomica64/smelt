@@ -700,7 +700,7 @@ pub(crate) fn python_typed_class_impl_text(
         | MirClassProtocol::Eq { .. }
         | MirClassProtocol::Hash { .. }
         | MirClassProtocol::ObjectRepr { .. }
-        | MirClassProtocol::PyEnum
+        | MirClassProtocol::PyEnum { .. }
         | MirClassProtocol::PyException { .. } => None,
     });
     let repr = if has_repr {
@@ -737,6 +737,13 @@ pub(crate) fn python_typed_class_impl_text(
     } else {
         emitter.py_class_names_literal(&class_and_bases(mir, class))?
     };
+    if context.demand().has(Need::PyIntEnum) {
+        let number = crate::int_enums::number_text(mir, context, class, "smelt_value").map_or_else(
+            || "|_| None".to_owned(),
+            |text| format!("|smelt_value| Some({text}.clone())"),
+        );
+        fields.push_str(&format!(", number: {number}"));
+    }
     if context.demand().has(Need::PyObjectEq) {
         fields.push_str(&format!(
             ", asks: {}",
@@ -900,7 +907,7 @@ fn class_add_text(
         | MirClassProtocol::Eq { .. }
         | MirClassProtocol::Hash { .. }
         | MirClassProtocol::ObjectRepr { .. }
-        | MirClassProtocol::PyEnum
+        | MirClassProtocol::PyEnum { .. }
         | MirClassProtocol::PyException { .. } => None,
     });
     let Some(method) = own_add else {

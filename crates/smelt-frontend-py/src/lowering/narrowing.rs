@@ -754,6 +754,7 @@ impl ModuleBuilder<'_> {
                 | (Some(Type::Dict(..)), PyInstanceTarget::Dict)
                 | (Some(Type::Set(_)), PyInstanceTarget::Set)
                 | (Some(Type::Tuple(_)), PyInstanceTarget::Tuple) => InstanceAnswer::Always,
+                (Some(Type::Class { .. }), PyInstanceTarget::Int) if self.int_enum_of(member).is_some() => InstanceAnswer::Always,
                 (Some(&Type::Class { name, .. }), PyInstanceTarget::Class(class)) => {
                     if self.class_extends(name, class) {
                         InstanceAnswer::Always

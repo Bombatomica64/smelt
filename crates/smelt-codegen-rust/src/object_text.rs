@@ -70,7 +70,7 @@ pub(crate) fn object_text_name(class: &MirClass) -> Option<Symbol> {
         | MirClassProtocol::Repr { .. }
         | MirClassProtocol::Eq { .. }
         | MirClassProtocol::Hash { .. }
-        | MirClassProtocol::PyEnum
+        | MirClassProtocol::PyEnum { .. }
         | MirClassProtocol::PyException { .. } => None,
     })
 }

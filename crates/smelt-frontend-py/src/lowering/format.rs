@@ -649,6 +649,7 @@ impl ModuleBuilder<'_> {
                 };
                 self.expression(value_ast, body)?
             };
+            let value = if matches!(conversion, 's' | 'r' | 'a') { value } else { self.member_number(value, body) };
             let value_ty = self.ctx.krate.types.get(Self::expr_ty(body, value)).cloned();
             let left = flags.contains('-');
             let precision_text = precision.as_ref().map_or_default(|digits| format!(".{digits}"));

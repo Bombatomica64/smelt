@@ -378,31 +378,6 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Lower `EnumClass.MEMBER` and `module.EnumClass.MEMBER` for targeted `IntEnum`s.
-    fn enum_member_expression(
-        &mut self,
-        attr: &ruff_python_ast::ExprAttribute,
-        body: &mut Body,
-    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let Some((class_name, member_name)) = self.enum_member_path(attr) else {
-            return Ok(None);
-        };
-        let Some(value) = self
-            .enum_members
-            .get(class_name)
-            .and_then(|members| members.get(member_name))
-            .copied()
-        else {
-            return Ok(None);
-        };
-        let ty = self.intern_type(Type::PyInt);
-        Ok(Some(body.push_expr(HirExpr {
-            kind: ExprKind::Literal(Literal::Int(value)),
-            ty,
-            span: self.span(attr.range),
-        })))
-    }
-
     /// `await asyncio.gather(..)` answers a `list` of the results; when every
     /// result has one type that is a typed list (`TupleToList` of the tuple
     /// the gather completes with). Results of different types stay the tuple,

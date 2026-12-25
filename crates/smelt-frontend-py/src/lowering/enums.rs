@@ -12,33 +12,37 @@
 //   integer value, as `Enum._generate_next_value_` does;
 // - `str(member)` is `Color.RED` and `repr(member)` is `<Color.RED: 1>`;
 // - `Color(v)` is a lookup by value (`ValueError: 3 is not a valid Color` for
-//   no match), not a construction;
+//   no match), not a construction, and `Color["RED"]` one by name;
+// - a second name for a value (`CRIMSON = 1`) is another name of the member;
 // - the class used as a value (`for m in Color`, `list(Color)`, `len(Color)`)
 //   is the list of its members in definition order.
 //
 // Methods and properties declared in the class body are ordinary methods.
-// Not modelled (refused): a custom `__init__`/`__new__`, member values of
-// different types, aliases (two members with one value), `Color["RED"]`.
-
-/// What lowering an `Enum` class records for later uses of the class.
-#[derive(Debug, Clone)]
-struct EnumClass {
-    /// The class symbol.
-    class: Symbol,
-    /// The members in definition order, each with the global holding it.
-    members: Vec<(String, ItemId)>,
-    /// The module function answering `Color(value)`.
-    lookup: ItemId,
-}
+// An `IntEnum` is one whose members are also numbers (`lowering/int_enums.rs`).
+//
+// Not modelled (refused): a custom `__init__`, a `__new__` outside an
+// `IntEnum`, member values of different types.
 
 /// One member as the class body spells it.
-struct EnumMemberDef {
+struct EnumMemberDef<'a> {
     /// The member's name.
     name: String,
     /// Its value.
     value: Literal,
+    /// What the class body gives for it.
+    given: &'a [Expr],
     /// Where it is declared.
     span: Span,
+}
+
+/// The members an `Enum`'s body declares.
+struct EnumDefinitions<'a> {
+    /// Each member under its first name.
+    members: Vec<EnumMemberDef<'a>>,
+    /// Every other name, with the first one of the same member.
+    aliases: Vec<(String, String)>,
+    /// The type every member's value has.
+    value_ty: TypeId,
 }
 
 /// The parts of an `Enum` class added to its class item.
@@ -47,10 +51,30 @@ struct EnumParts {
     fields: Vec<Field>,
     /// One class variable per member, read from the member's global.
     static_fields: Vec<smelt_hir::StaticField>,
-    /// The constructor the member initializers call.
-    constructor: ItemId,
+    /// The constructor the member initializers call, unless the class body
+    /// has it.
+    constructor: Option<ItemId>,
     /// `__str__` and `__repr__`, unless the class declares them.
     methods: Vec<ItemId>,
+}
+
+/// A module function that finds a member of an `Enum`.
+struct EnumLookup {
+    /// The function's name.
+    function: String,
+    /// The class's instance type.
+    class_ty: TypeId,
+    /// The parameter's name.
+    wanted: Symbol,
+    /// The parameter's type.
+    wanted_ty: TypeId,
+    /// The exception raised when no member is found.
+    error: &'static str,
+    /// What its message says after the `repr` of the argument; `None` when
+    /// the argument itself is the exception's.
+    suffix: Option<String>,
+    /// The span of what it is made for.
+    span: Span,
 }
 
 /// One `Enum` class as every item synthesized for it sees it: the class,
@@ -71,6 +95,8 @@ struct EnumShape<'a> {
     value_field: Symbol,
     /// The type every member's value shares, the `value` field's type.
     value_ty: TypeId,
+    /// Whether a member is also the `int` it holds.
+    is_int: bool,
     /// The class statement's span.
     span: Span,
 }
@@ -85,14 +111,16 @@ impl EnumShape<'_> {
 impl ModuleBuilder<'_> {
     /// The members `class`'s body declares (`NAME = <literal>` or
     /// `NAME = auto()`), and the type their values share.
-    fn enum_member_definitions(
+    fn enum_member_definitions<'a>(
         &mut self,
-        class: &StmtClassDef,
+        class: &'a StmtClassDef,
         class_name: &str,
-    ) -> Result<(Vec<EnumMemberDef>, TypeId), SmeltError> {
+        base: EnumBase,
+    ) -> Result<EnumDefinitions<'a>, SmeltError> {
         let scope = self.bindings.class_statement_scope(class.range.start());
         let owner = format!("class '{class_name}'");
-        let mut members: Vec<EnumMemberDef> = Vec::new();
+        let mut members: Vec<EnumMemberDef<'_>> = Vec::new();
+        let mut aliases: Vec<(String, String)> = Vec::new();
         let mut last_int: Option<i64> = None;
         let mut shared_value_ty: Option<TypeId> = None;
         for statement in &class.body {
@@ -106,8 +134,22 @@ impl ModuleBuilder<'_> {
             let [Expr::Name(target)] = assign.targets.as_slice() else {
                 return Err(SmeltError::unsupported(span, format!("{owner}: an Enum member must be one name")));
             };
-            let value = match assign.value.as_ref() {
-                Expr::Call(call)
+            let name = target.id.as_str().to_owned();
+            // `ALSO = OK` and `ALSO = Class.OK` name a member again.
+            let named = match assign.value.as_ref() {
+                Expr::Name(other) => Some(other.id.as_str()),
+                Expr::Attribute(other) if matches!(other.value.as_ref(), Expr::Name(receiver) if receiver.id.as_str() == class_name) => Some(other.attr.as_str()),
+                _ => None,
+            };
+            if let Some(first) = named.and_then(|other| Self::first_name(other, &members, &aliases)) {
+                aliases.push((name, first));
+                continue;
+            }
+            // The number of an `IntEnum` member is the first of the values its
+            // `__new__` takes.
+            let given = if base == EnumBase::IntEnum { Self::member_arguments(class_name, &assign.value) } else { std::slice::from_ref(assign.value.as_ref()) };
+            let value = match given.first() {
+                Some(Expr::Call(call))
                     if call.arguments.args.is_empty()
                         && call.arguments.keywords.is_empty()
                         && self.denoted_stdlib_name(&call.func, scope, &owner)? == Some(StdlibName::Auto) =>
@@ -116,17 +158,21 @@ impl ModuleBuilder<'_> {
                         SmeltError::unsupported(span, format!("{owner}: auto() value out of range"))
                     })?)
                 }
-                other => self.class_var_literal(other)?.map(|(literal, _)| literal).ok_or_else(|| {
+                Some(other) => self.class_var_literal(other)?.map(|(literal, _)| literal).ok_or_else(|| {
                     SmeltError::unsupported(
                         span,
                         format!("{owner}: an Enum member value must be a literal or auto()"),
                     )
                 })?,
+                None => return Err(SmeltError::unsupported(span, format!("{owner}: the member '{name}' has no value"))),
             };
             let ty = match &value {
                 Literal::Int(int) => {
                     last_int = Some(*int);
                     self.intern_type(Type::PyInt)
+                }
+                _ if base == EnumBase::IntEnum => {
+                    return Err(SmeltError::unsupported(span, format!("{owner}: an IntEnum member value must be an int")));
                 }
                 Literal::String(_) => self.intern_type(Type::PyStr),
                 Literal::Float(_) => self.intern_type(Type::Float),
@@ -145,18 +191,22 @@ impl ModuleBuilder<'_> {
                 ));
             }
             shared_value_ty = Some(ty);
-            if members.iter().any(|member| member.value == value) {
-                return Err(SmeltError::unsupported(
-                    span,
-                    format!("{owner}: an Enum alias (two members with one value) is not supported"),
-                ));
+            if let Some(first) = members.iter().find(|member| member.value == value) {
+                aliases.push((name, first.name.clone()));
+                continue;
             }
-            members.push(EnumMemberDef { name: target.id.as_str().to_owned(), value, span });
+            members.push(EnumMemberDef { name, value, given, span });
         }
         let value_ty = shared_value_ty.ok_or_else(|| {
             SmeltError::unsupported(self.span(class.range), format!("{owner}: an Enum needs at least one member"))
         })?;
-        Ok((members, value_ty))
+        Ok(EnumDefinitions { members, aliases, value_ty })
+    }
+
+    /// The first name of the member already declared as `name`.
+    fn first_name(name: &str, members: &[EnumMemberDef<'_>], aliases: &[(String, String)]) -> Option<String> {
+        let own = members.iter().find(|member| member.name == name).map(|member| member.name.clone());
+        own.or_else(|| aliases.iter().find_map(|(alias, first)| (alias == name).then(|| first.clone())))
     }
 
     /// Lower the members, constructor, text methods and lookup of the
@@ -165,10 +215,17 @@ impl ModuleBuilder<'_> {
         &mut self,
         class: &StmtClassDef,
         target: &MaterializedClassTarget<'_>,
+        base: EnumBase,
     ) -> Result<EnumParts, SmeltError> {
         let (class_name, class_sym, class_ty, span) = (target.name, target.symbol, target.ty, target.span);
+        let is_int = base == EnumBase::IntEnum;
+        // An `IntEnum`'s `__new__`, as `with_member_constructor` left it.
+        let own_constructor = method_named(class, "__init__").filter(|function| {
+            is_int && function.parameters.args.get(1).is_some_and(|param| param.parameter.name.as_str() == MEMBER_NAME)
+        });
         for statement in &class.body {
             if let Stmt::FunctionDef(function) = statement
+                && own_constructor.is_none()
                 && matches!(function.name.as_str(), "__init__" | "__new__")
             {
                 return Err(SmeltError::unsupported(
@@ -177,14 +234,17 @@ impl ModuleBuilder<'_> {
                 ));
             }
         }
-        let (definitions, value_ty) = self.enum_member_definitions(class, class_name)?;
+        let EnumDefinitions { members: definitions, aliases, value_ty } = self.enum_member_definitions(class, class_name, base)?;
         let str_ty = self.intern_type(Type::PyStr);
         let name_sym = self.intern_name("name");
         let value_sym = self.intern_name("value");
-        let fields = vec![
+        let mut fields = vec![
             Field { name: name_sym, ty: str_ty, visibility: Visibility::Public, optional: false, span },
             Field { name: value_sym, ty: value_ty, visibility: Visibility::Public, optional: false, span },
         ];
+        // The class's own constructor declares them too.
+        let declared = self.class_fields.get(class_name).cloned().unwrap_or_default();
+        fields.retain(|field| declared.iter().all(|known| known.name != field.name));
         for field in &fields {
             self.class_fields.entry(class_name.to_owned()).or_default().push(field.clone());
         }
@@ -196,24 +256,36 @@ impl ModuleBuilder<'_> {
             str_ty,
             value_field: value_sym,
             value_ty,
+            is_int,
             span,
         };
-        let constructor = self.enum_constructor(shape);
+        let constructor = own_constructor.is_none().then(|| self.enum_constructor(shape));
         let mut static_fields = Vec::with_capacity(definitions.len());
         let mut members = Vec::with_capacity(definitions.len());
-        for definition in &definitions {
-            let global = self.enum_member_global(shape, definition);
-            members.push((definition.name.clone(), global));
+        let mut static_field = |this: &mut Self, name: &str, global: ItemId| {
             static_fields.push(smelt_hir::StaticField {
-                name: self.intern_name(&definition.name),
+                name: this.intern_name(name),
                 ty: class_ty,
                 visibility: Visibility::Public,
                 value: None,
                 mutable: false,
                 storage: Some(global),
-                span: definition.span,
+                span,
                 inherited: None,
             });
+        };
+        for definition in &definitions {
+            let global = self.enum_member_global(shape, definition, own_constructor)?;
+            members.push((definition.name.clone(), global));
+            static_field(self, &definition.name, global);
+        }
+        let mut other_names = Vec::with_capacity(aliases.len());
+        for (alias, first) in aliases {
+            let Some(global) = members.iter().find_map(|(name, global)| (*name == first).then_some(*global)) else {
+                continue;
+            };
+            static_field(self, &alias, global);
+            other_names.push((alias, global));
         }
         let declares = |name: &str| {
             class.body.iter().any(|statement| matches!(statement, Stmt::FunctionDef(function) if function.name.as_str() == name))
@@ -226,7 +298,18 @@ impl ModuleBuilder<'_> {
             methods.push(self.enum_text_method(shape, true)?);
         }
         let lookup = self.enum_lookup_function(shape, &members)?;
-        self.enum_classes.insert(class_name.to_owned(), EnumClass { class: class_sym, members, lookup });
+        let numbers = is_int.then(|| {
+            let is_given = own_constructor.is_none_or(Self::keeps_given_number);
+            let known = members.iter().zip(&definitions).filter_map(|((_, global), definition)| match definition.value {
+                Literal::Int(number) if is_given => Some((*global, number)),
+                _ => None,
+            });
+            known.collect()
+        });
+        self.ctx.enum_classes.insert(
+            class_name.to_owned(),
+            crate::enum_class::EnumClass { class: class_sym, members, aliases: other_names, lookup, lookup_by_name: None, numbers },
+        );
         Ok(EnumParts { fields, static_fields, constructor, methods })
     }
 
@@ -271,14 +354,25 @@ impl ModuleBuilder<'_> {
     }
 
     /// The module global holding member `definition`, initialized once with
-    /// `Class(name, value)`.
-    fn enum_member_global(&mut self, shape: EnumShape<'_>, definition: &EnumMemberDef) -> ItemId {
+    /// `Class(name, value)`, or through the class's `own_constructor` with
+    /// everything the class body gives.
+    fn enum_member_global(
+        &mut self,
+        shape: EnumShape<'_>,
+        definition: &EnumMemberDef<'_>,
+        own_constructor: Option<&ruff_python_ast::StmtFunctionDef>,
+    ) -> Result<ItemId, SmeltError> {
         let EnumShape { name: class_name, symbol: class_sym, ty: class_ty, str_ty, value_ty, .. } = shape;
         let span = definition.span;
         let mut init_body = Body::new(None, span);
-        let name = init_body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::String(definition.name.clone())), ty: str_ty, span });
-        let value = init_body.push_expr(HirExpr { kind: ExprKind::Literal(definition.value.clone()), ty: value_ty, span });
-        let member = init_body.push_expr(HirExpr { kind: ExprKind::New { class: class_sym, args: vec![name, value], type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE }, ty: class_ty, span });
+        let args = match own_constructor {
+            Some(init) => self.with_fn_scope(FnKind::Sync, |this| this.member_construction(&definition.name, definition.given, init, &mut init_body))?,
+            None => vec![
+                init_body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::String(definition.name.clone())), ty: str_ty, span }),
+                init_body.push_expr(HirExpr { kind: ExprKind::Literal(definition.value.clone()), ty: value_ty, span }),
+            ],
+        };
+        let member = init_body.push_expr(HirExpr { kind: ExprKind::New { class: class_sym, args, type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE }, ty: class_ty, span });
         init_body.push_stmt(HirStmt::Return(Some(member)));
         let body_id = self.ctx.krate.push_body(init_body);
         let spelled = format!("{}${}", class_name.replace('.', "$"), definition.name);
@@ -310,13 +404,13 @@ impl ModuleBuilder<'_> {
         }
         self.pending_module_items.push(init_item);
         self.pending_module_items.push(global);
-        global
+        Ok(global)
     }
 
-    /// `__str__` (`Color.RED`) or, with `repr`, `__repr__` (`<Color.RED: 1>`,
+    /// `__str__` (`Color.RED`; the number of an `IntEnum`'s) or, with `repr`, `__repr__` (`<Color.RED: 1>`,
     /// the value's `repr`).
     fn enum_text_method(&mut self, shape: EnumShape<'_>, repr: bool) -> Result<ItemId, SmeltError> {
-        let EnumShape { name: class_name, symbol: class_sym, ty: class_ty, name_field: name_sym, str_ty, value_field: value_sym, value_ty, span } = shape;
+        let EnumShape { name: class_name, symbol: class_sym, ty: class_ty, name_field: name_sym, str_ty, value_field: value_sym, value_ty, is_int, span } = shape;
         let display_name = shape.display_name().to_owned();
         let (body, self_param) = self.with_fn_scope(FnKind::Sync, |this| -> Result<(Body, Param), SmeltError> {
             let mut body = Body::new(None, span);
@@ -330,6 +424,12 @@ impl ModuleBuilder<'_> {
                 let receiver = field_body.push_expr(HirExpr { kind: ExprKind::Local(self_local), ty: class_ty, span });
                 field_body.push_expr(HirExpr { kind: ExprKind::Field { receiver, field }, ty: field_ty, span })
             };
+            if is_int && !repr {
+                let value = self_field(&mut body, value_sym, value_ty);
+                let digits = body.push_expr(HirExpr { kind: ExprKind::PyRepr { value }, ty: str_ty, span });
+                body.push_stmt(HirStmt::Return(Some(digits)));
+                return Ok((body, Param { name: self_sym, local: self_local, ty: class_ty, span }));
+            }
             let mut parts = vec![literal_text(&mut body, &format!("{}{display_name}.", if repr { "<" } else { "" })), self_field(&mut body, name_sym, str_ty)];
             if repr {
                 parts.push(literal_text(&mut body, ": "));
@@ -370,39 +470,90 @@ impl ModuleBuilder<'_> {
     /// The module function answering `Class(value)`: the member whose value
     /// equals `value`, else `ValueError: <repr(value)> is not a valid Class`.
     fn enum_lookup_function(&mut self, shape: EnumShape<'_>, members: &[(String, ItemId)]) -> Result<ItemId, SmeltError> {
-        let EnumShape { name: class_name, ty: class_ty, str_ty, value_field: value_sym, value_ty, span, .. } = shape;
-        let display_name = shape.display_name().to_owned();
+        let EnumShape { name: class_name, ty: class_ty, value_field, value_ty, span, .. } = shape;
+        let asked = EnumLookup {
+            function: format!("smelt_enum_lookup${}", class_name.replace('.', "$")),
+            class_ty,
+            wanted: value_field,
+            wanted_ty: value_ty,
+            error: "ValueError",
+            suffix: Some(format!(" is not a valid {}", shape.display_name())),
+            span,
+        };
+        self.enum_search(&asked, members, |member, body| body.push_expr(HirExpr { kind: ExprKind::Field { receiver: member.1, field: value_field }, ty: value_ty, span }))
+    }
+
+    /// The module function answering `Class[name]`, made when the program
+    /// first asks it: the member called `name`, else `KeyError: <repr(name)>`.
+    fn enum_name_lookup(&mut self, enum_class: &crate::enum_class::EnumClass, class_ty: TypeId, range: TextRange) -> Result<ItemId, SmeltError> {
+        if let Some(known) = enum_class.lookup_by_name {
+            return Ok(known);
+        }
+        let span = self.span(range);
+        let class_name = self.ctx.krate.symbols.get(enum_class.class).unwrap_or_default().to_owned();
+        let str_ty = self.intern_type(Type::PyStr);
+        let asked = EnumLookup {
+            function: format!("smelt_enum_named${}", class_name.replace('.', "$")),
+            class_ty,
+            wanted: self.intern_name("name"),
+            wanted_ty: str_ty,
+            error: "KeyError",
+            suffix: None,
+            span,
+        };
+        let names = enum_class.members.iter().chain(&enum_class.aliases).cloned().collect::<Vec<_>>();
+        let lookup = self.enum_search(&asked, &names, |member, body| {
+            body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::String(member.0.to_owned())), ty: str_ty, span })
+        })?;
+        if let Some(class) = self.ctx.enum_classes.get_mut(&class_name) {
+            class.lookup_by_name = Some(lookup);
+        }
+        Ok(lookup)
+    }
+
+    /// The module function `asked` describes: the first of `members` whose
+    /// `key` equals its argument, else the error. `key` is given a member's
+    /// name and the read of the member.
+    fn enum_search(
+        &mut self,
+        asked: &EnumLookup,
+        members: &[(String, ItemId)],
+        key: impl Fn((&str, smelt_hir::ExprId), &mut Body) -> smelt_hir::ExprId,
+    ) -> Result<ItemId, SmeltError> {
+        let &EnumLookup { class_ty, wanted: wanted_name, wanted_ty, span, .. } = asked;
+        let str_ty = self.intern_type(Type::PyStr);
         let (body, param) = self.with_fn_scope(FnKind::Sync, |this| -> Result<(Body, Param), SmeltError> {
             let mut body = Body::new(None, span);
-            let local = body.push_local(LocalDecl { name: Some(value_sym), ty: value_ty, mutable: false, span });
+            let local = body.push_local(LocalDecl { name: Some(wanted_name), ty: wanted_ty, mutable: false, span });
             body.params.push(local);
             let root = body.root;
-            for (_, global) in members {
+            for (name, global) in members {
                 let member = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item: *global }, ty: class_ty, span });
-                let member_value = body.push_expr(HirExpr { kind: ExprKind::Field { receiver: member, field: value_sym }, ty: value_ty, span });
-                let wanted = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: value_ty, span });
-                let test = this.compare_pair(CmpOp::Eq, member_value, wanted, span, &mut body)?;
+                let member_key = key((name, member), &mut body);
+                let wanted = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: wanted_ty, span });
+                let test = this.compare_pair(CmpOp::Eq, member_key, wanted, span, &mut body)?;
                 let found = body.push_block(span);
                 let answer = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item: *global }, ty: class_ty, span });
                 body.push_stmt_to_block(found, HirStmt::Return(Some(answer)));
                 body.push_stmt_to_block(root, HirStmt::If { cond: test, then_block: found, else_block: None });
             }
-            let wanted = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: value_ty, span });
-            let shown = body.push_expr(HirExpr { kind: ExprKind::PyRepr { value: wanted }, ty: str_ty, span });
-            let suffix = body.push_expr(HirExpr {
-                kind: ExprKind::Literal(Literal::String(format!(" is not a valid {display_name}"))),
-                ty: str_ty,
-                span,
-            });
-            let message = this.python_arithmetic(PythonArithmetic::Plain(BinOp::Add), shown, suffix, span, &mut body)?;
-            let classes = ["ValueError", "Exception", "BaseException"].iter().map(|class| this.intern_name(class)).collect();
+            let wanted = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: wanted_ty, span });
+            let message = if let Some(suffix) = &asked.suffix {
+                let shown = body.push_expr(HirExpr { kind: ExprKind::PyRepr { value: wanted }, ty: str_ty, span });
+                let rest = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::String(suffix.clone())), ty: str_ty, span });
+                this.python_arithmetic(PythonArithmetic::Plain(BinOp::Add), shown, rest, span, &mut body)?
+            } else {
+                wanted
+            };
+            let chain: &[&str] = if asked.error == "KeyError" { &["KeyError", "LookupError"] } else { &["ValueError"] };
+            let classes = chain.iter().chain(&["Exception", "BaseException"]).map(|class| this.intern_name(class)).collect();
             let exception_ty = this.py_exception_type();
             let error = body.push_expr(HirExpr { kind: ExprKind::PyExceptionNew { classes, args: vec![message] }, ty: exception_ty, span });
             body.push_stmt_to_block(root, HirStmt::Throw(error));
-            Ok((body, Param { name: value_sym, local, ty: value_ty, span }))
+            Ok((body, Param { name: wanted_name, local, ty: wanted_ty, span }))
         })?;
         let body_id = self.ctx.krate.push_body(body);
-        let name = self.intern_synthesized_name(&format!("smelt_enum_lookup${}", class_name.replace('.', "$")));
+        let name = self.intern_synthesized_name(&asked.function);
         let item = self.ctx.krate.push_item(Item::Function(Function {
             name,
             span,
@@ -421,6 +572,41 @@ impl ModuleBuilder<'_> {
         Ok(item)
     }
 
+    /// The `Enum` class the module names `spelled`, also by an import's alias.
+    fn enum_class_named(&self, spelled: &str) -> Option<&crate::enum_class::EnumClass> {
+        let name = match self.items.get(spelled).map(|item| self.item_ref(*item)) {
+            Some(Item::Class(class)) => self.ctx.krate.symbols.get(class.name)?,
+            _ => spelled,
+        };
+        self.ctx.enum_classes.get(name)
+    }
+
+    /// `Class["NAME"]` for an `Enum` class: the member of that name, or the
+    /// `KeyError` when there is none.
+    fn enum_subscript_expression(&mut self, sub: &ruff_python_ast::ExprSubscript, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Expr::Name(name) = sub.value.as_ref() else {
+            return Ok(None);
+        };
+        if self.scope.locals.contains_key(name.id.as_str()) {
+            return Ok(None);
+        }
+        let Some(enum_class) = self.enum_class_named(name.id.as_str()).cloned() else {
+            return Ok(None);
+        };
+        let span = self.span(sub.range);
+        let class_ty = self.intern_type(Type::Class { name: enum_class.class, args: Vec::new() });
+        if let Expr::StringLiteral(wanted) = sub.slice.as_ref()
+            && let Some(item) = enum_class.member(wanted.value.to_str())
+        {
+            return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty: class_ty, span })));
+        }
+        let wanted = self.expression(&sub.slice, body)?;
+        let lookup = self.enum_name_lookup(&enum_class, class_ty, sub.range)?;
+        let ty = self.item_expr_type(lookup);
+        let callee = body.push_expr(HirExpr { kind: ExprKind::Item(lookup, smelt_hir::TypeArguments::SYNTHESIZED_USE), ty, span });
+        Ok(Some(body.push_expr(HirExpr { kind: ExprKind::Call { callee, args: vec![wanted] }, ty: class_ty, span })))
+    }
+
     /// `Class(value)` for an `Enum` class: the member lookup.
     fn enum_call_expression(
         &mut self,
@@ -433,7 +619,7 @@ impl ModuleBuilder<'_> {
         if self.scope.locals.contains_key(name.id.as_str()) {
             return Ok(None);
         }
-        let Some(enum_class) = self.enum_classes.get(name.id.as_str()).cloned() else {
+        let Some(enum_class) = self.enum_class_named(name.id.as_str()).cloned() else {
             return Ok(None);
         };
         let span = self.span(call.range());
@@ -443,10 +629,16 @@ impl ModuleBuilder<'_> {
         if !call.arguments.keywords.is_empty() {
             return Err(SmeltError::unsupported(span, "an Enum class called takes no keyword argument"));
         }
-        let value = self.expression(value_arg, body)?;
+        let given = self.expression(value_arg, body)?;
+        // `Level(Level.LOW)` is that member, and one of another `IntEnum` is
+        // looked up by its number.
+        let class_ty = self.intern_type(Type::Class { name: enum_class.class, args: Vec::new() });
+        if Self::expr_ty(body, given) == class_ty {
+            return Ok(Some(given));
+        }
+        let value = self.member_number(given, body);
         let callee_ty = self.item_expr_type(enum_class.lookup);
         let callee = body.push_expr(HirExpr { kind: ExprKind::Item(enum_class.lookup, smelt_hir::TypeArguments::SYNTHESIZED_USE), ty: callee_ty, span });
-        let class_ty = self.intern_type(Type::Class { name: enum_class.class, args: Vec::new() });
         Ok(Some(body.push_expr(HirExpr { kind: ExprKind::Call { callee, args: vec![value] }, ty: class_ty, span })))
     }
 
@@ -456,7 +648,7 @@ impl ModuleBuilder<'_> {
         if self.scope.locals.contains_key(name) {
             return None;
         }
-        let enum_class = self.enum_classes.get(name)?.clone();
+        let enum_class = self.enum_class_named(name)?.clone();
         let class_ty = self.intern_type(Type::Class { name: enum_class.class, args: Vec::new() });
         let list_ty = self.intern_type(Type::List(class_ty));
         let items = enum_class

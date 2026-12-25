@@ -452,6 +452,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_hash_value" => Need::PyHashValue,
         "py_object_eq" => Need::PyObjectEq,
         "py_object_hash" => Need::PyObjectHash,
+        "py_int_enum" => Need::PyIntEnum,
         "erased_pattern_call" => Need::ErasedPatternCall,
         "held_regexp" => Need::HeldRegexp,
         "global_regexp" => Need::GlobalRegexp,

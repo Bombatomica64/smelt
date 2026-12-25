@@ -832,7 +832,9 @@ fn lower_class_table_entry(
                 smelt_hir::ClassProtocol::ObjectRepr { name } => {
                     Some(crate::MirClassProtocol::ObjectRepr { name: *name })
                 }
-                smelt_hir::ClassProtocol::PyEnum => Some(crate::MirClassProtocol::PyEnum),
+                smelt_hir::ClassProtocol::PyEnum { is_int } => {
+                    Some(crate::MirClassProtocol::PyEnum { is_int: *is_int })
+                }
                 smelt_hir::ClassProtocol::PyException { builtin_base, args } => item_functions
                     .get(args)
                     .copied()

@@ -487,7 +487,10 @@ pub enum MirClassProtocol {
         name: Symbol,
     },
     /// A Python `Enum` (`smelt_hir::ClassProtocol::PyEnum`).
-    PyEnum,
+    PyEnum {
+        /// Whether each constant is also the `int` in its field `value`.
+        is_int: bool,
+    },
     /// A Python exception class (`smelt_hir::ClassProtocol::PyException`).
     PyException {
         /// The builtin exception class the class's topmost program base

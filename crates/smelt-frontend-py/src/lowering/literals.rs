@@ -80,12 +80,17 @@ impl ModuleBuilder<'_> {
     /// `bool`; an `int` or a `bool` in a `float` is the `float` it equals, and
     /// an `int` past the range of a `float` raises `OverflowError`. Any other
     /// value is returned as it is.
-    pub(crate) fn number_at_slot(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> smelt_hir::ExprId {
-        let ty = Self::expr_ty(body, value);
-        let span = Self::expr_span(body, value);
-        let Some(number) = self.number_part(slot, ty) else {
-            return value;
+    pub(crate) fn number_at_slot(&mut self, given: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> smelt_hir::ExprId {
+        let span = Self::expr_span(body, given);
+        let Some(number) = self.number_part(slot, Self::expr_ty(body, given)) else {
+            return given;
         };
+        // A member of an `IntEnum` is its number in a slot for one.
+        let value = self.member_number(given, body);
+        let ty = Self::expr_ty(body, value);
+        if ty == number {
+            return value;
+        }
         let op = match (self.ctx.krate.types.get(ty), self.ctx.krate.types.get(number)) {
             (Some(Type::Bool), Some(Type::PyInt)) => PrimitiveCastOp::BoolAtInt,
             (Some(Type::Bool), _) => {
@@ -105,6 +110,17 @@ impl ModuleBuilder<'_> {
     /// where a `float` is. `None` where the slot takes the value itself.
     pub(crate) fn number_part(&self, slot: TypeId, source: TypeId) -> Option<TypeId> {
         let types = &self.ctx.krate.types;
+        if self.int_enum_of(source).is_some() {
+            return match types.get(slot)? {
+                Type::PyInt | Type::Float => Some(slot),
+                Type::Optional(inner, _) => self.number_part(*inner, source),
+                Type::Union(arms) if !arms.contains(&source) => {
+                    let is = |kind: Type| arms.iter().copied().find(|arm| types.get(*arm) == Some(&kind));
+                    is(Type::PyInt).or_else(|| is(Type::Float))
+                }
+                _ => None,
+            };
+        }
         match (types.get(slot)?, types.get(source)?) {
             (Type::PyInt, Type::Bool) | (Type::Float, Type::Bool | Type::PyInt) => Some(slot),
             (Type::Optional(inner, _), Type::Bool | Type::PyInt) => self.number_part(*inner, source),
@@ -389,9 +405,6 @@ impl ModuleBuilder<'_> {
                 if let Some(maxlen) = self.deque_maxlen_expression(attr, body)? {
                     return Ok(maxlen);
                 }
-                if let Some(member_expr) = self.enum_member_expression(attr, body)? {
-                    return Ok(member_expr);
-                }
                 if let Some(name) = self.type_name_expression(attr, body)? {
                     return Ok(name);
                 }
@@ -418,6 +431,9 @@ impl ModuleBuilder<'_> {
 
             // --- Subscript: `obj[index]` ---
             Expr::Subscript(sub) => {
+                if let Some(member) = self.enum_subscript_expression(sub, body)? {
+                    return Ok(member);
+                }
                 if let Some(slice) = self.slice_subscript(sub, body)? {
                     return Ok(slice);
                 }
@@ -1047,6 +1063,8 @@ impl ModuleBuilder<'_> {
         // formats as its `str`, which is Python text the
         // string `+` fold below would spell the
         // JavaScript way.
+        // A format spec asks an `IntEnum` member's number.
+        let interpolated = if spec.is_some() && conversion == ruff_python_ast::ConversionFlag::None { self.member_number(interpolated, body) } else { interpolated };
         let expr_ty = Self::expr_ty(body, interpolated);
         let formats_itself = spec.is_some() && self.dynamic_slot(expr_ty).is_some();
         let expr = if conversion == ruff_python_ast::ConversionFlag::Ascii {
@@ -1136,6 +1154,7 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.member_number(value, body);
         let value_ty = Self::expr_ty(body, value);
         let shown = match self.ctx.krate.types.get(value_ty) {
             Some(Type::PyInt | Type::Float | Type::PyStr) => value,
@@ -1214,6 +1233,7 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.member_number(value, body);
         let value_ty = Self::expr_ty(body, value);
         let shown = match self.ctx.krate.types.get(value_ty) {
             Some(Type::PyInt | Type::Float | Type::PyStr) => value,
@@ -1506,6 +1526,7 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let (lhs, rhs) = (self.member_number(lhs, body), self.member_number(rhs, body));
         if let Some(counted) = self.py_counter_arithmetic(op, lhs, rhs, span, body) {
             return Ok(counted);
         }
@@ -2233,7 +2254,7 @@ impl ModuleBuilder<'_> {
                 Item::Function(function) => Some(function.return_ty),
                 _ => None,
             },
-            ClassProtocol::Str { .. } | ClassProtocol::Repr { .. } | ClassProtocol::Eq { .. } | ClassProtocol::Hash { .. } | ClassProtocol::ObjectRepr { .. } | ClassProtocol::PyEnum | ClassProtocol::PyException { .. } => None,
+            ClassProtocol::Str { .. } | ClassProtocol::Repr { .. } | ClassProtocol::Eq { .. } | ClassProtocol::Hash { .. } | ClassProtocol::ObjectRepr { .. } | ClassProtocol::PyEnum { .. } | ClassProtocol::PyException { .. } => None,
         })
     }
 
@@ -2325,7 +2346,11 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<TypeId>,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let (lhs, rhs) = operands;
+        // A member beside a number of another type is its number.
+        let (lhs, rhs) = (
+            self.number_beside(operands.0, Self::expr_ty(body, operands.1), body),
+            self.number_beside(operands.1, Self::expr_ty(body, operands.0), body),
+        );
         self.settle_alternatives(body, lhs, rhs);
         let lhs_ty = Self::expr_ty(body, lhs);
         let rhs_ty = Self::expr_ty(body, rhs);
@@ -2521,10 +2546,7 @@ impl ModuleBuilder<'_> {
             let ty = self.intern_type(Type::Bool);
             return Ok(body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: same }, ty, span }));
         }
-        let (lhs, rhs) = (
-            self.number_beside(lhs, Self::expr_ty(body, rhs), body),
-            self.number_beside(rhs, Self::expr_ty(body, lhs), body),
-        );
+        let (lhs, rhs) = self.numbers_compared(op, (lhs, rhs), body);
         // Two operands of one type compare as that type does, whatever is in
         // them; only an order can raise. Any other pair compares as the Python
         // values the two are.
@@ -2646,6 +2668,8 @@ impl ModuleBuilder<'_> {
             Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) => self.instance_beside(needle, item, body),
             _ => needle,
         };
+        let (needle, haystack) = self.member_lookup(needle, haystack, span, body)?;
+        let haystack_ty = Self::expr_ty(body, haystack);
         let needle_ty = Self::expr_ty(body, needle);
         let bool_ty = self.intern_type(Type::Bool);
         let contains_kind = match self.ctx.krate.types.get(haystack_ty).cloned() {
@@ -2713,9 +2737,16 @@ impl ModuleBuilder<'_> {
 
     /// `value`, as its number when it is a `bool` compared with (or looked up
     /// among) values of type `other`, an `int`: `True == 1`, `True in [1]`,
-    /// `names[True]`. Nothing keeps the object, so the number is enough.
+    /// `names[True]`. So is an `IntEnum` member beside any number. Nothing keeps
+    /// the object, so the number is enough.
     pub(crate) fn number_beside(&self, value: smelt_hir::ExprId, other: TypeId, body: &mut Body) -> smelt_hir::ExprId {
         let types = &self.ctx.krate.types;
+        if matches!(types.get(other), Some(Type::PyInt | Type::Float | Type::Bool)) {
+            let number = self.member_number(value, body);
+            if number != value {
+                return number;
+            }
+        }
         if types.get(other) != Some(&Type::PyInt) || types.get(Self::expr_ty(body, value)) != Some(&Type::Bool) {
             return value;
         }

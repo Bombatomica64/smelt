@@ -12,10 +12,6 @@ struct ClassBodyLowering {
     /// Static (class-level) fields declared by bare/annotated class-body
     /// assignments with a concrete literal initializer.
     static_fields_out: Vec<smelt_hir::StaticField>,
-    /// Whether the class derives from `IntEnum`.
-    is_int_enum: bool,
-    /// Collected `IntEnum` member name → integer value pairs.
-    enum_members: HashMap<String, i64>,
     /// Abstract-method signatures collected from `@abstractmethod` members.
     abstract_methods: Vec<MethodSig>,
     /// Read-only descriptors declared by source `@property` getters.
@@ -31,7 +27,7 @@ struct ClassBodyLowering {
 enum EnumBase {
     /// `enum.Enum`: members are singleton instances (`lowering/enums.rs`).
     Enum,
-    /// `enum.IntEnum`: members are integer constants.
+    /// `enum.IntEnum`: the members are also `int`s (`lowering/int_enums.rs`).
     IntEnum,
 }
 
@@ -395,6 +391,10 @@ impl ModuleBuilder<'_> {
                 bases.enum_base = Some(EnumBase::Enum);
                 None
             }
+            [(_, Some(StdlibName::IntEnum))] => {
+                bases.enum_base = Some(EnumBase::IntEnum);
+                None
+            }
             [(base_expr, denoted)] => {
                 if materialized.is_none() {
                     let resolution = self
@@ -411,9 +411,6 @@ impl ModuleBuilder<'_> {
                             framework,
                         ));
                     }
-                }
-                if *denoted == Some(StdlibName::IntEnum) {
-                    bases.enum_base = Some(EnumBase::IntEnum);
                 }
                 // A modeled standard-library base is recorded under its own
                 // name whatever its spelling; any other base keeps the bare
@@ -583,8 +580,7 @@ impl ModuleBuilder<'_> {
         hir_module: &mut Module,
     ) -> Result<(ClassBodyLowering, ItemId), SmeltError> {
         let ProgramBases { base, base_args, extra_bases } = bases;
-        let is_int_enum = enum_base == Some(EnumBase::IntEnum);
-        let is_enum = enum_base == Some(EnumBase::Enum);
+        let is_enum = enum_base.is_some();
         let class_name_str = target.name;
         let class_sym = target.symbol;
         let class_ty = target.ty;
@@ -615,6 +611,8 @@ impl ModuleBuilder<'_> {
         })));
         self.items.insert(class_name_str.to_owned(), class_item_id);
         self.type_aliases.insert("Self".to_owned(), TypeAliasDef { params: Vec::new(), ty: class_ty });
+        let built = if enum_base == Some(EnumBase::IntEnum) { self.with_member_constructor(class)? } else { None };
+        let class = built.as_ref().unwrap_or(class);
         let copied = self.with_class_method_copies(class, class_name_str);
         let compared = self.with_equality_methods(copied.as_ref().unwrap_or(class), class_name_str, class_ty)?;
         let extended = compared.or(copied);
@@ -633,7 +631,6 @@ impl ModuleBuilder<'_> {
         let definer_aliases = self.reserve_super_call_aliases(class_name_str, class_sym, class_ty, span);
         hir_module.items.extend(definer_aliases.iter().copied());
         method_ids.extend(definer_aliases);
-        let mut enum_members = HashMap::new();
         let mut abstract_methods = Vec::new();
         let mut property_descriptors = Vec::new();
 
@@ -657,7 +654,7 @@ impl ModuleBuilder<'_> {
 
         // Class variables are registered on the class item before any method
         // body is lowered, so `Class.NAME` / `self.NAME` in a method resolve.
-        if !is_int_enum && !is_enum {
+        if !is_enum {
             let descriptors = materialized.map_or_default(|definition| definition.descriptors.iter().map(|descriptor| descriptor.name.clone()).collect::<HashSet<_>>());
             fields.extend(self.class_variables(class, class_item_id, &descriptors, hir_module)?);
         }
@@ -673,12 +670,12 @@ impl ModuleBuilder<'_> {
         };
         // An `Enum`'s members, fields, constructor and text methods
         // (`lowering/enums.rs`).
-        if is_enum {
-            let parts = self.lower_enum_parts(class, target)?;
+        if let Some(base) = enum_base {
+            let parts = self.lower_enum_parts(class, target, base)?;
             fields.extend(parts.fields);
             static_fields_out.extend(parts.static_fields);
-            constructor_id = Some(parts.constructor);
-            hir_module.items.push(parts.constructor);
+            constructor_id = parts.constructor;
+            hir_module.items.extend(parts.constructor);
             hir_module.items.extend(parts.methods.iter().copied());
             method_ids.extend(parts.methods);
         }
@@ -742,9 +739,6 @@ impl ModuleBuilder<'_> {
                 }
                 // Already lowered as the members (`lower_enum_parts`).
                 Stmt::Assign(_) if is_enum => {}
-                Stmt::Assign(assign) if is_int_enum => {
-                    self.int_enum_member_assign(class_name_str, assign, &mut enum_members)?;
-                }
                 // Class-body dunder metadata (`__slots__`, `__match_args__`)
                 // configures `CPython`'s attribute storage and structural-pattern
                 // machinery. It declares no class variable: Smelt derives both
@@ -776,7 +770,7 @@ impl ModuleBuilder<'_> {
                 }
                 // A bare `NAME = <literal>` in a non-enum class body declares a
                 // class variable, already lowered by `class_variables` above.
-                Stmt::Assign(_) if !is_int_enum => {}
+                Stmt::Assign(_) => {}
                 Stmt::FunctionDef(source_func) => {
                     if materialized.is_some()
                         && matches!(source_func.name.as_str(), "__init_subclass__" | "__set_name__")
@@ -897,7 +891,6 @@ impl ModuleBuilder<'_> {
                 Stmt::Return(_)
                 | Stmt::Delete(_)
                 | Stmt::TypeAlias(_)
-                | Stmt::Assign(_)
                 | Stmt::AugAssign(_)
                 | Stmt::For(_)
                 | Stmt::While(_)
@@ -933,8 +926,6 @@ impl ModuleBuilder<'_> {
                 method_ids,
                 static_methods,
                 static_fields_out,
-                is_int_enum,
-                enum_members,
                 abstract_methods,
                 property_descriptors,
                 base_args,
@@ -1098,14 +1089,6 @@ impl ModuleBuilder<'_> {
                     .insert("__repr__".to_owned(), repr_id);
             }
         }
-        if lowered.is_int_enum {
-            self.ctx
-                .enum_members
-                .insert(class_name_str.to_owned(), lowered.enum_members.clone());
-            self.enum_members
-                .insert(class_name_str.to_owned(), std::mem::take(&mut lowered.enum_members));
-        }
-
         let mut protocols = self.python_class_protocols(method_ids)?;
         if self.has_object_text(class_ty) {
             let name = format!("{}.{class_name_str}", self.module_name());
@@ -1114,7 +1097,7 @@ impl ModuleBuilder<'_> {
         protocols.extend(self.equality_protocol(class_name_str, class_ty));
         protocols.extend(self.hash_protocol(class_name_str, class_ty));
         protocols.extend(self.exception_class_protocol(class_name_str, span)?);
-        protocols.extend(self.enum_classes.contains_key(class_name_str).then_some(ClassProtocol::PyEnum));
+        protocols.extend(self.ctx.enum_classes.get(class_name_str).map(|class| ClassProtocol::PyEnum { is_int: class.numbers.is_some() }));
         let class_item = Item::Class(Box::new(Class {
             name: class_sym,
             span,
@@ -1477,124 +1460,6 @@ impl ModuleBuilder<'_> {
             Stmt::AnnAssign(assign) => is_target(&assign.target),
             Stmt::AugAssign(assign) => is_target(&assign.target),
             _ => false,
-        }
-    }
-
-    /// Lower one targeted `IntEnum` member assignment from a class body.
-    ///
-    /// This intentionally handles only the HTTPX-style enum forms needed by
-    /// the object-model slice: `NAME = 200`, `NAME = 200, "OK"`, and member
-    /// aliases that refer to another integer member on the same class.
-    fn int_enum_member_assign(
-        &mut self,
-        class_name: &str,
-        assign: &StmtAssign,
-        enum_members: &mut HashMap<String, i64>,
-    ) -> Result<(), SmeltError> {
-        if assign.targets.len() != 1 {
-            return Err(SmeltError::unsupported(
-                self.span(assign.range),
-                format!("class '{class_name}': IntEnum members require one assignment target"),
-            ));
-        }
-        let [target] = assign.targets.as_slice() else {
-            return Err(SmeltError::unsupported(
-                self.span(assign.range),
-                format!("class '{class_name}': IntEnum members require one assignment target"),
-            ));
-        };
-        let Expr::Name(name) = target else {
-            return Err(SmeltError::unsupported(
-                self.span(target.range()),
-                format!("class '{class_name}': IntEnum member target must be a simple name"),
-            ));
-        };
-        let value = self.int_enum_member_value(class_name, &assign.value, enum_members)?;
-        enum_members.insert(name.id.as_str().to_owned(), value);
-        self.enum_members
-            .entry(class_name.to_owned())
-            .or_default()
-            .insert(name.id.as_str().to_owned(), value);
-        self.ctx
-            .enum_members
-            .entry(class_name.to_owned())
-            .or_default()
-            .insert(name.id.as_str().to_owned(), value);
-        Ok(())
-    }
-
-    /// Extract the integer value from a supported `IntEnum` member expression.
-    ///
-    /// Tuple-valued enum declarations keep their first element as the member's
-    /// integer value, matching `IntEnum.__new__` patterns without modelling the
-    /// full Python enum metaclass.
-    fn int_enum_member_value(
-        &mut self,
-        class_name: &str,
-        expr: &Expr,
-        enum_members: &HashMap<String, i64>,
-    ) -> Result<i64, SmeltError> {
-        match expr {
-            Expr::NumberLiteral(number) => match &number.value {
-                Number::Int(value) => value.as_i64().ok_or_else(|| {
-                    SmeltError::unsupported(
-                        self.span(number.range),
-                        "IntEnum integer literal out of i64 range",
-                    )
-                }),
-                Number::Float(_) | Number::Complex { .. } => Err(SmeltError::unsupported(
-                    self.span(number.range),
-                    "IntEnum members must use integer values",
-                )),
-            },
-            Expr::Tuple(tuple) => {
-                let Some(first) = tuple.elts.first() else {
-                    return Err(SmeltError::unsupported(
-                        self.span(tuple.range),
-                        "IntEnum tuple member declarations require an integer first element",
-                    ));
-                };
-                self.int_enum_member_value(class_name, first, enum_members)
-            }
-            Expr::Attribute(attr) => {
-                let Expr::Name(receiver) = attr.value.as_ref() else {
-                    return Err(SmeltError::unsupported(
-                        self.span(attr.range),
-                        "IntEnum member aliases must refer to the enum class directly",
-                    ));
-                };
-                if receiver.id.as_str() != class_name {
-                    return Err(SmeltError::unsupported(
-                        self.span(attr.range),
-                        "IntEnum member aliases must refer to the enum class directly",
-                    ));
-                }
-                enum_members
-                    .get(attr.attr.as_str())
-                    .copied()
-                    .ok_or_else(|| {
-                        SmeltError::unsupported(
-                            self.span(attr.range),
-                            format!(
-                                "class '{class_name}': unknown IntEnum member '{}'",
-                                attr.attr
-                            ),
-                        )
-                    })
-            }
-            Expr::Call(call) if Self::is_class_dunder_new_call(class_name, call) => {
-                let Some(value_expr) = call.arguments.args.first() else {
-                    return Err(SmeltError::unsupported(
-                        self.span(call.range()),
-                        "IntEnum __new__ member calls require a value argument",
-                    ));
-                };
-                self.int_enum_member_value(class_name, value_expr, enum_members)
-            }
-            _ => Err(SmeltError::unsupported(
-                self.span(expr.range()),
-                format!("class '{class_name}': unsupported IntEnum member value"),
-            )),
         }
     }
 

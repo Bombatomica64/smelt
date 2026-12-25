@@ -230,6 +230,12 @@ impl<K: SmeltPyJsonKey + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V: S
 impl<K: SmeltPyJsonKey, V: SmeltPyJson> SmeltPyJson for ::indexmap::IndexMap<K, V> { fn py_json(&self, out: &mut String) { smelt_py_json_entries(self.iter(), out); } }
 // @smelt:end
 
+// @smelt:if js_keyed
+impl<K: SmeltPyJsonKey, V: SmeltPyJson> SmeltPyJson for SmeltJsMap<K, V> {
+    fn py_json(&self, out: &mut String) { smelt_py_json_entries(self.store.borrow().entries.iter().map(|(key, value)| (key, value)), out); }
+}
+// @smelt:end
+
 /// A tuple is a JSON array.
 //~ Each element has its own `smelt_*` binding (see `smelt_py_repr_tuple`).
 macro_rules! smelt_py_json_tuple {

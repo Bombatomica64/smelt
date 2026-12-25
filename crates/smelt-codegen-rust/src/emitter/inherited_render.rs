@@ -453,9 +453,10 @@ impl<'mir> FunctionEmitter<'mir> {
         let answered = crate::classes::copied_return_type(self.mir, entered, class);
         let expected =
             crate::classes::copied_member_type(self.mir, function, class, function.return_ty);
-        Ok((answered != expected
-            && !self.type_mentions_any(answered, &own_type_params(entered)))
-        .then_some(answered))
+        Ok(
+            (answered != expected && !self.type_mentions_any(answered, &own_type_params(entered)))
+                .then_some(answered),
+        )
     }
 
     /// Give `rendered`, the arguments of a call of `function` on `args` after its

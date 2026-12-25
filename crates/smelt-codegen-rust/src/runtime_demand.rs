@@ -306,6 +306,9 @@ declare_needs! {
     /// A Python value of no static type is a dict key or a set member, and
     /// hashes as the object it holds does.
     PyObjectHash,
+    /// A Python value of no static type may be an `IntEnum` member, which is
+    /// also an `int` (`crate::int_enums`).
+    PyIntEnum,
     /// Python's `hash()` of a number, a `str` and a tuple.
     PyHash,
     /// `hash()` of a value of no static type.
@@ -628,6 +631,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PyInt, &[Need::PyException, Need::PyRepr]),
     (Need::IntBools, &[Need::PyInt]),
     (Need::PyHash, &[Need::PyInt]),
+    (Need::PyIntEnum, &[Need::PyInt]),
     (
         Need::PyHashValue,
         &[Need::PyHash, Need::PyValue, Need::PyObjectHash],
@@ -1296,6 +1300,9 @@ impl RuntimeDemand {
                 // through the `&str` rule directly.
                 demand.add(Need::StringToNumber);
             }
+        }
+        if crate::int_enums::has_int_enum(mir) {
+            demand.add(Need::PyIntEnum);
         }
         if !crate::object_text::object_text_classes(mir).is_empty() {
             demand.add(Need::PyRepr);
@@ -2725,12 +2732,13 @@ fn python_sort_follows_cpython(
 }
 
 /// Whether Python's `<` orders values of type `ty` only partially: a `float`
-/// (every comparison with a NaN is false), or a tuple holding one.
+/// (every comparison with a NaN is false), an `IntEnum`, whose members have no
+/// Rust `Ord`, or a tuple holding one.
 pub(crate) fn py_order_is_partial(types: &smelt_hir::TypeInterner, ty: smelt_hir::TypeId) -> bool {
     if let Some(Type::Tuple(items)) = types.get(ty) {
         items.iter().any(|item| py_order_is_partial(types, *item))
     } else {
-        matches!(types.get(ty), Some(Type::Float))
+        matches!(types.get(ty), Some(Type::Float | Type::Class { .. }))
     }
 }
 

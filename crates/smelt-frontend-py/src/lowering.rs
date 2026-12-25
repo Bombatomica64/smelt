@@ -129,8 +129,6 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// The global of each shared default value, with where the default is
     /// written ([`Self::default_touches`]).
     shared_defaults: Vec<(TextRange, ItemId)>,
-    /// Integer enum members keyed by class name, then member name.
-    enum_members: HashMap<String, HashMap<String, i64>>,
     /// Instance-method items keyed by class name, then method name.
     ///
     /// Populated by a per-class pre-pass ([`Self::reserve_class_method_slots`])
@@ -159,8 +157,6 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// The attribute names a class's `__match_args__` lists (class patterns'
     /// positional sub-patterns, `lowering/match.rs`).
     class_match_args: HashMap<Symbol, Vec<String>>,
-    /// The `Enum` classes of this module by name (`lowering/enums.rs`).
-    enum_classes: HashMap<String, EnumClass>,
     /// The names the module body binds exactly once (`single_binding_names`).
     module_single_binding: HashSet<String>,
     /// The base of each class of this module an `isinstance` compared before
@@ -485,7 +481,6 @@ impl<'ctx> ModuleBuilder<'ctx> {
         analysis: ModuleAnalysis,
     ) -> Self {
         let items = visible_items(ctx);
-        let enum_members = ctx.enum_members.clone();
         let class_methods = visible_class_methods(ctx);
         let class_static_methods = visible_class_static_methods(ctx);
         let module_namespaces = ctx.module_namespaces.clone();
@@ -502,7 +497,6 @@ impl<'ctx> ModuleBuilder<'ctx> {
             function_type_params: Vec::new(),
             pending_module_items: Vec::new(),
             shared_defaults: Vec::new(),
-            enum_members,
             class_methods,
             class_static_methods,
             class_fields: HashMap::new(),
@@ -510,7 +504,6 @@ impl<'ctx> ModuleBuilder<'ctx> {
             super_called_methods: HashMap::new(),
             module_class_bases: Vec::new(),
             class_match_args: HashMap::new(),
-            enum_classes: HashMap::new(),
             module_single_binding: HashSet::new(),
             unlowered_class_bases: HashMap::new(),
             class_type_params: HashMap::new(),
@@ -836,6 +829,8 @@ include!("lowering/multiple_inheritance.rs");
 include!("lowering/property_overrides.rs");
 // `enum.Enum` classes: singleton members, lookup, text.
 include!("lowering/enums.rs");
+// `IntEnum`: the members of an `Enum` that are also numbers.
+include!("lowering/int_enums.rs");
 // Function signature and pytest parametrization helpers.
 include!("lowering/function.rs");
 // Function and method bodies lowered after every module-level declaration.

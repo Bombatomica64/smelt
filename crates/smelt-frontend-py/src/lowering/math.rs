@@ -37,7 +37,7 @@ impl ModuleBuilder<'_> {
                 "abs() requires exactly one argument",
             ));
         };
-        let operand = self.expression(operand_expr, body)?;
+        let operand = self.number_operand(operand_expr, body)?;
         self.numeric_abs(operand, span, body)
     }
 
@@ -369,6 +369,7 @@ impl ModuleBuilder<'_> {
             .iter()
             .map(|arg| if keyed || call.arguments.args.len() != 1 { self.expression(arg, body) } else { self.drained_iterable(arg, body) })
             .collect::<Result<Vec<_>, _>>()?;
+        let args = self.extrema_operands(args, span, body);
         // `min(iterable)` / `max(iterable)`: one positional iterable argument
         // compares its items (raising `ValueError` when it is empty), or with
         // `key=` the keys the callback maps them to.
@@ -431,6 +432,20 @@ impl ModuleBuilder<'_> {
             ty,
             span,
         }))
+    }
+
+    /// The arguments of `min` or `max`: several members of one `IntEnum` as the
+    /// list of them, which answers a member, and any other member as its number.
+    fn extrema_operands(&mut self, args: Vec<smelt_hir::ExprId>, span: Span, body: &mut Body) -> Vec<smelt_hir::ExprId> {
+        let [first, _, ..] = args.as_slice() else {
+            return args;
+        };
+        let ty = Self::expr_ty(body, *first);
+        if self.int_enum_of(ty).is_some() && args.iter().all(|arg| Self::expr_ty(body, *arg) == ty) {
+            let list_ty = self.intern_type(Type::List(ty));
+            return vec![body.push_expr(HirExpr { kind: ExprKind::ListLit(args), ty: list_ty, span })];
+        }
+        args.into_iter().map(|arg| self.member_number(arg, body)).collect()
     }
 
     /// `min(iterable, default=d)` / `max(..)`: `d` when the iterable is
@@ -588,7 +603,7 @@ impl ModuleBuilder<'_> {
             .arguments
             .args
             .iter()
-            .map(|arg| if matches!(arg, Expr::NoneLiteral(_)) { Ok(None) } else { self.expression(arg, body).map(Some) })
+            .map(|arg| if matches!(arg, Expr::NoneLiteral(_)) { Ok(None) } else { self.number_operand(arg, body).map(Some) })
             .collect::<Result<Vec<_>, _>>()?;
         let kind = |this: &Self, value: smelt_hir::ExprId, within: &Body| this.ctx.krate.types.get(Self::expr_ty(within, value)).cloned();
         let wrong = || SmeltError::unsupported(span, format!("{name}() is not supported for these argument types"));
@@ -675,7 +690,7 @@ impl ModuleBuilder<'_> {
             (_, [value]) => (value, radix.to_owned()),
             _ => return Err(SmeltError::unsupported(span, format!("{name}() takes exactly one argument"))),
         };
-        let value = self.expression(value_arg, body)?;
+        let value = if radix.is_empty() && spec.is_empty() { self.expression(value_arg, body)? } else { self.number_operand(value_arg, body)? };
         if radix.is_empty() && spec.is_empty() {
             // `format(x)` is `str(x)` for the types a spec formats.
             let ty = self.intern_type(Type::PyStr);
@@ -686,6 +701,7 @@ impl ModuleBuilder<'_> {
                     ty,
                     span,
                 }))),
+                Some(Type::Class { .. }) if self.int_enum_of(Self::expr_ty(body, value)).is_some() => self.python_text_expr(value, false, span, body).map(Some),
                 _ => Err(SmeltError::unsupported(span, "format() is supported for int, float, bool and str values")),
             };
         }

@@ -184,7 +184,7 @@ fn is_enum(class: &MirClass) -> bool {
     class
         .protocols
         .iter()
-        .any(|protocol| matches!(protocol, smelt_mir::MirClassProtocol::PyEnum))
+        .any(|protocol| matches!(protocol, smelt_mir::MirClassProtocol::PyEnum { .. }))
 }
 
 /// Whether `class` compares its fields: a dataclass without `eq=False`.

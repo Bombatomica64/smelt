@@ -10,8 +10,9 @@ impl ModuleBuilder<'_> {
                 .iter()
                 .all(|item| self.is_json_serializable_type(*item)),
             Some(Type::None(_)) => true,
+            Some(Type::Class { .. }) => self.int_enum_of(ty).is_some(),
             Some(Type::Dict(key, value)) => {
-                matches!(self.ctx.krate.types.get(*key), Some(Type::PyStr | Type::PyInt | Type::Bool))
+                (matches!(self.ctx.krate.types.get(*key), Some(Type::PyStr | Type::PyInt | Type::Bool)) || self.int_enum_of(*key).is_some())
                     && self.is_json_serializable_type(*value)
             }
             _ => false,
@@ -29,14 +30,14 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether a union appears anywhere in the JSON-compatible type `ty`.
-    fn contains_union_type(&self, ty: smelt_hir::TypeId) -> bool {
+    /// Whether the JSON-compatible type `ty` is, or holds, one that JSON text
+    /// does not say how to read: a union, or an `IntEnum` written as its number.
+    fn holds_write_only_json(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::Union(_)) => true,
-            Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _) | Type::Dict(_, item)) => {
-                self.contains_union_type(*item)
-            }
-            Some(Type::Tuple(items)) => items.iter().any(|item| self.contains_union_type(*item)),
+            Some(Type::Union(_) | Type::Class { .. }) => true,
+            Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => self.holds_write_only_json(*item),
+            Some(Type::Dict(key, value)) => self.holds_write_only_json(*key) || self.holds_write_only_json(*value),
+            Some(Type::Tuple(items)) => items.iter().any(|item| self.holds_write_only_json(*item)),
             _ => false,
         }
     }
@@ -92,7 +93,9 @@ impl ModuleBuilder<'_> {
                 "primitive conversions currently support exactly one positional argument",
             ));
         }
-        let operand = self.expression(&call.arguments.args[0], body)?;
+        let given = self.expression(&call.arguments.args[0], body)?;
+        // `str` asks a member's own `__str__`.
+        let operand = if op == PrimitiveCastOp::ToString { given } else { self.member_number(given, body) };
         let operand_kind = self.ctx.krate.types.get(Self::expr_ty(body, operand)).cloned();
         if op == PrimitiveCastOp::ToString
             && !matches!(operand_kind, Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr))
@@ -165,7 +168,8 @@ impl ModuleBuilder<'_> {
             }
         };
         let iterable = self.drained_iterable(&call.arguments.args[0], body)?;
-        let mut list = self.order_free_iterable_as_list(iterable, self.span(call.arguments.args[0].range()), body);
+        let items = self.order_free_iterable_as_list(iterable, self.span(call.arguments.args[0].range()), body);
+        let mut list = self.numbers_of_members(items, call.arguments.args[0].range(), body)?;
         if let Some(start_expr) = start_ast {
             let list_ty = Self::expr_ty(body, list);
             let item_hint = self.list_element_type(list_ty);
@@ -378,12 +382,13 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether Python orders values of `ty` with `<` and Smelt sorts them: the
-    /// scalars, and tuples of orderable items, which compare lexicographically
+    /// scalars, the members of an `IntEnum`, and tuples of orderable items, which compare lexicographically
     /// (as Rust's tuples do).
     pub(super) fn is_python_orderable(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr) => true,
             Some(Type::Tuple(items)) => !items.is_empty() && items.iter().all(|item| self.is_python_orderable(*item)),
+            Some(Type::Class { .. }) => self.int_enum_of(ty).is_some(),
             _ => false,
         }
     }
@@ -704,18 +709,18 @@ impl ModuleBuilder<'_> {
         let (first, limit, stride) = match call.arguments.args.as_ref() {
             [end_expr] => (
                 int_literal(body, 0),
-                self.expression(end_expr, body)?,
+                self.number_operand(end_expr, body)?,
                 int_literal(body, 1),
             ),
             [start_expr, end_expr] => (
-                self.expression(start_expr, body)?,
-                self.expression(end_expr, body)?,
+                self.number_operand(start_expr, body)?,
+                self.number_operand(end_expr, body)?,
                 int_literal(body, 1),
             ),
             [start_expr, end_expr, step_expr] => (
-                self.expression(start_expr, body)?,
-                self.expression(end_expr, body)?,
-                self.expression(step_expr, body)?,
+                self.number_operand(start_expr, body)?,
+                self.number_operand(end_expr, body)?,
+                self.number_operand(step_expr, body)?,
             ),
             _ => {
                 return Err(SmeltError::unsupported(
@@ -954,6 +959,7 @@ impl ModuleBuilder<'_> {
         let (key, reverse) =
             self.sort_keyword_arguments(&call.arguments.keywords, element_ty, body)?;
         if key.is_none()
+            && self.int_enum_of(element_ty).is_none()
             && !matches!(
                 self.ctx.krate.types.get(element_ty),
                 Some(Type::Bool | Type::PyInt | Type::Float | Type::PyStr)

@@ -63,8 +63,7 @@ pub(crate) fn keyed_classes(mir: &Mir) -> HashSet<Symbol> {
                 let below = mir
                     .classes
                     .iter()
-                    .filter(|class| mir.class_mro(class.name).contains(name))
-                    .filter(|class| !is_by_value(class));
+                    .filter(|class| mir.class_mro(class.name).contains(name));
                 for class in below {
                     keyed.insert(class.name);
                     pending.extend(
@@ -79,15 +78,6 @@ pub(crate) fn keyed_classes(mir: &Mir) -> HashSet<Symbol> {
         }
     }
     keyed
-}
-
-/// Whether the instances of `class` are values with no identity to hash: the
-/// constants of an `Enum`.
-fn is_by_value(class: &smelt_mir::MirClass) -> bool {
-    class
-        .protocols
-        .iter()
-        .any(|protocol| matches!(protocol, MirClassProtocol::PyEnum))
 }
 
 /// The two methods of `IntoSmeltUnknown` by which an instance of `class` is a

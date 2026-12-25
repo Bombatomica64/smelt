@@ -93,6 +93,7 @@ pub fn is_unshadowable_module(module: &str) -> bool {
 }
 
 pub use attribute_accessors::finish_attribute_accessors;
+pub use enum_class::EnumClass;
 /// Whole-program checking with ty, for the build's type gate.
 #[cfg(feature = "ty")]
 pub use lowering::{ProgramClasses, imported_module_name};
@@ -366,8 +367,8 @@ pub struct HirCtx {
     /// Module/package namespace exports visible to later files.
     pub module_namespaces:
         std::collections::HashMap<String, std::collections::HashMap<String, smelt_hir::ItemId>>,
-    /// Targeted Python `IntEnum` member values visible to later files.
-    pub enum_members: std::collections::HashMap<String, std::collections::HashMap<String, i64>>,
+    /// The `Enum` and `IntEnum` classes of the files lowered so far, by name.
+    pub enum_classes: std::collections::HashMap<String, EnumClass>,
     /// The classes of the whole program, read before its first file is
     /// lowered; empty for a file lowered by itself.
     pub program_classes: std::rc::Rc<ProgramClasses>,
@@ -380,7 +381,7 @@ impl HirCtx {
         Self {
             krate: HirCrate::new(),
             module_namespaces: std::collections::HashMap::new(),
-            enum_members: std::collections::HashMap::new(),
+            enum_classes: std::collections::HashMap::new(),
             program_classes: std::rc::Rc::default(),
         }
     }
@@ -493,6 +494,7 @@ fn is_generated_stub_file(path: &str, source: &str) -> bool {
 }
 
 pub(crate) mod attribute_accessors;
+pub(crate) mod enum_class;
 pub(crate) mod helpers;
 pub(crate) mod lowering;
 pub(crate) mod name_resolution;

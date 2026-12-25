@@ -635,21 +635,18 @@ fn int_enum_base_lowers_members_for_every_import_spelling() -> TestResult {
         let mut ctx = HirCtx::new();
         lower_module(&source, &mut ctx)?;
         let class = class_named(&ctx, "Color")?;
-        ensure_eq(
-            &base_name(&ctx, class)?,
-            &Some("IntEnum".to_owned()),
-            "IntEnum base is recorded under its own name",
-        )?;
-        let members = ctx
-            .enum_members
-            .get("Color")
-            .ok_or("missing enum members")?;
-        ensure_eq(&members.get("RED"), &Some(&1), &source)?;
-        ensure_eq(&members.get("GREEN"), &Some(&2), &source)?;
         ensure(
-            class.static_fields.is_empty(),
-            "members are not class variables",
+            class
+                .protocols
+                .iter()
+                .any(|protocol| matches!(protocol, ClassProtocol::PyEnum { is_int: true })),
+            &source,
         )?;
+        let color = ctx.enum_classes.get("Color").ok_or("missing enum class")?;
+        let numbers = color.numbers.as_ref().ok_or("missing member numbers")?;
+        let number = |name| color.member(name).and_then(|global| numbers.get(&global));
+        ensure_eq(&number("RED"), &Some(&1), &source)?;
+        ensure_eq(&number("GREEN"), &Some(&2), &source)?;
     }
     Ok(())
 }
@@ -669,7 +666,7 @@ class Color(IntEnum):
     lower_module(source, &mut ctx)?;
     let class = class_named(&ctx, "Color")?;
     ensure(
-        !ctx.enum_members.contains_key("Color"),
+        !ctx.enum_classes.contains_key("Color"),
         "a local IntEnum is not enum.IntEnum",
     )?;
     ensure_eq(&class.static_fields.len(), &1, "RED is a class variable")

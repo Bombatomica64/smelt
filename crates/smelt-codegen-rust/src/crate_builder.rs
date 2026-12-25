@@ -515,6 +515,12 @@ impl<'a> CrateBuilder<'a, FreeFunctionsWritten> {
                     repr_method,
                 )?);
             }
+            out.push_str(&crate::int_enums::order_impl_text(
+                mir, context, class, &name,
+            ));
+            out.push_str(&crate::int_enums::json_impl_text(
+                mir, context, class, &name,
+            ));
             if context.demand().has(Need::PyValue)
                 && let Some(host) = mir.functions.first()
             {
@@ -535,7 +541,7 @@ impl<'a> CrateBuilder<'a, FreeFunctionsWritten> {
                     | MirClassProtocol::Eq { .. }
                     | MirClassProtocol::Hash { .. }
                     | MirClassProtocol::ObjectRepr { .. }
-                    | MirClassProtocol::PyEnum => {}
+                    | MirClassProtocol::PyEnum { .. } => {}
                     MirClassProtocol::PyException { builtin_base, args } => {
                         let getter = mir
                             .functions

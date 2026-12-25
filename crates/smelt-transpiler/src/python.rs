@@ -18,8 +18,9 @@ use crate::manifest::{ManifestImport, ManifestSource};
 
 /// Cross-file Python module/package namespaces threaded between manifest entries.
 pub(crate) type PyModuleNamespaces = HashMap<String, HashMap<String, ItemId>>;
-/// Cross-file Python `IntEnum` member values threaded between manifest entries.
-pub(crate) type PyEnumMembers = HashMap<String, HashMap<String, i64>>;
+/// The `Enum` classes of the Python modules threaded between manifest entries.
+#[cfg(feature = "python")]
+pub(crate) type PyEnumClasses = HashMap<String, smelt_frontend_py::EnumClass>;
 
 /// Diagnostic code emitted when a Python source reaches a build without the frontend.
 #[cfg(not(feature = "python"))]
@@ -88,7 +89,7 @@ pub(crate) fn read_program_classes(sources: &[&ManifestSource]) -> PyProgramClas
 pub(crate) fn lower_manifest_source(
     krate: Crate,
     module_namespaces: PyModuleNamespaces,
-    enum_members: PyEnumMembers,
+    enum_classes: PyEnumClasses,
     program_classes: &PyProgramClasses,
     source: &str,
     file_id: FileId,
@@ -98,13 +99,13 @@ pub(crate) fn lower_manifest_source(
 ) -> (
     Crate,
     PyModuleNamespaces,
-    PyEnumMembers,
+    PyEnumClasses,
     Result<ModuleId, Vec<ManifestDiagnostic>>,
 ) {
     let mut ctx = smelt_frontend_py::HirCtx {
         krate,
         module_namespaces,
-        enum_members,
+        enum_classes,
         program_classes: std::rc::Rc::clone(program_classes),
     };
     let outcome = smelt_frontend_py::to_hir_with_options(
@@ -131,7 +132,7 @@ pub(crate) fn lower_manifest_source(
             }),
         )
     });
-    (ctx.krate, ctx.module_namespaces, ctx.enum_members, outcome)
+    (ctx.krate, ctx.module_namespaces, ctx.enum_classes, outcome)
 }
 
 /// Finishes the classes of `krate` once every source is lowered; see
@@ -332,6 +333,10 @@ pub(crate) fn dump_ast(_file: &str) -> Result<(), Box<dyn std::error::Error>> {
 
 /// Without the Python frontend no Python class is read.
 #[cfg(not(feature = "python"))]
+pub(crate) type PyEnumClasses = ();
+
+/// Without the Python frontend no Python class is read.
+#[cfg(not(feature = "python"))]
 pub(crate) type PyProgramClasses = ();
 
 /// Without the Python frontend no Python class is read.
@@ -347,7 +352,7 @@ pub(crate) const fn read_program_classes(_sources: &[&ManifestSource]) -> PyProg
 pub(crate) fn lower_manifest_source(
     krate: Crate,
     module_namespaces: PyModuleNamespaces,
-    enum_members: PyEnumMembers,
+    enum_classes: PyEnumClasses,
     _program_classes: &PyProgramClasses,
     _source: &str,
     _file_id: FileId,
@@ -357,7 +362,7 @@ pub(crate) fn lower_manifest_source(
 ) -> (
     Crate,
     PyModuleNamespaces,
-    PyEnumMembers,
+    PyEnumClasses,
     Result<ModuleId, Vec<ManifestDiagnostic>>,
 ) {
     let diagnostics = vec![ManifestDiagnostic {
@@ -369,7 +374,7 @@ pub(crate) fn lower_manifest_source(
         column: None,
         severity: None,
     }];
-    (krate, module_namespaces, enum_members, Err(diagnostics))
+    (krate, module_namespaces, enum_classes, Err(diagnostics))
 }
 
 /// Without the Python frontend no Python import is resolved at all.

@@ -320,6 +320,8 @@ impl ModuleBuilder<'_> {
             // A `bool` is an `int`, and either one goes where a `float` is
             // declared, as the `float` it equals ([`Self::number_at_slot`]).
             (Type::PyInt, Type::Bool) | (Type::Float, Type::Bool | Type::PyInt) => true,
+            // So is an `IntEnum` member, as its number.
+            (Type::PyInt | Type::Float, Type::Class { .. }) => self.int_enum_of(value).is_some(),
             (Type::Optional(inner, _), _) => {
                 value_ty.is_bare_absent()
                     || self.is_value_of(value, *inner)
@@ -371,8 +373,10 @@ impl ModuleBuilder<'_> {
     }
 
     /// `value`, with each `int` and `bool` of it as the `float` a slot of type
-    /// `slot` declares; the code generator converts everything else.
+    /// `slot` declares, and an `IntEnum` member as the number it does; the code generator converts everything else.
     pub(crate) fn float_at_slot(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let is_member = self.is_member_at_number(Self::expr_ty(body, value), slot);
+        let value = if is_member { self.member_number(value, body) } else { value };
         if self.has_int_at_float(Self::expr_ty(body, value), slot) {
             return self.numbers_at_slot(value, slot, body);
         }
