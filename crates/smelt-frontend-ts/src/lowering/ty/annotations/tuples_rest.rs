@@ -314,12 +314,22 @@ impl ModuleBuilder<'_> {
         {
             return Ok(None);
         }
+        self.tuple_as_list_type(tuple).map(Some)
+    }
+
+    /// The type of the list `tuple` is stored as when the program shares it.
+    pub(in crate::lowering) fn tuple_as_list_type(
+        &mut self,
+        tuple: &oxc::ast::ast::TSTupleType<'_>,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
         let mut items = Vec::new();
         for item in &tuple.element_types {
             items.push(self.tuple_element_type_to_hir(item)?);
         }
-        let element = self.union_of_member_types(&items);
-        Ok(Some(self.ctx.krate.types.intern(Type::List(element))))
+        let element = self.tuple_positions_union(&items);
+        let list = self.ctx.krate.types.intern(Type::List(element));
+        self.ctx.krate.types.note_tuple_list(list, items);
+        Ok(list)
     }
 
     /// Convert tuple element type to HIR type.

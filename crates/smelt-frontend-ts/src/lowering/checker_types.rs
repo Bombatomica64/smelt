@@ -61,7 +61,7 @@ use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind, TupleRead};
 
 use super::body_arena::BodyArena;
 use super::js_text::js_str_text;
-use super::{ModuleBuilder, TypeOrigin};
+use super::{ModuleBuilder, SHARED_TUPLE, TypeOrigin};
 use crate::context::{ModuleKey, ObjectUse};
 
 pub(in crate::lowering) mod iterator_shape;
@@ -3224,8 +3224,8 @@ impl Respeller<'_, '_> {
         self.builder.types.param_type(name).map(|_| name.to_owned())
     }
 
-    /// `[A, B?, ...C[]]`, optionally `readonly`; `(A | B)[]` when the program
-    /// shares it (`TsTypeKind::Tuple`).
+    /// `[A, B?, ...C[]]`, optionally `readonly`; [`SHARED_TUPLE`] of it when the
+    /// program shares it (`TsTypeKind::Tuple`).
     fn tuple(
         &self,
         elements: &[TsTupleElement],
@@ -3233,18 +3233,6 @@ impl Respeller<'_, '_> {
         shared: bool,
         depth: usize,
     ) -> Option<String> {
-        let readonly = if readonly { "readonly " } else { "" };
-        if shared {
-            let mut arms = Vec::new();
-            for element in elements {
-                let text = self.respell(element.ty, depth)?;
-                arms.push(format!("({text})"));
-                if element.kind == TsTupleElementKind::Optional {
-                    arms.push("undefined".to_owned());
-                }
-            }
-            return Some(format!("{readonly}({})[]", arms.join(" | ")));
-        }
         let parts = elements
             .iter()
             .map(|element| {
@@ -3257,7 +3245,14 @@ impl Respeller<'_, '_> {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        Some(format!("{readonly}[{}]", parts.join(", ")))
+        let tuple = format!("[{}]", parts.join(", "));
+        Some(if shared {
+            format!("{SHARED_TUPLE}<{tuple}>")
+        } else if readonly {
+            format!("readonly {tuple}")
+        } else {
+            tuple
+        })
     }
 
     /// A plain-data structural type (named properties only), as a type literal.

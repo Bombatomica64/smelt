@@ -200,3 +200,18 @@ account.list[0] = 5;
 console.log(account.list.join(), account.sets);
 account.list = [3];
 console.log(account.list.join(), account.sets);
+
+// A tuple of a type parameter is a value of its own: a write to it reaches the
+// field.
+class Slot<T> {
+  entry: [T, number];
+  constructor(value: T) {
+    this.entry = [value, 0];
+  }
+  count(): number {
+    this.entry[1] += 2;
+    return this.entry[1];
+  }
+}
+const slot = new Slot("s");
+console.log(slot.count(), slot.count(), JSON.stringify(slot.entry));

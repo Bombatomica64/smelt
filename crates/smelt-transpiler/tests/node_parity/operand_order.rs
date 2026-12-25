@@ -28,10 +28,12 @@ fn assignment_order() -> TestResult {
 /// Behaviour, against Node: a list, a record, a map, a set and an object
 /// changed in place through a field, an element, a record entry, a union or a
 /// module binding leave the field alone, so it keeps what the value or an
-/// argument put there. A tuple's own write still reaches its field. The old
-/// object used to be stored back over the new one.
+/// argument put there. A write to a tuple reaches its field: a tuple written in
+/// place is a list the field shares, and one of a type parameter (`Slot<T>`),
+/// which stays a Rust tuple, is stored back. The old object used to be stored
+/// back over the new one.
 ///
-/// Type preservation, on the same source: only the tuple of `tuples` is stored
+/// Type preservation, on the same source: only the tuple of `Slot` is stored
 /// back, and the class whose list changes in place stays a shared handle, so
 /// an erased view of it sees the change.
 #[test]
@@ -54,8 +56,15 @@ fn shared_receivers() -> TestResult {
     }
     let tuples = generated_method(&program, "tuples")?;
     ensure(
-        tuples.contains(".pair = ") && tuples.contains(".nested = "),
-        format!("a written tuple is not stored back into its field:\n{tuples}"),
+        !tuples.contains(".pair = ")
+            && !tuples.contains(".nested = ")
+            && tuples.contains(": SmeltList<f64> = self.0.borrow().pair.clone();"),
+        format!("a written tuple is not the list its field holds:\n{tuples}"),
+    )?;
+    let count = generated_method(&program, "count")?;
+    ensure(
+        count.contains(".entry = "),
+        format!("a written tuple is not stored back into its field:\n{count}"),
     )?;
     for class in ["Bag", "Shelf"] {
         ensure(
