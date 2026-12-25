@@ -103,4 +103,5 @@ mod union_type_arguments;
 mod union_writes;
 mod unread_values;
 mod unset_fields;
+mod untyped_builds;
 mod untyped_objects;

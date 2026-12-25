@@ -42,7 +42,7 @@ fn a_property_an_object_does_not_declare_is_written_to_it() -> TestResult {
 fn a_property_held_at_another_type_is_not_read_as_declared() -> TestResult {
     let program = verified_program("record_view_property_held_otherwise", &[])?;
     ensure(
-        program.contains("struct Opt {\n    a: f64,\n    b: Option<JsString>,"),
+        program.contains("struct OptInner {\n    a: f64,\n    b: Option<JsString>,\n}"),
         "`Opt` is a record of its own",
     )
 }

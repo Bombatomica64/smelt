@@ -2033,6 +2033,20 @@ impl ModuleBuilder<'_> {
         Ok(self.checker_narrowed_read(member.span, Some(own), read, body))
     }
 
+    /// Whether the read `member` answers `undefined` for an absent object: it is
+    /// written with `?.`, and the lowering of its chain has not found the object
+    /// present already (`pinned_nodes`), where `?.[key]` is `[key]`.
+    fn tests_object(
+        &self,
+        member: &oxc::ast::ast::ComputedMemberExpression<'_>,
+        body: &Body,
+    ) -> bool {
+        member.optional
+            && self
+                .pinned_temp(&member.object)
+                .is_none_or(|(temp, present_ty)| Self::local_ty(body, temp) == present_ty)
+    }
+
     /// Lower a computed member access expression to the place it names, at its
     /// declared type.
     pub(in crate::lowering) fn computed_member(
@@ -2068,6 +2082,7 @@ impl ModuleBuilder<'_> {
         {
             return Ok(expr);
         }
+        let tests_object = self.tests_object(member, body);
         // A bracket read probing an assertion view reads the erased value
         // (see `lowering::assertion_views`).
         let receiver = match self.assertion_view_read(&member.object, body) {
@@ -2075,7 +2090,7 @@ impl ModuleBuilder<'_> {
             None => self.expression(&member.object, body)?,
         };
         let receiver = self.narrowed_receiver(receiver, body);
-        let receiver = if member.optional {
+        let receiver = if tests_object {
             receiver
         } else {
             self.erased_receiver(&member.object, receiver, body)
@@ -2096,7 +2111,7 @@ impl ModuleBuilder<'_> {
         }
         let index = self.expression(&member.expression, body)?;
         let receiver_ty = Self::expr_ty(body, receiver);
-        let optional_access = member.optional
+        let optional_access = tests_object
             || matches!(
                 self.ctx.krate.types.get(receiver_ty),
                 Some(Type::Optional(..))
@@ -2134,7 +2149,7 @@ impl ModuleBuilder<'_> {
                 ty: access_receiver_ty,
                 span: self.span(member.object.span().start, member.object.span().end),
             });
-            if member.optional
+            if tests_object
                 && let Some(Type::Tuple(items)) =
                     self.ctx.krate.types.get(access_receiver_ty).cloned()
             {
@@ -2356,7 +2371,7 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let span = self.span(member.span.start, member.span.end);
-        let optional_access = member.optional
+        let optional_access = self.tests_object(member, body)
             || matches!(
                 self.ctx.krate.types.get(receiver_ty),
                 Some(Type::Optional(..))

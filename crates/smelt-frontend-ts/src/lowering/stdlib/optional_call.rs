@@ -19,9 +19,11 @@
 //! the call did ([`ModuleBuilder::chain_after_optional_call`]).
 
 use crate::SmeltError;
+use crate::context::ObjectUse;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::peel::{Wrappers, peel};
+use crate::lowering::stdlib::present_callee::not_a_function_message;
 use oxc::ast::ast::{ChainElement, Expression, ObjectPropertyKind};
 use oxc::span::GetSpan;
 use smelt_hir::{Body, Expr, ExprKind, Type};
@@ -684,13 +686,14 @@ impl ModuleBuilder<'_> {
     /// Lower `rest`, the links after the member read `tested?.member`.
     ///
     /// Where each link carries the absence of the one before it in its `Option`,
-    /// the links are lowered in place. Two chains lose it: one whose value has
-    /// no absence (`o?.text.length` is a count), and one with a plain link on
-    /// an erased value, whose `undefined` the link throws on but a chain that
-    /// ended answers. A third may not run its links at all: one of them runs
+    /// the links are lowered in place. Three chains lose it: one whose value has
+    /// no absence (`o?.text.length` is a count), one with a plain link on an
+    /// erased value, whose `undefined` the link throws on but a chain that
+    /// ended answers, and one with a link that takes no `Option`
+    /// (`pair?.[1](4)`). A fourth may not run its links at all: one of them runs
     /// code of its own (`guarded`), as `o?.a.at(next())` does. Such a chain is
-    /// lowered again, with `tested` evaluated
-    /// first and the links run only where it is present.
+    /// lowered again, with `tested` evaluated first and the links run only where
+    /// it is present.
     fn after_optional_member(
         &mut self,
         (tested, guarded): (Option<&Expression<'_>>, bool),
@@ -705,7 +708,11 @@ impl ModuleBuilder<'_> {
         let before = self.erased_chain_receivers;
         let span = self.span(source_span.start, source_span.end);
         let in_place = self.speculate_statements(span, body, |this, arena| {
-            let lowered = rest(this, arena)?;
+            // A link may refuse the `Option` (`pair?.[1](4)` calls no
+            // optional): where the value is present it does not.
+            let Ok(lowered) = rest(this, arena) else {
+                return Ok(None);
+            };
             let absence_kept = !guarded
                 && this.erased_chain_receivers == before
                 && matches!(
@@ -761,6 +768,27 @@ impl ModuleBuilder<'_> {
             return Some(&member.object);
         }
         self.continued_member_object(&member.object, false)
+    }
+
+    /// `callee`, the lowering of `call`'s callee, where the last `?.` before the
+    /// call found its object present: an absent callee is then a missing function
+    /// (`by?.[key](x)` without that key), whose call throws, and not a chain that
+    /// ended.
+    pub(in crate::lowering) fn present_in_tested_chain(
+        &self,
+        callee: smelt_hir::ExprId,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let found = self
+            .continued_member_object(&call.callee, call.optional)
+            .and_then(|object| self.pinned_temp(object))
+            .is_some_and(|(temp, present_ty)| Self::local_ty(body, temp) != present_ty);
+        if !found {
+            return callee;
+        }
+        let message = not_a_function_message(&call.callee, &self.source);
+        self.checked_present(callee, &ObjectUse::Other(message), body)
     }
 
     /// Record that a plain link reads a member off the erased value of

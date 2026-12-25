@@ -87,7 +87,8 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let callee_span = self.span(member_span.start, member_span.end);
-        let mut callee = self.present_at_object_position(callee, callee_span, body);
+        let callee = self.present_at_object_position(callee, callee_span, body);
+        let mut callee = self.present_in_tested_chain(callee, call, body);
         let callee_ty = Self::expr_ty(body, callee);
         if self.callable_through_erased_abi(callee_ty) {
             return self.erased_value_call(callee, member_span, call, body);

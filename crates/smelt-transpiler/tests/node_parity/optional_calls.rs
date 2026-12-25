@@ -63,3 +63,24 @@ fn optional_calls_on_host_objects() -> TestResult {
         format!("the receiver is not tested before the call:\n{listen}"),
     )
 }
+
+/// Rule: a chain that calls a function read by key or index off an optional
+/// object (`fns?.[0](x)`) is skipped, arguments included, where the object is
+/// absent; where it is present the function is called, and one the object does not
+/// have throws JavaScript's `TypeError`.
+///
+/// Behaviour, against Node: a tuple, a list, a list of lists, a dictionary read by
+/// a literal and by a computed key, a class field, a second `?.`, a fallback, a
+/// function that throws, and a missing function. Type preservation: the functions
+/// are called at their own types.
+#[test]
+fn a_function_read_by_key_off_an_optional_object_is_called() -> TestResult {
+    let program = verified_program("optional_computed_calls", &[])?;
+    for typed in [
+        "fn pairs(pair: Option<(JsString, ::std::rc::Rc<dyn Fn(f64) -> f64>)>) -> Option<f64>",
+        "fn listed(fns: Option<SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>>>) -> Result<Option<f64>",
+    ] {
+        ensure(program.contains(typed), format!("no `{typed}`"))?;
+    }
+    Ok(())
+}
