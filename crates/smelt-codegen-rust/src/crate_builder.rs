@@ -88,6 +88,9 @@ pub(crate) fn emit_root(
     {
         return Ok(root);
     }
+    // The plan made without the erased runtime does not say which arguments a
+    // call adopts: nothing is erased there. With the runtime such a call hands a
+    // container over through it, so the plan is made again.
     let decided_again;
     let plan = if program.plan().carrier() == GenericsCarrier::Speculative {
         decided_again = RepresentationPlan::with_the_carrier(program.mir())?;
