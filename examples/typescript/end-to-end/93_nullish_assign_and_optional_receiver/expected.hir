@@ -190,7 +190,7 @@ interned types
   t5 = fn(String) -> String
   t6 = fn(Headers) -> None
   t7 = Bag
-  t8 = Bool
-  t9 = Dict<String, String>
-  t10 = Response
+  t8 = Dict<String, String>
+  t9 = Response
+  t10 = Bool
   t11 = Nullable<String>

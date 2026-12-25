@@ -309,7 +309,7 @@ pub(crate) fn class_bodies<'mir>(
 impl<'mir> FunctionEmitter<'mir> {
     /// The class `local` is an instance of when it is the receiver of a body
     /// copied into a subclass: the subclass, where its type names the base.
-    fn copied_receiver_class(&self, local: LocalId) -> Option<Symbol> {
+    pub(super) fn copied_receiver_class(&self, local: LocalId) -> Option<Symbol> {
         if let Some(copy) = self.role.inherited_impl_owner() {
             return self.is_method_receiver(local).then_some(copy);
         }

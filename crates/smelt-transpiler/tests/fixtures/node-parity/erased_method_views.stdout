@@ -1,0 +1,20 @@
+nested 3 [[1,9],[2],[7]] [1,9] true
+caller [[1,9,10],[2],[7],[8]] true 3
+answer true
+twice 4 b,a,x,x
+after changed,a 2 true 2
+walk changed,a,changed,a
+rows 40 true 2
+tree 2 1 {"name":"root","kids":[{"name":"kid","kids":[{"name":"new","kids":[]}],"tags":["t"]},{"name":"new","kids":[]}],"tags":["t"]}
+groups 2 {"a":[1,2,3],"b":[1]}
+groups again 3 a,b,c true
+pair 3 4,5,1
+rest 16
+sort 1,2,3
+maybe -1 2 1,2
+mixed 3 1,a,w
+also a list 3 2 2
+generic 3 2,3,2 7
+other kind changed,a,5 number
+deleted {"a":[1,2,3,3],"b":[1]} 2
+[ [ 1, 9, 10 ], [ 2 ], [ 7 ], [ 8 ] ] { a: [ 1, 2, 3, 3 ], b: [ 1 ] } [ 'changed', 'a', 5 ]

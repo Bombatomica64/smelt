@@ -757,6 +757,7 @@ impl<T: Clone> SmeltList<T> {
     fn fresh_copy(&self) -> Self { Self::new(self.values.borrow().clone()) }
     fn into_vec(self) -> Vec<T> { match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
     fn into_owned_vec(mut self) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { return ::std::mem::take(cell.get_mut()); } self.to_vec() }
+    fn into_own(mut self) -> Self { if ::std::rc::Rc::get_mut(&mut self.values).is_some() { self.id = smelt_next_object_id(); return self; } self.fresh_copy() }
     fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
     fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
@@ -1080,13 +1081,13 @@ pub(crate) fn grid(rows: SmeltList<SmeltList<f64>>) -> f64 {
     let mut c: usize;
     let mut _smelt_tmp_5: usize;
     let mut _smelt_tmp_6: bool;
-    let mut _smelt_tmp_7: usize;
-    let mut _smelt_tmp_8: bool;
     let mut _smelt_tmp_9: usize;
-    let mut _smelt_tmp_10: f64;
-    let mut _smelt_tmp_11: f64;
-    let mut _smelt_tmp_15: f64;
-    let mut _smelt_tmp_16: f64;
+    let mut _smelt_tmp_10: bool;
+    let mut _smelt_tmp_12: usize;
+    let mut _smelt_tmp_13: f64;
+    let mut _smelt_tmp_14: f64;
+    let mut _smelt_tmp_18: f64;
+    let mut _smelt_tmp_19: f64;
     let mut acc: f64 = 0.0;
     let mut r: usize = 0;
     loop {
@@ -1096,15 +1097,15 @@ pub(crate) fn grid(rows: SmeltList<SmeltList<f64>>) -> f64 {
     row = rows.borrow()[r].clone();
     c = 0;
     loop {
-    _smelt_tmp_7 = row.len();
-    _smelt_tmp_8 = c < _smelt_tmp_7;
-    if !(_smelt_tmp_8) { break; }
-    _smelt_tmp_9 = r + 1;
-    _smelt_tmp_15 = _smelt_tmp_9 as f64;
-    _smelt_tmp_10 = row.borrow()[c] * _smelt_tmp_15;
-    _smelt_tmp_16 = c as f64;
-    _smelt_tmp_11 = _smelt_tmp_10 + _smelt_tmp_16;
-    acc = acc + _smelt_tmp_11;
+    _smelt_tmp_9 = row.len();
+    _smelt_tmp_10 = c < _smelt_tmp_9;
+    if !(_smelt_tmp_10) { break; }
+    _smelt_tmp_12 = r + 1;
+    _smelt_tmp_18 = _smelt_tmp_12 as f64;
+    _smelt_tmp_13 = row.borrow()[c] * _smelt_tmp_18;
+    _smelt_tmp_19 = c as f64;
+    _smelt_tmp_14 = _smelt_tmp_13 + _smelt_tmp_19;
+    acc = acc + _smelt_tmp_14;
     c = c + 1;
     }
     r = r + 1;

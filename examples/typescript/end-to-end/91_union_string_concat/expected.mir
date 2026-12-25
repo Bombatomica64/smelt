@@ -1,13 +1,15 @@
 fn describe (FuncId(0)) -> String
   locals
     %0 param parts: List<String | Future<String>>
-    %1 param index: usize
-    %2 temp: String
+    %1 param index: Float
+    %2 temp: Optional<String | Future<String>>
     %3 temp: String
+    %4 temp: String
   bb0:
-    %2 = "[" + copy %0[move %1]
-    %3 = move %2 + "]"
-    return move %3
+    %2 = move %0?.[move %1]
+    %3 = "[" + move %2
+    %4 = move %3 + "]"
+    return move %4
 
 async fn main (FuncId(1)) -> None throws
   locals
@@ -33,32 +35,36 @@ async fn main (FuncId(1)) -> None throws
     %19 temp: Future<String>
     %20 temp: String
     %21 temp: String
-    %22 temp: None
-    %23 temp: String
-    %24 temp: None
+    %22 temp: Optional<String | Future<String>>
+    %23 temp: None
+    %24 temp: Optional<String | Future<String>>
     %25 temp: String
     %26 temp: None
-    %27 temp: Future<String>
-    %28 temp: List<String | Future<String>>
-    %29 temp: String
-    %30 temp: None
-    %31 temp: String
-    %32 temp: String
+    %27 temp: Optional<String | Future<String>>
+    %28 temp: String
+    %29 temp: None
+    %30 temp: Future<String>
+    %31 temp: List<String | Future<String>>
+    %32 temp: Optional<String | Future<String>>
     %33 temp: String
-    %34 temp: String
-    %35 temp: String
+    %34 temp: None
+    %35 temp: String | Float
     %36 temp: String
     %37 temp: String
-    %38 temp: None
+    %38 temp: String
     %39 temp: String
     %40 temp: String
-    %41 temp: None
-    %42 temp: String
-    %43 temp: None
+    %41 temp: String
+    %42 temp: None
+    %43 temp: String
     %44 temp: String
     %45 temp: None
-    %46 temp: Future<None>
+    %46 temp: String
     %47 temp: None
+    %48 temp: String
+    %49 temp: None
+    %50 temp: Future<None>
+    %51 temp: None
   bb0:
     %0 = ["head"]
     %1 = copy %0[0.0]!inb
@@ -89,47 +95,50 @@ async fn main (FuncId(1)) -> None throws
     goto bb6
   bb6:
     %0[0.0]!inb = move %16
-    %22 = call @console_log(copy %0[0.0]!inb) -> bb7
+    %22 = copy %0?.[0.0]
+    %23 = call @console_log(move %22) -> bb7
   bb7:
-    %3 = copy %0[0.0]!inb + " and more"
-    %24 = call @console_log(move %3) -> bb8
+    %24 = copy %0?.[0.0]
+    %3 = move %24 + " and more"
+    %26 = call @console_log(move %3) -> bb8
   bb8:
-    %25 = "prefix:" + copy %0[0.0]!inb
-    %26 = call @console_log(move %25) -> bb9
+    %27 = copy %0?.[0.0]
+    %28 = "prefix:" + move %27
+    %29 = call @console_log(move %28) -> bb9
   bb9:
-    %27 = async_resolve(0.0, "second")
-    %4 = ["first", move %27]
-    %29 = "tagged:" + copy %4[1.0]!inb
-    %30 = call @console_log(move %29) -> bb10
+    %30 = async_resolve(0.0, "second")
+    %4 = ["first", move %30]
+    %32 = copy %4?.[1.0]
+    %33 = "tagged:" + move %32
+    %34 = call @console_log(move %33) -> bb10
   bb10:
     %5 = "n="
-    %31 = move %5
-    %32 = move %31 + "1"
-    %5 = move %32
-    %33 = unknown_cast move %5 as t0
-    %34 = move %33 + 2.0
-    %5 = move %34
-    %35 = unknown_cast move %5 as t0
-    %36 = move %35 + 3.5
+    %36 = move %5 + "1"
     %5 = move %36
     %37 = unknown_cast move %5 as t0
-    %38 = call @console_log(move %37) -> bb11
+    %38 = move %37 + 2.0
+    %5 = move %38
+    %39 = unknown_cast move %5 as t0
+    %40 = move %39 + 3.5
+    %5 = move %40
+    %41 = unknown_cast move %5 as t0
+    %42 = call @console_log(move %41) -> bb11
   bb11:
     %6 = 10.0
-    %39 = move %6 + "x"
-    %6 = move %39
-    %40 = unknown_cast move %6 as t0
-    %41 = call @console_log(move %40) -> bb12
+    %43 = move %6 + "x"
+    %6 = move %43
+    %44 = unknown_cast move %6 as t0
+    %45 = call @console_log(move %44) -> bb12
   bb12:
-    %42 = call fn0(move %0, 0) -> bb13
+    %46 = call fn0(move %0, 0.0) -> bb13
   bb13:
-    %43 = call @console_log(move %42) -> bb14
+    %47 = call @console_log(move %46) -> bb14
   bb14:
-    %44 = call fn0(move %4, 0) -> bb15
+    %48 = call fn0(move %4, 0.0) -> bb15
   bb15:
-    %45 = call @console_log(move %44) -> bb16
+    %49 = call @console_log(move %48) -> bb16
   bb16:
-    %46 = async_exit_drain()
-    %47 = await move %46
+    %50 = async_exit_drain()
+    %51 = await move %50
     return undefined
 

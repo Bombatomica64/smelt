@@ -33,3 +33,10 @@ fn erased_object_defaults() -> TestResult {
         format!("an erased parameter is wrapped for its default:\n{reassigned}"),
     )
 }
+
+/// Behaviour, against Node: the default of a `T` is taken for a missing argument
+/// and for `undefined`, also one a variable holds, and never for `null`.
+#[test]
+fn defaults_of_a_type_parameter() -> TestResult {
+    verified_program("defaults_of_a_type_parameter", &[]).map(drop)
+}

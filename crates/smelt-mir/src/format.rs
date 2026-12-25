@@ -568,7 +568,11 @@ fn place_text(place: &Place) -> String {
             bounds,
             ..
         } => {
-            let proven = if bounds.is_total() { "" } else { "!inb" };
+            let proven = match bounds {
+                crate::IndexBounds::Total => "",
+                crate::IndexBounds::Required(_) => "!req",
+                crate::IndexBounds::ProvenInBounds => "!inb",
+            };
             format!("{}[{}]{proven}", local_ref(*base), operand_text(index))
         }
         Place::Global { base, projection } => match projection {

@@ -2235,6 +2235,9 @@ const seen = reporter(1, 2, 3);
 /// callable interface, not the builtin collection. Matching the lib table by
 /// spelling alone turned the class field into a `SmeltJsSet<_>` collection,
 /// and `ctx.set('k', 1)` then failed as an unknown class method.
+///
+/// Expectation corrected: the field was a record holding the function; an
+/// interface with a call signature alone is that function (`c === f`).
 #[test]
 fn module_declared_type_shadows_the_global_lib_type() {
     let source = source_for(
@@ -2253,12 +2256,12 @@ ctx.set('ab', 3);
     );
 
     assert!(
-        source.contains("    set: Set,") && !source.contains("set: SmeltJsSet<"),
+        !source.contains("set: SmeltJsSet<"),
         "the module's `Set` must not lower to the builtin collection:\n{source}"
     );
     assert!(
-        source.contains("__smelt_call: ::std::rc::Rc<dyn Fn(JsString, f64) -> ()>"),
-        "the field keeps the module's own callable `Set` interface:\n{source}"
+        source.contains("set: ::std::rc::Rc<dyn Fn(JsString, f64) -> ()>,"),
+        "the field holds the function the module's own `Set` interface declares:\n{source}"
     );
 }
 

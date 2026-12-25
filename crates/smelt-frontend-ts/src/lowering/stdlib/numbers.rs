@@ -386,7 +386,8 @@ impl ModuleBuilder<'_> {
                     | Type::Class { .. }
             )
         ) || (call.arguments.is_empty()
-            && self.union_arms_stringify_faithfully(operand_ty));
+            && (self.ctx.krate.types.get(operand_ty) == Some(&Type::Symbol)
+                || self.union_arms_stringify_faithfully(operand_ty)));
         if !stringifiable {
             return Ok(None);
         }

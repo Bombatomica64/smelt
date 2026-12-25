@@ -2,7 +2,7 @@ module examples/typescript/end-to-end/177_tuple_rest_parameters/input.ts (Module
   body BodyId(10)
   items
     fn pair owner Module
-    class Box fields [] constructor Some(ItemId(6)) methods [ItemId(5)] implements []
+    class Box fields [] constructor Some(ItemId(7)) methods [ItemId(6)] implements []
     type Handler = fn(String, Float) -> String
     interface Respond fields [Public __smelt_call: fn(String, Optional<Float>, Optional<String>) -> String] methods []
     class Ctx fields [] constructor Some(ItemId(12)) methods [ItemId(10), ItemId(11)] implements []
@@ -109,10 +109,10 @@ interned types
   t12 = Ctx
   t13 = (String, Optional<Float>)
   t14 = fn(String, Optional<Float>) -> String
-  t15 = Box
-  t16 = None
-  t17 = Unknown
-  t18 = fn(String, Optional<Float>, Optional<String>) -> String
+  t15 = Unknown
+  t16 = fn(String, Optional<Float>, Optional<String>) -> String
+  t17 = Box
+  t18 = None
   t19 = (String, Optional<Float>, Optional<String>)
   t20 = List<Unknown>
   t21 = Int

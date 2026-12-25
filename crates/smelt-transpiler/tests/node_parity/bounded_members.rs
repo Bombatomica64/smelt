@@ -2,7 +2,7 @@
 //! bounded type parameter, and by a class off itself.
 
 use crate::common::{TestResult, ensure};
-use crate::verified_program;
+use crate::{verified_program, verify_node_parity};
 
 /// Behaviour, against Node: when the constraint is a union of objects, the
 /// member is the object's own property, in a read, a write and a destructuring;
@@ -41,4 +41,19 @@ fn a_class_reads_its_own_length() -> TestResult {
         generated.contains("length: f64,") && !generated.contains("length: SmeltUnknown"),
         format!("the property is not a typed field:\n{generated}"),
     )
+}
+
+/// A method that takes a callback, called through a bound: kept, replayed,
+/// overridden, and throwing inside a `try` of the generic function.
+#[test]
+fn a_bounded_method_takes_a_callback() -> TestResult {
+    verify_node_parity("bounded_callback_members")
+}
+
+/// Function expressions and object methods with type parameters of their own,
+/// and a method of a bound that throws inside a `try` of a function that
+/// cannot throw itself.
+#[test]
+fn functions_in_values_keep_their_type_parameters() -> TestResult {
+    verify_node_parity("function_type_parameters")
 }

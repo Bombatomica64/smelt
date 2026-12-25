@@ -963,6 +963,7 @@ impl<T: Clone> SmeltList<T> {
     fn fresh_copy(&self) -> Self { Self::new(self.values.borrow().clone()) }
     fn into_vec(self) -> Vec<T> { match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
     fn into_owned_vec(mut self) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { return ::std::mem::take(cell.get_mut()); } self.to_vec() }
+    fn into_own(mut self) -> Self { if ::std::rc::Rc::get_mut(&mut self.values).is_some() { self.id = smelt_next_object_id(); return self; } self.fresh_copy() }
     fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
     fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
@@ -2225,7 +2226,10 @@ impl<T: SmeltJsMember> PartialEq for SmeltJsSet<T> { fn eq(&self, other: &Self) 
 
 /// Take the members out of a set store, reusing them when this is the last handle.
 fn smelt_js_set_into_members<T: Clone>(store: ::std::rc::Rc<::std::cell::RefCell<SmeltJsSetStore<T>>>) -> Vec<T> { match ::std::rc::Rc::try_unwrap(store) { Ok(store) => store.into_inner().entries.into_vec(), Err(shared) => shared.borrow().entries.to_vec() } }
-impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltJsSet<T> { fn into_smelt_unknown(self) -> SmeltUnknown { self.into_smelt_unknown_with(&T::into_smelt_unknown) } }
+impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltJsSet<T> {
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.into_smelt_unknown_with(&T::into_smelt_unknown) }
+    fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<fn(T) -> SmeltUnknown>>() { *slot = Some(T::into_smelt_unknown); } }
+}
 
 impl<T: Clone> SmeltJsSet<T> {
     fn into_smelt_unknown_with(self, erase: &dyn Fn(T) -> SmeltUnknown) -> SmeltUnknown { let id = self.id; let members = smelt_js_set_into_members(self.store).into_iter().map(erase).collect::<Vec<_>>(); let marker = if self.weak { "__smelt_weakset" } else { "__smelt_set" }; let object = Vec::from([(marker.to_owned(), SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), members)))]); SmeltUnknown::Object(SmeltObject::with_id(id, object)) }
@@ -2699,7 +2703,6 @@ fn smelt_reflected_prototype(class: String) -> SmeltUnknown { smelt_builtin_prot
 /// The kind a global constructor name constructs, when it names a modeled host
 /// identity.
 fn smelt_builtin_construct_kind(name: &str) -> Option<&'static str> { [("Object", "object"), ("Array", "array"), ("ArrayBuffer", "arraybuffer"), ("SharedArrayBuffer", "sharedarraybuffer"), ("Int8Array", "int8array"), ("Uint8Array", "uint8array"), ("Uint8ClampedArray", "uint8clampedarray"), ("Int16Array", "int16array"), ("Uint16Array", "uint16array"), ("Int32Array", "int32array"), ("Uint32Array", "uint32array"), ("Float32Array", "float32array"), ("Float64Array", "float64array"), ("BigInt64Array", "bigint64array"), ("BigUint64Array", "biguint64array"), ("Buffer", "buffer"), ("DataView", "dataview"), ("WeakMap", "weakmap"), ("WeakSet", "weakset"), ("File", "file"), ("Blob", "blob"), ("DOMException", "domexception"), ("Intl.Collator", "intl_collator"), ("Intl.DisplayNames", "intl_displaynames"), ("Intl.DurationFormat", "intl_durationformat"), ("Intl.ListFormat", "intl_listformat"), ("Intl.Locale", "intl_locale"), ("Intl.NumberFormat", "intl_numberformat"), ("Intl.PluralRules", "intl_pluralrules"), ("Intl.Segmenter", "intl_segmenter"), ("Number", "number"), ("Boolean", "boolean"), ("String", "string"), ("Symbol", "symbol"), ("Date", "date"), ("Map", "map"), ("Set", "set"), ("RegExp", "regexp"), ("Error", "Error"), ("EvalError", "EvalError"), ("RangeError", "RangeError"), ("ReferenceError", "ReferenceError"), ("SyntaxError", "SyntaxError"), ("TypeError", "TypeError"), ("URIError", "URIError"), ("AggregateError", "AggregateError"), ("Error", "Error"), ("EvalError", "EvalError"), ("RangeError", "RangeError"), ("ReferenceError", "ReferenceError"), ("SyntaxError", "SyntaxError"), ("TypeError", "TypeError"), ("URIError", "URIError"), ("AggregateError", "AggregateError")].into_iter().find(|(class, _)| *class == name).map(|(_, kind)| kind) }
-/// The interned value for a global builtin *name* used as a value.
 thread_local! { static SMELT_BUILTIN_NAMESPACES: ::std::cell::RefCell<::std::collections::HashMap<String, SmeltUnknown>> = ::std::cell::RefCell::new(::std::collections::HashMap::new()); }
 fn smelt_builtin_namespace(name: &str) -> SmeltUnknown { if let Some(class) = name.strip_suffix(".prototype") { return smelt_builtin_prototype_object(class); } SMELT_BUILTIN_NAMESPACES.with(|cache| cache.borrow_mut().entry(name.to_owned()).or_insert_with(|| { let record = SmeltObject::new(Vec::from([("__smelt_builtin_namespace".to_owned(), SmeltUnknown::Bool(true)), ("name".to_owned(), SmeltUnknown::String(name.into()))])); if let Some(kind) = smelt_builtin_construct_kind(name) { record.insert("__smelt_call".to_owned(), SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| { if kind == "array" && let [SmeltUnknown::Number(length)] = args.as_slice() && (!(0.0..=f64::from(u32::MAX)).contains(length) || length.fract() != 0.0) { return Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("RangeError".into())), ("message".to_owned(), SmeltUnknown::String("Invalid array length".into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))); } Ok(smelt_reflected_construct(kind, args)) }))); } SmeltUnknown::Object(record) }).clone()) }
 fn smelt_fresh_identity(value: SmeltUnknown) -> SmeltUnknown { match value { SmeltUnknown::Object(map) => SmeltUnknown::Object(SmeltObject::with_id(smelt_next_object_id(), map.iter().collect())), SmeltUnknown::Array(array) => SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), array.into_vec())), other => other } }
@@ -3240,6 +3243,7 @@ pub struct SmeltFuture<T> {
 }
 impl<T> Clone for SmeltFuture<T> { fn clone(&self) -> Self { Self { state: self.state.clone(), waiters: self.waiters.clone(), handled: self.handled.clone(), notes_rejection: self.notes_rejection, erased: self.erased.clone() } } }
 impl<T> PartialEq for SmeltFuture<T> { fn eq(&self, other: &Self) -> bool { ::std::rc::Rc::ptr_eq(&self.state, &other.state) } }
+impl<T> SmeltJsKeyEq for SmeltFuture<T> { fn same_js_key(&self, other: &Self) -> bool { self == other } fn js_key_hash(&self) -> Option<u64> { Some(smelt_js_hash_one(&::std::rc::Rc::as_ptr(&self.state))) } }
 impl<T: Default> Default for SmeltFuture<T> { fn default() -> Self { Self::resolved(T::default()) } }
 impl<T> ::std::fmt::Debug for SmeltFuture<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str("SmeltFuture") } }
 /// The body of a promise, every throw it makes (panic-routed ones included) settling it.
@@ -4932,7 +4936,7 @@ impl<K: SmeltFromUnknown + SmeltJsKeyEq + Clone + 'static, V: SmeltFromUnknown +
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Object(object) => { let weak = object.contains_key("__smelt_weakmap"); if let Some(SmeltUnknown::Array(pairs)) = object.get(if weak { "__smelt_weakmap" } else { "__smelt_map" }) { let mut map = SmeltJsMap { id: object.id, weak, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) }; for pair in pairs.into_vec() { if let SmeltUnknown::Array(entry) = pair { let mut entry = entry.into_vec().into_iter(); if let (Some(key), Some(value)) = (entry.next(), entry.next()) { map.insert(K::smelt_from_unknown(key), V::smelt_from_unknown(value)); } } } map } else { object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value))).collect() } }, _ => SmeltJsMap::default() } } }
 
 impl<T: SmeltFromUnknown> SmeltFromUnknown for Option<T> { const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_unknown(other)) } } }
-impl<T: SmeltFromUnknown + Clone + IntoSmeltUnknown + 'static> SmeltFromUnknown for SmeltJsSet<T> {
+impl<T: SmeltFromUnknown + SmeltJsMember + 'static> SmeltFromUnknown for SmeltJsSet<T> {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Object(object) => { let weak = object.contains_key("__smelt_weakset"); if let Some(SmeltUnknown::Array(members)) = object.get(if weak { "__smelt_weakset" } else { "__smelt_set" }) { let mut set = SmeltJsSet::with_id(object.id); set.weak = weak; for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set } else { SmeltJsSet::default() } }, SmeltUnknown::Array(members) => { let mut set = SmeltJsSet::new(); for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set }, _ => SmeltJsSet::default() } } }
 
 impl<A: SmeltFromUnknown, B: SmeltFromUnknown> SmeltFromUnknown for (A, B) { fn smelt_from_unknown(value: SmeltUnknown) -> Self { let mut items = match value { SmeltUnknown::Array(values) => values.into_vec().into_iter(), _ => Vec::new().into_iter() }; (A::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined)), B::smelt_from_unknown(items.next().unwrap_or(SmeltUnknown::Undefined))) } }
@@ -5444,8 +5448,9 @@ impl SmeltFromUnknown for Callable {
         let mut result = Self::default();
         if let SmeltUnknown::Object(object) = value.clone() {
             if let Some(smelt_field) = object.get("__smelt_call") {
-                let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.__smelt_call = smelt_origin; }
+                if !smelt_unknown_is_nullish(&smelt_field) {
+                    result.__smelt_call = { let smelt_source_value = smelt_field.clone(); let smelt_function = match smelt_source_value.clone() { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None }; if let Some(smelt_function) = smelt_function { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString> = if let Some(smelt_original) = smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString>>(&smelt_function) { if matches!(smelt_source_value, SmeltUnknown::Object(_)) { ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: SmeltList<f64>| (smelt_original)(smelt_arg0, smelt_arg1)) } else { smelt_original } } else { let smelt_adapter: ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: SmeltList<f64>| -> JsString { let smelt_result = (smelt_function)({ let mut smelt_call_args = Vec::new(); smelt_call_args.push(SmeltUnknown::String(smelt_arg0.into())); smelt_call_args.extend(smelt_arg1.clone().into_iter().map(|smelt_value| SmeltUnknown::Number(smelt_value as f64))); smelt_call_args }).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)); match smelt_result.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) } }); if matches!(smelt_source_value, SmeltUnknown::Function(_)) { smelt_register_narrowed_callable(&smelt_adapter, smelt_source_value.clone()); } smelt_adapter }; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback } else { { let smelt_not_callable: ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: SmeltList<f64>| -> JsString { smelt_value_not_callable() }); smelt_not_callable } } };
+                }
             }
         }
         else {
@@ -5458,13 +5463,13 @@ impl SmeltFromUnknown for Callable {
 #[derive(Clone)]
 #[allow(dead_code)]
 struct Box_ {
-    call: Callable,
+    call: ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString>,
     later: ::std::rc::Rc<dyn Fn(JsString, f64, SmeltList<f64>) -> JsString>,
 }
 impl Default for Box_ {
     fn default() -> Self {
         Self {
-            call: Default::default(),
+            call: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: SmeltList<f64>| -> JsString { JsString::new() }); smelt_default_callback },
             later: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString, f64, SmeltList<f64>) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: f64, smelt_arg2: SmeltList<f64>| -> JsString { JsString::new() }); smelt_default_callback },
         }
     }
@@ -5477,7 +5482,7 @@ impl ::std::fmt::Debug for Box_ {
 impl IntoSmeltUnknown for Box_ {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
-        ("call".to_owned(), (self.call).into_smelt_unknown()),
+        ("call".to_owned(), SmeltUnknown::Null),
         ("later".to_owned(), SmeltUnknown::Null),
         ])))
     }
@@ -5487,15 +5492,18 @@ impl SmeltFromUnknown for Box_ {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
         if let SmeltUnknown::Object(object) = value.clone() {
-            if let Some(smelt_field) = smelt_erased_member(&object, "call") {
-                result.call = { let _smelt_conv_frame = smelt_conv_enter("Box_", "call"); SmeltFromUnknown::smelt_from_unknown(smelt_field) };
+            if let Some(smelt_field) = object.get("call") {
+                if !smelt_unknown_is_nullish(&smelt_field) {
+                    result.call = { let smelt_source_value = smelt_field.clone(); let smelt_function = match smelt_source_value.clone() { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None }; if let Some(smelt_function) = smelt_function { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString> = if let Some(smelt_original) = smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString>>(&smelt_function) { if matches!(smelt_source_value, SmeltUnknown::Object(_)) { ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: SmeltList<f64>| (smelt_original)(smelt_arg0, smelt_arg1)) } else { smelt_original } } else { let smelt_adapter: ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: SmeltList<f64>| -> JsString { let smelt_result = (smelt_function)({ let mut smelt_call_args = Vec::new(); smelt_call_args.push(SmeltUnknown::String(smelt_arg0.into())); smelt_call_args.extend(smelt_arg1.clone().into_iter().map(|smelt_value| SmeltUnknown::Number(smelt_value as f64))); smelt_call_args }).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)); match smelt_result.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) } }); if matches!(smelt_source_value, SmeltUnknown::Function(_)) { smelt_register_narrowed_callable(&smelt_adapter, smelt_source_value.clone()); } smelt_adapter }; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback } else { { let smelt_not_callable: ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: SmeltList<f64>| -> JsString { smelt_value_not_callable() }); smelt_not_callable } } };
+                }
             }
-            else {
-                smelt_throw_missing_record_field("Callable", "Box_", "call");
+            if smelt_erased_member(&object, "call").is_none() {
+                smelt_throw_missing_record_field("value", "Box_", "call");
             }
             if let Some(smelt_field) = object.get("later") {
-                let smelt_function = match smelt_field { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None };
-                if let Some(smelt_origin) = smelt_function.and_then(|smelt_function| smelt_restore_function_origin(&smelt_function)) { result.later = smelt_origin; }
+                if !smelt_unknown_is_nullish(&smelt_field) {
+                    result.later = { let smelt_source_value = smelt_field.clone(); let smelt_function = match smelt_source_value.clone() { SmeltUnknown::Function(smelt_function) => Some(smelt_function), SmeltUnknown::Object(smelt_object) => match smelt_object.get("__smelt_call") { Some(SmeltUnknown::Function(smelt_function)) => Some(smelt_function), _ => None }, _ => None }; if let Some(smelt_function) = smelt_function { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function); let smelt_callback: ::std::rc::Rc<dyn Fn(JsString, f64, SmeltList<f64>) -> JsString> = if let Some(smelt_original) = smelt_restore_function_origin::<::std::rc::Rc<dyn Fn(JsString, f64, SmeltList<f64>) -> JsString>>(&smelt_function) { if matches!(smelt_source_value, SmeltUnknown::Object(_)) { ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: f64, smelt_arg2: SmeltList<f64>| (smelt_original)(smelt_arg0, smelt_arg1, smelt_arg2)) } else { smelt_original } } else { let smelt_adapter: ::std::rc::Rc<dyn Fn(JsString, f64, SmeltList<f64>) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: f64, smelt_arg2: SmeltList<f64>| -> JsString { let smelt_result = (smelt_function)({ let mut smelt_call_args = Vec::new(); smelt_call_args.push(SmeltUnknown::String(smelt_arg0.into())); smelt_call_args.push(SmeltUnknown::Number(smelt_arg1 as f64)); smelt_call_args.extend(smelt_arg2.clone().into_iter().map(|smelt_value| SmeltUnknown::Number(smelt_value as f64))); smelt_call_args }).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error)); match smelt_result.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) } }); if matches!(smelt_source_value, SmeltUnknown::Function(_)) { smelt_register_narrowed_callable(&smelt_adapter, smelt_source_value.clone()); } smelt_adapter }; smelt_register_callable_object(&smelt_callback, smelt_source_value); smelt_link_function_identity_key(&smelt_callback, smelt_origin_identity); smelt_callback } else { { let smelt_not_callable: ::std::rc::Rc<dyn Fn(JsString, f64, SmeltList<f64>) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: f64, smelt_arg2: SmeltList<f64>| -> JsString { smelt_value_not_callable() }); smelt_not_callable } } };
+                }
             }
             if smelt_erased_member(&object, "later").is_none() {
                 smelt_throw_missing_record_field("value", "Box_", "later");
@@ -5509,11 +5517,11 @@ impl SmeltFromUnknown for Box_ {
 }
 
 #[derive(Clone)]
-pub enum SmeltUnion6 {
+pub enum SmeltUnion7 {
     M0(JsString),
     M1(f64),
 }
-impl IntoSmeltUnknown for SmeltUnion6 {
+impl IntoSmeltUnknown for SmeltUnion7 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         match self {
             Self::M0(value) => SmeltUnknown::String(value.into()),
@@ -5521,31 +5529,31 @@ impl IntoSmeltUnknown for SmeltUnion6 {
         }
     }
 }
-impl SmeltUnion6 {
+impl SmeltUnion7 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         if matches!(value, SmeltUnknown::String(_)) { return Self::M0(match value.clone() { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }); }
         Self::M1(match value.clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN })
     }
 }
-impl PartialEq for SmeltUnion6 {
+impl PartialEq for SmeltUnion7 {
     fn eq(&self, other: &Self) -> bool {
         self.clone().into_smelt_unknown() == other.clone().into_smelt_unknown()
     }
 }
-impl SmeltFromUnknown for SmeltUnion6 {
+impl SmeltFromUnknown for SmeltUnion7 {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::from_smelt_unknown(value) }
 }
-impl SmeltJsKeyEq for SmeltUnion6 {
+impl SmeltJsKeyEq for SmeltUnion7 {
     fn same_js_key(&self, other: &Self) -> bool { self.clone().into_smelt_unknown().same_js_key(&other.clone().into_smelt_unknown()) }
     fn js_key_hash(&self) -> Option<u64> { self.clone().into_smelt_unknown().js_key_hash() }
 }
-impl ::std::fmt::Debug for SmeltUnion6 {
+impl ::std::fmt::Debug for SmeltUnion7 {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         ::std::fmt::Debug::fmt(&self.clone().into_smelt_unknown(), formatter)
     }
 }
-impl Default for SmeltUnion6 {
+impl Default for SmeltUnion7 {
     fn default() -> Self {
         Self::M0(JsString::new())
     }
@@ -5553,80 +5561,72 @@ impl Default for SmeltUnion6 {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let box_: Box_;
-    let record: SmeltRecord<JsString, Callable>;
-    let from_record: Option<Callable>;
-    let _smelt_tmp_4: ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString>;
-    let _smelt_tmp_5: SmeltList<f64>;
-    let _smelt_tmp_6: JsString;
-    let _smelt_tmp_8: ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString>;
-    let _smelt_tmp_9: SmeltList<f64>;
-    let _smelt_tmp_10: JsString;
-    let _smelt_tmp_12: ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString>;
+    let record: SmeltRecord<JsString, ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString>>;
+    let from_record: Option<::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString>>;
+    let _smelt_tmp_4: SmeltList<f64>;
+    let _smelt_tmp_5: JsString;
+    let _smelt_tmp_7: SmeltList<f64>;
+    let _smelt_tmp_8: JsString;
+    let _smelt_tmp_10: SmeltList<f64>;
+    let _smelt_tmp_11: JsString;
     let _smelt_tmp_13: SmeltList<f64>;
     let _smelt_tmp_14: JsString;
     let _smelt_tmp_16: SmeltList<f64>;
     let _smelt_tmp_17: JsString;
-    let _smelt_tmp_19: SmeltList<f64>;
-    let _smelt_tmp_20: JsString;
-    let _smelt_tmp_22: ::std::rc::Rc<dyn Fn(JsString, SmeltList<SmeltUnion6>) -> JsString>;
-    let _smelt_tmp_25: Callable;
-    let _smelt_tmp_26: ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString>;
-    let _smelt_tmp_27: SmeltList<f64>;
-    let _smelt_tmp_28: JsString;
+    let _smelt_tmp_19: ::std::rc::Rc<dyn Fn(JsString, SmeltList<SmeltUnion7>) -> JsString>;
+    let _smelt_tmp_23: SmeltList<f64>;
+    let _smelt_tmp_24: ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString>;
+    let _smelt_tmp_25: JsString;
     let _smelt_tmp_3: Box_ = Box_::new();
     box_ = _smelt_tmp_3;
-    _smelt_tmp_4 = box_.call.clone().__smelt_call.clone();
-    _smelt_tmp_5 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
-    _smelt_tmp_6 = (_smelt_tmp_4)(JsString::from("zero"), _smelt_tmp_5);
-    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
-    _smelt_tmp_8 = box_.call.clone().__smelt_call.clone();
-    _smelt_tmp_9 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items });
-    _smelt_tmp_10 = (_smelt_tmp_8)(JsString::from("one"), _smelt_tmp_9);
-    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_10)); };
-    _smelt_tmp_12 = box_.call.clone().__smelt_call.clone();
-    _smelt_tmp_13 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
-    _smelt_tmp_14 = (_smelt_tmp_12)(JsString::from("three"), _smelt_tmp_13);
+    _smelt_tmp_4 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
+    _smelt_tmp_5 = (box_.call.clone())(JsString::from("zero"), _smelt_tmp_4);
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
+    _smelt_tmp_7 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0]; smelt_list_items });
+    _smelt_tmp_8 = (box_.call.clone())(JsString::from("one"), _smelt_tmp_7);
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_8)); };
+    _smelt_tmp_10 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
+    _smelt_tmp_11 = (box_.call.clone())(JsString::from("three"), _smelt_tmp_10);
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_11)); };
+    _smelt_tmp_13 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
+    _smelt_tmp_14 = (box_.later.clone())(JsString::from("later1"), 1.0, _smelt_tmp_13);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_14)); };
-    _smelt_tmp_16 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
-    _smelt_tmp_17 = (box_.later.clone())(JsString::from("later1"), 1.0, _smelt_tmp_16);
+    _smelt_tmp_16 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![2.0, 3.0]; smelt_list_items });
+    _smelt_tmp_17 = (box_.later.clone())(JsString::from("later3"), 1.0, _smelt_tmp_16);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_17)); };
-    _smelt_tmp_19 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![2.0, 3.0]; smelt_list_items });
-    _smelt_tmp_20 = (box_.later.clone())(JsString::from("later3"), 1.0, _smelt_tmp_19);
-    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };
-    _smelt_tmp_22 = __smelt_fn_typed_4_0();
-    record = SmeltRecord::from([(JsString::from("k"), Callable { __smelt_call: { let smelt_identity_source = _smelt_tmp_22.clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_22.clone(); move |smelt_arg0: JsString, smelt_arg1: SmeltList<f64>| (_smelt_adapted_callback)(smelt_arg0, { let smelt_l: SmeltList<_> = smelt_arg1.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| SmeltUnion6::M1(smelt_value)).collect::<Vec<_>>()) }) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable } })]);
+    _smelt_tmp_19 = __smelt_fn_typed_7_0();
+    record = SmeltRecord::from([(JsString::from("k"), { let smelt_fn: ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString> = { let smelt_identity_source = _smelt_tmp_19.clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_19.clone(); move |smelt_arg0: JsString, smelt_arg1: SmeltList<f64>| (_smelt_adapted_callback)(smelt_arg0, { let smelt_l: SmeltList<_> = smelt_arg1.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| SmeltUnion7::M1(smelt_value)).collect::<Vec<_>>()) }) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable }; smelt_fn })]);
     from_record = record.get(&JsString::from("k"));
-    _smelt_tmp_25 = from_record.unwrap_or_else(|| smelt_throw_absent("fromRecord is not a function"));
-    _smelt_tmp_26 = _smelt_tmp_25.__smelt_call.clone();
-    _smelt_tmp_27 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![4.0, 5.0, 6.0]; smelt_list_items });
-    _smelt_tmp_28 = (_smelt_tmp_26)(JsString::from("rec"), _smelt_tmp_27);
-    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_28)); };
+    _smelt_tmp_23 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![4.0, 5.0, 6.0]; smelt_list_items });
+    _smelt_tmp_24 = from_record.unwrap_or_else(|| smelt_throw_absent("fromRecord is not a function"));
+    _smelt_tmp_25 = (_smelt_tmp_24)(JsString::from("rec"), _smelt_tmp_23);
+    let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_25)); };
     return Ok(());
 }
 
 impl Box_ {
     fn new() -> Self {
-    let _smelt_tmp_1 = __smelt_fn_typed_4_0();
-    let _smelt_tmp_3: Callable = Callable { __smelt_call: { let smelt_identity_source = _smelt_tmp_1.clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_1.clone(); move |smelt_arg0: JsString, smelt_arg1: SmeltList<f64>| (_smelt_adapted_callback)(smelt_arg0, { let smelt_l: SmeltList<_> = smelt_arg1.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| SmeltUnion6::M1(smelt_value)).collect::<Vec<_>>()) }) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable } };
-    let _smelt_tmp_2 = __smelt_fn_typed_4_0();
-    let _smelt_tmp_4 = { let smelt_identity_source = _smelt_tmp_2.clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_2.clone(); move |smelt_arg0: JsString, smelt_arg1: f64, smelt_arg2: SmeltList<f64>| (_smelt_adapted_callback)(smelt_arg0, { let mut smelt_forwarded_args = Vec::new(); smelt_forwarded_args.push(SmeltUnion6::M1(smelt_arg1)); smelt_forwarded_args.extend(smelt_arg2.into_iter().map(|smelt_value| SmeltUnion6::M1(smelt_value))); Into::<SmeltList<_>>::into(smelt_forwarded_args) }) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable };
-    let this: Self = Box_ { call: _smelt_tmp_3, later: _smelt_tmp_4 };
+    let mut this: Self = Box_ { call: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString, SmeltList<f64>) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: SmeltList<f64>| -> JsString { JsString::new() }); smelt_default_callback }, later: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString, f64, SmeltList<f64>) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: f64, smelt_arg2: SmeltList<f64>| -> JsString { JsString::new() }); smelt_default_callback } };
+    let _smelt_tmp_1 = __smelt_fn_typed_7_0();
+    this.call = { let smelt_identity_source = _smelt_tmp_1.clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_1.clone(); move |smelt_arg0: JsString, smelt_arg1: SmeltList<f64>| (_smelt_adapted_callback)(smelt_arg0, { let smelt_l: SmeltList<_> = smelt_arg1.clone().into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| SmeltUnion7::M1(smelt_value)).collect::<Vec<_>>()) }) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable };
+    let _smelt_tmp_2 = __smelt_fn_typed_7_0();
+    this.later = { let smelt_identity_source = _smelt_tmp_2.clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_2.clone(); move |smelt_arg0: JsString, smelt_arg1: f64, smelt_arg2: SmeltList<f64>| (_smelt_adapted_callback)(smelt_arg0, { let mut smelt_forwarded_args = Vec::new(); smelt_forwarded_args.push(SmeltUnion7::M1(smelt_arg1)); smelt_forwarded_args.extend(smelt_arg2.into_iter().map(|smelt_value| SmeltUnion7::M1(smelt_value))); Into::<SmeltList<_>>::into(smelt_forwarded_args) }) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable };
     return this;
     }
 }
 
-fn __smelt_fn_identity_4() -> SmeltFunctionIdentity {
+fn __smelt_fn_identity_7() -> SmeltFunctionIdentity {
     thread_local! { static SMELT_FN_IDENTITY: SmeltFunctionIdentity = SmeltFunctionIdentity::default().named("impl"); }
     SMELT_FN_IDENTITY.with(Clone::clone)
 }
 
-type SmeltFnTyped4_0 = ::std::rc::Rc<dyn Fn(JsString, SmeltList<SmeltUnion6>) -> JsString>;
-fn __smelt_fn_typed_4_0() -> SmeltFnTyped4_0 {
-    thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped4_0> = ::std::cell::OnceCell::new(); }
-    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped4_0 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: SmeltList<SmeltUnion6>| {
+type SmeltFnTyped7_0 = ::std::rc::Rc<dyn Fn(JsString, SmeltList<SmeltUnion7>) -> JsString>;
+fn __smelt_fn_typed_7_0() -> SmeltFnTyped7_0 {
+    thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped7_0> = ::std::cell::OnceCell::new(); }
+    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped7_0 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: SmeltList<SmeltUnion7>| { let closure_arg_1 = closure_arg_1.into_own();
     let _smelt_tmp_2: JsString = impl__module_main(closure_arg_0, closure_arg_1);
     _smelt_tmp_2
-    }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_4()); smelt_function }).clone())
+    }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_7()); smelt_function }).clone())
 }
 
 // ==== source_main.rs
@@ -5636,21 +5636,22 @@ fn __smelt_fn_typed_4_0() -> SmeltFnTyped4_0 {
 
 use super::*;
 
-pub(crate) fn impl__module_main(label: JsString, values: SmeltList<SmeltUnion6>) -> JsString {
+pub(crate) fn impl__module_main(label: JsString, values: SmeltList<SmeltUnion7>) -> JsString {
+    let values = values.into_own();
     let _smelt_tmp_2: JsString = label + &JsString::from(":");
     let _smelt_tmp_3: f64 = values.len() as f64;
     let _smelt_tmp_4: JsString = _smelt_tmp_2 + &JsString::from(smelt_number_to_string(_smelt_tmp_3));
     let _smelt_tmp_5: JsString = _smelt_tmp_4 + &JsString::from("[");
-    let _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion6, _arg0: i64, _arg1: &SmeltList<SmeltUnion6>| {
-    let _smelt_tmp_1: JsString = JsString::from(match &closure_arg_0 { SmeltUnion6::M0(_) => "string", SmeltUnion6::M1(_) => "number" });
+    let _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion7, _arg0: i64, _arg1: &SmeltList<SmeltUnion7>| {
+    let _smelt_tmp_1: JsString = JsString::from(match &closure_arg_0 { SmeltUnion7::M0(_) => "string", SmeltUnion7::M1(_) => "number" });
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("=");
-    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &match &closure_arg_0 { SmeltUnion6::M0(smelt_union_arm) => smelt_union_arm.clone(), SmeltUnion6::M1(smelt_union_arm) => JsString::from(smelt_number_to_string(*smelt_union_arm)) };
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &match &closure_arg_0 { SmeltUnion7::M0(smelt_union_arm) => smelt_union_arm.clone(), SmeltUnion7::M1(smelt_union_arm) => JsString::from(smelt_number_to_string(*smelt_union_arm)) };
     _smelt_tmp_3
     });
-    let _smelt_tmp_7: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion6, _arg0: i64, _arg1: &SmeltList<SmeltUnion6>| {
-    let _smelt_tmp_1: JsString = JsString::from(match &closure_arg_0 { SmeltUnion6::M0(_) => "string", SmeltUnion6::M1(_) => "number" });
+    let _smelt_tmp_7: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: SmeltUnion7, _arg0: i64, _arg1: &SmeltList<SmeltUnion7>| {
+    let _smelt_tmp_1: JsString = JsString::from(match &closure_arg_0 { SmeltUnion7::M0(_) => "string", SmeltUnion7::M1(_) => "number" });
     let _smelt_tmp_2: JsString = _smelt_tmp_1 + &JsString::from("=");
-    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &match &closure_arg_0 { SmeltUnion6::M0(smelt_union_arm) => smelt_union_arm.clone(), SmeltUnion6::M1(smelt_union_arm) => JsString::from(smelt_number_to_string(*smelt_union_arm)) };
+    let _smelt_tmp_3: JsString = _smelt_tmp_2 + &match &closure_arg_0 { SmeltUnion7::M0(smelt_union_arm) => smelt_union_arm.clone(), SmeltUnion7::M1(smelt_union_arm) => JsString::from(smelt_number_to_string(*smelt_union_arm)) };
     _smelt_tmp_3
     }); let smelt_array = values; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as i64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     let _smelt_tmp_8: JsString = JsString::join(_smelt_tmp_7.borrow().iter(), &JsString::from(","));

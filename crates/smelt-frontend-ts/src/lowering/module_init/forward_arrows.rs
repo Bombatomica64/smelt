@@ -6,11 +6,62 @@ use super::super::ModuleBuilder;
 use super::phases::SignaturesDeclared;
 use crate::SmeltError;
 use oxc::ast::ast::{
-    BindingPattern, Declaration, Expression, ObjectPropertyKind, Program, Statement,
+    ArrowFunctionExpression, BindingPattern, Declaration, Expression, Function as FunctionNode,
+    ObjectPropertyKind, Program, Statement,
 };
 use oxc::span::GetSpan;
 use smelt_hir::Module;
 use std::collections::HashSet;
+
+/// The function a module `const` holds, written as an arrow or as a function
+/// expression.
+#[derive(Clone, Copy)]
+pub(super) enum ConstFunction<'e, 'src> {
+    /// `const f = (x) => ..`.
+    Arrow(&'e ArrowFunctionExpression<'src>),
+    /// `const f = function (x) { .. }`.
+    Expression(&'e FunctionNode<'src>),
+}
+
+impl<'e, 'src> ConstFunction<'e, 'src> {
+    /// The function `init` is, if it is one.
+    pub(super) fn of(init: Option<&'e Expression<'src>>) -> Option<Self> {
+        match init? {
+            Expression::ArrowFunctionExpression(arrow) => Some(Self::Arrow(arrow)),
+            Expression::FunctionExpression(function) if function.body.is_some() => {
+                Some(Self::Expression(function))
+            }
+            _ => None,
+        }
+    }
+
+    /// The whole function's span.
+    pub(super) fn span(self) -> oxc::span::Span {
+        match self {
+            Self::Arrow(arrow) => arrow.span,
+            Self::Expression(function) => function.span,
+        }
+    }
+
+    /// The span of what the function runs.
+    fn body_span(self) -> oxc::span::Span {
+        match self {
+            Self::Arrow(arrow) => arrow.body.span(),
+            Self::Expression(function) => function
+                .body
+                .as_ref()
+                .map_or(function.span, |body| body.span),
+        }
+    }
+
+    /// Whether the function's own return type is written.
+    const fn has_return_type(self) -> bool {
+        match self {
+            Self::Arrow(arrow) => arrow.return_type.is_some(),
+            Self::Expression(function) => function.return_type.is_some(),
+        }
+    }
+}
 
 impl ModuleBuilder<'_> {
     /// Return true for top-level const-arrow declarations already emitted as items.
@@ -26,14 +77,12 @@ impl ModuleBuilder<'_> {
         }
         !decl.declarations.is_empty()
             && decl.declarations.iter().all(|declarator| {
-                matches!(
-                    declarator.init,
-                    Some(Expression::ArrowFunctionExpression(_))
-                ) && matches!(
-                    &declarator.id,
-                    BindingPattern::BindingIdentifier(binding)
-                        if self.items.contains_key(binding.name.as_str())
-                )
+                ConstFunction::of(declarator.init.as_ref()).is_some()
+                    && matches!(
+                        &declarator.id,
+                        BindingPattern::BindingIdentifier(binding)
+                            if self.items.contains_key(binding.name.as_str())
+                    )
             })
     }
 
@@ -51,7 +100,7 @@ impl ModuleBuilder<'_> {
             let BindingPattern::BindingIdentifier(binding) = &declarator.id else {
                 continue;
             };
-            let Some(Expression::ArrowFunctionExpression(arrow)) = &declarator.init else {
+            let Some(function) = ConstFunction::of(declarator.init.as_ref()) else {
                 continue;
             };
             if !forward_arrow_consts.contains(binding.name.as_str()) {
@@ -62,11 +111,15 @@ impl ModuleBuilder<'_> {
                 .as_ref()
                 .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
                 .transpose()?;
-            let item = self.private_arrow_function_const_declaration(
-                binding.name.as_str(),
-                arrow,
-                type_hint,
-            )?;
+            let name = binding.name.as_str();
+            let item = match function {
+                ConstFunction::Arrow(arrow) => {
+                    self.private_arrow_function_const_declaration(name, arrow, type_hint)?
+                }
+                ConstFunction::Expression(function) => {
+                    self.function_declaration_named(function, name)?
+                }
+            };
             items.push(item);
         }
         Ok(items)
@@ -86,13 +139,12 @@ impl ModuleBuilder<'_> {
             && decl.kind == oxc::ast::ast::VariableDeclarationKind::Const
             && !decl.declarations.is_empty()
             && decl.declarations.iter().all(|declarator| {
-                matches!(
-                    (&declarator.id, &declarator.init),
-                    (
-                        BindingPattern::BindingIdentifier(binding),
-                        Some(Expression::ArrowFunctionExpression(_)),
-                    ) if forward_arrow_consts.contains(binding.name.as_str())
-                )
+                ConstFunction::of(declarator.init.as_ref()).is_some()
+                    && matches!(
+                        &declarator.id,
+                        BindingPattern::BindingIdentifier(binding)
+                            if forward_arrow_consts.contains(binding.name.as_str())
+                    )
             })
     }
 
@@ -106,11 +158,9 @@ impl ModuleBuilder<'_> {
                 let BindingPattern::BindingIdentifier(binding) = &declarator.id else {
                     return None;
                 };
-                matches!(
-                    declarator.init,
-                    Some(Expression::ArrowFunctionExpression(_))
-                )
-                .then(|| binding.name.to_string())
+                ConstFunction::of(declarator.init.as_ref())
+                    .is_some()
+                    .then(|| binding.name.to_string())
             })
             .collect()
     }
@@ -207,8 +257,31 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Reserve an item for every queued arrow whose signature is written, so a
+    /// body lowered before it (another arrow of its cycle, a method of a class
+    /// it waits for) calls the item its own lowering fills.
+    ///
+    /// Only a body gives the return type of the others, and TypeScript refuses a
+    /// cycle of those (TS7022): the queue lowers each before its callers.
+    pub(super) fn reserve_queued_arrows(&mut self, queue: &ForwardArrowQueue<'_, '_>) {
+        let declarators = queue
+            .queued()
+            .flat_map(|(_, variable)| &variable.declarations)
+            .collect::<Vec<_>>();
+        for declarator in declarators {
+            if let BindingPattern::BindingIdentifier(binding) = &declarator.id
+                && let Some(function) = ConstFunction::of(declarator.init.as_ref())
+                && queue.forward_arrow_consts.contains(binding.name.as_str())
+                && (function.has_return_type() || declarator.type_annotation.is_some())
+            {
+                self.reserve_const_function(binding.name.as_str(), function, declarator);
+            }
+        }
+    }
+
     /// Lower every queued arrow that is not waiting on an unlowered class, in
-    /// arrow-dependency order (an arrow cycle falls back to queue order).
+    /// arrow-dependency order. In an arrow cycle, one that calls only reserved
+    /// arrows (`reserve_queued_arrows`) comes first.
     pub(super) fn drain_forward_arrow_queue(
         &mut self,
         queue: &mut ForwardArrowQueue<'_, '_>,
@@ -225,15 +298,23 @@ impl ModuleBuilder<'_> {
                 return;
             };
             let lowered_arrows = queue.lowered_arrow_names();
-            let slot = ready
+            let declared_arrows = queue
+                .forward_arrow_consts
                 .iter()
-                .find(|(_, variable)| {
+                .filter(|name| self.items.contains_key(name.as_str()))
+                .cloned()
+                .collect();
+            let calls_only = |callees: &HashSet<String>| {
+                ready.iter().find(|(_, variable)| {
                     self.arrow_const_dependencies_are_lowered(
                         variable,
                         &queue.forward_arrow_consts,
-                        &lowered_arrows,
+                        callees,
                     )
                 })
+            };
+            let slot = calls_only(&lowered_arrows)
+                .or_else(|| calls_only(&declared_arrows))
                 .map_or(fallback, |(slot, _)| *slot);
             self.lower_queued_forward_arrow(queue, slot, module, errors);
         }
@@ -299,12 +380,12 @@ impl ModuleBuilder<'_> {
             .into_iter()
             .collect::<HashSet<_>>();
         decl.declarations.iter().all(|declarator| {
-            let Some(Expression::ArrowFunctionExpression(arrow)) = &declarator.init else {
+            let Some(function) = ConstFunction::of(declarator.init.as_ref()) else {
                 return true;
             };
             candidates.iter().all(|candidate| {
                 declared.contains(candidate)
-                    || !self.source_facts.mentions(arrow.span, candidate)
+                    || !self.source_facts.mentions(function.span(), candidate)
                     || lowered.contains(candidate)
             })
         })
@@ -341,10 +422,10 @@ impl ModuleBuilder<'_> {
         let mut self_recursive = HashSet::new();
         let mut note_self_recursive =
             |binding: &oxc::ast::ast::BindingIdentifier<'_>, init: &Option<Expression<'_>>| {
-                if let Some(Expression::ArrowFunctionExpression(arrow)) = init
+                if let Some(function) = ConstFunction::of(init.as_ref())
                     && self
                         .source_facts
-                        .mentions(arrow.body.span(), binding.name.as_str())
+                        .mentions(function.body_span(), binding.name.as_str())
                 {
                     self_recursive.insert(binding.name.as_str().to_owned());
                 }
@@ -376,10 +457,7 @@ impl ModuleBuilder<'_> {
                     }
                     for declarator in &variable.declarations {
                         if let BindingPattern::BindingIdentifier(binding) = &declarator.id
-                            && matches!(
-                                declarator.init,
-                                Some(Expression::ArrowFunctionExpression(_))
-                            )
+                            && ConstFunction::of(declarator.init.as_ref()).is_some()
                         {
                             arrow_consts
                                 .push((binding.name.as_str().to_owned(), binding.span.start));
@@ -413,10 +491,7 @@ impl ModuleBuilder<'_> {
                         }
                         for declarator in &variable.declarations {
                             if let BindingPattern::BindingIdentifier(binding) = &declarator.id
-                                && matches!(
-                                    declarator.init,
-                                    Some(Expression::ArrowFunctionExpression(_))
-                                )
+                                && ConstFunction::of(declarator.init.as_ref()).is_some()
                             {
                                 arrow_consts
                                     .push((binding.name.as_str().to_owned(), binding.span.start));
@@ -521,7 +596,7 @@ impl ModuleBuilder<'_> {
                 let BindingPattern::BindingIdentifier(binding) = &declarator.id else {
                     continue;
                 };
-                let Some(Expression::ArrowFunctionExpression(arrow)) = &declarator.init else {
+                let Some(function) = ConstFunction::of(declarator.init.as_ref()) else {
                     continue;
                 };
                 if !candidates.contains(binding.name.as_str()) {
@@ -529,7 +604,7 @@ impl ModuleBuilder<'_> {
                 }
                 if identity_bindings
                     .iter()
-                    .any(|name| self.source_facts.mentions(arrow.span, name))
+                    .any(|name| self.source_facts.mentions(function.span(), name))
                 {
                     refused.insert(binding.name.as_str().to_owned());
                 }
@@ -597,10 +672,7 @@ impl ModuleBuilder<'_> {
             }
             for declarator in &variable.declarations {
                 if let BindingPattern::BindingIdentifier(binding) = &declarator.id
-                    && matches!(
-                        declarator.init,
-                        Some(Expression::ArrowFunctionExpression(_))
-                    )
+                    && ConstFunction::of(declarator.init.as_ref()).is_some()
                 {
                     arrow_consts.insert(binding.name.as_str().to_owned());
                 }

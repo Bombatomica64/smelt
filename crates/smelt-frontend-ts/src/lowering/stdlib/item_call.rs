@@ -8,9 +8,7 @@ use crate::lowering::spread_arguments::CallArg;
 use crate::lowering::{ModuleBuilder, RestParam};
 use crate::{OverloadSignature, SmeltError};
 use oxc::ast::ast::Argument;
-use smelt_hir::{
-    Body, ErasureReason, Expr, ExprKind, FunctionType, Item, Literal, Type, TypeParamDef,
-};
+use smelt_hir::{Body, ErasureReason, Expr, ExprKind, FunctionType, Item, Type, TypeParamDef};
 use std::collections::HashMap;
 
 /// What a resolved function item declares about its own call surface.
@@ -159,7 +157,12 @@ impl ModuleBuilder<'_> {
         let (mut args, dropped) =
             if rest.is_some() && call.arguments.iter().any(Argument::is_spread) {
                 (
-                    self.spread_closure_call_arguments(&function_ty, rest, call, body)?,
+                    self.spread_closure_call_arguments(
+                        &function_ty,
+                        rest,
+                        (&call.arguments, call.span),
+                        body,
+                    )?,
                     Vec::new(),
                 )
             } else {
@@ -175,6 +178,7 @@ impl ModuleBuilder<'_> {
         // The arguments past the parameters run after the kept ones; with
         // none kept, before the call itself.
         let span = self.span(call.span.start, call.span.end);
+        self.settle_list_arguments(&callee.params, &args, span, body);
         let dropped_before_call = if let Some(last) = args.last_mut() {
             *last = self.evaluate_dropped_arguments(*last, dropped, span, body)?;
             Vec::new()
@@ -658,11 +662,8 @@ impl ModuleBuilder<'_> {
                 .map(|arg| self.argument(arg, body))
                 .collect::<Result<Vec<_>, _>>()?;
             let rest_ty = self.ctx.krate.types.intern(Type::List(rest.item_ty));
-            args.push(body.push_expr(Expr {
-                kind: ExprKind::ListLit(rest_args),
-                ty: rest_ty,
-                span: self.span(call.span.start, call.span.end),
-            }));
+            let span = self.span(call.span.start, call.span.end);
+            args.push(self.rest_argument_list(rest_args, rest_ty, span, body));
         }
         Ok((args, dropped))
     }
@@ -828,9 +829,8 @@ impl ModuleBuilder<'_> {
             .unwrap_or_else(|_| self.unknown_type(NotNewErasure::ErasedUpstream));
         // A module slot's item has no value type of its own; its binding does.
         let item_ty = self
-            .module_globals
-            .get(callee_ident.name.as_str())
-            .copied()
+            .mutable_global_type(item)
+            .or_else(|| self.module_globals.get(callee_ident.name.as_str()).copied())
             .filter(|ty| matches!(self.ctx.krate.types.get(*ty), Some(Type::Function(_))))
             .unwrap_or(item_ty);
         if let Some(Type::Function(function)) = self.ctx.krate.types.get(item_ty).cloned() {
@@ -864,17 +864,6 @@ impl ModuleBuilder<'_> {
                 span: self.span(call.span.start, call.span.end),
             }));
         }
-        if self.names_import_value(callee_ident.name.as_str()) {
-            for arg in &call.arguments {
-                let _ = self.argument(arg, body)?;
-            }
-            let ty = self.erase(ErasureReason::UntypedPackage);
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::None),
-                ty,
-                span: self.span(call.span.start, call.span.end),
-            }));
-        }
         // A callable with no static signature is still called: JavaScript reads
         // the binding and invokes whatever it holds at run time.
         let callee = self.identifier_expression(
@@ -883,16 +872,6 @@ impl ModuleBuilder<'_> {
             callee_ident.span.end,
             body,
         )?;
-        let args = call
-            .arguments
-            .iter()
-            .map(|arg| self.argument(arg, body))
-            .collect::<Result<Vec<_>, _>>()?;
-        let ty = self.erase(ErasureReason::ByName);
-        Ok(body.push_expr(Expr {
-            kind: ExprKind::ClosureCall { callee, args },
-            ty,
-            span: self.span(call.span.start, call.span.end),
-        }))
+        self.erased_value_call(callee, callee_ident.span, call, body)
     }
 }

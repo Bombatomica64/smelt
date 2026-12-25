@@ -6,7 +6,7 @@ use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::spread_arguments::CallArg;
 use oxc::ast::ast::{Argument, Expression};
-use smelt_hir::{Body, ErasureReason, Expr, ExprKind, FunctionType, Literal, Type};
+use smelt_hir::{Body, ErasureReason, Expr, ExprKind, FunctionType, Item, Literal, Type};
 
 impl ModuleBuilder<'_> {
     /// `f?.(args)` on an erased `f` (`any`/`unknown`): `undefined` when `f`
@@ -66,7 +66,8 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// Lower a call whose callee is a local closure or function-typed local.
+    /// Lower a call whose callee is a local closure, or a function-typed local or
+    /// module binding.
     pub(in crate::lowering) fn local_callable_call(
         &mut self,
         call: &oxc::ast::ast::CallExpression<'_>,
@@ -75,7 +76,11 @@ impl ModuleBuilder<'_> {
         let Expression::Identifier(callee_ident) = &call.callee else {
             return Ok(None);
         };
-        if self.items.contains_key(callee_ident.name.as_str())
+        // A module slot is read like a local; any other item has a route of its own.
+        if self
+            .items
+            .get(callee_ident.name.as_str())
+            .is_some_and(|item| !matches!(self.item_ref(*item), Item::MutableGlobal(_)))
             && !self.scope.is_bound(callee_ident.name.as_str())
         {
             return Ok(None);
@@ -263,7 +268,12 @@ impl ModuleBuilder<'_> {
         let rest = self.list_rest_param(&function);
         let fixed_param_count = rest.map_or(function.params.len(), |rest| rest.index);
         if rest.is_some() && Self::call_has_spread_arguments(call) {
-            let args = self.spread_closure_call_arguments(&function, rest, call, body)?;
+            let args = self.spread_closure_call_arguments(
+                &function,
+                rest,
+                (&call.arguments, call.span),
+                body,
+            )?;
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::ClosureCall { callee, args },
                 ty: call_return_ty,
@@ -400,11 +410,8 @@ impl ModuleBuilder<'_> {
                 .map(|arg| self.argument(arg, body))
                 .collect::<Result<Vec<_>, _>>()?;
             let rest_ty = self.ctx.krate.types.intern(Type::List(rest.item_ty));
-            args.push(body.push_expr(Expr {
-                kind: ExprKind::ListLit(rest_args),
-                ty: rest_ty,
-                span: self.span(call.span.start, call.span.end),
-            }));
+            let span = self.span(call.span.start, call.span.end);
+            args.push(self.rest_argument_list(rest_args, rest_ty, span, body));
         }
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::ClosureCall { callee, args },
@@ -479,7 +486,8 @@ impl ModuleBuilder<'_> {
     /// type is emitted as `SmeltUnknown` when its name resolves to neither a
     /// declared class nor a declared interface. Generic structural type aliases
     /// such as `Funnel<Args>` (a `type` literal, not an `interface`) therefore
-    /// erase, while `RegExp` keeps its dedicated runtime type. Keeping the
+    /// erase, while a host class with a runtime type of its own (`RegExp`, `URL`,
+    /// `Headers`) keeps it (`StdlibClass::has_concrete_runtime_type`). Keeping the
     /// predicate aligned with codegen lets the lowering decide, in the frontend,
     /// whether a receiver value will be a runtime `SmeltUnknown` at the call site.
     pub(in crate::lowering) fn class_type_erases_to_unknown(&self, ty: smelt_hir::TypeId) -> bool {
@@ -489,10 +497,9 @@ impl ModuleBuilder<'_> {
         let Some(type_name) = self.ctx.krate.symbols.get(*name) else {
             return false;
         };
-        if Self::is_ts_stdlib_class_name(type_name, smelt_stdlib::StdlibClass::RegExp) {
-            return false;
-        }
         !self.names_source_class_or_interface(*name)
+            && !smelt_stdlib::typescript_stdlib_class(type_name)
+                .is_some_and(smelt_stdlib::StdlibClass::has_concrete_runtime_type)
     }
 
     /// Return whether a value of this type dispatches member calls through the
@@ -626,11 +633,7 @@ impl ModuleBuilder<'_> {
                 let item = self.erase(ErasureReason::Unclassified);
                 self.ctx.krate.types.intern(Type::List(item))
             });
-            args.push(body.push_expr(Expr {
-                kind: ExprKind::ListLit(rest_args),
-                ty: rest_param_ty,
-                span,
-            }));
+            args.push(self.rest_argument_list(rest_args, rest_param_ty, span, body));
         } else {
             // No rest slot: surplus arguments are evaluated for their side
             // effects and discarded, exactly as JavaScript ignores extra call

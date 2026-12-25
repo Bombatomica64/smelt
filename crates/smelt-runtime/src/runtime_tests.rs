@@ -1994,6 +1994,19 @@ mod live_view_family {
         assert_eq!(other.0.borrow().x, 1.0);
     }
 
+    /// `const cut: Cut = late` where `late` is already a record of another type:
+    /// the copy lists what that object lists.
+    #[test]
+    fn a_copy_of_a_view_keeps_the_undeclared_properties() {
+        let erased = view(&point(1.0, "a"));
+        erased.insert("more", SmeltUnknown::Bool(true));
+        erased.remove("x");
+        erased.insert("x", SmeltUnknown::Number(1.0));
+        let copy = point(1.0, "a");
+        erased.smelt_adopt(&copy);
+        assert_eq!(smelt_json_stringify(&SmeltUnknown::Object(view(&copy))), Ok(r#"{"label":"a","more":true,"x":1}"#.to_owned()));
+    }
+
     /// `Record<string, number>` over a record: reads and writes convert at
     /// each access and reach the record.
     #[test]
@@ -2634,6 +2647,39 @@ fn array_identity_packs_the_copy_flag_beside_the_id() {
     let rewrapped = SmeltArray::with_storage(copy.id(), copy.storage());
     assert_eq!(rewrapped.id(), owned.id());
     assert!(!rewrapped.identity.is_detached());
+}
+
+mod erased_method_family {
+    use super::*;
+
+    /// The erased array the caller holds and the list a method parameter
+    /// `number[]` makes of it, where a copy may stand in.
+    fn argument(items: Vec<SmeltUnknown>) -> (SmeltArray, SmeltList<f64>) {
+        let caller = SmeltArray::new(items);
+        let _adopts = smelt_adopt_containers("C.keep", 1, true);
+        let list = SmeltList::<f64>::smelt_from_unknown(SmeltUnknown::Array(caller.clone()));
+        (caller, list)
+    }
+
+    /// The caller's array becomes a view of the list: one array.
+    #[test]
+    fn a_numeric_array_is_the_list_the_method_gets() {
+        let (caller, list) = argument(vec![SmeltUnknown::Number(1.0)]);
+        list.borrow_mut().push(2.0);
+        assert_eq!(caller.len(), 2, "the method's push is the caller's");
+        assert_eq!(list.id(), caller.id(), "one identity");
+    }
+
+    /// An array holding a value the parameter's type does not declare is no view
+    /// of a list that lost it.
+    #[test]
+    fn an_array_with_an_undeclared_value_keeps_it() {
+        let (caller, list) = argument(vec![SmeltUnknown::Number(1.0), SmeltUnknown::String("x".into())]);
+        assert_eq!(list.len(), 2, "the method gets as many elements");
+        assert!(caller.live_view().is_none(), "the caller's array stays its own");
+        let kept = caller.into_vec();
+        assert!(matches!(kept.get(1), Some(SmeltUnknown::String(text)) if *text == "x"), "the text is still there");
+    }
 }
 
 mod list_link_family {

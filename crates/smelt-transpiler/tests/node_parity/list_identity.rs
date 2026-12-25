@@ -414,3 +414,17 @@ fn record_list_compared_through_unknown() -> TestResult {
         format!("`source` stays a list of `Person`:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: a typed list given to a generic function that is a
+/// value (`const add = <T>(list: T[], item: T) => ..` in a block) is the caller's
+/// array there too, also when the value is kept in a list or called in a `try`.
+///
+/// Type preservation, on the same source: the caller's list keeps its element type.
+#[test]
+fn a_generic_function_value_writes_the_callers_list() -> TestResult {
+    let program = verified_program("generic_function_value_list", &[])?;
+    ensure(
+        program.contains("numbers: SmeltList<f64>"),
+        "the caller's list holds numbers",
+    )
+}

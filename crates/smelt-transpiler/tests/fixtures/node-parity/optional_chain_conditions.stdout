@@ -1,0 +1,30 @@
+2
+bang start next0 next1
+undefined
+bang absent start
+yes
+condition start next0 size1
+no
+negated start next9
+5
+fallback start next9 fallback
+1
+no fallback start next0 size1
+2.00 undefined
+numbers start next1 size2 start next9
+2.5 2.5
+number i
+2
+await later next0 next1
+undefined
+await absent later
+2
+index start k next1
+undefined
+index absent start
+undefined
+plain index absent 
+undefined 2
+plain argument by
+undefined 2
+list argument from

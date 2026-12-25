@@ -75,14 +75,12 @@ module examples/typescript/end-to-end/32_url_search_params/input.ts (ModuleId(0)
     #66: List<(String, String)> = url_search_params_entries #65
     #67: Generator<(String, String), None, None> = list_iterator values #66
     #68: (String, String) = %1
-    #69: Float = 0.0
-    #70: String = tuple_index #68, 0
-    #71: Float = 1.0
-    #72: String = tuple_index #68, 1
-    #73: String = %2
-    #74: String = %3
-    #75: None = @8(console_log)
-    #76: None = call #75(#73, #74)
+    #69: String = tuple_index #68, 0
+    #70: String = tuple_index #68, 1
+    #71: String = %2
+    #72: String = %3
+    #73: None = @8(console_log)
+    #74: None = call #73(#71, #72)
   stmts
     s0: let %0: URLSearchParams = #1
     s1: #5
@@ -97,9 +95,9 @@ module examples/typescript/end-to-end/32_url_search_params/input.ts (ModuleId(0)
     s10: #52
     s11: #57
     s12: #64
-    s13: let %2: String = #70
-    s14: let %3: String = #72
-    s15: #76
+    s13: let %2: String = #69
+    s14: let %3: String = #70
+    s15: #74
     s16: for %1 in #66 BlockId(1)
 
 interned types

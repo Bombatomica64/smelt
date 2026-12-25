@@ -642,23 +642,16 @@ impl FunctionEmitter<'_> {
             // parameters live in the caller's world, not the callee's, so
             // the callee bindings must not keep applying inside it.
             Resolved::Substituted(bound) => {
-                // A bound that is itself one of the CALLER's real generics
-                // (`inner(xs)` inside `outer<T>` binds `inner`'s parameter
-                // to `outer`'s `T`) is spelled in the caller's own lexical
+                // Type parameters of the CALLER in it (`inner(xs)` inside
+                // `outer<T>` binds `inner`'s parameter to `T`, a class `C<U>`
+                // its base's to `U[]`) are spelled in the caller's own lexical
                 // scope, which is where the call site is rendered.
                 let caller_scope = self.current_function_type_params();
-                let rendered = if matches!(
-                    self.mir.types.get(bound),
-                    Some(Type::TypeParam { name: bound_name }) if caller_scope.contains(bound_name)
-                ) {
-                    self.rust_type(
-                        bound,
-                        allow_impl_trait,
-                        &TypeSubstitution::lexical(&caller_scope),
-                    )?
-                } else {
-                    self.rust_type(bound, allow_impl_trait, &substitution.without_bindings())?
-                };
+                let rendered = self.rust_type(
+                    bound,
+                    allow_impl_trait,
+                    &TypeSubstitution::lexical(&caller_scope),
+                )?;
                 // Seam 5 (`emitter::seam_assertions`): the binding said
                 // Concrete, so the rendering must spell that type. The text
                 // is already built here, so the check renders nothing twice.
@@ -824,10 +817,12 @@ impl FunctionEmitter<'_> {
             if declared_params == 0 {
                 Ok(RustType::raw(type_name))
             } else {
+                let policies = self.context.absences.carried_by_record(name).len();
+                let listed = declared_params.saturating_add(policies);
                 let placeholder = RustType::raw("_");
                 Ok(RustType::generic_class(
                     type_name,
-                    std::iter::repeat_n(&placeholder, declared_params),
+                    std::iter::repeat_n(&placeholder, listed),
                 ))
             }
         } else {
@@ -864,11 +859,16 @@ impl FunctionEmitter<'_> {
             if carried.is_empty() {
                 return Ok(RustType::raw(type_name));
             }
-            let carried_args = carried
-                .iter()
-                .filter_map(|index| rendered_args.get(*index))
-                .collect::<Vec<_>>();
-            Ok(RustType::generic_class(type_name, carried_args))
+            let mut carried_args = Vec::with_capacity(carried.len());
+            for index in carried {
+                carried_args.extend(rendered_args.get(index).cloned());
+                if let Some(arg) = args.get(index)
+                    && let Some(policy) = self.record_policy_at(name, index, *arg, substitution)?
+                {
+                    carried_args.push(RustType::raw(policy));
+                }
+            }
+            Ok(RustType::generic_class(type_name, &carried_args))
         }
     }
 

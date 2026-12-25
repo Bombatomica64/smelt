@@ -400,7 +400,7 @@ impl FunctionEmitter<'_> {
                 function_ty.return_ty,
                 &self.render_scope(),
             )?;
-            let return_ty = if function_ty.may_throw {
+            let return_ty = if self.function_value_call_is_fallible(&function_ty) {
                 format!(
                     "Result<{}, {ERROR_BOX}>",
                     self.rendered_type(function_ty.return_ty)?
@@ -408,7 +408,7 @@ impl FunctionEmitter<'_> {
             } else {
                 self.rendered_type(function_ty.return_ty)?.into_string()
             };
-            let wrapped_body = if function_ty.may_throw {
+            let wrapped_body = if self.function_value_call_is_fallible(&function_ty) {
                 format!("Ok::<_, {ERROR_BOX}>({body})", body = body.delimited())
             } else {
                 body.into_string()
@@ -513,6 +513,14 @@ impl FunctionEmitter<'_> {
                         ));
                         Ok(RustExpr::loose(format!("&mut {local_name}")))
                     }
+                } else if !dispatches_to_source_field
+                    && let Some(source_local) =
+                        source_function.params.get(index.saturating_add(1)).copied()
+                    && matches!(self.mir.types.get(source_param), Some(Type::Function(_)))
+                    && !self.function_parameter_requires_owned_in(source_function, source_local)?
+                {
+                    // The method only borrows this callback.
+                    Ok(RustExpr::loose(format!("&*({})", arg_text.delimited())))
                 } else {
                     Ok(arg_text)
                 }
@@ -567,21 +575,23 @@ impl FunctionEmitter<'_> {
                 "smelt_method_receiver.{method_name}{turbofish}({args})"
             ))
         };
-        let source_can_throw = !dispatches_to_source_field
-            && source_function.can_throw
-            && !source_function.is_generator;
         let source_return_ty = if dispatches_to_source_field {
             function_ty.return_ty
         } else {
             self.source_method_return_ty(source, source_function)
         };
-        let adjusted_call = if source_can_throw && function_ty.may_throw {
-            call
-        } else if source_can_throw {
-            call.postfix(".unwrap_or_else(|_| Default::default())")
-        } else {
-            call
-        };
+        let source_can_throw =
+            !dispatches_to_source_field && self.call_is_throwing(source_function);
+        let adjusted_call =
+            if source_can_throw && self.function_value_call_is_fallible(&function_ty) {
+                call
+            } else if source_can_throw {
+                // A slot whose type does not throw reports a throw by panicking,
+                // and the `catch` around the call takes it from there.
+                call.postfix(".unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))")
+            } else {
+                call
+            };
         let scope = self.render_scope();
         // A slot declared over its class's parameters renders them erased
         // here when the target instantiates them at `any`/`unknown`
@@ -622,7 +632,7 @@ impl FunctionEmitter<'_> {
                 &scope,
             )?
         };
-        let return_ty = if function_ty.may_throw {
+        let return_ty = if self.function_value_call_is_fallible(&function_ty) {
             format!(
                 "Result<{}, {ERROR_BOX}>",
                 self.rendered_type(function_ty.return_ty)?
@@ -630,11 +640,12 @@ impl FunctionEmitter<'_> {
         } else {
             self.rendered_type(function_ty.return_ty)?.into_string()
         };
-        let wrapped_body = if function_ty.may_throw && !source_can_throw {
-            format!("Ok::<_, {ERROR_BOX}>({body})", body = body.delimited())
-        } else {
-            body.into_string()
-        };
+        let wrapped_body =
+            if self.function_value_call_is_fallible(&function_ty) && !source_can_throw {
+                format!("Ok::<_, {ERROR_BOX}>({body})", body = body.delimited())
+            } else {
+                body.into_string()
+            };
         let prelude = if arg_preludes.is_empty() {
             String::new()
         } else {

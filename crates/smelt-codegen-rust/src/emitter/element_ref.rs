@@ -208,7 +208,7 @@ impl FunctionEmitter<'_> {
             base,
             index,
             negative,
-            ..
+            bounds,
         } = place
         else {
             return Ok(None);
@@ -224,7 +224,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(None);
         }
-        let view = self.element_view_expr(*base, index, *negative, *item_ty)?;
+        let view = self.element_view_expr(*base, index, *negative, bounds, *item_ty)?;
         Ok(Some(RustExpr::chain(format!("(*{})", view.tight()))))
     }
 
@@ -235,12 +235,13 @@ impl FunctionEmitter<'_> {
         base: LocalId,
         index: &Operand,
         negative: NegativeIndex,
+        bounds: &smelt_mir::IndexBounds,
         item_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let base_text = self.local_value(base)?;
         let index_text =
             self.normalized_read_index_expr(&base_text.postfix(".len()"), index, negative)?;
-        let missing = self.element_missing_value(item_ty)?;
+        let missing = self.missing_element(bounds, item_ty)?;
         Ok(base_text.postfix(format!(
             ".element_ref({index_text}, || {missing})",
             index_text = index_text.delimited(),
@@ -294,13 +295,13 @@ impl FunctionEmitter<'_> {
                 base,
                 index,
                 negative,
-                ..
+                bounds,
             })
             | Operand::Move(Place::Index {
                 base,
                 index,
                 negative,
-                ..
+                bounds,
             }),
         ) = value
         else {
@@ -312,7 +313,7 @@ impl FunctionEmitter<'_> {
         let Some(Type::List(item_ty)) = self.mir.types.get(self.local_decl(*base)?.ty) else {
             return Ok(None);
         };
-        self.element_view_expr(*base, index, *negative, *item_ty)
+        self.element_view_expr(*base, index, *negative, bounds, *item_ty)
             .map(Some)
     }
 

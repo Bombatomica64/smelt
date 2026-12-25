@@ -36,6 +36,9 @@
 //! ([`RecordFlows::read_as_dictionaries`]), make the record a live one too:
 //! the dictionary is a view of it, inside a list as on its own.
 //!
+//! So is every record a class method takes, in a program that calls erased
+//! values with arguments ([`method_parameters`]).
+//!
 //! An adopter is a reference record with views (the classification lifts it,
 //! and the runtime demand carries the view runtime), and the conversion makes
 //! the dictionary a live typed view of the record it built
@@ -59,7 +62,9 @@
 use std::collections::HashSet;
 
 use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::{BasicBlock, LocalDecl, Mir, Operand, Place, Rvalue, Statement, Terminator};
+use smelt_mir::{
+    BasicBlock, HirOrigin, LocalDecl, Mir, Operand, Place, Rvalue, Statement, Terminator,
+};
 
 /// Whether the record named `name` can adopt a dictionary: an object
 /// shape (an interface or a lowered object type, not a class) with no
@@ -126,7 +131,61 @@ pub(crate) fn record_flows(mir: &Mir) -> RecordFlows {
     for closure in &mir.closures {
         scan(&closure.locals, &closure.blocks, closure.return_ty);
     }
+    if crate::emitter::live_view::hands_to_erased_calls(mir, |_| true) {
+        let mut seen = HashSet::new();
+        for ty in method_parameters(mir) {
+            records_held(mir, ty, &mut seen, &mut pairs.adopters);
+        }
+    }
     pairs
+}
+
+/// The parameter types of the program's class methods, which a call of an
+/// erased value may fill with an object no typed code has seen
+/// (`service.keep(JSON.parse(text))`): the record built from it adopts it.
+fn method_parameters(mir: &Mir) -> impl Iterator<Item = TypeId> {
+    mir.functions
+        .iter()
+        .filter(|function| {
+            matches!(
+                function.origin,
+                HirOrigin::ClassMethod { .. } | HirOrigin::ClassStaticMethod { .. }
+            )
+        })
+        .flat_map(|function| {
+            function
+                .params
+                .iter()
+                .filter_map(|param| crate::classify::declared_local_type(&function.locals, *param))
+        })
+}
+
+/// Add the adoptable records a value of type `ty` holds, at any depth.
+fn records_held(mir: &Mir, ty: TypeId, seen: &mut HashSet<TypeId>, records: &mut HashSet<Symbol>) {
+    if !seen.insert(ty) {
+        return;
+    }
+    match mir.types.get(ty) {
+        Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => {
+            records_held(mir, *item, seen, records);
+        }
+        Some(Type::Dict(key, value) | Type::JsMap(key, value)) => {
+            records_held(mir, *key, seen, records);
+            records_held(mir, *value, seen, records);
+        }
+        Some(Type::Tuple(items) | Type::Union(items)) => {
+            for item in items {
+                records_held(mir, *item, seen, records);
+            }
+        }
+        Some(Type::Class { name, .. }) if adoptable(mir, *name) => {
+            records.insert(*name);
+            for field in record_fields(mir, *name) {
+                records_held(mir, field.ty, seen, records);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The flow scan of one body.

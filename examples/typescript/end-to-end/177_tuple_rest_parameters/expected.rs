@@ -877,12 +877,15 @@ fn main() {
     let _smelt_tmp_12: JsString;
     let _smelt_tmp_16: JsString;
     let _smelt_tmp_17: JsString;
-    let _smelt_tmp_21: ::std::rc::Rc<dyn Fn(JsString, Option<f64>, Option<JsString>) -> JsString>;
-    let _smelt_tmp_22: JsString;
-    let _smelt_tmp_23: ::std::rc::Rc<dyn Fn(JsString, Option<f64>, Option<JsString>) -> JsString>;
-    let _smelt_tmp_24: JsString;
+    let _smelt_tmp_21: Respond;
+    let _smelt_tmp_22: ::std::rc::Rc<dyn Fn(JsString, Option<f64>, Option<JsString>) -> JsString>;
+    let _smelt_tmp_23: JsString;
+    let _smelt_tmp_24: Respond;
     let _smelt_tmp_25: ::std::rc::Rc<dyn Fn(JsString, Option<f64>, Option<JsString>) -> JsString>;
     let _smelt_tmp_26: JsString;
+    let _smelt_tmp_27: Respond;
+    let _smelt_tmp_28: ::std::rc::Rc<dyn Fn(JsString, Option<f64>, Option<JsString>) -> JsString>;
+    let _smelt_tmp_29: JsString;
     let _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: f64, closure_arg_2: bool| {
     let args: (JsString, f64, bool) = (closure_arg_0, closure_arg_1, closure_arg_2);
     let _smelt_tmp_5: JsString = args.0.clone();
@@ -925,13 +928,16 @@ fn main() {
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_16, _smelt_tmp_17, _smelt_tmp_18)); };
     let _smelt_tmp_20: Ctx = Ctx::new();
     ctx = _smelt_tmp_20;
-    _smelt_tmp_21 = ctx.__smelt_get_respond().clone().__smelt_call.clone();
-    _smelt_tmp_22 = (_smelt_tmp_21)(JsString::from("a"), None, None);
-    _smelt_tmp_23 = ctx.__smelt_get_respond().clone().__smelt_call.clone();
-    _smelt_tmp_24 = (_smelt_tmp_23)(JsString::from("b"), Some(301.0), None);
-    _smelt_tmp_25 = ctx.__smelt_get_respond().clone().__smelt_call.clone();
-    _smelt_tmp_26 = (_smelt_tmp_25)(JsString::from("c"), Some(302.0), Some(JsString::from("x")));
-    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_22, _smelt_tmp_24, _smelt_tmp_26)); };
+    _smelt_tmp_21 = ctx.__smelt_get_respond().clone();
+    _smelt_tmp_22 = _smelt_tmp_21.__smelt_call.clone();
+    _smelt_tmp_23 = (_smelt_tmp_22)(JsString::from("a"), None, None);
+    _smelt_tmp_24 = ctx.__smelt_get_respond().clone();
+    _smelt_tmp_25 = _smelt_tmp_24.__smelt_call.clone();
+    _smelt_tmp_26 = (_smelt_tmp_25)(JsString::from("b"), Some(301.0), None);
+    _smelt_tmp_27 = ctx.__smelt_get_respond().clone();
+    _smelt_tmp_28 = _smelt_tmp_27.__smelt_call.clone();
+    _smelt_tmp_29 = (_smelt_tmp_28)(JsString::from("c"), Some(302.0), Some(JsString::from("x")));
+    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_23, _smelt_tmp_26, _smelt_tmp_29)); };
     return;
 }
 

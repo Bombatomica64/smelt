@@ -65,9 +65,9 @@ impl FunctionEmitter<'_> {
                     // It reaches the object through the handle, whose binding
                     // needs no `mut`.
                     Statement::AssignPlace {
-                        value: Rvalue::StoreBack(_),
+                        value: Rvalue::StoreBack(changed),
                         ..
-                    } => {}
+                    } if self.is_handle(&self.function.locals, changed) => {}
                     Statement::AssignPlace { place, .. } => {
                         if let Place::Local(local) = place {
                             bump_u32(&mut index.writes, *local);
@@ -769,6 +769,46 @@ impl FunctionEmitter<'_> {
         self.caches
             .closure_definitions
             .get_or_init(|| closure_definitions(self.function))
+    }
+
+    /// Whether `operand`, read in a body with the locals `locals`, is a handle
+    /// that shares its storage (`shared_storage`). An [`Rvalue::StoreBack`] of any
+    /// other value writes the object it is stored into.
+    pub(super) fn is_handle(&self, locals: &[LocalDecl], operand: &Operand) -> bool {
+        operand
+            .local()
+            .and_then(|local| crate::classify::declared_local_type(locals, local))
+            .is_some_and(|ty| smelt_mir::shared_storage::is_shared_handle(&self.mir.types, ty))
+    }
+
+    /// Whether `operand` is the getter of an object literal's property
+    /// (`Rvalue::AccessorFunction`), not a function value the property holds.
+    pub(super) fn is_literal_getter(&self, operand: &Operand) -> bool {
+        let getters = self.caches.literal_getters.get_or_init(|| {
+            self.function
+                .blocks
+                .iter()
+                .flat_map(|block| &block.statements)
+                .filter_map(|statement| {
+                    if let Statement::Assign {
+                        dest,
+                        value:
+                            Rvalue::AccessorFunction {
+                                half: smelt_hir::AccessorHalf::Get,
+                                ..
+                            },
+                    } = statement
+                    {
+                        Some(*dest)
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        });
+        operand
+            .local()
+            .is_some_and(|local| getters.contains(&local))
     }
 
     /// Returns whether `local` may be read before a real MIR assignment.

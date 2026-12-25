@@ -1,0 +1,17 @@
+true false true undefined
+false true true object
+true undefined|null true
+{"title":"c"} {"title":"c","next":null,"note":null}
+undefined none none
+{"value":"v"} undefined 1
+{"a":1} undefined xundefined
+undefined 0
+true l undefined r
+undefined p:undefined p:d
+-1 3
+NaN
+undefined b -b
+1 default false
+false true false true undefined
+false false undefined 1
+undefined {}

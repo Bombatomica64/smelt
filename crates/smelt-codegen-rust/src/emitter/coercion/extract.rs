@@ -611,6 +611,20 @@ impl SharedItemConversion {
     }
 }
 
+/// What an untyped container becomes when a typed one is built from it while an
+/// argument of a method is converted (`smelt_adopt_containers`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::emitter) enum ContainerAdoption {
+    /// The program converts no such argument.
+    None,
+    /// A view of the typed container (`smelt_adopt_list`).
+    View,
+    /// Its elements do not convert both ways, so nothing can view them: the
+    /// typed container is a copy, which the runtime refuses where the method
+    /// would write it.
+    Refused,
+}
+
 /// Emits the ONE arm set that rebuilds a typed `SmeltList` from an erased value.
 ///
 /// Every element type funnels through here, so the set of sources a lowering
@@ -655,13 +669,16 @@ impl SharedItemConversion {
 ///
 /// `link` is how an erased array becomes the typed list's other view
 /// (`FunctionEmitter::erased_array_link`); without one it is copied.
+/// `adoption` says what the array becomes while the untyped container it is, or
+/// is in, is converted as the argument of a method.
 pub(super) fn erased_to_list_expr(
     text: &RustExpr,
     item_text: Option<&str>,
     char_text: &RustExpr,
     link: Option<&ErasedArrayLink>,
+    adoption: ContainerAdoption,
 ) -> RustExpr {
-    erased_to_bounded_list_expr(text, item_text, char_text, None, link)
+    erased_to_bounded_list_expr(text, item_text, char_text, None, link, adoption)
 }
 
 /// What linking an erased array to a typed list takes beside the item
@@ -695,6 +712,7 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
     char_text: &RustExpr,
     limit: Option<usize>,
     link: Option<&ErasedArrayLink>,
+    adoption: ContainerAdoption,
 ) -> RustExpr {
     // `text` is usually already an owned temporary (an operand render clones the local
     // it reads), so take an owned copy rather than deep-copying it a second time.
@@ -717,9 +735,17 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
         Some(item) if let Some(array_link) = link => array_link.list_expr("smelt_values", item),
         // A live view of a typed list of this element type is that list
         // itself (`SmeltLiveList`); anything else is converted element-wise.
-        Some(item) => format!(
-            "match smelt_values.live_list() {{ Some(smelt_live) => smelt_live, None => {{ let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| {item}).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); smelt_list }} }}"
-        ),
+        Some(item) => {
+            const SOURCE: &str = "let smelt_source = smelt_values.clone(); ";
+            let (source, built) = match adoption {
+                ContainerAdoption::None => ("", "smelt_list"),
+                ContainerAdoption::View => (SOURCE, "smelt_source.smelt_adopt_list(smelt_list)"),
+                ContainerAdoption::Refused => ("", "smelt_refuse_copied_argument(); smelt_list"),
+            };
+            format!(
+                "match smelt_values.live_list() {{ Some(smelt_live) => smelt_live, None => {{ {source}let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| {item}).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); {built} }} }}"
+            )
+        }
     };
     // A string iterates by code point; each `ch` is the `JsString` of one.
     let string_arm = format!(
@@ -902,6 +928,27 @@ impl FunctionEmitter<'_> {
         )
     }
 
+    /// The typed function `text`, an erased value, was made from, else one that
+    /// throws when called: for a function whose result no conversion makes from
+    /// an erased value (a generator).
+    pub(in crate::emitter) fn restored_function(
+        &self,
+        text: &RustExpr,
+        target: TypeId,
+        function: &FunctionType,
+    ) -> Result<RustExpr, EmitError> {
+        let scope = self.render_scope();
+        let substitution = scope.substitution();
+        let target_text = self.rust_type(target, false, &substitution)?.into_string();
+        let params = self
+            .callback_arg_decls(function, &substitution, MutablePrefix::Apply)?
+            .join(", ");
+        Ok(RustExpr::atom(format!(
+            "match &{text} {{ SmeltUnknown::Function(smelt_function) => smelt_restore_function_origin::<{target_text}>(smelt_function), _ => None }}.unwrap_or_else(|| ::std::rc::Rc::new(move |{params}| smelt_value_not_callable()))",
+            text = text.delimited()
+        )))
+    }
+
     /// [`Self::extract_function`] with its rendering environment explicit:
     /// `substitution` spells the callable's type and parameters, the result
     /// is extracted at `return_target` in `scope`.
@@ -988,7 +1035,7 @@ impl FunctionEmitter<'_> {
         // Reading a value that holds no function is legal; only calling it
         // throws, so the adapter answers a callable that does.
         let default_callback = format!(
-            "{{ let smelt_default_callback: {target_text} = ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ smelt_value_not_callable() }}); smelt_default_callback }}"
+            "{{ let smelt_not_callable: {target_text} = ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ smelt_value_not_callable() }}); smelt_not_callable }}"
         );
         // A callable OBJECT whose `__smelt_call` is the erasure of a
         // typed callable restores that callable, and the object is then

@@ -1,0 +1,23 @@
+a,b,c,d {"a":1} true true
+Plain { a: 1, b: undefined, c: undefined, d: undefined }
+x,y,z,w 4
+p,q Never { p: 1, q: 'q' }
+v v Later { v: 3 }
+inner,other,fixed Hidden { inner: undefined, other: undefined, fixed: undefined } st
+value,size Boxed { value: undefined, size: 0 }
+{ a: 1, b: undefined, c: undefined, d: undefined } [ 1, undefined, undefined, undefined ]
+x
+y
+a,b,c,d {"a":1}
+a,c,d Plain { a: 1, c: undefined, d: undefined }
+{ v: undefined } 1
+1 { b: undefined, c: undefined, d: undefined } b,c,d
+a,c,d a true
+a,b,c,d true a,c,d {"a":1}
+code true
+a,b,c,note true {"a":1,"note":null}
+a,c,note false true {"a":1,"note":null}
+a,b,c,note 2 true
+x:undefined name name,tag Text { name: 'x' }
+true false
+false true

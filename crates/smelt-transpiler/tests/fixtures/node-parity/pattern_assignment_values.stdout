@@ -1,0 +1,10 @@
+2 none
+a/b c/-
+3 4 [ 3, 4 ]
+7 { a: 7 }
+0 2
+x [ 'y', 'z' ]
+Point { x: 1, y: 9 } Point { x: 5, y: 2 }
+[ 3, 2, 1 ] [ 'q', 'p' ]
+1 one
+default [ 'k', 'default' ]

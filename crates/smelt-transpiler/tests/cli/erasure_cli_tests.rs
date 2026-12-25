@@ -151,10 +151,10 @@ fn backend_records_erased_generics() -> TestResult {
     // the backend erased. Both are now Rust generics (`fn pick<T>`; an
     // override, abstract or not, is reached through the polymorphic class
     // handle, `codegen::class_polymorphism`). The backend still erases a
-    // generic where a call site cannot instantiate it: a packed rest parameter
-    // destroys positional alignment (`call_generics::decide_call_monomorphization`,
-    // rule 2), so the call passes erased values. The requirement is unchanged:
-    // a backend erasure names its reason.
+    // generic where a call site cannot instantiate it: `firstOf()` passes no
+    // rest item, so nothing names its `T`. (`firstOf(1, 2)`, the call here
+    // before, binds `T` to the number its rest list holds.) The requirement is
+    // unchanged: a backend erasure names its reason.
     //
     // The detail is the demotion-reason report. Old requirement: the detail
     // was the bare parameter name (`T`), which could not say whose `T` was
@@ -175,7 +175,7 @@ fn backend_records_erased_generics() -> TestResult {
     // unchanged.
     fs::write(
         project.path().join("main.ts"),
-        "function firstOf<T>(...xs: T[]): T {\n  return xs[0];\n}\nconsole.log(firstOf(1, 2));\nfunction sizeOf<T extends { size: number } | string>(x: T): number {\n  return typeof x === \"string\" ? x.length : x.size;\n}\nconsole.log(sizeOf({ size: 3 }));\nfunction make<R>(): R[] {\n  return [];\n}\nconsole.log(make<number>().length);\nfunction hold<R>(): number {\n  const xs: R[] = [];\n  return xs.length;\n}\nconsole.log(hold<string>());\nfunction open<R>(): R[] {\n  return [];\n}\nconst opened = open();\nconsole.log(opened.length);\n",
+        "function firstOf<T>(...xs: T[]): T {\n  return xs[0];\n}\nconsole.log(firstOf());\nfunction sizeOf<T extends { size: number } | string>(x: T): number {\n  return typeof x === \"string\" ? x.length : x.size;\n}\nconsole.log(sizeOf({ size: 3 }));\nfunction make<R>(): R[] {\n  return [];\n}\nconsole.log(make<number>().length);\nfunction hold<R>(): number {\n  const xs: R[] = [];\n  return xs.length;\n}\nconsole.log(hold<string>());\nfunction open<R>(): R[] {\n  return [];\n}\nconst opened = open();\nconsole.log(opened.length);\n",
     )?;
     let (ok, _, stderr) = run(project.path(), &["build"])?;
     ensure(ok, stderr)?;

@@ -32,12 +32,13 @@
 mod convert;
 mod diagnostics;
 mod layered_fs;
+mod missing_members;
 mod node_types;
 mod project;
 mod unchecked_values;
 mod walk;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 pub use project::{CheckProgram, SourceInput, declares_module};
@@ -45,8 +46,10 @@ pub use smelt_ts_model::{
     Absences, FileTypes, ParameterAbsences, SpanKey, TsDiagnostic, TsDiagnosticCategory, TsType,
     TsTypeFacts, TsTypeId, TsTypeKind, TsTypeTable, model,
 };
+use smelt_ts_model::{FileInstantiations, FileKeys};
 
 use crate::convert::Converter;
+use crate::missing_members::MissingMembers;
 use crate::unchecked_values::UncheckedValues;
 
 /// Stack size of the checker thread; matches the tsrs command line.
@@ -168,6 +171,74 @@ fn unchecked_parameters(
         .collect())
 }
 
+/// The members of `inputs` a value can lack although its type requires them, by
+/// input path and where the member's name starts.
+fn missing_members(
+    converter: &mut Converter<'_>,
+    program: &tsrs_compiler::Program,
+    inputs: &[SourceInput],
+) -> Result<HashSet<missing_members::Member>, TsTypesError> {
+    let mut paths = HashMap::new();
+    let mut files = Vec::new();
+    let mut missing = MissingMembers::default();
+    for input in inputs {
+        let program_path = input.program_path();
+        let file = program
+            .get_source_file(&program_path)
+            .ok_or_else(|| TsTypesError::MissingFile(program_path.clone()))?;
+        missing.collect(converter, file);
+        files.push(file);
+        paths.insert(program_path, input.path.as_str());
+    }
+    if missing.is_empty() {
+        return Ok(HashSet::new());
+    }
+    for file in files {
+        missing.collect_uses(converter, file);
+    }
+    let reached = missing.reached();
+    converter.mark_missing(&reached);
+    Ok(reached
+        .into_iter()
+        .filter_map(|(file, start)| Some(((*paths.get(&file)?).to_owned(), start)))
+        .collect())
+}
+
+/// What each file's calls take for type parameters and which keys it declares,
+/// by input path.
+#[derive(Default)]
+struct InstantiationFacts {
+    /// The type arguments of each generic call.
+    instantiations: HashMap<String, FileInstantiations>,
+    /// The types generic values are used at.
+    generic_value_slots: HashMap<String, FileTypes>,
+    /// The keys written as declared.
+    declared_keys: HashMap<String, FileKeys>,
+}
+
+/// Collects the [`InstantiationFacts`] of `inputs`.
+fn instantiation_facts(
+    converter: &mut Converter<'_>,
+    program: &tsrs_compiler::Program,
+    inputs: &[SourceInput],
+) -> Result<InstantiationFacts, TsTypesError> {
+    let mut facts = InstantiationFacts::default();
+    for input in inputs {
+        let program_path = input.program_path();
+        let file = program
+            .get_source_file(&program_path)
+            .ok_or_else(|| TsTypesError::MissingFile(program_path.clone()))?;
+        let (calls, slots) = walk::collect_instantiations(converter, file);
+        facts.instantiations.insert(input.path.clone(), calls);
+        facts.generic_value_slots.insert(input.path.clone(), slots);
+        facts.declared_keys.insert(
+            input.path.clone(),
+            walk::collect_declared_keys(converter, file),
+        );
+    }
+    Ok(facts)
+}
+
 /// Builds, checks and walks the program; runs on the checker thread.
 fn analyze_on_checker_thread(
     check: &CheckProgram,
@@ -214,33 +285,20 @@ fn analyze_on_checker_thread(
     }
     // Last, over every file: asking for type arguments can make the checker
     // create types, and the order it creates them in orders its unions.
-    let mut instantiations = HashMap::new();
-    let mut generic_value_slots = HashMap::new();
-    let mut declared_keys = HashMap::new();
-    for input in inputs {
-        let program_path = input.program_path();
-        let file = program
-            .get_source_file(&program_path)
-            .ok_or_else(|| TsTypesError::MissingFile(program_path.clone()))?;
-        let (calls, slots) = walk::collect_instantiations(&mut converter, file);
-        instantiations.insert(input.path.clone(), calls);
-        generic_value_slots.insert(input.path.clone(), slots);
-        declared_keys.insert(
-            input.path.clone(),
-            walk::collect_declared_keys(&mut converter, file),
-        );
-    }
+    let calls = instantiation_facts(&mut converter, program, inputs)?;
     let unchecked_parameters = unchecked_parameters(&mut converter, program, inputs)?;
+    let missing_members = missing_members(&mut converter, program, inputs)?;
     let types = converter.finish();
     drop(checker);
     Ok(TsTypeFacts::new(types, diagnostics, by_span, type_nodes)
         .with_evolved_arrays(evolved_arrays)
         .with_overload_calls(overload_calls)
         .with_consumed_instances(consumed_instances)
-        .with_instantiations(instantiations)
-        .with_generic_value_slots(generic_value_slots)
-        .with_declared_keys(declared_keys)
-        .with_unchecked_parameters(unchecked_parameters))
+        .with_instantiations(calls.instantiations)
+        .with_generic_value_slots(calls.generic_value_slots)
+        .with_declared_keys(calls.declared_keys)
+        .with_unchecked_parameters(unchecked_parameters)
+        .with_missing_members(missing_members))
 }
 
 /// Best-effort text of a thread panic payload.

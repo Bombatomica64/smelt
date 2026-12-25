@@ -113,14 +113,16 @@ fn removed_targets() -> TestResult {
 /// the program ("already borrowed"), and `m?.next` did not compile.
 ///
 /// Type preservation, on the same source: a getter keeps its declared type, and
-/// two side by side are read where they are used.
+/// two side by side are each read once, in the order of the source.
 #[test]
 fn getter_order() -> TestResult {
     let program = verified_program("getter_order", &[])?;
     let area = generated_fn(&program, "area")?;
     ensure(
-        area.contains("-> f64") && area.contains("__smelt_get_width() * box_.__smelt_get_height()"),
-        format!("two getters side by side are not read in place:\n{area}"),
+        area.contains("-> f64")
+            && area.matches("__smelt_get_").count() == 2
+            && area.find("__smelt_get_width()") < area.find("__smelt_get_height()"),
+        format!("two getters side by side are not read once, in order:\n{area}"),
     )?;
     let same_whenever = generated_fn(&program, "same_whenever")?;
     ensure(

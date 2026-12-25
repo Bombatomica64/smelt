@@ -31,7 +31,6 @@ interned types
   t0 = String
   t1 = fn() -> String
   t2 = fn(String, fn() -> String) -> String
-  t3 = Unknown
+  t3 = fn(fn(String, fn() -> String) -> String) -> fn(String, fn() -> String) -> String
   t4 = fn(fn(String, fn() -> String) -> String) -> fn(String, fn() -> String) -> String
-  t5 = fn(fn(String, fn() -> String) -> String) -> fn(String, fn() -> String) -> String
-  t6 = None
+  t5 = None

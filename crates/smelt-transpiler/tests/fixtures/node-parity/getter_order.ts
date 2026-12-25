@@ -197,3 +197,9 @@ console.log(throughHost({ total: 10, size: 0 }, new Bag()));
 class Tens { seen = 10; get next(): number { this.seen += 10; return this.seen; } }
 function either(m: Meter | Tens): string { return three(m.seen, m.next, m.seen); }
 console.log(either(new Meter()), either(new Tens()));
+
+// A read through a class whose subclass has the getter.
+abstract class Source { taken = 0; abstract readonly next: number; }
+class Counter extends Source { get next(): number { this.taken += 1; return this.taken; } }
+function viaBase(source: Source): string { return three(source.taken, source.next, source.taken); }
+console.log(viaBase(new Counter()));

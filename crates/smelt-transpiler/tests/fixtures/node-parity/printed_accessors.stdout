@@ -1,0 +1,2 @@
+{ v: 1, x: [Getter/Setter], y: [Getter], z: [Setter] }
+{ in: { v: 1, x: [Getter/Setter], y: [Getter], z: [Setter] } }

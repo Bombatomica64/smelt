@@ -400,7 +400,10 @@ fn smelt_js_set_into_members<T: Clone>(store: ::std::rc::Rc<::std::cell::RefCell
 //~ spreading / iterating an erased Set yields a deterministic order and
 //~ structural equality over two sets with the same members (but different
 //~ insertion order) still compares equal.
-impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltJsSet<T> { fn into_smelt_unknown(self) -> SmeltUnknown { self.into_smelt_unknown_with(&T::into_smelt_unknown) } }
+impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltJsSet<T> {
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.into_smelt_unknown_with(&T::into_smelt_unknown) }
+    fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<fn(T) -> SmeltUnknown>>() { *slot = Some(T::into_smelt_unknown); } }
+}
 
 impl<T: Clone> SmeltJsSet<T> {
     //~ The erased `__smelt_set` marker object, each member erased by `erase`
