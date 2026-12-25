@@ -385,8 +385,7 @@ impl FunctionEmitter<'_> {
         };
         if let Some(&Type::Optional(present, _)) = self.mir.types.get(target) {
             let record = self.function_record_expr(value, source, present)?;
-            return Ok(record
-                .map(|value| RustExpr::atom(format!("Some({value})", value = value.delimited()))));
+            return Ok(record.map(|built| RustExpr::atom(format!("Some({})", built.delimited()))));
         }
         let Some(Type::Class { name: class, args }) = self.mir.types.get(target) else {
             return Ok(None);

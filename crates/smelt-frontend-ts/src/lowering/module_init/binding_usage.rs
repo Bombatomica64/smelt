@@ -371,8 +371,12 @@ impl ModuleBuilder<'_> {
     /// const item): it must read the binding through a slot that exists from
     /// the start. JavaScript resolves the name when the body RUNS, so where
     /// the body stands says nothing about the value it reads; only Smelt's
-    /// source-ordered lowering makes the position matter.
-    pub(super) fn collect_reads_above_declarations(program: &Program<'_>) -> HashSet<String> {
+    /// source-ordered lowering makes the position matter. The module's import of
+    /// its own export names the declaration too.
+    pub(super) fn collect_reads_above_declarations(
+        &self,
+        program: &Program<'_>,
+    ) -> HashSet<String> {
         use oxc::ast_visit::Visit;
         let mut declared_at: HashMap<&str, usize> = HashMap::new();
         for (index, statement) in program.body.iter().enumerate() {
@@ -418,21 +422,23 @@ impl ModuleBuilder<'_> {
                 }
                 _ => continue,
             }
-            Self::declared_below(collector, &declared_at, index, &mut above);
+            let mut names = collector.into_free_names();
+            self.add_self_import_targets(&mut names);
+            Self::declared_below(names, &declared_at, index, &mut above);
         }
         above
     }
 
-    /// The free reads `collector` gathered at statement `index` whose
-    /// top-level declaration comes after it.
+    /// The `names` read at statement `index` whose top-level declaration comes
+    /// after it.
     fn declared_below(
-        collector: ReadNameCollector,
+        names: HashSet<String>,
         declared_at: &HashMap<&str, usize>,
         index: usize,
         above: &mut HashSet<String>,
     ) {
         #[expect(clippy::iter_over_hash_type, reason = "set union")]
-        for name in collector.into_free_names() {
+        for name in names {
             if declared_at.get(name.as_str()).is_some_and(|at| *at > index) {
                 above.insert(name);
             }

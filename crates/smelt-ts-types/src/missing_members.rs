@@ -380,10 +380,10 @@ fn left_out(
                     if let Some((_, item)) =
                         written.iter().find(|(name, _)| name == property.name())
                     {
-                        if let Some(value) = item {
+                        if let Some(written_value) = item {
                             let expected =
                                 converter.checker().get_type_of_symbol_exported(property);
-                            work.push((*value, expected, false));
+                            work.push((*written_value, expected, false));
                         }
                     } else if !property.flags().intersects(SymbolFlags::Optional) {
                         found.extend(declared_members(property).map(|member| LeftOut {

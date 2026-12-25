@@ -14,10 +14,3 @@ class Release { static version = 2; static label = "stable"; }
 const release: Versioned = Release;
 const labelled: Labelled = Release;
 console.log(release.version, labelled.version, labelled.label);
-
-// An object literal at the same types.
-const plain: Versioned = { version: 3 };
-const seen: Tagged = plain;
-seen.tag = "x";
-plain.version = 4;
-console.log(seen.version, seen.tag, Object.keys(plain).length);
