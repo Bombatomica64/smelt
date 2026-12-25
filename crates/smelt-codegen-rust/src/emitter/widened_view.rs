@@ -1,9 +1,8 @@
 //! Field access and method calls through widened class handles
 //! (`crate::class_widening`).
 //!
-//! A handle of a widened class whose type arguments mention the erased type
-//! or a type parameter may hold a converting view of a cell built at other
-//! arguments. Such a view has no record to borrow, so:
+//! A handle of a widened class may hold a converting view of a cell built at
+//! other type arguments. Such a view has no record to borrow, so:
 //!
 //! - a declared field is read through `recv.smelt_read_<f>()` and written
 //!   through `(*recv.smelt_write_<f>())` (`SmeltFieldRead`/`SmeltFieldWrite`
@@ -63,11 +62,33 @@ impl FunctionEmitter<'_> {
     /// Whether a declared field of `base` (a reference class handle of type
     /// `base_ty`) is reached through the widened accessors: the handle may be
     /// a converting view, and it is neither the receiver of a method that
-    /// forwards views away nor the instance a constructor builds.
+    /// forwards views away, nor the instance a constructor builds, nor a local that
+    /// only ever holds objects built here.
     pub(super) fn field_goes_through_accessors(&self, base: LocalId, base_ty: TypeId) -> bool {
         handle_may_be_view(self.mir, self.context, base_ty)
             && !(self.is_method_receiver(base) && self.forwards_widened_views())
-            && !self.is_constructed_instance(base)
+            && !(self.is_constructed_instance(base)
+                || self.context.is_built_handle(self.function.id, base)
+                || self.is_receiver_of_plain_class(base))
+    }
+
+    /// Whether `base` is `this` in a method or constructor copied into the impl of a subclass that
+    /// is not widened, in its body or in a closure of it: that handle has no views
+    /// and no accessors, whatever the class the method is declared in.
+    fn is_receiver_of_plain_class(&self, base: LocalId) -> bool {
+        let captured = || {
+            self.local_name(base)
+                .is_ok_and(|name| name == local_binding::SELF_CAPTURE_NAME)
+        };
+        let constructed = || {
+            self.role
+                .base_initializer()
+                .is_some_and(|receiver| receiver.receivers.contains(&base))
+        };
+        self.role
+            .copied_for()
+            .is_some_and(|owner| !self.context.is_widened_class(owner))
+            && (self.is_method_receiver(base) || captured() || constructed())
     }
 
     /// The suffix reading declared field `field` off the handle `base` of type

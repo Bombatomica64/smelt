@@ -84,7 +84,7 @@ pub(crate) const METHOD_KEY_PREFIX: &str = "__smelt_method:";
 /// Prefix the frontends give a synthesized getter: `get x()` lowers to an
 /// ordinary method named `__smelt_get_x`. It is published under the property's
 /// own name as an accessor record, which a member read runs.
-const GETTER_PREFIX: &str = "__smelt_get_";
+pub(crate) const GETTER_PREFIX: &str = "__smelt_get_";
 
 /// Prefix of a synthesized setter, which a member READ never reaches.
 const SETTER_PREFIX: &str = "__smelt_set_";

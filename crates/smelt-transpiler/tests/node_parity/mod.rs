@@ -106,3 +106,4 @@ mod union_writes;
 mod unread_values;
 mod unset_fields;
 mod untyped_objects;
+mod widened_views;
