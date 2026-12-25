@@ -945,8 +945,8 @@ fn shared_closures_text(
 }
 
 /// Whether a handle of the record type `name` may hold an object with weak fields
-/// that was built as another type: one seen as `name`, or a subclass of it. Its
-/// handle then asks the object (see [`drop_impl_text`]).
+/// `name` does not know: one of a subclass, or one seen as `name`. The handle then
+/// asks the object (see [`drop_impl_text`]).
 pub(crate) fn holds_others_closures(mir: &Mir, context: &super::EmitContext, name: Symbol) -> bool {
     let plan = context.weak_receivers();
     if plan.is_empty() {
@@ -954,15 +954,10 @@ pub(crate) fn holds_others_closures(mir: &Mir, context: &super::EmitContext, nam
     }
     let polymorphic = context.polymorphic_classes();
     if polymorphic.contains(&name) {
-        return mir.classes.iter().any(|class| {
-            plan.has_weak_fields(class.name)
-                && (class.name == name
-                    || crate::class_polymorphism::polymorphic_ancestors(
-                        mir,
-                        polymorphic,
-                        class.name,
-                    )
-                    .contains(&name))
+        return plan.fields.iter().any(|(class, field)| {
+            !plan.is_weak_field(name, *field)
+                && crate::class_polymorphism::polymorphic_ancestors(mir, polymorphic, *class)
+                    .contains(&name)
         });
     }
     let views = context.structural_views();
@@ -983,12 +978,16 @@ pub(crate) fn closure_check_declaration(
         .then(|| format!("fn {SHARED_CLOSURES}(&self) -> bool {{ false }}"))
 }
 
-/// [`SHARED_CLOSURES`] as the cell of `record` answers it.
+/// [`SHARED_CLOSURES`] as the cell of `record` answers it in the trait of `owner`, when
+/// that one declares it.
 pub(crate) fn closure_check_impl(
     mir: &Mir,
     context: &super::EmitContext,
-    record: Symbol,
+    (owner, record): (Symbol, Symbol),
 ) -> Option<String> {
+    if !holds_others_closures(mir, context, owner) {
+        return None;
+    }
     let shared = shared_closures_text(
         mir,
         context,

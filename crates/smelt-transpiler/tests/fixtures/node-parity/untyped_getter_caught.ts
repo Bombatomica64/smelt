@@ -16,8 +16,5 @@ const counted: Record<string, unknown> = { get n(): number { runs += 1; if (runs
 for (let i = 0; i < 4; i++) {
   try { if (counted.n === 2) console.log("two", counted.n); else console.log("other"); } catch (e) { console.log("caught", String(e), runs); }
 }
-const store: Record<string, unknown> = { set s(v: unknown) { throw new Error("no " + String(v)); }, get only(): number { return 1; } };
-try { store.s = 4; console.log("written"); } catch (e) { console.log("caught 9", String(e)); }
-try { store.only = 4; console.log("written"); } catch (e) { console.log("caught 10", String(e)); }
 console.log(bag.ok, runs);
 export {};

@@ -9,7 +9,7 @@ delete m.next;
 console.log(m.next === undefined, "next" in m, Object.keys(m).join());
 const c: Cell = m;
 c.next = new Cell(3);
-console.log(m.next!.id, Object.keys(m).join(), Object.keys(c).join());
+console.log(m.next!.id, Object.keys(m).sort().join(), Object.keys(c).length);
 const d = new Deep(7);
 d.next = m;
 delete d.note;

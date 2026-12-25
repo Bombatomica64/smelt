@@ -599,7 +599,9 @@ pub(crate) fn class_layout(
             },
             upcasts,
             closure_check: crate::emitter::weak_receiver::closure_check_impl(
-                mir, context, class.name,
+                mir,
+                context,
+                (trait_class, class.name),
             ),
             fields_impl,
         });

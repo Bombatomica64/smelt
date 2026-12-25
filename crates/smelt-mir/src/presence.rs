@@ -193,9 +193,10 @@ pub fn observed_fields(mir: &Mir) -> Vec<(Symbol, Symbol)> {
     along_inheritance(mir, marked)
 }
 
-/// `marked` with every class that has one of its fields in common with a marked
-/// one: a class stores an inherited field in its base's record, so the two read and
-/// write one slot. Sorted by symbol id and without duplicates.
+/// `marked` with every class that has one of its fields in common with a marked one.
+///
+/// A class stores an inherited field in its base's record, so the two read and write
+/// one slot. Sorted by symbol id and without duplicates.
 #[must_use]
 pub fn along_inheritance(mir: &Mir, mut marked: BTreeSet<(u32, u32)>) -> Vec<(Symbol, Symbol)> {
     let classes: HashMap<Symbol, &crate::MirClass> = mir

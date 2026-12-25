@@ -2012,7 +2012,9 @@ pub(crate) fn view_impl_text(
             .to_owned(),
     );
     methods.extend(crate::emitter::weak_receiver::closure_check_impl(
-        mir, context, concrete,
+        mir,
+        context,
+        (target, concrete),
     ));
     if erases {
         // The object erases as the record it was built as: that record's own

@@ -426,7 +426,9 @@ impl GuardedBody<'_> {
             self.is_stray(place)
                 || match place {
                     Place::Field { base, field } => {
-                        self.is_erased(*base) || self.has_accessor(*base, *field)
+                        self.is_erased(*base)
+                            || self.may_compute(*base)
+                            || self.has_accessor(*base, *field)
                     }
                     Place::Index { base, index, .. } => {
                         self.is_erased(*base) || self.may_compute(*base) || self.can_throw(index)
