@@ -808,7 +808,8 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Union(members)) => {
                 let mut arms = Vec::with_capacity(members.len());
-                for (index, member_ty) in members.iter().copied().enumerate() {
+                let stored = self.context.arms_as_stored(self.mir, generator_ty, members);
+                for (index, member_ty) in stored.iter().copied().enumerate() {
                     let body = match self.mir.types.get(member_ty) {
                         Some(Type::Generator {
                             is_async,
@@ -890,7 +891,7 @@ impl FunctionEmitter<'_> {
                     };
                     arms.push(format!(
                         "{}::M{index}(smelt_arm) => {{ {body} }}",
-                        union::union_name(generator_ty)
+                        self.union_name(generator_ty)
                     ));
                 }
                 Ok(RustExpr::atom(format!(

@@ -22,3 +22,9 @@ const pass: any = undefined; const nul: any = null;
 console.log(a(), a(undefined), a(null), a(pass), a(nul), b(), b(undefined), b(null), b(pass), b(nul));
 console.log(made(), made(undefined), made(null), made(pass), made(nul), keyed(), keyed(undefined), keyed(null), keyed(pass), keyed(nul));
 const mixed: Array<(x?: any) => string> = [a, b, keyed]; console.log(mixed.map((f) => f()).join(), mixed.map((f) => f(undefined)).join(), mixed.map((f) => f(null)).join());
+// A generic parameter's default: a `null` that is passed is kept.
+function second<T>(x: T, y: T = x): T { return y; }
+class Slot<T> { constructor(readonly first: T, readonly held: T = first) {} or(d: T = this.first): T { return d; } }
+const slot = new Slot<number | null>(1, null);
+console.log(second<number | null>(1, null), second<number | null>(1), second<number | null>(1, undefined), second("a", "b"));
+console.log(slot.held, slot.or(null), slot.or(), new Slot<string | null>("s").held);

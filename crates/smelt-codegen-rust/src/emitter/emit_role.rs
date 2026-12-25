@@ -79,6 +79,9 @@ pub(crate) struct ClosureScope {
     /// The type parameters among those that carry an absence policy
     /// ([`super::absence_policy`]).
     pub(crate) absence_params: HashSet<Symbol>,
+    /// The enclosing function's type parameters whose value can be absent itself
+    /// (`FunctionEmitter::absent_params`).
+    pub(crate) absent_params: HashSet<Symbol>,
     /// The free function on body-cleanliness trial, if the enclosing emitter is
     /// (or is inside) one.
     pub(crate) trial_function: Option<FuncId>,

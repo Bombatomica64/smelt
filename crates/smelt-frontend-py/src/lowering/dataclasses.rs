@@ -366,7 +366,7 @@ impl ModuleBuilder<'_> {
             let name = self.ctx.krate.symbols.get(member.name).unwrap_or_default().to_owned();
             let optional = body.push_expr(HirExpr { kind: ExprKind::Local(param), ty, span: member.span });
             if let Some(fallback) = self.member_default_value(member, body)? {
-                values.insert(member.name, self.argument_or(&name, (optional, fallback), member.span, body));
+                values.insert(member.name, self.argument_or((&name, member.ty), (optional, fallback), member.span, body));
             }
         }
         Ok(values)

@@ -917,6 +917,9 @@ impl IntoSmeltUnknown for SmeltPyValue {
     //~ A set member by Python's rule, not JavaScript's: a tuple by its items.
     fn smelt_same_member(&self, other: &Self) -> bool { self.is_same_key(other) }
     fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
+// @smelt:if nullish_test
+    fn smelt_is_nullish(&self) -> bool { matches!(self, Self::None) }
+// @smelt:end
 }
 impl SmeltFromUnknown for SmeltPyValue {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { smelt_py_value_from_erased(value) }

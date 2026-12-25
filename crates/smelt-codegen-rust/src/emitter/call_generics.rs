@@ -155,14 +155,13 @@ impl FunctionEmitter<'_> {
             _ => None,
         };
         let Some(position) = bare else {
-            let bindings = bind_class_type_params(self.mir, &ordered, instance, &|name| {
-                self.is_union_arm_param(name)
-            });
-            return Ok(bindings
-                .all_concrete()
-                .then(|| substituted_type_id(self.mir, target_ty, &bindings))
-                .flatten()
-                .map(StaticArgumentKind::AtType));
+            let bindings = bind_class_type_params(self.mir, &ordered, instance, self);
+            let bound = if bindings.all_concrete() {
+                substituted_type_id(self.mir, target_ty, &bindings)
+            } else {
+                self.param_at_the_callers_generics(&ordered, instance, target_ty, bindings)
+            };
+            return Ok(bound.map(StaticArgumentKind::AtType));
         };
         let Some(Type::Class { name, args }) = self.mir.types.get(instance) else {
             return Ok(None);
@@ -181,6 +180,40 @@ impl FunctionEmitter<'_> {
             Some(_) => Some(StaticArgumentKind::AtType(bound)),
             None => None,
         })
+    }
+
+    /// `target_ty` where `instance` gives some of the callee class's parameters
+    /// `ordered` a type the caller spells with its own: `super.add(kid)` inside
+    /// `Tab<T> extends Tree<T>` takes `Tree<T>` at `Tab`'s `T`. `None` when a
+    /// parameter stays unbound, and for a callback, whose adapter declares its
+    /// parameters itself ([`Self::class_argument_kind`]).
+    fn param_at_the_callers_generics(
+        &self,
+        ordered: &[Symbol],
+        instance: TypeId,
+        target_ty: TypeId,
+        mut bindings: CalleeTypeParamBindings,
+    ) -> Option<TypeId> {
+        if matches!(self.mir.types.get(target_ty), Some(Type::Function(_))) {
+            return None;
+        }
+        let Some(Type::Class { args, .. }) = self.mir.types.get(instance) else {
+            return None;
+        };
+        let spelled = self.current_function_type_params();
+        for (name, arg) in ordered.iter().zip(args) {
+            if crate::generic_bindings::type_mentions_only_params(self.mir, *arg, &spelled) {
+                bindings.state(*name, *arg);
+            }
+        }
+        bindings
+            .all_concrete()
+            .then(|| {
+                crate::generic_bindings::substituted_type_id_interning(
+                    self.mir, target_ty, &bindings,
+                )
+            })
+            .flatten()
     }
 
     /// Return whether `ty` mentions any of `names` anywhere in its structure,
@@ -358,7 +391,7 @@ impl FunctionEmitter<'_> {
                 &declared,
                 positions,
                 &caller_generics,
-                &|name| self.is_union_arm_param(name),
+                self,
             )
         };
         let mut from_arguments = evidence(&seen);
@@ -513,16 +546,12 @@ impl FunctionEmitter<'_> {
     /// `None` for a type with an erased part. An erased part does not say that
     /// the source wrote `unknown` there (`any` is lowered to it too), and the
     /// arguments may know better. `None` for a union the program has no value
-    /// of, which has no generated enum. `None` too for a type holding a `T |
-    /// null`: a callee that turns its `T` into the erased value does it by the
-    /// Rust type, which says `Option<f64>` for `null` and `undefined` alike, so
-    /// the arguments still decide those calls.
+    /// of, which has no generated enum. A type holding a `T | null` is one like
+    /// any other: a callee that erases its `T` is told which absent value it
+    /// holds (`super::absence_policy`).
     fn instantiable(&self, stated: TypeId) -> Option<TypeId> {
         let ty = self.mir.types.settled(stated);
         let kind = self.mir.types.get(ty)?;
-        if self.mir.types.absent_is_null(ty) {
-            return None;
-        }
         if let Type::TypeParam { name } = kind {
             return self
                 .current_function_type_params()
@@ -531,9 +560,7 @@ impl FunctionEmitter<'_> {
         }
         if let Type::Union(_) = kind {
             return (!TypeInterner::is_mentioned(ty)
-                && !crate::generic_bindings::actual_type_is_erased(self.mir, ty, &|name| {
-                    self.is_union_arm_param(name)
-                }))
+                && !crate::generic_bindings::actual_type_is_erased(self.mir, ty, self))
             .then_some(ty);
         }
         let erased_class = matches!(kind, Type::Class { name, .. }
@@ -701,6 +728,9 @@ impl FunctionEmitter<'_> {
                 && !self.enters_generic_union(*target_ty, actual_ty, &bindings)
                 && !adapted_callback
                 && !substitution_matches(self.mir, *target_ty, actual_ty, &bindings)
+                && self
+                    .passed_as_stored(*target_ty, actual_ty, &bindings)
+                    .is_none()
                 && !crate::generic_bindings::callback_matches_where_bound(
                     self.mir, *target_ty, actual_ty, &bindings,
                 )
@@ -872,7 +902,7 @@ impl FunctionEmitter<'_> {
                 declared_evidence,
                 actual_evidence,
                 &self.current_function_type_params(),
-                &|name| self.is_union_arm_param(name),
+                self,
             );
             for (name, built) in instance {
                 if let Some(ty) = built
@@ -930,9 +960,8 @@ impl FunctionEmitter<'_> {
         // generic method) has no shape of its own: it is extracted at
         // the parameter's type under this site's bindings.
         let arg_ty = self.operand_ty(arg)?;
-        if crate::generic_bindings::actual_type_is_erased(self.mir, arg_ty, &|name| {
-            self.is_union_arm_param(name)
-        }) && let Some(Type::Function(declared_function)) = self.mir.types.get(target_ty)
+        if crate::generic_bindings::actual_type_is_erased(self.mir, arg_ty, self)
+            && let Some(Type::Function(declared_function)) = self.mir.types.get(target_ty)
         {
             let owned_function = declared_function.clone();
             // Rendered as the erased value it is. A method read
@@ -948,7 +977,7 @@ impl FunctionEmitter<'_> {
                                 && !self.class_has_named_field(base_ty, *field) =>
                         {
                             let receiver = self.place_expr(&base_place)?;
-                            match self.class_method_reference_expr(&receiver, *name, *field)? {
+                            match self.class_method_reference_expr(&receiver, base_ty, *field)? {
                                 Some(method) => method,
                                 None => self.value_at_type(arg, arg_ty)?,
                             }
@@ -1035,11 +1064,9 @@ impl FunctionEmitter<'_> {
                     .map(|(param, arg)| {
                         let erased = match self.mir.types.get(*arg) {
                             Some(Type::TypeParam { name: held }) => !spelled.contains(held),
-                            _ => crate::generic_bindings::actual_type_is_erased(
-                                self.mir,
-                                *arg,
-                                &|held| self.is_union_arm_param(held),
-                            ),
+                            _ => {
+                                crate::generic_bindings::actual_type_is_erased(self.mir, *arg, self)
+                            }
                         };
                         (param, (!erased).then_some(*arg))
                     })
@@ -1051,6 +1078,49 @@ impl FunctionEmitter<'_> {
                 .map(|(name, ty)| (name, Some(ty)))
                 .collect(),
         }
+    }
+
+    /// The type an omitted argument of `call` is missing at: the parameter's
+    /// `declared` type with the type parameters the call decides replaced.
+    ///
+    /// `new Box<number>()` omits a `v?: T` that is a `v?: number` there. The
+    /// caller has no `T`, so the declared type would spell it erased.
+    pub(super) fn omitted_argument_type(
+        &self,
+        call: StaticCall<'_>,
+        pinned: Option<&CallMonomorphization>,
+        declared: TypeId,
+    ) -> Result<TypeId, EmitError> {
+        let own = self.own_generic_target(declared, pinned);
+        let bindings = match call.function.origin {
+            HirOrigin::ClassConstructor { .. } => {
+                let instance = self.built_instance(call);
+                let mut bindings = CalleeTypeParamBindings::all_erased(instance.keys().copied());
+                for (name, bound) in instance {
+                    if let Some(ty) = bound {
+                        bindings.state(name, ty);
+                    }
+                }
+                bindings
+            }
+            HirOrigin::ClassMethod { .. } => {
+                let Some(receiver) = call.args.first() else {
+                    return Ok(own);
+                };
+                let Some(instance) =
+                    self.declaring_class_instantiation(call.function, self.operand_ty(receiver)?)
+                else {
+                    return Ok(own);
+                };
+                let names = self.callee_class_type_param_names(call.function);
+                bind_class_type_params(self.mir, &names, instance, self)
+            }
+            HirOrigin::Body(_) | HirOrigin::ClassStaticMethod { .. } => return Ok(own),
+        };
+        Ok(
+            crate::generic_bindings::substituted_type_id_interning(self.mir, own, &bindings)
+                .unwrap_or(own),
+        )
     }
 
     /// How `arg` crosses to a constructor parameter that is one of the class's
@@ -1074,6 +1144,17 @@ impl FunctionEmitter<'_> {
             if let Some(ty) = bound {
                 bindings.state(*name, *ty);
             }
+        }
+        // The arm of the enum the instance has for the class's union.
+        if instance.values().all(Option::is_some)
+            && self.is_generic_union(target_ty)
+            && self.type_mentions_any(target_ty, &instance.keys().copied().collect())
+            && self.enters_generic_union(target_ty, source_ty, &bindings)
+        {
+            return Ok(Some(StaticArgumentKind::GenericUnion {
+                declared_ty: target_ty,
+                bindings: Some(bindings),
+            }));
         }
         let bound_ty =
             crate::generic_bindings::substituted_type_id_interning(self.mir, target_ty, &bindings);
@@ -1108,7 +1189,10 @@ impl FunctionEmitter<'_> {
         if let Some(pin) = pinned
             && self.enters_generic_union(declared_ty, self.operand_ty(arg)?, &pin.bindings)
         {
-            return Ok(StaticArgumentKind::GenericUnion { declared_ty });
+            return Ok(StaticArgumentKind::GenericUnion {
+                declared_ty,
+                bindings: None,
+            });
         }
         let target_ty = self.own_generic_target(declared_ty, pinned);
         Ok(
@@ -1154,7 +1238,10 @@ impl FunctionEmitter<'_> {
         if let Some(call) = pinned
             && self.enters_generic_union(declared_ty, self.operand_ty(arg)?, &call.bindings)
         {
-            return Ok(StaticArgumentKind::GenericUnion { declared_ty });
+            return Ok(StaticArgumentKind::GenericUnion {
+                declared_ty,
+                bindings: None,
+            });
         }
         let target_ty = self.own_generic_target(declared_ty, pinned);
         if target_ty != declared_ty
@@ -1253,9 +1340,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(None);
         }
-        let bindings = bind_class_type_params(self.mir, &names, receiver_ty, &|name| {
-            self.is_union_arm_param(name)
-        });
+        let bindings = bind_class_type_params(self.mir, &names, receiver_ty, self);
         Ok(bindings.all_concrete().then_some(bindings))
     }
 
@@ -1325,9 +1410,7 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(None);
         };
-        let bindings = bind_class_type_params(self.mir, &ordered, receiver_ty, &|name| {
-            self.is_union_arm_param(name)
-        });
+        let bindings = bind_class_type_params(self.mir, &ordered, receiver_ty, self);
         if !bindings.all_concrete() {
             return Ok(None);
         }

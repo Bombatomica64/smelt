@@ -314,7 +314,7 @@ function read(output: Record<string, unknown[]>, key: unknown | undefined): unkn
 }
 
 #[test]
-fn emits_erased_nullish_coalescing_as_unknown_match() {
+fn nullish_coalescing_on_a_type_parameter_asks_the_value() {
     let source = source_for(
         r"
 function fallback<T>(value: T, fallbackValue: T): T | undefined {
@@ -323,9 +323,12 @@ function fallback<T>(value: T, fallbackValue: T): T | undefined {
 ",
     );
 
+    // The type argument decides whether a `T` can be absent, so the function
+    // stays generic and the value answers.
+    let body = emitted_function_body(&source, "fn fallback<T: ");
     assert!(
-        source.contains("SmeltUnknown::Null | SmeltUnknown::Undefined => fallback_value, smelt_value => smelt_value"),
-        "{source}"
+        body.contains("smelt_value if smelt_value.smelt_is_nullish() => fallback_value, smelt_value => smelt_value"),
+        "{body}"
     );
 }
 

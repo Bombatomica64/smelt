@@ -937,7 +937,7 @@ impl Attribution<'_> {
                 &slots,
                 &actual,
                 &caller.current_function_type_params(),
-                &|name| caller.is_union_arm_param(name),
+                caller,
             )
         });
         let mut found: Vec<TypeArgument> = arguments
@@ -974,9 +974,7 @@ impl Attribution<'_> {
                     })
                     .filter_map(|(_, passed)| *passed)
                     .find(|passed| {
-                        crate::generic_bindings::actual_type_is_erased(self.mir, *passed, &|own| {
-                            caller.is_union_arm_param(own)
-                        })
+                        crate::generic_bindings::actual_type_is_erased(self.mir, *passed, caller)
                     })
                     .map(TypeParamBinding::Concrete)
                     .or_else(|| unpinned(evidence.as_ref(), name))

@@ -1,5 +1,6 @@
 //! Closure rendering engine: emits Rust closure literals and their block/match bodies for MIR closures, including extra-parameter adapters, await detection, and closure operand text.
 
+use super::bound_functions::BoundTarget;
 use super::catch_region::RegionStart;
 use super::*;
 use crate::rust::RustExpr;
@@ -319,7 +320,8 @@ impl FunctionEmitter<'_> {
                     )?
                     .into_string()
                 };
-                let length = function_name::closure_length(source_closure);
+                let length = self.created_length_expr(source_closure)?.into_string();
+                let source_closure_is_bound = BoundTarget::of(source_closure).is_some();
                 // A closure on a possible cycle is registered with the cycle
                 // collector, adapter included (`cycle_capture`).
                 let callback = if binds_captures && !cycle_edges.is_empty() {
@@ -333,9 +335,17 @@ impl FunctionEmitter<'_> {
                         "{{ let smelt_callback = ::std::rc::Rc::new({adjusted_closure}); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {return_text}) }}"
                     )
                 };
-                let erased_function = RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(
-                    "SmeltErasedFunction {{ callback: {callback}, length: {length}.0, object: None }}"
-                )));
+                // A length read off a bound function's target is read before the
+                // callback takes the target.
+                let erased_function = RustExpr::loose(if source_closure_is_bound {
+                    self.carrier_format(self.carrier()?, format_args!(
+                        "SmeltErasedFunction {{ length: {length}, callback: {callback}, object: None }}"
+                    ))
+                } else {
+                    self.carrier_format(self.carrier()?, format_args!(
+                        "SmeltErasedFunction {{ callback: {callback}, length: {length}, object: None }}"
+                    ))
+                });
                 // A bare function-item-as-value wrapper carries a stable item
                 // key. Building this `SmeltErasedFunction` inline would mint a
                 // fresh callback `Rc` on every call, so two calls of the same
@@ -397,10 +407,10 @@ impl FunctionEmitter<'_> {
     /// Either case takes an alias: `smelt_captured_<name>`, and when that too is
     /// already claimed, the captured local's id is appended — a name no source
     /// identifier can reach, unique within the frame and stable across runs
-    /// because MIR local ids are. Captures that already render as an enclosing
-    /// shared cell (`(*smelt_capture_x.borrow_mut())`) are left alone: their
-    /// rendered form is an expression, not an identifier, and the shared-cell
-    /// path binds them by cell name instead.
+    /// because MIR local ids are. A capture that already lives in an enclosing
+    /// shared cell (`smelt_capture_x`) goes by the name of its cell, `x`: a
+    /// parameter `x` written by a closure nested deeper has a cell of that name
+    /// too. An alias names the same cell, never a second one.
     fn capture_aliases(
         &self,
         closure: &MirClosure,
@@ -417,10 +427,11 @@ impl FunctionEmitter<'_> {
                 continue;
             }
             let binding = self.local_binding(capture.source_local)?;
-            if binding.shared_cell().is_some() {
-                continue;
-            }
-            sources.push((capture.source_local, binding.text().into_owned()));
+            let name = binding.shared_cell().map_or_else(
+                || binding.text().into_owned(),
+                |cell| cell.name().to_owned(),
+            );
+            sources.push((capture.source_local, name));
         }
         let mut claimed = closure_param_names.clone();
         let mut shared_source_names = HashSet::new();
@@ -437,10 +448,9 @@ impl FunctionEmitter<'_> {
                 continue;
             }
             let mut alias = format!("smelt_captured_{source_name}");
-            if claimed.contains(&alias) {
-                alias = format!("smelt_captured_{source_name}_{}", source_local.0);
+            while !claimed.insert(alias.clone()) {
+                alias = format!("{alias}_{}", source_local.0);
             }
-            claimed.insert(alias.clone());
             aliases.insert(source_local, alias);
         }
         Ok(aliases)
@@ -458,12 +468,15 @@ impl FunctionEmitter<'_> {
         capture_aliases: &HashMap<LocalId, String>,
     ) -> Result<LocalBinding, EmitError> {
         let source = self.local_binding(capture.source_local)?;
-        if source.shared_cell().is_some() {
+        let alias = capture_aliases.get(&capture.source_local);
+        if let Some(cell) = source.shared_cell() {
             // Captured from an enclosing shared closure: this body reaches the
             // same cell.
-            return Ok(source.clone());
+            return Ok(alias.map_or_else(
+                || source.clone(),
+                |name| LocalBinding::SharedCapture(SharedCell::named(name, cell.upgrade)),
+            ));
         }
-        let alias = capture_aliases.get(&capture.source_local);
         let name = alias.map_or_else(|| source.text(), |alias| Cow::Borrowed(alias.as_str()));
         if self.is_weak_emitter_capture(id, capture) {
             // Registered as a listener on the emitter it captures: read through
@@ -573,7 +586,10 @@ impl FunctionEmitter<'_> {
             params: closure.params.clone(),
             rest: closure.rest,
             required_params: closure.required_params,
-            length: closure.length,
+            length: closure.length.and_then(|length| match length {
+                smelt_hir::FunctionLength::Declared(declared) => Some(declared),
+                smelt_hir::FunctionLength::Bound { .. } => None,
+            }),
             return_ty: closure_return_ty,
             locals: closure_locals,
             blocks: closure.blocks.clone(),
@@ -1085,8 +1101,7 @@ impl FunctionEmitter<'_> {
                 cycle_edges: Vec::new(),
             });
         }
-        let cycle_edges =
-            self.closure_cycle_edges(id, closure, &|local| capture_aliases.contains_key(&local));
+        let cycle_edges = self.closure_cycle_edges(id, closure);
         let mut cloned_captures = HashSet::new();
         let mut capture_prelude = closure
             .captures
@@ -1125,10 +1140,16 @@ impl FunctionEmitter<'_> {
                     // cell directly, so clone the `Rc` into this closure's
                     // header; otherwise `move` steals the enclosing closure's
                     // cell and later uses of it fail to borrow-check.
-                    let cell = source_cell.cell.clone();
+                    let held = &source_cell.cell;
+                    let cell = capture_aliases
+                        .get(&capture.source_local)
+                        .map_or_else(
+                            || held.clone(),
+                            |alias| SharedCell::named(alias, source_cell.upgrade).cell,
+                        );
                     return cloned_captures
                         .insert(cell.clone())
-                        .then(|| format!("let {cell} = {cell}.clone();"));
+                        .then(|| format!("let {cell} = {held}.clone();"));
                 }
                 cloned_captures.insert(name.clone().into_string()).then(|| {
                     if self.is_weak_emitter_capture(id, capture) {
@@ -1148,17 +1169,13 @@ impl FunctionEmitter<'_> {
                         // outlives every call made through it.
                         let self_reference =
                             self.closure_capture_is_non_escaping_self_reference(closure, capture);
-                        if capture_aliases.contains_key(&capture.source_local) {
-                            return format!(
-                                "let smelt_capture_{name} = ::std::rc::Rc::new(::std::cell::RefCell::new({source_name}.clone()));", name = name.delimited()
-                            );
-                        }
+                        // An alias is another name for the binding's one cell.
                         if self_reference {
                             return format!(
-                                "let smelt_capture_{name} = ::std::rc::Rc::downgrade(&smelt_capture_{name});", name = name.delimited()
+                                "let smelt_capture_{name} = ::std::rc::Rc::downgrade(&smelt_capture_{source_name});", name = name.as_str()
                             );
                         }
-                        return format!("let smelt_capture_{name} = smelt_capture_{name}.clone();", name = name.as_str());
+                        return format!("let smelt_capture_{name} = smelt_capture_{source_name}.clone();", name = name.as_str());
                     }
                     // `self` cannot be a `let` binding in Rust, so a captured
                     // receiver takes `SELF_CAPTURE_NAME`, as

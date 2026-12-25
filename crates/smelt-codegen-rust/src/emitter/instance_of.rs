@@ -2,7 +2,6 @@
 //! host overrides.
 
 use super::call::RenderedCall;
-use super::union::union_name;
 use super::*;
 use crate::rust::RustExpr;
 use smelt_hir::UnknownKind;
@@ -318,7 +317,7 @@ impl FunctionEmitter<'_> {
         let Some(members) = self.concrete_union_members(union_ty) else {
             return Ok(None);
         };
-        let union_enum_name = union_name(union_ty);
+        let union_enum_name = self.union_name(union_ty);
         let mut arms = Vec::new();
         for (index, member) in members.iter().enumerate() {
             // The probes of an erased value read a `SmeltUnknown`.

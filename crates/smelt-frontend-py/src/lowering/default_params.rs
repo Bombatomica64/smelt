@@ -228,6 +228,18 @@ impl ModuleBuilder<'_> {
         self.items.iter().any(|(name, bound)| *bound == item && !self.module_single_binding.contains(name))
     }
 
+    /// The argument `optional`, or `fallback` when the caller left it out, at the
+    /// declared type `ty`. A type parameter's argument may be `None` itself, which
+    /// is not one left out.
+    pub(super) fn argument_or_default(&self, optional: smelt_hir::ExprId, fallback: smelt_hir::ExprId, ty: TypeId) -> ExprKind {
+        let (base, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        if matches!(self.ctx.krate.types.get(base), Some(Type::TypeParam { .. })) {
+            ExprKind::OptionalDefault { optional, fallback }
+        } else {
+            ExprKind::OptionalCoalesce { optional, fallback }
+        }
+    }
+
     /// Rebind `name` at the top of the body to the argument, or the default
     /// when the caller left it out.
     #[expect(clippy::too_many_arguments, reason = "the parameter, its default and where the prologue goes")]
@@ -245,19 +257,15 @@ impl ModuleBuilder<'_> {
             Some(item) => body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty: defaulted.declared_ty, span }),
             None => self.expression_with_hint(default, body, Some(defaulted.declared_ty))?,
         };
-        let local = self.argument_or(name, (optional, fallback), span, body);
+        let local = self.argument_or((name, defaulted.declared_ty), (optional, fallback), span, body);
         self.scope.locals.insert(name.to_owned(), local);
         Ok(())
     }
 
-    /// Bind `name` to the argument `optional`, or `fallback` when the caller
-    /// left it out.
-    fn argument_or(&mut self, name: &str, (optional, fallback): (smelt_hir::ExprId, smelt_hir::ExprId), span: Span, body: &mut Body) -> smelt_hir::LocalId {
-        let ty = match self.ctx.krate.types.get(Self::expr_ty(body, optional)) {
-            Some(&Type::Optional(declared, _)) => declared,
-            _ => Self::expr_ty(body, fallback),
-        };
-        let value = body.push_expr(HirExpr { kind: ExprKind::OptionalCoalesce { optional, fallback }, ty, span });
+    /// Bind `name`, declared as a `ty`, to the argument `optional`, or
+    /// `fallback` when the caller left it out.
+    fn argument_or(&mut self, (name, ty): (&str, TypeId), (optional, fallback): (smelt_hir::ExprId, smelt_hir::ExprId), span: Span, body: &mut Body) -> smelt_hir::LocalId {
+        let value = body.push_expr(HirExpr { kind: self.argument_or_default(optional, fallback, ty), ty, span });
         let name_sym = self.intern_name(name);
         let local = body.push_local(LocalDecl { name: Some(name_sym), ty, mutable: true, span });
         let pat = body.push_pattern(HirPattern::Binding(local));

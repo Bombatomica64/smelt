@@ -67,6 +67,7 @@
 
 use smelt_mir::Mir;
 
+pub(crate) mod absent_properties;
 mod accessor_prelude;
 mod argument_lists;
 pub(crate) mod base_init;
@@ -140,6 +141,7 @@ pub(crate) mod thrown;
 pub(crate) mod type_substitution;
 mod typed_array_prelude;
 pub(crate) mod union_arm_fit;
+pub(crate) mod union_instances;
 pub(crate) mod union_storage;
 pub(crate) mod view_retarget;
 
@@ -150,7 +152,7 @@ pub use contract::{
     PRELUDE_END_MARKER, PYTHON_TESTED_READ_FN, PYTHON_VALUE_FROM_ERASED_FN,
     PYTHON_VALUE_INTO_ERASED_FN, PYTHON_VALUE_INTO_JS_FN, PYTHON_VALUE_READ_FN,
     PYTHON_VALUE_STORE_FN, PYTHON_VALUE_TYPE, RECORD_ADAPTER_HELPER_PREFIX,
-    RECORD_CONVERSION_HELPER_PREFIX, WIDENED_VIEW_MARKERS,
+    RECORD_CONVERSION_HELPER_PREFIX, VALUE_ERASURE_HELPER_PREFIX, WIDENED_VIEW_MARKERS,
 };
 pub use crate_builder::{emit_source, emit_source_with_allocator};
 pub use crate_writer::{emit_crate, emit_crate_with_modules, emit_crate_with_modules_reporting};

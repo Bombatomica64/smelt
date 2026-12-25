@@ -281,7 +281,8 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         "optional_clones" => Some(
             demand.has(Need::JsonTyped)
                 || demand.has(Need::NestedAbsence)
-                || demand.has(Need::PyDictOrder),
+                || demand.has(Need::PyDictOrder)
+                || demand.has(Need::NullishTest),
         ),
         // An optional compares its value as a set member by the value's own rule.
         "optional_members" => {
@@ -370,6 +371,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "js_null" => Need::JsNull,
         "absences" => Need::Absences,
         "nested_absence" => Need::NestedAbsence,
+        "nullish_test" => Need::NullishTest,
         "py_repr" => Need::PyRepr,
         "int_bools" => Need::IntBools,
         "erased_pattern_call" => Need::ErasedPatternCall,

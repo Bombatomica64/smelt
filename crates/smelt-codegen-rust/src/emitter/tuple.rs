@@ -171,17 +171,15 @@ impl FunctionEmitter<'_> {
         let Some(item_ty) = items.get(index) else {
             return Err(EmitError::new("tuple index is out of bounds"));
         };
-        if *item_ty != dest_ty {
-            return Err(EmitError::new(
-                "tuple index destination must match the tuple field type",
-            ));
-        }
         // The component is copied out of the tuple in place: the tuple is
-        // only borrowed (`operand_borrow_expr`), never copied whole first.
-        Ok(self
+        // only borrowed (`operand_borrow_expr`), never copied whole first. It
+        // comes out as stored, which a field of a generic record declares
+        // whatever the record is instantiated at.
+        let item = self
             .operand_borrow_expr(tuple)?
             .postfix(format!(".{index}"))
-            .cloned_value())
+            .cloned_value();
+        self.rendered_at_type(&item, *item_ty, dest_ty, &self.render_scope())
     }
 
     /// Converts a statically-known tuple slice operation to Rust text.
@@ -205,20 +203,20 @@ impl FunctionEmitter<'_> {
         let Some(selected_items) = items.get(start..end) else {
             return Err(EmitError::new("tuple slice bounds are out of range"));
         };
-        if dest_items.as_slice() != selected_items {
+        if dest_items.len() != selected_items.len() {
             return Err(EmitError::new(
-                "tuple slice destination must match selected tuple field types",
+                "tuple slice destination must have one field per selected item",
             ));
         }
         let tuple_text = self.operand_expr(tuple)?;
         let items_text = (start..end)
-            .map(|idx| {
-                format!(
-                    "{tuple_text}.{idx}.clone()",
-                    tuple_text = tuple_text.tight()
-                )
+            .zip(selected_items.iter().zip(dest_items))
+            .map(|(idx, (item_ty, dest_item_ty))| {
+                let item = tuple_text.postfix(format!(".{idx}")).cloned_value();
+                self.rendered_at_type(&item, *item_ty, *dest_item_ty, &self.render_scope())
+                    .map(RustExpr::into_string)
             })
-            .collect::<Vec<_>>()
+            .collect::<Result<Vec<_>, EmitError>>()?
             .join(", ");
         if end.checked_sub(start) == Some(1) {
             Ok(RustExpr::atom(format!("({items_text},)")))

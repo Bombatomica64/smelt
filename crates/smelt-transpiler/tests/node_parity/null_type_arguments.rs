@@ -1,7 +1,7 @@
 //! Generic functions and methods whose `T` holds a `null`: the caller tells the
 //! body which absent value its `None` is (`emitter::absence_policy`).
 
-use crate::common::{TestResult, ensure, ensure_eq};
+use crate::common::{TestResult, ensure, ensure_eq, generated_fn};
 use crate::verified_program;
 
 /// The lines of `source` declaring the function `name`.
@@ -136,4 +136,36 @@ fn a_null_result_stays_apart_from_an_absent_item() -> TestResult {
 #[test]
 fn a_nullable_parameter_binds_the_type_argument() -> TestResult {
     verified_program("null_type_argument_results", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a generic function that may answer `null`, given the
+/// union field of a generic record, answers the object the record holds.
+///
+/// Type preservation: the result is the union, in the enum that stores the field,
+/// under one `Option`.
+#[test]
+fn a_nullable_result_holds_the_union_of_a_generic_record() -> TestResult {
+    let program = verified_program("null_beside_a_stored_union", &[])?;
+    let main = program.split("\nfn main").nth(1).unwrap_or_default();
+    ensure(
+        main.contains("let got: Option<SmeltUnion"),
+        format!("the result is not the record's union:\n{main}"),
+    )
+}
+
+/// Behaviour, against Node: `===` on the union field of a generic record that may
+/// be absent, equal, unequal and in different arms.
+///
+/// Type preservation, on the same source: the values are compared arm by arm in
+/// the enum that stores the field.
+#[test]
+fn the_union_of_a_generic_record_is_compared_by_its_arms() -> TestResult {
+    let program = verified_program("stored_union_equality", &[])?;
+    let same = generated_fn(&program, "same")?;
+    ensure(
+        same.contains("::M0(smelt_left_value)")
+            && same.contains("::M1(smelt_left_value)")
+            && !same.contains("into_smelt_unknown"),
+        format!("the unions are not compared arm by arm:\n{same}"),
+    )
 }

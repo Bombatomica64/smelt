@@ -19,7 +19,9 @@ impl FunctionEmitter<'_> {
             Place::Global { .. } => Err(EmitError::new(
                 "internal: a mutable-global place has no read type",
             )),
-            Place::Field { base, field } => self.field_place_ty(*base, *field),
+            Place::Field { base, field } => self
+                .field_place_ty(*base, *field)
+                .map(|stored| self.settled_absences(stored).unwrap_or(stored)),
             Place::Index {
                 base,
                 index,
@@ -28,6 +30,18 @@ impl FunctionEmitter<'_> {
             } => self.index_place_ty(*base, index, *negative),
         }?;
         Ok(self.mir.types.stored(ty))
+    }
+
+    /// The type a value written to `place` is stored at: [`Self::place_ty`],
+    /// except for a property whose type argument adds an absent value of its own
+    /// (`super::instance_absence`).
+    pub(super) fn written_place_ty(&self, place: &Place) -> Result<TypeId, EmitError> {
+        match place {
+            Place::Field { base, field } => self
+                .field_place_ty(*base, *field)
+                .map(|stored| self.mir.types.stored(stored)),
+            Place::Local(_) | Place::Global { .. } | Place::Index { .. } => self.place_ty(place),
+        }
     }
 
     /// Find the interned stdlib `RegExp` class type, if the program uses it.
@@ -130,7 +144,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The type a field place reads at.
-    fn field_place_ty(&self, base: LocalId, field: Symbol) -> Result<TypeId, EmitError> {
+    pub(super) fn field_place_ty(&self, base: LocalId, field: Symbol) -> Result<TypeId, EmitError> {
         let base_ty = self.local_decl(base)?.ty;
         // A `.length` read on a CONCRETE collection (typed list or set)
         // renders as `({base}.len() as f64)` (see the matching arm in
@@ -177,12 +191,9 @@ impl FunctionEmitter<'_> {
             return Ok(field_ty);
         }
         if let Some((_, descriptor)) = self.descriptor_for_field(base_ty, field) {
-            let getter = descriptor.getter.and_then(|id| {
-                let index = usize::try_from(id.0).ok()?;
-                self.mir.functions.get(index)
-            });
-            return Ok(getter.map_or(descriptor.read_ty, |getter| {
-                self.source_method_substituted_ty(base_ty, getter, descriptor.read_ty)
+            let getter = descriptor.getter.and_then(|id| self.mir.function(id));
+            return Ok(getter.map_or(descriptor.read_ty, |function| {
+                self.source_method_return_ty(base_ty, function)
             }));
         }
         if let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty)
