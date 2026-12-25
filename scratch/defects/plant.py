@@ -10,7 +10,7 @@ DEFECTS = {
  # a record pair that needs its nested pair does not ask for it
  'no-nested-edges': (V, 'if records.add_edges(&mut edges) {', 'if false && records.add_edges(&mut edges) {'),
  # an assignment to a property with a getter alone is lost instead of thrown
- 'silent-refusal': (C, 'let throw = self.refused_text(mir, context);', 'let throw = "";'),
+ 'silent-refusal': (C, 'let throw = self.refused_text(mir, context);', 'let throw = self.refused_text(mir, context).replace(|_: char| true, "");'),
  # the class's Rust name in the error
  'rust-name': (C, 'crate::class_proto::class_source_name(mir, declaring)', 'mir.symbols.get(declaring).unwrap_or("Object")'),
  # a foreign object has no stand-in
@@ -26,4 +26,4 @@ path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
-# queue 5, all nine on the new main
+# queue 6, all nine after the merge fixes
