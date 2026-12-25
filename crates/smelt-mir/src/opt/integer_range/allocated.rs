@@ -318,13 +318,13 @@ impl Copies<'_> {
             equal.copy(self.length_of(allocation), length.index());
         }
         if let Some(dest) = statement.defs().filter(|dest| self.is_followed(*dest)) {
-            let source = match statement.value() {
+            let copied = match statement.value() {
                 Some(Rvalue::Use(operand)) if statement.assigned_local().is_some() => {
                     operand.local().filter(|source| self.is_followed(*source))
                 }
                 _ => None,
             };
-            match source {
+            match copied {
                 Some(source) => equal.copy(dest.index(), source.index()),
                 None => equal.forget(dest.index()),
             }
@@ -413,13 +413,17 @@ impl Copies<'_> {
             for (position, statement) in data.statements.iter().enumerate() {
                 let at = (block, position);
                 if let Some(Rvalue::Binary { op, lhs, rhs }) = statement.value() {
-                    for (number, other, is_right) in [(lhs, rhs, false), (rhs, lhs, true)] {
-                        let counter = match op {
-                            BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte => other.local(),
-                            BinOp::Add | BinOp::Sub if is_step(other) => statement.assigned_local(),
-                            _ => None,
+                    for (operand, other, is_right) in [(lhs, rhs, false), (rhs, lhs, true)] {
+                        let is_ordering =
+                            matches!(op, BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte);
+                        let counter = if is_ordering {
+                            other.local()
+                        } else if matches!(op, BinOp::Add | BinOp::Sub) && is_step(other) {
+                            statement.assigned_local()
+                        } else {
+                            None
                         };
-                        let Some(number) = number.local().filter(|_| counter.is_some()) else {
+                        let Some(number) = operand.local().filter(|_| counter.is_some()) else {
                             continue;
                         };
                         let allocation = (0..self.allocations.len())
@@ -448,31 +452,35 @@ fn is_step(operand: &Operand) -> bool {
 
 /// The length an allocation asks for, if one no array has makes it throw.
 const fn checked_length(value: &Rvalue) -> Option<&Operand> {
-    match value {
-        Rvalue::ListFromLength {
-            length,
-            length_checked: true,
-        }
-        | Rvalue::ListWithCapacity {
-            capacity: length,
-            capacity_checked: true,
-        } => Some(length),
-        _ => None,
+    if let Rvalue::ListFromLength {
+        length,
+        length_checked: true,
+    }
+    | Rvalue::ListWithCapacity {
+        capacity: length,
+        capacity_checked: true,
+    } = value
+    {
+        Some(length)
+    } else {
+        None
     }
 }
 
 /// [`checked_length`], to rewrite.
 const fn checked_length_mut(value: &mut Rvalue) -> Option<&mut Operand> {
-    match value {
-        Rvalue::ListFromLength {
-            length,
-            length_checked: true,
-        }
-        | Rvalue::ListWithCapacity {
-            capacity: length,
-            capacity_checked: true,
-        } => Some(length),
-        _ => None,
+    if let Rvalue::ListFromLength {
+        length,
+        length_checked: true,
+    }
+    | Rvalue::ListWithCapacity {
+        capacity: length,
+        capacity_checked: true,
+    } = value
+    {
+        Some(length)
+    } else {
+        None
     }
 }
 

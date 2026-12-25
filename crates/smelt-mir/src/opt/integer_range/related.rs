@@ -90,7 +90,10 @@ impl Related {
                 .filter(|value| value.whole)
                 .map_or((None, None), |value| {
                     let bound = |end: Option<i128>| end.and_then(|most| i64::try_from(most).ok());
-                    (bound(value.range.lo.map(|lo| -lo)), bound(value.range.hi))
+                    (
+                        bound(value.range.lo.and_then(i128::checked_neg)),
+                        bound(value.range.hi),
+                    )
                 })
         };
         let longest = i64::try_from(MAX_LENGTH).unwrap_or(i64::MAX);
@@ -102,8 +105,8 @@ impl Related {
             .locals
             .iter()
             .zip(&known.values)
-            .map(|(local, value)| {
-                let value = (*value)?;
+            .map(|(local, held)| {
+                let value = (*held)?;
                 if !self.integers.contains(local) {
                     return Some(value);
                 }
@@ -117,7 +120,7 @@ impl Related {
                 };
                 Some(Value::number(
                     range
-                        .at_least(least.map(|bound| -i128::from(bound)))
+                        .at_least(least.and_then(|bound| i128::from(bound).checked_neg()))
                         .at_most(most.map(i128::from)),
                 ))
             })
