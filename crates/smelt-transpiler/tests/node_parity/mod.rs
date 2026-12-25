@@ -22,6 +22,7 @@ mod bracket_keys;
 mod builtin_receivers;
 mod call_arguments;
 mod call_attribution;
+mod callable_interfaces;
 mod captured_variables;
 mod changed_lists;
 mod coalesced_fallbacks;
