@@ -328,13 +328,14 @@ pub(crate) fn type_round_trips_with(
 /// Whether a record FIELD of type `ty` is restored when its record is rebuilt
 /// from an erased object (`SmeltFromUnknown` of a generated record).
 ///
-/// Everything that round trips except a function. A field left out keeps its
+/// Everything that round trips, a container of functions included. A function
+/// itself is restored by [`emit_function_field`]. A field left out keeps its
 /// `Default`, which loses the value: a class instance recovered
 /// as a generic's `T` had an epoch date, an empty pattern and a hollow nested
 /// instance. A nested reference record hands its live cell back through the
 /// origin its erasure stamped, so restoring it does not fork it.
 pub(crate) fn field_recovers_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId) -> bool {
-    rebuilds_from_unknown(mir, context, ty, Recovery::RoundTrip(&HashSet::new()))
+    type_round_trips_unknown(mir, context, ty)
 }
 
 /// Which values [`rebuilds_from_unknown`] admits.
@@ -675,6 +676,17 @@ pub(crate) fn function_field_text(
         Some(Type::Optional(inner, _)) => *inner,
         _ => ty,
     };
+    // A slot a subclass redeclares is stored at the type of the class that has it.
+    let stored_ty = class
+        .and_then(|own| {
+            crate::class_polymorphism::redeclared_field_storage(
+                mir,
+                context.polymorphic_classes(),
+                own,
+                field.name,
+            )
+        })
+        .unwrap_or(field.ty);
     let inherited =
         class.and_then(|own| crate::classes::inherited_generic_slot(mir, own, field.name));
     let converted = emitter.rendering_a_decided_type(|| match inherited {
@@ -689,16 +701,16 @@ pub(crate) fn function_field_text(
             }
             emitter.extract_function_with_bindings(&value, present(declared), function, &bindings)
         }
-        _ => match mir.types.get(present(field.ty)) {
+        _ => match mir.types.get(present(stored_ty)) {
             Some(Type::Function(function))
                 if matches!(
                     mir.types.get(function.return_ty),
                     Some(Type::Generator { .. } | Type::GeneratorResult { .. })
                 ) =>
             {
-                emitter.restored_function(&value, present(field.ty), function)
+                emitter.restored_function(&value, present(stored_ty), function)
             }
-            _ => emitter.extract_rendered(&value, present(field.ty), &emitter.render_scope()),
+            _ => emitter.extract_rendered(&value, present(stored_ty), &emitter.render_scope()),
         },
     })?;
     Ok(Some(converted.into_string()))
@@ -944,7 +956,9 @@ pub(crate) fn erased_function_field_expr(
     value_text: &RustExpr,
     ty: TypeId,
 ) -> Option<RustExpr> {
-    if let Some(container) = erased_function_container_expr(mir, context, value_text, ty) {
+    if let Some(container) =
+        erased_function_container_expr(mir, context, scoped_type_params, value_text, ty)
+    {
         return Some(container);
     }
     let (optional, function_ty) = match mir.types.get(ty)? {
@@ -1033,20 +1047,30 @@ pub(crate) fn erased_function_field_expr(
 }
 
 /// The erased form of a field that is a container of functions
-/// (`hooks: Map<string, Handler>`), where the program shares those with its
-/// erased calls: a live view of the field, as a method called through an erased
-/// value gets and keeps it.
+/// (`hooks: Map<string, Handler>`): what the container is at `unknown`
+/// anywhere else. Where the program shares its containers with erased calls it
+/// is a live view of the field, as a method called through an erased value gets
+/// and keeps it.
 fn erased_function_container_expr(
     mir: &Mir,
     context: &EmitContext,
+    scoped_type_params: &HashSet<smelt_hir::Symbol>,
     value_text: &RustExpr,
     ty: TypeId,
 ) -> Option<RustExpr> {
-    let shared = context
+    if !super::super::is_container_of_functions(mir, ty, context.linked_functions()) {
+        return None;
+    }
+    if context
         .demand()
         .has(crate::runtime_demand::Need::ArgumentAliases)
-        && super::super::is_container_of_functions(mir, ty, context.linked_functions());
-    shared.then(|| value_text.postfix(".smelt_shared_erasure()"))
+    {
+        return Some(value_text.postfix(".smelt_shared_erasure()"));
+    }
+    let host = mir.functions.first()?;
+    let emitter =
+        FunctionEmitter::for_generated_item(mir, context, host, scoped_type_params.clone()).ok()?;
+    emitter.erase_rendered(value_text, ty).ok()
 }
 
 /// Whether a value of `ty` holds a function anywhere inside it.
