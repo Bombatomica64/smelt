@@ -983,6 +983,13 @@ impl StructuralViews {
                 }
             });
         });
+        // A view of a generic class sees the records in its fields so too.
+        generic_edges.extend(
+            crate::class_widening::viewed_records(mir)
+                .into_iter()
+                .filter(|record| crate::view_retarget::wrappable(mir, *record))
+                .filter_map(|record| position.get(&record).map(|index| (*index, *index))),
+        );
         let name_at = |index: usize| order.get(index).copied();
         for refused in absent_edges_refused(
             mir,
