@@ -12,8 +12,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: bin-base, ref: 7d91f9614f1759a9b8a2e7849d568a378bb31664 }
-          - { name: bin-h, ref: aa95ba3377ca997f6bc4b4d88215e33baa9a2c5b }
+          - { name: bin-base, ref: 165155bd788c32bb1fbe435345439f33c8a2ad9c }
     steps:
       - uses: actions/checkout@v6
         with:
