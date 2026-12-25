@@ -36,7 +36,7 @@ fn a_stored_callback_has_one_calling_form() {
 #[test]
 fn a_calling_form_has_one_conversion() {
     let source = source_for(
-        r#"
+        r"
 class Left<T> { all: ((value: T) => string)[] = []; constructor(public value: T) {} }
 class Right<T> { named: ((value: T) => string)[] = []; constructor(public value: T) {} }
 const left = new Left<number | string>(1);
@@ -48,7 +48,7 @@ const rightSeen: Right<boolean> = rightAny;
 left.all.push((value) => `${value}`);
 right.named.push((value) => `${value}`);
 console.log(leftSeen.all[0](2), rightSeen.named[0](false));
-"#,
+",
     );
     let conversions = source
         .lines()

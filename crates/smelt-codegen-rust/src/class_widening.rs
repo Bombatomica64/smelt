@@ -561,12 +561,16 @@ impl RecordSlot {
         let conversions: String = self
             .callables
             .iter()
-            .map(|callable| {
-                format!(
-                    "(|smelt_slot| {}, |smelt_slot| {}), ",
-                    callable.adapter(to_view, idents),
-                    callable.adapter(!to_view, idents)
-                )
+            .flat_map(|callable| {
+                let there = callable.adapter(to_view, idents);
+                let back = callable.adapter(!to_view, idents);
+                [
+                    "(|smelt_slot| ".to_owned(),
+                    there,
+                    ", |smelt_slot| ".to_owned(),
+                    back,
+                    "), ".to_owned(),
+                ]
             })
             .collect();
         let handed = if conversions.is_empty() {
