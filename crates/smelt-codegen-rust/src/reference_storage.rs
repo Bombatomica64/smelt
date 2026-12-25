@@ -729,7 +729,9 @@ pub(crate) fn emit_reference_record_storage(
     }
 
     if needs_unknown
-        && (context.is_map_viewed_class(*declared_name) || context.is_live_record(*declared_name))
+        && (context.is_map_viewed_class(*declared_name)
+            || context.is_live_class(*declared_name)
+            || context.is_live_record(*declared_name))
     {
         let host = mir
             .functions
@@ -915,7 +917,12 @@ pub(crate) fn field_setter_host<'mir>(
     context: &EmitContext,
     class: &smelt_mir::MirClass,
 ) -> Option<&'mir MirFunction> {
-    if !context.erased_view_write_through() || !context.is_reference_class(class.name) {
+    // A live class is written through its view itself
+    // (`emitter::live_view::live_classes`).
+    if !context.erased_view_write_through()
+        || !context.is_reference_class(class.name)
+        || context.is_live_class(class.name)
+    {
         return None;
     }
     class
@@ -1045,6 +1052,13 @@ fn emit_reference_class_into_smelt_unknown_impl(
             "fn into_smelt_unknown(self) -> SmeltUnknown".to_owned(),
         )
     };
+    let live = match mir.functions.first() {
+        Some(host) if context.is_live_class(class) => Some(
+            FunctionEmitter::for_generated_item(mir, context, host, scoped_type_params.clone())?
+                .live_class_erasure_text(class)?,
+        ),
+        _ => None,
+    };
     let slot_reads =
         emitter::record_coercion::slot_reads(mir, context, scoped_type_params, class, fields)?;
     // Genuine dynamic boundary: this impl IS the typed-to-erased crossing, so
@@ -1059,6 +1073,10 @@ fn emit_reference_class_into_smelt_unknown_impl(
                     fn_writer.line(
                         "if let Some(smelt_view) = self.smelt_view() { return smelt_view.smelt_erase(); }",
                     );
+                }
+                if let Some(erased) = &live {
+                    fn_writer.line(erased);
+                    return;
                 }
                 // One shared cell is one JavaScript object, so the erased id is
                 // derived from the cell address rather than minted fresh; see

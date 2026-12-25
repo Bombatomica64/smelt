@@ -46,9 +46,10 @@
 //!
 //! # What is not a live record
 //!
-//! - A **class** keeps its snapshot view with the write-through hook of
-//!   `emitter::view_write_through`: its erased view also carries prototype
-//!   members, which the record's fields do not describe.
+//! - A **class** is not a record, but an erased instance of a reference class
+//!   is a view of the same kind ([`live_classes`]): its data keys are read and
+//!   written on the instance, and the store beside them holds what the fields
+//!   do not describe (class marker, prototype members).
 //! - A **callable object** (a shape with a call signature) crosses an erased
 //!   slot as a function value carrying its properties
 //!   (`emitter::callable_object`), not as an object view.
@@ -99,6 +100,60 @@ pub(crate) fn live_records(
         .collect()
 }
 
+/// The classes whose erased instances are live views of the instance: every
+/// reference class of a JavaScript program that erases values.
+///
+/// A class value ([`smelt_mir::MirClass::statics_of`]) is not one: its statics
+/// have their own live view (`emitter::statics_frame`).
+pub(crate) fn live_classes(
+    mir: &Mir,
+    reference_classes: &std::collections::HashSet<Symbol>,
+    demand: &crate::runtime_demand::RuntimeDemand,
+) -> std::collections::HashSet<Symbol> {
+    use crate::runtime_demand::Need;
+    if !demand.has(Need::Unknown) || !demand.has(Need::JsString) || mir.functions.is_empty() {
+        return std::collections::HashSet::new();
+    }
+    mir.classes
+        .iter()
+        .filter(|class| class.statics_of.is_none() && reference_classes.contains(&class.name))
+        .map(|class| class.name)
+        .collect()
+}
+
+/// The types of the own properties the program's live objects hold.
+pub(crate) fn live_field_types(mir: &Mir, context: &EmitContext) -> Vec<TypeId> {
+    let classes = mir
+        .classes
+        .iter()
+        .filter(|class| context.is_live_class(class.name))
+        .flat_map(|class| crate::classes::effective_class_fields(mir, class));
+    let records = mir
+        .interfaces
+        .iter()
+        .filter(|interface| context.is_live_record(interface.name))
+        .flat_map(|interface| crate::classes::effective_interface_fields(mir, interface));
+    classes
+        .chain(records)
+        .filter(|field| field.visibility.is_own_property())
+        .map(|field| field.ty)
+        .collect()
+}
+
+/// Whether a live object holds a typed dictionary, which its erased view shows
+/// as the one object it is (`Need::LiveDicts`).
+pub(crate) fn holds_live_dicts(mir: &Mir, context: &EmitContext) -> bool {
+    live_field_types(mir, context).into_iter().any(|ty| {
+        mir.types.get(ty).is_some_and(|held| {
+            crate::runtime_demand::type_holds(mir, held, |part| {
+                matches!(part, Type::Dict(key, value)
+                    if matches!(mir.types.get(*key), Some(Type::String | Type::PropKey))
+                        && mir.types.get(*value) != Some(&Type::Unknown))
+            })
+        })
+    })
+}
+
 /// The classes and generic shapes some value of which is read as a typed
 /// dictionary: passed to a
 /// parameter `o: { v?: number }`, an object type written in place whose
@@ -106,8 +161,8 @@ pub(crate) fn live_records(
 ///
 /// Such a dictionary shows the instance's own properties and nothing of its
 /// prototype, so the instance is a live view under it exactly as a live record
-/// is, where its erasure to `unknown` keeps the snapshot (the module docs). A
-/// class with an accessor keeps it here too: the view reads stored fields.
+/// is, without the prototype members its erasure to `unknown` carries. A class
+/// with an accessor is not one: the view reads stored fields.
 pub(crate) fn map_viewed_classes(
     mir: &Mir,
     reference_classes: &std::collections::HashSet<Symbol>,
@@ -181,6 +236,10 @@ pub(crate) fn program_erases_dicts(mir: &Mir) -> bool {
 /// Whether the program hands a value of a type `wanted` picks to a call of an
 /// erased value (`service.merge(records)` with an `any` service), which
 /// declares no parameter for the value to flow into.
+///
+/// A method called through the bound of a type parameter (`job.run(options)`
+/// with `J extends Job`) counts too: the parameter may erase, which is decided
+/// per function after this scan (see [`program_erases_dicts`]).
 pub(crate) fn hands_to_erased_calls(mir: &Mir, wanted: impl Fn(TypeId) -> bool) -> bool {
     let is_erased = |ty: TypeId| mir.types.get(ty) == Some(&Type::Unknown);
     mir.bodies().any(|body| {
@@ -191,12 +250,16 @@ pub(crate) fn hands_to_erased_calls(mir: &Mir, wanted: impl Fn(TypeId) -> bool) 
         };
         body.blocks
             .iter()
-            .flat_map(|block| &block.statements)
-            .any(|statement| {
-                let Some(Rvalue::ClosureCall { callee, args }) = statement.value() else {
-                    return false;
+            .flat_map(crate::function_identity::block_operations)
+            .any(|operation| {
+                let args = match operation {
+                    Rvalue::ClosureCall { callee, args } if read(callee).is_some_and(is_erased) => {
+                        args
+                    }
+                    Rvalue::BoundMethod { args, .. } => args,
+                    _ => return false,
                 };
-                read(callee).is_some_and(is_erased) && args.iter().filter_map(read).any(&wanted)
+                args.iter().filter_map(read).any(&wanted)
             })
     })
 }
@@ -535,10 +598,40 @@ impl FunctionEmitter<'_> {
         // A field the emitter cannot erase in this scope must not sink the
         // record: it falls back to the type-directed erasure the record's
         // `IntoSmeltUnknown` impl has always used, field by field.
-        let statements = match rendered {
+        let mut statements = match rendered {
             Ok(statements) => statements,
             Err(_) => self.type_directed_field_statements(name, target)?,
         };
+        let class = crate::classes::find_class(self.mir, name);
+        // A closure capturing the instance weakly holds it strongly once it is
+        // reachable from an erased view (`emitter::weak_receiver`).
+        for field in self.class_or_interface_fields(name) {
+            if self
+                .context
+                .weak_receivers()
+                .is_weak_field(name, field.name)
+            {
+                let key = self.symbol_source_name(field.name)?;
+                for (_, statement) in statements.iter_mut().filter(|(own, _)| own == key) {
+                    *statement = format!(
+                        "if let Some(smelt_kept) = {{ let mut smelt_object_entries = SmeltLiveSlot(None); {} smelt_object_entries.0 }} {{ smelt_object_entries.push(({key:?}, smelt_keep_receiver_alive(smelt_kept, self))); }}",
+                        static_key_entry(key, statement)
+                    );
+                }
+            }
+        }
+        // Own-property methods take their field's place among the own keys.
+        if let Some(class) = class {
+            for own in crate::class_proto::own_method_entries(self.mir, self.context, class)? {
+                let at = own
+                    .anchor
+                    .and_then(|anchor| statements.iter().position(|(key, _)| *key == anchor))
+                    .unwrap_or(statements.len());
+                let statement =
+                    format!("smelt_object_entries.push(({:?}, {}));", own.key, own.value);
+                statements.insert(at, (own.key, statement));
+            }
+        }
         let names = statements
             .iter()
             .map(|(key, _)| format!("{key:?}"))
@@ -575,13 +668,25 @@ impl FunctionEmitter<'_> {
             if !field.visibility.is_own_property() {
                 continue;
             }
+            // A field a subclass redeclares is stored at its declaring level's
+            // type, and a slot a nested base level stores at that level's
+            // declared ABI (`redeclared_field`, `record_slot_abi`).
+            let stored_ty = self
+                .redeclared_field_storage(target, field.name)
+                .unwrap_or(field.ty);
             let Ok(converted) = self.rendered_at_type(
                 &RustExpr::path("value"),
                 unknown_ty,
-                field.ty,
+                stored_ty,
                 &self.render_scope(),
             ) else {
                 continue;
+            };
+            let converted = if class.is_some() && stored_ty == field.ty {
+                self.record_slot_abi_adapter(&converted, target, &field)?
+                    .unwrap_or(converted)
+            } else {
+                converted
             };
             let key = self.symbol_source_name(field.name)?;
             let place = self.reference_field_write_place("self", target, field.name)?;
@@ -593,8 +698,33 @@ impl FunctionEmitter<'_> {
                 erased_value_fits(self.mir, "value", field.ty)
             }
             .map_or_default(|fits| format!("if !{fits} {{ return Err(value); }} "));
+            // Overwriting a weak-receiver closure someone else still holds
+            // keeps the instance alive for it (`emitter::weak_receiver`).
+            let pin = if self
+                .context
+                .weak_receivers()
+                .is_weak_field(name, field.name)
+            {
+                format!(
+                    "if self.0.borrow().{field_name}{slot}.smelt_closure_shared() {{ smelt_pin_receiver(self); }} ",
+                    field_name = self.context.names().field_text(self.mir, field.name),
+                    slot = super::weak_receiver::closure_slot(self.mir, field.ty).unwrap_or("")
+                )
+            } else {
+                String::new()
+            };
+            // The slot of an overridable method is the typed callers' side of
+            // the write; the object gets an own property that hides the method.
+            let (written, taken) = if statements.iter().any(|(own, _)| own == key) {
+                ("", "return Ok(());")
+            } else {
+                (
+                    "let smelt_written = value.clone(); ",
+                    "return Err(smelt_written);",
+                )
+            };
             set_arms.push_str(&format!(
-                "        if key == {key:?} {{ {guard}let smelt_field_value = {converted}; {place} = smelt_field_value; return Ok(()); }}\n",
+                "        if key == {key:?} {{ {guard}{written}let smelt_field_value = {converted}; {pin}{place} = smelt_field_value; {taken} }}\n",
                 converted = converted.delimited()
             ));
         }
@@ -612,13 +742,15 @@ impl FunctionEmitter<'_> {
         } else {
             ""
         };
-        // The cell the object is: a view target's handle holds it as its
-        // trait object (`crate::structural_views`).
-        let live_cell = if self.is_view_target_type(target) {
-            "self.0.clone().smelt_any()"
-        } else {
-            "self.0.clone()"
-        };
+        // The cell the object is: a view target's handle, and one of a
+        // polymorphic class, holds it as its trait object
+        // (`crate::structural_views`, `crate::class_polymorphism`).
+        let live_cell =
+            if self.is_view_target_type(target) || self.context.is_polymorphic_class(name) {
+                "self.0.clone().smelt_any()"
+            } else {
+                "self.0.clone()"
+            };
         // The whole impl is the typed-to-erased crossing of this record, which
         // `smelt-unknown-report` classifies by the `impl SmeltLiveObject for`
         // marker.

@@ -330,8 +330,7 @@ impl FunctionEmitter<'_> {
                 ""
             };
             let call = RustExpr::chain(format!("value.{method_name}({args_text}){thrown}"));
-            let converted =
-                self.rendered_at_type(&call, return_ty, dest_ty, &self.render_scope())?;
+            let converted = self.answer_at_type(&call, return_ty, dest_ty)?;
             arms.push(format!(
                 "{union}::M{index}(value) => {converted}",
                 converted = converted.delimited()
@@ -341,6 +340,31 @@ impl FunctionEmitter<'_> {
             "match {receiver_text} {{ {} }}",
             arms.join(", "),
             receiver_text = receiver_text.delimited()
+        )))
+    }
+
+    /// The answer of `call`, of type `returned`, stored at `dest_ty`. A method
+    /// that returns nothing still runs where its caller stores an `undefined`
+    /// (`sink?.close()`): only the value is converted, never the call.
+    pub(super) fn answer_at_type(
+        &self,
+        call: &RustExpr,
+        returned: TypeId,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        if returned == dest_ty || !matches!(self.mir.types.get(returned), Some(Type::None(_))) {
+            return self.rendered_at_type(call, returned, dest_ty, &self.render_scope());
+        }
+        let nothing = self.rendered_at_type(
+            &RustExpr::path("()"),
+            returned,
+            dest_ty,
+            &self.render_scope(),
+        )?;
+        Ok(RustExpr::atom(format!(
+            "{{ {}; {} }}",
+            call.tight(),
+            nothing.tight()
         )))
     }
 

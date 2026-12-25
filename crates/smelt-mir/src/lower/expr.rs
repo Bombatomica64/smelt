@@ -316,36 +316,16 @@ impl LoweringCtx<'_> {
                 method,
                 type_args,
                 args,
-            } => {
-                if let Some(result) = self.lower_optional_method_with_unwind(
-                    &super::optional_call::OptionalMethodCall {
-                        receiver: *receiver,
-                        method: *method,
-                        type_args,
-                        args,
-                        result_ty: expr.ty,
-                        span: expr.span,
-                    },
-                )? {
-                    self.exprs.insert(expr_id, result.clone());
-                    return Ok(result);
-                }
-                let receiver_operand = self.lower_expr(*receiver)?;
-                let lowered_args = args
-                    .iter()
-                    .map(|arg| self.lower_expr(*arg))
-                    .collect::<Result<Vec<_>, _>>()?;
-                self.assign_temp(
-                    expr.ty,
-                    expr.span,
-                    Rvalue::OptionalMethod {
-                        receiver: receiver_operand,
-                        method: *method,
-                        type_args: type_args.clone(),
-                        args: lowered_args,
-                    },
-                )?
-            }
+            } => self.lower_optional_method(
+                *receiver,
+                &super::optional_call::MethodCall {
+                    method: *method,
+                    type_args,
+                    args,
+                    returns: expr.ty,
+                    span: expr.span,
+                },
+            )?,
             ExprKind::OptionalCoalesce { optional, fallback } => {
                 let lowered_optional = self.lower_expr(*optional)?;
                 if let Some(result) = self.lower_short_circuit_coalesce(
@@ -720,75 +700,18 @@ impl LoweringCtx<'_> {
             } => {
                 let receiver_operand = self.lower_expr(*receiver)?;
                 let receiver_ty = self.hir_expr(*receiver)?.ty;
-                if let Some(bound) = self.type_param_bound(receiver_ty) {
-                    let lowered_args = args
-                        .iter()
-                        .map(|arg| self.lower_expr(*arg))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    // It runs a method body, whose throw an enclosing `try`
-                    // catches.
-                    self.place_source_call_op(
-                        expr.ty,
-                        expr.span,
-                        Rvalue::BoundMethod {
-                            receiver: receiver_operand,
-                            bound,
-                            method: *method,
-                            type_args: type_args.clone(),
-                            args: lowered_args,
-                        },
-                    )?
-                } else if matches!(self.krate.types.get(receiver_ty), Some(Type::Union(_))) {
-                    let lowered_args = args
-                        .iter()
-                        .map(|arg| self.lower_expr(*arg))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    // Each arm runs a method body, so inside `try` the call needs
-                    // an unwind edge, as a callback op does.
-                    self.place_source_call_op(
-                        expr.ty,
-                        expr.span,
-                        Rvalue::UnionMethod {
-                            receiver: receiver_operand,
-                            method: *method,
-                            type_args: type_args.clone(),
-                            args: lowered_args,
-                        },
-                    )?
-                } else {
-                    let base = self.materialize_operand_local(
-                        receiver_operand.clone(),
-                        receiver_ty,
-                        expr.span,
-                    )?;
-                    let materialized_receiver_ty = self.mir_local(base)?.ty;
-                    let callee_id =
-                        self.resolve_method(materialized_receiver_ty, *method, expr.span)?;
-                    // A getter-backed receiver is evaluated once, into `base`
-                    // (see `receiver_reads_through_getter`).
-                    let receiver_arg = if self.receiver_reads_through_getter(*receiver) {
-                        Operand::Copy(Place::Local(base))
-                    } else {
-                        receiver_operand
-                    };
-                    let mut lowered_args = vec![receiver_arg];
-                    lowered_args.extend(
-                        args.iter()
-                            .map(|arg| self.lower_expr(*arg))
-                            .collect::<Result<Vec<_>, _>>()?,
-                    );
-                    let dest = self.push_temp(expr.ty, expr.span);
-                    let target = self.function.push_block(expr.span);
-                    self.terminate(Terminator::Call {
-                        callee: Callee::Static(callee_id, type_args.clone()),
-                        args: lowered_args,
-                        dest,
-                        target,
-                        unwind: self.current_exception_handler(),
-                    })?;
-                    self.switch_to(target);
-                    Operand::Copy(Place::Local(dest))
-                }
+                self.lower_method_call(
+                    &super::optional_call::MethodCall {
+                        method: *method,
+                        type_args,
+                        args,
+                        returns: expr.ty,
+                        span: expr.span,
+                    },
+                    receiver_operand,
+                    receiver_ty,
+                    self.receiver_reads_through_getter(*receiver),
+                )?
             }
             ExprKind::New {
                 class,
@@ -1391,7 +1314,7 @@ impl LoweringCtx<'_> {
         None
     }
 
-    fn receiver_reads_through_getter(&self, receiver: ExprId) -> bool {
+    pub(super) fn receiver_reads_through_getter(&self, receiver: ExprId) -> bool {
         let Ok(receiver_expr) = self.hir_expr(receiver) else {
             return false;
         };
@@ -1472,7 +1395,7 @@ impl LoweringCtx<'_> {
     ///
     /// A member access on such a receiver is typed by the bound in HIR and
     /// lowers to `Rvalue::BoundField` / `Rvalue::BoundMethod`.
-    fn type_param_bound(&self, receiver_ty: TypeId) -> Option<Symbol> {
+    pub(super) fn type_param_bound(&self, receiver_ty: TypeId) -> Option<Symbol> {
         let Some(Type::TypeParam { name }) = self.krate.types.get(receiver_ty) else {
             return None;
         };

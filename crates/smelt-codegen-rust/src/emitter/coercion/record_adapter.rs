@@ -40,9 +40,20 @@ impl FunctionEmitter<'_> {
     /// are erased into placeholder method references instead of dispatching
     /// through the concrete adapter-bound closure.
     pub(in crate::emitter) fn storage_field_is_function(&self, ty: TypeId, field: Symbol) -> bool {
-        self.structural_record_field(ty, field)
-            .map(|candidate| candidate.ty)
-            .is_some_and(|field_ty| matches!(self.mir.types.get(field_ty), Some(Type::Function(_))))
+        self.storage_field_function(ty, field).is_some()
+    }
+
+    /// The type of the callable a storage field holds, where it is one.
+    pub(in crate::emitter) fn storage_field_function(
+        &self,
+        ty: TypeId,
+        field: Symbol,
+    ) -> Option<&FunctionType> {
+        let held = self.structural_record_field(ty, field)?.ty;
+        match self.mir.types.get(held)? {
+            Type::Function(function) => Some(function),
+            _ => None,
+        }
     }
 
     /// `value_text`, an object of type `source`, at `target` when that stays the
@@ -885,6 +896,9 @@ impl FunctionEmitter<'_> {
             // A callable slot keeps the ABI its DECLARATION gave it, whatever
             // the record was instantiated at (`emitter::record_slot_abi`).
             let value = self.record_field_value_at_slot_abi(value.into_string(), target, &field)?;
+            // A field a subclass redeclares is stored at its declaring level's
+            // type (`emitter::redeclared_field`).
+            let value = self.field_value_at_storage(value.into(), target, &field)?;
             let stored = self.accessor_storage(*name, &field, value);
             field_text.push(format!(
                 "{field_name}: {stored}",

@@ -153,6 +153,8 @@ pub(crate) enum MemberImpl {
     /// Call the function stored in a field: a class's virtual slot, or an
     /// interface's method property.
     FunctionField {
+        /// The stored function's type, whose parameters it takes.
+        ty: TypeId,
         /// Whether the stored function returns a `Result`.
         throws: bool,
     },
@@ -332,7 +334,7 @@ fn plan_trait(mir: &Mir, names: &RustNames, bound: Symbol, uses: &BoundUses) -> 
                     implementor.members.get(index),
                     Some(
                         MemberImpl::Method { throws: true, .. }
-                            | MemberImpl::FunctionField { throws: true }
+                            | MemberImpl::FunctionField { throws: true, .. }
                     )
                 )
             });
@@ -618,6 +620,7 @@ fn implement_member(
                     && function.params == *params
                     && function.return_ty == *ret)
                     .then_some(MemberImpl::FunctionField {
+                        ty: field.ty,
                         throws: function.may_throw,
                     });
             }
