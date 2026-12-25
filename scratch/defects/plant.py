@@ -3,7 +3,20 @@ import re, sys
 R = 'crates/smelt-codegen-rust/src/'
 V, C, N, S, D = (R + p for p in ('structural_views.rs', 'structural_views/code.rs', 'structural_views/nested.rs', 'stray_storage/records.rs', 'runtime_demand.rs'))
 P = 'crates/smelt-mir/src/opt/plain_text/definitions.rs'
+K = R + 'structural_views/cases.rs'
 DEFECTS = {
+ # every view stays a trait object
+ 'never-closed': (V, '        self.closed.contains(&name)', '        { let _ = name; false }'),
+ # a loop copies the view it reads
+ 'loop-copies': (R + 'emitter/element_ref.rs', 'self.is_view_target_type(ty)\n                    || !self', '!self'),
+ # two views of one object do not have one address
+ 'case-address': (K, 'format!("::std::rc::Rc::as_ptr({CELL}).cast::<()>() as usize")', '"::std::ptr::from_ref(self) as usize".to_owned()'),
+ # an object is not found again behind a view
+ 'never-picked': (K, '(format!("let {case} = &{handle}.0"), "smelt_cell.clone()")', '(format!("let (true, {case}) = (false, &{handle}.0)"), "smelt_cell.clone()")'),
+ # a generic record behind a view is no reason for a trait object
+ 'open-list': (V, '                    .chain(sources.iter())\n                    .all(|record| !is_generic', '                    .chain(sources.iter().take(0))\n                    .all(|record| !is_generic'),
+ # the owners of a view counted wrong
+ 'case-owners': (K, 'format!("::std::rc::Rc::strong_count({CELL})")', '"9".to_owned()'),
  # what a closure writes is not a definition of the variable outside
  'capture-out': (P, 'found.add(outside, Made::Of(vec![inside]));', ''),
  # an exported function is thought to be called by the program alone
@@ -49,4 +62,4 @@ path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
-# nested views 2
+# view enum 1
