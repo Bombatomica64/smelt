@@ -1,0 +1,24 @@
+{ f: [Function: f] }
+[ { f: [Function: f] } ]
+{ in: { f: [Function: f] } }
+{ f: [Function: twice] } [ { f: [Function: twice] } ]
+[ [Function: twice], [Function (anonymous)] ]
+[Function: twice]
+Map(1) { 't' => [Function: twice] }
+K { go: [Function: go], x: 1 } [ K { go: [Function: go], x: 1 } ]
+{ f: 's' }
+[Function: twice]
+[Function: twice] [ [Function: twice], 1 ]
+{ f: [Function: twice], n: 1 }
+[Function (anonymous)] { tag: 't' }
+{ a: [Function: twice], b: [Function: b] }
+{} 1 x
+1
+Plain {}
+K { go: [Function: go], x: 1 }
+late 1
+[ { f: 's' } ]
+[ { f: [ 1 ] } ]
+[ { f: { x: 1 } } ] { f: { x: 1 } }
+[ { f: [Function: f] } ] { f: [Function: f] }
+[ 'a', [Function (anonymous)] ]

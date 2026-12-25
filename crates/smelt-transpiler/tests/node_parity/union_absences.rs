@@ -16,3 +16,16 @@ fn a_union_keeps_each_absent_value() -> TestResult {
 fn a_computed_callee_takes_spread_arguments() -> TestResult {
     verify_node_parity("spread_through_computed_callees")
 }
+
+/// `switch (typeof v)` leaves each case the arms of its label, `null` under
+/// `"object"`, and the `default` what no label took.
+#[test]
+fn a_typeof_switch_narrows_a_nullable_union() -> TestResult {
+    verify_node_parity("typeof_switch_of_nullable_unions")
+}
+
+/// `typeof v === "number"` on a union that may also be `null` or `undefined`.
+#[test]
+fn a_typeof_guard_narrows_a_nullable_union() -> TestResult {
+    verify_node_parity("typeof_guards_of_nullable_unions")
+}
