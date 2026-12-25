@@ -956,14 +956,14 @@ impl FunctionEmitter<'_> {
             // async function), and awaiting the adapter must resolve —
             // or reject as `Err` — through that inner promise instead of
             // stringifying/extracting the promise value itself.
-            // `smelt_await_flatten` is an identity pass-through for every
-            // non-promise value, so already-settled plain results are
-            // unchanged; the flattened value is then extracted to the
-            // declared promise item type as before.
+            // `SmeltFuture::from_erased` answers that same promise seen at the
+            // declared item type, so its reactions run in the turn the
+            // callable's own promise gives them, and a promise already
+            // fulfilled with any other value.
             let converted_item =
                 self.extract_rendered(&RustExpr::path("smelt_flattened"), *item, scope)?;
             self.carrier_format(self.carrier()?, format_args!(
-                "SmeltFuture::from_future(Box::pin(async move {{ let smelt_flattened = smelt_await_flatten((smelt_result).into_smelt_unknown()).await?; Ok::<_, {ERROR_BOX}>({converted_item}) }}))", converted_item = converted_item.delimited()
+                "SmeltFuture::from_erased((smelt_result).into_smelt_unknown(), move |smelt_flattened| Ok::<_, {ERROR_BOX}>({converted_item}))", converted_item = converted_item.delimited()
             ))
         } else if rendered_return.shape() == RustShape::Erased {
             "smelt_result".to_owned()
