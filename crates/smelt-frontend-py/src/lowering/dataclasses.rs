@@ -225,8 +225,8 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             let init_only = self.init_only_type(&ann.annotation);
-            let field = fields.iter().find(|field| field.name == name);
-            let (ty, span) = match (init_only, field) {
+            let declared = fields.iter().find(|field| field.name == name);
+            let (ty, span) = match (init_only, declared) {
                 (Some(annotation), _) => (self.annotation_to_hir(annotation)?, self.span(ann.range)),
                 (None, Some(field)) => (self.field_type_on_class(class_sym, name).unwrap_or(field.ty), field.span),
                 (None, None) => continue,

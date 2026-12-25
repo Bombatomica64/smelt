@@ -38,9 +38,12 @@ pub(crate) fn compared_fields(mir: &Mir, class: Symbol) -> Option<Vec<MirField>>
         .class_mro(class)
         .into_iter()
         .filter_map(|name| find_class(mir, name))
-        .find_map(|found| match &found.kind {
-            smelt_hir::ClassKind::DataclassLike { compared, .. } => compared.as_ref(),
-            _ => None,
+        .find_map(|found| {
+            if let smelt_hir::ClassKind::DataclassLike { compared, .. } = &found.kind {
+                compared.as_ref()
+            } else {
+                None
+            }
         })?;
     let fields = effective_class_fields(mir, find_class(mir, class)?);
     let compared: Vec<MirField> = names

@@ -530,7 +530,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<(), SmeltError> {
         let span = self.span(aug.range);
         let current = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty, span });
-        if let Some(value) = self.augmented_value(current, aug, what, body, block)? {
+        if let Some(value) = self.augmented_value((current, what), aug, body, block)? {
             let set = body.push_expr(HirExpr { kind: ExprKind::GlobalSet { item, value }, ty, span });
             body.push_stmt_to_block(block, HirStmt::Expr(set));
         }
@@ -541,9 +541,8 @@ impl ModuleBuilder<'_> {
     /// holds `current`, or `None` when it updates that in place, in `block`.
     fn augmented_value(
         &mut self,
-        current: smelt_hir::ExprId,
+        (current, what): (smelt_hir::ExprId, &str),
         aug: &StmtAugAssign,
-        what: &str,
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {

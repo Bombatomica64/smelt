@@ -588,7 +588,9 @@ fn erased_callable_adapter(
         {
             crate::emitter::FunctionEmitter::inherited_copy(mir, context, function, owner)?
         }
-        _ => crate::emitter::FunctionEmitter::new(mir, context, function)?,
+        MethodReceiver::Instance | MethodReceiver::This | MethodReceiver::Static(..) => {
+            crate::emitter::FunctionEmitter::new(mir, context, function)?
+        }
     };
     let mut generics_erased = false;
     // The method as the source spells it, for the errors its arguments raise.

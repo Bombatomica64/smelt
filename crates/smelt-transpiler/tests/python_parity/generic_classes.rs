@@ -125,8 +125,8 @@ fn the_members_of_a_generic_class_keep_its_type_arguments() -> TestResult {
 fn what_a_generic_base_gives_has_the_types_of_the_class() -> TestResult {
     for name in ["generic_class_members", "dataclass_equality_by_class"] {
         let fixture = utf8_path(&python_fixtures()?.join(format!("{name}.py")))?;
-        let report = smelt(&["typedness-report", &fixture, "--format", "json"])?;
-        let report: serde_json::Value = serde_json::from_str(&report)?;
+        let text = smelt(&["typedness-report", &fixture, "--format", "json"])?;
+        let report: serde_json::Value = serde_json::from_str(&text)?;
         for kind in ["values", "reads", "calls"] {
             let erased = report
                 .pointer(&format!("/total/{kind}/erased"))

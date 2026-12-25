@@ -11,7 +11,9 @@ fn class_named<'a>(ctx: &'a HirCtx, name: &str) -> Result<&'a smelt_hir::Class, 
         .items
         .iter()
         .find_map(|item| match item {
-            Item::Class(class) if ctx.krate.symbols.get(class.name) == Some(name) => Some(class),
+            Item::Class(class) if ctx.krate.symbols.get(class.name) == Some(name) => {
+                Some(class.as_ref())
+            }
             _ => None,
         })
         .ok_or_else(|| format!("no class named `{name}`"))

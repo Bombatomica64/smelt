@@ -80,19 +80,21 @@ fn an_init_of_every_kind_of_class_can_be_a_method() -> TestResult {
     let init = "\n    def __init__(self) -> None:\n        self.setup()\n";
     let cases = [
         (
-            setup("class Base(Exception)", "base") + init,
+            format!("{}{init}", setup("class Base(Exception)", "base")),
             setup("class Sub(Base)", "sub"),
         ),
         (
-            "from typing import Generic, TypeVar\nT = TypeVar(\"T\")\n".to_owned()
-                + &setup("class Base(Generic[T])", "base")
-                + init,
+            format!(
+                "from typing import Generic, TypeVar\nT = TypeVar(\"T\")\n{}{init}",
+                setup("class Base(Generic[T])", "base")
+            ),
             setup("class Sub(Base[int])", "sub"),
         ),
         (
-            "from dataclasses import dataclass\n@dataclass\n".to_owned()
-                + &setup("class Base", "base")
-                + "\n    def __post_init__(self) -> None:\n        self.setup()\n",
+            format!(
+                "from dataclasses import dataclass\n@dataclass\n{}\n    def __post_init__(self) -> None:\n        self.setup()\n",
+                setup("class Base", "base")
+            ),
             setup("class Sub(Base)", "sub"),
         ),
     ];

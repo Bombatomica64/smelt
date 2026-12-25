@@ -1660,7 +1660,9 @@ fn class_item<'a>(ctx: &'a HirCtx, name: &str) -> Result<&'a smelt_hir::Class, S
         .items
         .iter()
         .find_map(|candidate| match candidate {
-            Item::Class(class) if ctx.krate.symbols.get(class.name) == Some(name) => Some(class),
+            Item::Class(class) if ctx.krate.symbols.get(class.name) == Some(name) => {
+                Some(class.as_ref())
+            }
             _ => None,
         })
         .ok_or_else(|| format!("expected class item '{name}'"))

@@ -628,8 +628,8 @@ pub(crate) fn emit_reference_record_storage(
                     // object is the cell the view roots at
                     // (`crate::class_widening`, `crate::view_retarget`).
                     fn_writer.line("::std::ptr::eq(self.smelt_identity(), other.smelt_identity())");
-                } else if let Some(contents) = &contents {
-                    fn_writer.line(contents.clone());
+                } else if let Some(body) = &contents {
+                    fn_writer.line(body.clone());
                 } else if context.strays().stands_in(*declared_name) {
                     // One of them may stand in for the other
                     // (`crate::stray_storage::records`).

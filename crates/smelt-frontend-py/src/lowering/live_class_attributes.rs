@@ -156,7 +156,7 @@ impl ModuleBuilder<'_> {
 
     /// Read the class attribute `name` of `class` itself: its value, or while
     /// it has none the next class's. `None` when no class gives one.
-    fn class_attribute_read(&mut self, class: Symbol, name: Symbol, span: Span, body: &mut Body) -> Option<smelt_hir::ExprId> {
+    fn class_attribute_read(&self, class: Symbol, name: Symbol, span: Span, body: &mut Body) -> Option<smelt_hir::ExprId> {
         let given = self.class_mro(class).into_iter().filter_map(|owner| self.class_item_named(owner)?.static_fields.iter().find(|field| field.name == name).cloned()).collect::<Vec<_>>();
         let settled = given.iter().position(|field| self.absent_storage(field).is_none())?;
         let mut value = Self::class_variable_read(given.get(settled)?, span, body)?;

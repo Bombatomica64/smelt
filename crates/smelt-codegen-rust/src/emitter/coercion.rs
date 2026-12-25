@@ -1277,6 +1277,14 @@ impl FunctionEmitter<'_> {
                         "if let SmeltUnknown::Object(smelt_values) = {smelt_owned_text} {{ SmeltJsMap::from_iter(smelt_values.into_iter().map(|(smelt_key, smelt_value)| ({key_text}, {item_text}))) }} else {{ SmeltJsMap::new() }}", smelt_owned_text = smelt_owned_text.delimited(), key_text = key_text.delimited(), item_text = item_text.delimited()
                     ))));
                 }
+                // A record keyed by another type recovers through its own
+                // impl, which hands a carried dictionary back as it is.
+                if self.dict_uses_smelt_record(*key) {
+                    let target_text = self.rendered_type(target)?;
+                    return Ok(RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(
+                        "<{target_text} as SmeltFromUnknown>::smelt_from_unknown({smelt_owned_text})", smelt_owned_text = smelt_owned_text.delimited()
+                    ))));
+                }
                 Ok(RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(
                     "if let SmeltUnknown::Object(smelt_values) = {smelt_owned_text} {{ smelt_values.into_iter().map(|(smelt_key, smelt_value)| ({key_text}, {item_text})).collect::<::indexmap::IndexMap<_, _>>() }} else {{ ::indexmap::IndexMap::new() }}", smelt_owned_text = smelt_owned_text.delimited(), key_text = key_text.delimited(), item_text = item_text.delimited()
                 ))))

@@ -624,7 +624,7 @@ impl ModuleBuilder<'_> {
                     format!("this assignment changes the type of class variable `{}`", attr.attr),
                 ));
             }
-            self.store_class_variable(store, stored, span, body, block);
+            self.store_class_variable(store, (stored, span), body, block);
             Ok(())
         })();
         Some(result)
@@ -651,19 +651,19 @@ impl ModuleBuilder<'_> {
             };
             // A value updated in place is still stored: from now on the class
             // has its own.
-            let updated = match self.augmented_value(current, aug, "class variable", body, block)? {
+            let updated = match self.augmented_value((current, "class variable"), aug, body, block)? {
                 None if store.present.is_none() => return Ok(()),
                 None => current,
                 Some(value) => value,
             };
-            self.store_class_variable(store, updated, span, body, block);
+            self.store_class_variable(store, (updated, span), body, block);
             Ok(())
         })();
         Some(result)
     }
 
     /// Store `value` where `store` says.
-    fn store_class_variable(&self, store: ClassVariableStore, value: smelt_hir::ExprId, span: Span, body: &mut Body, block: smelt_hir::BlockId) {
+    fn store_class_variable(&self, store: ClassVariableStore, (value, span): (smelt_hir::ExprId, Span), body: &mut Body, block: smelt_hir::BlockId) {
         let kept = store.present.map_or(value, |present| self.beside_absence_value(value, present, body));
         let ty = store.present.unwrap_or(store.ty);
         let set = body.push_expr(HirExpr { kind: ExprKind::GlobalSet { item: store.item, value: kept }, ty, span });

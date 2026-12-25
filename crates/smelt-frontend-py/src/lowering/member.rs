@@ -52,7 +52,7 @@ impl ModuleBuilder<'_> {
         });
         // A class with no parameter says those of its bases (`Ints.of(1)` of a
         // `Box[int]`); the arguments of the call say a generic class's own.
-        let receiver = if self.class_params(class).is_empty() { Some(self.own_class_type(class)) } else { None };
+        let receiver = self.class_params(class).is_empty().then(|| self.own_class_type(class));
         let label = format!("method '{}'", attr.attr);
         let (args, mut solved) = self.bound_member_args(call, MemberCallee { item: Some(item_id), label: &label, is_bound: false, receiver }, body)?;
         solved.params = type_params;

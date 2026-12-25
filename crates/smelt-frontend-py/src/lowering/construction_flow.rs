@@ -175,7 +175,7 @@ impl<'a> Construction<'a> {
             }
             // A dataclass's own stores every field.
             if sketch.is_dataclass {
-                let is_field = self.mro.iter().skip(owner).filter_map(|above| self.program.sketches.get(*above)?.fields.get(self.name)).next() == Some(&true);
+                let is_field = self.mro.iter().skip(owner).find_map(|above| self.program.sketches.get(*above)?.fields.get(self.name)) == Some(&true);
                 let built = if is_field { Presence::Set } else { now };
                 let Some((definer, finish)) = self.function(0, |function| function.name.as_str() == "__post_init__") else {
                     return Some(built);

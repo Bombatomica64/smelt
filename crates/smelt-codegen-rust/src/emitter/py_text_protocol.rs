@@ -117,7 +117,8 @@ pub(crate) fn object_text_impl_text(
                     "let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{name}Inner{args}>>() {{ Ok(smelt_cell) => return SmeltPyRepr::{method}(&{name}(smelt_cell)), Err(smelt_other) => smelt_other }}; "
                 )
             })
-            .collect::<String>();
+            .collect::<Vec<_>>()
+            .concat();
         format!("let smelt_any = self.0.clone().smelt_any(); {probes}let _ = smelt_any; {own}")
     };
     let str_call = match str_method {

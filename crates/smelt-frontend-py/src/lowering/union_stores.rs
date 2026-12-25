@@ -14,7 +14,7 @@ const UNION_VALUE: &str = "__smelt$value";
 
 /// `name`, read at `range`.
 fn name_at(name: &str, range: TextRange) -> Expr {
-    Expr::Name(ruff_python_ast::ExprName { node_index: Default::default(), range, id: name.into(), ctx: ruff_python_ast::ExprContext::Load })
+    Expr::Name(ruff_python_ast::ExprName { node_index: ruff_python_ast::AtomicNodeIndex::default(), range, id: name.into(), ctx: ruff_python_ast::ExprContext::Load })
 }
 
 impl ModuleBuilder<'_> {
@@ -29,7 +29,7 @@ impl ModuleBuilder<'_> {
         match self.ctx.krate.types.get(Self::expr_ty(body, receiver)) {
             Some(Type::Union(members)) => {
                 let classes = members.clone();
-                Some(self.store_on_union_member(stmt, attribute, (receiver, &classes), body, block))
+                Some(self.store_on_union_member((stmt, attribute), (receiver, &classes), body, block))
             }
             _ => None,
         }
@@ -46,8 +46,7 @@ impl ModuleBuilder<'_> {
     /// of `members`, as a store on the member it holds.
     fn store_on_union_member(
         &mut self,
-        stmt: &Stmt,
-        attribute: &ruff_python_ast::ExprAttribute,
+        (stmt, attribute): (&Stmt, &ruff_python_ast::ExprAttribute),
         (receiver, members): (smelt_hir::ExprId, &[TypeId]),
         body: &mut Body,
         block: smelt_hir::BlockId,
@@ -78,7 +77,7 @@ impl ModuleBuilder<'_> {
             *stored.value = name_at(UNION_MEMBER, stored.value.range());
         }
         names.push((UNION_MEMBER, self.scope.locals.remove(UNION_MEMBER)));
-        let result = self.on_each_member((receiver, members), span, body, block, |this, inner, branch| this.statement_in_block(&written, inner, branch));
+        let result = self.on_each_member((receiver, members), body, block, |this, inner, branch| this.statement_in_block(&written, inner, branch));
         for (name, outer) in names {
             match outer {
                 Some(local) => self.scope.locals.insert(name.to_owned(), local),
@@ -93,11 +92,11 @@ impl ModuleBuilder<'_> {
     fn on_each_member(
         &mut self,
         (value, members): (smelt_hir::ExprId, &[TypeId]),
-        span: Span,
         body: &mut Body,
         block: smelt_hir::BlockId,
         mut lower: impl FnMut(&mut Self, &mut Body, smelt_hir::BlockId) -> Result<(), SmeltError>,
     ) -> Result<(), SmeltError> {
+        let span = Self::expr_span(body, value);
         let union_ty = Self::expr_ty(body, value);
         let bool_ty = self.intern_type(Type::Bool);
         let split = self.bind_temporary(value, span, body, block);

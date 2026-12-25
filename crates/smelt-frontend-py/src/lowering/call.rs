@@ -727,19 +727,19 @@ impl ModuleBuilder<'_> {
     /// [`Self::member_call_args`], with what the call binds the type parameters
     /// to that the receiver leaves open: the method's own, and a constructor's
     /// class's.
-    pub(crate) fn bound_member_args(
+    fn bound_member_args(
         &mut self,
         call: &ruff_python_ast::ExprCall,
         callee: MemberCallee<'_>,
         body: &mut Body,
     ) -> Result<(Vec<smelt_hir::ExprId>, Instantiation), SmeltError> {
-        let function = callee.item.and_then(|item| match self.item_ref(item) {
+        let resolved = callee.item.and_then(|item| match self.item_ref(item) {
             Item::Function(function) => Some(function.clone()),
             _ => None,
         });
         // Asked of the callee's own parameters: a generic function that builds
         // `Box(x)` may name its parameter `T` as the class does.
-        let is_generic = function.as_ref().is_some_and(|found| {
+        let is_generic = resolved.as_ref().is_some_and(|found| {
             let open = Instantiation::new(self.member_type_params(found));
             found.params.iter().any(|param| self.mentions_unbound(param.ty, &open))
         });
@@ -752,7 +752,7 @@ impl ModuleBuilder<'_> {
         }
         let label = callee.label;
         let span = self.span(call.range());
-        let Some(function) = function else {
+        let Some(function) = resolved else {
             return Err(SmeltError::unsupported(span, format!("{label} takes no keyword arguments")));
         };
         let receiver = self.unwritten_parameters(&function, callee.is_bound);
@@ -974,8 +974,10 @@ impl ModuleBuilder<'_> {
             func @ Expr::Attribute(_) => self.nested_class_path(func),
             // `Stack[str]()`: the class at the type arguments given.
             Expr::Subscript(subscript) => {
-                let class = expr_type_name(&subscript.value).filter(|name| !self.scope.locals.contains_key(*name)).map(str::to_owned);
-                let class = class.filter(|name| self.items.get(name).is_some_and(|item| matches!(self.item_ref(*item), Item::Class(_))));
+                let class = expr_type_name(&subscript.value)
+                    .filter(|name| !self.scope.locals.contains_key(*name))
+                    .map(str::to_owned)
+                    .filter(|name| self.items.get(name).is_some_and(|item| matches!(self.item_ref(*item), Item::Class(_))));
                 if class.is_some() {
                     given = Some(self.annotation_to_hir(&call.func)?);
                 }
@@ -1756,13 +1758,13 @@ impl ModuleBuilder<'_> {
         };
         let callee = MemberCallee { item: Some(dispatch.item), label: &format!("method '{method}'"), is_bound: true, receiver: Some(receiver_ty) };
         let (args, solution) = self.bound_member_args(call, callee, body)?;
-        let called = self.protocol_method_expr(ProtocolMethodCall { receiver, method: method.to_owned(), args }, body)?;
+        let answer = self.protocol_method_expr(ProtocolMethodCall { receiver, method: method.to_owned(), args }, body)?;
         // What the arguments say of the method's own type parameters.
-        let result = self.instantiate(Self::expr_ty(body, called), &solution);
-        if let Some(expr) = usize::try_from(called.0).ok().and_then(|index| body.exprs.get_mut(index)) {
+        let result = self.instantiate(Self::expr_ty(body, answer), &solution);
+        if let Some(expr) = usize::try_from(answer.0).ok().and_then(|index| body.exprs.get_mut(index)) {
             expr.ty = result;
         }
-        Ok(Some(called))
+        Ok(Some(answer))
     }
 
     /// The signature of `method` on a protocol-typed receiver, when the

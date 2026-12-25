@@ -180,9 +180,12 @@ impl Instantiations {
             .types
             .all()
             .iter()
-            .filter_map(|ty| match ty {
-                Type::TypeParam { name } => Some(*name),
-                _ => None,
+            .filter_map(|ty| {
+                if let Type::TypeParam { name } = ty {
+                    Some(*name)
+                } else {
+                    None
+                }
             })
             .collect();
         let bindings = collect_bindings_from_types_in_scope(

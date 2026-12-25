@@ -107,16 +107,16 @@ impl ModuleBuilder<'_> {
         if level == 0 {
             return module.to_owned();
         }
-        let package = match self.program_module_name() {
-            Some(name) => {
+        let package = self.program_module_name().map_or_else(
+            || package_name_from_path(&self.path),
+            |name| {
                 let is_package = Path::new(&self.path).file_stem().is_some_and(|stem| stem == "__init__");
                 let above = usize::try_from(level).unwrap_or(usize::MAX).saturating_sub(usize::from(is_package));
                 let parts: Vec<&str> = name.split('.').collect();
                 let kept = parts.len().saturating_sub(above);
                 Some(parts.into_iter().take(kept).collect::<Vec<_>>().join(".")).filter(|package| !package.is_empty())
-            }
-            None => package_name_from_path(&self.path),
-        };
+            },
+        );
         match (package, module.is_empty()) {
             (Some(package_name), true) => package_name,
             (Some(package_name), false) => format!("{package_name}.{module}"),

@@ -469,7 +469,9 @@ fn class_named<'a>(
         .items
         .iter()
         .find_map(|item| match ctx.krate.items.get(item.0 as usize)? {
-            Item::Class(class) if ctx.krate.names.get(class.name) == Some(name) => Some(class),
+            Item::Class(class) if ctx.krate.names.get(class.name) == Some(name) => {
+                Some(class.as_ref())
+            }
             _ => None,
         })
         .ok_or_else(|| format!("missing class `{name}`"))

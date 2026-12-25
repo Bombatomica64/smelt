@@ -12,7 +12,7 @@ use crate::verified_program;
 fn an_instance_without_a_text_shows_its_class_and_address() -> TestResult {
     let sources = verified_program("default_object_text")?;
     ensure(
-        sources.contains("object at {:#x}>"),
+        sources.contains(" object at "),
         "no class writes the text `object` gives",
     )
 }

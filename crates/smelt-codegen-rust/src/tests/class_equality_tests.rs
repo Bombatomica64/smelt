@@ -42,7 +42,10 @@ class Data:
         py_frontend::to_hir(&program, FileId(0), &mut ctx).is_ok(),
         "HIR: {body}"
     );
-    let mir = smelt_mir::lower_hir(&ctx.krate).expect("MIR lowering");
+    let lowered = smelt_mir::lower_hir(&ctx.krate);
+    let Ok(mir) = lowered else {
+        panic!("MIR: {body}");
+    };
     let mut names: Vec<String> = identity_equal_classes(&mir)
         .into_iter()
         .map(|symbol| mir.symbols.get(symbol).unwrap_or("?").to_owned())

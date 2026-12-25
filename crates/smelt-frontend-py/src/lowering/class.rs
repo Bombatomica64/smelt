@@ -70,8 +70,11 @@ type ProtocolMembers = (Vec<(Symbol, MethodSig)>, Vec<(Symbol, Field)>);
 
 /// A method as a protocol compares it: its receiver left out.
 struct MemberSignature {
+    /// Its name.
     name: Symbol,
+    /// The types it takes.
     params: Vec<TypeId>,
+    /// The type it gives.
     return_ty: TypeId,
 }
 
@@ -375,11 +378,11 @@ impl ModuleBuilder<'_> {
                             ),
                         )
                     })?;
-                let args = match base_expr {
+                let given = match base_expr {
                     Expr::Subscript(base) => self.type_arguments(&base.slice)?,
                     _ => Vec::new(),
                 };
-                bases.protocol_parents.push(smelt_hir::InterfaceHeritage { parent: self.intern_name(&parent), args });
+                bases.protocol_parents.push(smelt_hir::InterfaceHeritage { parent: self.intern_name(&parent), args: given });
             }
             return Ok(bases);
         }
@@ -1003,8 +1006,8 @@ impl ModuleBuilder<'_> {
             ClassKind::DataclassLike { .. } => Some(self.dataclass_members(class, class_sym, fields)?),
             _ => None,
         };
-        if let Some(members) = members.as_ref().filter(|_| !writes_init(class)) {
-            let generated = self.synthesize_dataclass_init((class_sym, class_ty), members, span)?;
+        if let Some(taken) = members.as_ref().filter(|_| !writes_init(class)) {
+            let generated = self.synthesize_dataclass_init((class_sym, class_ty), taken, span)?;
             hir_module.items.push(generated);
             let init_id = if self.has_method_init(class_name_str) {
                 method_ids.push(generated);
@@ -1064,15 +1067,15 @@ impl ModuleBuilder<'_> {
             constructor_id = Some(init_id);
             hir_module.items.push(init_id);
         }
-        if let Some(members) = members {
+        if let Some(shown) = members {
             if let ClassKind::DataclassLike { compared, .. } = &mut kind {
-                *compared = generates_equality(class).then(|| compared_members(&members));
+                *compared = generates_equality(class).then(|| compared_members(&shown));
             }
             let has_repr = self
                 .class_methods
                 .get(class_name_str)
                 .is_some_and(|methods| methods.contains_key("__repr__"));
-            if !has_repr && let Some(repr_id) = self.synthesize_dataclass_repr((class_sym, class_ty), &members, span)? {
+            if !has_repr && let Some(repr_id) = self.synthesize_dataclass_repr((class_sym, class_ty), &shown, span)? {
                 method_ids.push(repr_id);
                 hir_module.items.push(repr_id);
                 self.class_methods
