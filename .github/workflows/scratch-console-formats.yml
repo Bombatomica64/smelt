@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 5193ba876c1d625dfe2bc98647d3d752ec9c237a
+          ref: cd95bc1bd48d5e4122302362f05bedb219cd6081
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -91,4 +91,4 @@ jobs:
 # round 12
 # round 13
 # round 14
-# round 15
+# round 16

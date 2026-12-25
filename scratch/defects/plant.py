@@ -13,7 +13,7 @@ DEFECTS = {
  # a write of a module's variable
  'global-set': (P, 'found.add(Slot::Global(*global), reader.operand(given));', 'let _ = (found, global, given, reader);'),
  # the compatibility forms make no percent sign
- 'nfkc': (P, 'StringNormalizeForm::Nfc | StringNormalizeForm::Nfd', '_'),
+ 'nfkc': (P, 'StringNormalizeForm::Nfc | StringNormalizeForm::Nfd', 'StringNormalizeForm::Nfc | StringNormalizeForm::Nfd | StringNormalizeForm::Nfkc | StringNormalizeForm::Nfkd'),
  # the separator of a join
  'separator': (P, 'self.items(items).with(self.operand(separator))', '{ let _ = separator; self.items(items) }'),
  # a list that others hold

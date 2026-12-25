@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        name: [ capture-out, exported, arguments, global-set, nfkc, separator, lists, caught ]
+        name: [ nfkc ]
     steps:
       - uses: actions/checkout@v6
         with:
