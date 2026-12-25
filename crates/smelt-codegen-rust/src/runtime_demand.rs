@@ -1034,8 +1034,17 @@ impl RuntimeDemand {
         if views.has_converted_fields() || unnamed {
             demand.add(Need::Unknown);
         }
-        if !crate::stray_storage::StrayPlan::of(mir, &views).is_empty() {
+        let strays = crate::stray_storage::StrayPlan::of(mir, &views);
+        if !strays.is_empty() {
             demand.add(Need::Strays);
+        }
+        // A dictionary kept beside an object is kept as the object it is.
+        if strays.kept_types(mir).into_iter().any(|kept| {
+            mir.types
+                .get(kept)
+                .is_some_and(|ty| type_holds(mir, ty, |part| matches!(part, Type::Dict(..))))
+        }) {
+            demand.add(Need::LiveDicts);
         }
         if converts_int32_values(mir, &views, &demand) {
             demand.add(Need::Int32Values);

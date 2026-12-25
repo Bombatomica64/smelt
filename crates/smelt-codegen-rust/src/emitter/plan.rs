@@ -103,8 +103,10 @@ impl RepresentationPlan {
         // (`decide_call_monomorphization`), so the links stay settled.
         let mut decided_calls = call_decision::decide_calls(mir, &context)?;
         let list_links = list_links::settle(mir, &context, &decided_calls)?;
-        if list_links.links {
-            context.demand = context.demand.with_need(Need::ListLinks);
+        if list_links.links || !list_links.functions.is_empty() {
+            if list_links.links {
+                context.demand = context.demand.with_need(Need::ListLinks);
+            }
             context.linked_functions.clone_from(&list_links.functions);
             let linked = call_decision::decide_calls(mir, &context)?;
             debug_assert!(

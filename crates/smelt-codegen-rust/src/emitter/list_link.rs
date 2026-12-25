@@ -7,7 +7,8 @@ use crate::rust::RustExpr;
 /// The `SmeltFromUnknown` impls of the function types a linked list holds
 /// (`crate::list_links`, "Functions as elements"): the extraction every other
 /// site inlines, once per callable type, so a tuple or a nested list of
-/// functions converts through the trait too.
+/// functions converts through the trait too. So are those a kept value holds
+/// (`crate::stray_storage`).
 pub(crate) fn emit_linked_function_impls(
     mir: &Mir,
     context: &EmitContext,
@@ -18,6 +19,12 @@ pub(crate) fn emit_linked_function_impls(
     };
     let host_emitter = FunctionEmitter::for_generated_item(mir, context, host, HashSet::new())?;
     let scope = RenderScope::lexical(HashSet::new());
+    // Only a linked list asks an element its kind.
+    let kind = if context.demand().has(Need::ListLinks) {
+        "    const LIST_ITEM_KIND: &'static str = \"function\";\n"
+    } else {
+        ""
+    };
     // Two source signatures may share one Rust type, which takes one impl.
     let mut written = HashSet::new();
     let mut functions = context.linked_functions().iter().collect::<Vec<_>>();
@@ -32,7 +39,7 @@ pub(crate) fn emit_linked_function_impls(
         let extracted =
             host_emitter.extract_rendered(&RustExpr::path("value"), *function, &scope)?;
         output.push_str(&format!(
-            "impl SmeltFromUnknown for {target} {{\n    const LIST_ITEM_KIND: &'static str = \"function\";\n    fn smelt_from_unknown(value: SmeltUnknown) -> Self {{ {extracted} }}\n}}\n",
+            "impl SmeltFromUnknown for {target} {{\n{kind}    fn smelt_from_unknown(value: SmeltUnknown) -> Self {{ {extracted} }}\n}}\n",
             extracted = extracted.delimited(),
         ));
     }
