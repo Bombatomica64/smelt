@@ -217,6 +217,9 @@ declare_needs! {
     UrlThrowing,
     /// A keyed write in a `try` that may run a setter (`Rvalue::KeyedAccessorSet`).
     GuardedWrite,
+    /// A property the value of a class keeps for a view of the class
+    /// (`crate::stray_storage`).
+    SideProperties,
     /// A `checked` typed-array view construction, which throws `RangeError`.
     TypedArrayViewChecked,
     /// A string repeated a count of times JavaScript may reject.
@@ -1144,6 +1147,10 @@ impl RuntimeDemand {
         let strays = crate::stray_storage::StrayPlan::of(mir, &views);
         if !strays.is_empty() {
             demand.add(Need::Strays);
+            if strays.sides_keep() {
+                demand.add(Need::SideProperties);
+                demand.add(Need::ClassValue);
+            }
         }
         // A dictionary kept beside an object is kept as the object it is.
         if strays.kept_types(mir).into_iter().any(|kept| {

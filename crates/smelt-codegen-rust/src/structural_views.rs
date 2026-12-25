@@ -157,8 +157,10 @@
 //! per class, `ConfigSmeltStaticSide`, whose accessors read and store that
 //! storage through the converting guards. The frontend lowers the class name
 //! at the slot's type; [`static_side_shares`] says when every property of the
-//! target is such a static. A target naming a static method, a `readonly`
-//! static or a getter keeps the field-wise conversion.
+//! target is such a static, or an optional one the class has no static for: what is
+//! assigned to that is kept by the class value (`crate::stray_storage`). A target
+//! naming a static method, a `readonly` static or a getter keeps the field-wise
+//! conversion.
 #![expect(
     clippy::redundant_pub_crate,
     reason = "view planning is shared by classification, the storage emitters and the function emitter"
@@ -766,17 +768,124 @@ fn static_side_fields(mir: &Mir, class: Symbol) -> HashMap<Symbol, TypeId> {
 /// Whether the class `class`, as an object, can be viewed as the shape
 /// `target`: every property `target` declares is a static field of the class
 /// that a view reaches ([`static_side_fields`]), at the same type or a
-/// narrower one ([`seen_in_place`]).
+/// narrower one ([`seen_in_place`]), or an optional one the class may be given
+/// ([`side_may_lack`]).
 pub(crate) fn static_side_shares(mir: &Mir, class: Symbol, target: Symbol) -> bool {
-    let Some(shape) = is_viewable_shape(mir, target) else {
+    let Some(properties) = static_side_properties(mir, class, target) else {
         return false;
     };
-    let held = static_side_fields(mir, class);
-    let wanted = crate::classes::effective_interface_fields(mir, shape);
-    let properties = wanted
+    let (held, lacking): (Vec<_>, Vec<_>) = properties.iter().partition(|(_, held)| held.is_some());
+    seen_in_place(
+        &mir.types,
+        held.iter().map(|(field, held)| (*held, field.ty)),
+    ) && lacking
         .iter()
-        .map(|field| (held.get(&field.name).copied(), field.ty));
-    seen_in_place(&mir.types, properties)
+        .all(|(field, _)| side_may_lack(mir, class, (target, field)))
+}
+
+/// The properties of the shape `target`, each with the type the class `class`, as an
+/// object, stores it at: `None` for one that is no static of the class.
+pub(crate) fn static_side_properties(
+    mir: &Mir,
+    class: Symbol,
+    target: Symbol,
+) -> Option<Vec<(MirField, Option<TypeId>)>> {
+    let held = static_side_fields(mir, class);
+    let wanted = crate::classes::effective_interface_fields(mir, is_viewable_shape(mir, target)?);
+    Some(
+        wanted
+            .into_iter()
+            .map(|field| {
+                let held = held.get(&field.name).copied();
+                (field, held)
+            })
+            .collect(),
+    )
+}
+
+/// Whether the class `class` has no property `field` until one is assigned: the shape
+/// `target` has it optional, at a type that names no parameter, and neither the class
+/// nor a class it extends declares a static of that name. Every function has a `name`.
+fn side_may_lack(mir: &Mir, class: Symbol, (target, field): (Symbol, &MirField)) -> bool {
+    let text = mir.symbols.source(field.name).unwrap_or_default();
+    let declares = |own: Symbol| {
+        crate::classes::find_class(mir, own).is_some_and(|found| {
+            found
+                .static_fields
+                .iter()
+                .any(|held| held.name == field.name)
+        }) || mir.functions.iter().any(|function| {
+            matches!(
+                function.origin,
+                smelt_mir::HirOrigin::ClassStaticMethod { class: owner, method, .. }
+                    if owner == own && mir.symbols.source(method) == Some(text)
+            )
+        })
+    };
+    matches!(
+        mir.types.get(field.ty),
+        Some(Type::Optional(_, smelt_hir::Absence::Undefined))
+    ) && !matches!(
+        text,
+        "name" | "length" | "prototype" | "caller" | "arguments"
+    ) && record_type_params(mir, target).is_empty()
+        && !mir
+            .class_mro(class)
+            .into_iter()
+            .chain([class])
+            .any(declares)
+}
+
+/// The shapes each class is read as an object of. One with a property the class lacks
+/// is left out, and gets a copy, where another shape the class is seen as has that
+/// property at a type that does not fit ([`absent_edges_refused`] asks the same of a
+/// record: a class is one more object, built with its statics).
+fn static_side_views(
+    mir: &Mir,
+    edges: &BTreeSet<(usize, usize)>,
+    order: &[Symbol],
+    position: &HashMap<Symbol, usize>,
+) -> Vec<(Symbol, Symbol)> {
+    let mut found: Vec<(Symbol, Symbol)> = Vec::new();
+    for_each_static_side_view(mir, |class, shape| {
+        if !found.contains(&(class, shape)) {
+            found.push((class, shape));
+        }
+    });
+    let mut targets: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (from, to) in edges {
+        targets.entry(*from).or_default().push(*to);
+    }
+    let stands = |(class, shape): &(Symbol, Symbol)| {
+        let absent: Vec<(Symbol, TypeId)> = static_side_properties(mir, *class, *shape)
+            .into_iter()
+            .flatten()
+            .filter(|(_, held)| held.is_none())
+            .map(|(field, _)| (field.name, field.ty))
+            .collect();
+        if absent.is_empty() {
+            return true;
+        }
+        let first = found
+            .iter()
+            .filter(|(own, _)| own == class)
+            .filter_map(|(_, seen)| position.get(seen).copied());
+        reachable(first, &targets)
+            .into_iter()
+            .filter_map(|index| order.get(index))
+            .all(|seen| fits_absent(mir, &absent, *seen))
+    };
+    found.iter().filter(|view| stands(view)).copied().collect()
+}
+
+/// Whether the record `other` declares none of the properties `absent`, or each at a
+/// type that widens to the one given or is widened by it.
+fn fits_absent(mir: &Mir, absent: &[(Symbol, TypeId)], other: Symbol) -> bool {
+    absent.iter().all(|(name, wanted)| {
+        crate::classify::record_field_type(mir, other, *name).is_none_or(|ty| {
+            field_access(mir, ty, *wanted).is_some() || field_access(mir, *wanted, ty).is_some()
+        })
+    })
 }
 
 /// Call `found(class, target)` for every place a class is read as an object of
@@ -903,8 +1012,9 @@ fn settle_open_edges(
 ///
 /// - each record they are built as fits the target: it declares no `b`, or one
 ///   that the target's widens;
-/// - no class is seen as one of those records and lacks a static `b`: the view of a
-///   static side has no object to keep the property beside;
+/// - each class seen as one of those records fits the target in the same way: a
+///   class is an object built with its statics, and is seen as every record it is
+///   read as and those they lead to;
 /// - each record they are seen as, where `b` may be written, declares no `b`, or
 ///   one that widens to the target's or is widened by it.
 ///
@@ -920,6 +1030,7 @@ fn absent_edges_refused(
     mir: &Mir,
     edges: &BTreeSet<(usize, usize)>,
     name_at: &impl Fn(usize) -> Option<Symbol>,
+    position: &HashMap<Symbol, usize>,
 ) -> BTreeSet<(usize, usize)> {
     let mut sources: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut targets: HashMap<usize, Vec<usize>> = HashMap::new();
@@ -937,33 +1048,36 @@ fn absent_edges_refused(
         let (Some(from), Some(to)) = (name_at(edge.0), name_at(edge.1)) else {
             continue;
         };
-        let absent: Vec<ViewedField> = view_instance(mir, from, to)
+        let absent: Vec<(Symbol, TypeId)> = view_instance(mir, from, to)
             .into_iter()
             .flat_map(|instance| instance.fields)
             .filter(|field| field.held.is_none() && field.code.is_none())
+            .map(|field| (field.name, field.wanted))
             .collect();
         if absent.is_empty() {
             continue;
         }
         let (built, seen) = known.entry(edge.0).or_insert_with(|| {
             let built = reachable([edge.0], &sources);
-            let seen = reachable(built.iter().copied(), &targets);
+            // A class seen as one of them is seen as whatever else it is read as.
+            let sides: HashSet<Symbol> = statics
+                .iter()
+                .filter(|(_, shape)| position.get(shape).is_some_and(|at| built.contains(at)))
+                .map(|(class, _)| *class)
+                .collect();
+            let of_sides = statics
+                .iter()
+                .filter(|(class, _)| sides.contains(class))
+                .filter_map(|(_, shape)| position.get(shape).copied());
+            let seen = reachable(built.iter().copied().chain(of_sides), &targets);
             (records(built), records(seen))
         });
-        let fits = |other: Symbol| {
-            absent.iter().all(|field| {
-                crate::classify::record_field_type(mir, other, field.name).is_none_or(|ty| {
-                    field_access(mir, ty, field.wanted).is_some()
-                        || field_access(mir, field.wanted, ty).is_some()
-                })
-            })
-        };
         let class_lacks = statics
             .iter()
             .any(|(class, shape)| built.contains(shape) && !static_side_shares(mir, *class, to));
         if class_lacks
             || built.iter().any(|own| *own != to && !shares(mir, *own, to))
-            || seen.iter().any(|other| !fits(*other))
+            || seen.iter().any(|other| !fits_absent(mir, &absent, *other))
         {
             refused.insert(*edge);
         }
@@ -1107,9 +1221,12 @@ impl StructuralViews {
                 .filter_map(|record| position.get(&record).map(|index| (*index, *index))),
         );
         let name_at = |index: usize| order.get(index).copied();
-        for refused in
-            absent_edges_refused(mir, &edges.union(&open_edges).copied().collect(), &name_at)
-        {
+        for refused in absent_edges_refused(
+            mir,
+            &edges.union(&open_edges).copied().collect(),
+            &name_at,
+            &position,
+        ) {
             trace_refused(mir, name_at(refused.0), name_at(refused.1));
             edges.remove(&refused);
             open_edges.remove(&refused);
@@ -1122,7 +1239,7 @@ impl StructuralViews {
             subclasses: &subclasses,
         };
         if records.add_edges(&mut edges) {
-            for refused in absent_edges_refused(mir, &edges, &name_at) {
+            for refused in absent_edges_refused(mir, &edges, &name_at, &position) {
                 trace_refused(mir, name_at(refused.0), name_at(refused.1));
                 edges.remove(&refused);
             }
@@ -1152,10 +1269,10 @@ impl StructuralViews {
         }
         // A class read as an object makes its slot's shape a target too.
         let mut static_sides: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
-        for_each_static_side_view(mir, |class, target| {
+        for (class, target) in static_side_views(mir, &edges, &order, &position) {
             direct_sources.entry(target).or_default();
             static_sides.entry(class).or_default().push(target);
-        });
+        }
         // Every shape that reaches a target through conversions implements
         // the target's trait: a `Point` viewed as a `Named` and converted on
         // to a `Labelled` is still that `Point`'s cell.
@@ -1362,6 +1479,13 @@ impl StructuralViews {
         self.static_sides
             .get(&class)
             .is_some_and(|found| found.contains(&target))
+    }
+
+    /// Every class read as an object, by name, with the shapes it is viewed as.
+    pub(crate) fn static_sides(&self) -> impl Iterator<Item = (Symbol, &[Symbol])> {
+        self.static_sides
+            .iter()
+            .map(|(class, shapes)| (*class, shapes.as_slice()))
     }
 
     /// The classes viewed as `target`, by name, each with whether `target` is
@@ -1712,7 +1836,7 @@ fn view_trait_text(
         )?;
         if side.1 {
             text.push('\n');
-            text.push_str(&static_side_declaration(mir, side.0, &name));
+            text.push_str(&static_side_declaration(mir, context, side.0, &name)?);
         }
         text.push_str(&trait_impl_text(&format!(" {view}"), &name, &methods));
     }
@@ -1759,7 +1883,7 @@ fn cases_text(
             (Form::Case(&name), erases),
         )?;
         if side.1 {
-            sides_text.push_str(&static_side_declaration(mir, side.0, &name));
+            sides_text.push_str(&static_side_declaration(mir, context, side.0, &name)?);
             sides_text.push('\n');
         }
         found.push(Case {
@@ -2082,7 +2206,7 @@ fn record_methods(
             let wanted_text = scoped_type_text(mir, context, wanted, &scope)?;
             let absent = crate::stray_storage::AbsentField {
                 crossing: &crossing,
-                cell: &cell,
+                keeper: crate::stray_storage::Keeper::Cell(&cell),
                 name: field.name,
                 wanted: (wanted, &wanted_text),
                 keyed: slot.target_keyed,
@@ -2261,33 +2385,39 @@ fn static_side_methods(
         context,
         scope: &scope,
     };
+    let side = static_side_name(context.names().type_name(class)?.as_str());
     let mut methods = Vec::new();
     for (field, field_type) in fields.iter().zip(field_types) {
-        let (Some(accessors), Some(held)) = (
-            names.get(&field.name),
-            statics
-                .iter()
-                .find(|candidate| candidate.name == field.name),
-        ) else {
+        let Some(accessors) = names.get(&field.name) else {
             return Err(crate::EmitError::new(
-                "a class viewed as an object lacks a property of the view",
+                "a property of a class viewed as an object has no accessor",
             ));
         };
-        let current = widened_value_text(&crossing, &held.read, held.ty, field.ty)?;
-        let stored = narrowed_value_text(&crossing, "smelt_value", field.ty, held.ty)?;
+        let property = SideProperty {
+            crossing: &crossing,
+            side: &side,
+            class,
+            target,
+            field,
+            keyed: crate::presence_storage::is_presence_field(mir, target, field.name),
+        };
+        let held = statics
+            .iter()
+            .find(|candidate| candidate.name == field.name);
         let (read, write) =
             accessor_signatures(context, (target, field.name), accessors, field_type);
+        let (current, guard, store) = match held {
+            Some(held) => property.of_static(held, accessors)?,
+            None => property.assigned(accessors)?,
+        };
         methods.push(Method::new(
             read,
             format!("SmeltFieldRead::Owned({current})"),
         ));
-        methods.push(Method::new(
-            write,
-            format!(
-                "SmeltFieldWrite::converted({current}, |smelt_value| {{ let smelt_stored = {stored}; {}; }})",
-                held.store
-            ),
-        ));
+        methods.push(Method::new(write, guard));
+        if context.strays().leaves(target, field.name) {
+            methods.push(store);
+        }
     }
     let taken = form.handle();
     methods.push(Method::new(ANY_METHOD.to_owned(), taken.to_owned()));
@@ -2307,7 +2437,6 @@ fn static_side_methods(
     if context.structural_views().names_class(target) {
         methods.push(instance_of::static_side_method());
     }
-    let side = static_side_name(context.names().type_name(class)?.as_str());
     for further in context.structural_views().targets(target) {
         let further_type = context.names().type_name(*further)?.as_str().to_owned();
         let held = if context.structural_views().is_closed(*further) {
@@ -2323,12 +2452,133 @@ fn static_side_methods(
     Ok(methods)
 }
 
-/// The unit struct `side` that stands for the static side of `class`.
-fn static_side_declaration(mir: &Mir, class: Symbol, side: &str) -> String {
+/// A property of the shape `target` as the class `class` answers it.
+struct SideProperty<'text> {
+    /// How its values cross.
+    crossing: &'text Crossing<'text>,
+    /// The struct standing for the class.
+    side: &'text str,
+    /// The class.
+    class: Symbol,
+    /// The shape it is seen as.
+    target: Symbol,
+    /// The property.
+    field: &'text MirField,
+    /// Whether the shape answers its presence.
+    keyed: bool,
+}
+
+impl SideProperty<'_> {
+    /// Its value, the guard that assigns it and the store of an erased value, where
+    /// the static `held` stores it.
+    ///
+    /// The static is a variable of its type. A value it cannot be is refused where it
+    /// is written, for a read of the variable asks nobody.
+    fn of_static(
+        &self,
+        held: &StaticSideField,
+        accessors: &AccessorNames,
+    ) -> Result<(String, String, Method), crate::EmitError> {
+        let Crossing {
+            mir,
+            context,
+            scope,
+        } = *self.crossing;
+        let wanted = self.field.ty;
+        let current = widened_value_text(self.crossing, &held.read, held.ty, wanted)?;
+        let held_text = scoped_type_text(mir, context, held.ty, scope)?;
+        let refused = crate::stray_storage::RefusedStore {
+            crossing: self.crossing,
+            name: self.field.name,
+            held: (held.ty, &held_text),
+            store: &held.store,
+        };
+        let stored = if context.strays().side_refuses(self.class, self.field.name) {
+            refused.written(&fitting_value_text(
+                self.crossing,
+                "smelt_value",
+                wanted,
+                held.ty,
+            )?)?
+        } else {
+            let stored = narrowed_value_text(self.crossing, "smelt_value", wanted, held.ty)?;
+            format!("let smelt_stored = {stored}; {};", held.store)
+        };
+        let (current, stored) = if self.keyed {
+            let presence = crate::presence_storage::PRESENCE_TYPE;
+            (
+                format!("{presence}::Present({current})"),
+                format!(
+                    "match smelt_value {{ {} => {}, {presence}::Present(smelt_value) => {{ {stored} }} }}",
+                    crate::presence_storage::ABSENT,
+                    refused.deleted()
+                ),
+            )
+        } else {
+            (current, stored)
+        };
+        Ok((
+            current.clone(),
+            format!("SmeltFieldWrite::converted({current}, |smelt_value| {{ {stored} }})"),
+            refused.store_method(&accessors.get_mut)?,
+        ))
+    }
+
+    /// The same where the class declares no such static: what was assigned is a
+    /// property of the class value, which code without types sees too.
+    fn assigned(
+        &self,
+        accessors: &AccessorNames,
+    ) -> Result<(String, String, Method), crate::EmitError> {
+        let Crossing {
+            mir,
+            context,
+            scope,
+        } = *self.crossing;
+        let wanted_text = scoped_type_text(mir, context, self.field.ty, scope)?;
+        let absent = crate::stray_storage::AbsentField {
+            crossing: self.crossing,
+            keeper: crate::stray_storage::Keeper::Class(self.side),
+            name: self.field.name,
+            wanted: (self.field.ty, &wanted_text),
+            keyed: self.keyed,
+        };
+        let kept = context.strays().side_keeps(self.class, self.field.name);
+        let guard = converted_write(
+            accessors,
+            &absent.current(kept, true)?,
+            &absent.written(&accessors.get_mut, kept)?,
+        );
+        debug_assert!(
+            static_side_shares(mir, self.class, self.target),
+            "a class is seen as a shape it is not"
+        );
+        Ok((
+            absent.current(kept, false)?,
+            guard,
+            absent.store_method(&accessors.get_mut, ""),
+        ))
+    }
+}
+
+/// The unit struct `side` that stands for the static side of `class`. It answers the
+/// class value where that keeps a property (`crate::stray_storage`).
+fn static_side_declaration(
+    mir: &Mir,
+    context: &crate::emitter::EmitContext,
+    class: Symbol,
+    side: &str,
+) -> Result<String, crate::EmitError> {
     let class_name = mir.symbols.source(class).unwrap_or_default();
-    format!(
-        "/// The class `{class_name}` itself, as an object whose properties are its statics.\n#[derive(Debug)]\nstruct {side};\nimpl {side} {{ fn of_class() -> ::std::rc::Rc<Self> {{ ::std::thread_local! {{ static SMELT_SIDE: ::std::rc::Rc<{side}> = ::std::rc::Rc::new({side}); }} SMELT_SIDE.with(::std::rc::Rc::clone) }} }}"
-    )
+    let value = if context.strays().side_keeps_any(class) {
+        let (_, class_value) = crate::emitter::FunctionEmitter::static_side(mir, context, class)?;
+        format!(" fn class_value() -> SmeltUnknown {{ {class_value} }}")
+    } else {
+        String::new()
+    };
+    Ok(format!(
+        "/// The class `{class_name}` itself, as an object whose properties are its statics.\n#[derive(Debug)]\nstruct {side};\nimpl {side} {{ fn of_class() -> ::std::rc::Rc<Self> {{ ::std::thread_local! {{ static SMELT_SIDE: ::std::rc::Rc<{side}> = ::std::rc::Rc::new({side}); }} SMELT_SIDE.with(::std::rc::Rc::clone) }}{value} }}"
+    ))
 }
 
 /// Whether handles of the view target `target` may be wrappers

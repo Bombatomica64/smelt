@@ -74,6 +74,22 @@ fn a_class_seen_with_a_property_more_lacks_it() -> TestResult {
     )
 }
 
+/// Rule: a class seen as an object is the class, whatever the types it is handed
+/// through: its statics are read and written where they are, and a property it has no
+/// static for is one of the class, which code without types sees too.
+#[test]
+fn a_class_is_given_a_property() -> TestResult {
+    let program = verified_program("class_given_a_property", &[])?;
+    ensure(
+        program.contains("smelt_side_put(&ConfigSmeltStaticSide::class_value(), \"tag\""),
+        format!("the class value keeps `tag`:\n{program}"),
+    )?;
+    ensure(
+        program.contains("tag: Option<JsString>,"),
+        format!("`tag` is an optional string:\n{program}"),
+    )
+}
+
 /// Behaviour, against Node: an object literal seen at a type with an optional
 /// property more is one object under both names: a write through either is read
 /// through the other, and so is the property only one of them declares.

@@ -259,6 +259,19 @@ fn an_undeclared_optional_property_is_a_view_that_keeps_what_untyped_code_wrote(
             Slot::Kept,
         ),
         ("const o: Bare = new Held(1); use(o);", Slot::Copy),
+        // A class read as an object is one more, built with its statics.
+        ("const o: Bare = Side; use(o);", Slot::View),
+        ("const o: Bare = TextSide; use(o);", Slot::View),
+        ("const o: Bare = CountSide; use(o);", Slot::Copy),
+        ("const o: Bare = MethodSide; use(o);", Slot::Copy),
+        (
+            "const o: Bare = Side; const c: Count = Side; c.b = 5; use(o);",
+            Slot::Copy,
+        ),
+        (
+            "const o: Bare = Side; const w: any = Side; w.b = 5; use(o);",
+            Slot::Kept,
+        ),
         // Containers and other ways between the two.
         (
             "const o: Bare = { a: 1 }; const all: unknown[] = []; all.push(o); use(o);",
@@ -367,6 +380,9 @@ fn an_undeclared_optional_property_is_a_view_that_keeps_what_untyped_code_wrote(
              interface Same {{ a: number; b?: string; s?: 1 }}\ninterface Broad {{ a: number; b?: string | number; s?: 1 }}\n\
              interface Never {{ a: number; b?: undefined }}\n\
              class Held {{ b = 5; constructor(public a: number) {{}} }}\n\
+             class Side {{ static a = 1; }}\nclass TextSide {{ static a = 1; static b = 's'; }}\n\
+             class CountSide {{ static a = 1; static b = 5; }}\n\
+             class MethodSide {{ static a = 1; static b(): void {{}} }}\n\
              function take(s: Slot): void {{ s.a = 2; }}\nfunction use(b: Bare): void {{ take(b); }}\n\
              {helper}\nfunction run(): void {{ {arrival} }}\n"
         );

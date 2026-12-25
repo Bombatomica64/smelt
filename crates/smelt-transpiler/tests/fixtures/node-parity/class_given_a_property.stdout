@@ -1,0 +1,13 @@
+2 2 undefined false
+7 7 seven true
+seven [ 'a', 'b' ] 2
+undefined false
+undefined other 2
+other,none,literal
+typed version,tag true
+loose
+5 true
+function true static! static!
+object false plain! plain!
+static!
+Factory function 4

@@ -3,7 +3,8 @@
 --
 -- Records are numbers. A type is the list of its members, here three of them, and `none` is a record
 -- that does not declare the property. An object is built as one record and seen as every record that
--- conversions lead to from there; whoever sees it may write the property at the type they see. Code that
+-- conversions lead to from there. A class read as an object is one too: the record of its statics, seen
+-- as each record it is read as. Whoever sees an object may write the property at the type they see. Code that
 -- has the object without a type may write anything. The view keeps such a value beside the object:
 -- `keep_undeclared` and `read_kept_values` in stray_storage.rs and wide_reads.rs.
 from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
