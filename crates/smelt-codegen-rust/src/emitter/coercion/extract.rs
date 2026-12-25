@@ -58,104 +58,36 @@ impl FunctionEmitter<'_> {
                 } else {
                     "SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter())"
                 };
-            // A callable-object struct (`LazyMeta & ((...args) => LazyFn)`,
-            // stored as `{ single, __smelt_call }`) is, in JavaScript, a
-            // FUNCTION carrying own properties. An erased plain function is
-            // therefore a value of it: its `__smelt_call` is the function
-            // itself and every other field is the function's own property
-            // (absent when never assigned). Defaulting it instead replaced
-            // the function with a no-op that answers `null` (remeda's
-            // `purryFromLazy` handed every `lazy` through this path, so
-            // `pipe` ran a no-op evaluator and every lazy pipe came back
-            // empty).
-            //
-            // A plain record is the same case without the call slot: a
-            // function is an object, and TypeScript accepts one at a record
-            // type whose members it owns (`name`, `length`) or that are
-            // optional, so the record is rebuilt from the function's own
-            // property reads and the adapter judges what is missing.
-            let function_arm = if let Some((has_call, fields)) =
-                self.record_data_keys(target)?.filter(|(has_call, fields)| {
-                    *has_call
-                        || fields
-                            .iter()
-                            .any(|key| matches!(key.as_str(), "name" | "length"))
-                }) {
-                let call_entry = if has_call {
-                    format!("(JsString::from(\"{SMELT_CALL}\"), smelt_function_value.clone()), ")
-                } else {
-                    String::new()
-                };
-                let entries = fields
-                    .iter()
-                    .map(|key| {
-                        format!(
-                            "(JsString::from({key:?}), smelt_get_unknown_field(&smelt_function_value, {key:?}))"
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                // A function that is its own property is found open under its
-                // identity (`crate::self_holding`).
-                let members = if self.is_self_holding_record_type(target)
-                    && crate::runtime_prelude::flag(self.context, "js_string") == Some(true)
-                {
-                    format!(
-                        "smelt_function_as_members(&smelt_function_value, [{call_entry}{entries}])"
-                    )
-                } else {
-                    format!(
-                        "SmeltRecord::from_iter([{call_entry}{entries}].into_iter().filter(|(_, smelt_value)| !matches!(smelt_value, SmeltUnknown::Undefined)))"
-                    )
-                };
-                self.carrier_format(self.carrier()?, format_args!(
-                    " smelt_function_value @ SmeltUnknown::Function(_) => {{ let smelt_record_map = {members}; {adapter} }},", adapter = adapter.delimited()
-                ))
-            } else {
-                String::new()
-            };
-            let not_a_record = format!(
-                "smelt_throw_not_a_record({:?}, &smelt_other)",
-                json_decode::ts_type_text(self.mir, target)
-            );
+            let record_text = json_decode::ts_type_text(self.mir, target);
+            let fields = self.structural_record_fields(target).unwrap_or_default();
+            // A string, a number, an array or a function has members too, so
+            // it is a value of a record type that declares only members it
+            // has: the record is rebuilt from the value's own member reads and
+            // the adapter judges what is missing (`smelt_record_source`). A
+            // callable-object struct (`LazyMeta & ((...args) => LazyFn)`,
+            // stored as `{ single, __smelt_call }`) is in JavaScript a
+            // FUNCTION carrying own properties, so a plain function fills its
+            // `__smelt_call` with itself (remeda's `purryFromLazy` hands every
+            // `lazy` through this path). The members carry the function's
+            // identity, by which one that is its own property is found open
+            // (`crate::self_holding`).
+            if let Some(keys) = record::builtin_member_keys(self.mir, &fields) {
+                let source = record::record_source_expr(
+                    self.context,
+                    &record_text,
+                    &format!("&({text}).into_smelt_unknown()", text = text.delimited()),
+                    &keys,
+                );
+                return Ok(Some(self.carrier_format(self.carrier()?, format_args!(
+                    "{{ let smelt_values = {source}; let smelt_record_map = {record_view}; {adapter} }}", adapter = adapter.delimited()
+                ))));
+            }
+            let not_a_record = format!("smelt_throw_not_a_record({record_text:?}, &smelt_other)");
             return Ok(Some(self.carrier_format(self.carrier()?, format_args!(
-                "match ({text}).into_smelt_unknown() {{ SmeltUnknown::Object(smelt_values) => {{ let smelt_record_map = {record_view}; {adapter} }},{function_arm} smelt_other => {not_a_record} }}", text = text.delimited(), adapter = adapter.delimited()
+                "match ({text}).into_smelt_unknown() {{ SmeltUnknown::Object(smelt_values) => {{ let smelt_record_map = {record_view}; {adapter} }}, smelt_other => {not_a_record} }}", text = text.delimited(), adapter = adapter.delimited()
             ))));
         }
         Ok(None)
-    }
-
-    /// The source keys of a record's data fields (every field but
-    /// `__smelt_call`) and whether it has that call slot (a callable-object
-    /// struct), or `None` when `target` is not a class or interface, or is a
-    /// plain record no function can be: one with a required member other
-    /// than the `name` and `length` every function owns (TypeScript rejects a
-    /// function there, so such a conversion never sees one).
-    fn record_data_keys(&self, target: TypeId) -> Result<Option<(bool, Vec<String>)>, EmitError> {
-        let Some(Type::Class { name, .. }) = self.mir.types.get(target) else {
-            return Ok(None);
-        };
-        let fields = if let Some(class) = crate::classes::find_class(self.mir, *name) {
-            class.fields.clone()
-        } else if let Some(interface) = self.mir.interface_named(*name) {
-            crate::classes::effective_interface_fields(self.mir, interface)
-        } else {
-            return Ok(None);
-        };
-        let mut has_call = false;
-        let mut function_fits = true;
-        let mut keys = Vec::new();
-        for field in &fields {
-            let key = self.symbol_source_name(field.name)?;
-            if key == SMELT_CALL {
-                has_call = true;
-            } else {
-                function_fits &= matches!(key, "name" | "length")
-                    || matches!(self.mir.types.get(field.ty), Some(Type::Optional(..)));
-                keys.push(key.to_owned());
-            }
-        }
-        Ok((has_call || function_fits).then_some((has_call, keys)))
     }
 
     /// Rebuilds generated record `target` from erased `text` through its own

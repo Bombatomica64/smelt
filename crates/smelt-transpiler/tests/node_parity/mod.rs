@@ -20,6 +20,7 @@ mod bound_functions;
 mod bounded_members;
 mod boxed_primitive_text;
 mod bracket_keys;
+mod builtin_members;
 mod builtin_receivers;
 mod call_arguments;
 mod call_attribution;

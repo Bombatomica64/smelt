@@ -1,6 +1,7 @@
 //! Record-shaped coercion: a generated record's crossings to and from the
 //! erased carrier, field by field.
 
+use crate::emitter::SMELT_CALL;
 use crate::rust::RustExpr;
 use std::collections::{HashMap, HashSet};
 
@@ -486,7 +487,15 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                     }
                     fn_writer.line("let mut result = Self::default();");
                     let record_text = name.to_owned();
-                    fn_writer.block("if let SmeltUnknown::Object(object) = value.clone()", |body| {
+                    // A value that is not an object is one of these records only when
+                    // it has the members (`builtin_member_keys`).
+                    let keys = builtin_member_keys(mir, fields);
+                    let head = if keys.is_some() { "" } else { "if let SmeltUnknown::Object(object) = value.clone()" };
+                    fn_writer.block(head, |body| {
+                        if let Some(members) = &keys {
+                            // No program name is in scope here for `object` to hide.
+                            body.line(["let object = ", &record_source_expr(context, &record_text, "&value", members), ";"].concat());
+                        }
                         // The object's own keys the record type does not
                         // declare stay the record's (`crate::json_extras`).
                         if let Some(owner) = presence_owner
@@ -617,16 +626,74 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                             }
                         }
                     });
-                    // `else` of the object test: the value is not a record.
-                    fn_writer.block("else", |absent| {
-                        absent.line(format!("smelt_throw_not_a_record({name:?}, &value);"));
-                    });
+                    if keys.is_none() {
+                        fn_writer.block("else", |absent| {
+                            absent.line(format!("smelt_throw_not_a_record({name:?}, &value);"));
+                        });
+                    }
                     fn_writer.line("result");
                 },
             );
         },
     );
     Ok(())
+}
+
+/// The members a conversion to a record with `fields` reads off a value that is
+/// not an object, or `None` when no such value is one of these records: every
+/// required member has to be one that a string, an array, a number, a function
+/// or a promise has, and at least one member has to be (`{ length: number }`,
+/// not `{ id: number }`). A record with a call slot is a function, whose other
+/// members are its own properties.
+pub(crate) fn builtin_member_keys<'mir>(
+    mir: &'mir Mir,
+    fields: &[smelt_mir::MirField],
+) -> Option<Vec<&'mir str>> {
+    // A private field makes the class nominal: only its own instances fit.
+    if !fields
+        .iter()
+        .all(|field| matches!(field.visibility, smelt_hir::Visibility::Public))
+    {
+        return None;
+    }
+    let members = fields
+        .iter()
+        .map(|field| {
+            let key = mir
+                .names
+                .get(field.name)
+                .or_else(|| mir.symbols.get(field.name))?;
+            // Only a member that may be `undefined` may be missing.
+            let required = !matches!(
+                mir.types.get(field.ty),
+                Some(Type::Optional(_, smelt_hir::Absence::Undefined))
+            );
+            Some((key, required))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let is_a_record_of = |has: &dyn Fn(&str) -> bool| {
+        members.iter().any(|(key, _)| has(key))
+            && members.iter().all(|(key, required)| !required || has(key))
+    };
+    (members.iter().any(|(key, _)| *key == SMELT_CALL)
+        || smelt_stdlib::BUILTIN_VALUE_KINDS
+            .iter()
+            .any(|kind| is_a_record_of(&|key| kind.has_member(key))))
+    .then(|| members.iter().map(|(key, _)| *key).collect())
+}
+
+/// The erased object the record type `record` with the members `keys`
+/// ([`builtin_member_keys`]) is converted from, given `value`, a reference to the
+/// erased value: the object itself, or the members JavaScript reads off any
+/// other value (`smelt_record_source`).
+pub(crate) fn record_source_expr(
+    context: &EmitContext,
+    record: &str,
+    value: &str,
+    keys: &[&str],
+) -> String {
+    context.note_emitted_need(crate::runtime_demand::Need::BuiltinRecord);
+    format!("smelt_record_source({record:?}, {value}, &{keys:?})")
 }
 
 /// The conversions of each accessor field among `fields`, those of the record

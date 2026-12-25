@@ -436,6 +436,10 @@ declare_needs! {
     /// The check of a linked list before a use of it inside a `try`
     /// (`smelt_list_check`, `Rvalue::ListCheck`).
     ListCheck,
+    /// A conversion to a record type whose members a string, an array, a
+    /// number or a function has (`{ length: number }`), read off the value
+    /// (`smelt_record_source`, `record_coercion::builtin_member_keys`).
+    BuiltinRecord,
     /// Typed deep equality of generated records (`SmeltDeepEq`,
     /// `crate::deep_equality`).
     DeepEq,
@@ -1001,6 +1005,7 @@ pub(crate) struct CarrierUse {
 pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UnionArmExcluded,
     Need::AbsentRead,
+    Need::BuiltinRecord,
     Need::PanicRaise,
     Need::PanicRoute,
     Need::ListWalks,
