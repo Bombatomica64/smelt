@@ -1,7 +1,7 @@
 # Handle borrows and unshared values
 
-Status: accepted, 2026-12-23. Nothing here is implemented. Code starts from a `main` that has #831, #824,
-`fix/const-object-identity`, `t3/706-live-record-arguments` and the fix of step A1.
+Status: accepted, 2026-12-23. A1 and A2 are implemented (`smelt-mir/src/borrow_region.rs`,
+`emitter/held_borrow.rs`). The rest is not.
 
 Two facts, each computed once by an analysis in `smelt-mir`, kept in `RepresentationPlan` (`emitter/plan.rs`), and
 read at one place in codegen. No check in the emitter decides anything, and trial rendering (#707) is not involved.
@@ -27,6 +27,16 @@ upper bounds. List locals come from `smelt list-escape-report` (a binary of `t3/
 | B: of those, only read in place | 2 | 25 | 54 | 4 | 4 | 0 | 46 |
 | B: handle types (test types included) | 17 | 9 | 22 | 63 | 25 | 33 | 89 |
 | B: of those, no visible sign of sharing | 13 | 6 | 10 | 33 | 4 | 1 | 38 |
+
+**Recount after A2, 2026-12-25.** "Field reads repeated in one function" was no measure of A3: nearly all of
+date-fns's and hono's 1,205 are one read per statement that also makes a call. What A3 without calls can use is a
+straight run of statements with no call and no field write that reads one object at least twice:
+
+| | radash | remeda | es-toolkit | date-fns | hono | ts-pattern |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| such runs | 0 | 1 | 2 | 39 | 31 | 5 |
+
+Still a text count and an upper bound: generated union arms and `Option` closures are in it.
 
 Reading:
 
@@ -202,7 +212,7 @@ treats a borrowed cell as live (`memory.md`, §6).
 
 ## Order
 
-1. A2.
+1. A2 (done).
 2. A3 for regions without calls. Then measure and report, and stop until told to go on.
 3. A3 with callee summaries.
 4. B1, B2, and B3 last.
