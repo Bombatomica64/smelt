@@ -515,6 +515,8 @@ pub(crate) struct EmitContext {
     /// Whether any body reads the dynamic `this` receiver channel (see
     /// [`receiver_bound_slot`]).
     program_reads_this: bool,
+    /// Whether a class declares a `[Symbol.iterator]()` method.
+    iterator_methods: bool,
     /// Whether the crate carries a JavaScript `bigint` (see
     /// `Need::BigInt`). The `SmeltUnknown::BigInt` tag only
     /// exists in such a crate, so an exhaustive match over the erased carrier
@@ -876,6 +878,7 @@ impl EmitContext {
             type_param_elision,
             erased_view_write_through: view_write_through::program_writes_erased_fields(mir),
             program_reads_this: demand.has(Need::ThisRead),
+            iterator_methods: declares_iterator_method(mir),
             needs_bigint: demand.has(Need::BigInt),
             python_crossing: std::cell::Cell::default(),
             demand,
@@ -1054,6 +1057,12 @@ impl EmitContext {
     /// receiver installed by a call is observable (see [`receiver_bound_slot`]).
     pub(crate) fn program_reads_this(&self) -> bool {
         self.program_reads_this
+    }
+
+    /// Whether a class declares a `[Symbol.iterator]()` method: an instance held
+    /// as `any` answers it as a method of its class, not as its own property.
+    pub(crate) const fn iterator_methods(&self) -> bool {
+        self.iterator_methods
     }
 
     /// Return whether any record type is emitted as a reference class.
@@ -2641,4 +2650,12 @@ pub(super) enum ErasedCallTargetAbi {
     /// contextual type, so every parameter is owned whatever the synthesized
     /// `FunctionType` used to describe it would say.
     ByValueClosure,
+}
+
+/// Whether a class of the program declares a `[Symbol.iterator]()` method.
+fn declares_iterator_method(mir: &Mir) -> bool {
+    mir.functions.iter().any(|function| {
+        matches!(function.origin, smelt_mir::HirOrigin::ClassMethod { method, .. }
+            if mir.symbols.get(method) == Some(SMELT_SYMBOL_ITERATOR))
+    })
 }
