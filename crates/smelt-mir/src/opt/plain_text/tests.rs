@@ -100,12 +100,15 @@ export function f(n: number): void {
 
 #[test]
 fn a_caught_value_is_any_text() {
-    assert!(!is_printed(
-        "export function f(text: string): void {
-  try { throw text; } catch (caught) { console.log(caught, 1); }
-}
+    for thrown in ["throw text;", "raise(text);"] {
+        assert!(!is_printed(&format!(
+            "function raise(text: string): void {{ if (text !== '') throw text; }}
+export function f(text: string): void {{
+  try {{ {thrown} }} catch (caught) {{ console.log(caught, 1); }}
+}}
 "
-    ));
+        )));
+    }
 }
 
 #[test]

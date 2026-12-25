@@ -67,10 +67,19 @@ try {
   if (error instanceof Error) console.log(error.message, 1, 2);
 }
 
+function raise(text: string): void {
+  if (text !== "") throw text;
+}
+
 // a thrown text, and a local that only a closure writes
 function caughtAndShared(text: string): void {
   try {
     throw text;
+  } catch (caught) {
+    console.log(caught, 1, 2);
+  }
+  try {
+    raise(text);
   } catch (caught) {
     console.log(caught, 1, 2);
   }
