@@ -336,7 +336,7 @@ fn main (FuncId(16)) -> None
   bb32:
     %7 = move %43
     %44 = json_stringify copy %7
-    %45 = call @console_log(copy %7.field64, copy %7.field65, move %44) -> bb33
+    %45 = call @console_log(copy %7.field65, copy %7.field66, move %44) -> bb33
   bb33:
     %46 = call fn0<#3 = type 0>("lit") -> bb34
   bb34:

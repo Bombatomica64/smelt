@@ -15,7 +15,7 @@ module examples/typescript/end-to-end/128_match_array_groups/input.ts (ModuleId(
     #6: String = "/x"
     #7: fn(String) -> String = @0(pick)
     #8: String = call #7(#6)
-    #9: None = @10(console_log)
+    #9: None = @10(console_format)
     #10: None = call #9(#2, #5, #8)
     #11: String = "12-"
     #12: fn(String) -> None = @1(describe)
@@ -32,7 +32,7 @@ module examples/typescript/end-to-end/128_match_array_groups/input.ts (ModuleId(
     #23: String = "ab"
     #24: fn(String) -> String = @2(digits)
     #25: String = call #24(#23)
-    #26: None = @11(console_log)
+    #26: None = @11(console_format)
     #27: None = call #26(#22, #25)
     #28: String = "a1"
     #29: String = "([a-z])(\d)?"
@@ -52,7 +52,7 @@ module examples/typescript/end-to-end/128_match_array_groups/input.ts (ModuleId(
     #43: RegExp = new RegExp(#41, #42)
     #44: fn(String, RegExp) -> String = @3(first_two)
     #45: String = call #44(#40, #43)
-    #46: None = @12(console_log)
+    #46: None = @12(console_format)
     #47: None = call #46(#33, #39, #45)
   stmts
     s0: #10

@@ -33,6 +33,7 @@ use crate::list_links::{self, SettledLinks};
 use crate::prepared::PreparedProgram;
 use crate::runtime_demand::{self, GenericsCarrier, Need};
 use crate::startup::StartupBody;
+use crate::stored_shapes::StoredShapes;
 
 /// The final representation decision of one settled program.
 #[derive(Clone)]
@@ -48,6 +49,8 @@ pub(crate) struct RepresentationPlan {
     /// Whether the erased adapter of some method adopts the untyped containers
     /// it is given (`crate::class_proto::adoption`).
     adopts_arguments: bool,
+    /// The containers of functions that convert generically.
+    stored_shapes: Rc<StoredShapes>,
     /// The runtime the trials rendered against; see [`Self::carrier`].
     carrier: GenericsCarrier,
     /// What the trials worked out about the program's bodies.
@@ -118,7 +121,9 @@ impl RepresentationPlan {
             );
             decided_calls = linked;
         }
-        let adopts_arguments = crate::class_proto::program_adopts_arguments(mir, &context);
+        let stored_shapes = Rc::new(StoredShapes::of(mir, &context)?);
+        let adopts_arguments = stored_shapes.needs_shared_erasure()
+            || crate::class_proto::program_adopts_arguments(mir, &context);
         let calls = Rc::new(decided_calls);
         context.call_decisions = Some(Rc::clone(&calls));
         context.absences = Rc::new(AbsencePolicies::decide(mir, &context)?);
@@ -133,6 +138,7 @@ impl RepresentationPlan {
             demotions: context.generic_demotions.into_inner(),
             list_links,
             adopts_arguments,
+            stored_shapes,
             carrier,
             body_analyses: context.body_analyses,
         })
@@ -229,6 +235,7 @@ impl PlannedContext {
         context
             .linked_functions
             .clone_from(&plan.list_links.functions);
+        context.stored_shapes = Rc::clone(&plan.stored_shapes);
         context.call_decisions = Some(Rc::clone(&plan.calls));
         context.absences = Rc::clone(&plan.absences);
         if !plan.absences.is_empty() {

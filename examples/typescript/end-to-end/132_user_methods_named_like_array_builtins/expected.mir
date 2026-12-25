@@ -430,7 +430,7 @@ fn main (FuncId(28)) -> None
   bb8:
     %15 = call fn8(copy %0, true) -> bb9
   bb9:
-    %16 = call @console_log(move %11, move %13, move %14, move %15) -> bb10
+    %16 = call @console_log_format(move %11, move %13, move %14, move %15) -> bb10
   bb10:
     %17 = call fn9(copy %0) -> bb11
   bb11:

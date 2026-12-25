@@ -97,7 +97,7 @@ module examples/typescript/end-to-end/31_headers_fetch_type/input.ts (ModuleId(0
     #87: String = tuple_index #85, 1
     #88: String = %3
     #89: String = %4
-    #90: None = @7(console_log)
+    #90: None = @7(console_format)
     #91: None = call #90(#88, #89)
   stmts
     s0: let %0: Headers = #3

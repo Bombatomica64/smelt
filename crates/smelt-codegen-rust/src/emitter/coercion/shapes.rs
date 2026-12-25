@@ -764,7 +764,14 @@ impl FunctionEmitter<'_> {
         };
         match self.mir.types.get(*item) {
             Some(Type::Unknown) => true,
-            Some(Type::TypeParam { name }) => !scope.spells(*name),
+            // One of a base's, in a body its subclass has a copy of, is what the
+            // subclass extends the base at.
+            Some(Type::TypeParam { name }) => {
+                !scope.spells(*name)
+                    && self
+                        .inherited_bound(*name)
+                        .is_none_or(|bound| self.mir.types.get(bound) == Some(&Type::Unknown))
+            }
             _ => false,
         }
     }

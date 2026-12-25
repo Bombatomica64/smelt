@@ -29,7 +29,7 @@ module examples/typescript/end-to-end/157_node_path_hash_and_runtime_regexp/inpu
     #14: String = "c"
     #15: List<String> = [#12, #13, #14]
     #16: String = path.join #15
-    #17: None = @9(console_log)
+    #17: None = @9(console_format)
     #18: None = call #17(#11, #16)
     #19: List<String> = []
     #20: String = path.join #19
@@ -44,7 +44,7 @@ module examples/typescript/end-to-end/157_node_path_hash_and_runtime_regexp/inpu
     #29: String = "/abs"
     #30: List<String> = [#28, #29]
     #31: String = path.join #30
-    #32: None = @10(console_log)
+    #32: None = @10(console_format)
     #33: None = call #32(#20, #23, #27, #31)
     #34: String = "/a/b"
     #35: String = "./c"
@@ -56,7 +56,7 @@ module examples/typescript/end-to-end/157_node_path_hash_and_runtime_regexp/inpu
     #41: String = "z"
     #42: List<String> = [#39, #40, #41]
     #43: String = path.resolve #42
-    #44: None = @11(console_log)
+    #44: None = @11(console_format)
     #45: None = call #44(#38, #43)
     #46: String = "/a//b/../c/."
     #47: String = path.normalize #46
@@ -66,7 +66,7 @@ module examples/typescript/end-to-end/157_node_path_hash_and_runtime_regexp/inpu
     #51: String = path.normalize #50
     #52: String = "x/"
     #53: String = path.normalize #52
-    #54: None = @12(console_log)
+    #54: None = @12(console_format)
     #55: None = call #54(#47, #49, #51, #53)
     #56: String = "/a/b/c.txt"
     #57: String = path.dirname #56
@@ -76,7 +76,7 @@ module examples/typescript/end-to-end/157_node_path_hash_and_runtime_regexp/inpu
     #61: String = path.dirname #60
     #62: String = "//x"
     #63: String = path.dirname #62
-    #64: None = @13(console_log)
+    #64: None = @13(console_format)
     #65: None = call #64(#57, #59, #61, #63)
     #66: String = "/a/b/c.txt"
     #67: String = path.basename #66
@@ -85,7 +85,7 @@ module examples/typescript/end-to-end/157_node_path_hash_and_runtime_regexp/inpu
     #70: String = path.basename #68 #69
     #71: String = "a/b/"
     #72: String = path.basename #71
-    #73: None = @14(console_log)
+    #73: None = @14(console_format)
     #74: None = call #73(#67, #70, #72)
     #75: String = "x.tar.gz"
     #76: String = path.extname #75
@@ -95,7 +95,7 @@ module examples/typescript/end-to-end/157_node_path_hash_and_runtime_regexp/inpu
     #80: String = path.extname #79
     #81: String = "noext"
     #82: String = path.extname #81
-    #83: None = @15(console_log)
+    #83: None = @15(console_format)
     #84: None = call #83(#76, #78, #80, #82)
     #85: String = "/a/b/c"
     #86: String = "/a/d"
@@ -108,7 +108,7 @@ module examples/typescript/end-to-end/157_node_path_hash_and_runtime_regexp/inpu
     #93: String = path.relative #91 #92
     #94: String = ""
     #95: Bool = JsStrictEq #93, #94
-    #96: None = @16(console_log)
+    #96: None = @16(console_format)
     #97: None = call #96(#87, #90, #95)
     #98: String = "/x"
     #99: Bool = path.isAbsolute #98
@@ -168,7 +168,7 @@ module examples/typescript/end-to-end/157_node_path_hash_and_runtime_regexp/inpu
     #153: String = "x"
     #154: fn(String, String) -> String = @1(hex_of)
     #155: String = call #154(#152, #153)
-    #156: None = @23(console_log)
+    #156: None = @23(console_format)
     #157: None = call #156(#151, #155)
     #158: fn() -> String = @2(digest_twice)
     #159: String = call #158()
@@ -198,7 +198,7 @@ module examples/typescript/end-to-end/157_node_path_hash_and_runtime_regexp/inpu
     #183: String = "q"
     #184: fn(String) -> String = @5(try_flags)
     #185: String = call #184(#183)
-    #186: None = @28(console_log)
+    #186: None = @28(console_format)
     #187: None = call #186(#179, #182, #185)
     #188: String = "x+"
     #189: String = "g"
@@ -207,7 +207,7 @@ module examples/typescript/end-to-end/157_node_path_hash_and_runtime_regexp/inpu
     #192: String = #191.source
     #193: RegExp = %1
     #194: String = #193.flags
-    #195: None = @29(console_log)
+    #195: None = @29(console_format)
     #196: None = call #195(#192, #194)
   stmts
     s0: let %0: List<String> = #3

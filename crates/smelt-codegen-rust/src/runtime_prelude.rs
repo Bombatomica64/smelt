@@ -295,6 +295,11 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // erases: the views live in the carrier's block, and a wholly typed
         // program must not pull the carrier in for them.
         "live_containers" => Some(demand.has(Need::LiveContainers) && demand.has(Need::Unknown)),
+        "json_quote" => Some(
+            demand.has(Need::ConsoleFormat)
+                || demand.has(Need::InspectStyles)
+                || demand.has(Need::DepSerdeJson) && demand.has(Need::Unknown),
+        ),
         // What a live view shows inside itself is live too, where the program
         // erases a container or adopts one as an argument of an erased call.
         "nested_containers" => Some(
@@ -456,6 +461,9 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "output_errors" => Need::OutputErrors,
         "stream_write" => Need::StreamWrite,
         "process_stream" => Need::ProcessStream,
+        "console_format" => Need::ConsoleFormat,
+        "console_format_object" => Need::ConsoleFormatObject,
+        "inspect_styles" => Need::InspectStyles,
         "console_object" => Need::ConsoleObject,
         "event_emitter" => Need::EventEmitter,
         "http_server" => Need::HttpServer,

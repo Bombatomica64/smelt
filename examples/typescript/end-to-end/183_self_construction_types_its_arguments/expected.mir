@@ -110,7 +110,7 @@ fn main (FuncId(5)) -> None throws
     %9 = copy %0.field11
     %10 = closure_call copy %9.field6("GET", "/x")
     %11 = string_join move %10, ","
-    %12 = call @console_log(move %8, move %11) -> bb3
+    %12 = call @console_log_format(move %8, move %11) -> bb3
   bb3:
     return undefined
 

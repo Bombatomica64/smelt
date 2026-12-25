@@ -23,7 +23,7 @@ module examples/typescript/end-to-end/50_union_arm_narrowing/input.ts (ModuleId(
     #7: String | Doc = call #6(#5)
     #8: fn(String | Doc) -> String = @2(label)
     #9: String = call #8(#7)
-    #10: None = @5(console_log)
+    #10: None = @5(console_format)
     #11: None = call #10(#4, #9)
     #12: Bool = true
     #13: fn(Bool) -> String | Doc = @1(branches)
@@ -35,7 +35,7 @@ module examples/typescript/end-to-end/50_union_arm_narrowing/input.ts (ModuleId(
     #19: String | Doc = call #18(#17)
     #20: fn(String | Doc) -> String = @2(label)
     #21: String = call #20(#19)
-    #22: None = @6(console_log)
+    #22: None = @6(console_format)
     #23: None = call #22(#16, #21)
     #24: Bool = true
     #25: fn(Bool) -> String | Doc = @0(pick)
@@ -75,7 +75,7 @@ module examples/typescript/end-to-end/50_union_arm_narrowing/input.ts (ModuleId(
     #59: String | File = %2
     #60: File = unknown_cast #59 as File
     #61: Float = blob_size #60
-    #62: None = @8(console_log)
+    #62: None = @8(console_format)
     #63: None = call #62(#53, #57, #61)
     #64: String = "not a file"
     #65: None = @9(console_log)

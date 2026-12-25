@@ -106,3 +106,11 @@ fn typeof_two_absences() -> TestResult {
 fn erased_calls_in_try() -> TestResult {
     verified_program("erased_calls_in_try", &[]).map(drop)
 }
+
+/// A list parameter of an untyped call takes the elements of an iterator, a
+/// string, a `Set`, a `Map`, a typed array and an array, whether its element
+/// type has a Rust name at the call or not.
+#[test]
+fn iterables_through_untyped_calls() -> TestResult {
+    verified_program("iterables_through_untyped_calls", &[]).map(drop)
+}

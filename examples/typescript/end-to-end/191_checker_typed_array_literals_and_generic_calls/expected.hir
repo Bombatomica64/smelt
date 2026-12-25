@@ -50,12 +50,12 @@ module examples/typescript/end-to-end/191_checker_typed_array_literals_and_gener
     #34: List<String> = #32[#33]
     #35: String = "+"
     #36: String = string_join #34, #35
-    #37: None = @4(console_log)
+    #37: None = @4(console_format)
     #38: None = call #37(#31, #36)
     #39: Float = 7.0
     #40: String = "seven"
     #41: (Float, String) = (#39, #40)
-    #42: fn((A, B)) -> (B, A) = @1(swap)<#27 = type 0, #28 = type 3>
+    #42: fn((A, B)) -> (B, A) = @1(swap)<#28 = type 0, #29 = type 3>
     #43: (String, Float) = call #42(#41)
     #44: String = tuple_index #43, 0
     #45: Float = tuple_index #43, 1
@@ -64,7 +64,7 @@ module examples/typescript/end-to-end/191_checker_typed_array_literals_and_gener
     #48: Float = %3
     #49: Float = 1.0
     #50: Float = Add #48, #49
-    #51: None = @5(console_log)
+    #51: None = @5(console_format)
     #52: None = call #51(#47, #50)
     #53: Float = 5.0
     #54: Float = 12.0
@@ -128,7 +128,7 @@ module examples/typescript/end-to-end/191_checker_typed_array_literals_and_gener
     #112: Float = inf
     #113: List<Float | List<Float> | List<Float | List<Float>> | List<Float | List<Float | List<Float>>>> = list_flat #111, #112
     #114: Float = len #113
-    #115: None = @9(console_log)
+    #115: None = @9(console_format)
     #116: None = call #115(#106, #110, #114)
   stmts
     s0: let %0: List<List<Float>> = #8
