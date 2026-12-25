@@ -1,0 +1,29 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "nothing_converted", "places": {"p": "number", "q": "number"},
+     "gets": [["p", "new"], ["q", "p"]], "ask": "q", "answer": "record"},
+    {"name": "seen_wider_elsewhere", "places": {"p": "number", "wide": "unknown"},
+     "gets": [["p", "new"], ["wide", "p"]], "ask": "p", "answer": "record"},
+    {"name": "built_beside_a_conversion", "places": {"p": "number", "wide": "unknown", "back": "number"},
+     "gets": [["p", "new"], ["wide", "p"], ["back", "wide"]], "ask": "p", "answer": "record"},
+    {"name": "came_back_from_a_wider_type", "places": {"p": "number", "wide": "unknown", "back": "number"},
+     "gets": [["p", "new"], ["wide", "p"], ["back", "wide"]], "ask": "back", "answer": "accessor"},
+    {"name": "came_from_an_erased_value", "places": {"p": "number"},
+     "gets": [["p", "erased"]], "ask": "p", "answer": "accessor"},
+    {"name": "copy_of_a_converted_one", "places": {"p": "number", "q": "number", "r": "number"},
+     "gets": [["p", "erased"], ["q", "p"], ["r", "q"]], "ask": "r", "answer": "accessor"},
+    {"name": "replaced_by_a_converted_one", "places": {"p": "number"},
+     "gets": [["p", "new"], ["p", "erased"]], "ask": "p", "answer": "accessor"},
+    {"name": "replaced_in_a_closure", "places": {"p": "number"},
+     "gets": [["p", "new"], ["p", "erased", "closure"]], "ask": "p", "answer": "accessor"},
+    {"name": "copy_of_one_replaced_in_a_closure", "places": {"p": "number", "q": "number"},
+     "gets": [["p", "new"], ["p", "erased", "closure"], ["q", "p"]], "ask": "q", "answer": "accessor"},
+    {"name": "two_that_swap", "places": {"p": "number", "q": "number", "r": "number"},
+     "gets": [["p", "new"], ["q", "p"], ["p", "q"], ["r", "erased"]], "ask": "q", "answer": "record"},
+    {"name": "two_that_swap_and_one_replaced", "places": {"p": "number", "q": "number"},
+     "gets": [["p", "new"], ["q", "p"], ["p", "q"], ["q", "erased"]], "ask": "p", "answer": "accessor"},
+    {"name": "a_conversion_to_another_type", "places": {"p": "number", "q": "number", "other": "string"},
+     "gets": [["p", "new"], ["q", "p"], ["other", "erased"]], "ask": "q", "answer": "record"}
+  ]
+}

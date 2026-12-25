@@ -25,6 +25,7 @@ on:
       - 'crates/smelt-frontend-ts/src/lowering/int32.rs'
       - 'crates/smelt-frontend-ts/src/lowering/int32/**'
       - 'crates/smelt-codegen-rust/src/structural_views.rs'
+      - 'crates/smelt-codegen-rust/src/viewed_handles.rs'
       - 'scripts/check_proofs.py'
       - '.github/workflows/proofs.yml'
       - '.github/compat/libraries.json'
