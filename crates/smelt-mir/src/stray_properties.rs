@@ -36,10 +36,9 @@
 //!
 //! # Which entries
 //!
-//! Two dictionary types of which one's values have every arm of the other's can
-//! be two names of one object (`record_view` in codegen). An entry written at the
-//! wider type may then have no value at the narrower one, so every entry of a
-//! dictionary is one when the program has such a wider type.
+//! Dictionary types can be names of one object ([`crate::record_storage`]). An
+//! entry written at one of them may then have no value at another, so every
+//! entry of a dictionary is one when the object can hold more than its values.
 
 use std::collections::{HashMap, HashSet};
 
@@ -47,6 +46,7 @@ use smelt_hir::record_views::{nested_records, property_widens};
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Absence, RecordMerge, Symbol, Type, TypeArgumentValue, TypeId, TypeInterner};
 
+use crate::record_storage::{is_named_key, shared_values};
 use crate::type_arguments::substitute_and_intern;
 use crate::{
     Callee, Constant, GlobalProjection, HirOrigin, LocalId, Mir, Operand, Place, Rvalue, Statement,
@@ -189,33 +189,24 @@ fn dictionaries(types: &TypeInterner) -> impl Iterator<Item = TypeId> {
         .map(|(_, index)| TypeId(index))
 }
 
-/// The dictionaries of text keys whose values lack an arm that another's have
-/// besides all of theirs. A missing `undefined` is none: the entry then reads as
+/// The dictionaries of text keys that can be names of an object with a value
+/// theirs do not have. A missing `undefined` is none: the entry then reads as
 /// one that is not there.
 fn shared_dictionaries(types: &TypeInterner) -> HashSet<TypeId> {
-    let named = |key: TypeId| matches!(types.get(key), Some(Type::String | Type::PropKey));
-    let values = dictionaries(types)
-        .filter_map(|ty| match types.get(ty) {
-            Some(Type::Dict(key, value)) if named(*key) => {
-                let (base, _, null) = peel_optional(types, *value);
-                Some((ty, null, receiver_types(types, base)))
-            }
-            _ => None,
+    let lacking = shared_values(types, &|_| true)
+        .into_iter()
+        .flat_map(|group| {
+            let all = group.all;
+            group.values.into_iter().filter_map(move |(value, arms)| {
+                (arms.null != all.null || arms.arms.len() < all.arms.len()).then_some(value)
+            })
         })
-        .collect::<Vec<_>>();
-    let widens = |(null, arms): (bool, &[TypeId]), (wide_null, wide): (bool, &[TypeId])| {
-        (wide_null || !null)
-            && (wide_null != null || wide.len() > arms.len())
-            && arms.iter().all(|arm| wide.contains(arm))
-    };
-    values
-        .iter()
-        .filter(|(_, null, arms)| {
-            values
-                .iter()
-                .any(|(_, wide_null, wide)| widens((*null, arms), (*wide_null, wide)))
+        .collect::<HashSet<_>>();
+    dictionaries(types)
+        .filter(|ty| {
+            matches!(types.get(*ty), Some(Type::Dict(key, value))
+                if is_named_key(types, *key) && lacking.contains(value))
         })
-        .map(|(ty, ..)| *ty)
         .collect()
 }
 
@@ -488,7 +479,7 @@ pub struct StrayProperties {
     stored: WiderTypes<Symbol>,
     /// By class, the names its instances answer by a getter or a method.
     computed: HashMap<Symbol, HashSet<Symbol>>,
-    /// The dictionaries that a wider one may share its entries with.
+    /// The dictionaries whose object may hold a value theirs do not have.
     shared: HashSet<TypeId>,
 }
 

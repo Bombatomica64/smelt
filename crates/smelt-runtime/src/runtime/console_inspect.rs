@@ -830,7 +830,9 @@ impl<V: SmeltInspect + Clone> SmeltInspect for SmeltRecord<JsString, V> {
 /// A string-keyed record, each value drawn by `inspect`.
 fn smelt_inspect_record_with<V: SmeltInspect + Clone>(record: &SmeltRecord<JsString, V>, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, V>) -> String {
     //~ A view of a record of more types is drawn as the object it is.
-    /*@if record_views & unknown*/if let Some(object) = record.store.seen.get().and_then(|seen| seen.seen_object()) { return SmeltUnknown::Object(object).smelt_inspect(ctx, depth); } /*@end*/
+// @smelt:if record_views & unknown
+    if let Some(object) = record.store.seen.get().and_then(|seen| seen.seen_shown()) { return SmeltUnknown::Object(object).smelt_inspect(ctx, depth); }
+// @smelt:end
 // @smelt:if strays
     //~ A value a view left in the object is drawn as the value it is.
     let pairs = record.smelt_carried().filter(|(key, _)| !key.eq_str_prefix("__smelt")).collect::<Vec<_>>();

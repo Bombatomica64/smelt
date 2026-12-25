@@ -30,6 +30,12 @@ pub(crate) fn union_is_concrete(
             .all(|arm| union_member_is_concrete(mir, *arm, is_generic_arm)))
 }
 
+/// Whether `ty` keeps a union that has it as an arm from being erased, where no
+/// type parameter does.
+pub(crate) fn arm_is_concrete(mir: &Mir, ty: TypeId) -> bool {
+    union_member_is_concrete(mir, ty, &|_| false)
+}
+
 /// Determine whether a union member can be stored without runtime erasure.
 fn union_member_is_concrete(
     mir: &Mir,

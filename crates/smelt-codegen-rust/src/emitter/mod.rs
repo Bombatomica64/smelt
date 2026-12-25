@@ -364,6 +364,8 @@ pub(crate) struct EmitContext {
     super_calls: std::cell::OnceCell<Vec<(Symbol, FuncId)>>,
     /// The answer of [`Self::initializes_again`].
     initializes_again: std::cell::OnceCell<bool>,
+    /// The value type that stores the records of each ([`crate::record_storage`]).
+    record_storages: std::cell::OnceCell<HashMap<TypeId, TypeId>>,
     /// The generic call whose union-typed result is being converted to its
     /// destination (`FunctionEmitter::call_result_at`): the callee's own
     /// type-parameter arms resolve through its bindings.
@@ -573,6 +575,15 @@ impl EmitContext {
             self.concrete_unions.borrow_mut().insert(ty, answer);
             answer
         })
+    }
+
+    /// The value type that stores a record of `value` entries, when it can share
+    /// them with a record of another type.
+    pub(crate) fn record_storage(&self, mir: &Mir, value: TypeId) -> Option<TypeId> {
+        self.record_storages
+            .get_or_init(|| crate::record_storage::storages(mir))
+            .get(&value)
+            .copied()
     }
 
     /// Whether the arms of the union `ty` of `mir` give it an enum, with no
@@ -835,6 +846,7 @@ impl EmitContext {
             class_type_names: std::cell::OnceCell::new(),
             super_calls: std::cell::OnceCell::new(),
             initializes_again: std::cell::OnceCell::new(),
+            record_storages: std::cell::OnceCell::new(),
             union_return: ::std::cell::RefCell::default(),
             union_arm_params: ::std::cell::RefCell::default(),
             constructs_like: ::std::cell::OnceCell::new(),

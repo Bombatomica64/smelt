@@ -2,9 +2,9 @@
 //
 // `Record<string, string> | Record<string, string[]>` is one object, whichever
 // arm the program reads it at, and so is a `Record<string, string>` in a slot
-// of `Record<string, string | string[]>`. One record is the storage, the one
-// with the widest values; every other type it is read at is a view, which
-// converts each value as it is read or written. A value the view's type has no
+// of `Record<string, string | string[]>`. One record is the storage, whose value
+// type has the values of every type the object can be read at; each of those is
+// a view, which converts each value as it is read or written. A value the view's type has no
 // place for throws the `TypeError` of a union in an excluded arm when it is
 // read, and only then: its key is listed, asked for and deleted as any other,
 // and the whole record is printed and serialized as the storage is. `undefined`
@@ -29,9 +29,11 @@ pub trait SmeltSeenRecord<K, V> {
     //~ view of may be a view itself.
     fn seen_record(&self, wanted: ::std::any::TypeId) -> Option<&dyn ::std::any::Any>;
 // @smelt:if unknown
-    //~ The storage as an erased object, when its values erase: a live view of
-    //~ it where the program has those, else a copy.
+    //~ The storage as an erased object that writes it, when its values convert
+    //~ both ways.
     fn seen_object(&self) -> Option<SmeltObject>;
+    //~ The storage as an erased object to look at: the same, else a copy.
+    fn seen_shown(&self) -> Option<SmeltObject>;
 // @smelt:end
 }
 
@@ -42,9 +44,19 @@ struct SmeltSeenAs<S, V> {
     read: Box<dyn Fn(S) -> Option<V>>,
     write: Box<dyn Fn(V) -> Option<S>>,
 // @smelt:if unknown
-    object: Box<dyn Fn(&SmeltRecord<JsString, S>) -> Option<SmeltObject>>,
+    object: SmeltStorageObject<S>,
 // @smelt:end
 }
+
+// @smelt:if unknown
+/// How a storage of `S` values is given as an erased object.
+enum SmeltStorageObject<S> {
+    /// As one that writes the storage.
+    Live(Box<dyn Fn(&SmeltRecord<JsString, S>) -> Option<SmeltObject>>),
+    /// As a copy: `S` has a value the erased carrier does not give back.
+    Copied(Box<dyn Fn(&S) -> SmeltUnknown>),
+}
+// @smelt:end
 
 impl<S: Clone + 'static, V: Clone> SmeltSeenRecord<JsString, V> for SmeltSeenAs<S, V> {
     fn seen_keys(&self) -> Vec<JsString> { self.storage.keys().collect() }
@@ -75,7 +87,13 @@ impl<S: Clone + 'static, V: Clone> SmeltSeenRecord<JsString, V> for SmeltSeenAs<
         self.storage.store.seen.get()?.seen_record(wanted)
     }
 // @smelt:if unknown
-    fn seen_object(&self) -> Option<SmeltObject> { (self.object)(&self.storage) }
+    fn seen_object(&self) -> Option<SmeltObject> { if let SmeltStorageObject::Live(object) = &self.object { object(&self.storage) } else { None } }
+    fn seen_shown(&self) -> Option<SmeltObject> {
+        match &self.object {
+            SmeltStorageObject::Live(object) => object(&self.storage),
+            SmeltStorageObject::Copied(erase) => Some(SmeltObject::with_id(self.storage.id, self.storage.iter().map(|(key, value)| { let value = erase(&value); (key, value) }).collect())),
+        }
+    }
 // @smelt:end
 }
 
@@ -96,29 +114,26 @@ impl<S> SmeltRecord<JsString, S> {
 
 #[allow(dead_code)]
 impl<S: Clone + 'static> SmeltRecord<JsString, S> {
-    //~ This record at the value type `V`, of which `S` has every value: the
-    //~ storage itself when that is of `V`, else a view of this record.
-    fn smelt_seen_as<V: Clone + 'static>(&self, read: impl Fn(S) -> Option<V> + 'static, write: impl Fn(V) -> Option<S> + 'static) -> SmeltRecord<JsString, V> {
-        self.smelt_storage_at().unwrap_or_else(|| self.smelt_view(read, write/*@if unknown*/, Box::new(Self::smelt_viewed_object)/*@end*/))
-    }
-    //~ This record at the value type `V`, which has every value of `S` and
-    //~ more. The storage must take them, so the entries move to a record of
-    //~ `V` and this one, under every name it has, becomes the view of that. A
-    //~ record that is a view already is viewed once more: no type of the
-    //~ program has the values of both `V` and its storage (`smelt_stored_at`),
-    //~ so the write of one the storage lacks throws.
-    fn smelt_widened<V: Clone + 'static>(&self, widen: impl Fn(S) -> Option<V> + 'static, narrow: impl Fn(V) -> Option<S> + 'static) -> SmeltRecord<JsString, V> {
-        self.smelt_storage_at().unwrap_or_else(|| if self.smelt_is_storage() { self.smelt_moved(widen, narrow/*@if unknown*/, Box::new(SmeltRecord::smelt_viewed_object)/*@end*/) } else { self.smelt_view(widen, narrow/*@if unknown*/, Box::new(Self::smelt_viewed_object)/*@end*/) })
-    }
 // @smelt:if unknown
-    //~ [`Self::smelt_seen_as`] of a record whose values convert to and from the
-    //~ erased carrier: `erase` is one value's conversion.
-    fn smelt_seen_as_data<V: Clone + 'static>(&self, read: impl Fn(S) -> Option<V> + 'static, write: impl Fn(V) -> Option<S> + 'static, erase: impl Fn(&S) -> SmeltUnknown + 'static) -> SmeltRecord<JsString, V> where S: SmeltFromUnknown {
-        self.smelt_storage_at().unwrap_or_else(|| self.smelt_view(read, write, Self::smelt_object_with(erase)))
+    //~ This storage at the value type `V`, of which `S` has every value. `erase`
+    //~ converts one value to the erased carrier.
+    fn smelt_seen_as<V: Clone + 'static>(&self, read: impl Fn(S) -> Option<V> + 'static, write: impl Fn(V) -> Option<S> + 'static, erase: impl Fn(&S) -> SmeltUnknown + 'static) -> SmeltRecord<JsString, V> {
+        self.smelt_view(read, write, SmeltStorageObject::Copied(Box::new(erase)))
     }
-    //~ [`Self::smelt_widened`] in the same way; `erase` converts a `V`, which
+    //~ The storage of this record, whose value type `V` has the values of every
+    //~ type the record can be read at. The first time, the entries move to it
+    //~ and this record, under every name it has, becomes a view of it.
+    fn smelt_stored<V: Clone + 'static>(&self, widen: impl Fn(S) -> Option<V> + 'static, narrow: impl Fn(V) -> Option<S> + 'static, erase: impl Fn(&V) -> SmeltUnknown + 'static) -> SmeltRecord<JsString, V> {
+        self.smelt_storage_at().unwrap_or_else(|| if self.smelt_is_storage() { self.smelt_moved(widen, narrow, SmeltStorageObject::Copied(Box::new(erase))) } else { self.smelt_copied(widen) })
+    }
+    //~ [`Self::smelt_seen_as`] of a record whose values convert from the erased
+    //~ carrier too: an erased name of the view writes the storage.
+    fn smelt_seen_as_data<V: Clone + 'static>(&self, read: impl Fn(S) -> Option<V> + 'static, write: impl Fn(V) -> Option<S> + 'static, erase: impl Fn(&S) -> SmeltUnknown + 'static) -> SmeltRecord<JsString, V> where S: SmeltFromUnknown {
+        self.smelt_view(read, write, Self::smelt_object_with(erase))
+    }
+    //~ [`Self::smelt_stored`] in the same way; `erase` converts a `V`, which
     //~ is what the storage then holds.
-    fn smelt_widened_data<V: SmeltFromUnknown + Clone + 'static>(&self, widen: impl Fn(S) -> Option<V> + 'static, narrow: impl Fn(V) -> Option<S> + 'static, erase: impl Fn(&V) -> SmeltUnknown + 'static) -> SmeltRecord<JsString, V> {
+    fn smelt_stored_data<V: SmeltFromUnknown + Clone + 'static>(&self, widen: impl Fn(S) -> Option<V> + 'static, narrow: impl Fn(V) -> Option<S> + 'static, erase: impl Fn(&V) -> SmeltUnknown + 'static) -> SmeltRecord<JsString, V> {
         if let Some(storage) = self.smelt_storage_at() { return storage; }
 // @smelt:if live_views
         //~ The entries of a live view are an object's properties, which can hold
@@ -129,12 +144,12 @@ impl<S: Clone + 'static> SmeltRecord<JsString, S> {
         if let Some(view) = object.and_then(|object| object.smelt_typed_view(V::smelt_from_unknown, move |value| one(value))) { return view; }
         let erase = move |value: &V| erase(value);
 // @smelt:end
-        if self.smelt_is_storage() { self.smelt_moved(widen, narrow, SmeltRecord::smelt_object_with(erase)) } else { self.smelt_view(widen, narrow, Box::new(Self::smelt_viewed_object)) }
+        if self.smelt_is_storage() { self.smelt_moved(widen, narrow, SmeltRecord::smelt_object_with(erase)) } else { self.smelt_copied(widen) }
     }
     //~ What gives a storage of `S` as an erased object, each value by `erase`.
-    fn smelt_object_with(erase: impl Fn(&S) -> SmeltUnknown + 'static) -> Box<dyn Fn(&Self) -> Option<SmeltObject>> where S: SmeltFromUnknown {
+    fn smelt_object_with(erase: impl Fn(&S) -> SmeltUnknown + 'static) -> SmeltStorageObject<S> where S: SmeltFromUnknown {
         let erase = ::std::rc::Rc::new(erase);
-        Box::new(move |storage| {
+        SmeltStorageObject::Live(Box::new(move |storage: &Self| {
             if let Some(object) = storage.smelt_viewed_object() { return Some(object); }
             let erase = ::std::rc::Rc::clone(&erase);
 // @smelt:if live_views
@@ -142,30 +157,26 @@ impl<S: Clone + 'static> SmeltRecord<JsString, S> {
 // @smelt:else
 //=             Some(SmeltObject::with_id(storage.id, storage.iter().map(|(key, value)| (key, erase(&value))).collect()))
 // @smelt:end
-        })
+        }))
     }
+// @smelt:else
+//=     fn smelt_seen_as<V: Clone + 'static>(&self, read: impl Fn(S) -> Option<V> + 'static, write: impl Fn(V) -> Option<S> + 'static) -> SmeltRecord<JsString, V> { self.smelt_view(read, write) }
+//=     fn smelt_stored<V: Clone + 'static>(&self, widen: impl Fn(S) -> Option<V> + 'static, narrow: impl Fn(V) -> Option<S> + 'static) -> SmeltRecord<JsString, V> { self.smelt_storage_at().unwrap_or_else(|| if self.smelt_is_storage() { self.smelt_moved(widen, narrow) } else { self.smelt_copied(widen) }) }
 // @smelt:end
     //~ The record behind this view, when one has the values `V`.
     fn smelt_storage_at<V: 'static>(&self) -> Option<SmeltRecord<JsString, V>> { self.store.seen.get()?.seen_record(::std::any::TypeId::of::<SmeltRecord<JsString, V>>())?.downcast_ref().cloned() }
-    //~ This record at the value type `V`, when it is a view of one whose values
-    //~ are `W`, which has every value of `V`: a view of that one, since a value
-    //~ of `V` that `S` lacks does not pass through this one.
-    fn smelt_stored_at<W: Clone + 'static, V: Clone + 'static>(&self, read: impl Fn(W) -> Option<V> + 'static, write: impl Fn(V) -> Option<W> + 'static) -> Option<SmeltRecord<JsString, V>> {
-        if let Some(held) = self.smelt_storage_at() { return Some(held); }
-        let storage = self.smelt_storage_at::<W>()?;
-// @smelt:if unknown
-        let seen = ::std::rc::Rc::clone(self.store.seen.get()?);
-// @smelt:end
-        Some(storage.smelt_view(read, write/*@if unknown*/, Box::new(move |_| seen.seen_object())/*@end*/))
-    }
+    //~ A record of these entries at the value type `V`, for one that cannot
+    //~ become a view: the types of a generic function are none of the caller's,
+    //~ whose storage has no place for them.
+    fn smelt_copied<V: Clone + 'static>(&self, widen: impl Fn(S) -> Option<V>) -> SmeltRecord<JsString, V> { self.iter().map(|(key, value)| (key, smelt_seen_present(widen(value)))).collect() }
     //~ Whether this record holds its entries itself and nothing beside them.
     fn smelt_is_storage(&self) -> bool { !self.store.is_live() && self.store.origin().is_none()/*@if live_views*/ && smelt_open_shape_read(::std::rc::Rc::as_ptr(&self.store).cast::<()>() as usize, |_| ()).is_none()/*@end*/ }
-    fn smelt_view<V: Clone + 'static>(&self, read: impl Fn(S) -> Option<V> + 'static, write: impl Fn(V) -> Option<S> + 'static/*@if unknown*/, object: Box<dyn Fn(&Self) -> Option<SmeltObject>>/*@end*/) -> SmeltRecord<JsString, V> {
+    fn smelt_view<V: Clone + 'static>(&self, read: impl Fn(S) -> Option<V> + 'static, write: impl Fn(V) -> Option<S> + 'static/*@if unknown*/, object: SmeltStorageObject<S>/*@end*/) -> SmeltRecord<JsString, V> {
         let view = SmeltRecord { id: self.id, store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) };
         drop(view.store.seen.set(::std::rc::Rc::new(SmeltSeenAs { storage: self.clone(), read: Box::new(read), write: Box::new(write)/*@if unknown*/, object/*@end*/ })));
         view
     }
-    fn smelt_moved<V: Clone + 'static>(&self, widen: impl Fn(S) -> Option<V> + 'static, narrow: impl Fn(V) -> Option<S> + 'static/*@if unknown*/, object: Box<dyn Fn(&SmeltRecord<JsString, V>) -> Option<SmeltObject>>/*@end*/) -> SmeltRecord<JsString, V> {
+    fn smelt_moved<V: Clone + 'static>(&self, widen: impl Fn(S) -> Option<V> + 'static, narrow: impl Fn(V) -> Option<S> + 'static/*@if unknown*/, object: SmeltStorageObject<V>/*@end*/) -> SmeltRecord<JsString, V> {
         //~ The entries are the storage's alone from here on.
         let entries = ::std::mem::take(&mut *self.store.borrow_mut());
         let storage = SmeltRecord::with_id_from_entries(self.id, entries.entries().map(|entry| (entry.key.clone(), smelt_seen_present(widen(entry.value.clone())))));

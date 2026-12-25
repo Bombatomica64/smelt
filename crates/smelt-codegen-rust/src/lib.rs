@@ -127,6 +127,7 @@ pub(crate) mod reachable_types;
 pub(crate) mod record_identity;
 pub(crate) mod record_keys;
 pub(crate) mod reference_origin;
+mod record_storage;
 mod reference_storage;
 mod reflection_prelude;
 pub(crate) mod rewritten_elements;
