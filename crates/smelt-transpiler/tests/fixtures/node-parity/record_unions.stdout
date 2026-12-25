@@ -1,0 +1,17 @@
+cast {"k":["v"]} {"k":"v"}
+names {"7":[],"late":["x","y"]} {"7":[],"late":["x","y"]} true
+asked true true false undefined
+keys [ '7', 'late' ] [ '7', 'late' ] 2 [ 'late', [ 'x', 'y' ] ]
+{ '7': [], late: [ 'x', 'y' ] } { '7': [], late: [ 'x', 'y' ] }
+spread {"7":[],"late":[],"own":["z"]} {"7":[],"late":["x","y"]} {"7":[],"late":["x","y"]}
+deleted {"7":[]} false
+again b,a b,a
+in b 1
+in a 1
+filled {"b":["1"],"a":["2"],"new":["n","m"]}
+counted {"a":3,"b":11} {"a":3,"b":11}
+refused true
+still true [ 'k' ]
+replaced 1 {"k":["yes"]}
+among others {"late":["x"]} {"late":["x"]}
+among others {"k":["v"],"late":["x"]} {"k":["v"],"late":["x"]}

@@ -641,8 +641,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether a read narrowed to `ty`, some arm or arms of the optional
-    /// `union`, is projected where it is read: a class, a primitive, or the
-    /// union of the arms that are left. A union stored erased is read as it
+    /// `union`, is projected where it is read: a class, a primitive, a record
+    /// (whose handle is the object), or the union of the arms that are left. A union stored erased is read as it
     /// stands, and converted where it is used.
     fn reads_as_projected_arm(&self, ty: smelt_hir::TypeId, union: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
@@ -655,6 +655,7 @@ impl ModuleBuilder<'_> {
                 | Type::BigInt
                 | Type::Symbol
                 | Type::PropKey
+                | Type::Dict(..)
                 | Type::Union(_),
             ) => self.union_payload_is_concrete(union),
             _ => false,

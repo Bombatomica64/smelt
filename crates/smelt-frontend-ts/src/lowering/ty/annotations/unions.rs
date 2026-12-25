@@ -265,11 +265,13 @@ impl ModuleBuilder<'_> {
             }
             lowered = vec![list_ty];
         }
-        if merges && let Some(dict_ty) = self.dict_union_type(&lowered) {
-            if nullish.is_empty() {
-                return dict_ty;
+        if merges {
+            self.merge_record_arms(&mut lowered);
+            if nullish.is_empty()
+                && let [record_ty] = lowered.as_slice()
+            {
+                return *record_ty;
             }
-            lowered = vec![dict_ty];
         }
         if lowered.len() == 1 && !nullish.is_empty() {
             let single = lowered.remove(0);
@@ -411,43 +413,47 @@ impl ModuleBuilder<'_> {
         self.ctx.krate.types.intern(Type::Union(items))
     }
 
-    /// Collapse a union of dictionaries with one key type into ONE dictionary
-    /// whose value is the union of the arms' values: `Record<string, string> |
-    /// Record<string, string[]>` stores as `Record<string, string | string[]>`.
+    /// Merge the record arms of a union that have one key type into ONE record
+    /// whose value is the union of theirs: `string | Record<string, string> |
+    /// Record<string, string[]>` stores as `string | Record<string, string |
+    /// string[]>`.
     ///
     /// The union of two record TYPES is a static claim `tsc` already checked;
     /// at run time it is one object whose entries hold either value, which is
-    /// exactly the merged dictionary. Kept as a union of two dictionary arms,
-    /// every entry write had to pick ONE arm's storage, so Hono's
-    /// `getQueryParams` pushed into a `string[]` entry of a record built as the
-    /// `string` arm and read `"[object Object]"` back. Arms with different key
-    /// types do not merge.
-    pub(in crate::lowering) fn dict_union_type(
-        &mut self,
-        items: &[smelt_hir::TypeId],
-    ) -> Option<smelt_hir::TypeId> {
-        if items.len() < 2 {
-            return None;
-        }
-        let mut key_ty = None;
-        let mut value_tys = Vec::new();
-        for item in items {
-            let Some(Type::Dict(key, value)) = self.ctx.krate.types.get(*item).cloned() else {
-                return None;
+    /// exactly the merged record. Kept as two arms, a record with no entry yet
+    /// had to be stored in ONE of them, and an entry written at the other arm
+    /// went to a new record nobody else held. Arms with different key types do
+    /// not merge.
+    fn merge_record_arms(&mut self, arms: &mut Vec<smelt_hir::TypeId>) {
+        let mut merged: Vec<smelt_hir::TypeId> = Vec::new();
+        for arm in std::mem::take(arms) {
+            let Some(Type::Dict(key, value)) = self.ctx.krate.types.get(arm).cloned() else {
+                merged.push(arm);
+                continue;
             };
-            if key_ty.is_some_and(|existing| existing != key) {
-                return None;
-            }
-            key_ty = Some(key);
-            for flat in self.flatten_union_member_types(value) {
-                if !value_tys.contains(&flat) {
-                    value_tys.push(flat);
+            let same_key =
+                merged
+                    .iter_mut()
+                    .find_map(|held| match self.ctx.krate.types.get(*held) {
+                        Some(Type::Dict(held_key, held_value)) if *held_key == key => {
+                            Some((held, *held_value))
+                        }
+                        _ => None,
+                    });
+            let Some((slot, held_value)) = same_key else {
+                merged.push(arm);
+                continue;
+            };
+            let mut values = self.flatten_union_member_types(held_value);
+            for part in self.flatten_union_member_types(value) {
+                if !values.contains(&part) {
+                    values.push(part);
                 }
             }
+            let value_ty = self.union_of_types_or_unknown(values);
+            *slot = self.ctx.krate.types.intern(Type::Dict(key, value_ty));
         }
-        let key_ty = key_ty?;
-        let value_ty = self.union_of_types_or_unknown(value_tys);
-        Some(self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty)))
+        *arms = merged;
     }
 
     /// Collapse unions of list-like arms, which differ by an empty tuple branch or by

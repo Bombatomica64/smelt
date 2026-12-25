@@ -432,6 +432,8 @@ struct SmeltLiveLink<K, V> {
 // @smelt:end
 }
 
+// @smelt:end
+// @smelt:if linked_stores
 /// Who answers a read of one key of a store.
 enum SmeltLiveRead<V> {
     //~ The store itself: it is not a live view, or the key is the runtime's own.
@@ -459,16 +461,21 @@ pub struct SmeltStoreCell<K, V> {
     //~ The typed record this store is a live view of, if any (see `live_view.rs`).
     live: ::std::cell::RefCell<Option<SmeltLiveLink<K, V>>>,
 // @smelt:end
+// @smelt:if record_views
+    //~ The record of another value type this store is a view of, if any
+    //~ (`record_view.rs`). Set at most once.
+    seen: ::std::cell::OnceCell<::std::rc::Rc<dyn SmeltSeenRecord<K, V>>>,
+// @smelt:end
 }
 
 #[allow(dead_code)]
 impl<K, V> SmeltStoreCell<K, V> {
     //~ A cell over an already-populated store.
     #[inline]
-    fn new(store: SmeltFieldStore<K, V>) -> Self { Self { cell: ::std::cell::RefCell::new(store), pending: ::std::cell::Cell::new(None)/*@if live_views*/, live: ::std::cell::RefCell::new(None)/*@end*/ } }
+    fn new(store: SmeltFieldStore<K, V>) -> Self { Self { cell: ::std::cell::RefCell::new(store), pending: ::std::cell::Cell::new(None)/*@if live_views*/, live: ::std::cell::RefCell::new(None)/*@end*//*@if record_views*/, seen: ::std::cell::OnceCell::new()/*@end*/ } }
     //~ A cell whose entries `build` produces on the first read or write.
     fn lazy(store: SmeltFieldStore<K, V>, build: Box<dyn FnOnce() -> Vec<(K, V)>>, insert: fn(&mut SmeltFieldStore<K, V>, Vec<(K, V)>)) -> Self {
-        Self { cell: ::std::cell::RefCell::new(store), pending: ::std::cell::Cell::new(Some(SmeltPendingFill { build, insert }))/*@if live_views*/, live: ::std::cell::RefCell::new(None)/*@end*/ }
+        Self { cell: ::std::cell::RefCell::new(store), pending: ::std::cell::Cell::new(Some(SmeltPendingFill { build, insert }))/*@if live_views*/, live: ::std::cell::RefCell::new(None)/*@end*//*@if record_views*/, seen: ::std::cell::OnceCell::new()/*@end*/ }
     }
     //~ Build the pending snapshot, if any, into the store.
     #[inline]
@@ -492,10 +499,12 @@ impl<K, V> SmeltStoreCell<K, V> {
     //~ and `SmeltObject` hand it to the record first (`live_set`/`live_remove`).
     #[inline]
     fn borrow_mut(&self) -> ::std::cell::RefMut<'_, SmeltFieldStore<K, V>> { self.materialize(); self.cell.borrow_mut() }
-// @smelt:if live_views
+// @smelt:if linked_stores
     //~ Whether this store is a live view of a typed record.
     #[inline]
-    fn is_live(&self) -> bool { self.live.borrow().is_some() }
+    fn is_live(&self) -> bool { /*@if record_views*/if self.seen.get().is_some() { return true; } /*@end*//*@if live_views*/if self.live.borrow().is_some() { return true; } /*@end*/false }
+// @smelt:end
+// @smelt:if live_views
     //~ Whether a typed record built from this store may become its object: it
     //~ stands for no typed value yet and carries none of the runtime's keys.
     fn is_adoptable(&self) -> bool { !self.is_live() && self.origin().is_none() && !self.borrow().has_internal_keys() }
@@ -503,12 +512,15 @@ impl<K, V> SmeltStoreCell<K, V> {
     //~ (`SmeltOpenRecord`).
     #[allow(dead_code)]
     fn adopter<T: SmeltLiveObject>(&self) -> Option<fn(&T, usize)> { self.is_adoptable().then_some(smelt_live_identify::<T> as fn(&T, usize)) }
+// @smelt:end
+// @smelt:if linked_stores
     //~ Refresh a live view's data entries from its record, before a
     //~ whole-store read; nothing to do for any other store. A store already
     //~ borrowed was refreshed by that borrower and is left as it is.
     #[inline]
     fn sync(&self) {
-        if self.live.borrow().is_some() { self.sync_live(); }
+        /*@if record_views*/if let Some(seen) = self.seen.get() { return seen.seen_refresh(&self.cell); } /*@end*/
+        /*@if live_views*/if self.live.borrow().is_some() { self.sync_live(); } /*@end*/
     }
     //~ The keys of a live view: its record's data keys (`smelt_live_keys`,
     //~ which reads no value when the record cannot lack one) followed by the
@@ -517,6 +529,14 @@ impl<K, V> SmeltStoreCell<K, V> {
     //~ cached values are left as they are: every read of a value asks the
     //~ record (`live_get`) or refreshes first (`sync`).
     fn live_keys(&self) -> Option<Vec<K>> where K: Clone + SmeltPropertyKey {
+        /*@if record_views*/if let Some(seen) = self.seen.get() { return Some(seen.seen_keys()); } /*@end*/
+        /*@if live_views*/if let Some(keys) = self.record_keys() { return Some(keys); } /*@end*/
+        None
+    }
+// @smelt:end
+// @smelt:if live_views
+    //~ [`Self::live_keys`] of a view over the erased vocabulary.
+    fn record_keys(&self) -> Option<Vec<K>> where K: Clone + SmeltPropertyKey {
         let (object, key) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.object), link.key))?;
         self.materialize();
         let mut keys = smelt_live_keys(&object).into_iter().map(key).collect::<Vec<_>>();
@@ -557,10 +577,51 @@ impl<K, V> SmeltStoreCell<K, V> {
     #[inline]
     fn origin_mut(&self) -> ::std::cell::RefMut<'_, Option<Box<dyn ::std::any::Any>>> { ::std::cell::RefMut::map(self.cell.borrow_mut(), |store| &mut store.origin) }
 }
+// @smelt:if linked_stores
+
+//~ Reads and writes of ONE key of a view go to what it is a view of: the
+//~ record of another value type (`record_view.rs`), or the typed object whose
+//~ properties are erased (`live_view.rs`).
+#[allow(dead_code)]
+impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
+    //~ Read a key of a view: `Store` when this store is not one, or the key
+    //~ is the runtime's own.
+    fn live_get<Q>(&self, key: &Q) -> SmeltLiveRead<V> where K: ::std::borrow::Borrow<Q> + Eq + ::std::hash::Hash + SmeltPropertyKey, Q: Eq + SmeltPropertyKey + ?Sized, V: Clone {
+        /*@if record_views*/if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { return SmeltLiveRead::Record(seen.seen_get(name)); } /*@end*/
+        /*@if live_views*/if self.live.borrow().is_some() { return self.record_get(key); } /*@end*/
+        SmeltLiveRead::Store
+    }
+    //~ Whether a view has the key `key`; `None` as for `live_get`.
+    fn live_has<Q>(&self, key: &Q) -> Option<bool> where Q: SmeltPropertyKey + ?Sized {
+        /*@if record_views*/if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { return Some(seen.seen_has(name)); } /*@end*/
+        /*@if live_views*/if let Some(found) = self.record_has(key) { return Some(found); } /*@end*/
+        None
+    }
+    //~ Write a key of a view where the value is stored. `None` when the write
+    //~ is this store's alone, else whether this store keeps the value too.
+    fn live_set(&self, key: &K, value: &V) -> Option<bool> {
+        /*@if record_views*/if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { seen.seen_set(name, value); return Some(false); } /*@end*/
+        /*@if live_views*/if let Some(kept) = self.record_set(key, value) { return Some(kept); } /*@end*/
+        None
+    }
+    //~ Delete a key of a view; `false` when the key is this store's alone.
+    fn live_remove<Q>(&self, key: &Q) -> bool where Q: SmeltPropertyKey + ?Sized {
+        /*@if record_views*/if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { seen.seen_remove(name); return true; } /*@end*/
+        /*@if live_views*/if self.record_remove(key) { return true; } /*@end*/
+        false
+    }
+    //~ Refresh the one entry `key`, which is about to be updated in place.
+    fn sync_entry(&self, key: &K) where K: Clone {
+        /*@if record_views*/if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { return seen.seen_refresh_at(name, &self.cell); } /*@end*/
+        /*@if accessor_dicts*/if self.runs_getters() { return self.sync_at(key); } /*@end*/
+        self.sync();
+    }
+}
+// @smelt:end
 // @smelt:if live_views
 
-//~ Reads and writes of ONE data key of a live view go to the record itself,
-//~ so neither needs the whole view refreshed first.
+//~ The same for a view over the erased vocabulary: one key is the record's
+//~ own, so none needs the whole view refreshed first.
 #[allow(dead_code)]
 impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     //~ The record behind this view and its key's JavaScript spelling, when
@@ -587,7 +648,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     //~ that hands the value out, so the guarantee does not depend on some
     //~ whole-store read having refreshed the view first (`live_keys` and
     //~ `live_data` answer without one).
-    fn live_get<Q>(&self, key: &Q) -> SmeltLiveRead<V> where K: ::std::borrow::Borrow<Q> + Eq + ::std::hash::Hash + SmeltPropertyKey, Q: Eq + SmeltPropertyKey + ?Sized, V: Clone {
+    fn record_get<Q>(&self, key: &Q) -> SmeltLiveRead<V> where K: ::std::borrow::Borrow<Q> + Eq + ::std::hash::Hash + SmeltPropertyKey, Q: Eq + SmeltPropertyKey + ?Sized, V: Clone {
         let Some((object, name)) = self.live_target(key) else { return SmeltLiveRead::Store };
         let Some(fresh) = smelt_live_get(&object, name) else { return SmeltLiveRead::Record(None) };
         let Some((wrap, same, keeps, own)) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.wrap), link.same, link.keeps, link.key)) else { return SmeltLiveRead::Store };
@@ -601,7 +662,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     }
     //~ Whether the record behind a live view has the data key `key`; `None`
     //~ as for `live_get`.
-    fn live_has<Q>(&self, key: &Q) -> Option<bool> where Q: SmeltPropertyKey + ?Sized {
+    fn record_has<Q>(&self, key: &Q) -> Option<bool> where Q: SmeltPropertyKey + ?Sized {
         let (object, name) = self.live_target(key)?;
 // @smelt:if accessor_dicts
         if let Some(held) = object.smelt_accessors() { return Some(held.owns(name)); }
@@ -614,10 +675,8 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     fn viewed_object(&self) -> Option<SmeltUnknown> { self.live.borrow().as_ref().and_then(|link| link.object.smelt_accessors().map(|held| SmeltUnknown::Object(held.0.clone()))) }
     //~ Whether a read of this store can run a getter (`SmeltAccessorObject`).
     fn runs_getters(&self) -> bool { self.live.borrow().as_ref().is_some_and(|link| link.object.smelt_accessors().is_some()) }
-    //~ Refresh the one entry `key`, which is about to be updated in place.
-    //~ Where a read can run a getter, no other property may be read for it.
+    //~ `sync_entry` of a view whose reads can run a getter. Where a read can run a getter, no other property may be read for it.
     fn sync_at(&self, key: &K) where K: Clone {
-        if !self.runs_getters() { return self.sync(); }
         let Some((object, name)) = self.live_target(key) else { return };
         let Some(wrap) = self.live.borrow().as_ref().map(|link| ::std::rc::Rc::clone(&link.wrap)) else { return };
         let found = smelt_live_get(&object, name).map(|value| wrap(value));
@@ -633,14 +692,14 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     //~ later read with (an erased array may be one of several erasures of
     //~ the same list, and the one written is the one the program holds),
     //~ while any other value is the record's alone.
-    fn live_set(&self, key: &K, value: &V) -> Option<bool> {
+    fn record_set(&self, key: &K, value: &V) -> Option<bool> {
         let (object, name) = self.live_target(key)?;
         let (unwrap, keeps) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.unwrap), link.keeps))?;
         smelt_live_set(&object, name, unwrap(value));
         Some(keeps(value))
     }
     //~ Delete a data key of a live view from its record; `false` as for `live_set`.
-    fn live_remove<Q>(&self, key: &Q) -> bool where Q: SmeltPropertyKey + ?Sized {
+    fn record_remove<Q>(&self, key: &Q) -> bool where Q: SmeltPropertyKey + ?Sized {
         let Some((object, name)) = self.live_target(key) else { return false };
         smelt_live_remove(&object, name);
         true

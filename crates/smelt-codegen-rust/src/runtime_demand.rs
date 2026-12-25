@@ -100,6 +100,10 @@ declare_needs! {
     /// (`smelt_throw_union_arm`). Recorded by the emitter when it writes such
     /// an arm ([`EMITTED_NEEDS`]), not by the scan.
     UnionArmExcluded,
+    /// A record read at another value type, one object with the record it was
+    /// (`SmeltSeenRecord`). Recorded by the emitter when it writes such a
+    /// conversion ([`EMITTED_NEEDS`]).
+    RecordViews,
     /// `xs.length = n` on a typed list (`smelt_array_length`).
     ListLength,
     /// The walks over a typed list that hold no borrow while a callback runs
@@ -1106,6 +1110,7 @@ pub(crate) struct CarrierUse {
 /// closure stays in this list (`emitted_needs_close_over_themselves`).
 pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::UnionArmExcluded,
+    Need::RecordViews,
     Need::AbsentRead,
     Need::BuiltinRecord,
     Need::PanicRaise,

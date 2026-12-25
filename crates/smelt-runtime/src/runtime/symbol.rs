@@ -208,7 +208,7 @@ mod smelt_prop_key {
         //~ the values change representation.
         pub fn from_unknown_with(value: SmeltUnknown, mut item: impl FnMut(SmeltUnknown) -> V) -> Self { match value { SmeltUnknown::Object(values) => Self::of(SmeltRecord::with_id_from_entries(values.id, values.into_iter().map(|(key, value)| (key, item(value))))), SmeltUnknown::Array(values) => values.into_vec().into_iter().enumerate().map(|(index, value)| (index.smelt_to_prop_key(), item(value))).collect(), _ => Self::new() } }
         //~ The value at `key`, inserting `default()` first when it is absent.
-// @smelt:if live_views
+// @smelt:if linked_stores
         //~ With live views the record lends out its write-back guard (`SmeltEntryMut`).
         pub fn entry_or_insert(&mut self, key: SmeltPropKey, default: impl FnOnce() -> V) -> impl ::std::ops::DerefMut<Target = V> + '_ { self.record.entry_or_insert(key.storage_key(), default) }
 // @smelt:else
@@ -267,6 +267,15 @@ mod smelt_prop_key {
         pub fn from_shared_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Object(object) => Self::of(object.smelt_shared_record()), other => Self::from_unknown_with(other, |value| value) } }
     }
 
+// @smelt:if record_views
+    impl<V> SmeltPropKeyRecord<V> {
+        //~ The record over `store`, a string-keyed handle on the one object
+        //~ (`record_view.rs`).
+        pub const fn smelt_over(store: SmeltRecord<JsString, V>) -> Self { Self::of(store) }
+        //~ That handle of this record.
+        pub fn smelt_storage(&self) -> SmeltRecord<JsString, V> { self.record.clone() }
+    }
+// @smelt:end
 // @smelt:if accessor_dicts
     impl<V> SmeltPropKeyRecord<V> {
         //~ The record over `view`, a live view of an object with accessors

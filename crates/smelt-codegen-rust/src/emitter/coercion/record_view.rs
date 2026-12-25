@@ -1,0 +1,172 @@
+//! A record read at another value type is the same object.
+//!
+//! `Record<string, string> | Record<string, string[]>` is one record of
+//! `string | string[]`, and a cast to one arm reads that record: a write
+//! through either name is a write to both. The record with the widest values
+//! is the storage and every other type it is read at is a view of it
+//! (`SmeltSeenRecord` in the runtime), which converts one value as it is read
+//! or written. A copy, which this replaces, lost the writes.
+//!
+//! The rule holds for two records of which one's value type has every arm of
+//! the other's, the arms themselves unchanged: what a read hands out is then
+//! the stored value itself (`view.k.push(x)` reaches the storage), not a
+//! conversion of it.
+
+use smelt_hir::type_normalize::peel_optional;
+use smelt_hir::{Type, TypeId};
+use smelt_mir::Operand;
+
+use crate::EmitError;
+use crate::emitter::{FunctionEmitter, RenderScope};
+use crate::generic_bindings::collect_type_param_occurrences;
+use crate::runtime_demand::Need;
+use crate::rust::RustExpr;
+
+/// Which of two record types has the values of both.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Widest {
+    /// The record as it is held: the other type is a view of it.
+    Source,
+    /// The type it is read at: the entries move to a record of that type.
+    Target,
+}
+
+/// The absences and the types a value type is a union of.
+struct ValueArms {
+    undefined: bool,
+    null: bool,
+    arms: Vec<TypeId>,
+}
+
+impl ValueArms {
+    /// Whether every value of `other` is one of these.
+    fn has_all_of(&self, other: &Self) -> bool {
+        (self.undefined || !other.undefined)
+            && (self.null || !other.null)
+            && other.arms.iter().all(|arm| self.arms.contains(arm))
+    }
+}
+
+impl FunctionEmitter<'_> {
+    /// The record `value_text` of the type `source` at the record type
+    /// `target`, as the one object it is. `None` for two types that are not
+    /// records of the same arms, whose values convert into a new record.
+    pub(super) fn record_view(
+        &self,
+        value_text: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some((widest, held, seen)) =
+            self.record_view_values(source, target)
+                .filter(|(_, held, seen)| {
+                    // A parameter of the callee has no name here, so the view's
+                    // own type could not be written.
+                    let mut params = std::collections::HashSet::new();
+                    for ty in [*held, *seen] {
+                        collect_type_param_occurrences(self.mir, ty, &mut params);
+                    }
+                    params.into_iter().all(|param| scope.spells(param))
+                })
+        else {
+            return Ok(None);
+        };
+        let value = RustExpr::path("smelt_value");
+        let read = self.rendered_at_type(&value, held, seen, scope)?;
+        let write = self.rendered_at_type(&value, seen, held, scope)?;
+        let storage = match widest {
+            Widest::Source => held,
+            Widest::Target => seen,
+        };
+        let data = if self.dict_erases_live(storage) && self.dict_erases_live(held) {
+            "_data"
+        } else {
+            ""
+        };
+        let method = match widest {
+            Widest::Source => "smelt_seen_as",
+            Widest::Target => "smelt_widened",
+        };
+        self.context.note_emitted_need(Need::RecordViews);
+        let handle = if self.is_property_keyed(source) {
+            value_text.postfix(".smelt_storage()")
+        } else {
+            value_text.clone()
+        };
+        let view = handle.postfix(format!(
+            ".{method}{data}(move |smelt_value| {read}, move |smelt_value| {write})",
+            read = read.delimited(),
+            write = write.delimited()
+        ));
+        if self.is_property_keyed(target) {
+            return Ok(Some(RustExpr::chain(format!(
+                "SmeltPropKeyRecord::smelt_over({})",
+                view.delimited()
+            ))));
+        }
+        Ok(Some(view))
+    }
+
+    /// Whether `operand` is a record literal built for this one use and
+    /// `target` another type it could be a view at: no other name can see the
+    /// record, so its entries are converted instead.
+    pub(super) fn is_fresh_record_at(
+        &self,
+        operand: &Operand,
+        source: TypeId,
+        target: TypeId,
+    ) -> bool {
+        self.fresh_dict_entries(operand).is_some()
+            && self.record_view_values(source, target).is_some()
+    }
+
+    /// The value types of the records `source` and `target` when one is a view
+    /// of the other, and which has the values of both.
+    fn record_view_values(
+        &self,
+        source: TypeId,
+        target: TypeId,
+    ) -> Option<(Widest, TypeId, TypeId)> {
+        let types = &self.mir.types;
+        let (Type::Dict(source_key, held), Type::Dict(target_key, seen)) =
+            (types.get(source)?, types.get(target)?)
+        else {
+            return None;
+        };
+        let named = |key: TypeId| matches!(types.get(key), Some(Type::String | Type::PropKey));
+        if !named(*source_key) || !named(*target_key) || held == seen || self.call_rebinds(source) {
+            return None;
+        }
+        let (own, wanted) = (self.value_arms(*held)?, self.value_arms(*seen)?);
+        let widest = if own.has_all_of(&wanted) {
+            Widest::Source
+        } else if wanted.has_all_of(&own) {
+            Widest::Target
+        } else {
+            return None;
+        };
+        Some((widest, *held, *seen))
+    }
+
+    /// The arms of the value type `ty`; `None` for one stored as the erased
+    /// carrier, whose records have views of their own.
+    fn value_arms(&self, ty: TypeId) -> Option<ValueArms> {
+        let (base, undefined, null) = peel_optional(&self.mir.types, ty);
+        let arms = match self.mir.types.get(base)? {
+            Type::Unknown => return None,
+            Type::Union(_) => self.concrete_union_members(base)?.to_vec(),
+            _ => vec![base],
+        };
+        Some(ValueArms {
+            undefined,
+            null,
+            arms,
+        })
+    }
+
+    /// Whether `ty` is a record keyed by JavaScript property keys.
+    fn is_property_keyed(&self, ty: TypeId) -> bool {
+        matches!(self.mir.types.get(ty), Some(Type::Dict(key, _)) if self.is_prop_key_record_key(*key))
+    }
+}
