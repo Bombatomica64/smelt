@@ -11,6 +11,11 @@ import difflib
 for path in found['changed'][:3]:
     a, b = (o[path].decode(errors='replace').splitlines() for o in out)
     print(path, *[line[:300] for line in list(difflib.unified_diff(a, b, lineterm='', n=0))[:60]], sep='\n')
+Path('diffs').mkdir(exist_ok=True)
+with open(f'diffs/{lib}.diff', 'w') as full:
+    for path in found['changed']:
+        a, b = (o[path].decode(errors='replace').splitlines() for o in out)
+        full.write('\n'.join(difflib.unified_diff(a, b, f'a/{path}', f'b/{path}', lineterm='', n=0)) + '\n')
 import json
 def erased(node):
     if isinstance(node, dict): return (node.get('erased') if isinstance(node.get('erased'), int) else 0) + sum(erased(v) for v in node.values())

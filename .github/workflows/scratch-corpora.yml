@@ -33,3 +33,8 @@ jobs:
         with:
           name: ${{ matrix.library }}
       - run: python3 tools/scratch/corpora/same.py ${{ matrix.library }}
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: diff-${{ matrix.library }}
+          path: diffs
