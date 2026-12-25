@@ -80,3 +80,47 @@ fn unread_module_values() -> TestResult {
 fn unassigned_let_is_made_once() -> TestResult {
     verified_program("unassigned_let_is_made_once", &[]).map(drop)
 }
+
+/// Behaviour, against Node: an object declared at module level is one object,
+/// whoever reads it: the module body, a function, a function held by another
+/// object, a list of functions, an importer. A write through any of them is
+/// seen by the others, and `===` holds between them.
+#[test]
+fn one_module_value() -> TestResult {
+    verified_program(
+        "one_module_value",
+        &[
+            "destructured.ts",
+            "erased.ts",
+            "exported.ts",
+            "function_member.ts",
+            "instances.ts",
+            "library_objects.ts",
+            "list_of_functions.ts",
+            "lists.ts",
+            "made_by_calls.ts",
+            "nested_bindings.ts",
+            "read_by_a_function.ts",
+            "read_erased.ts",
+            "read_exported.ts",
+            "read_lists.ts",
+            "read_state.ts",
+            "records_and_maps.ts",
+            "recursive_records.ts",
+            "state.ts",
+            "typed_store.ts",
+            "untyped_members.ts",
+            "untyped_settings.ts",
+            "untyped_store.ts",
+            "written_state.ts",
+        ],
+    )
+    .map(drop)
+}
+
+/// Behaviour, against Node: `re.lastIndex` answers what it is where it is read,
+/// before a later call that matches with the same `re`.
+#[test]
+fn last_index_across_calls() -> TestResult {
+    verified_program("last_index_across_calls", &[]).map(drop)
+}
