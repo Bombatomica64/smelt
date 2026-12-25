@@ -130,13 +130,18 @@ impl ModuleBuilder<'_> {
                 span,
             })
         } else {
-            let Some(chosen) =
-                self.logical_operand_value_expression(logical, body, place, right)?
-            else {
+            let ty = self
+                .logical_operand_type(logical, place_ty, right_ty)
+                .map(|ty| self.choice_with_absence(logical.operator, ty, place_ty, right_ty));
+            let chosen = match ty {
+                Some(ty) => self.logical_choice(logical, body, place, right, ty)?,
+                None => None,
+            };
+            let Some(chosen) = chosen else {
                 self.roll_back_to(mark, body);
                 return Ok(None);
             };
-            self.choice_with_absence(logical.operator, chosen, place_ty, right_ty, body)
+            chosen
         };
         let left_arm = if is_coalesce { hint } else { left_ty };
         let ty = self.union_of_member_types(&[left_arm, right_ty]);
@@ -147,31 +152,26 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// `chosen`, which is `left || right` or `left && right` over an optional
-    /// `left`, typed with the absences it can have as absences, not as arms of a
-    /// union: `||` answers `left` only where that is present.
+    /// The type of `left || right` or `left && right`, `ty` as it stands, over an
+    /// optional `left`: the absences it can have are absences, not arms of a
+    /// union, and `||` answers `left` only where that is present.
     fn choice_with_absence(
         &mut self,
         operator: LogicalOperator,
-        chosen: smelt_hir::ExprId,
+        ty: smelt_hir::TypeId,
         left: smelt_hir::TypeId,
         right: smelt_hir::TypeId,
-        body: &mut Body,
-    ) -> smelt_hir::ExprId {
-        let left_arm = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, left).0;
-        if left_arm == left {
-            return chosen;
+    ) -> smelt_hir::TypeId {
+        let present = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, left).0;
+        if present == left {
+            return ty;
         }
         let left_arm = if operator == LogicalOperator::Or {
-            left_arm
+            present
         } else {
             left
         };
-        let ty = self.union_of_member_types(&[left_arm, right]);
-        let Some(Expr { kind, span, .. }) = body.expr_at(chosen).cloned() else {
-            return chosen;
-        };
-        body.push_expr(Expr { kind, ty, span })
+        self.union_of_member_types(&[left_arm, right])
     }
 
     /// Fold `<statically decided guard> && <dead operand>` (and the `||` mirror)
@@ -291,11 +291,24 @@ impl ModuleBuilder<'_> {
         lhs: smelt_hir::ExprId,
         rhs: smelt_hir::ExprId,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let (lhs_ty, rhs_ty) = (Self::expr_ty(body, lhs), Self::expr_ty(body, rhs));
+        match self.logical_operand_type(logical, lhs_ty, rhs_ty) {
+            Some(ty) => self.logical_choice(logical, body, lhs, rhs, ty),
+            None => Ok(None),
+        }
+    }
+
+    /// The type of the operand `a && b` or `a || b` answers, for operands of the
+    /// types `lhs_ty` and `rhs_ty`; `None` for two booleans.
+    fn logical_operand_type(
+        &mut self,
+        logical: &oxc::ast::ast::LogicalExpression<'_>,
+        lhs_ty: smelt_hir::TypeId,
+        rhs_ty: smelt_hir::TypeId,
+    ) -> Option<smelt_hir::TypeId> {
         let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-        let lhs_ty = Self::expr_ty(body, lhs);
-        let rhs_ty = Self::expr_ty(body, rhs);
         if lhs_ty == bool_ty && rhs_ty == bool_ty {
-            return Ok(None);
+            return None;
         }
         let ty = match self.conditional_branch_type(
             rhs_ty,
@@ -322,17 +335,31 @@ impl ModuleBuilder<'_> {
         // source `unknown`) and wrong when both operands are concrete: erasing
         // two known shapes to reconcile them is the avoidable erasure the ABI
         // rules forbid. A generated union names that merge exactly.
-        let ty = if self.ctx.krate.types.get(ty) == Some(&Type::Unknown)
-            && !self.type_contains_unknown(lhs_ty)
-            && !self.type_contains_unknown(rhs_ty)
-        {
-            self.ctx
-                .krate
-                .types
-                .intern(Type::Union(vec![lhs_ty, rhs_ty]))
-        } else {
-            ty
-        };
+        Some(
+            if self.ctx.krate.types.get(ty) == Some(&Type::Unknown)
+                && !self.type_contains_unknown(lhs_ty)
+                && !self.type_contains_unknown(rhs_ty)
+            {
+                self.ctx
+                    .krate
+                    .types
+                    .intern(Type::Union(vec![lhs_ty, rhs_ty]))
+            } else {
+                ty
+            },
+        )
+    }
+
+    /// `lhs && rhs` or `lhs || rhs` as the choice it is, of the type `ty`. `None`
+    /// for a left operand without a truthiness test.
+    fn logical_choice(
+        &mut self,
+        logical: &oxc::ast::ast::LogicalExpression<'_>,
+        body: &mut Body,
+        lhs: smelt_hir::ExprId,
+        rhs: smelt_hir::ExprId,
+        ty: smelt_hir::TypeId,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let span = self.span(logical.span.start, logical.span.end);
         // `&&` answers its left operand only where that is falsy. An asserted
         // read is tested as the value it finds, and it throws for a missing
