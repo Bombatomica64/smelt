@@ -14,6 +14,11 @@
 //! A getter under a computed name or a symbol can answer any read. A number names
 //! only a getter whose name reads as one (`get 0() { … }`).
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "read by the lowering and by the optimizer, outside this private module"
+)]
+
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
