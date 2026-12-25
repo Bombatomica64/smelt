@@ -86,11 +86,6 @@ impl SmeltFormatArg for i32 {
 }
 
 // @smelt:end
-impl SmeltFormatArg for i64 {
-    fn smelt_plain(&self, out: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { (*self as f64).smelt_plain(out) }
-    fn smelt_directive(&self, directive: char) -> String { (*self as f64).smelt_directive(directive) }
-}
-
 impl SmeltFormatArg for bool {
     fn smelt_plain(&self, out: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { ::std::fmt::Display::fmt(self, out) }
     fn smelt_directive(&self, directive: char) -> String {
@@ -141,7 +136,7 @@ impl<T: SmeltFormatArg> SmeltFormatArg for Option<T> {
         match self { Some(value) => value.smelt_plain(out), None => ().smelt_plain(out) }
     }
     fn smelt_directive(&self, directive: char) -> String {
-        match self { Some(value) => value.smelt_directive(directive), None => ().smelt_directive(directive) }
+        self.as_ref().map_or_else(|| ().smelt_directive(directive), |value| value.smelt_directive(directive))
     }
     fn smelt_format_text(&self) -> Option<&JsString> { self.as_ref()?.smelt_format_text() }
 }

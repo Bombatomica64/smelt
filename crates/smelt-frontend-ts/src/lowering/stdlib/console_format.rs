@@ -222,23 +222,6 @@ impl ModuleBuilder<'_> {
         let ty = Self::expr_ty(body, value);
         let is_text = ty == string_ty;
         let is_number = self.is_numeric_like_type(ty);
-        let text_of = |found: ExprId, body: &mut Body| {
-            body.push_expr(Expr {
-                kind: ExprKind::ConsoleText {
-                    directive: ConsoleDirective::Text,
-                    value: found,
-                },
-                ty: string_ty,
-                span,
-            })
-        };
-        let cast = |op: PrimitiveCastOp, operand: ExprId, to: TypeId, body: &mut Body| {
-            body.push_expr(Expr {
-                kind: ExprKind::PrimitiveCast { op, operand },
-                ty: to,
-                span,
-            })
-        };
         match directive {
             ConsoleDirective::Text if is_text => value,
             ConsoleDirective::Text if self.own_conversion(ty, PrimitiveHint::String).is_some() => {
@@ -246,13 +229,15 @@ impl ModuleBuilder<'_> {
                 if Self::expr_ty(body, primitive) == string_ty {
                     primitive
                 } else {
-                    cast(PrimitiveCastOp::ToString, primitive, string_ty, body)
+                    Self::converted(PrimitiveCastOp::ToString, primitive, string_ty, body)
                 }
             }
-            ConsoleDirective::Number if is_number => text_of(value, body),
+            ConsoleDirective::Number if is_number => {
+                Self::console_text(value, string_ty, span, body)
+            }
             ConsoleDirective::Number if is_text => {
-                let number = cast(PrimitiveCastOp::ToJsNumber, value, float_ty, body);
-                text_of(number, body)
+                let number = Self::converted(PrimitiveCastOp::ToJsNumber, value, float_ty, body);
+                Self::console_text(number, string_ty, span, body)
             }
             ConsoleDirective::Integer if is_text => {
                 let int_ty = self.ctx.krate.types.intern(Type::Int);
@@ -269,11 +254,11 @@ impl ModuleBuilder<'_> {
                     ty: float_ty,
                     span,
                 });
-                text_of(number, body)
+                Self::console_text(number, string_ty, span, body)
             }
             ConsoleDirective::Float if is_text => {
-                let number = cast(PrimitiveCastOp::ParseFloat, value, float_ty, body);
-                text_of(number, body)
+                let number = Self::converted(PrimitiveCastOp::ParseFloat, value, float_ty, body);
+                Self::console_text(number, string_ty, span, body)
             }
             ConsoleDirective::Text
             | ConsoleDirective::Number
@@ -287,6 +272,30 @@ impl ModuleBuilder<'_> {
                 span,
             }),
         }
+    }
+
+    /// `value` as the console prints it, which `string_ty` types.
+    fn console_text(value: ExprId, string_ty: TypeId, span: Span, body: &mut Body) -> ExprId {
+        body.push_expr(Expr {
+            kind: ExprKind::ConsoleText {
+                directive: ConsoleDirective::Text,
+                value,
+            },
+            ty: string_ty,
+            span,
+        })
+    }
+
+    /// `operand` converted by `op` to a `ty`.
+    fn converted(op: PrimitiveCastOp, operand: ExprId, ty: TypeId, body: &mut Body) -> ExprId {
+        let span = body
+            .expr_at(operand)
+            .map_or_else(|| Span::new(smelt_hir::FileId(0), 0, 0), |found| found.span);
+        body.push_expr(Expr {
+            kind: ExprKind::PrimitiveCast { op, operand },
+            ty,
+            span,
+        })
     }
 
     /// Whether the first of `args` may be a format only the running program

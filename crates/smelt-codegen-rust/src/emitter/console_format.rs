@@ -55,9 +55,20 @@ impl FunctionEmitter<'_> {
             Some(Type::None(_)) => return Ok("&()".to_owned()),
             _ => {}
         }
-        let value = self.operand_expr(operand)?;
+        let held = self.operand_expr(operand)?;
+        let is_int = |found: TypeId| matches!(self.mir.types.get(found), Some(Type::Int));
+        // The runtime formats a JavaScript number, whatever integer holds it.
+        let value = match self.mir.types.get(ty) {
+            Some(Type::Int) => {
+                return Ok(format!("&({} as f64)", held.delimited()));
+            }
+            Some(Type::Optional(inner, _)) if is_int(*inner) => RustExpr::chain(format!(
+                "{}.map(|smelt_value| smelt_value as f64)",
+                held.tight()
+            )),
+            _ => held,
+        };
         Ok(match self.mir.types.get(ty) {
-            Some(Type::Int) => format!("&({} as f64)", value.delimited()),
             Some(Type::Optional(_, Absence::Null)) if is_format_scalar(&self.mir.types, ty) => {
                 format!("&SmeltFormatNullable(&{})", value.tight())
             }
