@@ -926,8 +926,9 @@ impl FunctionEmitter<'_> {
                     )
                 } else {
                     let resume = FunctionEmitter::sync_generator_resume_closure(closure.can_throw);
+                    let [completion, body_completion, completing] = emitter.completion_cell();
                     format!(
-                        "|{params_text}| {{ {owned_param_prelude}{capture_lines} let smelt_generator_input = ::std::rc::Rc::new(::std::cell::RefCell::new(None)); let smelt_generator_producer_input = smelt_generator_input.clone(); let mut smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| {{ let smelt_generator_input = smelt_generator_producer_input; async move {{\n{body_text}    }} }}); SmeltGenerator{generator_turbofish}::new({resume}){erase_suffix} }}"
+                        "|{params_text}| {{ {owned_param_prelude}{capture_lines} let smelt_generator_input = ::std::rc::Rc::new(::std::cell::RefCell::new(None)); let smelt_generator_producer_input = smelt_generator_input.clone(); {completion}let mut smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| {{ let smelt_generator_input = smelt_generator_producer_input; {body_completion}async move {{\n{body_text}    }} }}); SmeltGenerator{generator_turbofish}::new({resume}){completing}{erase_suffix} }}"
                     )
                 }
             } else if is_async_block {

@@ -598,13 +598,15 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Union(_)) => Ok(value_text.to_owned()),
             Some(Type::Future(item)) => self.promise_future_unknown_expr(value_text, *item),
-            // Same dynamic boundary as the operand-based erase above: route the
-            // generator through the prelude's `IntoSmeltUnknown` iterator
-            // adapter rather than failing emission.
-            Some(Type::Generator { .. }) => Ok(RustExpr::postfix_on(value.expr(), self.carrier_format(self.carrier()?, format_args!(
-                "{}.into_smelt_unknown()",
-                value.expr().cloned_value().tight()
-            )))),
+            // Genuine dynamic boundary: a generator crossing into source
+            // `unknown` is a live resumable state machine that no concrete
+            // type, generated union, or scoped generic can represent on the
+            // erased side. The runtime's `into_erased` reproduces the
+            // JavaScript iterator protocol (`next` → `{ value, done }` steps)
+            // over the same shared state machine.
+            Some(Type::Generator { .. }) => {
+                self.erased_generator(&value.expr().cloned_value(), ty)
+            }
             Some(Type::GeneratorResult { yield_ty, return_ty }) => {
                 self.erased_iterator_result_expr(&RustExpr::opaque(value.parenthesized_if_needed()), *yield_ty, *return_ty)
             }

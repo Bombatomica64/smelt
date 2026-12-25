@@ -829,15 +829,6 @@ impl FunctionEmitter<'_> {
             // erased view shares its settled result and keeps one identity
             // per source promise (`SmeltFuture::smelt_promise_with`).
             Some(Type::Future(item)) => self.promise_future_unknown_expr(&smelt_owned_text, *item),
-            // Genuine dynamic boundary: a generator crossing into source
-            // `unknown` is a live resumable state machine that no concrete
-            // type, generated union, or scoped generic can represent on the
-            // erased side. The runtime prelude's `IntoSmeltUnknown` adapter
-            // reproduces the JavaScript iterator protocol (`next` →
-            // `{ value, done }` steps) over the same shared state machine.
-            Some(Type::Generator { .. }) => Ok(smelt_owned_text.postfix(
-                self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()")),
-            )),
             Some(Type::Never) | None => {
                 Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Null")))
             }

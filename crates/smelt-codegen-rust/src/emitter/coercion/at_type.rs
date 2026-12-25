@@ -74,7 +74,7 @@ impl FunctionEmitter<'_> {
     /// upstream of this function, and the annotation is only naming what the
     /// iterator really holds. Where the parameter IS spellable the entries keep
     /// it and so does this.
-    pub(super) fn collected_container_type(
+    pub(in crate::emitter) fn collected_container_type(
         &self,
         target: TypeId,
         scope: &RenderScope,

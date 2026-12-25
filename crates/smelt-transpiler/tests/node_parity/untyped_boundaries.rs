@@ -27,6 +27,14 @@ fn erased_generator_protocol() -> TestResult {
     verified_program("erased_generator_protocol", &[]).map(drop)
 }
 
+/// A value sent to a generator through `any` takes the type the body receives,
+/// objects and lists included, and the last step holds the value handed to
+/// `return(v)` unless a `finally` returned its own, even a 0 or nothing.
+#[test]
+fn erased_generator_values() -> TestResult {
+    verified_program("erased_generator_values", &[]).map(drop)
+}
+
 /// `{ ...x }`, `{ a, ...rest } = x` and `Object.assign` of an untyped value
 /// copy the properties it owns: no method of its class, no inherited property,
 /// no hidden state of a built-in.
@@ -54,6 +62,13 @@ fn error_name_key_order() -> TestResult {
 #[test]
 fn iterables_spread_and_walked() -> TestResult {
     verified_program("iterables_spread_and_walked", &[]).map(drop)
+}
+
+/// `for..of` over a union of an array, a `Set` or a `Map` reads the member it
+/// holds at each step: the body may add to it, remove from it or leave.
+#[test]
+fn union_iterables_walked_live() -> TestResult {
+    verified_program("union_iterables_walked_live", &[]).map(drop)
 }
 
 /// `{ z: 1, ...untyped }` keeps the spread's values as they are, whatever the
