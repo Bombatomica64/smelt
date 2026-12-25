@@ -153,8 +153,8 @@ mod tests {
     #[test]
     fn a_common_narrower_type_joins_two() {
         let (text, number, flag) = (Type::String, Type::Float, Type::Bool);
-        let with_number: &[Type] = &[text.clone(), number.clone()];
-        let with_flag: &[Type] = &[text.clone(), flag.clone()];
+        let with_number: &[Type] = &[text.clone(), number];
+        let with_flag: &[Type] = &[text.clone(), flag];
         let narrow: &[Type] = &[text];
         for order in [
             [narrow, with_number, with_flag],
