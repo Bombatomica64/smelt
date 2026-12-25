@@ -61,6 +61,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
 | `Seen` | `seen_as` in `record_views.rs`: is an object seen at another record type one object there, though its properties hold records that are seen at others in turn? | `viewed_sound`: where the plan answers `viewed`, no chain of reads through the view, however long, comes to a property the object does not answer. So a type that holds itself may be taken for a view while it is asked, and nothing is copied at any depth |
+| `Plain` | `Definitions::plain` in `plain_text.rs`: can the first text of a `console` call hold a `%`, which makes it a format? | `plain_sound`: where the plan answers `printed`, the variable holds no `%` at any point of any run, whatever order the assignments run in and however often. `slice_taken`: a slice of a text holds no `%` of its own |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
 those programs, and the shared cases run them.
@@ -131,6 +132,10 @@ The proofs do not show that the Rust is correct. Trusted are:
 - for `Seen`, how each property is answered: that `slot_of` says `Stored` only where an accessor reads and writes the
   property itself, and that the program is given every view a property needs (`structural_views/nested.rs`). The bound
   on the number of pairs only ever answers `copied`;
+- for `Plain`, the reading of the program (`plain_text/definitions.rs`): that every assignment, call, `return`, capture
+  and global write that gives a variable a text is among its definitions, and which operand the characters of a result
+  come from (`slice`, `trim`, `repeat`, `toUpperCase`, `join`, NFC and NFD add no `%` of their own; NFKC can, so it
+  counts as a text from elsewhere, and so does everything that is not listed);
 - for `Int32`: the kill rule in `refinements` (a test narrows a local only while nothing else can write
   it: no other write under the test, the statement's own write at the same loop depth, no capture); that
   the walk visits every store; that a read of an `int32` slot gives an `int32`; the bounds of a string's
@@ -279,6 +284,21 @@ The Rust test is `the_walk_answers_the_shared_cases` in `capture_paths.rs`.
   `"copied"` is Rust that does not compile, or a **wrong value**.
 
 The Rust test is `the_records_seen_in_place_are_those_of_the_shared_cases` in `structural_view_tests.rs`.
+
+### `plain.json`
+
+```json
+{"name": "grows", "definitions": [["x", {"text": ""}], ["x", {"both": ["x", {"text": "-"}]}]], "asked": "x", "answer": "printed"}
+```
+
+- `definitions`: `[variable, text]`, the assignments of the program, which run in any order. A text is
+  `{"text": "..."}` as written, the name of a variable, `{"both": [a, b]}` for one after the other, `{"part": a}` for
+  characters of it, or `null` for one from elsewhere.
+- `asked`: the variable that is the first argument of the `console` call.
+- `answer`: `"printed"` if it holds no `%`, `"formatted"` if it may. `"printed"` where the file says `"formatted"` is a
+  **wrong value**.
+
+The Rust test is `the_calls_that_print_are_those_of_the_shared_cases` in `plain_text/tests.rs`.
 
 ### `int32.json`
 

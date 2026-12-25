@@ -107,3 +107,70 @@ fn a_function_another_module_can_call_is_given_any_text() {
         "{private}export function all(names: string[]): void {{ names.forEach(log); }}\n"
     )));
 }
+
+/// The text of a case of `plain.json` in TypeScript.
+fn written(text: &serde_json::Value) -> String {
+    if text.is_null() {
+        return "given".to_owned();
+    }
+    if let Some(name) = text.as_str() {
+        return name.to_owned();
+    }
+    let part = |key: &str| text.get(key);
+    match (part("text"), part("both"), part("part")) {
+        (Some(literal), None, None) => literal.to_string(),
+        (None, Some(both), None) => match both.as_array().map(Vec::as_slice) {
+            Some([first, second]) => format!("({} + {})", written(first), written(second)),
+            _ => fail(format!("not two texts: {both}")),
+        },
+        (None, None, Some(whole)) => format!("{}.slice(n)", written(whole)),
+        _ => fail(format!("unknown text {text}")),
+    }
+}
+
+/// The shared cases of `proofs/cases/plain.json`, which `AnTT` runs on the model that
+/// `proofs/src/Plain.antt` proves. The assignments of a case run in any order: each is
+/// under a test of its own in a loop.
+#[test]
+fn the_calls_that_print_are_those_of_the_shared_cases() {
+    let file: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/cases/plain.json"
+    )))
+    .unwrap_or_else(|error| fail(error.to_string()));
+    let list = |value: &serde_json::Value| -> Vec<serde_json::Value> {
+        match value.as_array() {
+            Some(items) => items.clone(),
+            None => fail(format!("not a list: {value}")),
+        }
+    };
+    for case in list(&file["cases"]) {
+        let definitions = list(&case["definitions"]);
+        let mut names: Vec<String> = definitions.iter().map(|one| written(&one[0])).collect();
+        names.push(written(&case["asked"]));
+        names.sort();
+        names.dedup();
+        let variables: String = names
+            .iter()
+            .map(|name| format!("  let {name} = '';\n"))
+            .collect();
+        let assignments: String = definitions
+            .iter()
+            .enumerate()
+            .map(|(index, one)| {
+                let (name, text) = (written(&one[0]), written(&one[1]));
+                format!("    if (order[i] === {index}) {name} = {text};\n")
+            })
+            .collect();
+        let asked = written(&case["asked"]);
+        let source = format!(
+            "export function f(given: string, n: number, order: number[]): void {{\n{variables}  for (let i = 0; i < order.length; i++) {{\n{assignments}  }}\n  console.log({asked}, n);\n}}\n"
+        );
+        let answer = if is_printed(&source) {
+            "printed"
+        } else {
+            "formatted"
+        };
+        assert_eq!(case["answer"], answer, "{}:\n{source}", case["name"]);
+    }
+}
