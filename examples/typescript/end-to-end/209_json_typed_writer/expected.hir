@@ -274,7 +274,7 @@ module examples/typescript/end-to-end/209_json_typed_writer/input.ts (ModuleId(0
     s13: #94
     s14: let %6: List<Tag> = #95
     s15: #106
-    s16: for %7 in #96 BlockId(1)
+    s16: for %7 in #96 BlockId(6)
     s17: #110
     s18: let %8: List<Tag> = #111
     s19: #115

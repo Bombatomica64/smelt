@@ -151,11 +151,11 @@ module examples/typescript/end-to-end/72_form_data_for_each/input.ts (ModuleId(0
     s5: let %3: String | File = #17
     s6: let %4: String = #19
     s7: #37
-    s8: for %2 in #15 BlockId(1)
+    s8: for %2 in #15 BlockId(4)
     s9: #42
     s10: let %5: List<String> = #43
     s11: #49
-    s12: for %6 in #45 BlockId(2)
+    s12: for %6 in #45 BlockId(9)
     s13: #54
     s14: let %7: Float = #55
     s15: let %8: FormData = #56
@@ -163,8 +163,8 @@ module examples/typescript/end-to-end/72_form_data_for_each/input.ts (ModuleId(0
     s17: let %11: String = #62
     s18: let %12: FormData = #63
     s19: #67 = #69
-    s20: if #66 then BlockId(4)
-    s21: for %9 in #58 BlockId(3)
+    s20: if #66 then BlockId(14)
+    s21: for %9 in #58 BlockId(12)
     s22: #72
     s23: let %13: Map<String, Float> = #77
     s24: let %14: List<String> = #78
@@ -172,7 +172,7 @@ module examples/typescript/end-to-end/72_form_data_for_each/input.ts (ModuleId(0
     s26: let %17: Float = #83
     s27: let %18: String = #85
     s28: #94
-    s29: for %16 in #81 BlockId(5)
+    s29: for %16 in #81 BlockId(16)
     s30: #99
     s31: let %19: Float = #100
     s32: let %20: Map<String, Float> = #101
@@ -180,7 +180,7 @@ module examples/typescript/end-to-end/72_form_data_for_each/input.ts (ModuleId(0
     s34: let %23: String = #107
     s35: let %24: Map<String, Float> = #108
     s36: #109 = #111
-    s37: for %21 in #103 BlockId(6)
+    s37: for %21 in #103 BlockId(19)
     s38: #114
 
 interned types

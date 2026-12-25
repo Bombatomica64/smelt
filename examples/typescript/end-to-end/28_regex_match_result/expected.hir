@@ -114,7 +114,7 @@ module examples/typescript/end-to-end/28_regex_match_result/input.ts (ModuleId(0
     s13: #44
     s14: #47
     s15: #50
-    s16: for %2 in #7 BlockId(1)
+    s16: for %2 in #7 BlockId(2)
     s17: let %9: RegExp = #53
     s18: let %10: Nullable<__SmeltMatch> = #56
     s19: #64
@@ -122,7 +122,7 @@ module examples/typescript/end-to-end/28_regex_match_result/input.ts (ModuleId(0
     s21: #74
     s22: #79
     s23: #83
-    s24: if #59 then BlockId(2)
+    s24: if #59 then BlockId(12)
 
 interned types
   t0 = RegExp

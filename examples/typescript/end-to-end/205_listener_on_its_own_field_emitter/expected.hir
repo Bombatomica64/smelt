@@ -74,7 +74,7 @@ module examples/typescript/end-to-end/205_listener_on_its_own_field_emitter/inpu
     s9: let %3: Conn = #39
     s10: #44
     s11: #45 = #47
-    s12: while #37 BlockId(1) update-block BlockId(2)
+    s12: while #37 BlockId(8) update-block BlockId(10)
     s13: #50
 
 interned types

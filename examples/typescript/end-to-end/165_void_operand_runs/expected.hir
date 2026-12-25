@@ -13,7 +13,7 @@ module examples/typescript/end-to-end/165_void_operand_runs/input.ts (ModuleId(0
     #2: fn() -> Float = @1(bump)
     #3: Float = call #2()
     #4: None = undefined
-    #5: None = block BlockId(1)
+    #5: None = block BlockId(2)
     #6: Float = global_get @0(count)
     #7: None = %0
     #8: None = undefined
@@ -38,7 +38,7 @@ module examples/typescript/end-to-end/165_void_operand_runs/input.ts (ModuleId(0
     s2: let %0: None = #5
     s3: #11
     s4: #17
-    s5: for %1 in #13 BlockId(2)
+    s5: for %1 in #13 BlockId(5)
     s6: #21
     s7: #23
   async state machine
