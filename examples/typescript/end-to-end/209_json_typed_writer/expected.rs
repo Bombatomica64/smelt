@@ -3969,12 +3969,13 @@ fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJs
 fn smelt_live_remove(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJsText) {
     let key = key.as_js_str();
     if smelt_live_get(object, key).is_none() { return; }
-    if object.smelt_field_remove(key) && smelt_open_shape_read(object.smelt_live_address(), |_| ()).is_none() { return; }
-    let declared = object.smelt_field_names().iter().any(|name| key == **name);
+    let dictionary = object.smelt_dynamic_entries().is_some();
+    if dictionary && object.smelt_field_remove(key) && smelt_open_shape_read(object.smelt_live_address(), |_| ()).is_none() { return; }
+    let hidden = !dictionary && !object.smelt_field_remove(key) && object.smelt_field_names().iter().any(|name| key == **name);
     let removed = smelt_open_shape_write(&**object, |shape| {
         let removed = shape.extras.iter().position(|(name, _)| name.as_js_str() == key).map(|position| shape.extras.remove(position));
         shape.order.retain(|name| name.as_js_str() != key);
-        if declared && !shape.deleted.iter().any(|name| name.as_js_str() == key) { shape.deleted.push(key.to_js_string()); }
+        if hidden && !shape.deleted.iter().any(|name| name.as_js_str() == key) { shape.deleted.push(key.to_js_string()); }
         removed
     });
     drop(removed);
@@ -6566,6 +6567,7 @@ impl SmeltLiveObject for Todo {
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
     fn smelt_live_address(&self) -> usize { ::std::rc::Rc::as_ptr(&self.0) as *const () as usize }
     fn smelt_live_handle(&self) -> &dyn ::std::any::Any { self }
+    fn smelt_field_remove(&self, key: JsStr<'_>) -> bool { if key == "note" { self.0.borrow_mut().note = SmeltPresence::Absent; return true; } false }
 }
 impl IntoSmeltUnknown for Todo {
     fn into_smelt_unknown(self) -> SmeltUnknown {
