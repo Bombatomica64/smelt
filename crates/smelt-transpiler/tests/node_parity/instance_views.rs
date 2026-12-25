@@ -105,3 +105,12 @@ fn untyped_getter_caught() -> TestResult {
 fn nested_views_through_another() -> TestResult {
     verify_node_parity("nested_views_through_another")
 }
+
+/// Behaviour, against Node: two types, one of them generic, lie between a record and
+/// the type it is read as, with writes from each; and the order in which the types are
+/// declared changes nothing.
+#[test]
+fn nested_views_two_types_between() -> TestResult {
+    verify_node_parity("nested_views_two_types_between")?;
+    verify_node_parity("nested_views_declared_in_reverse")
+}

@@ -1,0 +1,9 @@
+true true true
+undefined false false
+10 10
+{ x: 11, y: 20, z: 3 } 11
+end end true
+t t
+true 5 undefined
+8 new true
+none { name: 'a', inner: { at: { x: 6, y: 8, z: 5 } } }
