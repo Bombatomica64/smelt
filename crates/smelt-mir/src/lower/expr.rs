@@ -199,7 +199,9 @@ impl LoweringCtx<'_> {
                         unwind: self.current_exception_handler(),
                     })?;
                     self.switch_to(target);
-                    return Ok(Operand::Copy(Place::Local(dest)));
+                    let answered = Operand::Copy(Place::Local(dest));
+                    self.exprs.insert(expr_id, answered.clone());
+                    return Ok(answered);
                 }
                 let receiver_operand = match self.erased_optional_field_base(*receiver)? {
                     Some(stored) => stored,
@@ -207,7 +209,7 @@ impl LoweringCtx<'_> {
                 };
                 let receiver_ty = self.hir_expr(*receiver)?.ty;
                 if let Some(bound) = self.type_param_bound(receiver_ty) {
-                    return self.place_source_call_op(
+                    let read = self.place_source_call_op(
                         expr.ty,
                         expr.span,
                         Rvalue::BoundField {
@@ -215,7 +217,12 @@ impl LoweringCtx<'_> {
                             bound,
                             field: *field,
                         },
-                    );
+                    )?;
+                    // The getter runs once for all the uses of the expression.
+                    if self.may_run_accessor(&expr.kind)? {
+                        self.exprs.insert(expr_id, read.clone());
+                    }
+                    return Ok(read);
                 }
                 let base =
                     self.materialize_operand_local(receiver_operand, receiver_ty, expr.span)?;
@@ -253,7 +260,11 @@ impl LoweringCtx<'_> {
                             from_end,
                         },
                     });
-                    return Ok(Operand::Copy(Place::Local(dest)));
+                    let read = Operand::Copy(Place::Local(dest));
+                    if self.may_run_untold_getter(&expr.kind)? {
+                        self.exprs.insert(expr_id, read.clone());
+                    }
+                    return Ok(read);
                 }
                 let receiver_ty = self.hir_expr(*receiver)?.ty;
                 let base =
@@ -801,7 +812,9 @@ impl LoweringCtx<'_> {
                             args: lowered_args,
                         },
                     });
-                    return Ok(Operand::Copy(Place::Local(dest)));
+                    let instance = Operand::Copy(Place::Local(dest));
+                    self.exprs.insert(expr_id, instance.clone());
+                    return Ok(instance);
                 };
                 let dest = self.push_temp(expr.ty, expr.span);
                 let target = self.function.push_block(expr.span);
@@ -952,7 +965,9 @@ impl LoweringCtx<'_> {
                         unwind: self.current_exception_handler(),
                     })?;
                     self.switch_to(target);
-                    return Ok(Operand::Copy(Place::Local(dest)));
+                    let answered = Operand::Copy(Place::Local(dest));
+                    self.exprs.insert(expr_id, answered.clone());
+                    return Ok(answered);
                 }
                 self.block_mut()?.statements.push(Statement::Assign {
                     dest,
@@ -1731,6 +1746,10 @@ impl LoweringCtx<'_> {
     ) -> Result<bool, LowerError> {
         let expr = self.hir_expr(expr_id)?;
         let kind = expr.kind.clone();
+        // A getter is code of the program, which runs only where it is read.
+        if self.may_run_accessor(&kind)? || self.may_run_untold_getter(&kind)? {
+            return Ok(false);
+        }
         let checked = |value: ExprId| -> Result<bool, LowerError> {
             Ok(
                 matches!(self.hir_expr(value)?.kind, ExprKind::Local(local) if passed.contains(&local)),
@@ -2062,14 +2081,37 @@ impl LoweringCtx<'_> {
     /// Whether the expression `kind` reads a declared property a getter may
     /// answer.
     pub(super) fn may_run_accessor(&self, kind: &ExprKind) -> Result<bool, LowerError> {
-        let ExprKind::Field { receiver, field } = kind else {
+        let (ExprKind::Field { receiver, field } | ExprKind::OptionalField { receiver, field }) =
+            kind
+        else {
             return Ok(false);
         };
         let receiver_ty = self.hir_expr(*receiver)?.ty;
-        Ok(self.volatile_locals.getters().member_may_be_accessor(
+        Ok(self.volatile_locals.getters().declared_read_may_run(
             &self.krate.types,
             receiver_ty,
             *field,
+        ))
+    }
+
+    /// Whether the expression `kind` reads a property whose getter its
+    /// receiver's type does not tell of.
+    fn may_run_untold_getter(&self, kind: &ExprKind) -> Result<bool, LowerError> {
+        let (receiver, computed) = if let ExprKind::Field { receiver, .. }
+        | ExprKind::OptionalField { receiver, .. } = kind
+        {
+            (*receiver, false)
+        } else if let ExprKind::Index { receiver, .. } | ExprKind::OptionalIndex { receiver, .. } =
+            kind
+        {
+            (*receiver, true)
+        } else {
+            return Ok(false);
+        };
+        Ok(self.volatile_locals.may_run_untold_getter(
+            &self.krate.types,
+            self.hir_expr(receiver)?.ty,
+            computed,
         ))
     }
 
