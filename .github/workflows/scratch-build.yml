@@ -17,9 +17,10 @@ jobs:
         with:
           shared-key: ci-build
           save-if: false
+      - run: cargo test -p smelt-frontend-ts --lib type_predicate
       - run: cargo build --bin smelt
       - uses: actions/upload-artifact@v7
         with:
           name: bin-h
           path: target/debug/smelt
-# build 10
+# build 11
