@@ -94,13 +94,13 @@ pub(super) fn answering(
     if is_accessor_field(mir, source, wanted.name) {
         return Some(Code::Accessor);
     }
-    let callable = is_callable(mir, wanted.ty);
     if instance_getter(mir, source, wanted.name).is_some() {
-        return (!callable).then_some(Code::Getter);
+        return Some(Code::Getter);
     }
     let class = crate::classes::find_class(mir, source)?;
-    (callable && crate::classes::class_method_names(mir, class).contains(&wanted.name))
-        .then_some(Code::Method)
+    (is_callable(mir, wanted.ty)
+        && crate::classes::class_method_names(mir, class).contains(&wanted.name))
+    .then_some(Code::Method)
 }
 
 /// Whether a property declared at `ty` holds a function when it is there.

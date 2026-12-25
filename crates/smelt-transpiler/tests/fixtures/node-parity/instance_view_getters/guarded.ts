@@ -13,4 +13,20 @@ try { console.log((bag.twice as (n: number) => number)(4)); } catch (e) { consol
 const any: any = bag;
 try { console.log(any.list.map((n: number) => n * 3)); console.log(any.bad); } catch (e) { console.log("caught", String(e)); }
 console.log(count);
+
+// A getter that answers a function, beside a method and an optional one.
+interface Steps { step: (by: number) => number; undo(): number; log?: (text: string) => void }
+class Walk {
+  at = 0;
+  get step(): (by: number) => number { const from = this.at; return (by) => { this.at = from + by; return this.at; }; }
+  undo(): number { this.at -= 1; return this.at; }
+  get log(): ((text: string) => void) | undefined { return this.at > 3 ? (text) => { console.log(text, this.at); } : undefined; }
+}
+const walk = new Walk();
+const steps: Steps = walk;
+console.log(steps.step(2), steps.undo(), walk.at, steps.log);
+const step = steps.step;
+walk.at = 10;
+console.log(step(5), steps.step(5), typeof steps.step);
+steps.log?.("far");
 export {};

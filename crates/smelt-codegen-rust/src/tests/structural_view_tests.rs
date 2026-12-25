@@ -823,7 +823,7 @@ fn pairs_without_an_end_are_given_up() {
 /// of bound methods; so does one whose method the program assigns.
 #[test]
 fn an_instance_with_a_getter_is_seen_in_place() {
-    let class = "class Square { constructor(public side: number) {} get area() { return this.side; } grow() { this.side += 1; } }\n\
+    let class = "class Square { constructor(public side: number) {} get area() { return this.side; } get growth(): () => number { return () => 1; } grow() { this.side += 1; } }\n\
                  class Named extends Square { get area() { return 0; } describe() { return 'n'; } }\n";
     for (slot, uses, expected) in [
         (
@@ -833,6 +833,11 @@ fn an_instance_with_a_getter_is_seen_in_place() {
         ),
         (
             "{ side: number; grow(): void; describe?(): string }",
+            "",
+            &["Named -> Slot", "Square -> Slot"],
+        ),
+        (
+            "{ growth: () => number }",
             "",
             &["Named -> Slot", "Square -> Slot"],
         ),
