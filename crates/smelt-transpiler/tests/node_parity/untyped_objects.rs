@@ -123,3 +123,18 @@ fn a_function_kept_beside_an_object_is_one_function() -> TestResult {
     }
     Ok(())
 }
+
+/// Rule: a dictionary kept beside an object that does not declare it is the
+/// object it was, not a copy.
+///
+/// Behaviour, against Node: a key added through one type of the object and one
+/// deleted through the other, `===`, keys and JSON. Type preservation: the
+/// dictionary keeps its value type.
+#[test]
+fn a_dictionary_kept_beside_an_object_is_one_dictionary() -> TestResult {
+    let program = verified_program("stray_dictionary", &[])?;
+    ensure(
+        program.contains("by: Option<SmeltRecord<JsString, f64>>,"),
+        "`Counted` keeps the type of its dictionary",
+    )
+}
