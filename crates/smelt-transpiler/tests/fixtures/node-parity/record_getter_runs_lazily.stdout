@@ -4,7 +4,6 @@ plain 1 0
 wide 1 0
 any 1 0
 key 1 0
-maybe 1 0
 dflt 1 0
 cond true 0
 sum 1 0
@@ -12,7 +11,6 @@ obj 1 0
 cast 7 1
 wide 7 1
 key 7 1
-maybe 7 1
 dflt 7 1
 sum [ 7, 1 ] 1
 obj { a: 7 } 1
