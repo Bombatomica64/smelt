@@ -26,4 +26,4 @@ path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
-# queue 6, all nine after the merge fixes
+# queue 7, all nine on the final head
