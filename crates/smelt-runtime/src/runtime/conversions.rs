@@ -390,9 +390,8 @@ impl<T: SmeltFromUnknown /*@if argument_aliases*/+ IntoSmeltUnknown /*@end*/+ Cl
     // @smelt:if live_arrays
     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
         let mut erasure: Option<fn(T) -> SmeltUnknown> = None;
-        Self::smelt_element_erasure(&mut erasure);
         //~ While arguments are adopted, what the elements hold is live too.
-        /*@if argument_aliases*/let erasure = erasure.map(|_| T::smelt_into_shared_unknown as fn(T) -> SmeltUnknown);/*@end*/
+        Self::smelt_element_erasure(&mut erasure);/*@if argument_aliases*/ let erasure = erasure.map(|_| T::smelt_into_shared_unknown as fn(T) -> SmeltUnknown);/*@end*/
         match erasure { Some(erase) => self.into_live_smelt_unknown_with(erase), None => self.into_smelt_unknown() }
     }
     // @smelt:end
@@ -421,8 +420,7 @@ impl<K: SmeltFromUnknown /*@if argument_aliases*/+ IntoSmeltUnknown /*@end*/+ Sm
     // @smelt:if live_containers
     fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized {
         let mut erasure: Option<(fn(K) -> SmeltUnknown, fn(V) -> SmeltUnknown)> = None;
-        Self::smelt_element_erasure(&mut erasure);
-        /*@if argument_aliases*/let erasure = erasure.map(|_| (K::smelt_into_shared_unknown as fn(K) -> SmeltUnknown, V::smelt_into_shared_unknown as fn(V) -> SmeltUnknown));/*@end*/
+        Self::smelt_element_erasure(&mut erasure);/*@if argument_aliases*/ let erasure = erasure.map(|_| (K::smelt_into_shared_unknown as fn(K) -> SmeltUnknown, V::smelt_into_shared_unknown as fn(V) -> SmeltUnknown));/*@end*/
         match erasure { Some((key, value)) => self.into_live_smelt_unknown_by(key, key, value), None => self.into_smelt_unknown() }
     }
     // @smelt:end
@@ -438,7 +436,7 @@ impl<K: SmeltFromUnknown /*@if argument_aliases*/+ IntoSmeltUnknown /*@end*/+ Sm
 impl<T: SmeltFromUnknown> SmeltFromUnknown for Option<T> { /*@if list_links*/const LIST_ITEM_KIND: &'static str = T::LIST_ITEM_KIND; /*@end*/const HOLDS_RECORD: bool = T::HOLDS_RECORD; fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Null | SmeltUnknown::Undefined => None, other => Some(T::smelt_from_unknown(other)) } } }
 impl<T: SmeltFromUnknown + Clone + IntoSmeltUnknown + 'static> SmeltFromUnknown for SmeltJsSet<T> {
     // @smelt:if live_containers
-    fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { self.into_live_smelt_unknown_with(T::smelt_into_shared_unknown) }
+    /*@if argument_aliases*/#[allow(unreachable_code)] /*@end*/fn smelt_into_shared_unknown(self) -> SmeltUnknown where Self: IntoSmeltUnknown + Sized { /*@if argument_aliases*/return self.into_live_smelt_unknown_with(T::smelt_into_shared_unknown); /*@end*//*@if !argument_aliases*/self.into_live_smelt_unknown() /*@end*/}
     // @smelt:end
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { /*@if py_value*/let value = match smelt_py_carried::<Self>(value) { Ok(carried) => return carried, Err(other) => other }; /*@end*/match value { SmeltUnknown::Object(object) => { /*@if live_containers*/if let Some(set) = smelt_live_container_take::<Self>(&object) { return set; } /*@end*/let weak = object.contains_key("__smelt_weakset"); if let Some(SmeltUnknown::Array(members)) = object.get(if weak { "__smelt_weakset" } else { "__smelt_set" }) { let mut set = SmeltJsSet::with_id(object.id); set.weak = weak; for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } /*@if argument_aliases*/object.smelt_adopt_container(|| set.clone().into_live_smelt_unknown_with(T::smelt_into_shared_unknown)); /*@end*/set } else { SmeltJsSet::default() } }, SmeltUnknown::Array(members) => { let mut set = SmeltJsSet::new(); for member in members.into_vec() { set.insert(T::smelt_from_unknown(member)); } set }, _ => SmeltJsSet::default() } } }
 
