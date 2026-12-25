@@ -9,6 +9,10 @@
 //! A type that names a type parameter, or that has an arm without a type of its
 //! own, is left out: the first is another type at each use, and a union with the
 //! second is stored erased, whose records have views of their own.
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "crate-visible items are shared with the crate root and the emitter shards"
+)]
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
