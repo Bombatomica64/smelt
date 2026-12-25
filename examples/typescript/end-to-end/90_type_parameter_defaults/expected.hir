@@ -25,7 +25,7 @@ module examples/typescript/end-to-end/90_type_parameter_defaults/input.ts (Modul
     #9: Holder = %0
     #10: Slot<Bool, String, Float> = #9.slot
     #11: Bool = #10.first
-    #12: None = @16(console_log)
+    #12: None = @16(console_format)
     #13: None = call #12(#8, #11)
     #14: Holder = %0
     #15: Slot<Bool, String, Float> = #14.slot
@@ -42,7 +42,7 @@ module examples/typescript/end-to-end/90_type_parameter_defaults/input.ts (Modul
     #26: Float = #25.count()
     #27: Slot<Bool, String, Float> = %1
     #28: Bool = #27.first
-    #29: None = @17(console_log)
+    #29: None = @17(console_format)
     #30: None = call #29(#22, #26, #28)
     #31: String = "width"
     #32: Float = 42.0
@@ -55,7 +55,7 @@ module examples/typescript/end-to-end/90_type_parameter_defaults/input.ts (Modul
     #39: fn() -> Float = #38.amount
     #40: Config<String, Float> = %2
     #41: Float = #40.amount()
-    #42: None = @18(console_log)
+    #42: None = @18(console_format)
     #43: None = call #42(#37, #41)
     #44: Config<String, Float> = %2
     #45: fn(Config<String, Float>) -> String = @1(read_config)

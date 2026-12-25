@@ -64,7 +64,7 @@ module examples/typescript/end-to-end/167_proven_integer_counters/input.ts (Modu
     #42: List<Float> = [#40, #41]
     #43: fn(List<Float>) -> String = @3(step_two)
     #44: String = call #43(#42)
-    #45: None = @14(console_log)
+    #45: None = @14(console_format)
     #46: None = call #45(#36, #39, #44)
     #47: String = "hello"
     #48: fn(String) -> String = @4(chars)
@@ -72,7 +72,7 @@ module examples/typescript/end-to-end/167_proven_integer_counters/input.ts (Modu
     #50: String = ""
     #51: fn(String) -> String = @4(chars)
     #52: String = call #51(#50)
-    #53: None = @15(console_log)
+    #53: None = @15(console_format)
     #54: None = call #53(#49, #52)
     #55: Float = 1.0
     #56: Float = 2.0

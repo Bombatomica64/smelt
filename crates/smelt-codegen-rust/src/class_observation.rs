@@ -24,8 +24,8 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
-    BasicBlock, BuiltinFn, Callee, GlobalProjection, LocalDecl, Mir, Operand, Place, Read,
-    Terminator,
+    BasicBlock, BuiltinFn, Callee, GlobalProjection, LocalDecl, Mir, Operand, Place, Read, Rvalue,
+    Statement, Terminator,
 };
 
 use crate::class_upcasts::Stored;
@@ -78,6 +78,14 @@ impl ObservedClasses {
                         self.constructor_read(mir, locals, operand);
                     }
                 });
+                if let Statement::Assign {
+                    value: Rvalue::ConsoleText { value, .. },
+                    ..
+                } = statement
+                    && let Some(ty) = operand_ty(mir, locals, value)
+                {
+                    self.everything_in(mir, ty);
+                }
             }
             if let Some(terminator) = &block.terminator {
                 terminator.reads(|operand| self.constructor_read(mir, locals, operand));

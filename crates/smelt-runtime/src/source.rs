@@ -143,6 +143,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/clock.rs"),
     },
     RuntimeModule {
+        name: "console_format",
+        source: include_str!("runtime/console_format.rs"),
+    },
+    RuntimeModule {
         name: "console_inspect",
         source: include_str!("runtime/console_inspect.rs"),
     },

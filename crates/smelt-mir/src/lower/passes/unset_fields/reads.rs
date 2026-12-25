@@ -992,6 +992,7 @@ impl BodyReads<'_> {
             | Rvalue::TypeofValue { .. }
             | Rvalue::UnknownIs { .. }
             | Rvalue::JsonStringify { .. }
+            | Rvalue::ConsoleText { .. }
             | Rvalue::Unary {
                 op: UnaryOp::Not, ..
             }

@@ -152,7 +152,7 @@ fn main (FuncId(3)) -> None
     %1 = move %14
     %15 = string_join copy %1[0.0]!req, "+"
     %16 = string_join copy %1[1.0]!req, "+"
-    %17 = call @console_log(move %15, move %16) -> bb4
+    %17 = call @console_log_format(move %15, move %16) -> bb4
   bb4:
     %18 = (7.0, "seven")
     %19 = call fn1<#4 = type 0, #5 = type 3>(move %18) -> bb5
@@ -161,7 +161,7 @@ fn main (FuncId(3)) -> None
     %3 = tuple_index move %19, 1
     %22 = string_upper move %2
     %23 = move %3 + 1.0
-    %24 = call @console_log(move %22, move %23) -> bb6
+    %24 = call @console_log_format(move %22, move %23) -> bb6
   bb6:
     %25 = [5.0, 12.0, 8.0, 20.0]
     %26 = closure ClosureId(0) []
@@ -194,7 +194,7 @@ fn main (FuncId(3)) -> None
     %49 = json_stringify move %48
     %50 = list_flat move %6, inf
     %51 = len move %50
-    %52 = call @console_log(move %47, move %49, move %51) -> bb11
+    %52 = call @console_log_format(move %47, move %49, move %51) -> bb11
   bb11:
     return undefined
 

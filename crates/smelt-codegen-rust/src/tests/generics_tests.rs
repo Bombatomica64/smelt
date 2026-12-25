@@ -236,6 +236,10 @@ fn flags(value: SmeltUnknown) -> JsString"
     );
 }
 
+/// Corrected expectation (`console` formats). Old: the arguments were joined in
+/// one `format_args!`. New: the first may be a string holding `%s`, which Node
+/// reads as a format, so the runtime looks for one. Evidence: Node-parity fixture
+/// `console_format_runtime`.
 #[test]
 fn lifts_class_bounded_type_param_with_generated_trait() {
     // `A extends Animal` lifts to `A: AnimalLike`. The trait carries exactly the members read
@@ -270,10 +274,10 @@ export function main(): void {
                 "impl AnimalLike for Dog"
             ]
         ),
-        r#"fn loud<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A) -> A {
+        r"fn loud<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A) -> A {
 let _smelt_tmp_1: JsString = a.speak();
 let _smelt_tmp_2: f64 = a.legs();
-let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_1, smelt_console_number(_smelt_tmp_2))); };
+let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_1), SmeltFormatArg::Number(_smelt_tmp_2)]); };
 return a;
 }
 
@@ -290,7 +294,7 @@ fn legs(&self) -> f64 { self.0.borrow().legs.clone() }
 impl AnimalLike for Dog {
 fn speak(&self) -> JsString { let smelt_callable = self.0.borrow().speak.clone(); (smelt_callable)() }
 fn legs(&self) -> f64 { self.0.borrow().legs.clone() }
-}"#
+}"
     );
 }
 

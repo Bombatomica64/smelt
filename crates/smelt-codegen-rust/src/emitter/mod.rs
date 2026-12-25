@@ -21,9 +21,10 @@ use literals::operand_mutation_root;
 use render_scope::RenderScope;
 use smelt_hir::{FileId, PropertyLookup, Span, Symbol, Type, TypeId};
 use smelt_mir::{
-    AbsentSpelling, BasicBlock, BodyOwner, BuiltinFn, Callee, Constant, FuncId, HirOrigin,
-    LocalDecl, LocalId, LocalKind, Mir, MirClass, MirClosure, MirDescriptor, MirField, MirFunction,
-    MirListSpliceItem, NegativeIndex, Operand, Place, Read, Rvalue, Statement, Terminator,
+    AbsentSpelling, BasicBlock, BodyOwner, BuiltinFn, Callee, ConsoleArgs, Constant, FuncId,
+    HirOrigin, LocalDecl, LocalId, LocalKind, Mir, MirClass, MirClosure, MirDescriptor, MirField,
+    MirFunction, MirListSpliceItem, NegativeIndex, Operand, Place, Read, Rvalue, Statement,
+    Terminator,
 };
 use smelt_stdlib::runtime_symbols::markers::*;
 use std::{
@@ -140,6 +141,7 @@ mod structured_clone;
 pub(crate) mod typedness;
 pub(crate) use coercion::record as record_coercion;
 mod blob;
+mod console_format;
 mod console_inspect;
 mod construct;
 mod control_flow;
@@ -262,6 +264,9 @@ mod widened_view;
 
 pub(crate) use callback_handle::is_erased_unknown_rest_function_in;
 pub(crate) use capture_analysis::parameter_is_mutable_reference;
+pub(crate) use console_format::{
+    conversion_needs, is_drawn_directive, is_format_object, is_format_scalar,
+};
 pub(crate) use console_inspect::emit_console_inspect_support;
 pub(crate) use json_decode::emit_json_decoders;
 pub(crate) use list_link::emit_linked_function_impls;

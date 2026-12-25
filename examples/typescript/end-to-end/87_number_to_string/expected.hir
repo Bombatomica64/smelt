@@ -60,7 +60,7 @@ module examples/typescript/end-to-end/87_number_to_string/input.ts (ModuleId(0))
     #52: Float = 0.0
     #53: Float = Neg #52
     #54: String = Add #51, #53
-    #55: None = @2(console_log)
+    #55: None = @2(console_format)
     #56: None = call #55(#50, #54)
     #57: Float = NaN
     #58: Float = inf
@@ -75,7 +75,7 @@ module examples/typescript/end-to-end/87_number_to_string/input.ts (ModuleId(0))
     #67: Float = inf
     #68: Float = Neg #67
     #69: String = primitive_cast_string #68
-    #70: None = @4(console_log)
+    #70: None = @4(console_format)
     #71: None = call #70(#64, #66, #69)
     #72: List<Float> = %0
     #73: String = " "

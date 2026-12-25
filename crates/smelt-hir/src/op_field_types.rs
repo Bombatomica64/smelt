@@ -90,6 +90,7 @@ holds_no_types!(
     crate::ByteArrayOp,
     crate::CryptoOp,
     crate::DatePart,
+    crate::ConsoleDirective,
     crate::DateStringStyle,
     crate::DateZone,
     crate::AccessorHalf,
