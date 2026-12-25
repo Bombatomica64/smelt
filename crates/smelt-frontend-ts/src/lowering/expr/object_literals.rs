@@ -181,12 +181,12 @@ impl ModuleBuilder<'_> {
                 "an object literal whose `[Symbol.*]` member's value does not have the type its record declares, and no adapter reaches it, is not lowered yet; annotate the value with the member's type",
             ));
         }
-        let ty = self.accessor_literal_map_type(ty, type_hint, &entries, body);
-        let mut entries = self.record_literal_accessor_entries(ty, entries, body);
-        let bound_to_record = matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }))
+        let stored_ty = self.accessor_literal_map_type(ty, &entries, body);
+        let mut entries = self.record_literal_accessor_entries(stored_ty, entries, body);
+        let bound_to_record = matches!(self.ctx.krate.types.get(stored_ty), Some(Type::Class { .. }))
             && type_hint.is_some_and(|hint| {
-                hint == ty
-                    || matches!(self.ctx.krate.types.get(hint), Some(Type::Union(arms)) if arms.contains(&ty))
+                hint == stored_ty
+                    || matches!(self.ctx.krate.types.get(hint), Some(Type::Union(arms)) if arms.contains(&stored_ty))
             });
         let bound_methods = if bound_to_record {
             bound_methods
@@ -226,13 +226,37 @@ impl ModuleBuilder<'_> {
         };
         let record = body.push_expr(Expr {
             kind: ExprKind::DictLit(entries),
-            ty,
+            ty: stored_ty,
             span: self.span(object.span.start, object.span.end),
         });
         if bound_methods.is_empty() {
-            return Ok(record);
+            return Ok(self.accessor_literal_at(record, ty, type_hint, body));
         }
-        self.self_bound_record(record, ty, bound_methods, object.span, body)
+        self.self_bound_record(record, stored_ty, bound_methods, object.span, body)
+    }
+
+    /// `literal`, an object literal with a getter stored as a map of erased
+    /// values, at the map type `declared` its slot has (`Record<string,
+    /// number>`), which the emitter reads as a view of it. A literal no slot
+    /// types stays the map it is stored as.
+    fn accessor_literal_at(
+        &self,
+        literal: smelt_hir::ExprId,
+        declared: smelt_hir::TypeId,
+        type_hint: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some((stored, span)) = body.expr_at(literal).map(|expr| (expr.ty, expr.span)) else {
+            return literal;
+        };
+        if stored == declared || self.dict_type_from_hint(type_hint) != Some(declared) {
+            return literal;
+        }
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: literal },
+            ty: declared,
+            span,
+        })
     }
 
     /// The entry of one property an object literal writes itself: a value, a
@@ -405,28 +429,34 @@ impl ModuleBuilder<'_> {
     /// marker maps, `Dict<String, Dict<String, T>>`, and `a.x` read the
     /// marker itself (`{}`) instead of running the getter. A literal that
     /// takes a record struct stores its getters as accessor fields instead
-    /// ([`Self::record_literal_accessor_entries`]); a map type the context
-    /// supplies is the declared slot's and stays as it is.
+    /// ([`Self::record_literal_accessor_entries`]). One whose slot declares a
+    /// map type is read at that type ([`Self::accessor_literal_at`]).
     fn accessor_literal_map_type(
         &mut self,
         ty: smelt_hir::TypeId,
-        type_hint: Option<smelt_hir::TypeId>,
         entries: &[(smelt_hir::ExprId, smelt_hir::ExprId)],
-        body: &Body,
+        body: &mut Body,
     ) -> smelt_hir::TypeId {
-        let hinted_map = type_hint
-            .is_some_and(|hint| matches!(self.ctx.krate.types.get(hint), Some(Type::Dict(_, _))));
         let Some(Type::Dict(key_ty, _)) = self.ctx.krate.types.get(ty).cloned() else {
             return ty;
         };
-        if hinted_map
-            || !entries
-                .iter()
-                .any(|(_, value)| Self::is_accessor_marker(body, *value))
-        {
+        let markers: Vec<_> = entries
+            .iter()
+            .map(|(_, value)| *value)
+            .filter(|value| Self::is_accessor_marker(body, *value))
+            .collect();
+        if markers.is_empty() {
             return ty;
         }
         let value_ty = self.erase_with(ErasureReason::UnmodeledType, "object literal getter");
+        // A marker holds a function, whatever the property's type.
+        let text = self.ctx.krate.types.intern(Type::String);
+        let marker_ty = self.ctx.krate.types.intern(Type::Dict(text, value_ty));
+        for marker in markers {
+            if let Some(expr) = body.expr_at_mut(marker) {
+                expr.ty = marker_ty;
+            }
+        }
         self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty))
     }
 
@@ -584,6 +614,21 @@ impl ModuleBuilder<'_> {
         // `lowering::typed_spread`.
         if let Some(record) = self.typed_record_spread(object, body, type_hint)? {
             return Ok(record);
+        }
+        // A map type has no place for a getter: the literal is built as the
+        // map of erased values that has, and read at the declared type.
+        if let Some(declared) = self.dict_type_from_hint(type_hint)
+            && let Some(Type::Dict(key_ty, value_ty)) = self.ctx.krate.types.get(declared).cloned()
+            && !matches!(self.ctx.krate.types.get(value_ty), Some(Type::Unknown))
+            && object.properties.iter().any(|property| {
+                matches!(property, ObjectPropertyKind::ObjectProperty(own)
+                    if own.kind != PropertyKind::Init)
+            })
+        {
+            let erased = self.erase_with(ErasureReason::UnmodeledType, "object literal getter");
+            let stored = self.ctx.krate.types.intern(Type::Dict(key_ty, erased));
+            let literal = self.object_expression_with_spread(object, body, Some(stored))?;
+            return Ok(self.accessor_literal_at(literal, declared, type_hint, body));
         }
         let mut record_ty = self.dict_type_from_hint(type_hint);
         // Without a contextual record type the result's type is the join of

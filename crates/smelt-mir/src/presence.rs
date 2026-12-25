@@ -190,6 +190,51 @@ pub fn observed_fields(mir: &Mir) -> Vec<(Symbol, Symbol)> {
                 .map(|field| (class.name.0, field.name.0)),
         );
     }
+    along_inheritance(mir, marked)
+}
+
+/// `marked` with every class that has one of its fields in common with a marked one.
+///
+/// A class stores an inherited field in its base's record, so the two read and write
+/// one slot. Sorted by symbol id and without duplicates.
+#[must_use]
+pub fn along_inheritance(mir: &Mir, mut marked: BTreeSet<(u32, u32)>) -> Vec<(Symbol, Symbol)> {
+    let classes: HashMap<Symbol, &crate::MirClass> = mir
+        .classes
+        .iter()
+        .map(|class| (class.name, class))
+        .collect();
+    // The class highest up that declares `field`, which stores it.
+    let storing = |class: Symbol, field: Symbol| {
+        let mut found = None;
+        let mut seen = HashSet::new();
+        let mut next = classes.get(&class);
+        while let Some(level) = next
+            && seen.insert(level.name)
+        {
+            if level.fields.iter().any(|own| own.name == field) {
+                found = Some(level.name);
+            }
+            next = level.base.and_then(|base| classes.get(&base));
+        }
+        found
+    };
+    let slots: BTreeSet<(u32, u32)> = marked
+        .iter()
+        .filter_map(|(class, field)| Some((*field, storing(Symbol(*class), Symbol(*field))?.0)))
+        .collect();
+    let names: BTreeSet<u32> = slots.iter().map(|(field, _)| *field).collect();
+    for class in &mir.classes {
+        marked.extend(
+            names
+                .iter()
+                .filter(|field| {
+                    storing(class.name, Symbol(**field))
+                        .is_some_and(|owner| slots.contains(&(**field, owner.0)))
+                })
+                .map(|field| (class.name.0, *field)),
+        );
+    }
     marked
         .into_iter()
         .map(|(record, field)| (Symbol(record), Symbol(field)))

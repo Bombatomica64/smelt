@@ -5364,6 +5364,7 @@ impl IntoSmeltUnknown for Ex {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("code".to_owned(), SmeltUnknown::Number(self.code as f64)),
+        ("__smelt_class".to_owned(), SmeltUnknown::String("Ex".into())),
         ])))
     }
 }

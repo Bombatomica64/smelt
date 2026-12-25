@@ -380,8 +380,10 @@ impl<'mir> Search<'mir> {
             .any(|operand| self.unknown_function(body, operand, own));
         self.makes |=
             self.stores_absence(body, value, dest) || self.literal_loses_absence(body, value, dest);
-        // The list whose length is set, which may leave a gap at its end.
-        let sized = if let Rvalue::ListResize { list, .. } = value {
+        // The list whose length is set, which may leave a gap at its end, or
+        // that a slot of is deleted.
+        let sized = if let Rvalue::ListResize { list, .. } | Rvalue::ListVacate { list, .. } = value
+        {
             list.local()
         } else {
             matches!(value, Rvalue::ListFromLength { .. }).then_some(dest)

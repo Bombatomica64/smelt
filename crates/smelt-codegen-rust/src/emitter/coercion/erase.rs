@@ -20,6 +20,9 @@ impl FunctionEmitter<'_> {
         elements: &[TypeId],
     ) -> Result<String, EmitError> {
         let live = self.container_erases_live(elements);
+        if live {
+            self.note_shared_elements(elements);
+        }
         Ok(if live {
             ".into_live_smelt_unknown()"
         } else {
@@ -95,10 +98,22 @@ impl FunctionEmitter<'_> {
     /// erasure when `item` erases differently from its Rust storage type's impl
     /// (`emitter::absent_value`).
     pub(super) fn list_live_erasure(&self, item: TypeId) -> Result<String, EmitError> {
-        Ok(match self.element_erasure_closure(item, "smelt_value")? {
-            Some(erase) => format!(".into_live_smelt_unknown_with({erase})"),
-            None => ".into_live_smelt_unknown()".to_owned(),
-        })
+        if let Some(erase) = self.element_erasure_closure(item, "smelt_value")? {
+            return Ok(format!(".into_live_smelt_unknown_with({erase})"));
+        }
+        self.note_shared_elements(&[item]);
+        Ok(".into_live_smelt_unknown()".to_owned())
+    }
+
+    /// Record that a container of `elements` is erased to its live view, which
+    /// shows the containers among them as live views too.
+    fn note_shared_elements(&self, elements: &[TypeId]) {
+        if elements
+            .iter()
+            .any(|element| crate::runtime_demand::can_be_a_container(self.mir, *element))
+        {
+            self.context.note_emitted_need(Need::SharedContainers);
+        }
     }
 
     /// Whether a JavaScript dictionary (`Record<string, V>`, or a property-key
@@ -148,6 +163,32 @@ impl FunctionEmitter<'_> {
             "move |smelt_value| {{ let smelt_value = ::std::clone::Clone::clone(smelt_value); {value_wrap} }}",
             value_wrap = value_wrap.delimited()
         )
+    }
+
+    /// The view of the erased object `object` as a typed dictionary of `item`s,
+    /// when it stores a getter (`SmeltObject::smelt_accessor_view`): an `Option`,
+    /// `None` for an object that stores none. `item_text` converts one erased
+    /// `smelt_value`. Answers `None` in a program where no such object is read
+    /// as a typed dictionary.
+    pub(super) fn accessor_view_text(
+        &self,
+        object: &str,
+        item_text: &str,
+        item: TypeId,
+    ) -> Result<Option<String>, EmitError> {
+        if !self.context.demand().has(Need::AccessorDicts)
+            || self.mir.types.get(item) == Some(&Type::Unknown)
+        {
+            return Ok(None);
+        }
+        let erased = self.erase_rendered(&RustExpr::path("smelt_typed").cloned_value(), item)?;
+        Ok(Some(self.carrier_format(
+            self.carrier()?,
+            format_args!(
+                "{object}.smelt_accessor_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased})",
+                erased = erased.delimited()
+            ),
+        )))
     }
 
     /// The explicit boundary adapter that erases a typed list or string-keyed
@@ -405,6 +446,7 @@ impl FunctionEmitter<'_> {
             // requires every erased seam to keep identity, which is what
             // rejects such a rebuild.
             Some(Type::TypeParam { name }) => {
+                self.context.note_emitted_need(Need::SharedContainers);
                 let _bound_conversion = self
                     .current_function_has_type_param(*name)
                     .then(|| self.context.bound_conversion());
@@ -786,7 +828,7 @@ impl FunctionEmitter<'_> {
     /// Read from the interface's `FieldDecodeFacts`; a class records none, and
     /// its field says so through its type instead (a `T | null` type id,
     /// `TypeInterner::absent_is_null`).
-    fn field_absent_is_null(&self, owner: Symbol, field: Symbol) -> bool {
+    pub(in crate::emitter) fn field_absent_is_null(&self, owner: Symbol, field: Symbol) -> bool {
         self.mir
             .interfaces
             .iter()
@@ -950,33 +992,23 @@ impl FunctionEmitter<'_> {
                             field_value = field_value.delimited()
                         ));
                     }
-                    // An accessor erases the value its getter answers now.
-                    let accessor = crate::accessor_prelude::is_accessor_field(self.mir, *name, field.name);
-                    let accessor_read = || {
+                    if self.reads_accessor(target, field.name) {
                         let slot = RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight()));
-                        if self.is_reference_class_type(target) {
-                            crate::accessor_prelude::read_shared_expr(&slot)
-                        } else {
-                            crate::accessor_prelude::read_expr(&slot)
-                        }
-                    };
-                    let optional_read = if accessor {
-                        accessor_read()
+                        return self.accessor_property_statement(*name, field, &slot);
+                    }
+                    let stored = field_place(field.name, &field_name)?.cloned_value();
+                    // A callable field is erased at the ABI its class declares
+                    // (above). One a generic base stores is bridged to it.
+                    let optional_read = if matches!(self.mir.types.get(field.ty), Some(Type::Function(_))) {
+                        self.record_slot_read_at_substituted_abi(&stored, target, field)?
+                            .unwrap_or(stored)
                     } else {
-                        let stored = field_place(field.name, &field_name)?.cloned_value();
-                        // A callable field is erased at the ABI its class declares
-                        // (above). One a generic base stores is bridged to it.
-                        if matches!(self.mir.types.get(field.ty), Some(Type::Function(_))) {
-                            self.record_slot_read_at_substituted_abi(&stored, target, field)?
-                                .unwrap_or(stored)
-                        } else {
-                            self.slot_read_at_substituted_abi(stored, target, field.name)?
-                        }
+                        self.slot_read_at_substituted_abi(stored, target, field.name)?
                     };
                     // A field stored with its presence keeps exactly the keys
                     // the record carries: an absent one is omitted, a present
                     // `undefined` erases to `undefined`.
-                    if !accessor && crate::presence_storage::is_presence_field(self.mir, *name, field.name) {
+                    if crate::presence_storage::is_presence_field(self.mir, *name, field.name) {
                         let storage = if self.is_view_target_type(target) {
                             self.presence_storage_place(
                                 &RustExpr::path("smelt_object_value"),
@@ -987,33 +1019,12 @@ impl FunctionEmitter<'_> {
                         } else {
                             field_place(field.name, &field_name)?
                         };
-                        let stored = crate::presence_storage::stored_value_type(self.mir, field.ty);
-                        let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), stored)?;
+                        let present_ty = crate::presence_storage::stored_value_type(self.mir, field.ty);
+                        let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), present_ty)?;
                         return Ok(format!(
                             "if {present} {{ smelt_object_entries.push(({source_name:?}.to_owned(), match {read} {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Undefined }})); }}",
                             present = crate::presence_storage::is_present_expr(&storage).delimited(),
                             read = crate::presence_storage::read_place(&storage).cloned_value().delimited(),
-                            field_value = field_value.delimited()
-                        ));
-                    }
-                    // So does an accessor; a getter answering `undefined` is a
-                    // key the object has.
-                    if accessor
-                        && crate::accessor_prelude::holds_undefined(self.mir, field.ty)
-                        && let Some(&Type::Optional(inner, _)) = self.mir.types.get(field.ty)
-                    {
-                        let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), inner)?;
-                        let read = field_base.postfix(format!(".{field_name}"));
-                        // The getter may write a shared record: its accessor is
-                        // taken out of the cell.
-                        let slot = if self.is_reference_class_type(target) {
-                            read.cloned_value()
-                        } else {
-                            RustExpr::atom(format!("&{}", read.tight()))
-                        };
-                        return Ok(format!(
-                            "{{ let smelt_accessor = {slot}; if smelt_accessor.is_present() {{ smelt_object_entries.push(({source_name:?}.to_owned(), match smelt_accessor.get() {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Undefined }})); }} }}",
-                            slot = slot.delimited(),
                             field_value = field_value.delimited()
                         ));
                     }
@@ -1029,15 +1040,7 @@ impl FunctionEmitter<'_> {
                                 "smelt_object_entries.push(({source_name:?}.to_owned(), match {optional_read} {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Null }}));", optional_read = optional_read.delimited(), field_value = field_value.delimited()
                             )));
                         }
-                        // A class instance owns the fields it declares, one no
-                        // value was written to as well. The `stack` and `cause`
-                        // of an error are its built-in base's, which lists
-                        // neither.
-                        let owned = crate::classes::find_class(self.mir, *name).is_some_and(|class| {
-                            !(matches!(source_name, "stack" | "cause")
-                                && smelt_mir::presence::has_built_in_base(self.mir, class))
-                        });
-                        if owned {
+                        if !crate::presence_storage::omits_empty(self.mir, *name, field) {
                             return Ok(self.carrier_format(self.carrier()?, format_args!(
                                 "smelt_object_entries.push(({source_name:?}.to_owned(), {optional_read}.map(|smelt_value| {field_value}).unwrap_or_default()));", optional_read = optional_read.tight(), field_value = field_value.delimited()
                             )));
@@ -1050,8 +1053,6 @@ impl FunctionEmitter<'_> {
                         self.virtual_method_storage_field_expr(target, target, field.name)?
                     {
                         self.erase_rendered(&value, field.ty)?
-                    } else if accessor {
-                        self.erase_rendered(&optional_read, field.ty)?
                     } else if self.is_reference_class_type(target) {
                         // Reading through `.0.borrow()` yields a `Ref` guard; the value
                         // must be cloned out rather than moved.

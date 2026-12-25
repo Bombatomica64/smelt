@@ -639,6 +639,14 @@ pub fn host_markers_extending(class_name: &str) -> impl Iterator<Item = &'static
         .map(|entry| entry.marker)
 }
 
+/// Whether `marker` is the identity marker of a boxed primitive wrapper.
+#[must_use]
+pub fn is_boxed_primitive_marker(marker: &str) -> bool {
+    HOST_OBJECTS
+        .iter()
+        .any(|entry| entry.is_boxed_primitive() && entry.marker == marker)
+}
+
 /// Look up the host-object identity for a JavaScript constructor name.
 ///
 /// Returns `None` for names that are not modeled host objects so callers can fall

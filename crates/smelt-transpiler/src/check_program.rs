@@ -256,6 +256,7 @@ pub(crate) fn typescript_program(
         .iter()
         .filter(|source| Language::of(source.lang) == Language::TypeScript)
         .collect::<Vec<_>>();
+    let read_by_python = graph.cross_language_providers(Language::TypeScript);
     let sources = typescript
         .iter()
         .map(|source| {
@@ -274,6 +275,11 @@ pub(crate) fn typescript_program(
             }
             smelt_ts_types::SourceInput::new(source.path.display().to_string(), text)
                 .located_at(checker_location(source).display().to_string())
+                .read_by_python(
+                    read_by_python
+                        .iter()
+                        .any(|provider| std::ptr::eq(*provider, **source)),
+                )
         })
         .collect();
     let mut declarations = stubs.typescript_declarations();

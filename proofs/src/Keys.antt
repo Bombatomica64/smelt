@@ -1,0 +1,111 @@
+-- When a required member that admits `undefined` (`tag: string | undefined`) is a key of every value that has
+-- its type, so that an empty field means a key that holds `undefined`: `reached` in
+-- crates/smelt-ts-types/src/missing_members.rs, fed by undefined_members.rs.
+--
+-- Members are numbers: the declarations, in the types of a program, of one property name. An object is
+-- followed through what the program does with it. The same object can be in use at many types at once, so a
+-- state is the list of the members it has been seen at, and whether it has the key now.
+from Prim.Native.Nat use ℕ, ◌<◌
+from native.Bool use all_below, of_all_below
+from smelt.Table use tabulate
+from smelt.View use Edges, Records, among, closed, has, implied, leads, reachable
+from std.Bool use Bool, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- is the member one that a value can lack? `s` is what the unchecked values and the uses reach. How it was
+-- found does not matter: it is checked.
+unfoldable pub lacks : ℕ → Edges → Records → Bool → Records → ℕ → Bool
+lacks n e unchecked deleted s p =
+    deleted || (not (closed n e s && all_below n (λ q. implied (unchecked q) (s q))) || s p)
+
+-- the answer for member `p` of `n`, with these uses, unchecked values and `delete`
+unfoldable pub lacked : ℕ → List (ℕ × ℕ) → List ℕ → Bool → ℕ → Bool
+lacked n es unchecked deleted p =
+    lacks n (leads es) (among unchecked) deleted
+      (has (reachable n n (leads es) (tabulate n (among unchecked)))) p
+
+neither : {a b : Bool} → (a || b) ≡ false → (a ≡ false) × (b ≡ false)
+neither {a = true} e = absurd (grind_qf e)
+neither {a = false} e = (refl, e)
+
+both : {a b : Bool} → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both {a = true} e = (refl, e)
+both {a = false} e = absurd (grind_qf e)
+
+holds : {a : Bool} → not a ≡ false → a ≡ true
+holds {a = true} e = refl
+holds {a = false} e = absurd (grind_qf e)
+
+follows : {a b : Bool} → implied a b ≡ true → a ≡ true → b ≡ true
+unfolding implied
+follows {a = true} e h = e
+follows {a = false} e h = absurd (grind_qf h)
+
+pair : {a b : Bool} → a ≡ true → b ≡ true → (a && b) ≡ true
+pair {a = true} x y = y
+pair {a = false} x y = absurd (grind_qf x)
+
+clash : {A : Type 0} {a : Bool} → a ≡ true → a ≡ false → A
+clash {a = true} x y = absurd (grind_qf y)
+clash {a = false} x y = absurd (grind_qf x)
+
+pub data In (p : ℕ) : List ℕ → Type 0 where
+  first : {ps : List ℕ} → In p (p ∷ ps)
+  later : {q : ℕ} {ps : List ℕ} → In p ps → In p (q ∷ ps)
+
+mod _ (n : ℕ) (e : Edges) (unchecked : Records) (deleted : Bool) where
+  pub data Run : List ℕ → Bool → Type 0 where
+    -- the checker saw the object written at the type, so with the key
+    typed : (p : ℕ) → p < n → Run (p ∷ []) true
+    -- an unchecked value, with the key or without it
+    loose : (p : ℕ) (k : Bool) → p < n → unchecked p ≡ true → Run (p ∷ []) k
+    -- a use at another type
+    uses : {ps : List ℕ} {k : Bool} {p : ℕ} (q : ℕ) → Run ps k → In p ps → e p q ≡ true → q < n → Run (q ∷ ps) k
+    -- a use at another type that the checker did not see: through `any`, or an assertion
+    casts : {ps : List ℕ} {k : Bool} (q : ℕ) → Run ps k → unchecked q ≡ true → q < n → Run (q ∷ ps) k
+    -- `delete`, through any of the types or none
+    deletes : {ps : List ℕ} {k : Bool} → Run ps k → deleted ≡ true → Run ps false
+    writes : {ps : List ℕ} {k : Bool} → Run ps k → Run ps true
+
+  below : {ps : List ℕ} {k : Bool} {p : ℕ} → Run ps k → In p ps → p < n
+  below (typed p l) first = l
+  below (typed p l) (later m) = elim m [ ]
+  below (loose p k l u) first = l
+  below (loose p k l u) (later m) = elim m [ ]
+  below (uses q r i h l) first = l
+  below (uses q r i h l) (later m) = below r m
+  below (casts q r u l) first = l
+  below (casts q r u l) (later m) = below r m
+  below (deletes r d) m = below r m
+  below (writes r) m = below r m
+
+  -- an object without the key is seen at members of the set only
+  within : (s : Records) → closed n e s ≡ true → all_below n (λ q. implied (unchecked q) (s q)) ≡ true
+      → deleted ≡ false
+      → {ps : List ℕ} {p : ℕ} → Run ps false → In p ps → s p ≡ true
+  unfolding closed
+  within s c a d (loose p k l u) first = follows (of_all_below n _ a p l) u
+  within s c a d (loose p _ l u) (later m) = elim m [ ]
+  within s c a d (uses {p = p} q r i h l) first =
+      follows (of_all_below n _ (of_all_below n _ c p (below r i)) q l) (pair (within s c a d r i) h)
+  within s c a d (uses q r i h l) (later m) = within s c a d r m
+  within s c a d (casts q r u l) first = follows (of_all_below n _ a q l) u
+  within s c a d (casts q r u l) (later m) = within s c a d r m
+  within s c a d (deletes r x) m = clash x d
+
+  -- Where the answer is no, every object seen at the member has the key, whatever was done with it before.
+  pub present_sound : (s : Records) {ps : List ℕ} {k : Bool} {p : ℕ}
+      → lacks n e unchecked deleted s p ≡ false → Run ps k → In p ps → k ≡ true
+  unfolding lacks
+  present_sound s {k = true} h r m = refl
+  present_sound s {k = false} h r m =
+      let a = neither h in
+      let b = neither a.1 in
+      let c = both (holds b.0) in
+      clash (within s c.0 c.1 a.0 r m) b.1
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding tabulate implied leads has reachable closed among lacks lacked
+runs = tt

@@ -600,6 +600,9 @@ impl FunctionType {
     }
 }
 
+/// The tuples stored as one list type, each as the types of its positions.
+type TupleLists = Vec<Vec<TypeId>>;
+
 /// Interns and deduplicates types.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct TypeInterner {
@@ -639,6 +642,10 @@ pub struct TypeInterner {
     /// Whether a type not in the table yet is mentioned rather than spelled.
     #[serde(skip)]
     mentioning: bool,
+    /// The tuples stored as a list, by the type of that list
+    /// ([`Self::note_tuple_list`]).
+    #[serde(default)]
+    tuple_lists: std::collections::BTreeMap<u32, TupleLists>,
 }
 
 /// The first id of a mentioned type; ids of `types` and `late` stay below it.
@@ -704,6 +711,38 @@ impl TypeInterner {
         self.index.insert(ty.clone(), id);
         self.types.push(ty);
         id
+    }
+
+    /// Notes that `list` stores a tuple whose positions have the types
+    /// `positions`.
+    ///
+    /// The list types all its elements as one union, so what a position holds is
+    /// said here alone. Several tuples can be stored as one list type, and so can
+    /// a plain array of it: a position's type is a hint, never a promise.
+    pub fn note_tuple_list(&mut self, list: TypeId, positions: Vec<TypeId>) {
+        let known = self.tuple_lists.entry(list.0).or_default();
+        if !known.contains(&positions) {
+            known.push(positions);
+        }
+    }
+
+    /// The types the tuples stored as `list` have at each position, the first
+    /// position first.
+    #[must_use]
+    pub fn tuple_list_positions(&self, list: TypeId) -> Vec<Vec<TypeId>> {
+        let tuples = self.tuple_lists.get(&list.0).map_or(&[][..], Vec::as_slice);
+        let length = tuples.iter().map(Vec::len).max().unwrap_or(0);
+        (0..length)
+            .map(|position| {
+                let mut types = Vec::new();
+                for ty in tuples.iter().filter_map(|tuple| tuple.get(position)) {
+                    if !types.contains(ty) {
+                        types.push(*ty);
+                    }
+                }
+                types
+            })
+            .collect()
     }
 
     /// The id of `ty` among the mentioned types, adding it if needed.
@@ -936,6 +975,27 @@ mod tests {
         assert_eq!(types.get(bool_id), Some(&Type::Bool));
         assert_eq!(types.intern(Type::Float), late);
         assert_eq!(types.intern_late(Type::Float), late);
+    }
+
+    /// Two tuples can be stored as one list type: a position then has the types
+    /// of both, and one past the shorter tuple those of the longer.
+    #[test]
+    fn a_tuple_list_says_what_each_position_holds() {
+        let mut types = TypeInterner::default();
+        let string = types.intern(Type::String);
+        let float = types.intern(Type::Float);
+        let element = types.intern(Type::Union(vec![string, float]));
+        let list = types.intern(Type::List(element));
+        assert_eq!(types.tuple_list_positions(list), Vec::<Vec<TypeId>>::new());
+
+        types.note_tuple_list(list, vec![string, float]);
+        types.note_tuple_list(list, vec![string, float]);
+        assert_eq!(types.tuple_list_positions(list), [[string], [float]]);
+        types.note_tuple_list(list, vec![float, float, string]);
+        assert_eq!(
+            types.tuple_list_positions(list),
+            [vec![string, float], vec![float], vec![string]]
+        );
     }
 
     #[test]

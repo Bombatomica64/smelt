@@ -6,8 +6,8 @@ use std::fs;
 
 use common::{
     SharedDepsCrate, TempProject, TestResult, cargo_run_manifest, cargo_run_shared, ensure,
-    ensure_eq, ensure_node_agrees, example_dir, example_is_selected, example_names, smelt,
-    smelt_shared, utf8_path, verify_end_to_end_example, verify_python_end_to_end_example,
+    ensure_eq, ensure_node_agrees, every_failure, example_dir, example_is_selected, example_names,
+    smelt, smelt_shared, utf8_path, verify_end_to_end_example, verify_python_end_to_end_example,
 };
 
 #[test]
@@ -1341,16 +1341,15 @@ fn end_to_end_rust_goldens_cover_every_generated_file() -> TestResult {
 
 #[test]
 fn end_to_end_examples_match_expected_outputs() -> TestResult {
-    for name in &example_names("typescript", "input.ts")? {
-        // `example_is_selected` is unset in a normal run, so this verifies the
-        // whole corpus; the regeneration script uses it to narrow a rewrite to
-        // the fixtures it was asked for.
-        if example_is_selected(name) {
-            verify_end_to_end_example(name)?;
-        }
-    }
-
-    Ok(())
+    // `example_is_selected` is unset in a normal run, so this verifies the
+    // whole corpus; the regeneration script uses it to narrow a rewrite to
+    // the fixtures it was asked for.
+    every_failure(
+        example_names("typescript", "input.ts")?
+            .iter()
+            .filter(|name| example_is_selected(name))
+            .map(|name| verify_end_to_end_example(name)),
+    )
 }
 
 /// Golden-checks the Python example corpus, which no test read before.
@@ -1364,11 +1363,11 @@ fn end_to_end_examples_match_expected_outputs() -> TestResult {
 /// no generated-Rust golden for this corpus.
 #[test]
 fn python_end_to_end_examples_match_expected_outputs() -> TestResult {
-    for name in &example_names("python", "input.py")? {
-        verify_python_end_to_end_example(name)?;
-    }
-
-    Ok(())
+    every_failure(
+        example_names("python", "input.py")?
+            .iter()
+            .map(|name| verify_python_end_to_end_example(name)),
+    )
 }
 
 #[test]

@@ -134,6 +134,10 @@ export function bump(): number {
     Ok(())
 }
 
+/// Corrected expectation (operands in order). Old: the temp and the store were
+/// statements ahead of the `return`. New: both stand in the returned expression,
+/// as a local's do, so an operand before `counter++` reads the old value.
+/// Evidence: Node-parity fixture `operand_writes_in_place`.
 #[test]
 fn postfix_increment_returns_old_value_temp() -> Result<(), String> {
     let mut ctx = HirCtx::new();
@@ -150,8 +154,8 @@ export function bumpAfter(): number {
     let module = module(&ctx, module_id)?;
     let function = named_function_item(&ctx, module, "bump_after")?;
     let body = function_body(&ctx, function)?;
-    // The returned expression is a local temp holding the pre-increment value,
-    // while a GlobalSet statement performs the store.
+    // The returned expression evaluates in place: it holds the pre-increment
+    // value in a temp, stores through a GlobalSet and answers the temp.
     let returned = body
         .stmts
         .iter()
@@ -161,9 +165,15 @@ export function bumpAfter(): number {
         })
         .ok_or_else(|| "expected a return statement".to_owned())?;
     let returned_kind = &body.exprs[returned.0 as usize].kind;
+    let ExprKind::Block(block) = returned_kind else {
+        return Err(format!("expected a block, got {returned_kind:?}"));
+    };
+    let answered = body.blocks[block.0 as usize]
+        .tail
+        .map(|tail| &body.exprs[tail.0 as usize].kind);
     ensure!(
-        matches!(returned_kind, ExprKind::Local(_)),
-        "postfix increment should return the old-value temp local, got {returned_kind:?}",
+        matches!(answered, Some(ExprKind::Local(_))),
+        "postfix increment should answer the old-value temp local, got {answered:?}",
     );
     ensure!(
         body.exprs

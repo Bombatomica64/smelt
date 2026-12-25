@@ -4,24 +4,21 @@
 //! function, whether the class declares the getter or inherits it. An interface
 //! stores a getter of the object literal or the class instance behind it, and
 //! runs it on each read: a member of an interface counts when an object literal
-//! computes it, or when a class with a getter of that name can be assigned to the
-//! interface ([`ClassShape::fits`]). An object literal with a `get` and no declared type is a
+//! computes it, or when a class with a getter of that name, or the type of such a
+//! literal, can be assigned to the interface ([`ClassShape::fits`]). An object literal with a `get` and no declared type is a
 //! string-keyed record of erased values, and a read of any member of such a
 //! record can call it.
 //!
-//! A read of a wholly erased value is not counted: an erased object rarely
-//! carries a getter, and counting it would add an erased temporary to every read
-//! ahead of one.
-
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "read by the lowering and by the optimizer, outside this private module"
-)]
+//! A read of a wholly erased value is counted when the program has a getter of
+//! that name ([`GetterNames`]): one an object stores, or one a class declares,
+//! whose instance the value may be. Counting every such read would add an erased
+//! temporary ahead of each.
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{ExprKind, Literal, Symbol, Type, TypeId, TypeInterner, TypeParamDef};
+use smelt_hir::{Symbol, Type, TypeId, TypeInterner, TypeParamDef};
 
+use crate::getter_names::{GetterNames, ReadKey};
 use crate::{Body, Callee, Constant, HirOrigin, Mir, Operand, Place, Read, Rvalue, Terminator};
 
 /// The getters of one program.
@@ -33,6 +30,12 @@ pub(crate) struct Getters {
     /// parameter has the pairs of the types its bound names; two of one name
     /// share theirs.
     members: HashSet<(Symbol, Symbol)>,
+    /// Those an object literal or a property descriptor stores in a record keyed by
+    /// name. A typed one is then a view of the object that stores it, and a read of
+    /// it can call the getter too.
+    stored: GetterNames,
+    /// These and those the classes declare: what an erased value can have.
+    declared: GetterNames,
 }
 
 /// What a type says about the values it admits, as far as it can rule out that
@@ -139,6 +142,25 @@ impl ClassShape {
         }
     }
 
+    /// The members of `interfaces` that one of these getters answers, in an
+    /// interface an instance can be assigned to.
+    fn seen_as(&self, interfaces: &Interfaces) -> Vec<(Symbol, Symbol)> {
+        if self.getters.is_empty() {
+            return Vec::new();
+        }
+        let mut answered = Vec::new();
+        for (interface, wanted) in interfaces {
+            let mut own = wanted
+                .iter()
+                .filter(|want| self.getters.contains(&want.name))
+                .peekable();
+            if own.peek().is_some() && self.fits(wanted) {
+                answered.extend(own.map(|want| (*interface, want.name)));
+            }
+        }
+        answered
+    }
+
     /// Whether an instance can be assigned to an interface with the members
     /// `wanted`: it has every required one, and each it has at a type that can be
     /// the declared one. Answers yes when the types do not decide.
@@ -195,7 +217,11 @@ impl Getters {
                 params.extend(&function.type_params);
             }
         }
-        Self::of(&classes, &interfaces, &krate.accessor_fields).bounded(&krate.types, &params)
+        Self {
+            stored: GetterNames::stored(krate),
+            declared: GetterNames::declared(krate),
+            ..Self::of(&classes, &interfaces, &krate.accessor_fields).bounded(&krate.types, &params)
+        }
     }
 
     /// Those of `mir`.
@@ -240,7 +266,11 @@ impl Getters {
             .iter()
             .flat_map(|function| &function.type_params);
         let params: Vec<_> = of_classes.chain(of_functions).collect();
-        Self::of(&classes, &interfaces, &mir.accessor_fields).bounded(&mir.types, &params)
+        Self {
+            stored: mir.stored_getters.clone(),
+            declared: mir.declared_getters.clone(),
+            ..Self::of(&classes, &interfaces, &mir.accessor_fields).bounded(&mir.types, &params)
+        }
     }
 
     /// Those `classes` declare or inherit, those of the `interfaces` such a class
@@ -264,20 +294,26 @@ impl Getters {
         for class in classes.keys() {
             let whole = with_inherited(classes, *class);
             members.extend(whole.getters.iter().map(|name| (*class, *name)));
-            if whole.getters.is_empty() {
-                continue;
-            }
-            for (interface, wanted) in interfaces {
-                let mut answered = wanted
-                    .iter()
-                    .filter(|want| whole.getters.contains(&want.name))
-                    .peekable();
-                if answered.peek().is_some() && whole.fits(wanted) {
-                    members.extend(answered.map(|want| (*interface, want.name)));
-                }
-            }
+            members.extend(whole.seen_as(interfaces));
         }
-        Self { members }
+        // An object literal's own shape is seen as others too.
+        for (interface, wanted) in interfaces {
+            let own = ClassShape {
+                getters: computed
+                    .iter()
+                    .filter(|(owner, _)| owner == interface)
+                    .map(|(_, name)| *name)
+                    .collect(),
+                members: wanted.iter().map(|it| (it.name, it.kind)).collect(),
+                ..ClassShape::default()
+            };
+            members.extend(own.seen_as(interfaces));
+        }
+        Self {
+            members,
+            stored: GetterNames::default(),
+            declared: GetterNames::default(),
+        }
     }
 
     /// With the type parameters `params`, each read as the types of its bound.
@@ -295,30 +331,65 @@ impl Getters {
         self
     }
 
-    /// Whether a read of `member` of a value of type `receiver` can run a getter;
-    /// `None` is a member whose name is computed.
+    /// Whether a read of the property `key` of a value of type `receiver` can run a
+    /// getter.
     pub(crate) fn read_may_run(
         &self,
         types: &TypeInterner,
         receiver: TypeId,
-        member: Option<Symbol>,
+        key: ReadKey,
     ) -> bool {
         let present = smelt_hir::type_normalize::peel_optional(types, receiver).0;
         if let Some(Type::Class { name: owner, .. } | Type::TypeParam { name: owner }) =
             types.get(present)
         {
-            return member.is_some_and(|name| self.members.contains(&(*owner, name)));
+            return key
+                .name()
+                .is_some_and(|name| self.members.contains(&(*owner, name)));
         }
         if let Some(Type::Union(members)) = types.get(present) {
             return members
                 .iter()
-                .any(|arm| self.read_may_run(types, *arm, member));
+                .any(|arm| self.read_may_run(types, *arm, key));
         }
-        if let Some(Type::Dict(key, value)) = types.get(present) {
-            return matches!(types.get(*key), Some(Type::String | Type::PyStr))
-                && matches!(types.get(*value), Some(Type::Unknown));
+        if matches!(types.get(present), Some(Type::Unknown)) {
+            return self.declared.may_answer(key);
+        }
+        if let Some(Type::Dict(named_by, _)) = types.get(present) {
+            return is_untyped_record(types, present)
+                || matches!(types.get(*named_by), Some(Type::String | Type::PropKey))
+                    && self.stored.may_answer(key);
         }
         false
+    }
+
+    /// Whether a read of the property `key` of a value of type `receiver` can run
+    /// a getter that the type does not tell of: the value is erased or a record, or
+    /// the program computes the key, and a getter has that name. A record of typed
+    /// values is no instance of a class, so only a stored getter can be in it.
+    pub(crate) fn may_run_untold_getter(
+        &self,
+        types: &TypeInterner,
+        receiver: TypeId,
+        key: ReadKey,
+    ) -> bool {
+        let present = smelt_hir::type_normalize::peel_optional(types, receiver).0;
+        if let Some(Type::Union(arms)) = types.get(present) {
+            return arms
+                .iter()
+                .any(|arm| self.may_run_untold_getter(types, *arm, key));
+        }
+        if let Some(Type::Dict(_, value)) = types.get(present)
+            && !matches!(types.get(*value), Some(Type::Unknown))
+        {
+            return self.stored.may_answer(key);
+        }
+        let is_untold = match types.get(present) {
+            Some(Type::Unknown | Type::Dict(..)) => true,
+            Some(Type::Class { .. } | Type::TypeParam { .. }) => key.name().is_none(),
+            _ => false,
+        };
+        is_untold && self.declared.may_answer(key)
     }
 
     /// Whether a read of the declared property `member` of a value of type
@@ -357,14 +428,27 @@ impl Getters {
         let (Operand::Copy(place) | Operand::Move(place)) = operand else {
             return false;
         };
-        let (base, member) = match place {
-            Place::Field { base, field } => (*base, Some(*field)),
-            Place::Index { base, .. } => (*base, None),
+        let (base, key) = match place {
+            Place::Field { base, field } => (*base, ReadKey::Named(*field)),
+            Place::Index { base, index, .. } => (
+                *base,
+                ReadKey::of_operand(types, index, |local| {
+                    body.local_decl(local).map(|decl| decl.ty)
+                }),
+            ),
             Place::Local(_) | Place::Global { .. } => return false,
         };
         body.local_decl(base)
-            .is_some_and(|decl| self.read_may_run(types, decl.ty, member))
+            .is_some_and(|decl| self.read_may_run(types, decl.ty, key))
     }
+}
+
+/// Whether `ty` is a string-keyed record of values without a type, which keeps a
+/// getter as one of them.
+pub(crate) fn is_untyped_record(types: &TypeInterner, ty: TypeId) -> bool {
+    matches!(types.get(ty), Some(Type::Dict(key, value))
+        if matches!(types.get(*key), Some(Type::String | Type::PyStr))
+            && matches!(types.get(*value), Some(Type::Unknown)))
 }
 
 /// The classes, interfaces and type parameters `ty` is a union of, its absences
@@ -383,71 +467,52 @@ fn named_arms(types: &TypeInterner, ty: TypeId) -> Vec<Symbol> {
     names
 }
 
-/// Whether `krate` writes a getter: a class or an object literal declares one, or
-/// a property descriptor is installed. Where it writes none, a read of an erased
-/// record is only a read.
-pub(crate) fn declares_getters(krate: &smelt_hir::Crate) -> bool {
-    krate.items.iter().any(|item| {
-        matches!(item, smelt_hir::Item::Class(class)
-            if class.descriptors.iter().any(|member| member.getter.is_some()))
-    }) || writes_stored_getters(krate)
-}
-
-/// Whether an object literal of `krate` declares a getter, or a property
-/// descriptor is installed: a record can then store one. A class's getters stay
-/// with its instances.
-pub(crate) fn writes_stored_getters(krate: &smelt_hir::Crate) -> bool {
-    krate
-        .bodies
-        .iter()
-        .flat_map(|body| &body.exprs)
-        .any(|expr| {
-            matches!(&expr.kind, ExprKind::DefineProperties { .. })
-                || matches!(&expr.kind, ExprKind::Literal(Literal::String(text))
-                if text == smelt_stdlib::runtime_symbols::markers::SMELT_GET)
-        })
-}
-
 /// Whether an erased record of `mir` can hold a getter: an object literal or a
 /// class of the program declares one, or the program installs property
 /// descriptors. Where this is false, a read of an erased record is only a read.
-///
-/// [`declares_getters`] is the same question before lowering.
 pub(crate) fn makes_erased_getters(mir: &Mir) -> bool {
-    if mir.classes.iter().any(|class| {
+    mir.classes.iter().any(|class| {
         class
             .descriptors
             .iter()
             .any(|member| member.getter.is_some())
-    }) {
-        return true;
-    }
+    }) || stores_getters(mir)
+}
+
+/// Whether an erased record of `mir` can store a getter as an own property.
+///
+/// An object literal built as such a record declares one, a typed record that
+/// has one is erased, or the program installs property descriptors. An instance
+/// keeps its class's getters apart from its properties.
+#[must_use]
+pub fn stores_getters(mir: &Mir) -> bool {
     let marked = |operand: &Operand| {
         matches!(operand, Operand::Const(Constant::String(text))
             if text == smelt_stdlib::runtime_symbols::markers::SMELT_GET)
     };
     let functions = mir.functions.iter().map(|function| &function.blocks);
     let closures = mir.closures.iter().map(|closure| &closure.blocks);
-    functions.chain(closures).flatten().any(|block| {
-        let mut found = false;
-        for statement in &block.statements {
-            found |= matches!(statement.value(), Some(Rvalue::DefineProperties { .. }));
-            statement.reads(|read| {
-                if let Read::Operand(operand) = read {
-                    found |= marked(operand);
-                }
-            });
-        }
-        if let Some(end) = &block.terminator {
-            found |= matches!(
-                end,
-                Terminator::Call { callee: Callee::Op(value, _), .. }
-                    if matches!(**value, Rvalue::DefineProperties { .. })
-            );
-            end.reads(|operand| found |= marked(operand));
-        }
-        found
-    })
+    !mir.accessor_fields.is_empty()
+        || functions.chain(closures).flatten().any(|block| {
+            let mut found = false;
+            for statement in &block.statements {
+                found |= matches!(statement.value(), Some(Rvalue::DefineProperties { .. }));
+                statement.reads(|read| {
+                    if let Read::Operand(operand) = read {
+                        found |= marked(operand);
+                    }
+                });
+            }
+            if let Some(end) = &block.terminator {
+                found |= matches!(
+                    end,
+                    Terminator::Call { callee: Callee::Op(value, _), .. }
+                        if matches!(**value, Rvalue::DefineProperties { .. })
+                );
+                end.reads(|operand| found |= marked(operand));
+            }
+            found
+        })
 }
 
 /// The class named `name` with what it inherits; its own members win.
