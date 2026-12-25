@@ -498,3 +498,7 @@ In `Tuples` (2026-12-25). Each was refused by the theorem named; those marked `*
 | holders found from the writes over the flows, without the check that no flow leads to another | `value_sound` |
 | `*` a write to a place that says nothing of the tuple stored there | `back_sound` |
 | `*` an answer that is always `value` | `value_sound` |
+
+And in the Rust: a fifth step that is dropped, and a value further inside than the path names that is not found
+(`inside_what_is_five_steps_inside` each); a type without an end that is not given up on
+(`a_type_without_an_end_shares_every_tuple`).
