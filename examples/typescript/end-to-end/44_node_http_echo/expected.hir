@@ -118,11 +118,11 @@ interned types
   t13 = fn() -> None
   t14 = fn(IncomingMessage, ServerResponse) -> None
   t15 = Server
-  t16 = Request
-  t17 = Response
-  t18 = Future<Response>
-  t19 = AddressInfo
-  t20 = Optional<AddressInfo>
+  t16 = AddressInfo
+  t17 = Optional<AddressInfo>
+  t18 = Response
+  t19 = Request
+  t20 = Future<Response>
   t21 = Future<String>
   t22 = Float | AddressInfo
   t23 = Future<None>

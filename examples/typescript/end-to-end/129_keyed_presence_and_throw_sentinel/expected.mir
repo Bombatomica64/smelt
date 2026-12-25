@@ -205,7 +205,7 @@ fn smelt_global_init__regexp__7 (FuncId(5)) -> RegExp
   locals
     %0 temp: RegExp
   bb0:
-    %0 = external_new35("\((?!\?:)", "")
+    %0 = external_new36("\((?!\?:)", "")
     return move %0
 
 fn add (FuncId(6)) -> None throws

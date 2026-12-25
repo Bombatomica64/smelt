@@ -141,14 +141,15 @@ module examples/typescript/end-to-end/88_data_view_range_error/input.ts (ModuleI
 interned types
   t0 = Float
   t1 = ArrayBuffer
-  t2 = Unknown
+  t2 = DataView<ArrayBuffer>
   t3 = DataView
   t4 = String
   t5 = fn(DataView, Float) -> String
   t6 = fn(DataView) -> String
   t7 = fn(DataView) -> Float
-  t8 = Bool
-  t9 = None
-  t10 = fn(DataView) -> Float
-  t11 = fn(DataView, Float) -> String
-  t12 = fn(DataView) -> String
+  t8 = Unknown
+  t9 = Bool
+  t10 = None
+  t11 = fn(DataView) -> Float
+  t12 = fn(DataView, Float) -> String
+  t13 = fn(DataView) -> String
