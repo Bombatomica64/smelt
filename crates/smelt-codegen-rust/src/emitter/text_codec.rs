@@ -216,7 +216,8 @@ impl FunctionEmitter<'_> {
                     RustExpr::atom(format!(
                         "SmeltList::new({receiver}.to_elements())",
                         receiver = receiver.tight()
-                    )),
+                    ))
+                    .smelt_list(),
                     list_ty,
                 )
             }
@@ -227,7 +228,7 @@ impl FunctionEmitter<'_> {
                     RustExpr::atom(format!(
                         "SmeltList::new((0..{receiver}.length() as usize).map(|smelt_index| JsString::from(smelt_index.to_string())).collect::<Vec<_>>())",
                         receiver = receiver.tight()
-                    )),
+                    )).smelt_list(),
                     list_ty,
                 )
             }
@@ -239,7 +240,7 @@ impl FunctionEmitter<'_> {
                     RustExpr::atom(format!(
                         "SmeltList::new({receiver}.to_elements().into_iter().enumerate().map(|(smelt_index, smelt_element)| (JsString::from(smelt_index.to_string()), smelt_element)).collect::<Vec<_>>())",
                         receiver = receiver.tight()
-                    )),
+                    )).smelt_list(),
                     list_ty,
                 )
             }

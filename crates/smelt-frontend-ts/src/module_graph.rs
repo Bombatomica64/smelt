@@ -26,6 +26,7 @@
     reason = "lowering and `HirCtx` read the graph; `pub` here would be an unreachable_pub"
 )]
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use indexmap::{IndexMap, IndexSet};
@@ -46,6 +47,7 @@ use crate::context::{ModuleKey, QualifiedExport};
 use crate::lowering::{js_str_text, module_export_name};
 use crate::module_references::ModuleReferences;
 use crate::module_shapes::{ModuleShapes, aliased_name, split_declarations};
+use crate::recursive_aliases::{AliasDeclaration, RecursiveAliases};
 
 /// The name a module exports its default under, and the name an anonymous
 /// default export is declared by: no source binding can be spelled `default`.
@@ -133,6 +135,8 @@ pub struct ModuleRecord {
     export_assignment: bool,
     /// The namespaces it declares and what their members name.
     shapes: ModuleShapes,
+    /// The type aliases it declares, at any depth.
+    type_aliases: Vec<AliasDeclaration>,
 }
 
 /// The declaration, or module, an import names.
@@ -235,6 +239,9 @@ pub struct ModuleGraph {
     /// handed directly to the frontend, whose relative specifiers name the
     /// files beside it.
     resolutions: Option<HashMap<ModuleKey, HashMap<String, ModuleKey>>>,
+    /// The recursive type aliases among `modules`, found when first asked for
+    /// and again after a module with other aliases is recorded.
+    recursive_aliases: OnceCell<RecursiveAliases>,
 }
 
 impl ModuleGraph {
@@ -277,7 +284,31 @@ impl ModuleGraph {
             };
             self.modules.insert(key.namespace(path), members);
         }
+        let known = self
+            .modules
+            .get(&key)
+            .map(|recorded| &recorded.type_aliases);
+        if known.map_or(!record.type_aliases.is_empty(), |known| {
+            *known != record.type_aliases
+        }) {
+            self.recursive_aliases.take();
+        }
         self.modules.insert(key, record);
+    }
+
+    /// The recursive type aliases of the crate.
+    pub(crate) fn recursive_aliases(&self) -> &RecursiveAliases {
+        self.recursive_aliases.get_or_init(|| {
+            RecursiveAliases::find(
+                self.modules
+                    .iter()
+                    .map(|(key, record)| (key, record.type_aliases.as_slice())),
+                |module, path| {
+                    let declared = self.imported_declaration(module, path)?;
+                    Some((declared.module, declared.name))
+                },
+            )
+        })
     }
 
     /// Whether the module `key` is recorded.
@@ -1164,6 +1195,7 @@ impl ModuleRecord {
         }
         record.ambient = declaration_file && !module_syntax;
         record.collect_shapes(shapes, &mut declared);
+        record.type_aliases = AliasDeclaration::collect(program);
         // `export default process` names no binding of the module, and
         // `export default count` of a `let` or `var` names one that can change
         // after: each exports the value, as any other expression does.

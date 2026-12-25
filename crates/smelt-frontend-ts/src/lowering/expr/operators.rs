@@ -91,18 +91,7 @@ impl ModuleBuilder<'_> {
         let lhs_ty = Self::expr_ty(body, lhs);
         let rhs_ty = Self::expr_ty(body, rhs);
         let op = self.loose_equality_op(op, lhs_ty, rhs_ty);
-        // Erased operands say nothing about `+`; the checker may know it concatenates.
-        let ty = if op == BinOp::Add
-            && self.checker_types_as_string(binary.span.start, binary.span.end)
-        {
-            self.ctx.krate.types.intern(Type::String)
-        } else if let Some(dynamic) =
-            self.dynamic_addition_type(op, lhs_ty, rhs_ty, binary.span.start, binary.span.end)
-        {
-            dynamic
-        } else {
-            self.binary_result_type(op, lhs_ty, rhs_ty)
-        };
+        let ty = self.operator_value_type(op, lhs_ty, rhs_ty, binary.span);
         let span = self.span(binary.span.start, binary.span.end);
         if let Some(call) = self.bigint_fallible_binary(op, lhs, rhs, span, body) {
             return Ok(call);
@@ -112,6 +101,23 @@ impl ModuleBuilder<'_> {
             ty,
             span,
         }))
+    }
+
+    /// The type of `op` applied to operands of these types, spelled at `span`:
+    /// a binary expression, or the compound assignment that stores its value.
+    pub(in crate::lowering) fn operator_value_type(
+        &mut self,
+        op: BinOp,
+        lhs_ty: smelt_hir::TypeId,
+        rhs_ty: smelt_hir::TypeId,
+        span: oxc::span::Span,
+    ) -> smelt_hir::TypeId {
+        // Erased operands say nothing about `+`; the checker may know it concatenates.
+        if op == BinOp::Add && self.checker_types_as_string(span.start, span.end) {
+            return self.ctx.krate.types.intern(Type::String);
+        }
+        self.dynamic_addition_type(op, lhs_ty, rhs_ty, span.start, span.end)
+            .unwrap_or_else(|| self.binary_result_type(op, lhs_ty, rhs_ty))
     }
 
     /// The operands of `op` as JavaScript converts them: a `+` beside a
@@ -144,6 +150,9 @@ impl ModuleBuilder<'_> {
         if self.binary_operands_are_numeric(op, lhs, rhs, body) {
             lhs = self.number_operand_of_read(lhs, body);
             rhs = self.number_operand_of_read(rhs, body);
+            if op != BinOp::Add {
+                (lhs, rhs) = self.numeric_primitive_operands(op, lhs, rhs, body);
+            }
         }
         (lhs, rhs)
     }
@@ -238,6 +247,63 @@ impl ModuleBuilder<'_> {
                 op: PrimitiveCastOp::ToJsNumber,
                 operand,
             },
+            ty: present,
+            span,
+        })
+    }
+
+    /// The operand of a unary `-` or `~`, at the type the operator answers: a
+    /// `bigint` stays one and everything else is a `number`, as `ToNumeric`
+    /// converts it (`-"3"`, `-true`, `~date`).
+    ///
+    /// A value that may be absent by its type is present here, or TypeScript
+    /// would not allow the operator: `r.value` after `!r.done`, a field after
+    /// its test.
+    /// An erased value keeps its type, since only the run time knows which of
+    /// the two it is.
+    pub(in crate::lowering) fn numeric_operand(
+        &mut self,
+        operand: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let value = self.present_bigint_operand(operand, body);
+        let ty = Self::expr_ty(body, value);
+        let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        let kind = self.ctx.krate.types.get(present);
+        let converts = (present != ty
+            || matches!(kind, Some(Type::Bool | Type::String | Type::Class { .. })))
+            && (kind == Some(&Type::Bool) || self.is_date_constructor_arg_type(present));
+        if !converts {
+            return value;
+        }
+        let float = self.ctx.krate.types.intern(Type::Float);
+        let span = self.operand_span(value, body);
+        body.push_expr(Expr {
+            kind: ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToJsNumber,
+                operand: value,
+            },
+            ty: float,
+            span,
+        })
+    }
+
+    /// `operand` without the absence its type allows, when it may hold a
+    /// `bigint`: an absent value has no `bigint` to convert to, and TypeScript
+    /// lets an operator take only one that is present.
+    fn present_bigint_operand(
+        &self,
+        operand: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, operand);
+        let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        if present == ty || !self.type_may_hold_bigint(present) {
+            return operand;
+        }
+        let span = self.operand_span(operand, body);
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: operand },
             ty: present,
             span,
         })
@@ -767,6 +833,8 @@ impl ModuleBuilder<'_> {
             UnaryOperator::UnaryNegation => UnaryOp::Neg,
             UnaryOperator::UnaryPlus => {
                 let operand = self.expression(&unary.argument, body)?;
+                let span = self.span(unary.span.start, unary.span.end);
+                let operand = self.numeric_primitive_operand(operand, span, body);
                 let operand_ty = Self::expr_ty(body, operand);
                 if self.is_numeric_like_type(operand_ty) {
                     return Ok(operand);
@@ -829,7 +897,7 @@ impl ModuleBuilder<'_> {
                 .or_else(|| self.keyed_read_presence_condition(operand, span, body))
                 .unwrap_or(operand)
         } else {
-            operand
+            self.negated_operand(operand, body)
         };
         let ty = match op {
             UnaryOp::Not => self.ctx.krate.types.intern(Type::Bool),
@@ -1045,7 +1113,7 @@ impl ModuleBuilder<'_> {
         let ty = self.ctx.krate.types.intern(Type::String);
         // A keyed record read is retyped to the lookup it is
         // (`Self::keyed_read_as_lookup`), and `typeof` is taken of that value.
-        if self.keyed_read_as_lookup(operand, body) {
+        if self.keyed_read_as_lookup(operand, body) || self.unset_read_as_optional(operand, body) {
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::TypeofValue { value: operand },
                 ty,
@@ -1176,11 +1244,12 @@ impl ModuleBuilder<'_> {
     /// one primitive kind keep [`BinOp::Eq`], whose typed comparisons are exactly
     /// that; optional ones are [`BinOp::JsStrictEq`], since [`BinOp::Eq`] compares
     /// the number inside an optional as a leaf (`NaN` equals `NaN`), or
-    /// [`BinOp::JsLooseEq`] where a `null` can meet an `undefined`; operands that are only objects compare
-    /// by reference ([`BinOp::JsStrictEq`]), never field by field; and operands
-    /// that can hold different kinds (a union, `unknown`, `bigint` against
-    /// `number`) get [`BinOp::JsLooseEq`], which converts across kinds at run
-    /// time. A generic parameter keeps the typed equality its bounds give.
+    /// [`BinOp::JsLooseEq`] where a `null` can meet an `undefined`; operands that
+    /// are only objects compare by reference, never field by field, under the
+    /// same two operators; and operands
+    /// that can hold different kinds (a union, `unknown`, a type parameter,
+    /// `bigint` against `number`) get [`BinOp::JsLooseEq`], which converts
+    /// across kinds at run time.
     pub(in crate::lowering) fn loose_equality_op(
         &self,
         op: BinOp,
@@ -1195,12 +1264,6 @@ impl ModuleBuilder<'_> {
         let mut kinds = ValueKinds::default();
         self.collect_value_kinds(lhs, &mut kinds, 0);
         self.collect_value_kinds(rhs, &mut kinds, 0);
-        if kinds.parameter {
-            return same_kind;
-        }
-        if kinds.any || kinds.count() > 1 {
-            return crossing;
-        }
         // `null` and `undefined` are loosely equal, so a test against either one
         // stays the presence test: a strict one tells them apart.
         let against_nullish = [lhs, rhs].iter().any(|ty| {
@@ -1210,17 +1273,22 @@ impl ModuleBuilder<'_> {
                 .get(*ty)
                 .is_some_and(Type::is_bare_absent)
         });
-        if against_nullish {
+        if against_nullish && (kinds.parameter || (!kinds.any && kinds.count() < 2)) {
             return same_kind;
         }
-        if kinds.object {
-            return objects;
+        if kinds.any || kinds.parameter || kinds.count() > 1 {
+            return crossing;
         }
         let types = &self.ctx.krate.types;
         let (left, left_undefined, left_null) =
             smelt_hir::type_normalize::peel_optional(types, lhs);
         let (right, right_undefined, right_null) =
             smelt_hir::type_normalize::peel_optional(types, rhs);
+        // `===` tells the two absences apart, `==` does not.
+        let absences_meet = (left_undefined && right_null) || (left_null && right_undefined);
+        if kinds.object {
+            return if absences_meet { crossing } else { objects };
+        }
         let optional = left_undefined || left_null || right_undefined || right_null;
         if optional
             && left == right
@@ -1229,11 +1297,7 @@ impl ModuleBuilder<'_> {
                 Some(Type::Float | Type::BigInt | Type::String | Type::Bool)
             )
         {
-            return if (left_undefined && right_null) || (left_null && right_undefined) {
-                crossing
-            } else {
-                objects
-            };
+            return if absences_meet { crossing } else { objects };
         }
         same_kind
     }

@@ -25,8 +25,19 @@
 #[derive(Default)]
 struct SmeltFunctionToken(Option<(usize, Box<dyn SmeltFunctionAllocation>)>);
 /// A weak handle on a function allocation of any signature, clonable behind a box.
-trait SmeltFunctionAllocation { fn clone_box(&self) -> Box<dyn SmeltFunctionAllocation>; }
-impl<F: ?Sized + 'static> SmeltFunctionAllocation for ::std::rc::Weak<F> { fn clone_box(&self) -> Box<dyn SmeltFunctionAllocation> { Box::new(self.clone()) } }
+trait SmeltFunctionAllocation {
+    fn clone_box(&self) -> Box<dyn SmeltFunctionAllocation>;
+// @smelt:if unknown
+    /// The object id of the allocation, while something holds it.
+    fn object_id(&self) -> Option<usize>;
+// @smelt:end
+}
+impl<F: ?Sized + 'static> SmeltFunctionAllocation for ::std::rc::Weak<F> {
+    fn clone_box(&self) -> Box<dyn SmeltFunctionAllocation> { Box::new(self.clone()) }
+// @smelt:if unknown
+    fn object_id(&self) -> Option<usize> { self.upgrade().map(|allocation| smelt_reference_object_identity(&allocation)) }
+// @smelt:end
+}
 #[allow(dead_code)]
 impl SmeltFunctionToken {
     /// The token of the function `function`.
@@ -35,6 +46,11 @@ impl SmeltFunctionToken {
     fn of_borrowed<F: ?Sized>(function: &F) -> Self { Self(Some((::std::ptr::from_ref(function).cast::<()>() as usize, Box::new(::std::rc::Weak::<()>::new())))) }
     /// The identity key of the function, or `None` for a record no function built.
     fn key(&self) -> Option<usize> { self.0.as_ref().map(|(key, _)| *key) }
+// @smelt:if unknown
+    /// The object id of the record in `cell`: that of what it was built from,
+    /// which is the same object, or its own.
+    fn object_id_or<T: ?Sized + 'static>(&self, cell: &::std::rc::Rc<T>) -> usize { self.0.as_ref().and_then(|(_, allocation)| allocation.object_id()).unwrap_or_else(|| smelt_reference_object_identity(cell)) }
+// @smelt:end
 }
 impl Clone for SmeltFunctionToken { fn clone(&self) -> Self { Self(self.0.as_ref().map(|(key, allocation)| (*key, allocation.clone_box()))) } }
 impl ::std::fmt::Debug for SmeltFunctionToken { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str("[Function]") } }

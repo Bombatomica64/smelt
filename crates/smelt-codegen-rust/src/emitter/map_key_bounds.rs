@@ -83,7 +83,7 @@ fn key_chain(
                     caller,
                     args,
                     &scope,
-                    &|_| false,
+                    &|ty| crate::union_storage::union_is_concrete(mir, ty, &|_| false),
                 );
                 let TypeParamBinding::Concrete(ty) = bindings.get(name)? else {
                     return None;

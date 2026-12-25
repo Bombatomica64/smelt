@@ -41,10 +41,13 @@
 //! The same liveness answers which assignments nothing reads, so the pass also
 //! drops those: see [`super::unread_value`].
 
+use smelt_hir::TypeId;
+
+use crate::flow_graph::LocalSet;
+use crate::flow_graph::liveness::{Liveness, Point, private_locals};
 use crate::{BasicBlock, LocalId, Mir, Operand, Place};
 
 use super::Pass;
-use super::liveness::{Liveness, LocalSet, Point, private_locals};
 use super::unread_value::{Effects, StoredFields, drop_unread};
 
 /// Rewrites the last `Copy` use of an owned local into a `Move`, and drops the
@@ -61,13 +64,20 @@ impl Pass for MoveOnLastUse {
             classes,
             accessor_fields,
             types,
+            symbols,
             ..
         } = mir;
         let fields = StoredFields::of(classes, accessor_fields);
+        let capture_types: Vec<Vec<TypeId>> = closures
+            .iter()
+            .map(|closure| closure.captures.iter().map(|capture| capture.ty).collect())
+            .collect();
         let mut changed = false;
         for function in functions {
             let effects = Effects {
                 types,
+                symbols,
+                captures: &capture_types,
                 fields: &fields,
                 locals: &function.locals,
                 language: function.language,
@@ -82,6 +92,8 @@ impl Pass for MoveOnLastUse {
                 .collect();
             let effects = Effects {
                 types,
+                symbols,
+                captures: &capture_types,
                 fields: &fields,
                 locals: &closure.locals,
                 language: closure.language,

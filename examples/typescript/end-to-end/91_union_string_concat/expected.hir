@@ -5,10 +5,12 @@ module examples/typescript/end-to-end/91_union_string_concat/input.ts (ModuleId(
     fn describe owner Module
   locals
     %0 const buffer: List<String | Future<String>>
-    %1 const joined: String
-    %2 const withPromise: List<String | Future<String>>
-    %3 let acc: String | Float
-    %4 let mixed: String | Float
+    %1 const __smelt_held: String | Future<String>
+    %2 const __smelt_held: String | Future<String>
+    %3 const joined: String
+    %4 const withPromise: List<String | Future<String>>
+    %5 let acc: String | Float
+    %6 let mixed: String | Float
   exprs
     #0: String = "head"
     #1: List<String | Future<String>> = [#0]
@@ -16,104 +18,126 @@ module examples/typescript/end-to-end/91_union_string_concat/input.ts (ModuleId(
     #3: Float = 0.0
     #4: String | Future<String> = #2[#3]
     #5: String = "-tail"
-    #6: String | Future<String> = Add #4, #5
-    #7: List<String | Future<String>> = %0
-    #8: Float = 0.0
-    #9: String | Future<String> = #7[#8]
-    #10: String = "!"
-    #11: String | Future<String> = Add #9, #10
-    #12: List<String | Future<String>> = %0
-    #13: Float = 0.0
-    #14: String | Future<String> = #12[#13]
-    #15: None = @6(console_log)
-    #16: None = call #15(#14)
-    #17: List<String | Future<String>> = %0
-    #18: Float = 0.0
-    #19: String | Future<String> = #17[#18]
-    #20: String = " and more"
-    #21: String = Add #19, #20
-    #22: String = %1
-    #23: None = @7(console_log)
-    #24: None = call #23(#22)
-    #25: String = "prefix:"
-    #26: List<String | Future<String>> = %0
-    #27: Float = 0.0
-    #28: String | Future<String> = #26[#27]
-    #29: String = Add #25, #28
-    #30: None = @8(console_log)
-    #31: None = call #30(#29)
-    #32: String = "first"
-    #33: String = "second"
+    #6: String | Future<String> = %1
+    #7: String = assert_type #6
+    #8: String = Add #7, #5
+    #9: Future<String> = assert_type #6
+    #10: String = primitive_cast_string #9
+    #11: String = Add #10, #5
+    #12: Bool = unknown_is String #6
+    #13: String = if #12 then #8 else #11
+    #14: String = block BlockId(1)
+    #15: List<String | Future<String>> = %0
+    #16: Float = 0.0
+    #17: String | Future<String> = #15[#16]
+    #18: String = "!"
+    #19: String | Future<String> = %2
+    #20: String = assert_type #19
+    #21: String = Add #20, #18
+    #22: Future<String> = assert_type #19
+    #23: String = primitive_cast_string #22
+    #24: String = Add #23, #18
+    #25: Bool = unknown_is String #19
+    #26: String = if #25 then #21 else #24
+    #27: String = block BlockId(2)
+    #28: List<String | Future<String>> = %0
+    #29: Float = 0.0
+    #30: String | Future<String> = #28[#29]
+    #31: None = @6(console_log)
+    #32: None = call #31(#30)
+    #33: List<String | Future<String>> = %0
     #34: Float = 0.0
-    #35: Future<String> = async_resolve(#34, #33)
-    #36: List<String | Future<String>> = [#32, #35]
-    #37: String = "tagged:"
-    #38: List<String | Future<String>> = %2
-    #39: Float = 1.0
-    #40: String | Future<String> = #38[#39]
-    #41: String = Add #37, #40
-    #42: None = @9(console_log)
-    #43: None = call #42(#41)
-    #44: String = "n="
-    #45: String | Float = %3
-    #46: String = "1"
-    #47: String | Float = Add #45, #46
-    #48: String | Float = %3
-    #49: Float = 2.0
-    #50: String | Float = Add #48, #49
-    #51: String | Float = %3
-    #52: Float = 3.5
-    #53: String | Float = Add #51, #52
-    #54: String | Float = %3
-    #55: None = @10(console_log)
-    #56: None = call #55(#54)
-    #57: Float = 10.0
-    #58: String | Float = %4
-    #59: String | Float = %4
-    #60: String = "x"
-    #61: String = Add #59, #60
-    #62: String | Float = %4
-    #63: String = unknown_cast #62 as String
-    #64: None = @11(console_log)
-    #65: None = call #64(#63)
-    #66: List<String | Future<String>> = %0
-    #67: Float = 0.0
-    #68: fn(List<String | Future<String>>, Float) -> String = @4(describe)
-    #69: String = call #68(#66, #67)
-    #70: None = @12(console_log)
-    #71: None = call #70(#69)
-    #72: List<String | Future<String>> = %2
-    #73: Float = 0.0
-    #74: fn(List<String | Future<String>>, Float) -> String = @4(describe)
-    #75: String = call #74(#72, #73)
-    #76: None = @13(console_log)
-    #77: None = call #76(#75)
-    #78: Future<None> = async_exit_drain()
-    #79: None = await #78
+    #35: String | Future<String> = #33[#34]
+    #36: String = " and more"
+    #37: String = Add #35, #36
+    #38: String = %3
+    #39: None = @7(console_log)
+    #40: None = call #39(#38)
+    #41: String = "prefix:"
+    #42: List<String | Future<String>> = %0
+    #43: Float = 0.0
+    #44: String | Future<String> = #42[#43]
+    #45: String = Add #41, #44
+    #46: None = @8(console_log)
+    #47: None = call #46(#45)
+    #48: String = "first"
+    #49: String = "second"
+    #50: Float = 0.0
+    #51: Future<String> = async_resolve(#50, #49)
+    #52: List<String | Future<String>> = [#48, #51]
+    #53: String = "tagged:"
+    #54: List<String | Future<String>> = %4
+    #55: Float = 1.0
+    #56: String | Future<String> = #54[#55]
+    #57: String = Add #53, #56
+    #58: None = @9(console_log)
+    #59: None = call #58(#57)
+    #60: String = "n="
+    #61: String | Float = %5
+    #62: String = "1"
+    #63: String = assert_type #61
+    #64: String = Add #63, #62
+    #65: String | Float = %5
+    #66: String = unknown_cast #65 as String
+    #67: Float = 2.0
+    #68: String = Add #66, #67
+    #69: String | Float = %5
+    #70: String = unknown_cast #69 as String
+    #71: Float = 3.5
+    #72: String = Add #70, #71
+    #73: String | Float = %5
+    #74: String = unknown_cast #73 as String
+    #75: None = @10(console_log)
+    #76: None = call #75(#74)
+    #77: Float = 10.0
+    #78: String | Float = %6
+    #79: String | Float = %6
+    #80: String = "x"
+    #81: String = Add #79, #80
+    #82: String | Float = %6
+    #83: String = unknown_cast #82 as String
+    #84: None = @11(console_log)
+    #85: None = call #84(#83)
+    #86: List<String | Future<String>> = %0
+    #87: Float = 0.0
+    #88: fn(List<String | Future<String>>, Float) -> String = @4(describe)
+    #89: String = call #88(#86, #87)
+    #90: None = @12(console_log)
+    #91: None = call #90(#89)
+    #92: List<String | Future<String>> = %4
+    #93: Float = 0.0
+    #94: fn(List<String | Future<String>>, Float) -> String = @4(describe)
+    #95: String = call #94(#92, #93)
+    #96: None = @13(console_log)
+    #97: None = call #96(#95)
+    #98: Future<None> = async_exit_drain()
+    #99: None = await #98
   stmts
     s0: let %0: List<String | Future<String>> = #1
-    s1: #4 = #6
-    s2: #9 = #11
-    s3: #16
-    s4: let %1: String = #21
-    s5: #24
-    s6: #31
-    s7: let %2: List<String | Future<String>> = #36
-    s8: #43
-    s9: let %3: String | Float = #44
-    s10: #45 = #47
-    s11: #48 = #50
-    s12: #51 = #53
-    s13: #56
-    s14: let %4: String | Float = #57
-    s15: #58 = #61
-    s16: #65
-    s17: #71
-    s18: #77
-    s19: #79
+    s1: let %1: String | Future<String> = #4
+    s2: #4 = #14
+    s3: let %2: String | Future<String> = #17
+    s4: #17 = #27
+    s5: #32
+    s6: let %3: String = #37
+    s7: #40
+    s8: #47
+    s9: let %4: List<String | Future<String>> = #52
+    s10: #59
+    s11: let %5: String | Float = #60
+    s12: #61 = #64
+    s13: #66 = #68
+    s14: #70 = #72
+    s15: #76
+    s16: let %6: String | Float = #77
+    s17: #78 = #81
+    s18: #85
+    s19: #91
+    s20: #97
+    s21: #99
   async state machine
     states [state0, state1]
-    suspend #79 on #78 -> state80
+    suspend #99 on #98 -> state100
 
 interned types
   t0 = String
@@ -123,6 +147,7 @@ interned types
   t4 = Float
   t5 = String | Float
   t6 = fn(List<String | Future<String>>, Float) -> String
-  t7 = None
-  t8 = fn(List<String | Future<String>>, Float) -> String
-  t9 = Future<None>
+  t7 = Bool
+  t8 = None
+  t9 = fn(List<String | Future<String>>, Float) -> String
+  t10 = Future<None>

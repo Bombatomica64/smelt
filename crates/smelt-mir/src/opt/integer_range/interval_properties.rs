@@ -150,9 +150,9 @@ proptest! {
     ) {
         let joined = left.join(right);
         prop_assert!(contains(joined, a) && contains(joined, b), "{} and {} in {:?}", a, b, joined);
-        let one = Some(Value { range: left, maybe_nan: left_nan });
-        let other = Some(Value { range: right, maybe_nan: right_nan });
-        let either = Value { range: joined, maybe_nan: left_nan || right_nan };
+        let one = Some(Value { range: left, maybe_nan: left_nan, whole: true });
+        let other = Some(Value { range: right, maybe_nan: right_nan, whole: true });
+        let either = Value { range: joined, maybe_nan: left_nan || right_nan, whole: true };
         prop_assert_eq!(join_value(one, other), Some(either), "a `NaN` on either side is kept");
         prop_assert_eq!(join_value(one, None), one, "no value adds nothing");
         prop_assert_eq!(join_value(None, other), other, "no value adds nothing");

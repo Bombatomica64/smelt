@@ -787,6 +787,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::CollectionIterator {
                 op,
                 set: false,
+                checked: false,
                 collection: dict,
             },
             ty: iterator_ty,
@@ -955,6 +956,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::CollectionIterator {
                 op,
                 set: true,
+                checked: false,
                 collection: set,
             },
             ty,
@@ -1372,19 +1374,20 @@ impl ModuleBuilder<'_> {
     /// map or record arm (`{ input: new Map(..) }` where `input` is
     /// `string | Map<string, T> | ..`), under any absence the slot admits. Any
     /// other hint is returned unchanged.
-    fn map_arm_of_hint(&self, hint: smelt_hir::TypeId) -> smelt_hir::TypeId {
+    fn map_arm_of_hint(&mut self, hint: smelt_hir::TypeId) -> smelt_hir::TypeId {
         let (hint, _, _) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint);
-        let Some(Type::Union(arms)) = self.ctx.krate.types.get(hint) else {
+        if !matches!(self.ctx.krate.types.get(hint), Some(Type::Union(_))) {
             return hint;
-        };
-        let mut maps = arms.iter().filter(|arm| {
+        }
+        let arms = self.flatten_union_member_types(hint);
+        let mut maps = arms.into_iter().filter(|arm| {
             matches!(
-                self.ctx.krate.types.get(**arm),
+                self.ctx.krate.types.get(*arm),
                 Some(Type::Dict(..) | Type::JsMap(..))
             )
         });
         match (maps.next(), maps.next()) {
-            (Some(arm), None) => *arm,
+            (Some(arm), None) => arm,
             _ => hint,
         }
     }

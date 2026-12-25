@@ -114,8 +114,8 @@ impl ModuleBuilder<'_> {
     /// `str`s joined by `sep` (default `" "`) and followed by `end` (default
     /// `"\n"`), written as one text with nothing added (`ExprKind::PyWrite`);
     /// `None` for `sep` or `end` is the default. `file=` may name `sys.stdout`
-    /// or `sys.stderr`; `flush=` changes nothing a program's output shows,
-    /// and is accepted when it is a literal (its evaluation cannot be seen).
+    /// or `sys.stderr`; `flush=` must be a literal, and `True` writes the text at
+    /// once.
     fn print_with_keywords(&mut self, call: &ruff_python_ast::ExprCall, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let str_ty = self.intern_type(Type::PyStr);
         let none_ty = self.intern_type(Type::UNDEFINED);
@@ -123,6 +123,7 @@ impl ModuleBuilder<'_> {
         let mut sep = None;
         let mut end = None;
         let mut stderr = false;
+        let mut flush = false;
         for keyword in &call.arguments.keywords {
             let keyword_span = self.span(keyword.range);
             match keyword.arg.as_ref().map(ruff_python_ast::Identifier::as_str) {
@@ -147,7 +148,9 @@ impl ModuleBuilder<'_> {
                         _ => return Err(SmeltError::unsupported(keyword_span, "print()'s `file=` must be sys.stdout or sys.stderr")),
                     }
                 }
-                Some("flush") if matches!(keyword.value, Expr::BooleanLiteral(_) | Expr::NoneLiteral(_)) => {}
+                Some("flush") if matches!(keyword.value, Expr::BooleanLiteral(_) | Expr::NoneLiteral(_)) => {
+                    flush = matches!(&keyword.value, Expr::BooleanLiteral(literal) if literal.value);
+                }
                 _ => return Err(SmeltError::unsupported(keyword_span, "print() takes `sep=`, `end=`, `file=` and a literal `flush=`")),
             }
         }
@@ -170,7 +173,7 @@ impl ModuleBuilder<'_> {
         }
         let ending = end.unwrap_or_else(|| str_literal(self, "\n", body));
         let written = text.map_or(ending, |joined| concat(joined, ending, body));
-        Ok(body.push_expr(HirExpr { kind: ExprKind::PyWrite { text: written, stderr }, ty: none_ty, span }))
+        Ok(body.push_expr(HirExpr { kind: ExprKind::PyWrite { text: written, stderr, flush }, ty: none_ty, span }))
     }
 
     /// The static type of `receiver`, read without lowering it, when its
@@ -1617,7 +1620,7 @@ impl ModuleBuilder<'_> {
         if sources.is_empty() {
             return target;
         }
-        body.push_expr(HirExpr { kind: ExprKind::DictAssign { target, sources }, ty: dict_ty, span })
+        body.push_expr(HirExpr { kind: ExprKind::DictAssign { target, sources, merge: smelt_hir::RecordMerge::Assign }, ty: dict_ty, span })
     }
 
     /// Flushes pending named kwargs into one dictionary chunk for ordered merging.

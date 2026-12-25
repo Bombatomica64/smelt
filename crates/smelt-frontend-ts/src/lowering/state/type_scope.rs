@@ -32,6 +32,9 @@ use smelt_hir::{Field, Symbol, TypeId};
 pub(in crate::lowering) struct TypeScope {
     /// Fields carried by structural type aliases.
     alias_fields: Published<HashMap<Symbol, Vec<Field>>>,
+    /// The base, with its type arguments, of each class a reader may see before
+    /// its declaration lowers.
+    class_bases_ahead: HashMap<Symbol, (Symbol, Vec<TypeId>)>,
     /// Fields attached to callable intersection types.
     callable_fields: Published<HashMap<TypeId, Vec<Field>>>,
     /// Type aliases whose source surface is a callable object intersection.
@@ -83,6 +86,24 @@ impl TypeScope {
     /// Forget the structural fields recorded for the type alias `name`.
     pub(in crate::lowering) fn clear_alias_fields(&mut self, name: Symbol) {
         self.alias_fields.write().remove(&name);
+    }
+
+    /// Record that the class `name`, which has not lowered, extends `base`.
+    pub(in crate::lowering) fn set_class_base_ahead(
+        &mut self,
+        name: Symbol,
+        base: Symbol,
+        base_args: Vec<TypeId>,
+    ) {
+        self.class_bases_ahead.insert(name, (base, base_args));
+    }
+
+    /// The base recorded by [`Self::set_class_base_ahead`].
+    pub(in crate::lowering) fn class_base_ahead(
+        &self,
+        name: Symbol,
+    ) -> Option<&(Symbol, Vec<TypeId>)> {
+        self.class_bases_ahead.get(&name)
     }
 
     /// Return the fields attached to a callable intersection type.

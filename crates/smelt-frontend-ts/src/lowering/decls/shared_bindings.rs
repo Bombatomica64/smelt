@@ -129,7 +129,8 @@ impl ModuleBuilder<'_> {
 
     /// Bind a captured binding's name in a member body whose frame is
     /// reached from `base` (through `via` in an instance member): to the
-    /// frame field, or, for a binding living in a cell, to the cell's value
+    /// frame field; for another per-evaluation class, to a local holding that
+    /// class's frame; for a binding living in a cell, to the cell's value
     /// through a local holding the cell the frame stores.
     pub(in crate::lowering) fn bind_frame_capture(
         &mut self,
@@ -145,6 +146,24 @@ impl ModuleBuilder<'_> {
             field: capture.field,
             ty: capture.ty,
         };
+        if capture.names_class {
+            let frame = Self::frame_alias_expr(frame_field, span, body);
+            let name = self.intern_source_name(&capture.name);
+            let local = body.push_local(LocalDecl {
+                name: Some(name),
+                ty: capture.ty,
+                mutable: false,
+                span,
+            });
+            let pat = body.push_pattern(Pattern::Binding(local));
+            body.push_stmt(Stmt::Let {
+                pat,
+                ty: capture.ty,
+                value: Some(frame),
+            });
+            self.scope.bind(capture.name.clone(), local);
+            return;
+        }
         let Some(cell) = capture.cell else {
             self.scope.bind_alias(capture.name.clone(), frame_field);
             return;

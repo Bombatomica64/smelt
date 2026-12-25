@@ -35,8 +35,12 @@ fn smelt_console_number<N: ::std::borrow::Borrow<f64>>(value: N) -> String { let
 #[derive(Default)]
 struct SmeltFunctionToken(Option<(usize, Box<dyn SmeltFunctionAllocation>)>);
 /// A weak handle on a function allocation of any signature, clonable behind a box.
-trait SmeltFunctionAllocation { fn clone_box(&self) -> Box<dyn SmeltFunctionAllocation>; }
-impl<F: ?Sized + 'static> SmeltFunctionAllocation for ::std::rc::Weak<F> { fn clone_box(&self) -> Box<dyn SmeltFunctionAllocation> { Box::new(self.clone()) } }
+trait SmeltFunctionAllocation {
+    fn clone_box(&self) -> Box<dyn SmeltFunctionAllocation>;
+}
+impl<F: ?Sized + 'static> SmeltFunctionAllocation for ::std::rc::Weak<F> {
+    fn clone_box(&self) -> Box<dyn SmeltFunctionAllocation> { Box::new(self.clone()) }
+}
 #[allow(dead_code)]
 impl SmeltFunctionToken {
     /// The token of the function `function`.
@@ -1012,12 +1016,12 @@ impl<T: Clone + Default + 'static> ListRouter<T> {
     fn new() -> Self {
     let mut this: Self = ListRouter(::std::rc::Rc::new(::std::cell::RefCell::new(ListRouterInner { name: JsString::new(), items: SmeltList::new(Vec::<T>::new()), _smelt_phantom: ::std::marker::PhantomData })));
     this.0.borrow_mut().name = JsString::from("list");
-    let _smelt_tmp_1: SmeltList<T> = Into::<SmeltList<_>>::into(SmeltList::from({ let smelt_list_items: Vec<T> = vec![]; smelt_list_items }));
-    this.0.borrow_mut().items = Into::<SmeltList<_>>::into(_smelt_tmp_1);
+    let _smelt_tmp_1: SmeltList<T> = SmeltList::from({ let smelt_list_items: Vec<T> = vec![]; smelt_list_items });
+    this.0.borrow_mut().items = _smelt_tmp_1;
     return this;
     }
     fn add(&self, method: JsString, path: JsString, handler: T) -> () {
-    let mut _smelt_tmp_4: SmeltList<T> = Into::<SmeltList<_>>::into(self.0.borrow().items.clone());
+    let mut _smelt_tmp_4: SmeltList<T> = self.0.borrow().items.clone();
     let _smelt_tmp_5: f64 = { let smelt_push_item = handler; _smelt_tmp_4.borrow_mut().push(smelt_push_item); _smelt_tmp_4.len() as f64 };
     return;
     }
@@ -1028,24 +1032,25 @@ impl<T: Clone + Default + 'static> ListRouter<T> {
 
 impl<E: Clone + Default + 'static> App<E> {
     fn new(options: Options<E>) -> Self {
-    let mut _smelt_tmp_4: Option<Router<JsString>>;
-    let _smelt_tmp_6: ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
-    let _smelt_tmp_7: ::std::rc::Rc<dyn Fn(JsString, Option<SmeltRecord9dd8e7fc015cd885<E>>) -> JsString>;
-    let mut this: Self = App { router: Default::default(), get_path: { let smelt_default_callback: ::std::rc::Rc<dyn Fn(JsString, Option<SmeltRecord9dd8e7fc015cd885<E>>) -> JsString> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: Option<SmeltRecord9dd8e7fc015cd885<E>>| -> JsString { JsString::new() }); smelt_default_callback }, _smelt_phantom: ::std::marker::PhantomData };
+    let this: App<E>;
+    let mut _smelt_tmp_4: Router<JsString>;
+    let _smelt_tmp_7: ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
+    let _smelt_tmp_8: ::std::rc::Rc<dyn Fn(JsString, Option<SmeltRecord9dd8e7fc015cd885<E>>) -> JsString>;
+    let _smelt_tmp_10: ::std::rc::Rc<dyn Fn(JsString, Option<SmeltRecord9dd8e7fc015cd885<E>>) -> JsString>;
     let _smelt_tmp_2: Option<Router<JsString>> = options.router.clone();
     let _smelt_tmp_3: bool = _smelt_tmp_2.is_none();
     if _smelt_tmp_3 {
     let _smelt_tmp_5: ListRouter<JsString> = ListRouter::new();
-    _smelt_tmp_4 = Some({ let smelt_struct_value = _smelt_tmp_5.clone(); Router { name: smelt_struct_value.0.borrow().name.clone(), add: { let smelt_slot_callback = { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(JsString, JsString, JsString) -> ()> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: JsString, smelt_arg2: JsString| -> () { let mut smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.add(smelt_arg0.clone(), smelt_arg1.clone(), smelt_arg2.clone()) }); smelt_virtual_method }; let smelt_slot_adapted: ::std::rc::Rc<dyn Fn(JsString, JsString, &JsString) -> ()> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: JsString, smelt_arg2: &JsString| (smelt_slot_callback)(smelt_arg0, smelt_arg1, smelt_arg2.clone())); smelt_slot_adapted }, match_: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: JsString| -> SmeltList<JsString> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.match_(smelt_arg0.clone(), smelt_arg1.clone()) }); smelt_virtual_method }, _smelt_phantom: ::std::marker::PhantomData, _smelt_function: SmeltFunctionToken::of(&smelt_struct_value.0) } });
+    _smelt_tmp_4 = { let smelt_struct_value = _smelt_tmp_5.clone(); Router { name: smelt_struct_value.0.borrow().name.clone(), add: { let smelt_slot_callback = { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(JsString, JsString, JsString) -> ()> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: JsString, smelt_arg2: JsString| -> () { let mut smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.add(smelt_arg0.clone(), smelt_arg1.clone(), smelt_arg2.clone()) }); smelt_virtual_method }; let smelt_slot_adapted: ::std::rc::Rc<dyn Fn(JsString, JsString, &JsString) -> ()> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: JsString, smelt_arg2: &JsString| (smelt_slot_callback)(smelt_arg0, smelt_arg1, smelt_arg2.clone())); smelt_slot_adapted }, match_: { let smelt_virtual_receiver = smelt_struct_value.clone(); let smelt_virtual_method: ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>> = ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: JsString| -> SmeltList<JsString> { let smelt_method_receiver = smelt_virtual_receiver.clone(); smelt_method_receiver.match_(smelt_arg0.clone(), smelt_arg1.clone()) }); smelt_virtual_method }, _smelt_phantom: ::std::marker::PhantomData, _smelt_function: SmeltFunctionToken::of(&smelt_struct_value.0) } };
     } else {
-    _smelt_tmp_4 = _smelt_tmp_2;
+    _smelt_tmp_4 = _smelt_tmp_2.expect("optional value was absent after narrowing");
     }
-    this.router = _smelt_tmp_4.expect("optional value was absent after narrowing");
-    _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
+    _smelt_tmp_7 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     closure_arg_0
     });
-    _smelt_tmp_7 = options.get_path.clone().unwrap_or(::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_6.clone(); move |smelt_arg0: JsString, smelt_arg1: Option<SmeltRecord9dd8e7fc015cd885<E>>| (_smelt_adapted_callback)(smelt_arg0) }));
-    this.get_path = _smelt_tmp_7.clone();
+    _smelt_tmp_8 = options.get_path.clone().unwrap_or(::std::rc::Rc::new({ let _smelt_adapted_callback = _smelt_tmp_7.clone(); move |smelt_arg0: JsString, smelt_arg1: Option<SmeltRecord9dd8e7fc015cd885<E>>| (_smelt_adapted_callback)(smelt_arg0) }));
+    _smelt_tmp_10 = _smelt_tmp_8.clone();
+    this = App { router: _smelt_tmp_4, get_path: _smelt_tmp_10, _smelt_phantom: ::std::marker::PhantomData };
     return this;
     }
     fn clone_(&self) -> App<E> {

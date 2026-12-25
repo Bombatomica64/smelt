@@ -215,7 +215,7 @@ fn new (FuncId(12)) -> Box
     %1 param size: Float
   bb0:
     %0 = struct0 {}
-    %0.field32 = move %1
+    %0.field1 = move %1
     return move %0
 
 fn smelt_global_init__box__0 (FuncId(13)) -> Box
@@ -313,114 +313,114 @@ fn main (FuncId(14)) -> None
     %82 temp: None
   bb0:
     %3 = global_get #0
-    %4 = call fn0<#2 = type 0>(1.0) -> bb1
+    %4 = call fn0<#3 = type 0>(1.0) -> bb1
   bb1:
-    %5 = call fn0<#2 = type 13>("a") -> bb2
+    %5 = call fn0<#3 = type 13>("a") -> bb2
   bb2:
     %6 = global_get #0
-    %7 = call fn0<#2 = type 1>(move %6) -> bb3
+    %7 = call fn0<#3 = type 1>(move %6) -> bb3
   bb3:
-    %8 = call fn0<#2 = type 0>(0.0) -> bb4
+    %8 = call fn0<#3 = type 0>(0.0) -> bb4
   bb4:
     %9 = call @console_log(move %4, move %5, move %7, move %8) -> bb5
   bb5:
-    %10 = call fn1<#4 = type 0>(1.0) -> bb6
+    %10 = call fn1<#5 = type 0>(1.0) -> bb6
   bb6:
-    %11 = call fn1<#4 = type 6>(false) -> bb7
+    %11 = call fn1<#5 = type 6>(false) -> bb7
   bb7:
     %12 = global_get #0
-    %13 = call fn1<#4 = type 1>(move %12) -> bb8
+    %13 = call fn1<#5 = type 1>(move %12) -> bb8
   bb8:
     %14 = call @console_log(move %10, move %11, move %13) -> bb9
   bb9:
-    %15 = call fn2<#6 = type 0>(1.0) -> bb10
+    %15 = call fn2<#7 = type 0>(1.0) -> bb10
   bb10:
-    %16 = call fn2<#6 = type 13>("") -> bb11
+    %16 = call fn2<#7 = type 13>("") -> bb11
   bb11:
     %17 = global_get #0
-    %18 = call fn2<#6 = type 1>(move %17) -> bb12
+    %18 = call fn2<#7 = type 1>(move %17) -> bb12
   bb12:
     %19 = call @console_log(move %15, move %16, move %18) -> bb13
   bb13:
-    %20 = call fn3<#8 = type 0>(1.0) -> bb14
+    %20 = call fn3<#9 = type 0>(1.0) -> bb14
   bb14:
-    %21 = call fn3<#8 = type 13>("a") -> bb15
+    %21 = call fn3<#9 = type 13>("a") -> bb15
   bb15:
-    %22 = call fn3<#8 = type 6>(true) -> bb16
+    %22 = call fn3<#9 = type 6>(true) -> bb16
   bb16:
     %23 = global_get #0
-    %24 = call fn3<#8 = type 1>(move %23) -> bb17
+    %24 = call fn3<#9 = type 1>(move %23) -> bb17
   bb17:
-    %25 = call fn3<#8 = type 47>(1n) -> bb18
+    %25 = call fn3<#9 = type 47>(1n) -> bb18
   bb18:
     %26 = call @console_log(move %20, move %21, move %22, move %24, move %25) -> bb19
   bb19:
     %27 = global_get #0
-    %28 = call fn4<#10 = type 1>(move %27) -> bb20
+    %28 = call fn4<#11 = type 1>(move %27) -> bb20
   bb20:
-    %29 = call fn4<#10 = type 0>(0.0) -> bb21
+    %29 = call fn4<#11 = type 0>(0.0) -> bb21
   bb21:
-    %30 = call fn4<#10 = type 13>("") -> bb22
+    %30 = call fn4<#11 = type 13>("") -> bb22
   bb22:
-    %31 = call fn4<#10 = type 13>("0") -> bb23
+    %31 = call fn4<#11 = type 13>("0") -> bb23
   bb23:
-    %32 = call fn4<#10 = type 0>(NaN) -> bb24
+    %32 = call fn4<#11 = type 0>(NaN) -> bb24
   bb24:
-    %33 = call fn4<#10 = type 0>(2.0) -> bb25
+    %33 = call fn4<#11 = type 0>(2.0) -> bb25
   bb25:
     %34 = call @console_log(move %28, move %29, move %30, move %31, move %32, move %33) -> bb26
   bb26:
-    %35 = call fn5<#12 = type 0>(0.0, 5.0) -> bb27
+    %35 = call fn5<#13 = type 0>(0.0, 5.0) -> bb27
   bb27:
-    %36 = call fn5<#12 = type 0>(2.0, 5.0) -> bb28
+    %36 = call fn5<#13 = type 0>(2.0, 5.0) -> bb28
   bb28:
-    %37 = call fn5<#12 = type 13>("", "x") -> bb29
+    %37 = call fn5<#13 = type 13>("", "x") -> bb29
   bb29:
-    %38 = call fn5<#12 = type 13>("y", "x") -> bb30
+    %38 = call fn5<#13 = type 13>("y", "x") -> bb30
   bb30:
     %39 = global_get #0
     %40 = call fn12(9.0) -> bb31
   bb31:
-    %41 = call fn5<#12 = type 1>(move %39, move %40) -> bb32
+    %41 = call fn5<#13 = type 1>(move %39, move %40) -> bb32
   bb32:
-    %42 = call @console_log(move %35, move %36, move %37, move %38, copy %41.field32) -> bb33
+    %42 = call @console_log(move %35, move %36, move %37, move %38, copy %41.field1) -> bb33
   bb33:
     %43 = [0.0, 1.0, 2.0, 0.0, 3.0]
-    %44 = call fn6<#14 = type 0>(move %43) -> bb34
+    %44 = call fn6<#15 = type 0>(move %43) -> bb34
   bb34:
     %45 = string_join move %44, ","
     %46 = ["", "a", "b"]
-    %47 = call fn6<#14 = type 13>(move %46) -> bb35
+    %47 = call fn6<#15 = type 13>(move %46) -> bb35
   bb35:
     %48 = string_join move %47, ","
     %49 = call @console_log(move %45, move %48) -> bb36
   bb36:
     %50 = ["a", "b"]
-    %51 = call fn7<#16 = type 13>(move %50) -> bb37
+    %51 = call fn7<#17 = type 13>(move %50) -> bb37
   bb37:
     %52 = [1.0, 2.0]
-    %53 = call fn7<#16 = type 0>(move %52) -> bb38
+    %53 = call fn7<#17 = type 0>(move %52) -> bb38
   bb38:
     %54 = call @console_log(move %51, move %53) -> bb39
   bb39:
     %55 = [1.0, 2.0, 3.0]
-    %56 = call fn8<#18 = type 0>(move %55) -> bb40
+    %56 = call fn8<#19 = type 0>(move %55) -> bb40
   bb40:
     %57 = len move %56
     %58 = [1.0, 2.0]
-    %59 = call fn9<#20 = type 0>(move %58) -> bb41
+    %59 = call fn9<#21 = type 0>(move %58) -> bb41
   bb41:
     %60 = ["a"]
-    %61 = call fn9<#20 = type 13>(move %60) -> bb42
+    %61 = call fn9<#21 = type 13>(move %60) -> bb42
   bb42:
     %62 = global_get #0
     %63 = [move %62]
-    %64 = call fn9<#20 = type 1>(move %63) -> bb43
+    %64 = call fn9<#21 = type 1>(move %63) -> bb43
   bb43:
     %65 = call @console_log(move %57, move %59, move %61, move %64) -> bb44
   bb44:
     %0 = [1.0, 2.0]
-    %67 = call fn10<#22 = type 0>(copy %0, 3.0) -> bb45
+    %67 = call fn10<#23 = type 0>(copy %0, 3.0) -> bb45
   bb45:
     %1 = move %67
     %68 = list_push copy %1, 4.0
@@ -428,9 +428,9 @@ fn main (FuncId(14)) -> None
     %70 = move %1 == copy %0
     %71 = call @console_log(move %69, move %70) -> bb46
   bb46:
-    %72 = call fn11<#24 = type 0>(copy %0, 5.0) -> bb47
+    %72 = call fn11<#25 = type 0>(copy %0, 5.0) -> bb47
   bb47:
-    %73 = call fn11<#24 = type 0>(copy %0, 0.0) -> bb48
+    %73 = call fn11<#25 = type 0>(copy %0, 0.0) -> bb48
   bb48:
     %74 = string_join move %0, ","
     %75 = call @console_log(move %72, move %73, move %74) -> bb49
@@ -439,11 +439,11 @@ fn main (FuncId(14)) -> None
     %2 = [move %76]
     %78 = call fn12(5.0) -> bb50
   bb50:
-    %79 = call fn11<#24 = type 1>(copy %2, move %78) -> bb51
+    %79 = call fn11<#25 = type 1>(copy %2, move %78) -> bb51
   bb51:
     %80 = copy %2[1.0]
     %81 = len move %2
-    %82 = call @console_log(move %79, copy %80.field32, move %81) -> bb52
+    %82 = call @console_log(move %79, copy %80.field1, move %81) -> bb52
   bb52:
     return undefined
 

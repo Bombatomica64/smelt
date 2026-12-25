@@ -29,10 +29,13 @@ fn smelt_stray_get(address: usize, key: &str) -> Option<Option<SmeltUnknown>> {
     })
     .flatten()
 }
-/// Throw for the property `key` read at a type that has no `held`; `None` when
-/// the property is missing.
-fn smelt_stray_refuse(key: &str, held: Option<&SmeltUnknown>) -> ! {
-    let held = match held {
+// @smelt:item-end
+
+// @smelt:item smelt_stray_refuse when refuses_held_values
+/// `held` as an error names it: a number by its value, anything else by its
+/// kind. `None` is a missing property.
+fn smelt_held_text(held: Option<&SmeltUnknown>) -> String {
+    match held {
         None | Some(SmeltUnknown::Undefined) => "undefined".to_owned(),
         Some(SmeltUnknown::Null) => "null".to_owned(),
         Some(SmeltUnknown::Bool(_)) => "a boolean".to_owned(),
@@ -41,9 +44,17 @@ fn smelt_stray_refuse(key: &str, held: Option<&SmeltUnknown>) -> ! {
         Some(SmeltUnknown::Array(_)) => "an array".to_owned(),
         Some(SmeltUnknown::Function(_)) => "a function".to_owned(),
         Some(_) => "an object".to_owned(),
-    };
+    }
+}
+/// Throw for the property `key` read at a type that has no `held`; `None` when
+/// the property is missing.
+fn smelt_stray_refuse(key: &str, held: Option<&SmeltUnknown>) -> ! {
+    let held = smelt_held_text(held);
     smelt_throw_builtin_error("TypeError", format!("property '{key}' holds {held}, which its declared type does not allow"))
 }
+// @smelt:item-end
+
+// @smelt:item smelt_stray_check when strays
 /// Throw when the property `key` of the object at `address` holds a value its
 /// field cannot; `required` when it cannot be missing either.
 fn smelt_stray_check(address: usize, key: &str, required: bool) {
@@ -108,6 +119,17 @@ fn smelt_stray_put(cell: &::std::rc::Rc<dyn ::std::any::Any>, order: impl FnOnce
     });
     drop(replaced);
 }
+/// Keep beside `cell`, a record just built from `object`, the values its fields
+/// cannot hold: those of the properties `absent`, whose types hold only an absence,
+/// each named with whether it may be `null` and `undefined`.
+#[allow(dead_code)]
+fn smelt_stray_keep(cell: &::std::rc::Rc<dyn ::std::any::Any>, object: &SmeltObject, absent: &[(&str, bool, bool)]) {
+    for (key, nulls, undefineds) in absent {
+        let Some(value) = smelt_erased_member(object, key) else { continue };
+        if match value { SmeltUnknown::Null => *nulls, SmeltUnknown::Undefined => *undefineds, _ => false } { continue; }
+        smelt_stray_put(cell, || object.iter().into_iter().map(|(name, _)| name).collect(), key, value);
+    }
+}
 /// Delete the property `key`, whose field cannot be empty, from the object of
 /// `cell`.
 #[allow(dead_code)]
@@ -128,6 +150,9 @@ fn smelt_stray_order(object: &dyn SmeltLiveObject) -> Vec<JsString> { smelt_live
 /// which checks it.
 #[allow(dead_code)]
 fn smelt_stray_fits<T: SmeltFromUnknown + IntoSmeltUnknown>(value: &SmeltUnknown) -> bool {
+    // @smelt:if int32_values
+    if !T::smelt_admits(value) { return false; }
+    // @smelt:end
     if matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) { return matches!(T::smelt_from_unknown(value.clone()).into_smelt_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined); }
     T::HOLDS_RECORD || matches!(value, SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_)) || T::smelt_from_unknown(value.clone()).into_smelt_unknown().same_js_key(value)
 }

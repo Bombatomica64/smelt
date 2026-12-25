@@ -1,0 +1,20 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "nothing_after", "blocks": [[[], []]], "answer": "copied"},
+    {"name": "assigned_below", "blocks": [[["other", "assign"], []]], "answer": "shared"},
+    {"name": "starts_first", "blocks": [[["start", "assign"], []]], "answer": "copied"},
+    {"name": "assigned_then_starts", "blocks": [[["assign", "start"], []]], "answer": "shared"},
+    {"name": "assigned_in_a_later_block", "blocks": [[["other"], [1]], [["assign"], []]], "answer": "shared"},
+    {"name": "loop_over_an_outer_variable", "blocks": [[[], [1]], [["other"], [2, 3]], [["assign", "other"], [1]], [[], []]], "answer": "shared"},
+    {"name": "loop_with_its_own_variable", "blocks": [[[], [1]], [["other"], [2, 3]], [["start", "assign", "other"], [1]], [[], []]], "answer": "copied"},
+    {"name": "own_variable_changed_after_the_closure", "blocks": [[["assign"], [1]], [["other"], [2, 3]], [["start", "assign", "other"], [1]], [[], []]], "answer": "shared"},
+    {"name": "closure_in_an_inner_loop", "blocks": [[[], [1]], [["other"], [0, 2]], [["other"], [3, 4]], [["start", "assign"], [1]], [[], []]], "answer": "copied"},
+    {"name": "inner_loop_assigns_an_outer_variable", "blocks": [[[], [1]], [["assign", "other"], [0, 2]], [["other"], [3, 4]], [["start", "assign"], [1]], [[], []]], "answer": "shared"},
+    {"name": "one_branch_assigns", "blocks": [[[], [1, 2]], [["assign"], [3]], [[], [3]], [[], []]], "answer": "shared"},
+    {"name": "one_branch_starts", "blocks": [[[], [1, 2]], [["start"], [3]], [[], [3]], [["assign"], []]], "answer": "shared"},
+    {"name": "both_branches_start", "blocks": [[[], [1, 2]], [["start"], [3]], [["start"], [3]], [["assign"], []]], "answer": "copied"},
+    {"name": "a_block_that_never_follows", "blocks": [[[], [2]], [["assign"], [2]], [[], []]], "answer": "copied"},
+    {"name": "a_loop_that_does_nothing", "blocks": [[[], [1]], [["other"], [1, 0]]], "answer": "copied"}
+  ]
+}

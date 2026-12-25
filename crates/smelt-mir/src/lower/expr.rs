@@ -10,7 +10,7 @@
 //! operands into MIR locals so they can serve as place bases or mutable
 //! collection receivers.
 
-use smelt_hir::{BinOp, Expr, ExprId, ExprKind, Span, Symbol, Type, TypeId};
+use smelt_hir::{BinOp, Expr, ExprId, ExprKind, PrimitiveCastOp, Span, Symbol, Type, TypeId};
 
 use crate::{
     BuiltinFn, Callee, Constant, FuncId, LocalId, Operand, Place, Rvalue, Statement, Terminator,
@@ -106,8 +106,7 @@ impl LoweringCtx<'_> {
                 self.lower_branch(*lhs, arms, &expr)?
             }
             ExprKind::BinOp { op, lhs, rhs } => {
-                let lhs_operand = self.lower_expr(*lhs)?;
-                let rhs_operand = self.lower_expr(*rhs)?;
+                let [lhs_operand, rhs_operand] = self.lower_converted_pair([*lhs, *rhs])?;
                 self.assign_temp(
                     expr.ty,
                     expr.span,
@@ -115,6 +114,24 @@ impl LoweringCtx<'_> {
                         op: *op,
                         lhs: lhs_operand,
                         rhs: rhs_operand,
+                    },
+                )?
+            }
+            ExprKind::PrimitiveCast { op, operand } if op.converts_objects() => {
+                self.lower_object_conversion(*op, *operand, &expr)?
+            }
+            ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToJsNumber,
+                operand,
+            } => {
+                let value = self.number_conversion_operand(*operand)?;
+                let lowered_operand = self.lower_expr(value)?;
+                self.assign_temp(
+                    expr.ty,
+                    expr.span,
+                    Rvalue::PrimitiveCast {
+                        op: PrimitiveCastOp::ToJsNumber,
+                        operand: lowered_operand,
                     },
                 )?
             }
@@ -350,13 +367,21 @@ impl LoweringCtx<'_> {
                 }
             }
             ExprKind::TypeAssert { value } => {
-                let source_ty = self.hir_expr(*value)?.ty;
+                let source = self.hir_expr(*value)?;
+                let source_ty = source.ty;
+                // A read of a member, or the value a compound write stored there.
+                let reads_member = matches!(
+                    source.kind,
+                    ExprKind::Field { .. }
+                        | ExprKind::Index { .. }
+                        | ExprKind::Block(_)
+                        | ExprKind::GlobalSet { .. }
+                );
                 let lowered_value = self.lower_expr(*value)?;
                 // An assertion that drops a union arm throws on it; inside a
                 // `try` that throw needs the handler's unwind edge.
-                if self.current_exception_handler().is_some()
-                    && self.union_drops_arm(source_ty, expr.ty)
-                {
+                let drops_arm = self.union_drops_arm(source_ty, expr.ty);
+                let narrowed = if self.current_exception_handler().is_some() && drops_arm {
                     self.place_source_call_op(
                         expr.ty,
                         expr.span,
@@ -367,7 +392,14 @@ impl LoweringCtx<'_> {
                     )?
                 } else {
                     self.assign_temp(expr.ty, expr.span, Rvalue::Use(lowered_value))?
+                };
+                if reads_member
+                    && drops_arm
+                    && let Some(temp) = narrowed.local()
+                {
+                    self.narrowed_reads.push((temp, source_ty));
                 }
+                narrowed
             }
             ExprKind::MethodReceiver {
                 receiver,

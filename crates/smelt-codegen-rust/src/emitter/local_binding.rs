@@ -66,6 +66,13 @@ impl SharedCell {
         }
     }
 
+    /// The name the cell was made for: `x` of `smelt_capture_x`.
+    pub(super) fn name(&self) -> &str {
+        self.cell
+            .strip_prefix(CAPTURE_CELL_PREFIX)
+            .unwrap_or(&self.cell)
+    }
+
     /// The place expression that reads the cell: `(*smelt_capture_x.borrow())`.
     pub(super) fn read_expr(&self) -> RustExpr {
         RustExpr::atom(format!(

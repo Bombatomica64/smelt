@@ -53,7 +53,7 @@ export function keysOf(m: Map<string, number>): Iterator<string> {
     );
     let total = emitted_function_body(&source, "fn total");
     assert!(
-        total.contains("smelt_live_len()") && total.contains("smelt_entry_at("),
+        total.contains("smelt_next_position(") && total.contains("smelt_entry_at("),
         "a for...of over a collection reads it by position:\n{total}"
     );
     assert!(

@@ -1,0 +1,11 @@
+plain [object Object]|[object Object]|[object Object]
+plain 1,2|1,2|1,2
+plain tag3|tag3|tag3
+plain s|s|s
+point [object Object]|[object Object]|
+list 4,5|4,5|
+tag tag6|tag6|
+list to text text|text|
+tag to text text|text|
+text
+list equality false

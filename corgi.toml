@@ -4,3 +4,4 @@
 smelt-specialize = ["guest/**"]
 smelt-ts-types = ["vendor/**"]
 smelt-codegen-rust = ["tests/harness/vitest_shim.mjs", "tests/random_programs/prelude.ts", "../../proofs/cases/**"]
+smelt-mir = ["../../proofs/cases/**"]

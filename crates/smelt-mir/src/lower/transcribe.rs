@@ -5,7 +5,7 @@
 //! by a call terminator; this module is that rule, once, for every entry of
 //! `smelt_hir::for_each_transcribed_op!`.
 
-use smelt_hir::{Expr, ExprKind, Span, Type, TypeId};
+use smelt_hir::{Expr, ExprKind, Span, Type, TypeId, type_normalize::peel_optional};
 
 use crate::{Callee, MirListSpliceItem, Operand, Place, Rvalue, Terminator};
 
@@ -174,8 +174,8 @@ impl LoweringCtx<'_> {
     }
 
     /// Places an op that cannot throw by itself: an assignment, unless it runs a
-    /// function value, asserts a value present or checks a `repeat` count inside
-    /// a `try`. A throw leaves through such an op, so there it takes a call
+    /// function value, asserts a value present, checks a `repeat` count or
+    /// prints inside a `try`. A throw leaves through such an op, so there it takes a call
     /// terminator for the handler's unwind edge.
     pub(super) fn place_callback_op(
         &mut self,
@@ -188,6 +188,7 @@ impl LoweringCtx<'_> {
             && !matches!(
                 value,
                 Rvalue::PresentValue { .. }
+                    | Rvalue::PyWrite { .. }
                     | Rvalue::ListResize {
                         length_checked: true,
                         ..
@@ -255,14 +256,17 @@ impl LoweringCtx<'_> {
     }
 
     /// Whether converting a value of `from` to `to` can find it in an arm `to`
-    /// excludes: `from` is a union, and `to` is neither the carrier nor a union
-    /// holding each of its arms. Only such a conversion can throw.
+    /// excludes: `from` is a union, optional or not, and `to` is neither
+    /// the carrier nor a union holding each of its arms. Only such a conversion
+    /// can throw.
     pub(super) fn union_drops_arm(&self, from: TypeId, to: TypeId) -> bool {
-        let Some(Type::Union(arms)) = self.krate.types.get(from) else {
+        let (held_by, ..) = peel_optional(&self.krate.types, from);
+        let (asked, ..) = peel_optional(&self.krate.types, to);
+        let Some(Type::Union(arms)) = self.krate.types.get(held_by) else {
             return false;
         };
-        from != to
-            && match self.krate.types.get(to) {
+        held_by != asked
+            && match self.krate.types.get(asked) {
                 Some(Type::Unknown) => false,
                 Some(Type::Union(held)) => !arms.iter().all(|arm| held.contains(arm)),
                 _ => true,

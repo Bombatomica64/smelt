@@ -179,7 +179,7 @@ impl ModuleBuilder<'_> {
         let wrapped =
             file_aligned_lift_source(start.saturating_add(function_start), callable_source);
         let allocator = Allocator::default();
-        let parsed = Parser::new(
+        let mut parsed = Parser::new(
             &allocator,
             &wrapped.text,
             SourceType::default().with_typescript(true),
@@ -196,6 +196,7 @@ impl ModuleBuilder<'_> {
                 ),
             ));
         }
+        crate::asserted_targets::unwrap(&mut parsed.program, &allocator);
         let function = parsed
             .program
             .body

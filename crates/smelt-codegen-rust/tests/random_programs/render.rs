@@ -141,8 +141,6 @@ struct Var {
     writers: Writers,
     /// Whether a closure assigns it, so a test of it proves nothing later.
     closure_written: bool,
-    /// Whether it is the parameter of a closure.
-    parameter: bool,
     /// Whether it is a `let` read at a narrowed type.
     narrowed: bool,
     /// For a closure, what calling it can do.
@@ -160,10 +158,6 @@ struct Frame {
     returns: bool,
     /// Whether this is a closure's body rather than a top-level function's.
     nested: bool,
-    /// How many blocks of the function enclose this place.
-    blocks: usize,
-    /// Whether the function has built a closure, which may read its parameters.
-    closed: bool,
     /// The number of variables that belong to enclosing functions.
     outer: usize,
     /// What the function does.
@@ -314,7 +308,6 @@ impl Renderer {
             ty,
             writers,
             closure_written: false,
-            parameter: false,
             narrowed: false,
             effects,
         });
@@ -330,18 +323,6 @@ impl Renderer {
                 let times = if var.closure_written { 4 } else { 1 };
                 std::iter::repeat_n(var.name.clone(), times)
             })
-            .collect()
-    }
-
-    /// The names of type `ty` of the function being rendered: a closure enters
-    /// nothing in a captured record, see
-    /// [`crate::known::CAPTURED_RECORD_ENTRY`].
-    fn own(&self, ty: Ty) -> Vec<String> {
-        self.vars
-            .iter()
-            .skip(self.frame.outer)
-            .filter(|var| var.ty == ty)
-            .map(|var| var.name.clone())
             .collect()
     }
 
@@ -393,11 +374,7 @@ impl Renderer {
         if callee.ty == Ty::Thunk {
             return Some(format!("{}()", callee.name));
         }
-        let mut argument = self.num(argument);
-        // See `crate::known::ARGUMENT_FROM_ALIAS`.
-        if is_place(&argument) && argument.contains('.') {
-            argument.push_str(" + 0");
-        }
+        let argument = self.num(argument);
         Some(format!("{}({argument})", callee.name))
     }
 
@@ -420,7 +397,6 @@ impl Renderer {
         let result = render(self);
         let effects = self.frame.effects;
         self.frame = saved_frame;
-        self.frame.closed = true;
         for (var, saved) in self.vars.iter_mut().zip(saved_vars) {
             var.ty = saved.ty;
         }
@@ -740,9 +716,7 @@ impl Renderer {
     fn block(&mut self, statements: &[Stmt]) -> bool {
         let depth = self.vars.len();
         self.indent = self.indent.saturating_add(1);
-        self.frame.blocks = self.frame.blocks.saturating_add(1);
         let left = self.statements(statements);
-        self.frame.blocks = self.frame.blocks.saturating_sub(1);
         self.indent = self.indent.saturating_sub(1);
         self.vars.truncate(depth);
         left
@@ -803,12 +777,6 @@ impl Renderer {
                         Writers::Anyone => true,
                         Writers::Closures => *index < self.frame.outer,
                     }
-                    // See `crate::known::PARAMETER_IN_CELL` and
-                    // `PARAMETER_ASSIGNED_LATER`.
-                    && (!var.parameter
-                        || (*index >= self.frame.outer
-                            && self.frame.blocks == 0
-                            && !self.frame.closed))
             })
             .map(|(index, _)| index)
             .collect();
@@ -882,7 +850,7 @@ impl Renderer {
             Stmt::Count(pick, key, by) => {
                 let by = self.num(by);
                 let key = constant(&KEYS, *key);
-                match choose(&self.own(Ty::Counts), *pick) {
+                match choose(&self.names(Ty::Counts), *pick) {
                     Some(counts) => {
                         self.line(&format!("{counts}[{key}] = ({counts}[{key}] ?? 0) + {by};"));
                     }
@@ -892,7 +860,7 @@ impl Renderer {
             Stmt::Group(pick, key, seeded, value) => {
                 let value = self.num(value);
                 let key = constant(&KEYS, *key);
-                match choose(&self.own(Ty::Groups), *pick) {
+                match choose(&self.names(Ty::Groups), *pick) {
                     Some(groups) if self.grow() => {
                         if *seeded {
                             self.line(&format!(
@@ -926,14 +894,7 @@ impl Renderer {
                 return true;
             }
             Stmt::Try(body, handler, last) => {
-                let before = self.clone();
                 self.line("try {");
-                // See `crate::known::CATCH_THROWS_FOR_NOTHING`.
-                if self.frame.nested {
-                    self.indent = self.indent.saturating_add(1);
-                    self.line("console.log(\"try\");");
-                    self.indent = self.indent.saturating_sub(1);
-                }
                 let mut left = self.block(body);
                 self.line("} catch (error) {");
                 self.indent = self.indent.saturating_add(1);
@@ -943,12 +904,6 @@ impl Renderer {
                 if let Some(last) = last {
                     self.line("} finally {");
                     let last_left = self.block(last);
-                    // See `crate::known::FINALLY_RETURNS`.
-                    if last_left && self.frame.nested {
-                        *self = before;
-                        let without = Stmt::Try(body.clone(), handler.clone(), None);
-                        return self.statement(&without);
-                    }
                     left |= last_left;
                 }
                 self.line("}");
@@ -1021,15 +976,6 @@ impl Renderer {
         };
         match choose(&self.names(Ty::Item), pick) {
             Some(item) if ty != Ty::List || self.grow() => {
-                // See `crate::known::FIELD_FROM_ALIAS`.
-                let reads = self.names(Ty::Item).iter().any(|item| text.contains(item));
-                let text = if reads || text.contains('(') {
-                    let value = self.fresh("v");
-                    self.line(&format!("const {value}: {} = {text};", ty.annotation()));
-                    value
-                } else {
-                    text
-                };
                 self.line(&format!("{item}.{name} = {text};"));
             }
             _ => self.print(&text, ty),
@@ -1170,9 +1116,6 @@ impl Renderer {
         let ((), effects) = self.nested(true, |renderer| {
             if let Some(argument) = &argument {
                 renderer.declare(argument, Ty::Num, Writers::Anyone, Effects::default());
-                if let Some(var) = renderer.vars.last_mut() {
-                    var.parameter = true;
-                }
             }
             renderer.function_body(body, result);
             renderer.vars.truncate(depth);

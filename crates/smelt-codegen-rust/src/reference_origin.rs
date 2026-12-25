@@ -113,6 +113,48 @@ pub(crate) fn restore_subclass_or_rebuild_expr(
     ))
 }
 
+/// The statement that keeps beside the cell of `record`, just built from the
+/// erased `object`, each value its own type cannot hold where that type is only an
+/// absence (`crate::absent_properties`); `None` when `class` has no such property.
+fn kept_strays(
+    mir: &smelt_mir::Mir,
+    context: &crate::emitter::EmitContext,
+    class: smelt_hir::Symbol,
+    record: &str,
+    object: &str,
+) -> Option<String> {
+    let absent = crate::stray_storage::absent_fields_text(mir, context.strays(), class)?;
+    let cell = if context.structural_views().is_target(class) || context.is_polymorphic_class(class)
+    {
+        format!("::std::rc::Rc::clone(&{record}.0).smelt_any()")
+    } else {
+        format!("{record}.0.clone()")
+    };
+    Some(format!(
+        "{{ let smelt_cell: ::std::rc::Rc<dyn ::std::any::Any> = {cell}; smelt_stray_keep(&smelt_cell, {object}, {absent}); }}"
+    ))
+}
+
+/// `rebuild`, a record of type `class` built field by field from the erased
+/// `object`, with what its fields cannot hold kept beside it ([`kept_strays`]).
+pub(crate) fn keeping_strays(
+    mir: &smelt_mir::Mir,
+    context: &crate::emitter::EmitContext,
+    class: smelt_hir::Symbol,
+    rebuild: &RustExpr,
+    object: &str,
+) -> RustExpr {
+    kept_strays(mir, context, class, "smelt_built", object).map_or_else(
+        || rebuild.clone(),
+        |kept| {
+            RustExpr::atom(format!(
+                "{{ let smelt_built = {rebuild}; {kept} smelt_built }}",
+                rebuild = rebuild.delimited()
+            ))
+        },
+    )
+}
+
 /// Emit `SmeltFromUnknown` for a reference record's handle type.
 ///
 /// The inbound mirror of the reference erasure. Recovering a handle from a
@@ -249,8 +291,13 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
         } else {
             format!("smelt_erased_member(&smelt_object, {key:?})")
         };
+        let converted = if crate::emitter::record_coercion::is_int32_property(mir, field.ty) {
+            format!("SmeltFromUnknown::smelt_from_property(smelt_field, {key:?})")
+        } else {
+            "SmeltFromUnknown::smelt_from_unknown(smelt_field)".to_owned()
+        };
         assigns.push(format!(
-            "if let Some(smelt_field) = {read} {{ {frame}{place} = SmeltFromUnknown::smelt_from_unknown(smelt_field); }}{absent}"
+            "if let Some(smelt_field) = {read} {{ {frame}{place} = {converted}; }}{absent}"
         ));
     }
     writer.line("/// Recover this reference record from an erased value: the live instance");
@@ -283,6 +330,9 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                 fn_writer.line("let result = Self::default();");
                 for assign in &assigns {
                     fn_writer.line(assign);
+                }
+                if let Some(kept) = kept_strays(mir, context, class, "result", "&smelt_object") {
+                    fn_writer.line(kept);
                 }
                 if adopts {
                     fn_writer.line("smelt_object.smelt_adopt(&result);");

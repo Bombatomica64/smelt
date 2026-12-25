@@ -154,6 +154,11 @@ impl ModuleBuilder<'_> {
                 self.record_read_may_miss(body, *then_expr)
                     || self.record_read_may_miss(body, *else_expr)
             }
+            // An operand bound where it is evaluated, in front of the choice.
+            ExprKind::Block(block) => body
+                .block_at(*block)
+                .and_then(|block| block.tail)
+                .is_some_and(|tail| self.record_read_may_miss(body, tail)),
             _ => false,
         }
     }
@@ -455,20 +460,6 @@ impl ModuleBuilder<'_> {
         };
         let read = body.push_expr(read);
         self.record_lookup(read, body)
-    }
-
-    /// [`Self::record_current_value`] as a number: `ToNumber(undefined)` is
-    /// `NaN`.
-    pub(in crate::lowering) fn current_number_value(
-        &mut self,
-        target: smelt_hir::ExprId,
-        body: &mut Body,
-    ) -> smelt_hir::ExprId {
-        let current = self.record_current_value(target, body);
-        if current == target {
-            return target;
-        }
-        self.optional_number_operand(current, body)
     }
 
     /// Remember that the local declared at `declaration` holds `value`, when
