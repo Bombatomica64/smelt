@@ -4207,6 +4207,24 @@ fn smelt_index_assign(target: &mut SmeltUnknown, key: impl Into<JsString>, value
     }
 }
 
+/// Delete the own property `key` of an array or a function (`delete value[key]`).
+/// `false` for the `length` of an array, which cannot be deleted.
+fn smelt_delete_item(value: &SmeltUnknown, key: &JsString) -> bool {
+    let key = key.to_string_lossy();
+    match value {
+        SmeltUnknown::Array(array) => {
+            if key == "length" { return false; }
+            match smelt_canonical_array_index(&key).map(|index| index as usize) {
+                Some(index) => if index < array.len() { array.set_index(index, SmeltUnknown::Undefined); },
+                None => SMELT_ARRAY_PROPS.with(|props| { if let Some(entry) = props.borrow_mut().entries.get_mut(&array.id()) { entry.props.retain(|(name, _)| *name != key); } }),
+            }
+        }
+        SmeltUnknown::Function(function) => if let Some(bag) = smelt_canonical_function_identity(function).0.properties.borrow().as_ref() { bag.remove(&*key); },
+        _ => {}
+    }
+    true
+}
+
 /// The `TypeError` message for writing `key` on `target` in strict code, when
 /// `target` is a value that holds no property: an absent one, or a primitive.
 fn smelt_property_write_error(target: &SmeltUnknown, key: &JsString) -> Option<String> {
@@ -5542,7 +5560,7 @@ impl<K: SmeltFromUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey + '
         if let (Some(held), Some(dictionary)) = (erasure.held::<SmeltErasure<V>>(), (&self as &dyn ::std::any::Any).downcast_ref::<SmeltRecord<JsString, V>>()) { return dictionary.clone().into_live_smelt_unknown_with(move |value: &V| value.clone().smelt_share(held)); }
         (erasure.value)(self)
     }
-    fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Object(object) => SmeltRecord::with_id_from_entries(object.id, object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value)))), _ => SmeltRecord::with_id_from_entries(smelt_next_object_id(), ::std::iter::empty()) } } }
+    fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Object(object) => { if let Some(dictionary) = object.store.live.borrow().as_ref().and_then(|link| smelt_live_origin::<Self>(&*link.object)) { return dictionary; } if let Some(dictionary) = (&object.smelt_shared_record() as &dyn ::std::any::Any).downcast_ref::<Self>() { return dictionary.clone(); } SmeltRecord::with_id_from_entries(object.id, object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value)))) }, _ => SmeltRecord::with_id_from_entries(smelt_next_object_id(), ::std::iter::empty()) } } }
 
 impl<K: SmeltFromUnknown + SmeltJsKeyEq + Clone + 'static, V: SmeltFromUnknown + Clone + 'static> SmeltFromUnknown for SmeltJsMap<K, V> {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { match value { SmeltUnknown::Object(object) => { let weak = object.contains_key("__smelt_weakmap"); if let Some(SmeltUnknown::Array(pairs)) = object.get(if weak { "__smelt_weakmap" } else { "__smelt_map" }) { let mut map = SmeltJsMap { id: object.id, weak, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) }; for pair in pairs.into_vec() { if let SmeltUnknown::Array(entry) = pair { let mut entry = entry.into_vec().into_iter(); if let (Some(key), Some(value)) = (entry.next(), entry.next()) { map.insert(K::smelt_from_unknown(key), V::smelt_from_unknown(value)); } } } map } else { object.iter().map(|(key, value)| (K::smelt_from_unknown(SmeltUnknown::String(key.into())), V::smelt_from_unknown(value))).collect() } }, _ => SmeltJsMap::default() } } }
@@ -6142,7 +6160,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltLi
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "items" { smelt_object_entries.push(("items", smelt_object_value.0.borrow().items.clone().into_smelt_unknown_with(|smelt_value| (smelt_value).smelt_into_shared_unknown()))); }
+        if key == "items" { smelt_object_entries.push(("items", SmeltList::clone(&smelt_object_value.0.borrow().items.clone()).into_live_smelt_unknown())); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
@@ -6155,7 +6173,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltLi
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("items", smelt_object_value.0.borrow().items.clone().into_smelt_unknown_with(|smelt_value| (smelt_value).smelt_into_shared_unknown())));
+        smelt_object_entries.push(("items", SmeltList::clone(&smelt_object_value.0.borrow().items.clone()).into_live_smelt_unknown()));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone().smelt_any() }
@@ -6239,7 +6257,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltLi
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "items" { smelt_object_entries.push(("items", smelt_object_value.0.borrow().items.clone().into_smelt_unknown_with(|smelt_value| smelt_value.into_smelt_unknown_with(|smelt_value| (smelt_value).smelt_into_shared_unknown())))); }
+        if key == "items" { smelt_object_entries.push(("items", SmeltList::clone(&smelt_object_value.0.borrow().items.clone()).into_live_smelt_unknown())); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
@@ -6252,7 +6270,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> SmeltLi
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("items", smelt_object_value.0.borrow().items.clone().into_smelt_unknown_with(|smelt_value| smelt_value.into_smelt_unknown_with(|smelt_value| (smelt_value).smelt_into_shared_unknown()))));
+        smelt_object_entries.push(("items", SmeltList::clone(&smelt_object_value.0.borrow().items.clone()).into_live_smelt_unknown()));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone().smelt_any() }

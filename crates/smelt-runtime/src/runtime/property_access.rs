@@ -40,6 +40,29 @@ fn smelt_index_assign(target: &mut SmeltUnknown, key: impl Into<JsString>, value
 
 // @smelt:item-end
 
+// @smelt:item smelt_delete_item when unknown
+/// Delete the own property `key` of an array or a function (`delete value[key]`).
+/// `false` for the `length` of an array, which cannot be deleted.
+//~
+//~ An emptied slot of an array reads `undefined`, as one of a typed list does.
+fn smelt_delete_item(value: &SmeltUnknown, key: &JsString) -> bool {
+    let key = key.to_string_lossy();
+    match value {
+        SmeltUnknown::Array(array) => {
+            if key == "length" { return false; }
+            match smelt_canonical_array_index(&key).map(|index| index as usize) {
+                Some(index) => if index < array.len() { array.set_index(index, SmeltUnknown::Undefined); },
+                None => SMELT_ARRAY_PROPS.with(|props| { if let Some(entry) = props.borrow_mut().entries.get_mut(&array.id()) { entry.props.retain(|(name, _)| *name != key); } }),
+            }
+        }
+        SmeltUnknown::Function(function) => if let Some(bag) = smelt_canonical_function_identity(function).0.properties.borrow().as_ref() { bag.remove(&*key); },
+        _ => {}
+    }
+    true
+}
+
+// @smelt:item-end
+
 // @smelt:item smelt_set_non_object_property when unknown
 /// The `TypeError` message for writing `key` on `target` in strict code, when
 /// `target` is a value that holds no property: an absent one, or a primitive.
