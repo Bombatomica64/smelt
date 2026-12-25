@@ -1,0 +1,12 @@
+1 b
+AttributeError: 'Partial' object has no attribute 'c'
+AttributeError: 'Partial' object has no attribute 'c'
+AttributeError: 'Partial' object has no attribute 'c'
+Partial(a=1, b='b', c=[3])
+Point(x=1, y=2) True False 1,2
+[Point(x=1, y=2), Point(x=3, y=4)] True 1
+Same(x=2) False True
+quiet 4 True
+Account(owner='a', balance=3) Doubled(owner='d', balance=11)
+a over 10
+Doubled(owner='d', balance=36) True

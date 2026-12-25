@@ -158,9 +158,9 @@ impl FunctionEmitter<'_> {
     /// `source` (`ListRouter<string>`), so its declared `handler: T` really
     /// takes a `String` there. Adapting a slot argument to the bare declared `T`
     /// instead rendered it as the erased carrier (`expected String, found
-    /// SmeltUnknown`). A receiver that pins nothing concretely (an erased
-    /// argument, a non-class source) keeps the declared type, which is what the
-    /// emitted method's Rust `T` then is.
+    /// SmeltUnknown`). An argument that is a type parameter in scope is that
+    /// parameter: inside `impl<K> Defaults<K>` the method of a `Registry<K>`
+    /// takes a `K`. A non-class source keeps the declared type.
     fn source_class_substituted_ty(&self, source: TypeId, declared: TypeId) -> TypeId {
         let Some(class) = self.class_for_type(source) else {
             return declared;
@@ -173,8 +173,7 @@ impl FunctionEmitter<'_> {
         if names.is_empty() {
             return declared;
         }
-        let bindings =
-            crate::generic_bindings::bind_class_type_params(self.mir, &names, source, self);
+        let bindings = crate::generic_bindings::bind_record_instantiation(self.mir, &names, source);
         crate::generic_bindings::substituted_type_id(self.mir, declared, &bindings)
             .unwrap_or(declared)
     }
@@ -240,7 +239,7 @@ impl FunctionEmitter<'_> {
     /// Whether the slot type `ty` is optional, and the function it then holds, if
     /// it is one: a class's method is the `reset` of an interface with `reset?():
     /// void`.
-    fn optional_callable(&self, ty: TypeId) -> (bool, Option<&smelt_hir::FunctionType>) {
+    pub(super) fn optional_callable(&self, ty: TypeId) -> (bool, Option<&smelt_hir::FunctionType>) {
         let (held, optional) = match self.mir.types.get(ty) {
             Some(Type::Optional(inner, _)) => (*inner, true),
             _ => (ty, false),
@@ -504,6 +503,10 @@ impl FunctionEmitter<'_> {
                         || self.callback_param_is_shared_reference(function_ty, index, *param)
                     {
                         Ok(RustExpr::path(format!("smelt_arg{index}")))
+                    } else if self.slot_takes_by_reference(source, method, index) {
+                        // A slot declared over a base's type parameter takes the
+                        // argument by reference at whatever type it is bound to.
+                        Ok(RustExpr::path(format!("&smelt_arg{index}")))
                     } else {
                         self.rendered_at_type(
                             &RustExpr::path(format!("smelt_arg{index}")).cloned_value(),
@@ -825,7 +828,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Return the MIR class described by a class type.
-    fn class_for_type(&self, ty: TypeId) -> Option<&MirClass> {
+    pub(super) fn class_for_type(&self, ty: TypeId) -> Option<&MirClass> {
         let Some(Type::Class { name, .. }) = self.mir.types.get(ty) else {
             return None;
         };

@@ -330,7 +330,9 @@ impl FunctionEmitter<'_> {
         // collapsed `None` encoding. A slot whose type has a `null` layer of
         // its own stores `null` there instead (`absent_value_at` below).
         // `undefined` in a `T | null` slot is a value of `T` the same way.
-        if let Some((tag, layered)) = self.absent_constant_tag(operand, target)
+        // Python has one absent value, which is the optional's own.
+        if self.absent_spelling() == AbsentSpelling::Undefined
+            && let Some((tag, layered)) = self.absent_constant_tag(operand, target)
             && !layered
             && let Some(Type::Optional(inner, _)) = self.mir.types.get(target)
             && self.optional_inner_preserves_erased_singletons(*inner)
@@ -493,6 +495,11 @@ impl FunctionEmitter<'_> {
             )
         {
             return self.value_truthy_expr(value_text, source);
+        }
+        if let Some(container) =
+            self.container_from_instance(value_text, (source, target), scope)?
+        {
+            return Ok(container);
         }
         if let Some(injected) = self.inject_union_value(value_text, source, target, scope)? {
             return Ok(injected);
@@ -1269,6 +1276,14 @@ impl FunctionEmitter<'_> {
                 if self.dict_uses_js_key_map(*key) {
                     return Ok(RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(
                         "if let SmeltUnknown::Object(smelt_values) = {smelt_owned_text} {{ SmeltJsMap::from_iter(smelt_values.into_iter().map(|(smelt_key, smelt_value)| ({key_text}, {item_text}))) }} else {{ SmeltJsMap::new() }}", smelt_owned_text = smelt_owned_text.delimited(), key_text = key_text.delimited(), item_text = item_text.delimited()
+                    ))));
+                }
+                // A record keyed by another type recovers through its own
+                // impl, which hands a carried dictionary back as it is.
+                if self.dict_uses_smelt_record(*key) {
+                    let target_text = self.rendered_type(target)?;
+                    return Ok(RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(
+                        "<{target_text} as SmeltFromUnknown>::smelt_from_unknown({smelt_owned_text})", smelt_owned_text = smelt_owned_text.delimited()
                     ))));
                 }
                 Ok(RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(

@@ -1192,31 +1192,35 @@ export function clear(xs: number[]): void { xs.length = 0; }
     }
 }
 
-/// `h` answers `None` for its `T`, so it is emitted erased. It asks whether the
-/// value is an `int`: a JavaScript number, which is what an `int` erases to
+/// One call gives `h` a function, which no Rust type parameter stands for, so
+/// it is emitted erased. It asks whether the value is an `int`: a JavaScript number, which is what an `int` erases to
 /// elsewhere, would answer that it is a `float`.
 #[test]
 fn an_int_argument_of_an_erased_parameter_stays_a_python_int() {
     let source = source_for_py(
         r#"
-from typing import TypeVar
+from typing import Callable, TypeVar
 
 T = TypeVar("T")
 
-def h(v: T | None) -> T | None:
+def h(v: T) -> T:
     if isinstance(v, int):
-        return None
+        print("int")
     return v
 
+def same(n: int) -> int:
+    return n
+
 def run() -> None:
+    f: Callable[[int], int] = same
+    h(f)
     h(3)
     h("a")
-    h(None)
 "#,
     );
 
     assert!(
-        rust_fn(&source, "h").starts_with("fn h(v: Option<SmeltUnknown>)"),
+        rust_fn(&source, "h").starts_with("fn h(v: SmeltUnknown)"),
         "{}",
         rust_fn(&source, "h")
     );
@@ -1233,7 +1237,7 @@ def run() -> None:
 fn an_instance_and_a_list_cross_an_erased_parameter_as_themselves() {
     let source = source_for_py(
         r#"
-from typing import TypeVar
+from typing import Callable, TypeVar
 
 T = TypeVar("T")
 
@@ -1241,12 +1245,15 @@ class Shape:
     def __init__(self, sides: int) -> None:
         self.sides = sides
 
-def h(v: T | None) -> T | None:
+def h(v: T) -> T:
     if isinstance(v, Shape):
-        return v
+        print(v.sides)
     if isinstance(v, list):
         return v
-    return None
+    return v
+
+def same(n: int) -> int:
+    return n
 
 def shape(v: Shape) -> Shape | None:
     return h(v)
@@ -1255,7 +1262,8 @@ def numbers(v: list[int]) -> list[int] | None:
     return h(v)
 
 def run() -> None:
-    h(None)
+    f: Callable[[int], int] = same
+    h(f)
     shape(Shape(3))
     numbers([1])
 "#,

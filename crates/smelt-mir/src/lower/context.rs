@@ -603,9 +603,11 @@ impl<'hir> LoweringCtx<'hir> {
     pub(super) fn error(&self, message: impl Into<String>, error_span: Option<Span>) -> LowerError {
         let mut message_text = message.into();
         if let Some(span_value) = error_span
-            && let Some(module) = usize::try_from(span_value.file.0)
-                .ok()
-                .and_then(|index| self.krate.modules.get(index))
+            && let Some(module) = self
+                .krate
+                .modules
+                .iter()
+                .find(|module| module.source.file == span_value.file)
         {
             message_text = format!("{message_text} at {}", module.source.path);
         }

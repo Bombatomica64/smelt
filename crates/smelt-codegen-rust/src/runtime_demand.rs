@@ -76,6 +76,14 @@ declare_needs! {
     ObjectIds,
     /// The insertion-ordered primitive-keyed `SmeltPrimSet<T>`.
     PrimSet,
+    /// A class whose instances answer `[Symbol.toStringTag]`, which
+    /// `Object.prototype.toString` and `console.log` show.
+    ClassTags,
+    /// A class that extends `Map` or `Set` (`crate::container_classes`).
+    ContainerClasses,
+    /// Every `Set` of the program is a `SmeltJsSet`, because one of them holds
+    /// members of a type parameter ([`a_set_is_generic_over_its_members`]).
+    OneSetStorage,
     /// `SmeltSlots`: the ordered entries every Map, Set, dict and record keeps.
     Slots,
     /// The panic route: a throw that cannot propagate a `Result`, and its recovery.
@@ -652,6 +660,11 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // The checked read indexes the identity-bearing list it is handed.
     (Need::PythonListRead, &[Need::PyException, Need::SmeltList]),
     (Need::PrimSet, &[Need::ObjectIds, Need::Slots]),
+    (
+        Need::ContainerClasses,
+        &[Need::ClassTags, Need::Unknown, Need::JsString],
+    ),
+    (Need::ClassTags, &[Need::JsString]),
     (Need::GlobalRegexp, &[Need::Unknown]),
     (
         Need::DepRegress,
@@ -945,7 +958,69 @@ fn asks_type_argument(
     holds(|ty| matches!(ty, Type::TypeParam { .. }))
         && (holds(|ty| matches!(ty, Type::PyValue))
             || asks_python_class(blocks)
-            || writes_type_param_text(mir, locals, blocks))
+            || writes_type_param_text(mir, locals, blocks)
+            || raises_type_param_key(mir, locals, blocks))
+}
+
+/// Whether a missing dict key a body looks up is, or holds, one of a type
+/// parameter: the `KeyError` it raises carries the key's text.
+fn raises_type_param_key(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> bool {
+    assigned_values(blocks).any(|value| {
+        matches!(
+            value,
+            Rvalue::PythonDictRead { key, .. } | Rvalue::DictPop { key, default: None, .. }
+                if reads_type_param(mir, locals, key)
+        )
+    })
+}
+
+/// Whether a Python body compares values that are, or hold, one of a type
+/// parameter: `==`, `is`, or the search `in` and `list.index` make.
+///
+/// Asked only of a program with a generic class, whose bodies always spell the
+/// parameter; a generic function that compares its `T` is erased.
+fn compares_type_param(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> bool {
+    let holds_param = |operand: &Operand| reads_type_param(mir, locals, operand);
+    mir.classes
+        .iter()
+        .any(|class| !class.type_params.is_empty())
+        && assigned_values(blocks).any(|value| {
+            if let Rvalue::Binary { op, lhs, rhs } = value {
+                let read =
+                    |operand| crate::generic_inspection::inspected_type(mir, locals, operand);
+                let two_instantiations = read(lhs).zip(read(rhs)).is_some_and(|(left, right)| {
+                    crate::emitter::python_value::instantiates_one_class_twice(mir, left, right)
+                });
+                return crate::generic_inspection::is_equality(*op)
+                    && (holds_param(lhs) || holds_param(rhs) || two_instantiations);
+            }
+            if let Rvalue::ListContains { item, .. }
+            | Rvalue::ListCount { item, .. }
+            | Rvalue::ListIndex { item, .. }
+            | Rvalue::ListRemove { item, .. }
+            | Rvalue::ListSearch { item, .. }
+            | Rvalue::TupleContains { item, .. } = value
+            {
+                return holds_param(item);
+            }
+            false
+        })
+}
+
+/// Whether `operand` reads a value that is or holds one of a type parameter,
+/// or a part of such a value.
+fn reads_type_param(mir: &Mir, locals: &[LocalDecl], operand: &Operand) -> bool {
+    let local = match operand.place() {
+        Some(
+            Place::Local(local)
+            | Place::Field { base: local, .. }
+            | Place::Index { base: local, .. },
+        ) => local,
+        Some(Place::Global { .. }) | None => return false,
+    };
+    local_type(locals, *local)
+        .and_then(|ty| mir.types.get(ty))
+        .is_some_and(|ty| type_holds(mir, ty, |found| matches!(found, Type::TypeParam { .. })))
 }
 
 /// Whether a body asks which class a value is of when it runs.
@@ -963,19 +1038,7 @@ fn asks_python_class(blocks: &[BasicBlock]) -> bool {
 /// Whether a body asks the Python text of a value that is, or holds, one of a
 /// type parameter.
 fn writes_type_param_text(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> bool {
-    let holds_param = |operand: &Operand| {
-        let local = match operand.place() {
-            Some(
-                Place::Local(local)
-                | Place::Field { base: local, .. }
-                | Place::Index { base: local, .. },
-            ) => local,
-            Some(Place::Global { .. }) | None => return false,
-        };
-        local_type(locals, *local)
-            .and_then(|ty| mir.types.get(ty))
-            .is_some_and(|ty| type_holds(mir, ty, |found| matches!(found, Type::TypeParam { .. })))
-    };
+    let holds_param = |operand: &Operand| reads_type_param(mir, locals, operand);
     assigned_values(blocks).any(|value| {
         if let Rvalue::PyStr { value: text_of } | Rvalue::PyRepr { value: text_of } = value {
             return holds_param(text_of);
@@ -989,10 +1052,20 @@ fn writes_type_param_text(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]
 
 /// Every value a statement of a body assigns.
 fn assigned_values(blocks: &[BasicBlock]) -> impl Iterator<Item = &Rvalue> {
-    blocks
-        .iter()
-        .flat_map(|block| &block.statements)
-        .filter_map(Statement::value)
+    blocks.iter().flat_map(|block| {
+        let checked = match &block.terminator {
+            Some(Terminator::Call {
+                callee: Callee::Op(value, _),
+                ..
+            }) => Some(&**value),
+            _ => None,
+        };
+        block
+            .statements
+            .iter()
+            .filter_map(Statement::value)
+            .chain(checked)
+    })
 }
 
 /// Whether `ty` is, or holds, a type `wanted` accepts.
@@ -1204,6 +1277,9 @@ impl RuntimeDemand {
                 demand.add(Need::StringToNumber);
             }
         }
+        if !crate::object_text::object_text_classes(mir).is_empty() {
+            demand.add(Need::PyRepr);
+        }
         // A class's `__str__`/`__repr__` is called through its `SmeltPyRepr`
         // impl, which cannot answer an error; a raising one re-raises through
         // the panic route.
@@ -1330,6 +1406,16 @@ impl RuntimeDemand {
             demand.scan_types(mir, &with_unions);
             demand.close();
         }
+        // The `SmeltPyTyped` impl of a generic class prints and compares the
+        // values of its type parameters.
+        if demand.has(Need::PyValue)
+            && mir
+                .classes
+                .iter()
+                .any(|class| !class.type_params.is_empty())
+        {
+            demand.add(Need::PyTypedParams);
+        }
         // A dict whose key space is neither a JS map's nor a record's renders as
         // `indexmap::IndexMap`: a leaf need, added after the closure.
         if reachable.ids().any(|id| {
@@ -1449,7 +1535,9 @@ impl RuntimeDemand {
         blocks: &[BasicBlock],
         return_ty: smelt_hir::TypeId,
     ) {
-        if asks_type_argument(mir, locals, blocks, return_ty) {
+        if asks_type_argument(mir, locals, blocks, return_ty)
+            || (language == smelt_hir::Language::Python && compares_type_param(mir, locals, blocks))
+        {
             self.add(Need::PyTypedParams);
         }
         self.scan_body(mir, locals, blocks, return_ty);
@@ -1597,6 +1685,12 @@ impl RuntimeDemand {
 
     /// Records what the shape of the program's declarations demands.
     fn scan_declarations(&mut self, mir: &Mir, generics: GenericsCarrier) {
+        if crate::container_classes::some_class_is_tagged(mir) {
+            self.add(Need::ClassTags);
+        }
+        if !mir.container_classes.is_empty() {
+            self.add(Need::ContainerClasses);
+        }
         if !mir.accessor_fields.is_empty() {
             self.add(Need::Accessors);
         }
@@ -1693,6 +1787,11 @@ impl RuntimeDemand {
         if a_set_holds_both_absences(mir, reachable) {
             self.add(Need::NestedAbsence);
         }
+        let one_set_storage = a_set_is_generic_over_its_members(mir, reachable);
+        if one_set_storage {
+            self.add(Need::OneSetStorage);
+        }
+        let record_keys = crate::record_keys::RecordKeys::of(mir);
         for ty in reachable.ids().filter_map(|id| mir.types.get(id)) {
             if let Type::Dict(key, _) | Type::JsMap(key, _) = ty
                 && matches!(mir.types.get(*key), Some(Type::Optional(..)))
@@ -1740,7 +1839,7 @@ impl RuntimeDemand {
                     // A `Set` of non-primitives is `SmeltJsSet`, whose membership
                     // projects elements through `IntoSmeltUnknown`.
                     // A function is its own identity and is not erased.
-                    if module_hash_set_key_safe(mir, *item) {
+                    if !one_set_storage && module_hash_set_key_safe(mir, *item) {
                         self.add(Need::PrimSet);
                     } else if matches!(mir.types.get(*item), Some(Type::Function(_))) {
                         self.add(Need::JsKeyed);
@@ -1771,7 +1870,7 @@ impl RuntimeDemand {
                 Type::String => self.add(Need::JsString),
                 Type::Tuple(items) if items.len() >= 3 => self.add(Need::WideTuple),
                 Type::Symbol | Type::PropKey => self.add(Need::Symbol),
-                Type::Dict(key, _) if smelt_mir::shared_storage::dict_key_uses_smelt_record(&mir.types, *key) => {
+                Type::Dict(key, _) if record_keys.use_smelt_record(&mir.types, *key) => {
                     self.add(Need::Record);
                 }
                 // A dict keyed by identity or SameValueZero is a `SmeltJsMap`
@@ -2819,6 +2918,26 @@ fn indexes_a_bigint_view(mir: &Mir, locals: &[LocalDecl], base: LocalId) -> bool
         matches!(mir.types.get(ty), Some(Type::Class { name, .. })
             if mir.symbols.get(*name).is_some_and(|text| matches!(text, "BigInt64Array" | "BigUint64Array")))
     })
+}
+
+/// Whether some `Set` of the program holds members of a type parameter
+/// (`Set<T>`, `Set<T | undefined>`).
+///
+/// Its Rust type is written once, for every `T`, so it is a `SmeltJsSet`. The
+/// same set is a `Set<string>` where `T` is `string`, and must have the same
+/// Rust type there: the two names are one object.
+fn a_set_is_generic_over_its_members(mir: &Mir, reachable: &ReachableTypes) -> bool {
+    fn names_a_param(mir: &Mir, member: smelt_hir::TypeId) -> bool {
+        match mir.types.get(member) {
+            Some(Type::TypeParam { .. }) => true,
+            Some(Type::Optional(inner, _)) => names_a_param(mir, *inner),
+            Some(Type::Union(arms)) => arms.iter().any(|arm| names_a_param(mir, *arm)),
+            _ => false,
+        }
+    }
+    reachable.ids().any(
+        |id| matches!(mir.types.get(id), Some(Type::Set(member)) if names_a_param(mir, *member)),
+    )
 }
 
 /// Whether some `Set` of the program can have both `null` and `undefined` as

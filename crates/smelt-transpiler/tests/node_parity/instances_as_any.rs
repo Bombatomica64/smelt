@@ -68,6 +68,26 @@ fn untyped_delete_reaches_instance() -> TestResult {
     verified_program("untyped_delete_reaches_instance", &[]).map(drop)
 }
 
+/// `Reflect.deleteProperty` of an untyped, typed, listed and proxied object,
+/// called and read as a value; the receiver of a `delete` is read once.
+#[test]
+fn reflect_delete_property() -> TestResult {
+    verified_program("reflect_delete_property", &[]).map(drop)
+}
+
+/// A `delete` answers `true` for a key that is not there, and one through `any`
+/// empties an array's slot and takes a named property of an array or a function.
+#[test]
+fn delete_answers() -> TestResult {
+    verified_program("delete_answers", &[]).map(drop)
+}
+
+/// A sealed or frozen object keeps the property `Reflect.deleteProperty` names.
+#[test]
+fn reflect_delete_sealed() -> TestResult {
+    verified_program("reflect_delete_sealed", &[]).map(drop)
+}
+
 /// Rule: a spread, `Object.assign` and an object rest copy the own properties of an
 /// instance into a plain object.
 ///
@@ -92,4 +112,18 @@ fn typed_handle_on_untyped_instance() -> TestResult {
 #[test]
 fn an_instance_held_as_any_is_iterated_by_its_class() -> TestResult {
     verified_program("instances_iterated_as_any", &[]).map(drop)
+}
+
+/// `{ ...o }` and `{ ...rest }` of an instance, a generic one, a frozen object and a
+/// plain one: what a property holds is one object, seen by the copy and the source.
+#[test]
+fn copies_share_parts() -> TestResult {
+    verified_program("copies_share_parts", &[]).map(drop)
+}
+
+/// A write through `any` to a dictionary in a list, a `Map` or another dictionary
+/// reaches the typed holder of that dictionary.
+#[test]
+fn dictionaries_in_containers_as_any() -> TestResult {
+    verified_program("dictionaries_in_containers_as_any", &[]).map(drop)
 }

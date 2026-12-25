@@ -125,21 +125,31 @@ class Counter:
     )
 }
 
+/// The subclass gets a value of its own, which starts absent.
 #[test]
-fn store_through_a_subclass_is_refused() -> TestResult {
-    let message = refusal(py!(r"
+fn a_store_through_a_subclass_gives_it_storage() -> TestResult {
+    let source = py!(r"
 class Base:
     count = 0
 
 class Child(Base):
     pass
 
+class Other(Base):
+    pass
+
 def main() -> None:
     Child.count = 3
-"))?;
+");
+    let mut ctx = HirCtx::new();
+    lower_module(source, &mut ctx)?;
     ensure(
-        message.contains("storing `count` through `Child`"),
-        format!("expected the per-subclass diagnostic, got {message}"),
+        has_storage(&ctx, "Child", "count")? && !has_storage(&ctx, "Base", "count")?,
+        "the class of the store has storage, the one whose value never changes has none",
+    )?;
+    ensure(
+        !has_storage(&ctx, "Other", "count").unwrap_or(false),
+        "a class that is given no value has none",
     )
 }
 
@@ -245,10 +255,11 @@ class Same(Shape):
     ensure_constructor(source, "Shape", &["side", "area"], &[])
 }
 
-/// One live value cannot also be an instance's or a subclass's own.
+/// A value a subclass gives anew is its own: a store through the class above
+/// does not reach it.
 #[test]
-fn a_value_stored_through_the_class_and_given_anew_below_is_refused() -> TestResult {
-    let message = refusal(py!(r"
+fn a_store_through_the_class_does_not_reach_a_value_given_anew_below() -> TestResult {
+    let source = py!(r"
 class Config:
     debug: bool = False
 
@@ -256,10 +267,12 @@ class Sub(Config):
     debug: bool = True
 
 Config.debug = True
-"))?;
+");
+    let mut ctx = HirCtx::new();
+    lower_module(source, &mut ctx)?;
     ensure(
-        message.contains("`Config.debug` is stored through the class"),
-        format!("got: {message}"),
+        has_storage(&ctx, "Config", "debug")? && !has_storage(&ctx, "Sub", "debug")?,
+        "the class of the store has storage, the one whose value never changes has none",
     )
 }
 

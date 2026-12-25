@@ -41,6 +41,8 @@ mod operand_order;
 mod optional_call;
 /// Lvalue (place) lowering for assignment targets.
 mod place;
+/// One storage for a field that a subclass declares again.
+mod redeclared_fields;
 /// The lexical control-scope stack (loops, `try` regions) and block cursor.
 mod scope;
 /// Statement, block, and control-flow terminator lowering.
@@ -303,8 +305,8 @@ struct HelperTypes {
 /// - lowering an item function or module body fails (e.g. an index does not fit
 ///   in the target integer width, or a referenced local/block/type cannot be
 ///   resolved during lowering).
-pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
-    let hir_errors = smelt_hir::validate(krate);
+pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
+    let hir_errors = smelt_hir::validate(source);
     if !hir_errors.is_empty() {
         return Err(hir_errors
             .into_iter()
@@ -315,6 +317,9 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
             .collect());
     }
 
+    let shared = redeclared_fields::share_redeclared_fields(source);
+    let krate = shared.as_ref();
+
     // From here on a name is what JavaScript reports, no longer a key.
     let mut names = krate.names.clone();
     for (class, name) in &krate.class_js_names {
@@ -324,6 +329,7 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     // Carry FileId -> path across the HIR/MIR boundary so a later diagnostic
     // can name its source file; see `Mir::file_paths`.
     mir.accessor_fields.clone_from(&krate.accessor_fields);
+    mir.container_classes.clone_from(&krate.container_classes);
     mir.stored_getters = crate::GetterNames::stored(krate);
     mir.declared_getters = crate::GetterNames::declared(krate);
     mir.keyed_record_reads.clone_from(&krate.keyed_record_reads);
@@ -811,6 +817,10 @@ fn lower_class_table_entry(
                     .get(method)
                     .copied()
                     .map(|function| crate::MirClassProtocol::Repr { method: function }),
+                smelt_hir::ClassProtocol::ObjectRepr { name } => {
+                    Some(crate::MirClassProtocol::ObjectRepr { name: *name })
+                }
+                smelt_hir::ClassProtocol::PyEnum => Some(crate::MirClassProtocol::PyEnum),
                 smelt_hir::ClassProtocol::PyException { builtin_base, args } => item_functions
                     .get(args)
                     .copied()
@@ -1153,6 +1163,9 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // Requires: normalized types. Establishes: every type an inherited member
     // copy is emitted at is in the table, so its declaration is emitted.
     passes::inherited_types::intern_inherited_member_types(mir);
+    // Requires: final types. Establishes: a method a class holds as its own is
+    // typed in that class, also when its body is a generic base's.
+    passes::inherited_types::retype_filed_base_methods(mir);
     // Requires: every type the program spells is in the table. Establishes: a
     // static call states one type argument per type parameter of its callee, in
     // order, each the spelled type where there is one.

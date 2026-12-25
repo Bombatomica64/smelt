@@ -67,6 +67,8 @@ fn validate_member_ids(mir: &Mir, errors: &mut Vec<ValidationError>) {
                 | MirClassProtocol::Str { method }
                 | MirClassProtocol::Repr { method } => check("protocol method", *method),
                 MirClassProtocol::PyException { args, .. } => check("protocol method", *args),
+                MirClassProtocol::ObjectRepr { .. } => {}
+                MirClassProtocol::PyEnum => {}
             }
         }
     }

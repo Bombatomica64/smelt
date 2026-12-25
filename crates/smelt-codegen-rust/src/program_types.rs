@@ -15,9 +15,9 @@ use crate::classes::{
     interface_type_params_text, materialized_static_value, type_holds_function,
 };
 use crate::derive_impls::{
-    class_is_json_serializable, derive_generics_text, emit_clone_impl_for_value_class,
-    emit_debug_impl_for_storage_type, emit_default_impl_for_storage_type,
-    emit_partial_eq_impl_for_value_class, interface_is_json_serializable, type_supports_partial_eq,
+    class_is_json_serializable, emit_clone_impl_for_value_class, emit_debug_impl_for_storage_type,
+    emit_default_impl_for_storage_type, emit_partial_eq_impl_for_value_class,
+    interface_is_json_serializable, type_supports_partial_eq,
 };
 use crate::emitter::record_absence::listed_param;
 use crate::emitter::record_coercion::{
@@ -294,10 +294,12 @@ fn emit_interface_type(
         emit_debug_impl_for_storage_type(writer, &name, &impl_generics, &type_params);
     }
     if needs_bounded_impls {
-        let default_generics = derive_generics_text(
-            &interface_param_idents,
-            classes::generated_type_param_bounds(context.demand()),
-        );
+        let default_generics = classes::default_impl_generics_text(
+            mir,
+            context,
+            interface.name,
+            interface.type_params.iter().map(|param| param.name),
+        )?;
         emit_default_impl_for_storage_type(
             writer,
             mir,
@@ -475,7 +477,18 @@ fn emit_class_type(
     let supports_partial_eq = fields
         .iter()
         .all(|field| type_supports_partial_eq(mir, context, field.ty, &mut Vec::new()));
-    let partial_eq_derive = if supports_partial_eq {
+    // A dataclass with an attribute its `__eq__` leaves out
+    // (`crate::dataclass_equality`) writes its `PartialEq` by hand.
+    let compared_names: Option<Vec<String>> =
+        crate::dataclass_equality::compared_fields(mir, class.name)
+            .filter(|compared| compared.len() != fields.len())
+            .map(|compared| {
+                compared
+                    .iter()
+                    .map(|field| context.names().field_text(mir, field.name))
+                    .collect()
+            });
+    let partial_eq_derive = if supports_partial_eq && compared_names.is_none() {
         ", PartialEq"
     } else {
         ""
@@ -566,14 +579,16 @@ fn emit_class_type(
     if has_function_field || is_generic || identity.is_some() {
         let phantom_args = class_param_idents.join(", ");
         // The generated bound set, plus the field-type `where` clause the
-        // emitter adds. See `derive_generics_text` for why both are needed,
+        // emitter adds. See `classes::default_impl_generics_text` for why both are needed,
         // and `classes::GENERATED_TYPE_PARAM_BOUNDS` for why the set is the
         // full one rather than the derive-equivalent `T: Default`.
         let default_generics = if is_generic {
-            derive_generics_text(
-                &class_param_idents,
-                classes::generated_type_param_bounds(context.demand()),
-            )
+            classes::default_impl_generics_text(
+                mir,
+                context,
+                class.name,
+                class.type_params.iter().map(|param| param.name),
+            )?
         } else {
             impl_generics.clone()
         };
@@ -619,6 +634,7 @@ fn emit_class_type(
     // `TrieRouter<T> { root: Node<T> }` needs `Node<T>: Clone`, which pulls
     // the whole generated bound set — a requirement of `Node`, not of
     // `TrieRouter`, and one only its own use sites can discharge.
+    let value_field_types = field_types.clone();
     if !derives_clone {
         let mut field_names = fields
             .iter()
@@ -638,7 +654,7 @@ fn emit_class_type(
             &impl_field_types,
             true,
         );
-        if supports_partial_eq {
+        if supports_partial_eq && compared_names.is_none() {
             emit_partial_eq_impl_for_value_class(
                 writer,
                 &name,
@@ -649,6 +665,22 @@ fn emit_class_type(
             );
         }
     }
+    if let Some(compared) = compared_names.filter(|_| supports_partial_eq) {
+        let compared_types: Vec<crate::rust::RustType> = fields
+            .iter()
+            .zip(value_field_types)
+            .filter(|(field, _)| compared.contains(&context.names().field_text(mir, field.name)))
+            .map(|(_, ty)| ty)
+            .collect();
+        emit_partial_eq_impl_for_value_class(
+            writer,
+            &name,
+            &type_params,
+            &type_params,
+            &compared,
+            &compared_types,
+        );
+    }
     if !class.static_fields.is_empty() {
         writer.block(
             format!("impl{impl_generics} {name}{type_params}"),
@@ -658,7 +690,7 @@ fn emit_class_type(
                     let field_ty = FunctionEmitter::type_text_for_with_scoped_type_params(
                         mir,
                         context,
-                        field.ty,
+                        classes::static_accessor_ty(mir, field),
                         &TypeSubstitution::lexical(&scoped_type_params),
                     )
                     .unwrap_or_else(|_| "SmeltUnknown".to_owned());

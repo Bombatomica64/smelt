@@ -129,6 +129,43 @@ impl ModuleBuilder<'_> {
         found.map(|absence| (absence, present))
     }
 
+    /// The type of a generic call's value: `declared`, the callee's return
+    /// type, under what its arguments `solved`.
+    ///
+    /// A parameter no argument speaks about is what the `slot` the value goes
+    /// in says (`e: Seq[int] = Seq.empty()`), as for a construction. An
+    /// instance of a class still open then is one of no static type, as
+    /// `Stack()` is.
+    fn call_result(&mut self, declared: TypeId, mut solved: Instantiation, slot: Option<TypeId>, span: Span) -> TypeId {
+        if !self.mentions_unbound(declared, &solved) {
+            return self.instantiate(declared, &solved);
+        }
+        let class = match self.ctx.krate.types.get(declared) {
+            Some(Type::Class { name, .. }) => Some(*name),
+            _ => None,
+        };
+        let taken = match (class, slot) {
+            (Some(name), Some(slot_ty)) => self.slot_of_class(slot_ty, name),
+            _ => slot.filter(|slot_ty| !self.holds_free_type_param(*slot_ty)),
+        };
+        let mut open = Instantiation::new(solved.params.iter().copied().filter(|param| solved.binding(*param).is_none()).collect());
+        if let Some(slot_ty) = taken {
+            self.collect_type_evidence(declared, slot_ty, EvidencePosition::Exact, &mut open);
+            self.solve_type_evidence(&mut open);
+        }
+        if let Some(name) = class {
+            let owner = self.ctx.krate.symbols.get(name).unwrap_or_default().to_owned();
+            for param in open.params.clone() {
+                if open.binding(param).is_none() {
+                    let unknown = self.python_value(smelt_hir::ErasureReason::UnfilledGeneric, span, &owner);
+                    open.bound.insert(param, unknown);
+                }
+            }
+        }
+        solved.bound.extend(open.bound);
+        self.instantiate(declared, &solved)
+    }
+
     /// Whether `ty`, written in the instantiated declaration, still mentions a
     /// parameter `instantiation` has not bound.
     fn mentions_unbound(&self, ty: TypeId, instantiation: &Instantiation) -> bool {
@@ -147,17 +184,17 @@ impl ModuleBuilder<'_> {
     /// The walk descends where the two types have one shape; where they do
     /// not, nothing is learned and the later argument check decides.
     fn collect_type_evidence(
-        &self,
+        &mut self,
         declared: TypeId,
         supplied: TypeId,
         position: EvidencePosition,
         instantiation: &mut Instantiation,
     ) {
         let types = &self.ctx.krate.types;
-        let (Some(declared_ty), Some(supplied_ty)) = (types.get(declared), types.get(supplied)) else {
+        let (Some(declared_ty), Some(supplied_ty)) = (types.get(declared).cloned(), types.get(supplied).cloned()) else {
             return;
         };
-        match (declared_ty, supplied_ty) {
+        match (&declared_ty, &supplied_ty) {
             (Type::TypeParam { name }, _) => {
                 if instantiation.params.contains(name) {
                     instantiation.found.push((*name, position, supplied));
@@ -167,7 +204,7 @@ impl ModuleBuilder<'_> {
                 self.collect_type_evidence(*declared_item, *supplied_item, position, instantiation);
             }
             (Type::Optional(declared_item, _), absent) if absent.is_bare_absent() => {
-                if let Some(Type::TypeParam { name }) = types.get(*declared_item)
+                if let Some(Type::TypeParam { name }) = self.ctx.krate.types.get(*declared_item)
                     && instantiation.params.contains(name)
                 {
                     instantiation.absent.push((*name, supplied));
@@ -206,6 +243,14 @@ impl ModuleBuilder<'_> {
                 }
                 self.collect_type_evidence(declared_fn.return_ty, supplied_fn.return_ty, position, instantiation);
             }
+            // An instance can store what a parameter of its class types, as a
+            // list can.
+            (Type::Class { name, args }, Type::Class { .. }) => {
+                let seen = self.arguments_at(supplied, *name);
+                for (declared_arg, supplied_arg) in args.iter().zip(seen.unwrap_or_default()) {
+                    self.collect_type_evidence(*declared_arg, supplied_arg, EvidencePosition::Exact, instantiation);
+                }
+            }
             _ => {}
         }
     }
@@ -217,7 +262,7 @@ impl ModuleBuilder<'_> {
     /// receives is what that callback accepts. Evidence the binding does not
     /// satisfy is not dropped: the argument it came from then fails the check
     /// against its instantiated parameter.
-    fn solve_type_evidence(&self, instantiation: &mut Instantiation) {
+    fn solve_type_evidence(&mut self, instantiation: &mut Instantiation) {
         for param in instantiation.params.clone() {
             let at = |wanted: EvidencePosition| {
                 instantiation
@@ -246,7 +291,7 @@ impl ModuleBuilder<'_> {
     ///
     /// `ty` would join `1` and `"x"` to the new union `int | str`; only a union
     /// one of the arguments already has is found here.
-    fn common_type(&self, types: &[TypeId]) -> Option<TypeId> {
+    fn common_type(&mut self, types: &[TypeId]) -> Option<TypeId> {
         types
             .iter()
             .copied()
@@ -260,40 +305,40 @@ impl ModuleBuilder<'_> {
     /// code generator upcasts it to the base's handle, as it does for
     /// `b: Base = Leaf()`). A union is one when each of its arms is, with the
     /// representation the arm already has.
-    pub(crate) fn is_value_of(&self, value: TypeId, target: TypeId) -> bool {
+    pub(crate) fn is_value_of(&mut self, value: TypeId, target: TypeId) -> bool {
         if value == target {
             return true;
         }
         let types = &self.ctx.krate.types;
-        match (types.get(target), types.get(value)) {
+        let (Some(target_ty), Some(value_ty)) = (types.get(target).cloned(), types.get(value).cloned()) else {
+            return false;
+        };
+        match (&target_ty, &value_ty) {
             // Anything goes into an `Any`, and an `Any` is accepted anywhere
             // and checked where it is read ([`Self::at_dynamic_slot`]).
-            (Some(Type::PyValue), _) | (_, Some(Type::PyValue)) => true,
+            (Type::PyValue, _) | (_, Type::PyValue) => true,
             // A `bool` is an `int`, and either one goes where a `float` is
             // declared, as the `float` it equals ([`Self::number_at_slot`]).
-            (Some(Type::PyInt), Some(Type::Bool)) | (Some(Type::Float), Some(Type::Bool | Type::PyInt)) => true,
-            (Some(Type::Optional(inner, _)), value_ty) => {
-                value_ty.is_some_and(Type::is_bare_absent)
+            (Type::PyInt, Type::Bool) | (Type::Float, Type::Bool | Type::PyInt) => true,
+            (Type::Optional(inner, _), _) => {
+                value_ty.is_bare_absent()
                     || self.is_value_of(value, *inner)
-                    || matches!(value_ty, Some(Type::Optional(payload, _))
-                        if self.has_int_at_float(*payload, *inner) && self.is_value_of(*payload, *inner))
+                    || matches!(value_ty, Type::Optional(payload, _)
+                        if self.has_int_at_float(payload, *inner) && self.is_value_of(payload, *inner))
             }
             // A tuple is one when each of its items is. Asked before the next
             // arm, which one `int` at a `float` is enough for, whatever the
             // other items are.
-            (Some(Type::Tuple(slots)), Some(Type::Tuple(items))) => {
+            (Type::Tuple(slots), Type::Tuple(items)) => {
                 slots.len() == items.len() && items.iter().zip(slots).all(|(item, slot)| self.is_value_of(*item, *slot))
             }
             _ if self.has_int_at_float(value, target) => true,
-            (target_ty, Some(Type::Union(arms))) => arms.iter().all(|arm| {
-                let widens = self.number_part(target, *arm).is_some() && target_ty != Some(&Type::Float);
+            (_, Type::Union(arms)) => arms.iter().all(|arm| {
+                let widens = self.number_part(target, *arm).is_some() && target_ty != Type::Float;
                 !widens && self.is_value_of(*arm, target)
             }),
-            (Some(Type::Union(arms)), _) => arms.iter().any(|arm| self.is_value_of(value, *arm)),
-            (
-                Some(Type::Class { name: base, args: base_args }),
-                Some(Type::Class { name: leaf, args: leaf_args }),
-            ) => base_args.is_empty() && leaf_args.is_empty() && self.class_extends(*leaf, *base),
+            (Type::Union(arms), _) => arms.iter().any(|arm| self.is_value_of(value, *arm)),
+            (Type::Class { name: base, args }, Type::Class { .. }) => self.arguments_at(value, *base).as_ref() == Some(args),
             _ => false,
         }
     }
@@ -301,13 +346,13 @@ impl ModuleBuilder<'_> {
     /// Whether a value of type `value` equals an item of type `item` exactly
     /// when the two are the same once converted. An `int` among `float`s is
     /// not: `2**53 + 1` rounds to a `float` it does not equal.
-    pub(crate) fn is_same_item(&self, value: TypeId, item: TypeId) -> bool {
+    pub(crate) fn is_same_item(&mut self, value: TypeId, item: TypeId) -> bool {
         self.is_value_of(value, item) && !self.has_int_at_float(value, item)
     }
 
     /// Whether a value of type `needle` can be looked up among items of type
     /// `item`: it is one, or it is an optional of one, whose `None` is no item.
-    pub(crate) fn is_lookup_of(&self, needle: TypeId, item: TypeId) -> bool {
+    pub(crate) fn is_lookup_of(&mut self, needle: TypeId, item: TypeId) -> bool {
         self.is_same_item(needle, item)
             || matches!(self.ctx.krate.types.get(needle), Some(Type::Optional(inner, _)) if *inner == item)
     }

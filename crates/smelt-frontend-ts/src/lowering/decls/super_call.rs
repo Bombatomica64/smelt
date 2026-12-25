@@ -190,8 +190,9 @@ impl ModuleBuilder<'_> {
         } else {
             self.base_constructor_params(base, &base_args, usize::from(base_frame.is_some()))
         };
+        let hints = params.types.iter().copied().map(Some).collect::<Vec<_>>();
         let mut arguments =
-            self.declared_arguments(&params, &call.arguments, &[], call.span, body)?;
+            self.declared_arguments(&params, &call.arguments, &hints, call.span, body)?;
         if error_base {
             self.lower_error_base_super_call(
                 &base_name, &arguments, this_local, class_ty, class_text, span, body,

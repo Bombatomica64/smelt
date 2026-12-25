@@ -13,7 +13,7 @@ pub enum Item {
     /// A function item.
     Function(Function),
     /// A class item.
-    Class(Class),
+    Class(Box<Class>),
     /// An interface item.
     Interface(Interface),
     /// A type alias item.
@@ -81,6 +81,9 @@ pub enum ClassKind {
     DataclassLike {
         /// Whether the dataclass is frozen.
         frozen: bool,
+        /// The fields its generated `__eq__` compares, in order: those with no
+        /// `compare=False`. `None` when it generates none (`eq=False`).
+        compared: Option<Vec<Symbol>>,
     },
 }
 
@@ -263,6 +266,15 @@ pub enum ClassProtocol {
         /// Method implementing the protocol.
         method: ItemId,
     },
+    /// A Python class that leaves its `__repr__` to `object`: an instance is
+    /// shown as `<app.Engine object at 0x7f3c5a1b2d90>`.
+    ObjectRepr {
+        /// The class's qualified name after its module's (`app.Outer.Inner`).
+        name: Symbol,
+    },
+    /// A Python `Enum`: every instance is one of the class's constants, and no
+    /// two of them are equal.
+    PyEnum,
     /// A Python exception class: an instance can be raised, caught by an
     /// `except` naming the class or any base, and recovered from the caught
     /// exception (`docs/design/python-exceptions.md`). The class's chain is its

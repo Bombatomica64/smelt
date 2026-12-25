@@ -630,7 +630,7 @@ impl ModuleBuilder<'_> {
             if targets.len() != 1 {
                 return None;
             }
-            let narrowed = self.intern_type(Type::Class { name: class, args: Vec::new() });
+            let narrowed = self.leaf_type(base_ty, class, self.span(call.range()));
             return Some(NarrowingFacts { then_facts: vec![(NarrowKey::Local(local), narrowed)], else_facts: Vec::new() });
         }
         match self.ctx.krate.types.get(base_ty) {

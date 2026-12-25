@@ -1325,7 +1325,7 @@ impl ModuleBuilder<'_> {
                     .filter_map(|imp| this.implements_reference(imp).transpose())
                     .collect::<Result<Vec<_>, _>>()?;
                 this.inject_error_marker_fields(base, class_span, &mut fields);
-                let class_item = Item::Class(Class {
+                let class_item = Item::Class(Box::new(Class {
                     name: class_name,
                     span: this.span(class.span.start, class.span.end),
                     kind: if class.r#abstract {
@@ -1348,7 +1348,7 @@ impl ModuleBuilder<'_> {
                     extra_bases: Vec::new(),
                     statics_of: None,
                     own_methods,
-                });
+                }));
                 let item = this.declare_item(&class_source_name, class_item);
                 if let Some(evaluation) = &evaluation {
                     this.finish_evaluation_statics(
@@ -1508,12 +1508,13 @@ impl ModuleBuilder<'_> {
         // boxed primitive wrappers, …) is a legitimate base even though it is not a
         // source-declared class: `smelt_stdlib::host_object` gives it a concrete
         // constructed identity, so `class File extends Blob {}` resolves the same
-        // way the error/collection builtins below do. Keying on the shared registry
-        // covers modeled host constructors; the error and collection builtins below
-        // are a hard-coded name list kept alongside it.
+        // way the error builtins below do. Keying on the shared registry covers modeled
+        // host constructors; the error classes and `Date` are listed beside it.
+        // `Map` and `Set` are classes of the crate (`container_classes`).
         let allowed_builtin = smelt_stdlib::host_object_by_class(name).is_some()
             || smelt_stdlib::is_error_class_name(name)
-            || matches!(name, "Date" | "Map" | "ReadonlyMap" | "Set" | "ReadonlySet");
+            || self.container_base(name).is_some()
+            || name == "Date";
         if !allowed_builtin
             && !self.classes.contains(name)
             && !self.names_import_value(name)
@@ -1543,7 +1544,9 @@ impl ModuleBuilder<'_> {
         // so every inherited field and method was silently dropped (`E0609`).
         // The resolution is the identity for a local, unambiguous name, which is
         // why this stays a general rule rather than an alias special case.
-        let mut base = self.resolve_type_reference_symbol(name);
+        let mut base = self
+            .container_base(name)
+            .unwrap_or_else(|| self.resolve_type_reference_symbol(name));
         // …and when the name is bound to a class DECLARED UNDER ANOTHER SPELLING,
         // the declaration is what the base chain has to record. An export alias
         // (`class Hono {..}; export { Hono as HonoBase }`) is exactly that: the

@@ -552,7 +552,7 @@ impl ModuleBuilder<'_> {
                 (format!("lambda: {empty}"), format!("<class '{}'>", name.id.as_str()))
             }
             Expr::Name(name) if matches!(self.items.get(name.id.as_str()).map(|item| self.item_ref(*item)), Some(Item::Class(_))) => {
-                let module = if self.is_entry { "__main__".to_owned() } else { module_name_from_path(&self.path) };
+                let module = self.module_name();
                 (format!("lambda: {}()", name.id.as_str()), format!("<class '{module}.{}'>", name.id.as_str()))
             }
             Expr::Lambda(lambda) => {

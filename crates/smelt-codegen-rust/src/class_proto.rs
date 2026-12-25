@@ -530,7 +530,8 @@ pub(crate) fn method_identity_expr(
 /// reference class, a struct copy for a value class whose methods cannot
 /// mutate), coerces each positional argument in through `SmeltFromUnknown`
 /// (padding missing arguments with `undefined`, as JavaScript does), calls the
-/// real typed method, and erases the typed result back out.
+/// real typed method, and erases the typed result back out. `owner` is the class
+/// whose instance it is read off: the method's own, or one inheriting it.
 fn method_adapter(
     mir: &Mir,
     context: &EmitContext,
@@ -581,7 +582,16 @@ fn erased_callable_adapter(
     let mut args = Vec::new();
     // Callback, rest and mutated parameters are spelled by the method's own signature,
     // which only its emitter knows (`FunctionEmitter::erased_proto_argument`).
-    let mut method_emitter = crate::emitter::FunctionEmitter::new(mir, context, function)?;
+    let mut method_emitter = match receiver {
+        MethodReceiver::Instance | MethodReceiver::This
+            if crate::classes::inherited_member_declaring_class(mir, function, owner).is_some() =>
+        {
+            crate::emitter::FunctionEmitter::inherited_copy(mir, context, function, owner)?
+        }
+        MethodReceiver::Instance | MethodReceiver::This | MethodReceiver::Static(..) => {
+            crate::emitter::FunctionEmitter::new(mir, context, function)?
+        }
+    };
     let mut generics_erased = false;
     // The method as the source spells it, for the errors its arguments raise.
     let source_name = mir
@@ -881,7 +891,7 @@ fn constructor_adapter(
 
 /// The methods a class's prototype object carries, as `(key, adapter)` pairs:
 /// every eligible plain method (not an accessor) of the class, inherited ones
-/// included, as a `this`-taking erased function (`MethodReceiver::This`).
+/// included, as a `this`-taking erased function ([`MethodReceiver::This`]).
 ///
 /// Empty for a class whose receiver cannot be recovered from the erased
 /// carrier: a generic class (no `Self` without type arguments), an abstract
@@ -1196,6 +1206,19 @@ pub(crate) fn class_proto_entries_method(
         ));
     }
     pushes.extend(hidden_field_entries(mir, context, class)?);
+    if let Some(contents) = crate::container_classes::contents_field(mir, class) {
+        let place = format!(
+            "self.0.borrow().{}",
+            context.names().field_text(mir, contents.name)
+        );
+        let read = RustExpr::chain(place).cloned_value();
+        let value = record_field_unknown_expr(mir, &read, contents.ty)?;
+        pushes.push(format!(
+            "        smelt_proto_entries.push(({:?}.to_owned(), {}));\n",
+            crate::container_classes::CONTENTS_KEY,
+            value.delimited()
+        ));
+    }
     if let Some(adapter) = constructor_adapter(mir, context, class)? {
         pushes.push(format!(
             "        smelt_proto_entries.push(({CONSTRUCTOR_KEY:?}.to_owned(), {adapter}));\n",

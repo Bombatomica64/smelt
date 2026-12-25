@@ -168,6 +168,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// The base of each class of this module an `isinstance` compared before
     /// the class was lowered (`record_unlowered_ancestry`).
     unlowered_class_bases: HashMap<Symbol, Vec<Symbol>>,
+    /// The type parameters of each generic class of this module
+    /// (`lowering/class_type_params.rs`).
+    class_type_params: HashMap<Symbol, Vec<Symbol>>,
     /// Module-level type aliases (`Result: TypeAlias = Ok | Err`) by source name.
     type_aliases: HashMap<String, TypeAliasDef>,
     /// Names declared by `TypeVar`/`ParamSpec`/`TypeVarTuple`, in source order.
@@ -503,6 +506,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             enum_classes: HashMap::new(),
             module_single_binding: HashSet::new(),
             unlowered_class_bases: HashMap::new(),
+            class_type_params: HashMap::new(),
             type_aliases: HashMap::new(),
             type_param_names: Vec::new(),
             module_namespaces,
@@ -592,6 +596,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         self.collect_exception_classes(module);
         self.collect_named_tuple_classes(module);
         self.collect_class_attribute_stores(module);
+        self.collect_class_type_params(module);
         self.collect_super_called_methods(&module.body, None);
 
         // Pass 1 — collect top-level function/class declarations so later
@@ -788,14 +793,22 @@ include!("lowering/default_params.rs");
 // Host-runtime specialization manifest consumption.
 include!("lowering/specialization.rs");
 include!("lowering/class.rs");
+include!("lowering/class_comparison.rs");
+include!("lowering/class_type_params.rs");
 // Class-body variables: constants and live class-level storage.
 include!("lowering/class_variables.rs");
 // The values a class body gives its instances.
 include!("lowering/class_defaults.rs");
+// What `@dataclass` generates: the constructor and `__repr__`.
+include!("lowering/dataclasses.rs");
 // What a constructor does with an attribute.
 include!("lowering/construction_flow.rs");
 // Attributes an instance may be left without.
 include!("lowering/unset_attributes.rs");
+// Class attributes the program stores: `Square.side = 8.0`.
+include!("lowering/live_class_attributes.rs");
+// Storing an attribute of a union: `v.limit = 1` with `v: C | D`.
+include!("lowering/union_stores.rs");
 // `type(x).__name__`: the runtime class name.
 include!("lowering/type_name.rs");
 // Class initializer synthesis helpers.

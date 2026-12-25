@@ -660,7 +660,10 @@ impl FunctionEmitter<'_> {
             // derived instance the destination holds.
             Callee::BaseInit(_) => dest_ty,
             Callee::Static(..) => match self.static_call_of(callee, args, Some(dest_ty))? {
-                Some(call) => self.static_call_result_ty(call, dest_ty)?,
+                Some(call) => match self.initialized_instance_answered(call.function, args)? {
+                    Some(owner_ty) => owner_ty,
+                    None => self.static_call_result_ty(call, dest_ty)?,
+                },
                 None => dest_ty,
             },
             Callee::Indirect(_) | Callee::Builtin(_) | Callee::Op(..) => {
@@ -1168,13 +1171,8 @@ impl FunctionEmitter<'_> {
         Ok(RenderedCall::propagating_if(
             RustExpr::atom(format!(
                 "{class_name}::{method_name}{turbofish}({arg_values})",
-                turbofish = self.absence_turbofish(
-                    function,
-                    &CallMonomorphization::given(
-                        self.call_monomorphization(call)?.as_ref(),
-                        function,
-                    ),
-                )?
+                turbofish =
+                    self.call_turbofish(function, self.call_monomorphization(call)?.as_ref())?
             )),
             self.call_is_throwing(function),
         ))

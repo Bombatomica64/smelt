@@ -201,12 +201,28 @@ pub(crate) struct InspectedInstance {
     /// literal, or the name the instance itself carries. The empty string is an
     /// object shape's (Node shows a plain object).
     pub constructor: String,
+    /// The Rust expression of its `[Symbol.toStringTag]`, for a class whose
+    /// instances answer one.
+    pub tag: Option<String>,
+    /// How the container an instance of a class extending `Map` or `Set` holds
+    /// is drawn.
+    pub contents: Option<InspectedContents>,
     /// The subclasses whose cell a base class's handle can hold, each drawn as
     /// itself.
     pub subclasses: Vec<InspectedSubclass>,
     /// The statements by which the instance converts itself under a format
     /// directive (`FunctionEmitter::own_conversion_text`).
     pub conversions: String,
+}
+
+/// The container an instance holds ([`InspectedInstance`]).
+pub(crate) struct InspectedContents {
+    /// The Rust field that holds it.
+    pub rust_name: String,
+    /// The runtime's drawing of an instance with such contents.
+    pub helper: &'static str,
+    /// How its key and value, or its member, are drawn.
+    pub inspectors: Vec<String>,
 }
 
 /// One subclass a base class's handle can hold ([`InspectedInstance`]).
@@ -222,9 +238,31 @@ impl InspectedInstance {
     pub(crate) fn of(constructor: &str) -> Self {
         Self {
             constructor: format!("{constructor:?}"),
+            tag: None,
+            contents: None,
             subclasses: Vec::new(),
             conversions: String::new(),
         }
+    }
+
+    /// The expression that draws the instance, from its `entries`; `own_id` is
+    /// the identity it is found inside itself by.
+    fn drawing_text(&self, receiver: &str, own_id: &str) -> String {
+        let constructor = &self.constructor;
+        let tag = self.tag.as_deref().unwrap_or("JsString::new()");
+        if let Some(contents) = &self.contents {
+            let inspectors = contents.inspectors.join(", &");
+            return format!(
+                "{}(&{receiver}.{}, &SmeltInspectedInstance {{ constructor: {constructor}, tag: &{tag}, properties: &entries }}, ctx, depth, {own_id}, &{inspectors})",
+                contents.helper, contents.rust_name
+            );
+        }
+        if self.tag.is_some() {
+            return format!(
+                "smelt_inspect_object(ctx, depth, {own_id}, &smelt_inspect_prefix({constructor}, \"\", &{tag}), &entries)"
+            );
+        }
+        format!("smelt_inspect_object(ctx, depth, {own_id}, {constructor}, &entries)")
     }
 
     /// The statements that draw `self` as the subclass's instance it holds.
@@ -298,7 +336,6 @@ pub(crate) fn struct_impl_text(
     } else {
         "self"
     };
-    let constructor = &instance.constructor;
     let mut text = format!(
         "\n{}{}",
         instance.as_subclass_text(generics),
@@ -435,7 +472,8 @@ pub(crate) fn struct_impl_text(
     }
     let own_id = identity.map_or_else(|| "None".to_owned(), |id| format!("Some({id})"));
     text.push_str(&format!(
-        "        smelt_inspect_object(ctx, depth, {own_id}, {constructor}, &entries)\n    "
+        "        {}\n    ",
+        instance.drawing_text(receiver, &own_id)
     ));
     inspect_impl_text(rust_name, generics, &text, "")
 }

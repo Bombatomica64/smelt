@@ -124,6 +124,9 @@ impl ModuleBuilder<'_> {
                 if let Some(result) = self.class_variable_assign(target_expr, &s.value, body, block) {
                     return result;
                 }
+                if let Some(result) = self.union_attribute_store(stmt, target_expr, body, block) {
+                    return result;
+                }
                 if self.py_collection_subscript_assign(target_expr, &s.value, body, block)? {
                     return Ok(());
                 }
@@ -142,6 +145,7 @@ impl ModuleBuilder<'_> {
             Stmt::AugAssign(aug) => self
                 .module_variable_aug_assign(aug, body, block)
                 .or_else(|| self.class_variable_aug_assign(aug, body, block))
+                .or_else(|| self.union_attribute_store(stmt, &aug.target, body, block))
                 .unwrap_or_else(|| self.aug_assign(aug, body, block)),
 
             Stmt::Global(global) => self.global_statement(global),
@@ -644,15 +648,15 @@ impl ModuleBuilder<'_> {
             ));
         };
         let class_name = self.ctx.krate.symbols.get(class_sym).unwrap_or_default().to_owned();
+        if self.super_init_reaches_base_exception(&class_name) {
+            self.exception_root_super_init(call, (self_local, class_ty), body, block)?;
+            return Ok(true);
+        }
         // Where `__init__` is a method, `super().__init__(..)` is an ordinary
         // `super()` call on `self`.
         if self.has_method_init(&class_name) {
             let call_expr = self.super_method_call_expression(call, "__init__", body)?;
             body.push_stmt_to_block(block, HirStmt::Expr(call_expr));
-            return Ok(true);
-        }
-        if self.super_init_reaches_base_exception(&class_name) {
-            self.exception_root_super_init(call, (self_local, class_ty), body, block)?;
             return Ok(true);
         }
         let Some(base_sym) = self.class_base_symbol(class_sym) else {
@@ -669,7 +673,7 @@ impl ModuleBuilder<'_> {
         };
 
         let base_init = self.constructor_of(base_sym);
-        let mut args = self.member_call_args(call, MemberCallee { item: base_init, label: "super().__init__()", is_bound: true }, body)?;
+        let mut args = self.member_call_args(call, MemberCallee { item: base_init, label: "super().__init__()", is_bound: true, receiver: Some(class_ty) }, body)?;
         // A program exception base that keeps its constructor arguments takes
         // them as its hidden first parameter: `BaseException.__new__` already
         // ran for this instance, so they are the instance's current `args`
@@ -692,10 +696,8 @@ impl ModuleBuilder<'_> {
 
         self.pass_class_values(class_sym, base_sym, &mut args, span, body)?;
 
-        let base_ty = self.intern_type(Type::Class {
-            name: base_sym,
-            args: vec![],
-        });
+        let own_base = self.own_class_type(base_sym);
+        let base_ty = self.member_type(class_ty, base_sym, own_base);
         let constructed = body.push_expr(HirExpr {
             kind: ExprKind::New {
                 class: base_sym,
@@ -721,7 +723,7 @@ impl ModuleBuilder<'_> {
         );
 
         let kept = self.fields_kept_from_base(class_sym, base_sym);
-        for field in self.inherited_base_fields(&base_name).into_iter().filter(|field| !kept.contains(&field.name)) {
+        for field in self.inherited_base_fields(class_ty, &base_name).into_iter().filter(|field| !kept.contains(&field.name)) {
             let receiver = body.push_expr(HirExpr {
                 kind: ExprKind::Local(self_local),
                 ty: class_ty,
@@ -796,8 +798,8 @@ impl ModuleBuilder<'_> {
     /// Ordering matches the flattened struct layout (`effective_class_fields`):
     /// base-most fields first. A name redeclared further down the chain keeps
     /// the nearest declaration, mirroring how the layout replaces the inherited
-    /// slot.
-    fn inherited_base_fields(&self, base_name: &str) -> Vec<Field> {
+    /// slot. Each has the type an instance of `class_ty` has there.
+    fn inherited_base_fields(&mut self, class_ty: TypeId, base_name: &str) -> Vec<Field> {
         let base_sym = self.ctx.krate.items.iter().find_map(|item| match item {
             Item::Class(class) if self.ctx.krate.symbols.get(class.name) == Some(base_name) => {
                 Some(class.name)
@@ -806,11 +808,14 @@ impl ModuleBuilder<'_> {
         });
         // The base's MRO, nearest first (its base chain under single
         // inheritance).
-        let chain: Vec<Vec<Field>> = base_sym
-            .map_or_default(|base| self.class_mro(base))
-            .into_iter()
-            .filter_map(|class| self.class_item_named(class).map(|found| found.fields.clone()))
-            .collect();
+        let mut chain: Vec<Vec<Field>> = Vec::new();
+        for class in base_sym.map_or_default(|base| self.class_mro(base)) {
+            let mut level = self.class_item_named(class).map_or_default(|found| found.fields.clone());
+            for field in &mut level {
+                field.ty = self.member_type(class_ty, class, field.ty);
+            }
+            chain.push(level);
+        }
         // `chain` runs derived-to-base; the layout is base-first.
         let mut fields: Vec<Field> = Vec::new();
         for level in chain.into_iter().rev() {

@@ -53,7 +53,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether only the type argument knows the Python text of a `ty`.
-    fn text_needs_type_argument(&self, ty: TypeId) -> bool {
+    pub(super) fn text_needs_type_argument(&self, ty: TypeId) -> bool {
         !self.type_has_py_repr(ty)
             && self.context.demand().has(Need::PyTypedParams)
             && self.holds_type_param(ty)

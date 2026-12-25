@@ -214,6 +214,26 @@ fn ensure_signature(ctx: &HirCtx, name: &str, expected: &str) -> Result<(), Stri
     }
 }
 
+/// The signature of the method `method` that the class `class` declares itself.
+fn method_signature(ctx: &HirCtx, class: &str, method: &str) -> Result<String, String> {
+    let declared = ctx.krate.items.iter().find_map(|item| match item {
+        Item::Class(found) if ctx.krate.symbols.get(found.name) == Some(class) => Some(found),
+        _ => None,
+    });
+    declared
+        .ok_or_else(|| format!("missing class `{class}`"))?
+        .methods
+        .iter()
+        .filter_map(|id| ctx.krate.items.get(usize::try_from(id.0).ok()?))
+        .find_map(|item| match item {
+            Item::Function(function) if ctx.krate.symbols.get(function.name) == Some(method) => {
+                Some(smelt_hir::signature_of(&ctx.krate, function))
+            }
+            _ => None,
+        })
+        .ok_or_else(|| format!("class `{class}` declares no method `{method}`"))
+}
+
 /// Find a module's function item by its source name.
 ///
 /// Modules that declare types (interfaces, aliases) before functions cannot be
@@ -341,6 +361,28 @@ fn crate_has_method(ctx: &HirCtx, name: &str) -> bool {
         ctx,
         |kind| matches!(kind, ExprKind::Method { method, .. } if symbol_is(ctx, *method, name)),
     )
+}
+
+/// Whether any body calls the function item named `name` directly, as
+/// `super.name(..)` calls the base's method.
+fn crate_calls_item(ctx: &HirCtx, name: &str) -> bool {
+    ctx.krate.bodies.iter().any(|body| {
+        body.exprs.iter().any(|expr| {
+            let ExprKind::Call { callee, .. } = &expr.kind else {
+                return false;
+            };
+            let called = usize::try_from(callee.0)
+                .ok()
+                .and_then(|at| body.exprs.get(at));
+            let Some(ExprKind::Item(item, _)) = called.map(|found| &found.kind) else {
+                return false;
+            };
+            let item = usize::try_from(item.0)
+                .ok()
+                .and_then(|at| ctx.krate.items.get(at));
+            matches!(item, Some(Item::Function(function)) if symbol_is(ctx, function.name, name))
+        })
+    })
 }
 
 /// Whether any body constructs the class named `name`.

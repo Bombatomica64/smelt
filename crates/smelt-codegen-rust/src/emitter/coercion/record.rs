@@ -1358,7 +1358,16 @@ pub(crate) fn record_field_unknown_expr(
                 inner_text = inner_text.delimited()
             ))
         }
-        Some(Type::List(item) | Type::Set(item)) => {
+        // A set stays the set it is: same identity, still a `Set`.
+        Some(Type::Set(item)) => {
+            let item_text = record_field_unknown_expr(mir, &RustExpr::path("smelt_value"), *item)?;
+            RustExpr::atom(format!(
+                "{value_text}.into_smelt_unknown_with(&|smelt_value| {item_text})",
+                value_text = value_text.tight(),
+                item_text = item_text.delimited()
+            ))
+        }
+        Some(Type::List(item)) => {
             let item_text = record_field_unknown_expr(mir, &RustExpr::path("smelt_value"), *item)?;
             RustExpr::atom(format!(
                 "SmeltUnknown::Array({value_text}.into_iter().map(|smelt_value| {item_text}).collect())",

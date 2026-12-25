@@ -19,7 +19,7 @@ use std::collections::HashSet;
 use smelt_hir::{
     BinOp, ErasureReason, Language, PyInstanceTarget, PyValueOp, Symbol, Type, TypeId,
 };
-use smelt_mir::{Mir, MirClassProtocol, MirFunction, Operand};
+use smelt_mir::{Constant, Mir, MirClassProtocol, MirFunction, Operand};
 
 use super::call::RenderedCall;
 use super::render_scope::RenderScope;
@@ -384,9 +384,30 @@ impl FunctionEmitter<'_> {
     ) -> Result<Option<RustExpr>, EmitError> {
         let (lhs_ty, rhs_ty) = (self.operand_ty(lhs)?, self.operand_ty(rhs)?);
         let is_python = |ty: TypeId| matches!(self.mir.types.get(ty), Some(Type::PyValue));
+        let is_absent = |ty: TypeId| self.mir.types.get(ty).is_some_and(Type::is_bare_absent);
+        let of_argument = !is_absent(lhs_ty)
+            && !is_absent(rhs_ty)
+            && !matches!(lhs, Operand::Const(Constant::None | Constant::Undefined))
+            && !matches!(rhs, Operand::Const(Constant::None | Constant::Undefined))
+            && (self.asks_argument_equality(lhs_ty) || self.asks_argument_equality(rhs_ty));
+        if of_argument && lhs_ty == rhs_ty && matches!(op, BinOp::Eq | BinOp::NotEq) {
+            let (left, right) = (
+                self.operand_borrow_expr(lhs)?,
+                self.operand_borrow_expr(rhs)?,
+            );
+            let equal = left.postfix(format!(".smelt_eq(&{})", right.tight()));
+            return Ok(Some(if op == BinOp::Eq {
+                equal
+            } else {
+                RustExpr::loose(format!("!{}", equal.tight()))
+            }));
+        }
         let mixed = lhs_ty != rhs_ty
-            && (self.holds_python_value(lhs_ty) || self.holds_python_value(rhs_ty));
-        if !is_python(lhs_ty) && !mixed {
+            && (self.holds_python_value(lhs_ty)
+                || self.holds_python_value(rhs_ty)
+                || (self.function.language == Language::Python
+                    && instantiates_one_class_twice(self.mir, lhs_ty, rhs_ty)));
+        if !is_python(lhs_ty) && !mixed && !of_argument {
             return Ok(None);
         }
         let (left, right) = (self.python_operand(lhs)?, self.python_operand(rhs)?);
@@ -405,6 +426,15 @@ impl FunctionEmitter<'_> {
             ))),
             _ => None,
         })
+    }
+
+    /// Whether two values of type `ty` are compared by their type argument
+    /// (`SmeltPyTyped::smelt_eq`): `ty` is or holds a type parameter this
+    /// Python body spells as a Rust generic, which has no `PartialEq` bound.
+    pub(in crate::emitter) fn asks_argument_equality(&self, ty: TypeId) -> bool {
+        self.function.language == Language::Python
+            && self.context.demand().has(Need::PyTypedParams)
+            && self.holds_lifted_type_param(ty)
     }
 
     /// `operand` as the Python value of no static type it is or holds.
@@ -662,11 +692,13 @@ pub(crate) fn python_typed_class_impl_text(
         );
     }
     let default_repr = format!("|_| \"<__main__.{source_name} object>\".to_owned()");
-    let has_repr = super::py_text_protocol::class_has_python_repr(mir, class.name);
+    let has_repr = super::py_text_protocol::class_has_python_repr(mir, context, class.name);
     let str_method = class.protocols.iter().find_map(|protocol| match protocol {
         MirClassProtocol::Str { method } => mir.functions.get(usize::try_from(method.0).ok()?),
         MirClassProtocol::Add { .. }
         | MirClassProtocol::Repr { .. }
+        | MirClassProtocol::ObjectRepr { .. }
+        | MirClassProtocol::PyEnum
         | MirClassProtocol::PyException { .. } => None,
     });
     let repr = if has_repr {
@@ -703,9 +735,85 @@ pub(crate) fn python_typed_class_impl_text(
     } else {
         emitter.py_class_names_literal(&class_and_bases(mir, class))?
     };
+    let equality = generic_equality_text(&emitter, class)?;
+    if context.demand().has(Need::PyTypedParams) {
+        fields.push_str(&format!(
+            ", fields: {}",
+            if equality.is_empty() {
+                "None".to_owned()
+            } else {
+                compared_fields_text(mir, context, class)
+            }
+        ));
+    }
+    let same = if equality.is_empty() {
+        "|left, right| left == right"
+    } else {
+        "SmeltPyTyped::smelt_eq"
+    };
     Ok(format!(
-        "\nimpl{impl_generics} SmeltPyTyped for {own_type} {{\n    fn py_type_name() -> &'static str {{ {source_name:?} }}\n    fn class_names(&self) -> &'static [&'static str] {{ {class_names} }}\n    fn into_py_value(self) -> SmeltPyValue {{\n{upward}        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance {{ value: self, name: {source_name:?}, repr: {repr}, text: {text}, same: |left, right| left == right, identity: {identity}{fields} }}))\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ value.stored_as::<Self>(){downward} }}\n}}\n"
+        "\nimpl{impl_generics} SmeltPyTyped for {own_type} {{\n    fn py_type_name() -> &'static str {{ {source_name:?} }}\n    fn class_names(&self) -> &'static [&'static str] {{ {class_names} }}\n    fn into_py_value(self) -> SmeltPyValue {{\n{upward}        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance {{ value: self, name: {source_name:?}, repr: {repr}, text: {text}, same: {same}, identity: {identity}{fields} }}))\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ value.stored_as::<Self>(){downward} }}\n{equality}}}\n"
     ))
+}
+
+/// `SmeltPyTyped::smelt_eq` of a generic class whose instances compare by
+/// their fields, or nothing for a class whose own `==` answers.
+///
+/// Its `PartialEq` asks one of each type argument, which a body holding the
+/// class at its own type parameter does not have.
+fn generic_equality_text(
+    emitter: &FunctionEmitter<'_>,
+    class: &smelt_mir::MirClass,
+) -> Result<String, EmitError> {
+    let (mir, context) = (emitter.mir, emitter.context);
+    if class.type_params.is_empty() {
+        return Ok(String::new());
+    }
+    let fields = crate::classes::effective_class_fields(mir, class);
+    let compare = |field: &smelt_mir::MirField| {
+        let name = context.names().field_text(mir, field.name);
+        if emitter.holds_type_param(field.ty) {
+            format!("SmeltPyTyped::smelt_eq(&smelt_left.{name}, &smelt_right.{name})")
+        } else {
+            format!("smelt_left.{name} == smelt_right.{name}")
+        }
+    };
+    let body = if context.is_reference_class(class.name) {
+        crate::dataclass_equality::contents_equality(mir, context, class.name, &compare)?
+    } else {
+        let compared = fields.iter().map(compare).collect::<Vec<_>>();
+        let answer = if compared.is_empty() {
+            "true".to_owned()
+        } else {
+            compared.join(" && ")
+        };
+        Some(format!(
+            "let (smelt_left, smelt_right) = (self, other); {answer}"
+        ))
+    };
+    Ok(body.map_or_else(String::new, |text| {
+        format!("    fn smelt_eq(&self, other: &Self) -> bool {{ {text} }}\n")
+    }))
+}
+
+/// The function answering the fields `==` compares of a generic dataclass, as
+/// Python values.
+fn compared_fields_text(mir: &Mir, context: &EmitContext, class: &smelt_mir::MirClass) -> String {
+    let cell = if context.is_reference_class(class.name) {
+        "let smelt_value = smelt_value.0.borrow(); "
+    } else {
+        ""
+    };
+    let values = crate::dataclass_equality::compared_fields(mir, class.name)
+        .unwrap_or_else(|| crate::classes::effective_class_fields(mir, class))
+        .iter()
+        .map(|field| {
+            let name = context.names().field_text(mir, field.name);
+            format!("smelt_value.{name}.clone().into_py_value()")
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("Some(|smelt_value| {{ {cell}vec![{values}] }})")
 }
 
 /// `class` and every program class above it, itself first.
@@ -727,7 +835,7 @@ fn class_and_bases(mir: &Mir, class: &smelt_mir::MirClass) -> Vec<Symbol> {
 /// The type arguments of `concrete`, a class below `class`, in terms of
 /// `class`'s own parameters, as `<A, B>` or nothing; `None` when they do not
 /// follow from them.
-fn descendant_args(
+pub(super) fn descendant_args(
     mir: &Mir,
     context: &EmitContext,
     concrete: Symbol,
@@ -773,6 +881,8 @@ fn class_add_text(
         MirClassProtocol::Add { method } => mir.functions.get(usize::try_from(method.0).ok()?),
         MirClassProtocol::Str { .. }
         | MirClassProtocol::Repr { .. }
+        | MirClassProtocol::ObjectRepr { .. }
+        | MirClassProtocol::PyEnum
         | MirClassProtocol::PyException { .. } => None,
     });
     let Some(method) = own_add else {
@@ -911,4 +1021,15 @@ pub(crate) fn python_typed_union_impl_text(
     format!(
         "impl{impl_generics} SmeltPyTyped for {target}{bounded} {{\n    fn py_type_name() -> &'static str {{ \"union\" }}\n    fn into_py_value(self) -> SmeltPyValue {{\n        match self {{\n{into}        }}\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ {from} }}\n    fn from_py_key(value: &SmeltPyValue) -> Option<Self> {{ {from_key} }}\n    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool {{\n        match self {{\n{builtin}        }}\n    }}\n    fn class_names(&self) -> &'static [&'static str] {{\n        match self {{\n{classes}        }}\n    }}\n}}\n"
     )
+}
+
+/// Whether the two types are one generic class at two type arguments, whose
+/// values are of two Rust types.
+pub(crate) fn instantiates_one_class_twice(mir: &Mir, left: TypeId, right: TypeId) -> bool {
+    left != right
+        && matches!(
+            (mir.types.get(left), mir.types.get(right)),
+            (Some(Type::Class { name, args }), Some(Type::Class { name: other, .. }))
+                if name == other && !args.is_empty() && mir.has_class(*name)
+        )
 }

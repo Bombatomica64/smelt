@@ -29,3 +29,9 @@ fn a_default_keeps_null() -> TestResult {
 fn a_default_of_a_type_parameter_keeps_null() -> TestResult {
     verify_node_parity("pattern_assignment_type_parameters")
 }
+
+/// A default replaces `undefined` and leaves `null`, in a tuple too.
+#[test]
+fn null_under_a_pattern_default_stays() -> TestResult {
+    verify_node_parity("null_under_pattern_defaults")
+}

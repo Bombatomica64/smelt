@@ -22,6 +22,7 @@ impl<'mir> FunctionEmitter<'mir> {
         emitter.role = emit_role::EmitRole::InheritedCopy {
             owner,
             substitution,
+            generics: emit_role::OwnGenerics::Declared,
         };
         Ok(emitter)
     }
@@ -143,6 +144,28 @@ impl<'mir> FunctionEmitter<'mir> {
         );
         let value_text = self.operand_expr(operand)?;
         self.structural_record_adapter(&value_text, owner_ty, inherited, scope)
+    }
+
+    /// The derived class's type, when `method` called with `args` answers the
+    /// instance a base initializer copy sets up: `this.set(key, value)`, where
+    /// `set` is the derived class's copy of a method that returns `this`.
+    pub(super) fn initialized_instance_answered(
+        &self,
+        method: &MirFunction,
+        args: &[Operand],
+    ) -> Result<Option<TypeId>, EmitError> {
+        let (Some(receiver), Some(instance)) = (
+            self.role.base_initializer(),
+            args.first().and_then(Operand::local),
+        ) else {
+            return Ok(None);
+        };
+        if !receiver.receivers.contains(&instance)
+            || !crate::classes::inherited_copy_answers_its_class(self.mir, method, receiver.owner)
+        {
+            return Ok(None);
+        }
+        crate::base_init::constructed_class_ty(self.mir, receiver.owner)
     }
 
     /// Whether this emitter renders a base initializer copy.

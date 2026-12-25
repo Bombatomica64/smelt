@@ -155,9 +155,16 @@ impl FunctionEmitter<'_> {
     }
 
     /// The argument of the `KeyError` a missing key raises: `reference`, a
-    /// reference to the key, or for a function, which has no text of its own
-    /// at run time, what `repr` says of its identity.
+    /// reference to the key, for one of a type parameter the text its type
+    /// argument writes, or for a function, which has no text of its own at run
+    /// time, what `repr` says of its identity.
     fn raised_key_text(&self, reference: &RustExpr, key_ty: TypeId) -> Result<String, EmitError> {
+        if self.text_needs_type_argument(key_ty) {
+            return Ok(format!(
+                "&({reference}).smelt_exception_arg()",
+                reference = reference.delimited()
+            ));
+        }
         if !matches!(self.mir.types.get(key_ty), Some(Type::Function(_))) {
             return Ok(reference.delimited().to_owned());
         }

@@ -1,0 +1,13 @@
+Counter(2) [Map] { 'a' => 2, 'b' => 1, label: 'c' }
+Tags(2) [Set] { 'x', 'y' }
+Pair(1) [Map] { 'k' => [ 1, 2 ] }
+Tags(0) [Set] {} Counter(0) [Map] { label: 'c' }
+{ inner: { c: Counter(2) [Map] { 'a' => 2, 'b' => 1, label: 'c' } } } [ Tags(2) [Set] { 'x', 'y' } ]
+[object Map] [object Set] [object Map]
+{"label":"c"} label 0
+Counter(2) [Map] { 'a' => 2, 'b' => 1, label: 'c' }
+true false true [object Map] [object Map]
+true false
+3 2 1 x+y 2 2
+2
+2 2 x,y

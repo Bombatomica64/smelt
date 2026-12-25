@@ -338,10 +338,35 @@ impl FunctionEmitter<'_> {
         let Some(Type::TypeParam { name }) = self.mir.types.get(receiver_ty) else {
             return None;
         };
-        if !self.current_function_type_params().contains(name) {
+        if !self.current_function_type_params().contains(name) || self.is_class_type_param(*name) {
             return None;
         }
         self.context.bound_traits.trait_for(bound)?.member(member)
+    }
+
+    /// Whether a class declares the type parameter `name`. The `impl` of a generic
+    /// class states no bound's trait, since the class is also instantiated at
+    /// `unknown`, so a member is looked up on the erased value there.
+    fn is_class_type_param(&self, name: Symbol) -> bool {
+        self.mir
+            .classes
+            .iter()
+            .any(|class| class.type_params.iter().any(|param| param.name == name))
+    }
+
+    /// The receiver of a member looked up by name, erased: a value of a class's own
+    /// type parameter is still typed.
+    fn erased_bound_receiver(&self, receiver: &Operand) -> Result<RustExpr, EmitError> {
+        let ty = self.operand_ty(receiver)?;
+        match self.mir.types.get(ty) {
+            Some(Type::TypeParam { name })
+                if self.current_function_type_params().contains(name)
+                    && self.is_class_type_param(*name) =>
+            {
+                self.erase_rendered(&self.operand_expr(receiver)?, ty)
+            }
+            _ => self.bound_receiver_expr(receiver),
+        }
     }
 
     /// Render `receiver.method(args)` where the receiver's type is a bounded
@@ -360,7 +385,7 @@ impl FunctionEmitter<'_> {
         }
         // The parameter erased here: look the method up on the erased value,
         // as JavaScript does, and call it through the erased call ABI.
-        let receiver_text = self.bound_receiver_expr(receiver)?;
+        let receiver_text = self.erased_bound_receiver(receiver)?;
         let erased_args = self.erased_bound_arguments(args)?;
         let method_name = self.symbol_name(method)?;
         let propagate = if self.function.can_throw && self.bound_method_may_throw(bound, method) {
@@ -435,7 +460,7 @@ impl FunctionEmitter<'_> {
         if let Some(call) = self.bound_trait_call(receiver, bound, method, args)? {
             return Ok(call);
         }
-        let receiver_text = self.bound_receiver_expr(receiver)?;
+        let receiver_text = self.erased_bound_receiver(receiver)?;
         let erased_args = self.erased_bound_arguments(args)?;
         let method_name = self.symbol_name(method)?;
         let call = RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
@@ -457,13 +482,14 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let receiver_ty = self.operand_ty(receiver)?;
-        let receiver_text = self.bound_receiver_expr(receiver)?;
         if let Some(member) = self.bound_trait_member(receiver_ty, bound, field)
             && let BoundMemberKind::Field { ty } = &member.kind
         {
+            let receiver_text = self.bound_receiver_expr(receiver)?;
             let read = receiver_text.postfix(format!(".{}()", member.rust_name));
             return self.rendered_at_type(&read, *ty, dest_ty, &self.render_scope());
         }
+        let receiver_text = self.erased_bound_receiver(receiver)?;
         let field_name = self.symbol_name(field)?;
         let read = RustExpr::chain(format!(
             "smelt_get_unknown_field(&{receiver_text}, {field_name:?})",
