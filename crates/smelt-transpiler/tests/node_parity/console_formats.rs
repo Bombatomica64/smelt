@@ -70,3 +70,30 @@ fn console_plain_text() -> TestResult {
         "a first text without a percent sign must not be read as a format",
     )
 }
+
+/// Rule: a union or an optional a `console` call may format is read at its own type, and
+/// only the member without a typed form is erased, when it is drawn.
+///
+/// Behaviour, against Node: a text that may be the format, a `Blob`, `null` and
+/// `undefined`, printed, under directives and spread. Type preservation: the call matches
+/// the union's members, so a text stays a `JsString`.
+#[test]
+fn console_format_unions() -> TestResult {
+    let program = verified_program("console_format_unions", &[])?;
+    ensure(
+        program.contains("::M0(smelt_value) => SmeltFormatArg::Text(smelt_value)"),
+        "a text in a union is given as text",
+    )
+}
+
+/// Behaviour, against Node: a `Blob` and a `File` print their properties, alone, in a
+/// list, an object and a `Map`, past the depth limit, over several lines, under every
+/// directive and behind `any`. Type preservation: a typed one is not erased to be printed.
+#[test]
+fn console_blobs() -> TestResult {
+    let program = verified_program("console_blobs", &[])?;
+    ensure(
+        !program.contains("SmeltInspectErased {"),
+        "a blob is drawn at its own type",
+    )
+}

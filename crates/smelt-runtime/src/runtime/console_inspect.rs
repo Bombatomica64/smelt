@@ -731,6 +731,33 @@ impl SmeltInspect for SmeltDate {
 }
 // @smelt:item-end
 
+// @smelt:item impl_SmeltInspect_for_SmeltBlob when blob
+
+/// A blob prints as Node prints it, `Blob { size: 3, type: '' }`, and a file with
+/// its `name` and `lastModified`.
+//~ Node inspects the listed properties on their own, with one level less and from
+//~ the first column, and puts the class name before the text.
+impl SmeltInspect for SmeltBlob {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
+        let class = if self.is_file() { "File" } else { "Blob" };
+// @smelt:if inspect_styles
+        if ctx.style.converts() { return if ctx.style == SmeltInspectStyle::Json { "{}".to_owned() } else { format!("[object {class}]") }; }
+        if depth > ctx.deepest() { return format!("[{class}]"); }
+        if ctx.deepest() == 0 { return format!("{class} [Object]"); }
+// @smelt:else
+//=         if depth > 2 { return format!("[{class}]"); }
+// @smelt:end
+        let (size, kind, name, modified) = (self.size(), self.blob_type(), self.file_name(), self.last_modified());
+        let mut entries: Vec<(&str, &dyn SmeltInspect)> = vec![("size", &size), ("type", &kind)];
+        if self.is_file() { entries.push(("name", &name)); entries.push(("lastModified", &modified)); }
+        let (indentation, current) = (::std::mem::take(&mut ctx.indentation), ctx.current_depth);
+        let listed = smelt_inspect_object(ctx, 0, None, "", &entries);
+        (ctx.indentation, ctx.current_depth) = (indentation, current);
+        format!("{class} {}", listed.replace('\n', &format!("\n{}", " ".repeat(indentation))))
+    }
+}
+// @smelt:item-end
+
 // @smelt:item impl_SmeltInspect_for_SmeltRecord when record
 
 impl<V: SmeltInspect + Clone> SmeltInspect for SmeltRecord<JsString, V> {
@@ -827,6 +854,9 @@ impl SmeltInspect for SmeltUnknown {
 // @smelt:if date
             Self::Object(object) if object.contains_key("__smelt_date") => SmeltDate::smelt_from_unknown(self.clone()).to_iso_string(),
 // @smelt:end
+// @smelt:if blob
+            Self::Object(object) if object.contains_key("__smelt_blob") => SmeltBlob::smelt_from_unknown(self.clone()).smelt_inspect(ctx, depth),
+// @smelt:end
             Self::Object(object) => {
                 /*@if live_containers*/smelt_live_container_refresh(object);/*@end*/
                 if let Some(Self::Array(members)) = object.get("__smelt_set") {
@@ -891,6 +921,15 @@ impl<'a> SmeltFormatArg<'a> {
             _ => Self::Value(value),
         }
     }
+}
+
+/// An argument no walk draws at its own type: it is erased where it is drawn.
+#[allow(dead_code)]
+struct SmeltInspectErased<'a, T> { value: &'a T, erase: fn(&T) -> SmeltUnknown }
+
+impl<T> SmeltInspect for SmeltInspectErased<'_, T> {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { (self.erase)(self.value).smelt_inspect(ctx, depth) }
+    fn smelt_console_text(&self) -> String { (self.erase)(self.value).smelt_console_text() }
 }
 
 /// The text of an erased value where it is converted, not drawn.

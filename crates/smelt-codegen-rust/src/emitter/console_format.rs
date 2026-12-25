@@ -10,7 +10,9 @@
 //! No value is erased for it. A record, list or class is drawn and converted
 //! (`%j`, `%d`) by the walk `console.log` draws it with, `SmeltInspect`, in a
 //! style of its own (`SmeltInspectStyle`), so a program without erased values
-//! stays one. Only what `console.log` itself prints erased is erased here.
+//! stays one. Only what `console.log` itself prints erased is erased here, when
+//! it is drawn (`SmeltInspectErased`): a text or a number beside it in a union
+//! is read as itself.
 
 use super::console_inspect::is_printed_scalar;
 use super::{EmitError, FunctionEmitter};
@@ -216,24 +218,22 @@ impl FunctionEmitter<'_> {
         // object as its `this`.
         let holds_untyped = matches!(self.mir.types.get(ty), Some(Type::Dict(_, value))
             if self.renders_erased(*value).unwrap_or(false));
-        if holds_untyped || !self.type_is_console_inspectable(ty) {
-            let own = RustExpr::path(held.trim_start_matches('&')).cloned_value();
-            return Ok(FormatArg {
-                made: Some(self.erase_rendered(&own, ty)?.into_string()),
-                value: format!("SmeltFormatArg::of({name})"),
-            });
-        }
-        Ok(match self.console_inspector(ty)? {
-            Some(inspector) => {
-                let value = self.format_value(held, ty, Some(name));
-                FormatArg {
-                    made: value.contains(name).then(|| {
-                        format!("SmeltInspectWith {{ value: {held}, inspect: &{inspector} }}")
-                    }),
-                    value,
-                }
-            }
-            None => FormatArg::of(self.format_value(held, ty, None)),
+        let drawer = if holds_untyped || !self.type_is_console_inspectable(ty) {
+            let own = RustExpr::path("smelt_value").cloned_value();
+            let erased = self.erase_rendered(&own, ty)?;
+            Some(format!(
+                "SmeltInspectErased {{ value: {held}, erase: |smelt_value| {} }}",
+                erased.tight()
+            ))
+        } else {
+            self.console_inspector(ty)?.map(|inspector| {
+                format!("SmeltInspectWith {{ value: {held}, inspect: &{inspector} }}")
+            })
+        };
+        let value = self.format_value(held, ty, drawer.as_ref().map(|_| name));
+        Ok(FormatArg {
+            made: drawer.filter(|_| value.contains(name)),
+            value,
         })
     }
 
@@ -268,7 +268,10 @@ impl FunctionEmitter<'_> {
                 let mut arms = members
                     .iter()
                     .enumerate()
-                    .filter(|(_, member)| is_format_scalar(&self.mir.types, **member))
+                    .filter(|(_, member)| {
+                        is_format_scalar(&self.mir.types, **member)
+                            || self.renders_erased(**member).unwrap_or(false)
+                    })
                     .map(|(index, member)| {
                         format!(
                             "{name}::M{index}(smelt_value) => {}",
