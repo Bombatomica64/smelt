@@ -373,6 +373,54 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// The list of what iterating the union `value` gives, whichever arm it
+    /// holds: an array arm itself, a set's members, a map's entries, a string's
+    /// characters. A union with an arm of other items is read as an erased
+    /// iterable is.
+    fn union_items_expr(
+        &self,
+        value: &Operand,
+        union: TypeId,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(Type::List(item)) = self.mir.types.get(dest_ty) else {
+            return Err(EmitError::new("a union is iterated into a list"));
+        };
+        let holds = |arm: TypeId| {
+            match self.mir.types.get(arm)? {
+            Type::List(held) => (held == item).then_some("smelt_items"),
+            Type::Set(held) => (held == item)
+                .then_some("SmeltList::new(smelt_items.iter().collect::<Vec<_>>())"),
+            Type::JsMap(key, entry) => matches!(self.mir.types.get(*item), Some(Type::Tuple(pair)) if pair.as_slice() == [*key, *entry])
+                .then_some("SmeltList::new(smelt_items.iter().collect::<Vec<_>>())"),
+            Type::String => (*item == arm)
+                .then_some("SmeltList::new(smelt_items.code_point_strings().into_iter().collect::<Vec<_>>())"),
+            _ => None,
+        }
+        };
+        let arms = self.concrete_union_members(union).and_then(|members| {
+            members
+                .iter()
+                .enumerate()
+                .map(|(index, arm)| Some((index, holds(*arm)?)))
+                .collect::<Option<Vec<_>>>()
+        });
+        let Some(arms) = arms else {
+            return self.extract_rendered(&self.erase(value)?, dest_ty, &self.render_scope());
+        };
+        let name = self.union_name(union);
+        let arms = arms
+            .iter()
+            .map(|(index, items)| format!("{name}::M{index}(smelt_items) => {items}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        Ok(RustExpr::atom(format!(
+            "match {} {{ {arms} }}",
+            self.operand_expr(value)?.delimited()
+        ))
+        .smelt_list())
+    }
+
     /// Converts a set projection operation to Rust text.
     pub(super) fn set_projection_expr(
         &self,
@@ -381,6 +429,11 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let set_ty = self.operand_ty(set)?;
+        if op == smelt_hir::SetProjectionOp::Values
+            && matches!(self.mir.types.get(set_ty), Some(Type::Union(_)))
+        {
+            return self.union_items_expr(set, set_ty, dest_ty);
+        }
         let Some(Type::Set(item_ty)) = self.mir.types.get(set_ty) else {
             return Err(EmitError::new("set projection receiver must be a set"));
         };

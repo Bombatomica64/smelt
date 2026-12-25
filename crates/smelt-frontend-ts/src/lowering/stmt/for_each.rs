@@ -400,6 +400,11 @@ impl ModuleBuilder<'_> {
         }
         let mut iter = self.expression(&member.object, body)?;
         let iter_ty = Self::expr_ty(body, iter);
+        // An untyped value has the `forEach` of whatever it holds: the method
+        // call asks it.
+        if self.ctx.krate.types.get(iter_ty) == Some(&Type::Unknown) {
+            return Ok(false);
+        }
         if let Some(entry) = self.walked_entry_types(iter_ty) {
             self.collection_for_each(call, arrow, iter, entry, body, block)?;
             return Ok(true);

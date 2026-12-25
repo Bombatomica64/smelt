@@ -1202,6 +1202,29 @@ impl ModuleBuilder<'_> {
                     span: self.expression_span(source),
                 })
             }
+            // A union with a member that has no index (`Set<T> | T[]`) is
+            // iterated as whichever member it holds.
+            Some(Type::Union(members))
+                if members.iter().any(|member| {
+                    matches!(
+                        self.ctx.krate.types.get(*member),
+                        Some(Type::Set(_) | Type::Dict(..) | Type::JsMap(..))
+                    )
+                }) =>
+            {
+                let item_ty = self
+                    .union_iterated_item(iter_ty)
+                    .unwrap_or_else(|| self.erase_with(ErasureReason::ByName, "for-of iterable"));
+                let ty = self.ctx.krate.types.intern(Type::List(item_ty));
+                body.push_expr(Expr {
+                    kind: ExprKind::SetProjection {
+                        op: SetProjectionOp::Values,
+                        set: iter,
+                    },
+                    ty,
+                    span: self.expression_span(source),
+                })
+            }
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_) | Type::Class { .. }) => {
                 let item_ty = self.callback_erase_unless_unknown(
                     iter_ty,
