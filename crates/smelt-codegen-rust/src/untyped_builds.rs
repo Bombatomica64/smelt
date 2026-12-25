@@ -53,9 +53,11 @@ pub(crate) fn records(mir: &Mir) -> Vec<Symbol> {
     slots.extend(
         crate::stdlib::rvalues(mir)
             .chain(guarded)
-            .filter_map(|value| match value {
-                Rvalue::UnknownCast { target, .. } => Some(target.0),
-                _ => None,
+            .filter_map(|value| {
+                let Rvalue::UnknownCast { target, .. } = value else {
+                    return None;
+                };
+                Some(target.0)
             }),
     );
     let slots = slots.into_iter().map(TypeId).collect::<Vec<_>>();
