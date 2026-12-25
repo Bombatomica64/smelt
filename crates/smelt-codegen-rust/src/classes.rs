@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
     Callee, FuncId, LocalId, Mir, MirClass, MirField, MirFunction, MirInterface, Operand, Place,
-    Terminator,
+    Statement, Terminator,
 };
 
 use crate::emitter::record_absence::{bounded_param, listed_param, listed_placeholder};
@@ -450,6 +450,74 @@ pub(crate) fn effective_class_fields(mir: &Mir, class: &MirClass) -> Vec<MirFiel
         }
     }
     fields
+}
+
+/// Moves `name` among the `fields` of an error class to where JavaScript lists
+/// it: a property's place is that of its first definition.
+///
+/// The layout leads with the slot, because `Error.prototype` answers `name`
+/// before any class writes one. The instance owns the property only from the
+/// first class, base first, that declares it as a field (after the fields
+/// before it) or whose constructor assigns it (after all of that class's
+/// fields, which are defined before the body runs). One assigned from outside
+/// comes last.
+pub(crate) fn place_error_name(mir: &Mir, class: &MirClass, fields: &mut Vec<MirField>) {
+    let is_name = |field: &MirField| mir.symbols.get(field.name) == Some("name");
+    let mut chain = vec![class];
+    while let Some(base) = chain.last().and_then(|last| base_class(mir, last)) {
+        if chain.iter().any(|seen| seen.name == base.name) {
+            break;
+        }
+        chain.push(base);
+    }
+    let mut before: HashSet<Symbol> = HashSet::new();
+    for (level, owner) in chain.iter().rev().enumerate() {
+        let declared = owner.fields.iter().position(is_name);
+        // The topmost class holds the inherited slot in front of its fields;
+        // elsewhere, and further back, `name` is a field the source declares.
+        let inherited = level == 0 && declared == Some(0);
+        let end = declared
+            .filter(|_| !inherited)
+            .unwrap_or(owner.fields.len());
+        before.extend(owner.fields.iter().take(end).map(|field| field.name));
+        // The topmost constructor starts with the built-in base's own name.
+        if end < owner.fields.len() || constructor_name_writes(mir, owner) > usize::from(level == 0)
+        {
+            break;
+        }
+    }
+    let Some(from) = fields.iter().position(is_name) else {
+        return;
+    };
+    let name = fields.remove(from);
+    let to = fields
+        .iter()
+        .rposition(|field| before.contains(&field.name))
+        .map_or(0, |last| last.saturating_add(1));
+    fields.insert(to, name);
+}
+
+/// How many statements of `class`'s constructor assign the instance's `name`.
+fn constructor_name_writes(mir: &Mir, class: &MirClass) -> usize {
+    let Some(constructor) = class
+        .constructor
+        .and_then(|id| mir.functions.get(usize::try_from(id.0).ok()?))
+    else {
+        return 0;
+    };
+    constructor
+        .blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .filter(|statement| {
+            matches!(statement, Statement::AssignPlace { place: Place::Field { base, field }, .. }
+                if mir.symbols.get(*field) == Some("name")
+                    && usize::try_from(base.0)
+                        .ok()
+                        .and_then(|local| constructor.locals.get(local))
+                        .is_some_and(|local| local.ty == constructor.return_ty))
+        })
+        .count()
 }
 
 /// A class's flattened layout -- its fields ([`effective_class_fields`]) and

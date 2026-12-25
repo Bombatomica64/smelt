@@ -535,7 +535,7 @@ const result = count({
 
     assert!(source.contains("\"__smelt_symbol_iterator\""), "{source}");
     assert!(
-        source.contains("iterator(vec![]).unwrap_or(SmeltUnknown::Null)"),
+        source.contains("smelt_object_items(&smelt_value, usize::MAX)"),
         "{source}"
     );
     assert!(

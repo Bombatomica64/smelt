@@ -1,20 +1,16 @@
 //! What reading a value back from its untyped form has to know of the program.
 //!
-//! An instance held as `any` answers `[Symbol.iterator]` as a method of its class,
-//! not as its own property. A `Set<(state: S) => void>` of a `Store<S>` holds a
-//! function type no `SmeltFromUnknown` is written for, so its elements are
-//! converted where the container is, by closures that can name `S`. Both cost
-//! text only in a program that has them.
+//! A `Set<(state: S) => void>` of a `Store<S>` holds a function type no
+//! `SmeltFromUnknown` is written for, so its elements are converted where the
+//! container is, by closures that can name `S`. That costs text only in a
+//! program that has one.
 
 use smelt_hir::{Type, TypeId};
 use smelt_mir::Mir;
-use smelt_stdlib::runtime_symbols::markers::SMELT_SYMBOL_ITERATOR;
 
 /// The facts of one program.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct UntypedReads {
-    /// A class declares a `[Symbol.iterator]()` method.
-    pub(crate) iterator_methods: bool,
     /// A `Set` or a `Map` holds functions over a type parameter.
     pub(crate) generic_callback_containers: bool,
 }
@@ -23,10 +19,6 @@ impl UntypedReads {
     /// The facts of `mir`.
     pub(in crate::emitter) fn of(mir: &Mir) -> Self {
         Self {
-            iterator_methods: mir.functions.iter().any(|function| {
-                matches!(function.origin, smelt_mir::HirOrigin::ClassMethod { method, .. }
-                    if mir.symbols.get(method) == Some(SMELT_SYMBOL_ITERATOR))
-            }),
             generic_callback_containers: mir
                 .types
                 .all()

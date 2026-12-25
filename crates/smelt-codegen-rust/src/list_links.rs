@@ -282,14 +282,29 @@ pub(crate) fn settle(
             collect_function_types(mir, ty, &mut settled.functions);
         }
     }
-    // A list, dictionary, map or set of functions a live object holds is the
-    // same container through its erased view (`emitter::live_view`).
-    for held in crate::emitter::live_view::live_field_types(mir, context) {
-        if matches!(
-            mir.types.get(present(mir, held)),
-            Some(Type::List(_) | Type::Dict(..) | Type::JsMap(..) | Type::Set(_))
-        ) {
-            collect_function_types(mir, held, &mut settled.functions);
+    // A list, dictionary, map or set of functions a record holds comes with it
+    // when the record is made from an erased value, and is the same container
+    // through a live object's erased view (`emitter::live_view`).
+    if context.demand().has(Need::Unknown) {
+        let records = mir
+            .interfaces
+            .iter()
+            .flat_map(|interface| crate::classes::effective_interface_fields(mir, interface));
+        let instances = mir
+            .classes
+            .iter()
+            .flat_map(|class| crate::classes::effective_class_fields(mir, class));
+        for held in records
+            .chain(instances)
+            .filter(|field| field.visibility.is_own_property())
+            .map(|field| field.ty)
+        {
+            if matches!(
+                mir.types.get(present(mir, held)),
+                Some(Type::List(_) | Type::Dict(..) | Type::JsMap(..) | Type::Set(_))
+            ) {
+                collect_function_types(mir, held, &mut settled.functions);
+            }
         }
     }
     settled

@@ -46,14 +46,20 @@ impl ModuleBuilder<'_> {
     }
 
     /// The names a statement list declares LEXICALLY at its own level:
-    /// `let`/`const` declarators (not `var`, which is function-scoped) and a
-    /// nested `for (let ..)` head's bindings are handled by the loop itself.
+    /// `let`/`const` declarators (not `var`, which is function-scoped) and
+    /// functions; a nested `for (let ..)` head's bindings are handled by the loop
+    /// itself.
     /// Used to close the block's scope ([`LocalScope::close_lexical_block`]).
     pub(in crate::lowering) fn lexically_declared_names<'s, 'src: 's>(
         statements: impl IntoIterator<Item = &'s Statement<'src>>,
     ) -> Vec<String> {
         let mut names = Vec::new();
         for statement in statements {
+            if let Statement::FunctionDeclaration(function) = statement
+                && let Some(id) = &function.id
+            {
+                names.push(id.name.to_string());
+            }
             if let Statement::VariableDeclaration(decl) = statement
                 && !matches!(decl.kind, oxc::ast::ast::VariableDeclarationKind::Var)
             {

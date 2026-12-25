@@ -590,7 +590,9 @@ impl ModuleBuilder<'_> {
                     | Type::Class { .. }
                     | Type::Optional(..)
                     | Type::Union(_),
-                ) => self.erase_with(ErasureReason::DynamicOperator, "array spread"),
+                ) => self.union_iterated_item(value_ty).unwrap_or_else(|| {
+                    self.erase_with(ErasureReason::DynamicOperator, "array spread")
+                }),
                 _ => {
                     return Err(SmeltError::unsupported(
                         self.span(spread.span.start, spread.span.end),
@@ -712,9 +714,10 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// `value` as the list `[...value]` builds, where a `Set`, a `Map` or a
-    /// string is handed to a slot declared `Iterable<T> | readonly T[]`, which
-    /// holds a list. `None` for any other value or slot.
+    /// `value` as the list `[...value]` builds, where a `Set`, a `Map`, a
+    /// string or an `Iterable<T>` is handed to a slot declared
+    /// `Iterable<T> | readonly T[]`, which holds a list. `None` for any other
+    /// value or slot.
     ///
     /// Only for a slot at its declared type: `path = "a"`, where `path` has been
     /// narrowed to an array, stores the string. And only for a value that is no
@@ -727,17 +730,20 @@ impl ModuleBuilder<'_> {
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let types = &self.ctx.krate.types;
         let slot = slot.map(|slot| smelt_hir::type_normalize::peel_optional(types, slot).0);
-        if !matches!(slot.and_then(|slot| types.get(slot)), Some(Type::List(_)))
-            || !matches!(
-                types.get(Self::expr_ty(body, value)),
-                Some(Type::Set(_) | Type::JsMap(..) | Type::String)
-            )
-            || self.narrows_a_list(value, body)
-        {
+        if !matches!(slot.and_then(|slot| types.get(slot)), Some(Type::List(_))) {
             return Ok(None);
         }
         let span = Self::body_expr_span(body, value);
-        let value = self.map_spread_entries(value, span, body);
+        let iterator = self.iterable_thunk_call(value, span, body);
+        if iterator.is_none()
+            && (!matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, value)),
+                Some(Type::Set(_) | Type::JsMap(..) | Type::String)
+            ) || self.narrows_a_list(value, body))
+        {
+            return Ok(None);
+        }
+        let value = self.map_spread_entries(iterator.unwrap_or(value), span, body);
         let item_ty = self.array_spread_item_type(&[(value, true)], body, None);
         let list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
         self.list_expr_from_spread_value(
@@ -905,7 +911,9 @@ impl ModuleBuilder<'_> {
                     }) => *yield_ty,
                     // not a new erasure: the spread operand is already erased
                     Some(Type::Unknown) => unknown,
-                    _ => self.erase_with(ErasureReason::DynamicOperator, "array spread"),
+                    _ => self.union_iterated_item(value_ty).unwrap_or_else(|| {
+                        self.erase_with(ErasureReason::DynamicOperator, "array spread")
+                    }),
                 }
             } else {
                 Self::expr_ty(body, value)
@@ -927,6 +935,65 @@ impl ModuleBuilder<'_> {
             }
         }
         unified.unwrap_or_else(|| self.erase_with(ErasureReason::MissingAnnotation, "empty array"))
+    }
+
+    /// Whether `ty` is a list of erased items.
+    fn is_untyped_list(&self, ty: smelt_hir::TypeId) -> bool {
+        matches!(self.ctx.krate.types.get(ty), Some(Type::List(item))
+            if self.ctx.krate.types.get(*item) == Some(&Type::Unknown))
+    }
+
+    /// The one type of item iterating a value of the union `ty` gives, whichever
+    /// member it holds (`Set<T> | T[]`, `Map<K, V> | [K, V][]`). An array that
+    /// is always empty (`never[]`) gives none and does not count. `None` for
+    /// any other type, or when the members' items differ.
+    pub(in crate::lowering) fn union_iterated_item(
+        &mut self,
+        ty: smelt_hir::TypeId,
+    ) -> Option<smelt_hir::TypeId> {
+        let Some(Type::Union(members)) = self.ctx.krate.types.get(ty).cloned() else {
+            return None;
+        };
+        let mut common = None;
+        for member in members {
+            let item = match self.member_item(member)? {
+                item if self.ctx.krate.types.get(item) == Some(&Type::Never) => continue,
+                item => item,
+            };
+            if common.replace(item).is_some_and(|known| known != item) {
+                return None;
+            }
+        }
+        common
+    }
+
+    /// The type of item iterating a value of one of the types `members` gives:
+    /// the union of each one's. `None` when one of them has no known items.
+    pub(in crate::lowering) fn union_iterated_items(
+        &mut self,
+        members: &[smelt_hir::TypeId],
+    ) -> Option<smelt_hir::TypeId> {
+        let items = members
+            .iter()
+            .map(|member| match self.ctx.krate.types.get(*member).cloned()? {
+                Type::Tuple(items) => Some(self.union_of_member_types(&items)),
+                _ => self.member_item(*member),
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(self.union_of_member_types(&items))
+    }
+
+    /// The type of item iterating an array, a set, a map or a string of type
+    /// `member` gives. `None` for any other type.
+    fn member_item(&mut self, member: smelt_hir::TypeId) -> Option<smelt_hir::TypeId> {
+        match self.ctx.krate.types.get(member).cloned()? {
+            Type::List(item) | Type::Set(item) => Some(item),
+            Type::JsMap(key, value) => {
+                Some(self.ctx.krate.types.intern(Type::Tuple(vec![key, value])))
+            }
+            Type::String => Some(member),
+            _ => None,
+        }
     }
 
     /// A `Map` spread operand as the iterator its `[Symbol.iterator]()` returns,
@@ -983,6 +1050,28 @@ impl ModuleBuilder<'_> {
         // `[...items].sort(cmp)` stays dynamic and the sort result is discarded.
         let raw_value_ty = Self::expr_ty(body, value);
         let value_ty = self.type_param_constraint_or_self(raw_value_ty);
+        // A set, a generator or a string is listed at its own item type; a list
+        // of a wider one (`[...ids, ...names]`) converts each item.
+        let own_item = match self.ctx.krate.types.get(value_ty).cloned() {
+            Some(
+                Type::Set(item)
+                | Type::Generator {
+                    is_async: false,
+                    yield_ty: item,
+                    ..
+                },
+            ) => Some(item),
+            // The characters reach an untyped list without a list of their own.
+            Some(Type::String) if !self.is_untyped_list(list_ty) => Some(value_ty),
+            _ => None,
+        };
+        if let Some(item) = own_item {
+            let own_ty = self.ctx.krate.types.intern(Type::List(item));
+            if own_ty != list_ty {
+                let own = self.list_expr_from_spread_value(value, own_ty, span, body)?;
+                return self.list_expr_from_spread_value(own, list_ty, span, body);
+            }
+        }
         match self.ctx.krate.types.get(value_ty).cloned() {
             // A spread of an erased operand with a list constraint: construct a
             // FRESH `List`-typed value instead of returning the erased alias, so the

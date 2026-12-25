@@ -43,7 +43,18 @@ impl FunctionEmitter<'_> {
             } else {
                 "return smelt_forced_return"
             };
-            format!("{{ let smelt_forced_return = smelt_value; {cleanup_text} {final_return} }}")
+            // The `finally` may complete the generator with a value of its own.
+            let (own, restored) = if self.records_completion() {
+                (
+                    "let smelt_completion = smelt_generator_completion.replace(SmeltCompletion::Own);",
+                    "smelt_generator_completion.set(smelt_completion);",
+                )
+            } else {
+                ("", "")
+            };
+            format!(
+                "{{ let smelt_forced_return = smelt_value; {own} {cleanup_text} {restored} {final_return} }}"
+            )
         } else {
             returned.to_owned()
         };
@@ -179,13 +190,25 @@ impl FunctionEmitter<'_> {
         let returned_command = self.rendered_at_type(&value, outer_return_ty, return_ty, &scope)?;
         let completed = self.delegate_return_value(return_ty, outer_return_ty)?;
         let delegate_text = self.operand_expr(delegate)?;
+        // Until the delegate completes, nothing the caller handed over does.
+        let (own, answered) = if self.records_completion() {
+            (
+                "smelt_generator_completion.set(SmeltCompletion::Own); ",
+                format!(
+                    "smelt_generator_completion.set({}.answered()); ",
+                    delegate_text.parenthesized_if_needed()
+                ),
+            )
+        } else {
+            ("", String::new())
+        };
         let forward_return = if self.converts_between(
             &returned_command,
             outer_return_ty,
             return_ty,
         )? {
             format!(
-                "SmeltGeneratorCommand::Return(smelt_value.map(|smelt_value: {}| {}))",
+                "{{ {own}SmeltGeneratorCommand::Return(smelt_value.map(|smelt_value: {}| {})) }}",
                 self.rendered_type(outer_return_ty)?,
                 returned_command.delimited()
             )
@@ -196,7 +219,7 @@ impl FunctionEmitter<'_> {
             )
         };
         Ok(format!(
-            "let smelt_returning = matches!(smelt_command, SmeltGeneratorCommand::Return(_)); let smelt_command = match smelt_command {{ SmeltGeneratorCommand::Next(smelt_value) => SmeltGeneratorCommand::Next(smelt_value.map(|smelt_value: {outer_next}| {sent})), SmeltGeneratorCommand::Return(smelt_value) => {forward_return}, SmeltGeneratorCommand::Throw(smelt_error) => SmeltGeneratorCommand::Throw(smelt_error) }}; match {receiver}.try_resume(smelt_command) {{ Ok(SmeltGeneratorResult::Complete(smelt_value)) if smelt_returning => {{ let smelt_value = {completed}; {returned} }}, Ok(smelt_step) => smelt_step, Err(smelt_error) => {thrown} }}",
+            "let smelt_returning = matches!(smelt_command, SmeltGeneratorCommand::Return(_)); let smelt_command = match smelt_command {{ SmeltGeneratorCommand::Next(smelt_value) => SmeltGeneratorCommand::Next(smelt_value.map(|smelt_value: {outer_next}| {sent})), SmeltGeneratorCommand::Return(smelt_value) => {forward_return}, SmeltGeneratorCommand::Throw(smelt_error) => SmeltGeneratorCommand::Throw(smelt_error) }}; match {receiver}.try_resume(smelt_command) {{ Ok(SmeltGeneratorResult::Complete(smelt_value)) if smelt_returning => {{ {answered}let smelt_value = {completed}; {returned} }}, Ok(smelt_step) => smelt_step, Err(smelt_error) => {thrown} }}",
             sent = sent.delimited(),
             outer_next = self.rendered_type(outer_next_ty)?,
             receiver = delegate_text.parenthesized_if_needed(),
@@ -1023,6 +1046,83 @@ impl FunctionEmitter<'_> {
             ),
             list_ty,
         ))
+    }
+
+    /// Whether this generator's body records how it completes
+    /// (`SmeltCompletion`). A `finally` or a `yield*` around a suspension may
+    /// end a `return(v)` with another value; any other body ends with `v`.
+    fn records_completion(&self) -> bool {
+        self.function.is_generator
+            && !self.function.is_async
+            && self.function.blocks.iter().any(|block| {
+                block.statements.iter().any(|statement| {
+                    matches!(
+                        statement.value(),
+                        Some(
+                            Rvalue::GeneratorYield {
+                                cleanup: Some(_),
+                                ..
+                            } | Rvalue::GeneratorYield {
+                                delegate: Some(_),
+                                ..
+                            }
+                        )
+                    )
+                })
+            })
+    }
+
+    /// What a synchronous generator that records how it completes adds to its
+    /// construction: the cell, before the producer; the body's handle on it, in
+    /// the producer; and the generator's own. All empty for any other body.
+    pub(super) fn completion_cell(&self) -> [&'static str; 3] {
+        if !self.records_completion() {
+            return [""; 3];
+        }
+        [
+            "let smelt_generator_completion = ::std::rc::Rc::new(::std::cell::Cell::new(SmeltCompletion::Own)); let smelt_generator_producer_completion = smelt_generator_completion.clone(); ",
+            "let smelt_generator_completion = smelt_generator_producer_completion; ",
+            ".completing(smelt_generator_completion)",
+        ]
+    }
+
+    /// The generator `value` of type `ty` as the object an untyped caller
+    /// drives, each value that crosses converted by its type.
+    pub(super) fn erased_generator(
+        &self,
+        value: &RustExpr,
+        ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(&Type::Generator {
+            is_async,
+            yield_ty,
+            return_ty,
+            next_ty,
+        }) = self.mir.types.get(ty)
+        else {
+            return Err(EmitError::new("an erased generator is a generator"));
+        };
+        let unknown = self.type_id(Type::Unknown)?;
+        let scope = self.render_scope();
+        let crossing = |from: TypeId, to: TypeId| {
+            let converted =
+                self.rendered_at_type(&RustExpr::path("smelt_value"), from, to, &scope)?;
+            Ok::<_, EmitError>(format!(
+                "|smelt_value: {}| {}",
+                self.collected_container_type(from, &scope)?,
+                converted.delimited()
+            ))
+        };
+        let mut conversions = vec![crossing(unknown, next_ty)?];
+        if !is_async {
+            conversions.push(crossing(unknown, return_ty)?);
+        }
+        conversions.push(crossing(yield_ty, unknown)?);
+        conversions.push(crossing(return_ty, unknown)?);
+        Ok(value.postfix(self.carrier_format(
+            self.carrier()?,
+            format_args!(".into_erased({})", conversions.join(", ")),
+        )))
     }
 
     /// The resume closure a synchronous generator's `SmeltGenerator::new`

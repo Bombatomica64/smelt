@@ -832,15 +832,6 @@ impl FunctionEmitter<'_> {
             // erased view shares its settled result and keeps one identity
             // per source promise (`SmeltFuture::smelt_promise_with`).
             Some(Type::Future(item)) => self.promise_future_unknown_expr(&smelt_owned_text, *item),
-            // Genuine dynamic boundary: a generator crossing into source
-            // `unknown` is a live resumable state machine that no concrete
-            // type, generated union, or scoped generic can represent on the
-            // erased side. The runtime prelude's `IntoSmeltUnknown` adapter
-            // reproduces the JavaScript iterator protocol (`next` →
-            // `{ value, done }` steps) over the same shared state machine.
-            Some(Type::Generator { .. }) => Ok(smelt_owned_text.postfix(
-                self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()")),
-            )),
             Some(Type::Never) | None => {
                 Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Null")))
             }
@@ -937,7 +928,12 @@ impl FunctionEmitter<'_> {
         // Wrap it into a `SmeltUnknown::Function` at the boundary first, then
         // extract from that erased value.
         // So is a container of functions, which has no impl either.
-        if self.holds_bare_function(source_ty) {
+        // An error instance erases to the properties it owns, in their order,
+        // which its impl does not know (`classes::place_error_name`).
+        if self.holds_bare_function(source_ty)
+            || matches!(self.mir.types.get(source_ty), Some(Type::Class { name, .. })
+                if self.error_base_name(*name).is_some())
+        {
             let erased = self.erase(value)?;
             return self.extract_rendered(&erased, target, scope);
         }
@@ -1115,7 +1111,7 @@ impl FunctionEmitter<'_> {
             // preserves the backing array id, so already-erased callers are
             // unaffected.
             Some(Type::List(_)) if self.list_items_render_as_unknown(target, scope) => {
-                Ok(erased_to_list_expr(text, None, &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)")), ContainerAdoption::None, None, self.context.untyped_reads().iterator_methods))
+                Ok(erased_to_list_expr(text, None, &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)")), ContainerAdoption::None, None))
             }
             Some(Type::List(item)) if self.mir.types.get(*item) == Some(&Type::String) => {
                 Ok(erased_to_list_expr(
@@ -1124,8 +1120,6 @@ impl FunctionEmitter<'_> {
                     &RustExpr::path("smelt_ch"),
                     self.container_adoption(*item),
                     None,
-
-                    self.context.untyped_reads().iterator_methods,
                 ))
             }
             Some(Type::List(item)) if self.mir.types.get(*item).is_some_and(Type::is_text) => {
@@ -1137,8 +1131,6 @@ impl FunctionEmitter<'_> {
                     &RustExpr::chain("smelt_ch.to_string()"),
                     self.container_adoption(*item),
                     None,
-
-                    self.context.untyped_reads().iterator_methods,
                 ))
             }
             Some(Type::List(item)) => {
@@ -1161,7 +1153,7 @@ impl FunctionEmitter<'_> {
                     )?,
                 };
                 let placed = self.placed_items(target, *item, shared.use_text(), scope)?;
-                let list = shared.wrap(erased_to_list_expr(text, Some(shared.use_text()), &char_text, self.container_adoption(*item), placed.as_deref(), self.context.untyped_reads().iterator_methods));
+                let list = shared.wrap(erased_to_list_expr(text, Some(shared.use_text()), &char_text, self.container_adoption(*item), placed.as_deref()));
                 Ok(if holds_record {
                     RustExpr::atom(format!("{{ let _smelt_conv_list = smelt_conv_enter_list(); {list} }}", list = list.delimited()))
                 } else {

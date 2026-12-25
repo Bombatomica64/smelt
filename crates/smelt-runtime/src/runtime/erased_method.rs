@@ -709,6 +709,9 @@ impl SmeltObject {
     }
     /// Make this untyped `Map` or `Set` a view of the typed one just converted
     /// from it, whose live erased form is `typed`.
+    //~
+    //~ `new Map()` in untyped code is a map of erased values with a live view.
+    //~ While only the view holds that map, the view can hand over to the new one.
     fn smelt_adopt_container(&self, typed: impl FnOnce() -> SmeltUnknown) {
         if SMELT_ADOPTS.with(::std::cell::Cell::get).is_none() { return; }
         let SmeltUnknown::Object(typed) = typed() else { return };
@@ -720,7 +723,8 @@ impl SmeltObject {
             }) }
             _ => false,
         });
-        if self.contains_key(SMELT_LIVE_HOOK) || !whole { smelt_refuse_copied_argument(); return; }
+        let held = self.contains_key(SMELT_LIVE_HOOK) && smelt_live_container_parked::<bool>(self, "sole") != Some(true);
+        if held || !whole { smelt_refuse_copied_argument(); return; }
         if let Some(hook) = typed.get(SMELT_LIVE_HOOK) { self.insert(SMELT_LIVE_HOOK, hook); }
     }
 }

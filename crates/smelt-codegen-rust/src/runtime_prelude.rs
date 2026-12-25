@@ -129,10 +129,35 @@ fn emit_slot(
             }
             Ok(())
         }
+        "class_value_builders" => {
+            for line in class_value_builders(mir, context)? {
+                writer.line(line);
+            }
+            Ok(())
+        }
         _ => Err(EmitError::new(format!(
             "the runtime names an unknown slot `{slot}`"
         ))),
     }
+}
+
+/// The rows of the runtime's `SMELT_CLASS_VALUE_BUILDERS`: for each class
+/// `x.constructor` may answer that has statics, its tag and a closure building
+/// its class value.
+fn class_value_builders(mir: &Mir, context: &EmitContext) -> Result<Vec<String>, EmitError> {
+    let mut rows = Vec::new();
+    for class in crate::class_observation::ObservedClasses::constructed_with_statics(mir) {
+        let Some(tag) = mir
+            .names
+            .get(class.name)
+            .or_else(|| mir.symbols.get(class.name))
+        else {
+            continue;
+        };
+        let value = emitter::FunctionEmitter::class_value_text(mir, context, class.name)?;
+        rows.push(format!("        ({tag:?}, || {value}),"));
+    }
+    Ok(rows)
 }
 
 /// The table rows of the runtime's `smelt_program_class`: one per class tag
@@ -199,8 +224,6 @@ pub(crate) struct ProgramFacts {
     pub(crate) erased_view_write_through: bool,
     /// Some body reads the dynamic `this` receiver channel.
     pub(crate) reads_this: bool,
-    /// Some class declares a `[Symbol.iterator]()` method.
-    pub(crate) iterator_methods: bool,
     /// A `Set` or a `Map` holds functions over a type parameter.
     pub(crate) generic_callback_containers: bool,
     /// Some record type is a live record (see `emitter::live_view`).
@@ -236,7 +259,6 @@ impl ProgramFacts {
             reference_classes: context.has_reference_classes(),
             erased_view_write_through: context.erased_view_write_through(),
             reads_this: context.program_reads_this(),
-            iterator_methods: context.untyped_reads().iterator_methods,
             generic_callback_containers: context.untyped_reads().generic_callback_containers,
             live_records: context.has_live_records(),
             widened_classes: !context.widened_classes().is_empty() || converted_views,
@@ -353,7 +375,6 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         "open_records" => Some(facts.self_holding_records && demand.has(Need::Unknown)),
         "stand_ins" => Some(facts.stand_ins),
         "reads_this" => Some(facts.reads_this),
-        "iterator_methods" => Some(facts.iterator_methods),
         "generic_callback_containers" => Some(facts.generic_callback_containers),
         // A widened class's field guards (`crate::class_widening`).
         "widened_views" => Some(facts.widened_classes),

@@ -298,7 +298,11 @@ impl FunctionEmitter<'_> {
         }
         out.push_str("    let smelt_generator_input = ::std::rc::Rc::new(::std::cell::RefCell::new(None));\n");
         out.push_str("    let smelt_generator_producer_input = smelt_generator_input.clone();\n");
-        out.push_str("    let smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| { let smelt_generator_input = smelt_generator_producer_input; async move {\n");
+        let [completion, body_completion, completing] = self.completion_cell();
+        if !completion.is_empty() {
+            out.push_str(&format!("    {}\n", completion.trim_end()));
+        }
+        out.push_str(&format!("    let smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| {{ let smelt_generator_input = smelt_generator_producer_input; {body_completion}async move {{\n"));
         out.push_str(body);
         out.push_str("    } });\n");
         if self.function.is_async {
@@ -307,7 +311,7 @@ impl FunctionEmitter<'_> {
         } else {
             out.push_str("    let mut smelt_generator = smelt_generator;\n");
             let resume = FunctionEmitter::sync_generator_resume_closure(self.function.can_throw);
-            out.push_str(&format!("    SmeltGenerator::new({resume})\n"));
+            out.push_str(&format!("    SmeltGenerator::new({resume}){completing}\n"));
         }
         Ok(())
     }

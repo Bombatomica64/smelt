@@ -271,7 +271,7 @@ pub(crate) use console_format::{
 pub(crate) use console_inspect::emit_console_inspect_support;
 pub(crate) use json_decode::emit_json_decoders;
 pub(crate) use list_link::emit_linked_function_impls;
-use list_link::is_container_of_functions;
+use list_link::{absent_erasure, is_container_of_functions};
 pub(crate) use literals::method_mutates_this;
 use literals::{assigned_locals, constant_expr};
 use rendered_value::RenderedValue;

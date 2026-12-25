@@ -1,0 +1,6 @@
+{"value":1,"done":false} {"value":42,"done":false} {"value":"bye","done":true} {"done":true} got 21,closed
+{"value":5,"done":true}
+{"value":"caught x","done":false} {"value":3,"done":true}
+{"value":"early","done":true} {"done":true}
+1 2 undefined function function 0
+1 true 3

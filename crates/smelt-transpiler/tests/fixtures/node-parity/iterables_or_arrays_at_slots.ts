@@ -17,4 +17,8 @@ class Tally {
   own(): number { return this.#own(new Set(["p", "q"])); }
 }
 console.log("methods", Tally.size("abc"), Tally.size(new Set(["x"])), new Tally().sizes("ab", "x", "y"), new Tally().sizes(new Set(["x"])), new Tally().own());
+const seen: Iterable<string> = new Set(["m", "n"]);
+const untyped: any = new Set(["m", "n", "o"]);
+const arrow = (items: Iterable<string> | readonly string[]) => [...items].length;
+console.log("iterable", arrow(seen), arrow(untyped as Iterable<string>), Tally.size(seen), new Tally().sizes(seen, "x"), maybe(seen));
 export {};

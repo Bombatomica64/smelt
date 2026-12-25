@@ -6,16 +6,72 @@
 // iterator). Only the protocol itself is observable across the erased
 // boundary, so list extraction drains `next()` until `done`.
 // @smelt:item smelt_unknown_iterator_items when unknown
-/// Collect an erased `[Symbol.iterator]()` result into its item values.
-fn smelt_unknown_iterator_items(source: SmeltUnknown) -> Vec<SmeltUnknown> { match source { SmeltUnknown::Null | SmeltUnknown::Undefined => Vec::new(), SmeltUnknown::Array(values) => values.into_vec(), SmeltUnknown::String(value) => value.code_point_strings().into_iter().map(SmeltUnknown::String).collect::<Vec<_>>(), SmeltUnknown::Object(object) => { let Some(SmeltUnknown::Function(next)) = object.get("next").or_else(|| object.get("__smelt_method:next")) else { panic!("unknown iterator did not return an iterable") }; let mut items = Vec::new(); loop { let step = next(vec![]).unwrap_or(SmeltUnknown::Undefined); let SmeltUnknown::Object(step) = step else { break }; if matches!(step.get("done"), Some(SmeltUnknown::Bool(true))) { break; } items.push(step.get("value").unwrap_or(SmeltUnknown::Undefined)); } items } _ => panic!("unknown iterator did not return an iterable") } }
+/// The items an erased `[Symbol.iterator]()` result gives, at most `limit` of
+/// an iterator's: it is stepped no further than that and then closed, as array
+/// destructuring does. What a step throws is thrown on.
+fn smelt_unknown_iterator_items(source: SmeltUnknown, limit: usize) -> Vec<SmeltUnknown> {
+    let object = match source {
+        SmeltUnknown::Array(values) => return values.into_vec(),
+        SmeltUnknown::Object(object) => object,
+        _ => smelt_throw_builtin_error("TypeError", "Result of the Symbol.iterator method is not an object".to_owned()),
+    };
+    let method = |name: &str| match smelt_get_object_field(&object, name) { SmeltUnknown::Function(method) => Some(method), _ => None };
+    let call = |method: &SmeltDynCallable| {
+        /*@if this_channel*/let _smelt_this_guard = smelt_push_this(SmeltUnknown::Object(object.clone()));/*@end*/
+        smelt_erased_invoke(method, Vec::new())
+    };
+    let Some(next) = method("next") else { smelt_throw_not_callable("iterator.next") };
+    let mut items = Vec::new();
+    while items.len() < limit {
+        let SmeltUnknown::Object(step) = call(&next) else { smelt_throw_builtin_error("TypeError", "Iterator result is not an object".to_owned()) };
+        if smelt_erased_truthy(&smelt_get_object_field(&step, "done")) { return items; }
+        items.push(smelt_get_object_field(&step, "value"));
+    }
+    if let Some(close) = method("return") { call(&close); }
+    items
+}
+
+/// The items iterating an erased object gives, at most `limit` of an
+/// iterator's; a `TypeError` when it is not iterable.
+//~
+//~ A `Map`, a `Set`, `arguments` and a typed array hold their items; any other
+//~ object answers through its `[Symbol.iterator]()`, own or of its prototype.
+fn smelt_object_items(object: &SmeltObject, limit: usize) -> Vec<SmeltUnknown> {
+    if let Some(elements) = smelt_host_buffer_elements(&SmeltUnknown::Object(object.clone())) { return elements; }
+    if let Some(elements) = smelt_arguments_elements(object) { return elements; }
+    /*@if live_containers*/smelt_live_container_refresh(object);/*@end*/
+    for marker in ["__smelt_map", "__smelt_set"] { if let Some(SmeltUnknown::Array(items)) = object.get(marker) { return items.into_vec(); } }
+    let SmeltUnknown::Function(iterator) = smelt_get_object_field(object, "__smelt_symbol_iterator") else { smelt_throw_not_iterable("object") };
+    let iterator = {
+        /*@if this_channel*/let _smelt_this_guard = smelt_push_this(SmeltUnknown::Object(object.clone()));/*@end*/
+        smelt_erased_invoke(&iterator, Vec::new())
+    };
+    smelt_unknown_iterator_items(iterator, limit)
+}
+
+/// Throw JavaScript's `TypeError: <value> is not iterable`.
+fn smelt_throw_not_iterable(value: &str) -> ! { smelt_throw_builtin_error("TypeError", format!("{value} is not iterable")) }
+
 //~ A list slot also takes what iterates in JavaScript (`Iterable<T>`): a
 //~ string by code points, the elements of a buffer or an `arguments` object,
 //~ the entries of a `Map`, the members of a `Set`, and what an iterator yields.
 /// The elements of an erased value read as a list, none when it holds none.
-fn smelt_unknown_elements(value: SmeltUnknown) -> Vec<SmeltUnknown> { if let Some(elements) = smelt_host_buffer_elements(&value) { return elements; } match value { SmeltUnknown::Array(_) | SmeltUnknown::String(_) => smelt_unknown_iterator_items(value), SmeltUnknown::Object(object) => { if let Some(elements) = smelt_arguments_elements(&object) { return elements; } for container in ["__smelt_map", "__smelt_set"] { if let Some(SmeltUnknown::Array(members)) = object.get(container) { return members.into_vec(); } } match object.get("__smelt_symbol_iterator")/*@if iterator_methods*/.or_else(|| object.get("__smelt_method:__smelt_symbol_iterator"))/*@end*/ { Some(SmeltUnknown::Function(iterator)) => smelt_unknown_iterator_items(iterator(vec![]).unwrap_or(SmeltUnknown::Null)), _ => Vec::new() } } _ => Vec::new() } }
-/// The first `limit` items of an erased `[Symbol.iterator]()` result, stepping
-/// an iterator no further than that (array destructuring's reads).
-fn smelt_unknown_iterator_take(source: SmeltUnknown, limit: usize) -> Vec<SmeltUnknown> { match source { SmeltUnknown::Object(object) if object.get("next").or_else(|| object.get("__smelt_method:next")).is_some() => { let Some(SmeltUnknown::Function(next)) = object.get("next").or_else(|| object.get("__smelt_method:next")) else { panic!("unknown iterator did not return an iterable") }; let mut items = Vec::new(); while items.len() < limit { let step = next(vec![]).unwrap_or(SmeltUnknown::Undefined); let SmeltUnknown::Object(step) = step else { break }; if matches!(step.get("done"), Some(SmeltUnknown::Bool(true))) { break; } items.push(step.get("value").unwrap_or(SmeltUnknown::Undefined)); } items } other => smelt_unknown_iterator_items(other).into_iter().take(limit).collect() } }
+fn smelt_unknown_elements(value: SmeltUnknown) -> Vec<SmeltUnknown> {
+    match value {
+        SmeltUnknown::Array(values) => values.into_vec(),
+        SmeltUnknown::String(text) => text.code_point_strings().into_iter().map(SmeltUnknown::String).collect(),
+        SmeltUnknown::Object(object) if smelt_is_iterable_object(&object) => smelt_object_items(&object, usize::MAX),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether iterating an erased object gives items (see [`smelt_object_items`]).
+fn smelt_is_iterable_object(object: &SmeltObject) -> bool {
+    ["__smelt_map", "__smelt_set"].into_iter().any(|marker| object.contains_key(marker))
+        || smelt_host_buffer_elements(&SmeltUnknown::Object(object.clone())).is_some()
+        || smelt_arguments_elements(object).is_some()
+        || matches!(smelt_get_object_field(object, "__smelt_symbol_iterator"), SmeltUnknown::Function(_))
+}
 
 //~ `Function.prototype.apply`/`call` on an erased receiver. A
 //~ `SmeltUnknown::Function` receiver is not an object, so the plain
@@ -188,6 +244,7 @@ impl<T: SmeltJsMember + Clone + 'static> SmeltJsSet<T> {
                 "size" => SmeltUnknown::Number(f64::from(u32::try_from(set.len()).unwrap_or(u32::MAX))),
                 "entries" => SmeltUnknown::Array(set.iter().map(&erase).collect::<Vec<_>>().into()),
                 "handoff" => smelt_live_park(set),
+                /*@if argument_aliases*/"sole" => smelt_live_park(::std::rc::Rc::strong_count(&set.store) == 2),/*@end*/
                 "id" => SmeltUnknown::Number(f64::from(u32::try_from(set.id).unwrap_or(u32::MAX))),
                 _ => SmeltUnknown::Undefined,
             })
@@ -213,6 +270,7 @@ impl<K: SmeltJsMember + SmeltJsKeyEq + Clone + 'static, V: Clone + 'static> Smel
                 "size" => SmeltUnknown::Number(f64::from(u32::try_from(map.len()).unwrap_or(u32::MAX))),
                 "entries" => SmeltUnknown::Array(map.iter().map(|(key, value)| SmeltUnknown::Array(SmeltArray::with_id(smelt_next_object_id(), vec![erase_key(key), erase_value(value)]))).collect::<Vec<_>>().into()),
                 "handoff" => smelt_live_park(map),
+                /*@if argument_aliases*/"sole" => smelt_live_park(::std::rc::Rc::strong_count(&map.store) == 2),/*@end*/
                 "id" => SmeltUnknown::Number(f64::from(u32::try_from(map.id).unwrap_or(u32::MAX))),
                 _ => SmeltUnknown::Undefined,
             })
