@@ -58,6 +58,41 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// `lowered`, the union written at `span`, with an option for each absent
+    /// value that reaches it through `any`
+    /// (`TsTypeTable::unchecked_absences`): the value is stored, and a test for
+    /// it answers as in JavaScript.
+    ///
+    /// DYNAMIC BOUNDARY: a union that is stored erased holds the absent value as
+    /// it is and needs no option.
+    pub(super) fn with_unchecked_absences(
+        &mut self,
+        lowered: smelt_hir::TypeId,
+        span: oxc::span::Span,
+    ) -> smelt_hir::TypeId {
+        let given = self.ts_facts.map_or_default(|facts| {
+            facts
+                .type_node_id_at(&self.path, span.start, span.end)
+                .map_or_default(|id| facts.types.unchecked_absences(id))
+        });
+        if given.is_empty() {
+            return lowered;
+        }
+        let types = &mut self.ctx.krate.types;
+        let (present, undefined, null) = smelt_hir::type_normalize::peel_optional(types, lowered);
+        if !matches!(types.get(present), Some(Type::Union(_))) {
+            return lowered;
+        }
+        let union = smelt_hir::type_normalize::rebuild_optional(
+            types,
+            present,
+            undefined || given.undefined,
+            null || given.null,
+        );
+        self.ctx.record_reads.unchecked_unions.insert(union);
+        union
+    }
+
     /// The union of already-lowered member types, as a union annotation
     /// spelling those members lowers.
     ///

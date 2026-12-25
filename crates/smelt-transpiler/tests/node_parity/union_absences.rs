@@ -1,7 +1,7 @@
 //! `null` and `undefined` in unions, and spread arguments of a computed callee.
 
-use crate::common::TestResult;
-use crate::verify_node_parity;
+use crate::common::{TestResult, ensure, generated_fn};
+use crate::{verified_program, verify_node_parity};
 
 /// A union with a function or record arm lost the `null` of `v?: A | B | null`,
 /// and a `null` that came through `any` into `string | number[]` was `[]`.
@@ -43,4 +43,20 @@ fn a_narrowed_union_keeps_its_absences() -> TestResult {
 #[test]
 fn a_union_keeps_each_arm_apart() -> TestResult {
     verify_node_parity("arms_told_apart_in_unions")
+}
+
+/// Behaviour, against Node: a `null` asserted into a union without an arm for it
+/// is stored in a property, a list, a map, a variable, a result and a class's
+/// field, is told by every test there, and throws where it is used as an object.
+/// It was the default of another arm.
+///
+/// On the same source: a union no such value reaches has no option.
+#[test]
+fn an_asserted_absence_is_stored_in_a_union() -> TestResult {
+    let program = verified_program("unchecked_unions", &[])?;
+    let plain = generated_fn(&program, "plain")?;
+    ensure(
+        !plain.contains("Option<"),
+        format!("nothing absent reaches this union:\n{plain}"),
+    )
 }

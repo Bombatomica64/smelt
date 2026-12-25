@@ -482,6 +482,10 @@ impl ModuleBuilder<'_> {
         if non_null_ty == value_ty || self.record_read_may_miss(body, value) {
             return value;
         }
+        // So is a union that can be absent although no type says so.
+        if self.holds_an_unchecked_absence(body, value) {
+            return value;
+        }
         // The same for any value the source tests.
         if self.keeps_tested_absence(span, non_null_ty) {
             self.note_asserted_present(value, body);

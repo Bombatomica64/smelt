@@ -24,7 +24,7 @@
     reason = "pub(crate) makes the crate-internal visibility explicit; plain pub would trip rustc's unreachable_pub instead"
 )]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use smelt_ts_model::{Absences, ParameterAbsences};
 use tsrs_ast::{Kind, ModifierFlags, Node, SourceFile};
@@ -44,6 +44,106 @@ pub(crate) struct UncheckedValues {
     sources: ParameterAbsences,
     /// For each parameter, those it is passed on to.
     passed_to: HashMap<Binding, Vec<Binding>>,
+    /// Those absent values that a type names (`null as any`), where `sources`
+    /// also counts what an `any` value of unknown origin may be.
+    named_sources: ParameterAbsences,
+    /// The arguments of those parameters.
+    arguments: HashSet<P<Node>>,
+}
+
+/// A read of a parameter or variable.
+pub(crate) struct Holder {
+    /// What it reads.
+    pub(crate) binding: Binding,
+    /// Where.
+    pub(crate) read: P<Node>,
+}
+
+/// The absent values an expression can be past what its type says.
+#[derive(Default)]
+pub(crate) struct Brought {
+    /// Those an unchecked value in it can be.
+    pub(crate) absences: Absences,
+    /// Those of them a type names: `null` for `null as any`, none for a value
+    /// that is `any` from the start.
+    pub(crate) named: Absences,
+    /// The parameters and variables whose value it can be.
+    pub(crate) holders: Vec<Holder>,
+    /// The types of the expressions whose value it can be.
+    pub(crate) types: Vec<P<Type>>,
+}
+
+impl Brought {
+    /// What the expression `value` brings to the place that takes it, where
+    /// `unchecked` says whether that place lets anything through itself
+    /// (`const loose: any = null`).
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other node is a value of its own"
+    )]
+    pub(crate) fn by(converter: &mut Converter<'_>, value: P<Node>, unchecked: bool) -> Self {
+        let mut brought = Self::default();
+        // Each expression whose value may be this one's, with whether an
+        // assertion around it already let anything through.
+        let mut work = vec![(value, unchecked)];
+        while let Some((node, asserted)) = work.pop() {
+            let ty = converter.checker().get_type_at_location(node);
+            let any = ty.flags().intersects(TypeFlags::Any | TypeFlags::Unknown);
+            let lets_through = asserted || any;
+            match node.kind() {
+                Kind::ParenthesizedExpression
+                | Kind::AsExpression
+                | Kind::TypeAssertionExpression
+                | Kind::SatisfiesExpression
+                | Kind::NonNullExpression => {
+                    work.extend(node.expression().map(|inner| (inner, lets_through)));
+                }
+                Kind::ConditionalExpression => {
+                    let choice = node.as_conditional_expression();
+                    work.push((choice.when_true(), lets_through));
+                    work.push((choice.when_false(), lets_through));
+                }
+                Kind::BinaryExpression => {
+                    let binary = node.as_binary_expression();
+                    match binary.operator_token().kind() {
+                        // The left side is the value only when it is present.
+                        Kind::QuestionQuestionToken
+                        | Kind::BarBarToken
+                        | Kind::CommaToken
+                        | Kind::EqualsToken => work.push((binary.right(), lets_through)),
+                        Kind::AmpersandAmpersandToken => {
+                            work.push((binary.left(), lets_through));
+                            work.push((binary.right(), lets_through));
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {
+                    brought.types.push(ty);
+                    let absences = absences_of(ty);
+                    if lets_through && !absences.is_empty() && !builds_an_object(node) {
+                        brought.absences = brought.absences.union(absences);
+                        if any {
+                            brought.hold(converter, node);
+                        } else {
+                            brought.named = brought.named.union(absences);
+                        }
+                    } else {
+                        brought.hold(converter, node);
+                    }
+                }
+            }
+        }
+        brought
+    }
+
+    /// Records that the value can be what `read` reads, when that is a parameter
+    /// or variable.
+    fn hold(&mut self, converter: &mut Converter<'_>, read: P<Node>) {
+        let binding = binding_read(converter, read);
+        self.holders
+            .extend(binding.map(|binding| Holder { binding, read }));
+    }
 }
 
 impl UncheckedValues {
@@ -72,7 +172,8 @@ impl UncheckedValues {
                     if let (Some(local), Some(value)) =
                         (named_binding(declaration.name()), declaration.initializer())
                     {
-                        self.collect_value(converter, value, &local);
+                        let anything = takes_anything(converter, declaration.name());
+                        self.collect_value(converter, value, anything, &local);
                     }
                 }
                 Kind::BinaryExpression => {
@@ -80,7 +181,8 @@ impl UncheckedValues {
                     if assignment.operator_token().kind() == Kind::EqualsToken
                         && let Some(binding) = binding_read(converter, assignment.left())
                     {
-                        self.collect_value(converter, assignment.right(), &binding);
+                        let anything = takes_anything(converter, assignment.left());
+                        self.collect_value(converter, assignment.right(), anything, &binding);
                     }
                 }
                 _ => {}
@@ -160,73 +262,65 @@ impl UncheckedValues {
                 return;
             }
             if let Some(binding) = named_parameter(parameter) {
-                self.collect_value(converter, argument, &binding);
+                self.arguments.insert(argument);
+                let anything = takes_anything(converter, parameter);
+                self.collect_value(converter, argument, anything, &binding);
             }
         }
     }
 
-    /// Records what `value` brings to `parameter`.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "every other node is a value of its own"
-    )]
+    /// Records what `value` brings to `parameter`, which takes `anything` when
+    /// it is `any` itself.
     fn collect_value(
         &mut self,
         converter: &mut Converter<'_>,
         value: P<Node>,
+        anything: bool,
         parameter: &Binding,
     ) {
-        // Each expression whose value may be the argument's, with whether an
-        // assertion around it already let anything through.
-        let mut work = vec![(value, false)];
-        while let Some((node, asserted)) = work.pop() {
-            let ty = converter.checker().get_type_at_location(node);
-            let unchecked = asserted || ty.flags().intersects(TypeFlags::Any | TypeFlags::Unknown);
-            match node.kind() {
-                Kind::ParenthesizedExpression
-                | Kind::AsExpression
-                | Kind::TypeAssertionExpression
-                | Kind::SatisfiesExpression
-                | Kind::NonNullExpression => {
-                    work.extend(node.expression().map(|inner| (inner, unchecked)));
-                }
-                Kind::ConditionalExpression => {
-                    let choice = node.as_conditional_expression();
-                    work.push((choice.when_true(), unchecked));
-                    work.push((choice.when_false(), unchecked));
-                }
-                Kind::BinaryExpression => {
-                    let binary = node.as_binary_expression();
-                    match binary.operator_token().kind() {
-                        // The left side is the value only when it is present.
-                        Kind::QuestionQuestionToken
-                        | Kind::BarBarToken
-                        | Kind::CommaToken
-                        | Kind::EqualsToken => work.push((binary.right(), unchecked)),
-                        Kind::AmpersandAmpersandToken => {
-                            work.push((binary.left(), unchecked));
-                            work.push((binary.right(), unchecked));
-                        }
-                        _ => {}
-                    }
-                }
-                _ => {
-                    let absences = absences_of(ty);
-                    if unchecked && !absences.is_empty() && !builds_an_object(node) {
-                        let held = self.sources.entry(parameter.clone()).or_default();
-                        *held = held.union(absences);
-                    } else if let Some(holder) = binding_read(converter, node) {
-                        self.pass(holder, parameter.clone());
-                    }
-                }
+        let brought = Brought::by(converter, value, false);
+        let named = if anything {
+            Brought::by(converter, value, true).named
+        } else {
+            brought.named
+        };
+        for (sources, absences) in [
+            (&mut self.sources, brought.absences),
+            (&mut self.named_sources, named),
+        ] {
+            if !absences.is_empty() {
+                let held = sources.entry(parameter.clone()).or_default();
+                *held = held.union(absences);
             }
         }
+        for holder in brought.holders {
+            self.pass(holder.binding, parameter.clone());
+        }
+    }
+
+    /// The arguments given to a parameter found here: it has a type of its own
+    /// for what it is given.
+    pub(crate) const fn arguments(&self) -> &HashSet<P<Node>> {
+        &self.arguments
     }
 
     /// Every parameter such a value reaches, directly or passed on, with the
     /// absent values it may be.
-    pub(crate) fn reached(self) -> ParameterAbsences {
-        let mut work: Vec<(Binding, Absences)> = self.sources.into_iter().collect();
+    pub(crate) fn reached(&self) -> ParameterAbsences {
+        self.passed_on(&self.sources)
+    }
+
+    /// [`Self::reached`], for the absent values a type names.
+    pub(crate) fn reached_by_name(&self) -> ParameterAbsences {
+        self.passed_on(&self.named_sources)
+    }
+
+    /// `sources`, and the parameters and variables they are passed on to.
+    fn passed_on(&self, sources: &ParameterAbsences) -> ParameterAbsences {
+        let mut work: Vec<(Binding, Absences)> = sources
+            .iter()
+            .map(|(binding, absences)| (binding.clone(), *absences))
+            .collect();
         let mut reached = ParameterAbsences::new();
         while let Some((parameter, absences)) = work.pop() {
             let known = reached.get(&parameter).copied().unwrap_or_default();
@@ -241,6 +335,12 @@ impl UncheckedValues {
         }
         reached
     }
+}
+
+/// Whether the parameter or variable `node` declares or names is `any`.
+fn takes_anything(converter: &mut Converter<'_>, node: P<Node>) -> bool {
+    let ty = converter.checker().get_type_at_location(node);
+    ty.flags().intersects(TypeFlags::Any | TypeFlags::Unknown)
 }
 
 /// The declaration whose parameters a call of `declaration` fills: itself, or
@@ -328,7 +428,7 @@ fn builds_an_object(node: P<Node>) -> bool {
 }
 
 /// The absent values a value of type `ty` can be.
-fn absences_of(ty: P<Type>) -> Absences {
+pub(crate) fn absences_of(ty: P<Type>) -> Absences {
     let flags = ty.flags();
     if flags.intersects(TypeFlags::Union) {
         return ty
