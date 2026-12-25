@@ -20,7 +20,9 @@
 //! other one changes its type when a value can lack it, which
 //! [`crate::missing_members`] decides for the literals that leave it out.
 //! Here a member found without need costs nothing but the storage of its key,
-//! and that only where the program looks at keys.
+//! and that only where the program looks at keys. A field that is stored without
+//! a type (`ReturnType<F> | undefined`) becomes an `Option` of one, as that of an
+//! optional member is.
 
 #![expect(
     clippy::redundant_pub_crate,
