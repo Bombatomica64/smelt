@@ -7631,7 +7631,7 @@ pub(crate) fn main__10() -> () {
     let _ = { smelt_console_log(format_args!("{}", point.0.borrow().label.clone())); };
     _smelt_tmp_19 = SMELT_GLOBAL_KEPT_NAMED_0.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_20 = ((named.clone()).0.smelt_address()) == ((_smelt_tmp_19).0.smelt_address());
-    _smelt_tmp_21 = { let smelt_struct_value = named.clone(); match { if let NamedSmeltView::Point(smelt_cell) = &smelt_struct_value.0 { Some(Point(::std::rc::Rc::clone(smelt_cell))) } else { None } } { Some(smelt_downcast) => smelt_downcast, None => Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 0.0, label: (*smelt_struct_value.0.label()).clone(), tags: SmeltList::new(Vec::<JsString>::new()) }))) } };
+    _smelt_tmp_21 = { let smelt_struct_value = named.clone(); match { if let NamedSmeltView::Point(smelt_cell) = &smelt_struct_value.0 { Some(Point(smelt_cell.clone())) } else { None } } { Some(smelt_downcast) => smelt_downcast, None => Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 0.0, label: (*smelt_struct_value.0.label()).clone(), tags: SmeltList::new(Vec::<JsString>::new()) }))) } };
     _smelt_tmp_22 = (::std::rc::Rc::as_ptr(&(_smelt_tmp_21).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(point.clone()).0) as *const () as usize);
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_20, _smelt_tmp_22)); };
     let _smelt_tmp_24: JsString = describe(Named(NamedSmeltView::Point(point.clone().0.clone())));
@@ -7649,7 +7649,7 @@ pub(crate) fn main__10() -> () {
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(point.0.borrow().x.clone()))); };
     _smelt_tmp_34 = SMELT_GLOBAL_KEPT_SPOT_1.with(|smelt_value| smelt_value.borrow().clone());
     _smelt_tmp_35 = ((spot.clone()).0.smelt_address()) == ((_smelt_tmp_34).0.smelt_address());
-    _smelt_tmp_36 = { let smelt_struct_value = spot.clone(); match { if let SpotSmeltView::Point(smelt_cell) = &smelt_struct_value.0 { Some(Point(::std::rc::Rc::clone(smelt_cell))) } else { None } } { Some(smelt_downcast) => smelt_downcast, None => Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: (*smelt_struct_value.0.x()).clone(), label: (*smelt_struct_value.0.label()).clone(), tags: SmeltList::new(Vec::<JsString>::new()) }))) } };
+    _smelt_tmp_36 = { let smelt_struct_value = spot.clone(); match { if let SpotSmeltView::Point(smelt_cell) = &smelt_struct_value.0 { Some(Point(smelt_cell.clone())) } else { None } } { Some(smelt_downcast) => smelt_downcast, None => Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: (*smelt_struct_value.0.x()).clone(), label: (*smelt_struct_value.0.label()).clone(), tags: SmeltList::new(Vec::<JsString>::new()) }))) } };
     _smelt_tmp_37 = (::std::rc::Rc::as_ptr(&(_smelt_tmp_36).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(point.clone()).0) as *const () as usize);
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_35, _smelt_tmp_37)); };
     _smelt_tmp_39 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(spot)).expect("JSON serialization failed"));
