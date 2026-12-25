@@ -224,7 +224,6 @@ impl FunctionEmitter<'_> {
             .collect();
         let own_bindings = (!own_params.is_empty())
             .then(|| bind_record_instantiation(self.mir, &own_params, record_ty));
-        let mut declared = Vec::with_capacity(names.len());
         let mut actual = Vec::with_capacity(names.len());
         for name in &names {
             let in_class_scope = *through_chain.get(name)?;
@@ -239,12 +238,9 @@ impl FunctionEmitter<'_> {
                 }
                 _ => in_class_scope,
             };
-            declared.push(self.mir.types.intern_late(Type::TypeParam { name: *name }));
-            actual.push(Some(mapped));
+            actual.push(mapped);
         }
-        let bindings = crate::generic_bindings::collect_bindings_from_types(
-            self.mir, &names, &declared, &actual,
-        );
+        let bindings = crate::generic_bindings::bind_to_arguments(self.mir, &names, &actual);
         Some((declared_ty, bindings))
     }
 
@@ -377,6 +373,9 @@ impl FunctionEmitter<'_> {
     /// `Fn(Rc<dyn Fn(&f64) -> R>) -> R` while the substituted type renders
     /// `Fn(Rc<dyn Fn(f64) -> R>) -> R`. Only the declaration knows the former.
     fn slot_abis_differ(&self, left: &FunctionType, right: &FunctionType) -> bool {
+        if self.is_erased_rest_value(left) != self.is_erased_rest_value(right) {
+            return true;
+        }
         let Some(abis) = self.record_slot_param_abis(left, right) else {
             return false;
         };
@@ -442,6 +441,9 @@ impl FunctionEmitter<'_> {
         if let Some(bridged) =
             self.argument_list_bridge(value_text, (from_ty, &from, from_env), (to_ty, &to, to_env))?
         {
+            return Ok(bridged);
+        }
+        if let Some(bridged) = self.erased_rest_bridge(value_text, &from, (to_ty, &to, to_env))? {
             return Ok(bridged);
         }
         let Some(abis) = self.record_slot_param_abis(&to, &from) else {
@@ -510,6 +512,63 @@ impl FunctionEmitter<'_> {
             value_text = value_text.delimited(),
             returned = returned.delimited()
         )))
+    }
+
+    /// Whether a function of this type is a `SmeltErasedFunction`.
+    fn is_erased_rest_value(&self, function: &FunctionType) -> bool {
+        !function.may_throw && self.is_erased_unknown_rest_function(function)
+    }
+
+    /// Bridge a function between a rest parameter of the record's own type
+    /// parameter and the same one at `unknown`: `rest: (...values: T[]) => number`
+    /// is an `Rc<dyn Fn(SmeltList<T>) -> f64>`, and `(...values: unknown[]) =>
+    /// number` a `SmeltErasedFunction`. `None` when both sides are one of them.
+    fn erased_rest_bridge(
+        &self,
+        value_text: &RustExpr,
+        from: &FunctionType,
+        (to_ty, to, to_env): (TypeId, &FunctionType, &TypeSubstitution<'_>),
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let (from_erased, to_erased) = (
+            self.is_erased_rest_value(from),
+            self.is_erased_rest_value(to),
+        );
+        if from_erased == to_erased {
+            return Ok(None);
+        }
+        let has_identity = self.context.demand().has(Need::FunctionIdentity);
+        let link = |adapted: &str, source: &str| {
+            if has_identity {
+                format!("smelt_link_function_identity(&{adapted}, &{source}); ")
+            } else {
+                String::new()
+            }
+        };
+        let source = if has_identity {
+            "let smelt_slot_source = smelt_slot_callback.clone(); "
+        } else {
+            ""
+        };
+        let unknown = self.type_id(Type::Unknown)?;
+        if to_erased {
+            let call = RustExpr::atom("(smelt_slot_callback)(SmeltList::from(smelt_args))");
+            let answer = self.erase_rendered(&call, to.return_ty)?;
+            return Ok(Some(RustExpr::atom(format!(
+                "{{ let smelt_slot_callback = {value_text}; {source}let smelt_slot_adapted: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> SmeltUnknown> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {answer}); {link}SmeltErasedFunction {{ callback: smelt_slot_adapted, length: 0.0, object: None }} }}",
+                value_text = value_text.delimited(),
+                answer = answer.delimited(),
+                link = link("smelt_slot_adapted", "smelt_slot_source"),
+            ))));
+        }
+        let slot_text = self.rust_type(to_ty, false, to_env)?.into_string();
+        let call = RustExpr::chain("smelt_slot_callback.call(smelt_arg0.into_vec())");
+        let answer = self.rendered_at_type(&call, unknown, from.return_ty, &self.render_scope())?;
+        Ok(Some(RustExpr::atom(format!(
+            "{{ let smelt_slot_callback = {value_text}; {source}let smelt_slot_adapted: {slot_text} = ::std::rc::Rc::new(move |smelt_arg0: SmeltList<SmeltUnknown>| {answer}); {link}smelt_slot_adapted }}",
+            value_text = value_text.delimited(),
+            answer = answer.delimited(),
+            link = link("smelt_slot_adapted", "smelt_slot_source.callback"),
+        ))))
     }
 
     /// The argument tuple a function type's argument-list slot is bound to
@@ -867,10 +926,7 @@ impl FunctionEmitter<'_> {
         dest: LocalId,
         value: &Rvalue,
     ) -> Result<RustExpr, EmitError> {
-        let (Rvalue::Use(operand), false) = (
-            value,
-            matches!(self.local_decl(dest)?.kind, LocalKind::Temp),
-        ) else {
+        let Rvalue::Use(operand) = value else {
             return Ok(rendered);
         };
         let (Operand::Copy(Place::Field { base, field })
@@ -879,6 +935,12 @@ impl FunctionEmitter<'_> {
             return Ok(rendered);
         };
         let record_ty = self.local_decl(*base)?.ty;
+        if matches!(self.local_decl(dest)?.kind, LocalKind::Temp)
+            && !self.is_optional(self.operand_ty(operand)?)
+            && !self.slot_is_erased_apart(record_ty, *field, operand)?
+        {
+            return Ok(rendered);
+        }
         // The shape adapter has read a nested level's slot at its declared ABI.
         if self.operand_ty(operand)? != self.local_decl(dest)?.ty
             || self.record_slot_is_nested(record_ty, *field)
@@ -886,6 +948,36 @@ impl FunctionEmitter<'_> {
             return Ok(rendered);
         }
         self.slot_read_at_substituted_abi(rendered, record_ty, *field)
+    }
+
+    /// Whether a value of `ty` may be absent. A temporary with a function of such
+    /// a type is tested before it is called, so it is no callee itself.
+    fn is_optional(&self, ty: TypeId) -> bool {
+        matches!(self.mir.types.get(ty), Some(Type::Optional(..)))
+    }
+
+    /// Whether the slot `field` of `record_ty`, read as `operand`, holds a Rust
+    /// function where the type it is read at is a `SmeltErasedFunction`, or the
+    /// other way round: a call takes no argument form that fits both.
+    fn slot_is_erased_apart(
+        &self,
+        record_ty: TypeId,
+        field: Symbol,
+        operand: &Operand,
+    ) -> Result<bool, EmitError> {
+        let read = self.operand_ty(operand)?;
+        let Some((declared, _)) = self.declared_record_field_slot(record_ty, field) else {
+            return Ok(false);
+        };
+        let is_erased = |ty| match self
+            .mir
+            .types
+            .get(crate::classify::strip_optionals(self.mir, ty))
+        {
+            Some(Type::Function(function)) => self.is_erased_rest_value(function),
+            _ => false,
+        };
+        Ok(is_erased(declared) != is_erased(read))
     }
 
     /// Whether `operand` is a callable as a record slot stores it, whose Rust
@@ -933,6 +1025,12 @@ impl FunctionEmitter<'_> {
         match start {
             Place::Field { base, field } => Some((*base, *field)),
             Place::Local(local) => {
+                if self
+                    .local_decl(*local)
+                    .is_ok_and(|held| self.is_optional(held.ty))
+                {
+                    return None;
+                }
                 let copied_from_field = self
                     .function
                     .blocks

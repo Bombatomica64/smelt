@@ -27,7 +27,7 @@
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::Mir;
+use smelt_mir::{FuncId, LocalId, Mir};
 
 use crate::generic_bindings::substitute_existing_type;
 use crate::reachable_types::ReachableTypes;
@@ -42,8 +42,10 @@ pub(crate) struct StoredCallables {
 }
 
 impl StoredCallables {
-    /// Those of every class and interface `mir` instantiates.
-    pub(crate) fn of(mir: &Mir) -> Self {
+    /// Those of every class and interface `mir` instantiates, where `owned` are the
+    /// callback parameters a function keeps: such a parameter takes the caller's
+    /// function itself, with nothing between them.
+    pub(crate) fn of(mir: &Mir, owned: &HashSet<(FuncId, LocalId)>) -> Self {
         let mut found = Self::default();
         let mut seen = HashSet::new();
         let mut pending: Vec<(Symbol, Vec<TypeId>)> = ReachableTypes::of(mir)
@@ -58,7 +60,7 @@ impl StoredCallables {
             if !seen.insert((name, args.clone())) {
                 continue;
             }
-            pending.extend(found.instance(mir, name, &args));
+            pending.extend(found.instance(mir, owned, name, &args));
         }
         found
     }
@@ -81,6 +83,7 @@ impl StoredCallables {
     fn instance(
         &mut self,
         mir: &Mir,
+        owned: &HashSet<(FuncId, LocalId)>,
         name: Symbol,
         args: &[TypeId],
     ) -> Option<(Symbol, Vec<TypeId>)> {
@@ -111,7 +114,7 @@ impl StoredCallables {
                         .ok()
                         .and_then(|at| method.locals.get(at))
                     {
-                        self.visit(mir, local.ty, &arguments, false);
+                        self.visit(mir, local.ty, &arguments, owned.contains(&(*id, *param)));
                     }
                 }
             }

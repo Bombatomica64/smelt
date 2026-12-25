@@ -476,6 +476,9 @@ pub(crate) struct EmitContext {
     /// The function types a generic class stores or answers
     /// ([`crate::stored_callables`]).
     stored_callables: crate::stored_callables::StoredCallables,
+    /// The containers of functions that convert generically
+    /// ([`crate::stored_shapes`]); empty until the plan is made.
+    stored_shapes: std::rc::Rc<crate::stored_shapes::StoredShapes>,
     /// Which object shapes are viewed as which other shapes, sharing the
     /// object ([`crate::structural_views`]).
     structural_views: crate::structural_views::StructuralViews,
@@ -797,6 +800,8 @@ impl EmitContext {
             demand.has(Need::Unknown),
         );
 
+        let stored_callables =
+            crate::stored_callables::StoredCallables::of(mir, &owned_callback_params);
         let mut context = Self {
             none_ty,
             bound_traits,
@@ -847,7 +852,8 @@ impl EmitContext {
             widened_classes,
             viewed_handles,
             built_handles,
-            stored_callables: crate::stored_callables::StoredCallables::of(mir),
+            stored_callables,
+            stored_shapes: std::rc::Rc::default(),
             structural_views,
             strays,
             cycle_plan,
@@ -1186,6 +1192,12 @@ impl EmitContext {
     /// ([`crate::stored_callables`]).
     pub(crate) const fn stored_callables(&self) -> &crate::stored_callables::StoredCallables {
         &self.stored_callables
+    }
+
+    /// The containers of functions that convert generically
+    /// ([`crate::stored_shapes`]).
+    pub(crate) fn stored_shapes(&self) -> &crate::stored_shapes::StoredShapes {
+        &self.stored_shapes
     }
 
     /// Whether `local` of `function` only ever holds an object the function built

@@ -555,6 +555,43 @@ fn smelt_callable_name_or<F: ?Sized>(function: &::std::rc::Rc<F>, fallback: &str
 
 // @smelt:item-end
 
+//~ The conversions of a function a generic class stores in a container, whatever
+//~ its signature (`crate::stored_shapes` in the Rust backend).
+// @smelt:item smelt_typed_callable when unknown & argument_aliases
+/// The erased `value` as a typed function: the function it was erased from when
+/// that has this type, else `adapter` over it. `forwarder` wraps a function again,
+/// for a callable object that is not the function it holds.
+#[allow(dead_code)]
+fn smelt_typed_callable<F: ?Sized + 'static>(value: SmeltUnknown, adapter: impl FnOnce(::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>) -> ::std::rc::Rc<F>, forwarder: impl FnOnce(::std::rc::Rc<F>) -> ::std::rc::Rc<F>) -> ::std::rc::Rc<F> {
+    let held = match &value { SmeltUnknown::Function(function) => Some(function.clone()), SmeltUnknown::Object(object) => match object.get("__smelt_call") { Some(SmeltUnknown::Function(function)) => Some(function), _ => None }, _ => None };
+    let Some(function) = held else { return adapter(::std::rc::Rc::new(|_| smelt_value_not_callable())); };
+    let identity = smelt_canonical_function_identity(&function);
+    let is_object = matches!(value, SmeltUnknown::Object(_));
+    let callback = match smelt_restore_function_origin::<::std::rc::Rc<F>>(&function) {
+        Some(original) if is_object => forwarder(original),
+        Some(original) => original,
+        None => { let adapted = adapter(function); if !is_object { smelt_register_narrowed_callable(&adapted, value.clone()); } adapted }
+    };
+    smelt_register_callable_object(&callback, value);
+    smelt_link_function_identity_key(&callback, identity);
+    callback
+}
+
+/// The typed `function` as an erased value: the value it was narrowed from, else
+/// `adapter` over it, one JavaScript function with it.
+#[allow(dead_code)]
+fn smelt_erase_callable<F: ?Sized + 'static>(function: ::std::rc::Rc<F>, length: f64, adapter: impl FnOnce(::std::rc::Rc<F>) -> ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>) -> SmeltUnknown {
+    if let Some(object) = smelt_lookup_callable_object(&function) { return object; }
+    let identity = smelt_canonical_function_identity(&function);
+    let origin = function.clone();
+    let erased = adapter(function);
+    smelt_register_function_origin(&erased, origin);
+    smelt_link_function_identity_key(&erased, identity);
+    smelt_register_function_length_once(&erased, length);
+    SmeltUnknown::Function(erased)
+}
+// @smelt:item-end
+
 //~ Arrow-valued class fields lowered as methods (decision F of
 //~ `docs/design/decisions-2026-12.md`); only a program with one pays for this
 //~ (`own_methods`).

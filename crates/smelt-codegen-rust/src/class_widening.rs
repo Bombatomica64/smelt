@@ -319,6 +319,8 @@ pub(crate) struct CallableSlot {
     params: Vec<SlotParam>,
     /// Its answer's type, and whether it mentions the class's parameters.
     answer: (String, bool),
+    /// Whether a call may throw: the function then answers a `Result`.
+    fallible: bool,
     /// Whether the function may be absent (`onError?: (value: T) => void`).
     optional: bool,
 }
@@ -349,7 +351,7 @@ impl CallableSlot {
     /// signature spells exactly its parameters (each by value, `&` or `&mut`)
     /// and its answer. `mentions` says whether a type names one of the class's
     /// parameters.
-    fn of(
+    pub(crate) fn of(
         mir: &Mir,
         context: &crate::emitter::EmitContext,
         ty: TypeId,
@@ -374,7 +376,7 @@ impl CallableSlot {
         else {
             return Ok(None);
         };
-        if function.rest.is_some() || spelled.len() != function.params.len() {
+        if spelled.len() != function.params.len() {
             return Ok(None);
         }
         let mut params = Vec::new();
@@ -396,12 +398,24 @@ impl CallableSlot {
             });
         }
         let answer = render(function.return_ty)?;
-        Ok((answer == answer_text).then(|| Self {
+        let fallible = answer_text == format!("Result<{answer}, {}>", crate::thrown::ERROR_BOX);
+        Ok((fallible || answer == answer_text).then(|| Self {
             ty_text: slot_text.to_owned(),
             params,
             answer: (answer, mentions(function.return_ty)),
+            fallible,
             optional,
         }))
+    }
+
+    /// How it takes each parameter.
+    pub(crate) fn passings(&self) -> impl Iterator<Item = SlotPassing> {
+        self.params.iter().map(|param| param.passing)
+    }
+
+    /// Whether a call may throw.
+    pub(crate) const fn is_fallible(&self) -> bool {
+        self.fallible
     }
 
     /// The function `smelt_slot` of one side as one of the other: each argument
@@ -450,15 +464,27 @@ impl CallableSlot {
             }
         }
         let call = format!("smelt_slot({})", passed.join(", "));
-        let answer = if self.answer.1 {
+        let converted = if self.answer.1 {
             convert.replace("VALUE", "smelt_answer")
         } else {
             "smelt_answer".to_owned()
         };
+        // What the callee wrote to an argument is kept when it throws too.
+        let (answer_ty, answer) = if self.fallible {
+            (
+                format!(
+                    "Result<{}, {}>",
+                    side(&self.answer.0),
+                    crate::thrown::ERROR_BOX
+                ),
+                format!("smelt_answer.map(|smelt_answer| {converted})"),
+            )
+        } else {
+            (side(&self.answer.0), converted)
+        };
         let adapted = format!(
-            "::std::rc::Rc::new(move |{}| -> {} {{ {before}let smelt_answer = {call}; {after}{answer} }})",
+            "::std::rc::Rc::new(move |{}| -> {answer_ty} {{ {before}let smelt_answer = {call}; {after}{answer} }})",
             declared_params.join(", "),
-            side(&self.answer.0)
         );
         if self.optional {
             format!(
@@ -659,12 +685,25 @@ pub(crate) fn widened_fields(
             stored_ty,
             &crate::type_substitution::TypeSubstitution::lexical(&scoped),
         )?;
-        let erase = if crate::classes::type_holds_function(
+        // A container of functions, and a dictionary, are read and written as the
+        // one object they are.
+        let shared = context.stored_shapes().container_erasure(
+            mir,
+            context,
+            stored_ty,
+            &scoped,
+            "smelt_value.clone()",
+        )?;
+        let erase = if shared.is_some() {
+            shared
+        } else if crate::classes::type_holds_function(
             mir,
             stored_ty,
             crate::classes::NominalStorage::Opaque,
         ) {
             None
+        } else if matches!(mir.types.get(stored_ty), Some(Type::Dict(..))) {
+            Some("SmeltSharedErasure::smelt_shared_erasure(smelt_value.clone())".to_owned())
         } else {
             crate::emitter::record_coercion::record_field_unknown_expr(
                 mir,
@@ -699,12 +738,22 @@ pub(crate) fn widened_fields(
         crate::generic_bindings::collect_type_param_occurrences(mir, stored_ty, &mut mentioned);
         let list_item = match mir.types.get(stored_ty) {
             Some(Type::List(item)) if erase.is_some() => {
-                let erased = crate::emitter::record_coercion::record_field_unknown_expr(
+                let holds_function = crate::classes::type_holds_function(
                     mir,
-                    &crate::rust::RustExpr::path("smelt_value").cloned_value(),
                     *item,
-                )?;
-                Some((render(*item)?, erased.into_string()))
+                    crate::classes::NominalStorage::Opaque,
+                );
+                let erased = if holds_function {
+                    "SmeltSharedErasure::smelt_shared_erasure(smelt_value.clone())".to_owned()
+                } else {
+                    crate::emitter::record_coercion::record_field_unknown_expr(
+                        mir,
+                        &crate::rust::RustExpr::path("smelt_value").cloned_value(),
+                        *item,
+                    )?
+                    .into_string()
+                };
+                Some((render(*item)?, erased))
             }
             _ => None,
         };

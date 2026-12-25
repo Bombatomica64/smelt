@@ -671,10 +671,15 @@ impl FunctionEmitter<'_> {
         let Some(Type::List(rest_item)) = self.mir.types.get(*rest_param) else {
             return Ok(None);
         };
-        if !matches!(
-            self.mir.types.get(*rest_item),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Never)
-        ) {
+        // A type parameter this body spells keeps its own type.
+        let takes_erased = match self.mir.types.get(*rest_item) {
+            Some(Type::Unknown | Type::Never) => true,
+            Some(Type::TypeParam { .. }) => {
+                self.list_items_render_as_unknown(*rest_param, &self.render_scope())
+            }
+            _ => false,
+        };
+        if !takes_erased {
             return Ok(None);
         }
         // When producing an owned value (not a borrowed `&` argument) and the
@@ -1682,7 +1687,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The argument an adapter forwards to source parameter `index`: its own parameter converted, the rest list, or the default for a surplus parameter.
-    fn forwarded_adapter_argument(
+    pub(in crate::emitter) fn forwarded_adapter_argument(
         &self,
         source: &FunctionType,
         target_function: &FunctionType,

@@ -132,6 +132,7 @@ pub(crate) mod startup;
 pub(crate) mod static_receiver;
 pub(crate) mod stdlib;
 mod stored_callables;
+mod stored_shapes;
 pub(crate) mod stray_storage;
 pub(crate) mod structural_views;
 pub(crate) mod test_plan;
