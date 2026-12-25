@@ -51,6 +51,8 @@ struct ClassSketch {
     dataclass_fields: Vec<ComparedField>,
     /// The methods `@dataclass` writes for it.
     generated: GeneratedMethods,
+    /// How its instances hash, when it says so itself.
+    hash: Option<OwnHash>,
     /// Its functions, a property's among them.
     functions: Vec<StmtFunctionDef>,
     /// Whether `@dataclass` writes its constructor.
@@ -102,6 +104,7 @@ impl ClassSketch {
             }
         }
         let finisher = sketch.functions.iter().filter(|function| sketch.is_dataclass && function.name.as_str() == "__post_init__");
+        sketch.hash = OwnHash::of(class, &sketch.generated);
         sketch.initialized = sketch.initializer().into_iter().chain(finisher).flat_map(Self::initialized_by).collect();
         sketch
     }

@@ -284,6 +284,10 @@ pub enum PyNumericOp {
     HashText,
     /// `hash(items)` of a tuple: the hashes of its items.
     HashTuple,
+    /// `hash(value)` of a value of no static type: `[value]`. One that cannot be
+    /// hashed raises, as a `__hash__` may, through the panic route a dict's own
+    /// hashing takes.
+    HashValue,
 }
 
 impl PyNumericOp {
@@ -298,6 +302,7 @@ impl PyNumericOp {
                 | Self::HashFloat
                 | Self::HashText
                 | Self::HashTuple
+                | Self::HashValue
         )
     }
 
@@ -331,6 +336,7 @@ impl PyNumericOp {
             Self::HashFloat => "hash_float",
             Self::HashText => "hash_text",
             Self::HashTuple => "hash_tuple",
+            Self::HashValue => "hash_value",
         }
     }
 }

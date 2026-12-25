@@ -476,6 +476,9 @@ pub(crate) struct EmitContext {
     /// handles over shared storage, computed once by
     /// [`crate::class_polymorphism::polymorphic_classes`].
     polymorphic_classes: HashSet<Symbol>,
+    /// The Python classes whose instances are keys, or in one
+    /// ([`crate::class_keys::keyed_classes`]).
+    keyed_classes: HashSet<Symbol>,
     /// The widened generic classes ([`crate::class_widening`]).
     widened_classes: HashSet<Symbol>,
     /// Their types at known arguments whose handles may be views
@@ -862,6 +865,7 @@ impl EmitContext {
                 })
                 .collect(),
             polymorphic_classes,
+            keyed_classes: crate::class_keys::keyed_classes(mir),
             widened_classes,
             viewed_handles,
             built_handles,
@@ -1201,6 +1205,12 @@ impl EmitContext {
     /// The polymorphic classes ([`crate::class_polymorphism`]).
     pub(crate) fn polymorphic_classes(&self) -> &HashSet<Symbol> {
         &self.polymorphic_classes
+    }
+
+    /// Whether instances of the Python class `class` are the keys of a dict, the
+    /// members of a set, or in one.
+    pub(crate) fn is_keyed_class(&self, class: Symbol) -> bool {
+        self.keyed_classes.contains(&class)
     }
 
     /// The widened generic classes ([`crate::class_widening`]).

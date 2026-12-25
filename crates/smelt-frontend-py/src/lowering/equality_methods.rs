@@ -52,11 +52,19 @@ struct EqualityFamily {
     may_decline: bool,
 }
 
-/// The name and the flag of a dataclass field its `__eq__` may compare.
-type ComparedField = (String, bool);
+/// A dataclass field.
+#[derive(Debug, Clone)]
+struct ComparedField {
+    /// Its name.
+    name: String,
+    /// Whether the generated `__eq__` compares it.
+    is_compared: bool,
+    /// Whether the generated `__hash__` hashes it: as `field(hash=..)` says,
+    /// else when it is compared.
+    is_hashed: bool,
+}
 
-/// The fields `class`, a dataclass, declares, each with whether `==` compares
-/// it.
+/// The fields `class`, a dataclass, declares.
 fn declared_compared_fields(class: &StmtClassDef) -> Vec<ComparedField> {
     let field = |stmt: &Stmt| {
         let Stmt::AnnAssign(StmtAnnAssign { target, annotation, value, .. }) = stmt else {
@@ -65,8 +73,16 @@ fn declared_compared_fields(class: &StmtClassDef) -> Vec<ComparedField> {
         if is_class_only(annotation) || is_init_only(annotation) || last_name(annotation) == Some("KW_ONLY") {
             return None;
         }
-        let is_left_out = matches!(value.as_deref(), Some(Expr::Call(call)) if last_name(&call.func) == Some("field") && is_keyword_false(call, "compare"));
-        Some((expr_simple_name(target)?.to_owned(), !is_left_out))
+        let options = value.as_deref().and_then(|given| match given {
+            Expr::Call(call) if last_name(&call.func) == Some("field") => Some(call),
+            _ => None,
+        });
+        let is_compared = !options.is_some_and(|call| is_keyword_false(call, "compare"));
+        let hash = options.and_then(|call| call.arguments.find_keyword("hash")).and_then(|keyword| match &keyword.value {
+            Expr::BooleanLiteral(literal) => Some(literal.value),
+            _ => None,
+        });
+        Some(ComparedField { name: expr_simple_name(target)?.to_owned(), is_compared, is_hashed: hash.unwrap_or(is_compared) })
     };
     class.body.iter().filter_map(field).collect()
 }
@@ -227,18 +243,29 @@ impl ClassSketch {
 }
 
 impl ProgramClasses {
-    /// The fields the `__eq__` that `@dataclass` generates for `class` compares.
-    fn compared_names(&self, class: &str) -> Vec<String> {
+    /// The fields of the dataclass `class`, those of the dataclasses above it
+    /// first.
+    fn dataclass_fields(&self, class: &str) -> Vec<ComparedField> {
         let mut fields: Vec<ComparedField> = Vec::new();
         for sketch in self.hierarchy().mro(class).iter().rev().filter_map(|above| self.sketches.get(above)) {
-            for (name, is_compared) in &sketch.dataclass_fields {
-                match fields.iter_mut().find(|(known, _)| known == name) {
-                    Some(known) => known.1 = *is_compared,
-                    None => fields.push((name.clone(), *is_compared)),
+            for field in &sketch.dataclass_fields {
+                match fields.iter_mut().find(|known| known.name == field.name) {
+                    Some(known) => known.clone_from(field),
+                    None => fields.push(field.clone()),
                 }
             }
         }
-        fields.into_iter().filter(|(_, is_compared)| *is_compared).map(|(name, _)| name).collect()
+        fields
+    }
+
+    /// The fields the `__eq__` that `@dataclass` generates for `class` compares.
+    fn compared_names(&self, class: &str) -> Vec<String> {
+        self.dataclass_fields(class).into_iter().filter(|field| field.is_compared).map(|field| field.name).collect()
+    }
+
+    /// The fields the `__hash__` that `@dataclass` generates for `class` hashes.
+    fn hashed_names(&self, class: &str) -> Vec<String> {
+        self.dataclass_fields(class).into_iter().filter(|field| field.is_hashed).map(|field| field.name).collect()
     }
 
     /// The classes `class` is related to, itself included.

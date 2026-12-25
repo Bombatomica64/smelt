@@ -25,7 +25,7 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{BinOp, ClassKind, Language, Symbol, Type, TypeId};
+use smelt_hir::{BinOp, ClassKind, Language, PyNumericOp, Symbol, Type, TypeId};
 use smelt_mir::{BasicBlock, LocalDecl, Mir, MirClass, Rvalue};
 
 use crate::classify::class_chain_declares_method;
@@ -54,6 +54,7 @@ pub(crate) fn identity_equal_classes(mir: &Mir) -> HashSet<Symbol> {
         .filter(|name| !mir.class_named(*name).is_some_and(is_enum))
         .filter(|name| {
             crate::dataclass_equality::equality_method(mir, *name).is_some()
+                || crate::dataclass_equality::asks_a_field(mir, *name)
                 || !mir
                     .class_mro(*name)
                     .iter()
@@ -78,6 +79,14 @@ impl Compared {
     fn collect_body(&mut self, mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) {
         let absent = absent_only_locals(locals, blocks);
         for operation in blocks.iter().flat_map(block_operations) {
+            // An object with no `__hash__` of its own hashes by which one it is.
+            self.any |= matches!(
+                operation,
+                Rvalue::PyNumericCall {
+                    op: PyNumericOp::HashValue,
+                    ..
+                }
+            );
             if !asks_equality(operation) {
                 continue;
             }

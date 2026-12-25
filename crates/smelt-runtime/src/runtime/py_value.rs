@@ -66,9 +66,8 @@ pub trait SmeltPyObject {
     fn object_asks(&self, _other: &SmeltPyValue) -> Option<bool> { None }
     // @smelt:end
     // @smelt:if py_object_hash
-    //~ What its hash is made of: the answer of its class's `__hash__`, or the
-    //~ fields it is compared by. Raises when it cannot be hashed.
-    fn hashed_values(&self) -> Vec<SmeltPyValue> { Vec::new() }
+    //~ What its hash is made of. Raises when it cannot be hashed.
+    fn hashed_as(&self) -> SmeltPyHashed { SmeltPyHashed::Identity }
     // @smelt:end
     //~ `==` with an object of the same Rust type; containers never ask.
     fn object_eq(&self, other: &dyn SmeltPyObject) -> bool;
@@ -238,27 +237,65 @@ impl SmeltPyValue {
         match (self, other) {
             (Self::Object(left), Self::Object(right)) => match (left.identity(), right.identity()) {
                 (Some(left), Some(right)) => left == right,
-                (None, None) => self == other,
+                (None, None) => self.py_eq(other),
                 _ => false,
             },
             _ => self.type_name() == other.type_name() && self == other,
         }
     }
-    //~ Whether both are one set member: `==`, except that a NaN is itself
-    //~ (see `SmeltPyNumberKey`), also inside a tuple.
-    fn is_same_key(&self, other: &Self) -> bool {
+    //~ Python's `==`: `True == 1 == 1.0`, and no other scalar equals one of
+    //~ another type.
+    fn py_eq(&self, other: &Self) -> bool {
+        // @smelt:if py_object_eq
+        let asked = |one: &Self, another: &Self| if let Self::Object(object) = one { object.object_asks(another) } else { None };
+        if let Some(answer) = asked(self, other).or_else(|| asked(other, self)) {
+            return answer;
+        }
+        // @smelt:end
         match (self, other) {
-            (Self::Float(left), Self::Float(right)) if left.is_nan() => right.is_nan(),
+            (Self::None, Self::None) => true,
+            (Self::Str(left), Self::Str(right)) => left == right,
+            (Self::Float(left), Self::Float(right)) => left == right,
+            (Self::Bool(left), Self::Bool(right)) => left == right,
+            (Self::Int(left), Self::Int(right)) => left == right,
+            (Self::Bool(flag), Self::Int(value)) | (Self::Int(value), Self::Bool(flag)) => *value == SmeltPyInt::from(*flag),
+            (Self::Float(value), Self::Int(int)) | (Self::Int(int), Self::Float(value)) => int.eq_f64(*value),
+            (Self::Float(value), Self::Bool(flag)) | (Self::Bool(flag), Self::Float(value)) => *value == f64::from(u8::from(*flag)),
             (Self::Object(left), Self::Object(right)) => match (left.parts(), right.parts()) {
-                (Some(SmeltPyParts::Tuple(left)), Some(SmeltPyParts::Tuple(right))) => left.len() == right.len() && left.iter().zip(&right).all(|(left, right)| left.is_same_key(right)),
-                _ => self == other,
+                (Some(left), Some(right)) => left == right,
+                (None, None) => left.object_eq(&**right),
+                _ => false,
             },
-            _ => self == other,
+            (Self::Callable(left), Self::Callable(right)) => left.address == right.address,
+            _ => false,
         }
     }
+    // @smelt:if py_hash_value
+    //~ Python's `hash(value)`; raises for a value that cannot be hashed.
+    fn py_hash(&self) -> SmeltPyInt {
+        match self {
+            Self::None => SmeltPyInt::Small(0xFCA8_6420),
+            Self::Bool(value) => SmeltPyInt::from(*value),
+            Self::Int(value) => value.py_hash(),
+            Self::Float(value) => smelt_py_hash_float(*value),
+            Self::Str(value) => smelt_py_hash_text(value),
+            Self::Object(object) => match object.parts() {
+                Some(SmeltPyParts::Tuple(items)) => smelt_py_hash_tuple(&items.iter().map(Self::py_hash).collect::<Vec<_>>()),
+                Some(_) => smelt_panic_throw(smelt_py_unhashable(object.type_name())),
+                None => match object.hashed_as() {
+                    SmeltPyHashed::Answer(value) => value.py_hash(),
+                    SmeltPyHashed::Fields(values) => smelt_py_hash_tuple(&values.iter().map(Self::py_hash).collect::<Vec<_>>()),
+                    //~ `CPython` answers the object's address over 16.
+                    SmeltPyHashed::Identity => SmeltPyInt::from(object.identity().unwrap_or_default() >> 4),
+                },
+            },
+            Self::Callable(function) => SmeltPyInt::from(function.address >> 4),
+        }
+    }
+    // @smelt:end
     //~ This value as a member of a set of `T`, when some `T` equals it.
     fn as_key<T: SmeltPyTyped>(&self) -> Option<T> {
-        T::from_py_key(self).filter(|key| key.clone().into_py_value().is_same_key(self))
+        T::from_py_key(self).filter(|key| key.clone().into_py_value() == *self)
     }
     //~ The value of type `T` held here as itself, when it is one.
     fn stored_as<T: Clone + 'static>(&self) -> Option<T> {
@@ -313,32 +350,14 @@ impl ::std::fmt::Debug for SmeltPyValue {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(&self.py_repr()) }
 }
 
-//~ Python's `==`: `True == 1 == 1.0`, and no other scalar equals one of
-//~ another type.
+//~ How a container compares its items, and finds one: the same object, or
+//~ `==`. A `float` has no identity here, so two NaN are taken for one object.
 impl PartialEq for SmeltPyValue {
     fn eq(&self, other: &Self) -> bool {
-        // @smelt:if py_object_eq
-        let asked = |one: &Self, another: &Self| if let Self::Object(object) = one { object.object_asks(another) } else { None };
-        if let Some(answer) = asked(self, other).or_else(|| asked(other, self)) {
-            return answer;
-        }
-        // @smelt:end
         match (self, other) {
-            (Self::None, Self::None) => true,
-            (Self::Str(left), Self::Str(right)) => left == right,
-            (Self::Float(left), Self::Float(right)) => left == right,
-            (Self::Bool(left), Self::Bool(right)) => left == right,
-            (Self::Int(left), Self::Int(right)) => left == right,
-            (Self::Bool(flag), Self::Int(value)) | (Self::Int(value), Self::Bool(flag)) => *value == SmeltPyInt::from(*flag),
-            (Self::Float(value), Self::Int(int)) | (Self::Int(int), Self::Float(value)) => int.eq_f64(*value),
-            (Self::Float(value), Self::Bool(flag)) | (Self::Bool(flag), Self::Float(value)) => *value == f64::from(u8::from(*flag)),
-            (Self::Object(left), Self::Object(right)) => match (left.parts(), right.parts()) {
-                (Some(left), Some(right)) => left == right,
-                (None, None) => left.object_eq(&**right),
-                _ => false,
-            },
-            (Self::Callable(left), Self::Callable(right)) => left.address == right.address,
-            _ => false,
+            (Self::Float(left), Self::Float(right)) if left.is_nan() => right.is_nan(),
+            (Self::Object(_), Self::Object(_)) if self.is_same(other) => true,
+            _ => self.py_eq(other),
         }
     }
 }
@@ -348,6 +367,16 @@ impl PartialEq for SmeltPyValue {
 //~ list, a dict and a set raise.
 impl Eq for SmeltPyValue {}
 // @smelt:if py_object_hash
+/// What the hash of an object is made of.
+#[allow(dead_code)]
+pub enum SmeltPyHashed {
+    /// Which object it is.
+    Identity,
+    /// The answer of its class's `__hash__`.
+    Answer(SmeltPyValue),
+    /// The fields it is compared by, as their tuple hashes.
+    Fields(Vec<SmeltPyValue>),
+}
 /// The `TypeError` of hashing a value of the type named `name`.
 #[allow(dead_code)]
 fn smelt_py_unhashable(name: &str) -> Box<dyn ::std::error::Error> {
@@ -376,7 +405,7 @@ impl ::std::hash::Hash for SmeltPyValue {
                 Some(SmeltPyParts::Tuple(items)) => items.hash(state),
                 // @smelt:if py_object_hash
                 Some(_) => smelt_panic_throw(smelt_py_unhashable(object.type_name())),
-                None => object.hashed_values().iter().for_each(|value| value.hash(state)),
+                None => match object.hashed_as() { SmeltPyHashed::Answer(value) => value.hash(state), SmeltPyHashed::Fields(values) => values.hash(state), SmeltPyHashed::Identity => object.identity().hash(state) },
                 // @smelt:else
 //=                 _ => 1_u8.hash(state),
                 // @smelt:end
@@ -411,14 +440,9 @@ trait SmeltPyTyped: Clone + 'static {
     // @smelt:if py_typed_params
     //~ `self == other`, for a body that knows the two only as values of a type
     //~ parameter.
-    fn smelt_eq(&self, other: &Self) -> bool { self.clone().into_py_value() == other.clone().into_py_value() }
+    fn smelt_eq(&self, other: &Self) -> bool { self.clone().into_py_value().py_eq(&other.clone().into_py_value()) }
     //~ `self is other or self == other`, which `in` and the list searches ask.
-    //~ A `float` has no identity here, so two `nan` are taken for one object,
-    //~ as the search of a `list[float]` does.
-    fn smelt_is_or_eq(&self, other: &Self) -> bool {
-        self.smelt_eq(other)
-            || matches!((self.clone().into_py_value(), other.clone().into_py_value()), (SmeltPyValue::Float(left), SmeltPyValue::Float(right)) if left.is_nan() && right.is_nan())
-    }
+    fn smelt_is_or_eq(&self, other: &Self) -> bool { self.clone().into_py_value() == other.clone().into_py_value() }
     // @smelt:end
     //~ The value as a constructor argument an exception keeps.
     fn smelt_exception_arg(&self) -> SmeltPyExceptionArg { SmeltPyExceptionArg { text: self.smelt_str(), repr: self.smelt_repr() } }
@@ -874,7 +898,7 @@ struct SmeltPyInstance<T> {
     asks: fn(&T, &SmeltPyValue) -> Option<bool>,
     // @smelt:end
     // @smelt:if py_object_hash
-    hashed: fn(&T) -> Vec<SmeltPyValue>,
+    hashed: fn(&T) -> SmeltPyHashed,
     // @smelt:end
     // @smelt:if py_typed_params
     fields: Option<fn(&T) -> Vec<SmeltPyValue>>,
@@ -901,7 +925,7 @@ impl<T: 'static> SmeltPyObject for SmeltPyInstance<T> {
     fn object_asks(&self, other: &SmeltPyValue) -> Option<bool> { (self.asks)(&self.value, other) }
     // @smelt:end
     // @smelt:if py_object_hash
-    fn hashed_values(&self) -> Vec<SmeltPyValue> { (self.hashed)(&self.value) }
+    fn hashed_as(&self) -> SmeltPyHashed { (self.hashed)(&self.value) }
     // @smelt:end
     // @smelt:if py_value_ops
     fn object_add(&self, other: &SmeltPyValue) -> Option<Result<SmeltPyValue, Box<dyn ::std::error::Error>>> { (self.add)(&self.value, other) }
@@ -961,7 +985,7 @@ fn smelt_py_carried<T: Clone + 'static>(value: SmeltUnknown) -> Result<T, SmeltU
 impl IntoSmeltUnknown for SmeltPyValue {
     fn into_smelt_unknown(self) -> SmeltUnknown { smelt_py_value_into_erased(self) }
     //~ A set member by Python's rule, not JavaScript's: a tuple by its items.
-    fn smelt_same_member(&self, other: &Self) -> bool { self.is_same_key(other) }
+    fn smelt_same_member(&self, other: &Self) -> bool { self == other }
     fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(self)) }
 // @smelt:if nullish_test
     fn smelt_is_nullish(&self) -> bool { matches!(self, Self::None) }
@@ -980,7 +1004,7 @@ impl SmeltPyTyped for SmeltUnknown {
         if matches!(self, Self::Python(_) | Self::Null | Self::Undefined | Self::Bool(_) | Self::Number(_) | Self::String(_)) {
             return smelt_py_value_from_erased(self);
         }
-        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance { value: self, name: "object", classes: &[], repr: |value| value.to_string(), text: |value| value.to_string(), same: |left, right| left.js_strict_eq(right), identity: |_| None, /*@if py_object_eq*/asks: |_, _| None, /*@end*//*@if py_object_hash*/hashed: |_| Vec::new(), /*@end*//*@if py_typed_params*/fields: None, /*@end*//*@if py_value_ops*/add: |_, _| None, /*@end*/js: Self::clone }))
+        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance { value: self, name: "object", classes: &[], repr: |value| value.to_string(), text: |value| value.to_string(), same: |left, right| left.js_strict_eq(right), identity: |_| None, /*@if py_object_eq*/asks: |_, _| None, /*@end*//*@if py_object_hash*/hashed: |_| SmeltPyHashed::Identity, /*@end*//*@if py_typed_params*/fields: None, /*@end*//*@if py_value_ops*/add: |_, _| None, /*@end*/js: Self::clone }))
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { Some(value.stored_as().unwrap_or_else(|| value.clone().into_js())) }
 }
@@ -1084,7 +1108,7 @@ mod py_value_tests {
             same: |left, right| ::std::rc::Rc::ptr_eq(&left.0, &right.0),
             identity: |point| Some(::std::rc::Rc::as_ptr(&point.0).addr()),
             asks: |_, _| None,
-            hashed: |_| Vec::new(),
+            hashed: |_| SmeltPyHashed::Identity,
             fields: None,
             add: |_, _| None,
             js: |_| SmeltUnknown::Undefined,
@@ -1109,7 +1133,7 @@ mod py_value_tests {
             same: |left, right| left == right,
             identity: |_| None,
             asks: |_, _| None,
-            hashed: |_| Vec::new(),
+            hashed: |_| SmeltPyHashed::Identity,
             fields: None,
             add: |_, _| None,
             js: |_| SmeltUnknown::Undefined,

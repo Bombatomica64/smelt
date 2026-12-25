@@ -308,6 +308,8 @@ declare_needs! {
     PyObjectHash,
     /// Python's `hash()` of a number, a `str` and a tuple.
     PyHash,
+    /// `hash()` of a value of no static type.
+    PyHashValue,
     /// Python `str` methods with CPython's own rules (`py_str.rs`).
     PyStrMethods,
     /// The byte offset of a code point of a Python `str` (`py_str.rs`): its
@@ -624,6 +626,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PyInt, &[Need::PyException, Need::PyRepr]),
     (Need::IntBools, &[Need::PyInt]),
     (Need::PyHash, &[Need::PyInt]),
+    (
+        Need::PyHashValue,
+        &[Need::PyHash, Need::PyValue, Need::PyObjectHash],
+    ),
     (
         Need::PyObjectHash,
         &[Need::PyInt, Need::PyException, Need::PanicRoute],

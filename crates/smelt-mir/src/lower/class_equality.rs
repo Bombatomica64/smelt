@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{ClassProtocol, Item, ItemId, Span, Symbol, Type, TypeId};
+use smelt_hir::{ClassProtocol, Item, ItemId, PyNumericOp, Span, Symbol, Type, TypeId};
 
 use super::{LowerError, LoweringCtx};
 use crate::{GlobalProjection, Operand, Place, Rvalue};
@@ -230,5 +230,9 @@ const fn hashes_values(value: &Rvalue) -> bool {
             | Rvalue::ListPairsToDict { .. }
             | Rvalue::Dict(_)
             | Rvalue::PythonDictRead { .. }
+            | Rvalue::PyNumericCall {
+                op: PyNumericOp::HashValue,
+                ..
+            }
     )
 }

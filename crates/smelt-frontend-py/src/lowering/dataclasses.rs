@@ -177,7 +177,7 @@ impl ModuleBuilder<'_> {
             }
         };
         let span = self.span(call.range());
-        let unsupported = |what: &str| SmeltError::unsupported(span, format!("`dataclasses.field` is supported with `default`, `default_factory`, `init`, `repr`, `compare` and `kw_only`, not with {what}"));
+        let unsupported = |what: &str| SmeltError::unsupported(span, format!("`dataclasses.field` is supported with `default`, `default_factory`, `init`, `repr`, `compare`, `hash` and `kw_only`, not with {what}"));
         if !call.arguments.args.is_empty() {
             return Err(unsupported("a positional argument"));
         }
@@ -193,6 +193,9 @@ impl ModuleBuilder<'_> {
                 ("init", Some(takes_argument)) => options.takes_argument = takes_argument,
                 ("repr", Some(is_shown)) => options.is_shown = is_shown,
                 ("kw_only", Some(keyword_only)) => options.keyword_only = Some(keyword_only),
+                // Read by `declared_compared_fields`.
+                ("hash", Some(_)) => {}
+                ("hash", None) if matches!(keyword.value, Expr::NoneLiteral(_)) => {}
                 ("compare", Some(is_compared)) => options.is_compared = is_compared,
                 _ => return Err(unsupported(&format!("this `{name}`"))),
             }

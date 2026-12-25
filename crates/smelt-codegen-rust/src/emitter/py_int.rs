@@ -208,6 +208,7 @@ impl FunctionEmitter<'_> {
                 self.operand_expr(arg(1)?)?.delimited()
             )),
             PyNumericOp::HashInt => method("py_hash", 1)?,
+            PyNumericOp::HashValue => self.python_operand(arg(0)?)?.postfix(".py_hash()"),
             PyNumericOp::HashFloat => RustExpr::chain(format!(
                 "smelt_py_hash_float({})",
                 self.operand_expr(arg(0)?)?.delimited()

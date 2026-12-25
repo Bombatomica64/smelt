@@ -412,11 +412,11 @@ impl FunctionEmitter<'_> {
         }
         let (left, right) = (self.python_operand(lhs)?, self.python_operand(rhs)?);
         Ok(match op {
-            BinOp::Eq | BinOp::NotEq => Some(RustExpr::loose(format!(
-                "{} {} {}",
-                left.as_binary_operand(),
-                smelt_hir::bin_op_text(op),
-                right.as_binary_operand()
+            BinOp::Eq => Some(left.postfix(format!(".py_eq(&{})", right.tight()))),
+            BinOp::NotEq => Some(RustExpr::loose(format!(
+                "!{}.py_eq(&{})",
+                left.tight(),
+                right.tight()
             ))),
             BinOp::JsStrictEq => Some(left.postfix(format!(".is_same(&{})", right.tight()))),
             BinOp::JsStrictNotEq => Some(RustExpr::loose(format!(
@@ -787,15 +787,17 @@ fn generic_equality_text(
     let compare = |field: &smelt_mir::MirField| {
         let name = context.names().field_text(mir, field.name);
         if emitter.holds_type_param(field.ty) {
-            format!("SmeltPyTyped::smelt_eq(&smelt_left.{name}, &smelt_right.{name})")
+            Ok(format!(
+                "SmeltPyTyped::smelt_eq(&smelt_left.{name}, &smelt_right.{name})"
+            ))
         } else {
-            format!("smelt_left.{name} == smelt_right.{name}")
+            crate::dataclass_equality::field_equality(mir, context, field, &name)
         }
     };
     let body = if context.is_reference_class(class.name) {
         crate::dataclass_equality::contents_equality(mir, context, class.name, &compare)?
     } else {
-        let compared = fields.iter().map(compare).collect::<Vec<_>>();
+        let compared = fields.iter().map(compare).collect::<Result<Vec<_>, _>>()?;
         let answer = if compared.is_empty() {
             "true".to_owned()
         } else {

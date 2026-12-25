@@ -1952,7 +1952,8 @@ impl ModuleBuilder<'_> {
             | PyNumericOp::HashInt
             | PyNumericOp::HashFloat
             | PyNumericOp::HashText
-            | PyNumericOp::HashTuple => Type::PyInt,
+            | PyNumericOp::HashTuple
+            | PyNumericOp::HashValue => Type::PyInt,
             PyNumericOp::ToFloat
             | PyNumericOp::TrueDiv
             | PyNumericOp::PowFloat

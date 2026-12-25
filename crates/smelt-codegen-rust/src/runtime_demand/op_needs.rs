@@ -626,6 +626,9 @@ impl RuntimeDemand {
                 ) {
                     self.add(Need::PyHash);
                 }
+                if matches!(op, smelt_hir::PyNumericOp::HashValue) {
+                    self.add(Need::PyHashValue);
+                }
             }
             Rvalue::PyStrCall { .. } => {
                 self.add(Need::PyStrMethods);

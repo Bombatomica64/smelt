@@ -58,7 +58,8 @@ pub(crate) const fn py_numeric_op_result(
         | PyNumericOp::HashInt
         | PyNumericOp::HashFloat
         | PyNumericOp::HashText
-        | PyNumericOp::HashTuple => Type::PyInt,
+        | PyNumericOp::HashTuple
+        | PyNumericOp::HashValue => Type::PyInt,
         PyNumericOp::ToFloat
         | PyNumericOp::TrueDiv
         | PyNumericOp::PowFloat

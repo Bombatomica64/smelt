@@ -615,7 +615,8 @@ impl ModuleBuilder<'_> {
         })));
         self.items.insert(class_name_str.to_owned(), class_item_id);
         let extended = self.with_equality_methods(class, class_name_str, class_ty)?;
-        let class = extended.as_ref().unwrap_or(class);
+        let hashed = self.with_hash_method(extended.as_ref().unwrap_or(class), class_name_str)?;
+        let class = hashed.as_ref().or(extended.as_ref()).unwrap_or(class);
         let method_init = self.has_method_init(class_name_str);
         // Pre-register every method's `ItemId` so a body can call siblings
         // declared later in the class (`self.helper()`, `cls.helper()`).

@@ -97,7 +97,7 @@ pub(crate) fn member_methods(
     context: &EmitContext,
     class: Symbol,
 ) -> Result<Option<String>, EmitError> {
-    if !keyed_classes(mir).contains(&class) {
+    if !context.is_keyed_class(class) {
         return Ok(None);
     }
     let mut hash = String::new();
@@ -213,7 +213,7 @@ pub(crate) fn dynamic_hash(
         };
         let call = protocol_method_call(mir, context, method, ("smelt_value", ""))?;
         return Ok(format!(
-            "|smelt_value| vec![SmeltPyTyped::into_py_value({call})]"
+            "|smelt_value| SmeltPyHashed::Answer(SmeltPyTyped::into_py_value({call}))"
         ));
     }
     let is_reference = context.is_reference_class(class.name);
@@ -231,10 +231,11 @@ pub(crate) fn dynamic_hash(
             })
             .collect::<Vec<_>>()
             .join(", ");
-        return Ok(format!("|smelt_value| {{ {held}vec![{values}] }}"));
+        return Ok(format!(
+            "|smelt_value| {{ {held}SmeltPyHashed::Fields(vec![{values}]) }}"
+        ));
     }
-    // Equality alone tells the others apart.
-    Ok("|_| Vec::new()".to_owned())
+    Ok("|_| SmeltPyHashed::Identity".to_owned())
 }
 
 /// Raises the `TypeError` of hashing a value of the class named `name`.

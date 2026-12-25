@@ -18,6 +18,58 @@ enum HashRule {
     Identity,
 }
 
+/// How a class says itself that its instances hash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum OwnHash {
+    /// By the `__hash__` it writes.
+    Written,
+    /// By the one `@dataclass` generates.
+    Generated,
+    /// Not at all: `__hash__ = None`, or an `__eq__` alone.
+    Unhashable,
+    /// By which object it is: `__hash__ = object.__hash__`.
+    Identity,
+    /// As another class: `__hash__ = Base.__hash__`.
+    Of(String),
+}
+
+impl OwnHash {
+    /// What `class` says, whose methods `generated` `@dataclass` writes.
+    fn of(class: &StmtClassDef, generated: &GeneratedMethods) -> Option<Self> {
+        let bound = class.body.iter().rev().find_map(|statement| match statement {
+            Stmt::FunctionDef(function) => (function.name.as_str() == "__hash__").then_some(Self::Written),
+            other => assigned_hash(other).and_then(Self::assigned),
+        });
+        let writes_equality = || class.body.iter().any(|statement| matches!(statement, Stmt::FunctionDef(function) if function.name.as_str() == "__eq__"));
+        bound
+            .or_else(|| generated.hash.then_some(Self::Generated))
+            .or_else(|| (generated.equality || writes_equality()).then_some(Self::Unhashable))
+    }
+
+    /// What `__hash__ = value` says.
+    fn assigned(value: &Expr) -> Option<Self> {
+        match value {
+            Expr::NoneLiteral(_) => Some(Self::Unhashable),
+            Expr::Attribute(attribute) if attribute.attr.as_str() == "__hash__" => match attribute.value.as_ref() {
+                Expr::Name(owner) if owner.id.as_str() == "object" => Some(Self::Identity),
+                Expr::Name(owner) => Some(Self::Of(owner.id.to_string())),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+}
+
+/// The value `statement`, one of a class body, gives `__hash__`.
+fn assigned_hash(statement: &Stmt) -> Option<&Expr> {
+    let is_hash = |target: &Expr| expr_simple_name(target) == Some("__hash__");
+    match statement {
+        Stmt::Assign(assign) if matches!(assign.targets.as_slice(), [target] if is_hash(target)) => Some(&assign.value),
+        Stmt::AnnAssign(assign) if is_hash(&assign.target) => assign.value.as_deref(),
+        _ => None,
+    }
+}
+
 /// `hash(None)`.
 const NONE_HASH: i64 = 0xFCA8_6420;
 
@@ -26,20 +78,65 @@ impl ProgramClasses {
     /// class of its method resolution order that has a say.
     fn hash_rule(&self, class: &str) -> HashRule {
         let hierarchy = self.hierarchy();
-        let said = hierarchy.mro(class).iter().filter_map(|name| self.sketches.get(name)).find_map(|sketch| {
-            if sketch.has_function("__hash__") {
-                Some(HashRule::Written)
-            } else if sketch.generated.hash {
-                Some(HashRule::Fields)
-            } else {
-                (sketch.generated.equality || sketch.has_function("__eq__")).then_some(HashRule::Unhashable)
-            }
+        let said = hierarchy.mro(class).iter().find_map(|name| {
+            let own = self.sketches.get(name)?.hash.as_ref()?;
+            Some(match own {
+                OwnHash::Written => HashRule::Written,
+                OwnHash::Generated if self.compared_names(name) == self.hashed_names(name) => HashRule::Fields,
+                OwnHash::Generated => HashRule::Written,
+                OwnHash::Unhashable => HashRule::Unhashable,
+                OwnHash::Identity => HashRule::Identity,
+                OwnHash::Of(other) => match self.hash_rule(other) {
+                    HashRule::Fields => HashRule::Written,
+                    same => same,
+                },
+            })
         });
         said.unwrap_or(HashRule::Identity)
+    }
+
+    /// The `__hash__` to write in the class named `class`, for one that hashes
+    /// as another class, or by fields it does not all compare.
+    fn hash_source(&self, class: &str) -> Option<String> {
+        let by_fields = |owner: &str| {
+            let fields = self.hashed_names(owner).iter().map(|name| format!("self.{name}, ")).collect::<Vec<_>>().concat();
+            format!("def __hash__(self) -> int:\n    return hash(({fields}))\n")
+        };
+        match self.sketches.get(class)?.hash.as_ref()? {
+            OwnHash::Generated if self.hash_rule(class) == HashRule::Written => Some(by_fields(class)),
+            OwnHash::Of(other) => match self.hash_rule(other) {
+                HashRule::Fields => Some(by_fields(other)),
+                HashRule::Written => Some(format!("def __hash__(self) -> int:\n    return {other}.__hash__(self)\n")),
+                HashRule::Unhashable | HashRule::Identity => None,
+            },
+            _ => None,
+        }
     }
 }
 
 impl ModuleBuilder<'_> {
+    /// `class` with its `__hash__` as a method, or `None` when it has the one it
+    /// hashes by, or none.
+    fn with_hash_method(&self, class: &StmtClassDef, class_name: &str) -> Result<Option<StmtClassDef>, SmeltError> {
+        let source = self.program_classes.hash_source(class_name);
+        let is_assigned = |statement: &Stmt| assigned_hash(statement).is_some_and(|value| OwnHash::assigned(value).is_some());
+        if source.is_none() && !class.body.iter().any(is_assigned) {
+            return Ok(None);
+        }
+        let mut extended = class.clone();
+        extended.body.retain(|statement| !is_assigned(statement));
+        if let Some(text) = source {
+            // Methods are told apart by where they start.
+            let place = TextRange::empty(class.range.start());
+            let mut method = self.synthesized_stmt(&text, class.name.range)?;
+            if let Stmt::FunctionDef(function) = &mut method {
+                function.range = place;
+            }
+            extended.body.push(method);
+        }
+        Ok(Some(extended))
+    }
+
     /// `hash(value)`.
     fn python_hash(&mut self, value: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let ty = Self::expr_ty(body, value);
@@ -77,8 +174,16 @@ impl ModuleBuilder<'_> {
                 Self::block_result(Some(block), all, body)
             }
             Some(Type::Class { name, .. }) => self.instance_hash(value, name, span, body),
-            _ => Err(SmeltError::unsupported(span, "hash() of a value of this type is not supported")),
+            _ => self.dynamic_hash(value, span, body),
         }
+    }
+
+    /// `hash(value)` of a value only running tells how to hash, or that it
+    /// cannot be.
+    fn dynamic_hash(&mut self, value: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let dynamic = self.intern_type(Type::PyValue);
+        let held = self.at_dynamic_slot(value, dynamic, body)?;
+        Ok(self.py_numeric_call(PyNumericOp::HashValue, vec![held], span, body))
     }
 
     /// `hash(None)`.
@@ -102,7 +207,7 @@ impl ModuleBuilder<'_> {
                 return self.python_hash(number, span, body);
             }
             (None, HashRule::Fields) if program.hierarchy().below(&name).is_empty() => program.compared_names(&name),
-            _ => return Err(SmeltError::unsupported(span, format!("hash() of a {} is not supported", bare_class_name(&name)))),
+            _ => return self.dynamic_hash(value, span, body),
         };
         let ty = Self::expr_ty(body, value);
         let block = body.push_block(span);

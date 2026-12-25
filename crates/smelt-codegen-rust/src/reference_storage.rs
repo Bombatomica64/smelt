@@ -575,7 +575,7 @@ pub(crate) fn emit_reference_record_storage(
     // `Inner: PartialEq`, which a callback-storing inner record could not satisfy.
     let compare = |field: &smelt_mir::MirField| {
         let slot = context.names().field_text(mir, field.name);
-        format!("smelt_left.{slot} == smelt_right.{slot}")
+        crate::dataclass_equality::field_equality(mir, context, field, &slot)
     };
     let asked = crate::dataclass_equality::method_equality(mir, context, *declared_name)?;
     let runs_method = asked.is_some();
@@ -648,7 +648,7 @@ pub(crate) fn emit_reference_record_storage(
     // `PartialEq` above, and the hash is the cell's address, which every
     // handle equal under it shares (a widened handle compares through its
     // view's cell, so it keeps the linear scan).
-    let is_member = crate::class_keys::keyed_classes(mir).contains(declared_name);
+    let is_member = context.is_keyed_class(*declared_name);
     if needs_unknown && is_member {
         writer.block(
             format!("impl{impl_generics} SmeltJsKeyEq for {name}{type_args}"),
@@ -1041,7 +1041,7 @@ fn write_member_identity(
 ) {
     if context.is_widened_class(class)
         || !crate::classify::identity_keyed_classes(mir).contains(&class)
-        || crate::class_keys::keyed_classes(mir).contains(&class)
+        || context.is_keyed_class(class)
         || crate::dataclass_equality::may_compare_contents(mir, context, class)
     {
         return;

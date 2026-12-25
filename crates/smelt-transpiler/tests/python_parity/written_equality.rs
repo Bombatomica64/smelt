@@ -75,16 +75,42 @@ fn instances_are_keys_by_their_own_hash() -> TestResult {
         "hash_that_raises",
         "frozen_dataclass_keys",
         "identity_keys",
+        "hash_that_raises_for_an_object",
     ] {
         verified_program(name)?;
     }
     Ok(())
 }
 
-/// `hash()` of numbers and tuples of them gives the number `CPython` does.
+/// A container takes an item that is the object looked for before it asks
+/// `==`, which a dataclass asks of its fields. The right operand is asked first
+/// when its class is below the left one's.
+#[test]
+fn containers_find_an_object_by_identity() -> TestResult {
+    for name in [
+        "equality_that_denies_itself",
+        "dataclass_fields_that_deny_equality",
+        "reflected_equality_of_objects",
+    ] {
+        verified_program(name)?;
+    }
+    Ok(())
+}
+
+/// `hash()` gives the number `CPython` does, also where only running tells what
+/// the value is.
 #[test]
 fn hash_of_builtins() -> TestResult {
-    verified_program("hash_of_builtins").map(drop)
+    verified_program("hash_of_builtins")?;
+    verified_program("hash_of_dynamic_values").map(drop)
+}
+
+/// `__hash__ = Base.__hash__`, `object.__hash__` or `None`, and the fields
+/// `field(hash=..)` puts in the generated one or leaves out.
+#[test]
+fn hash_by_another_rule() -> TestResult {
+    verified_program("hash_of_another_class")?;
+    verified_program("dataclass_field_hash").map(drop)
 }
 
 /// `type(x) is C` holds for instances of exactly `C`, and `isinstance` with a

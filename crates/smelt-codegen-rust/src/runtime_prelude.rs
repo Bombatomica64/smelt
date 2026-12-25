@@ -449,6 +449,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_repr" => Need::PyRepr,
         "int_bools" => Need::IntBools,
         "py_hash" => Need::PyHash,
+        "py_hash_value" => Need::PyHashValue,
         "py_object_eq" => Need::PyObjectEq,
         "py_object_hash" => Need::PyObjectHash,
         "erased_pattern_call" => Need::ErasedPatternCall,
