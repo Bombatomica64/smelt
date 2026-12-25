@@ -1604,32 +1604,44 @@ function own(): void { const span: /*own*/[number, 2] = [1, 2]; span[0] = 2 }
     Ok(())
 }
 
+/// The kind (`tuple` or `list`) and the held types of a type of
+/// `proofs/cases/tuples.json` that is not a plain name.
+fn case_shape(ty: &serde_json::Value) -> Option<(&str, &[serde_json::Value])> {
+    let (kind, held) = ty.as_array()?.split_first()?;
+    Some((kind.as_str()?, held))
+}
+
 /// The TypeScript text of a type of `proofs/cases/tuples.json`.
 fn case_type(ty: &serde_json::Value) -> String {
-    let Some([kind, held @ ..]) = ty.as_array().map(Vec::as_slice) else {
-        return ty.as_str().unwrap_or("unknown").to_owned();
+    let Some((kind, held)) = case_shape(ty) else {
+        return ty.as_str().unwrap_or_default().to_owned();
     };
-    let held: Vec<String> = held.iter().map(case_type).collect();
+    let texts: Vec<String> = held.iter().map(case_type).collect();
     if kind == "tuple" {
-        format!("[{}]", held.join(", "))
+        format!("[{}]", texts.join(", "))
     } else {
-        format!("({})[]", held.join(" | "))
+        format!("({})[]", texts.join(" | "))
     }
 }
 
 /// `value` where `path` says inside a new value of the case's type `ty`:
 /// `[[value]]` for `[0][0]`, with the other positions of a tuple left unset.
 fn wrapped(value: &str, path: &[usize], ty: &serde_json::Value) -> String {
-    let [index, inner @ ..] = path else {
+    let Some((index, inner)) = path.split_first() else {
         return value.to_owned();
     };
-    let held = ty.as_array().map_or(&[][..], |parts| &parts[1..]);
-    let is_tuple = ty[0] == "tuple";
-    let element = held.get(if is_tuple { *index } else { 0 });
-    let element = wrapped(value, inner, element.unwrap_or(&serde_json::Value::Null));
-    let width = if is_tuple { held.len() } else { index + 1 };
-    let mut elements = vec!["undefined as never".to_owned(); width];
-    elements[*index] = element;
+    let (kind, held) = case_shape(ty).unwrap_or(("any", &[]));
+    let (at, after) = if kind == "tuple" {
+        (*index, held.len().saturating_sub(index.saturating_add(1)))
+    } else {
+        (0, 0)
+    };
+    let element_ty = held.get(at).unwrap_or(&serde_json::Value::Null);
+    let unset = "undefined as never".to_owned();
+    let elements: Vec<String> = std::iter::repeat_n(unset.clone(), *index)
+        .chain([wrapped(value, inner, element_ty)])
+        .chain(std::iter::repeat_n(unset, after))
+        .collect();
     format!("[{}]", elements.join(", "))
 }
 
@@ -1638,23 +1650,26 @@ fn wrapped(value: &str, path: &[usize], ty: &serde_json::Value) -> String {
 fn case_program(case: &serde_json::Value) -> String {
     let mut program = String::new();
     for (name, ty) in case["places"].as_object().into_iter().flatten() {
-        let ty = case_type(ty);
-        let _ = writeln!(program, "let {name}: /*{name}*/{ty} = undefined as never");
+        let spelled = case_type(ty);
+        let _ = writeln!(
+            program,
+            "let {name}: /*{name}*/{spelled} = undefined as never"
+        );
     }
     for flow in case["flows"].as_array().into_iter().flatten() {
-        let (from, to) = (flow[0].as_str(), flow[1].as_str());
-        let (from, to) = (from.unwrap_or_default(), to.unwrap_or_default());
-        let name = to.split('[').next().unwrap_or_default();
-        let path: Vec<usize> = to[name.len()..]
+        let source = flow[0].as_str().unwrap_or_default();
+        let target = flow[1].as_str().unwrap_or_default();
+        let (name, steps) = target.split_once('[').unwrap_or((target, ""));
+        let path: Vec<usize> = steps
             .split(['[', ']'])
             .filter_map(|index| index.parse().ok())
             .collect();
-        let value = wrapped(from, &path, &case["places"][name]);
+        let value = wrapped(source, &path, &case["places"][name]);
         let _ = writeln!(program, "{name} = {value}");
     }
-    for written in case["writes"].as_array().into_iter().flatten() {
-        let written = written.as_str().unwrap_or_default();
-        let _ = writeln!(program, "{written}[0] = undefined as never");
+    for place in case["writes"].as_array().into_iter().flatten() {
+        let place_text = place.as_str().unwrap_or_default();
+        let _ = writeln!(program, "{place_text}[0] = undefined as never");
     }
     program
 }
