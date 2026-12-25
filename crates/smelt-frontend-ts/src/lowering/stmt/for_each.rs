@@ -405,7 +405,11 @@ impl ModuleBuilder<'_> {
         }
         let mut iter = self.expression(&member.object, body)?;
         let iter_ty = Self::expr_ty(body, iter);
-        if self.receiver_declares_method(self.optional_receiver_inner_type(iter_ty), method) {
+        // An untyped value has the `forEach` of whatever it holds: the method
+        // call asks it.
+        if self.ctx.krate.types.get(iter_ty) == Some(&Type::Unknown)
+            || self.receiver_declares_method(self.optional_receiver_inner_type(iter_ty), method)
+        {
             return Ok(false);
         }
         if let Some(entry) = self.walked_entry_types(iter_ty) {

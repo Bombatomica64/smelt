@@ -109,6 +109,13 @@ impl ModuleBuilder<'_> {
         // `unknown`, what its erased definition returns); class parameters
         // were already substituted from the receiver by `resolve_method`.
         let has_rest = rest_signature.is_some();
+        if !spread_positions.contains(&true) {
+            let (rest, params) = match &rest_signature {
+                Some((index, params)) => (Some(*index), params),
+                None => (None, &slots),
+            };
+            self.iterable_arguments_at_slots(&mut args, params, rest, body)?;
+        }
         if let Some((rest_index, params)) = rest_signature {
             let span = self.span(call.span.start, call.span.end);
             args =
@@ -957,6 +964,9 @@ impl ModuleBuilder<'_> {
         for (index, argument) in expanded.into_iter().enumerate() {
             let slot = Self::asserted_slot(&argument, fixed, index);
             args.push(self.lower_call_arg(argument, slot, body)?);
+        }
+        if !spread_positions.contains(&true) {
+            self.iterable_arguments_at_slots(&mut args, &params, rest, body)?;
         }
         if let Some(rest_index) = rest
             && rest_index < params.len()
@@ -2094,10 +2104,16 @@ impl ModuleBuilder<'_> {
         };
         let receiver_ty = self.optional_receiver_inner_type(Self::expr_ty(body, receiver));
         let method = self.intern_source_name(member.property.name.as_str());
-        if matches!(
-            self.ctx.krate.types.get(Self::expr_ty(body, callee)),
-            Some(Type::Function(_))
-        ) && self.receiver_has_callable_storage_field(receiver_ty, method)
+        // `o?.m` reads an abstract method's slot as an optional function; one
+        // with a body has a method to call.
+        let callee_ty = Self::expr_ty(body, callee);
+        let read_ty = if self.class_leaves_abstract(receiver_ty, method) {
+            self.optional_receiver_inner_type(callee_ty)
+        } else {
+            callee_ty
+        };
+        if matches!(self.ctx.krate.types.get(read_ty), Some(Type::Function(_)))
+            && self.receiver_has_callable_storage_field(receiver_ty, method)
         {
             return false;
         }
@@ -2141,6 +2157,31 @@ impl ModuleBuilder<'_> {
             return true;
         }
         self.receiver_declares_method(receiver_ty, method)
+    }
+
+    /// Whether `ty` is a class that declares or inherits `method` as abstract,
+    /// with no body between it and that declaration.
+    fn class_leaves_abstract(&self, ty: smelt_hir::TypeId, method: smelt_hir::Symbol) -> bool {
+        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(ty) else {
+            return false;
+        };
+        let mut current = Some(*name);
+        for _ in 0_u32..64_u32 {
+            let Some(class) = current.and_then(|symbol| self.class_by_symbol(symbol)) else {
+                return false;
+            };
+            let has_body = class.methods.iter().any(|item| {
+                matches!(self.item_ref(*item), Item::Function(function) if function.name == method)
+            });
+            if has_body {
+                return false;
+            }
+            if class.abstract_methods.iter().any(|sig| sig.name == method) {
+                return true;
+            }
+            current = class.base;
+        }
+        false
     }
 
     /// Return true when a class or inherited base explicitly stores a callable

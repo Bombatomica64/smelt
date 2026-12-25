@@ -48,6 +48,8 @@
 //!   is a Python exception class (`MirClassProtocol::PyException`), or
 //! - it is a subclass a test asks a value of no static type, or of a type
 //!   parameter, about (see [`collect_dynamic_class_triggers`]), or
+//! - it is a Python class with no `__repr__` whose instances are printed (see
+//!   `crate::object_text`), or
 //! - its instances reach a slot of an ancestor that lacks one of its fields
 //!   (see `crate::class_upcasts`), or
 //! - it contains itself by value, directly or through other shapes (see
@@ -120,6 +122,7 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     compared.extend(identity_keyed_classes(mir));
     collect_compared_instance_triggers(mir, &compared, &mut references);
     references.extend(compared);
+    references.extend(crate::class_equality::identity_equal_classes(mir));
     collect_integrity_triggers(mir, &mut references);
     collect_view_flow_triggers(mir, &mut references);
     // An instance that can lose a field is the one object every holder reads.
@@ -152,6 +155,8 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     );
     collect_thrown_class_triggers(mir, &mut references);
     collect_dynamic_class_triggers(mir, &mut references);
+    // The text of an instance without a `__repr__` names its identity.
+    references.extend(crate::object_text::object_text_classes(mir));
     // A subclass instance in a slot of an ancestor whose struct cannot hold
     // it (`crate::class_upcasts`).
     references.extend(crate::class_upcasts::lossy_upcasts(mir));
@@ -309,7 +314,7 @@ fn collect_override_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
 
 /// Whether `class` or one of its ancestors declares an instance method named
 /// `method`.
-fn class_chain_declares_method(mir: &Mir, class: Symbol, method: Symbol) -> bool {
+pub(crate) fn class_chain_declares_method(mir: &Mir, class: Symbol, method: Symbol) -> bool {
     for name in mir.class_mro(class) {
         let Some(found) = mir.class_named(name) else {
             return false;

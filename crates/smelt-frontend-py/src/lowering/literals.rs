@@ -186,21 +186,24 @@ impl ModuleBuilder<'_> {
     /// Whether a value of type `source` has an `int` or a `bool` where `slot`
     /// declares a `float`: by itself, as the payload of an optional, as an arm
     /// of a union of numbers, or as a part of a tuple.
-    fn has_int_at_float(&self, source: TypeId, slot: TypeId) -> bool {
+    fn has_int_at_float(&mut self, source: TypeId, slot: TypeId) -> bool {
         let types = &self.ctx.krate.types;
-        match (types.get(source), types.get(slot)) {
-            (Some(Type::Tuple(parts)), Some(Type::Tuple(slots))) => {
+        let (Some(source_kind), Some(slot_kind)) = (types.get(source).cloned(), types.get(slot).cloned()) else {
+            return false;
+        };
+        match (&source_kind, &slot_kind) {
+            (Type::Tuple(parts), Type::Tuple(slots)) => {
                 parts.len() == slots.len() && parts.iter().zip(slots).any(|(part, place)| self.has_int_at_float(*part, *place))
             }
-            (Some(Type::Optional(inner, _)), Some(Type::Optional(place, _))) => self.has_int_at_float(*inner, *place),
-            (Some(Type::Union(_) | Type::Tuple(_)), Some(Type::Optional(place, _))) => self.has_int_at_float(source, *place),
+            (Type::Optional(inner, _), Type::Optional(place, _)) => self.has_int_at_float(*inner, *place),
+            (Type::Union(_) | Type::Tuple(_), Type::Optional(place, _)) => self.has_int_at_float(source, *place),
             // `int | str` where `float | str` is declared, `bool | str` where
             // `int | str` is.
-            (Some(Type::Union(arms)), Some(Type::Union(_))) => {
+            (Type::Union(arms), Type::Union(_)) => {
                 arms.iter().any(|arm| self.number_part(slot, *arm).is_some()) && arms.iter().all(|arm| self.is_value_of(*arm, slot))
             }
-            (Some(Type::Union(arms)), Some(Type::Float)) => arms.iter().all(|arm| *arm == slot || self.number_part(slot, *arm).is_some()),
-            _ => self.number_part(slot, source).is_some_and(|number| types.get(number) == Some(&Type::Float)),
+            (Type::Union(arms), Type::Float) => arms.iter().all(|arm| *arm == slot || self.number_part(slot, *arm).is_some()),
+            _ => self.number_part(slot, source).is_some_and(|number| self.ctx.krate.types.get(number) == Some(&Type::Float)),
         }
     }
 
@@ -619,7 +622,7 @@ impl ModuleBuilder<'_> {
         let mut types: Vec<TypeId> = Vec::new();
         let mut placeholders: Vec<smelt_hir::ExprId> = Vec::new();
         for &elt in elts {
-            if self.is_empty_collection_placeholder(body, elt) {
+            if self.holds_empty_placeholder(body, elt) {
                 placeholders.push(elt);
                 continue;
             }
@@ -630,14 +633,9 @@ impl ModuleBuilder<'_> {
         }
         for placeholder in placeholders {
             let own_ty = Self::expr_ty(body, placeholder);
-            let sibling = types.iter().copied().find(|&ty| self.same_collection_kind(ty, own_ty));
-            match sibling {
-                Some(sibling_ty) => {
-                    let index = usize::try_from(placeholder.0).unwrap_or(usize::MAX);
-                    body.exprs[index].ty = sibling_ty;
-                }
-                None if !types.contains(&own_ty) => types.push(own_ty),
-                None => {}
+            let settled = types.iter().any(|&ty| self.settle_empty_placeholder(body, placeholder, ty));
+            if !settled && !types.contains(&own_ty) {
+                types.push(own_ty);
             }
         }
         match types.as_slice() {
@@ -743,15 +741,73 @@ impl ModuleBuilder<'_> {
             }
     }
 
-    /// Whether `left` and `right` are both lists, both sets or both dicts.
-    fn same_collection_kind(&self, left: TypeId, right: TypeId) -> bool {
+    /// Whether an empty literal of no known element type is in `expr`: `expr`
+    /// itself, or an item of a display (`([], 1)`, `[[]]`).
+    fn holds_empty_placeholder(&self, body: &Body, expr: smelt_hir::ExprId) -> bool {
+        self.is_empty_collection_placeholder(body, expr)
+            || Self::display_items(body, expr).iter().any(|&(item, _)| self.holds_empty_placeholder(body, item))
+    }
+
+    /// The items of the display `expr`, each with its position among the item
+    /// types of the display's type.
+    fn display_items(body: &Body, expr: smelt_hir::ExprId) -> Vec<(smelt_hir::ExprId, usize)> {
+        let index = usize::try_from(expr.0).unwrap_or(usize::MAX);
+        match &body.exprs[index].kind {
+            ExprKind::ListLit(items) | ExprKind::SetLit(items) => items.iter().map(|&item| (item, 0)).collect(),
+            ExprKind::TupleLit(items) => items.iter().enumerate().map(|(position, &item)| (item, position)).collect(),
+            ExprKind::DictLit(entries) => entries.iter().flat_map(|&(key, value)| [(key, 0), (value, 1)]).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether the display `expr` has the type `ty` once each empty literal in
+    /// it takes its element type from there.
+    fn empty_placeholders_fit(&self, body: &Body, expr: smelt_hir::ExprId, ty: TypeId) -> bool {
+        let own = Self::expr_ty(body, expr);
         let types = &self.ctx.krate.types;
-        matches!(
-            (types.get(left), types.get(right)),
+        let same_kind = match (types.get(own), types.get(ty)) {
             (Some(Type::List(_)), Some(Type::List(_)))
-                | (Some(Type::Set(_)), Some(Type::Set(_)))
-                | (Some(Type::Dict(..)), Some(Type::Dict(..)))
-        )
+            | (Some(Type::Set(_)), Some(Type::Set(_)))
+            | (Some(Type::Dict(..)), Some(Type::Dict(..))) => true,
+            (Some(Type::Tuple(left)), Some(Type::Tuple(right))) => left.len() == right.len(),
+            _ => false,
+        };
+        own == ty
+            || self.holds_empty_placeholder(body, expr)
+                && same_kind
+                && Self::display_items(body, expr).iter().all(|&(item, position)| {
+                    self.display_slot(Some(ty), position).is_some_and(|slot| self.empty_placeholders_fit(body, item, slot))
+                })
+    }
+
+    /// Give the empty literals in the display `expr` the element types a value
+    /// of type `ty` beside it has, as `ty` joins the two (`[] if done else
+    /// [1]` is a `list[int]`). Whether `expr` now has the type `ty`.
+    fn settle_empty_placeholder(&self, body: &mut Body, expr: smelt_hir::ExprId, ty: TypeId) -> bool {
+        if !self.empty_placeholders_fit(body, expr, ty) {
+            return false;
+        }
+        let items = Self::display_items(body, expr);
+        let index = usize::try_from(expr.0).unwrap_or(usize::MAX);
+        body.exprs[index].ty = ty;
+        for (item, position) in items {
+            if let Some(slot) = self.display_slot(Some(ty), position) {
+                self.settle_empty_placeholder(body, item, slot);
+            }
+        }
+        true
+    }
+
+    /// Settle the empty literals of two values of which an expression gives one
+    /// (`a if test else b`, `a or b`), each by the other's type.
+    fn settle_alternatives(&self, body: &mut Body, left: smelt_hir::ExprId, right: smelt_hir::ExprId) {
+        for (empty, beside) in [(left, right), (right, left)] {
+            let beside_ty = Self::expr_ty(body, beside);
+            let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, beside_ty);
+            if self.holds_empty_placeholder(body, empty) && !self.holds_empty_placeholder(body, beside) {
+                self.settle_empty_placeholder(body, empty, present);
+            }
+        }
     }
 
     /// Refuse a set item or dict key type that is a union of several types
@@ -1193,6 +1249,7 @@ impl ModuleBuilder<'_> {
         let facts = self.narrowing_facts(&if_expr.test, body);
         let then_expr = self.with_narrowings(&facts.then_facts, |this| this.expression_with_hint(&if_expr.body, body, type_hint))?;
         let else_expr = self.with_narrowings(&facts.else_facts, |this| this.expression_with_hint(&if_expr.orelse, body, type_hint))?;
+        self.settle_alternatives(body, then_expr, else_expr);
         // Branches of different types make the expression their union, as
         // `ty` types it (`node if found else None` is `Node | None`): each
         // branch's value is stored at that type where the branch ends.
@@ -2167,7 +2224,7 @@ impl ModuleBuilder<'_> {
                 Item::Function(function) => Some(function.return_ty),
                 _ => None,
             },
-            ClassProtocol::Str { .. } | ClassProtocol::Repr { .. } | ClassProtocol::PyException { .. } => None,
+            ClassProtocol::Str { .. } | ClassProtocol::Repr { .. } | ClassProtocol::ObjectRepr { .. } | ClassProtocol::PyEnum | ClassProtocol::PyException { .. } => None,
         })
     }
 
@@ -2260,6 +2317,7 @@ impl ModuleBuilder<'_> {
         type_hint: Option<TypeId>,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let (lhs, rhs) = operands;
+        self.settle_alternatives(body, lhs, rhs);
         let lhs_ty = Self::expr_ty(body, lhs);
         let rhs_ty = Self::expr_ty(body, rhs);
         if self.ctx.krate.types.get(lhs_ty) == Some(&Type::Bool)
@@ -2482,6 +2540,9 @@ impl ModuleBuilder<'_> {
         {
             return Ok(equal);
         }
+        if let Some(compared) = self.compare_instances(op, lhs, rhs, span, body)? {
+            return Ok(compared);
+        }
         // A numeric union operand (`int | float`) compares as the member it
         // holds: `int` with `float` is Python's exact mixed comparison.
         let numeric_union = |this: &Self, ty: TypeId| {
@@ -2570,7 +2631,7 @@ impl ModuleBuilder<'_> {
         };
         let needle_ty = Self::expr_ty(body, needle);
         let bool_ty = self.intern_type(Type::Bool);
-        let contains_kind = match self.ctx.krate.types.get(haystack_ty) {
+        let contains_kind = match self.ctx.krate.types.get(haystack_ty).cloned() {
             Some(Type::PyStr) if self.ctx.krate.types.get(needle_ty) == Some(&Type::PyStr) => {
                 // Python's `in` has no start position; `from_index` is a
                 // JavaScript `includes(needle, position)` affordance.
@@ -2580,11 +2641,11 @@ impl ModuleBuilder<'_> {
                     from_index: None,
                 }
             }
-            Some(Type::List(item_ty)) if needle_ty == *item_ty => ExprKind::ListContains {
+            Some(Type::List(item_ty)) if needle_ty == item_ty => ExprKind::ListContains {
                 list: haystack,
                 item: needle,
             },
-            Some(Type::Set(item_ty)) if self.is_lookup_of(needle_ty, *item_ty) => ExprKind::SetContains {
+            Some(Type::Set(item_ty)) if self.is_lookup_of(needle_ty, item_ty) => ExprKind::SetContains {
                 set: haystack,
                 item: needle,
             },
@@ -2594,7 +2655,7 @@ impl ModuleBuilder<'_> {
                     item: needle,
                 }
             }
-            Some(Type::Dict(key_ty, _)) if needle_ty == *key_ty => ExprKind::DictContainsKey {
+            Some(Type::Dict(key_ty, _)) if needle_ty == key_ty => ExprKind::DictContainsKey {
                 lookup: PropertyLookup::Own,
                 dict: haystack,
                 key: needle,

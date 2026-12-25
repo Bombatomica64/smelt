@@ -135,6 +135,7 @@ impl FunctionEmitter<'_> {
         function: &MirFunction,
         receiver: &Operand,
         (source_ty, target_ty): (TypeId, TypeId),
+        pinned: Option<&CallMonomorphization>,
     ) -> Result<Option<StaticArgumentKind>, EmitError> {
         let HirOrigin::ClassMethod { class, .. } = function.origin else {
             return Ok(None);
@@ -167,12 +168,39 @@ impl FunctionEmitter<'_> {
             {
                 return Ok(Some(kind));
             }
-            let bound = if bindings.all_concrete() {
-                substituted_type_id(self.mir, target_ty, &bindings)
+            let stated = if bindings.all_concrete() {
+                Some(bindings)
             } else {
-                self.param_at_the_callers_generics(&ordered, instance, target_ty, bindings)
+                self.at_the_callers_generics(&ordered, instance, bindings)
             };
-            return Ok(bound.map(StaticArgumentKind::AtType));
+            let Some(mut at_receiver) = stated else {
+                return Ok(None);
+            };
+            if !matches!(self.mir.types.get(target_ty), Some(Type::Function(_))) {
+                return Ok(crate::generic_bindings::substituted_type_id_interning(
+                    self.mir,
+                    target_ty,
+                    &at_receiver,
+                )
+                .map(StaticArgumentKind::AtType));
+            }
+            // The adapter takes the parameters from the bindings, never from a
+            // function type at these arguments. The program need not spell one:
+            // `(state: S) => R` on a `Store<{ n: number }>`, whose `R` is the
+            // method's own. And it would not say that the class borrows its `S`.
+            let own = function.type_params.iter().map(|param| param.name);
+            at_receiver.declare_erased(own.clone());
+            for param in own.filter(|param| !ordered.contains(param)) {
+                if let Some(crate::generic_bindings::TypeParamBinding::Concrete(bound)) =
+                    pinned.and_then(|call| call.bindings.get(param))
+                {
+                    at_receiver.state(param, bound);
+                }
+            }
+            return Ok(Some(StaticArgumentKind::ClassCallback {
+                target_ty,
+                bindings: at_receiver,
+            }));
         };
         let Some(Type::Class { name, args }) = self.mir.types.get(instance) else {
             return Ok(None);
@@ -193,21 +221,16 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// `target_ty` where `instance` gives some of the callee class's parameters
+    /// `bindings`, where `instance` gives some of the callee class's parameters
     /// `ordered` a type the caller spells with its own: `super.add(kid)` inside
     /// `Tab<T> extends Tree<T>` takes `Tree<T>` at `Tab`'s `T`. `None` when a
-    /// parameter stays unbound, and for a callback, whose adapter declares its
-    /// parameters itself ([`Self::class_argument_kind`]).
-    fn param_at_the_callers_generics(
+    /// parameter stays unbound.
+    fn at_the_callers_generics(
         &self,
         ordered: &[Symbol],
         instance: TypeId,
-        target_ty: TypeId,
         mut bindings: CalleeTypeParamBindings,
-    ) -> Option<TypeId> {
-        if matches!(self.mir.types.get(target_ty), Some(Type::Function(_))) {
-            return None;
-        }
+    ) -> Option<CalleeTypeParamBindings> {
         let Some(Type::Class { args, .. }) = self.mir.types.get(instance) else {
             return None;
         };
@@ -217,14 +240,7 @@ impl FunctionEmitter<'_> {
                 bindings.state(*name, *arg);
             }
         }
-        bindings
-            .all_concrete()
-            .then(|| {
-                crate::generic_bindings::substituted_type_id_interning(
-                    self.mir, target_ty, &bindings,
-                )
-            })
-            .flatten()
+        bindings.all_concrete().then_some(bindings)
     }
 
     /// Return whether `ty` mentions any of `names` anywhere in its structure,
@@ -436,6 +452,7 @@ impl FunctionEmitter<'_> {
                 function,
                 &return_only,
                 destination,
+                &caller_generics,
             ));
         }
         // The destination's wider types come before the ones the call states.
@@ -1373,9 +1390,22 @@ impl FunctionEmitter<'_> {
             });
         }
         let source_ty = self.operand_ty(arg)?;
-        match self.receiver_bound_class_param_kind(function, receiver, (source_ty, target_ty))? {
+        // What a callback borrows is written in its declaration alone.
+        let slot_ty = if matches!(self.mir.types.get(declared_ty), Some(Type::Function(_)))
+            && self.type_mentions_any(declared_ty, &class_type_params)
+        {
+            declared_ty
+        } else {
+            target_ty
+        };
+        match self.receiver_bound_class_param_kind(
+            function,
+            receiver,
+            (source_ty, slot_ty),
+            pinned,
+        )? {
             Some(kind) => Ok(kind),
-            None => self.class_argument_kind(arg, target_ty, &class_type_params),
+            None => self.class_argument_kind(arg, slot_ty, &class_type_params),
         }
     }
 
@@ -1426,13 +1456,20 @@ impl FunctionEmitter<'_> {
             .iter()
             .map(|param| param.name)
             .collect::<Vec<_>>();
-        let mut bindings = crate::generic_bindings::bind_class_type_params_in_scope(
+        let known = crate::generic_bindings::bind_class_type_params_in_scope(
             self.mir,
             &names,
             receiver_ty,
             &self.current_function_type_params(),
             self,
         );
+        // `s.set(step)` on a `Store<T[]>` of the caller's own `T`.
+        let mut bindings = if known.all_concrete() {
+            known
+        } else {
+            self.at_the_callers_generics(&names, receiver_ty, known.clone())
+                .unwrap_or(known)
+        };
         let own = function.type_params.iter().map(|param| param.name);
         bindings.declare_erased(own.clone());
         for param in own.filter(|param| !names.contains(param)) {

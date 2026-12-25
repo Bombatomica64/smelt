@@ -1,0 +1,15 @@
+Point(x=1, y=3)
+Plain(x=1, y=102)
+Wider(x=1, y=8) wider
+point 11 over 10
+plain 11 over 10
+Wider(x=11, y=8) wider
+point 15 over 10
+plain 15 over 10
+Wider(x=15, y=8) wider
+point 25 over 10
+plain 25 over 10
+wider 25 over 20
+Over(size=3, label='over 3/0') over 3 0 over 3/0
+Forgot(size=4)
+'Forgot' object has no attribute 'name'

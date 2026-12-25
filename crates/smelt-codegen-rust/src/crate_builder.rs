@@ -505,7 +505,15 @@ impl<'a> CrateBuilder<'a, FreeFunctionsWritten> {
                     None
                 }
             });
-            if str_method.is_some() || repr_method.is_some() {
+            if context.has_object_text(class.name) {
+                out.push_str(&emitter::py_text_protocol::object_text_impl_text(
+                    mir,
+                    context,
+                    class,
+                    (&name, &impl_generics, &type_args),
+                    str_method,
+                )?);
+            } else if str_method.is_some() || repr_method.is_some() {
                 out.push_str(&emitter::py_text_protocol::python_text_impl_text(
                     mir,
                     context,
@@ -531,7 +539,10 @@ impl<'a> CrateBuilder<'a, FreeFunctionsWritten> {
             }
             for protocol in &class.protocols {
                 match protocol {
-                    MirClassProtocol::Str { .. } | MirClassProtocol::Repr { .. } => {}
+                    MirClassProtocol::Str { .. }
+                    | MirClassProtocol::Repr { .. }
+                    | MirClassProtocol::ObjectRepr { .. }
+                    | MirClassProtocol::PyEnum => {}
                     MirClassProtocol::PyException { builtin_base, args } => {
                         let getter = mir
                             .functions

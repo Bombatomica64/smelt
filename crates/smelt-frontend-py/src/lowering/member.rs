@@ -11,6 +11,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         call: &ruff_python_ast::ExprCall,
         body: &mut Body,
+        type_hint: Option<TypeId>,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let Expr::Attribute(attr) = call.func.as_ref() else {
             return Ok(None);
@@ -21,25 +22,49 @@ impl ModuleBuilder<'_> {
         let Some(item_id) = self.class_static_method_item(class_name, method_name) else {
             return Ok(None);
         };
-        let span = self.span(call.range());
-        let return_ty = match self.item_ref(item_id) {
-            Item::Function(function) => function.return_ty,
-            Item::Class(_) | Item::Interface(_) | Item::TypeAlias(_) | Item::Const(_) | Item::MutableGlobal(_) => {
-                return Ok(None);
-            }
+        let owned_name = class_name.to_owned();
+        let class = self.intern_name(&owned_name);
+        self.class_owned_call(call, item_id, (class, type_hint), body)
+    }
+
+    /// The call `Class.method(args)` of the static or class method `item_id`,
+    /// found on `class` or a base of it: a direct call of the associated
+    /// function. Its value goes into a slot of the type `slot`, when one is
+    /// known.
+    fn class_owned_call(
+        &mut self,
+        call: &ruff_python_ast::ExprCall,
+        item_id: ItemId,
+        (class, slot): (Symbol, Option<TypeId>),
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Expr::Attribute(attr) = call.func.as_ref() else {
+            return Ok(None);
         };
+        let Item::Function(function) = self.item_ref(item_id) else {
+            return Ok(None);
+        };
+        let (written, owner, type_params) = (function.return_ty, function.owner, self.member_type_params(function));
         let callee = body.push_expr(HirExpr {
             kind: ExprKind::Item(item_id, smelt_hir::TypeArguments::NOT_ASKED),
             ty: self.item_expr_type(item_id),
             span: self.span(attr.range),
         });
+        // A class with no parameter says those of its bases (`Ints.of(1)` of a
+        // `Box[int]`); the arguments of the call say a generic class's own.
+        let receiver = self.class_params(class).is_empty().then(|| self.own_class_type(class));
         let label = format!("method '{}'", attr.attr);
-        let args = self.member_call_args(call, MemberCallee { item: Some(item_id), label: &label, is_bound: false }, body)?;
-        Ok(Some(body.push_expr(HirExpr {
-            kind: ExprKind::Call { callee, args },
-            ty: return_ty,
-            span,
-        })))
+        let (args, mut solved) = self.bound_member_args(call, MemberCallee { item: Some(item_id), label: &label, is_bound: false, receiver }, body)?;
+        solved.params = type_params;
+        let seen = match (receiver, owner) {
+            (Some(receiver_ty), FunctionOwner::ClassMethod { class: declaring, .. } | FunctionOwner::ClassStaticMethod { class: declaring, .. }) => {
+                self.member_type(receiver_ty, declaring, written)
+            }
+            _ => written,
+        };
+        let span = self.span(call.range());
+        let ty = self.call_result(seen, solved, slot, span);
+        Ok(Some(body.push_expr(HirExpr { kind: ExprKind::Call { callee, args }, ty, span })))
     }
 
     /// Resolve a class's `@staticmethod` item by name from its class item.
@@ -66,6 +91,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         call: &ruff_python_ast::ExprCall,
         body: &mut Body,
+        type_hint: Option<TypeId>,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let Expr::Attribute(attr) = call.func.as_ref() else {
             return Ok(None);
@@ -82,25 +108,9 @@ impl ModuleBuilder<'_> {
         else {
             return Ok(None);
         };
-        let span = self.span(call.range());
-        let return_ty = match self.item_ref(item_id) {
-            Item::Function(function) => function.return_ty,
-            Item::Class(_) | Item::Interface(_) | Item::TypeAlias(_) | Item::Const(_) | Item::MutableGlobal(_) => {
-                return Ok(None);
-            }
-        };
-        let callee = body.push_expr(HirExpr {
-            kind: ExprKind::Item(item_id, smelt_hir::TypeArguments::NOT_ASKED),
-            ty: self.item_expr_type(item_id),
-            span: self.span(attr.range),
-        });
-        let label = format!("method '{}'", attr.attr);
-        let args = self.member_call_args(call, MemberCallee { item: Some(item_id), label: &label, is_bound: false }, body)?;
-        Ok(Some(body.push_expr(HirExpr {
-            kind: ExprKind::Call { callee, args },
-            ty: return_ty,
-            span,
-        })))
+        let owned_name = class_name.to_owned();
+        let class = self.intern_name(&owned_name);
+        self.class_owned_call(call, item_id, (class, type_hint), body)
     }
 
     /// Lower the narrow `int.__new__(cls, value)` pattern used by `IntEnum.__new__`.
@@ -211,20 +221,7 @@ impl ModuleBuilder<'_> {
         match self.item_ref(item_id) {
             Item::Class(class) => {
                 let class_sym = class.name;
-                let constructor = class.constructor;
-                let class_ty = self.intern_type(Type::Class {
-                    name: class_sym,
-                    args: vec![],
-                });
-                let callee = MemberCallee { item: constructor, label: &format!("class '{}'", attr.attr), is_bound: true };
-                let args = self.member_call_args(call, callee, body)?;
-                Ok(Some(body.push_expr(HirExpr {
-                    kind: ExprKind::New {
-                        class: class_sym,
-                        args, type_args: smelt_hir::TypeArguments::NOT_ASKED },
-                    ty: class_ty,
-                    span,
-                })))
+                self.construction(call, class_sym, None, body).map(Some)
             }
             Item::Function(function) => {
                 let function_item = function.clone();
@@ -235,10 +232,11 @@ impl ModuleBuilder<'_> {
                     span: self.span(attr.range),
                 });
                 let label = format!("function '{}'", attr.attr);
-                let args = self.member_call_args(call, MemberCallee { item: Some(item_id), label: &label, is_bound: true }, body)?;
+                let (args, solved) = self.bound_member_args(call, MemberCallee { item: Some(item_id), label: &label, is_bound: true, receiver: None }, body)?;
+                let ty = self.instantiate(return_ty, &solved);
                 Ok(Some(body.push_expr(HirExpr {
                     kind: ExprKind::Call { callee, args },
-                    ty: return_ty,
+                    ty,
                     span,
                 })))
             }

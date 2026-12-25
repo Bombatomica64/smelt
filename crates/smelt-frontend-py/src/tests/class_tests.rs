@@ -385,7 +385,7 @@ class Point:
         ensure(
             matches!(
                 c.kind,
-                smelt_hir::ClassKind::DataclassLike { frozen: false }
+                smelt_hir::ClassKind::DataclassLike { frozen: false, .. }
             ),
             "expected dataclass-like class",
         )?;
@@ -417,7 +417,10 @@ class Immutable:
         .ok_or_else(|| "expected class item".to_owned())?;
     if let Item::Class(c) = item(&ctx, class_item_id)? {
         ensure(
-            matches!(c.kind, smelt_hir::ClassKind::DataclassLike { frozen: true }),
+            matches!(
+                c.kind,
+                smelt_hir::ClassKind::DataclassLike { frozen: true, .. }
+            ),
             "expected frozen dataclass-like class",
         )?;
     } else {
@@ -978,8 +981,11 @@ def combine(left: Vector, right: Vector) -> Vector:
         })
         .ok_or("expected Vector class")?;
     ensure(
-        matches!(vector.protocols.as_slice(), [ClassProtocol::Add { .. }]),
-        "expected one typed Add protocol",
+        matches!(
+            vector.protocols.as_slice(),
+            [ClassProtocol::Add { .. }, ClassProtocol::ObjectRepr { .. }]
+        ),
+        "expected one typed Add protocol, and the text `object` gives the class",
     )?;
     Ok(())
 }
@@ -1654,7 +1660,9 @@ fn class_item<'a>(ctx: &'a HirCtx, name: &str) -> Result<&'a smelt_hir::Class, S
         .items
         .iter()
         .find_map(|candidate| match candidate {
-            Item::Class(class) if ctx.krate.symbols.get(class.name) == Some(name) => Some(class),
+            Item::Class(class) if ctx.krate.symbols.get(class.name) == Some(name) => {
+                Some(class.as_ref())
+            }
             _ => None,
         })
         .ok_or_else(|| format!("expected class item '{name}'"))

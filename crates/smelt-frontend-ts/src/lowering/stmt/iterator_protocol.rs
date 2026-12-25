@@ -1212,7 +1212,11 @@ impl ModuleBuilder<'_> {
                 else {
                     return Ok(value);
                 };
-                if !self.type_assignable_to(yield_ty, item_ty) {
+                // The `T` of a function value's own `<T>(items: Iterable<T> |
+                // readonly T[])` is what the value yields.
+                if !self.type_mentions_type_param(item_ty)
+                    && !self.type_assignable_to(yield_ty, item_ty)
+                {
                     return Ok(value);
                 }
                 let items_ty = self.ctx.krate.types.intern(Type::List(yield_ty));

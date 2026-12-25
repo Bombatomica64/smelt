@@ -530,7 +530,8 @@ pub(crate) fn method_identity_expr(
 /// reference class, a struct copy for a value class whose methods cannot
 /// mutate), coerces each positional argument in through `SmeltFromUnknown`
 /// (padding missing arguments with `undefined`, as JavaScript does), calls the
-/// real typed method, and erases the typed result back out.
+/// real typed method, and erases the typed result back out. `owner` is the class
+/// whose instance it is read off: the method's own, or one inheriting it.
 fn method_adapter(
     mir: &Mir,
     context: &EmitContext,
@@ -581,7 +582,16 @@ fn erased_callable_adapter(
     let mut args = Vec::new();
     // Callback, rest and mutated parameters are spelled by the method's own signature,
     // which only its emitter knows (`FunctionEmitter::erased_proto_argument`).
-    let mut method_emitter = crate::emitter::FunctionEmitter::new(mir, context, function)?;
+    let mut method_emitter = match receiver {
+        MethodReceiver::Instance | MethodReceiver::This
+            if crate::classes::inherited_member_declaring_class(mir, function, owner).is_some() =>
+        {
+            crate::emitter::FunctionEmitter::inherited_copy(mir, context, function, owner)?
+        }
+        MethodReceiver::Instance | MethodReceiver::This | MethodReceiver::Static(..) => {
+            crate::emitter::FunctionEmitter::new(mir, context, function)?
+        }
+    };
     let mut generics_erased = false;
     // The method as the source spells it, for the errors its arguments raise.
     let source_name = mir
@@ -738,9 +748,21 @@ fn erased_callable_adapter(
         // projection alone dropped them, so `K.build(1).describe()` through
         // an erased class value found no method. A generic class keeps the
         // projection: its inline erasure needs the caller's render scope.
-        method_emitter
-            .erased_value_text(&RustExpr::path("smelt_result"), function.return_ty)?
-            .into_string()
+        //
+        // In the `impl` of a subclass the type parameters of a generic base
+        // have no name: the result is of the type the subclass gives them.
+        let copy = (!spells_own_parameters(mir, owner, function))
+            .then(|| crate::classes::substituted_inherited_member(mir, function, owner))
+            .flatten();
+        match &copy {
+            Some(inherited) => {
+                crate::emitter::FunctionEmitter::inherited_copy(mir, context, inherited, owner)?
+                    .erased_value_text(&RustExpr::path("smelt_result"), inherited.return_ty)?
+            }
+            None => method_emitter
+                .erased_value_text(&RustExpr::path("smelt_result"), function.return_ty)?,
+        }
+        .into_string()
     } else {
         record_field_unknown_expr(mir, &RustExpr::path("smelt_result"), function.return_ty)?
             .into_string()
@@ -869,7 +891,7 @@ fn constructor_adapter(
 
 /// The methods a class's prototype object carries, as `(key, adapter)` pairs:
 /// every eligible plain method (not an accessor) of the class, inherited ones
-/// included, as a `this`-taking erased function (`MethodReceiver::This`).
+/// included, as a `this`-taking erased function ([`MethodReceiver::This`]).
 ///
 /// Empty for a class whose receiver cannot be recovered from the erased
 /// carrier: a generic class (no `Self` without type arguments), an abstract

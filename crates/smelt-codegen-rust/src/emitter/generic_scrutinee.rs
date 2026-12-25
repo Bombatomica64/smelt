@@ -25,6 +25,16 @@ impl FunctionEmitter<'_> {
         )
     }
 
+    /// Whether `ty` is or holds a type parameter this scope spells as a Rust
+    /// generic.
+    pub(super) fn holds_lifted_type_param(&self, ty: TypeId) -> bool {
+        self.is_lifted_type_param(ty)
+            || self.mir.types.get(ty).is_some_and(|kind| {
+                kind.children()
+                    .any(|child| self.holds_lifted_type_param(child))
+            })
+    }
+
     /// Whether `ty` is a type parameter this scope spells as the erased value.
     fn is_erased_type_param(&self, ty: TypeId) -> bool {
         matches!(self.mir.types.get(ty), Some(Type::TypeParam { .. }))

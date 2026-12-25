@@ -85,7 +85,9 @@ impl FunctionEmitter<'_> {
     ///
     /// See [`smelt_mir::shared_storage::dict_key_uses_js_key_map`].
     pub(super) fn dict_uses_js_key_map(&self, key_ty: TypeId) -> bool {
-        smelt_mir::shared_storage::dict_key_uses_js_key_map(&self.mir.types, key_ty)
+        self.context
+            .record_keys()
+            .use_js_key_map(&self.mir.types, key_ty)
     }
 
     /// Whether a `Dict` keyed by `key_ty` is a property-key record, rendered
@@ -105,7 +107,9 @@ impl FunctionEmitter<'_> {
     /// original object identity for Map/Set keys. `SmeltRecord` preserves that
     /// identity while keeping structural equality for assertions.
     pub(super) fn dict_uses_smelt_record(&self, key_ty: TypeId) -> bool {
-        smelt_mir::shared_storage::dict_key_uses_smelt_record(&self.mir.types, key_ty)
+        self.context
+            .record_keys()
+            .use_smelt_record(&self.mir.types, key_ty)
     }
 
     /// Returns whether a Map/dict operation must use the `SmeltRecord` backing.

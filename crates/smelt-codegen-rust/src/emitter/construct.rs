@@ -203,6 +203,19 @@ impl FunctionEmitter<'_> {
         Ok((statics, erased))
     }
 
+    /// The class value of `class`, built outside any function of the program.
+    pub(crate) fn class_value_text(
+        mir: &Mir,
+        context: &EmitContext,
+        class: smelt_hir::Symbol,
+    ) -> Result<String, EmitError> {
+        let host = mir.functions.first().ok_or_else(|| {
+            EmitError::new("a class value is built in a program without functions")
+        })?;
+        let emitter = FunctionEmitter::new(mir, context, host)?;
+        Ok(emitter.class_value(class, None)?.delimited().to_owned())
+    }
+
     /// The static-field entries of a class value, besides its methods.
     ///
     /// - `__smelt_static_get`: a closure answering every static data field

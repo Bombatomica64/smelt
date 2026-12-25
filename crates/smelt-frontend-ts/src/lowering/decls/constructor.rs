@@ -654,7 +654,7 @@ impl ModuleBuilder<'_> {
 
         let item = self.declare_item(
             &class_text,
-            Item::Class(Class {
+            Item::Class(Box::new(Class {
                 name: class_name,
                 span,
                 kind: smelt_hir::ClassKind::Plain,
@@ -673,7 +673,7 @@ impl ModuleBuilder<'_> {
                 statics_of: None,
                 own_methods: Vec::new(),
                 descriptors: Vec::new(),
-            }),
+            })),
         );
         self.classes.register(class_text, item);
         Ok(())

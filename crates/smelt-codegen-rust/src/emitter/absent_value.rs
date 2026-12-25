@@ -387,18 +387,99 @@ impl FunctionEmitter<'_> {
             return Ok(method.to_owned());
         }
         let live = method == ".into_live_smelt_unknown()";
+        let restores = if live {
+            None
+        } else {
+            self.generic_callback_restores(elements)?
+        };
         let arguments = closures
             .into_iter()
             .map(|closure| {
                 let erase =
                     closure.unwrap_or_else(|| "IntoSmeltUnknown::into_smelt_unknown".to_owned());
                 // The snapshot form borrows its erasures; the live form keeps them.
-                if live { erase } else { format!("&{erase}") }
+                if live || restores.is_some() {
+                    erase
+                } else {
+                    format!("&{erase}")
+                }
             })
             .collect::<Vec<_>>()
             .join(", ");
+        if let Some(read_back) = restores {
+            return Ok(format!(
+                ".into_live_smelt_unknown_through({arguments}, {read_back})"
+            ));
+        }
         let base = method.trim_end_matches("()");
         Ok(format!("{base}_with({arguments})"))
+    }
+
+    /// The closures that read each of a `Set`'s or a `Map`'s `elements` back from
+    /// an erased value, when it holds functions over a type parameter
+    /// (`holds_generic_callbacks`): what the live view of a container stores
+    /// where the elements have no `SmeltFromUnknown`. `None` for any other one.
+    fn generic_callback_restores(&self, elements: &[TypeId]) -> Result<Option<String>, EmitError> {
+        if crate::runtime_prelude::flag(self.context, "live_containers") != Some(true)
+            || !elements
+                .last()
+                .is_some_and(|item| untyped_reads::is_generic_callback(self.mir, *item))
+        {
+            return Ok(None);
+        }
+        self.element_restores(elements, &self.render_scope())
+            .map(Some)
+    }
+
+    /// One closure for each of `elements` that reads it back from an erased value.
+    fn element_restores(
+        &self,
+        elements: &[TypeId],
+        scope: &RenderScope,
+    ) -> Result<String, EmitError> {
+        let restores = elements
+            .iter()
+            .map(|element| {
+                let read =
+                    self.extract_rendered(&RustExpr::path("smelt_value"), *element, scope)?;
+                Ok(format!("|smelt_value: SmeltUnknown| {}", read.delimited()))
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?;
+        Ok(restores.join(", "))
+    }
+
+    /// The erased value `text` as the container of functions over a type
+    /// parameter that `function` builds, `elements` the types it holds: each is
+    /// converted here, both ways, for the erased container to stay this one.
+    pub(super) fn generic_callbacks_from_unknown(
+        &self,
+        function: &str,
+        text: &RustExpr,
+        elements: &[TypeId],
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let erasures = elements
+            .iter()
+            .map(|element| {
+                Ok(self
+                    .element_erasure_closure(*element, "smelt_value")?
+                    .unwrap_or_else(|| "IntoSmeltUnknown::into_smelt_unknown".to_owned()))
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?;
+        let erase = match erasures.as_slice() {
+            [only] => only.clone(),
+            several => format!("({})", several.join(", ")),
+        };
+        let types = elements
+            .iter()
+            .map(|element| Ok(self.rendered_type(*element)?.to_string()))
+            .collect::<Result<Vec<_>, EmitError>>()?
+            .join(", ");
+        let restores = self.element_restores(elements, scope)?;
+        Ok(RustExpr::chain(format!(
+            "{function}::<{types}>(({text}).into_smelt_unknown(), {erase}, {restores})",
+            text = text.delimited()
+        )))
     }
 
     /// How a `ty` value is drawn by `console.log`, as a closure taking the value

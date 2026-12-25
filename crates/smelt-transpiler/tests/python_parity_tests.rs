@@ -14,7 +14,8 @@ use std::process::Command;
 
 use common::{
     PYTHON_ORACLE, TempProject, TestResult, cargo_run_manifest, cargo_run_manifest_release, ensure,
-    ensure_eq, output_within, program_run_limit, python_runs_corpus, smelt_in, workspace_root,
+    ensure_eq, ensure_python_agrees, output_within, program_run_limit, python_runs_corpus,
+    smelt_in, workspace_root,
 };
 use smelt_specialize::prereq::missing_prerequisite;
 
@@ -99,12 +100,33 @@ fn ensure_python_prints(name: &str, expected: &str) -> TestResult {
 /// Build fixture `name`, run it through `run`, check that it prints
 /// `<name>.stdout`, and return the generated sources.
 fn verified_build(name: &str, run: BuildAndRun) -> TestResult<String> {
-    let expected = python_golden(name)?;
+    let source = fs::read_to_string(python_fixtures()?.join(format!("{name}.py")))?;
+    built_source(name, &source, &python_golden(name)?, run)
+}
+
+/// Build the program `source`, check that it prints `expected`, as `CPython`
+/// does, and return the generated sources.
+///
+/// For a program that states an `Any`: a fixture's erased slots are counted
+/// (`typedness-report`), and one written by hand says nothing about the
+/// compiler.
+fn verified_source(name: &str, source: &str, expected: &str) -> TestResult<String> {
+    ensure_python_agrees(source, expected, name)?;
+    built_source(name, source, expected, cargo_run_manifest)
+}
+
+/// Build the program `source`, run it through `run`, check that it prints
+/// `expected`, and return the generated sources.
+fn built_source(name: &str, source: &str, expected: &str, run: BuildAndRun) -> TestResult<String> {
     let project = TempProject::new()?;
     let root = project.path();
-    build_python_fixture(name, root)?;
+    build_python_source(source, root)?;
     let stdout = run(&root.join("dist/Cargo.toml"))?;
-    ensure_eq(&stdout, &expected, format!("{name}: generated Rust stdout"))?;
+    ensure_eq(
+        &stdout.as_str(),
+        &expected,
+        format!("{name}: generated Rust stdout"),
+    )?;
     Ok(fs::read_dir(root.join("dist/src"))?
         .map(|entry| fs::read_to_string(entry?.path()))
         .collect::<Result<Vec<_>, _>>()?
@@ -113,9 +135,14 @@ fn verified_build(name: &str, run: BuildAndRun) -> TestResult<String> {
 
 /// Generate the crate of fixture `name` in `<root>/dist`.
 fn build_python_fixture(name: &str, root: &std::path::Path) -> TestResult {
-    let script = python_fixtures()?.join(format!("{name}.py"));
+    let source = fs::read_to_string(python_fixtures()?.join(format!("{name}.py")))?;
+    build_python_source(&source, root)
+}
+
+/// Generate the crate of the program `source` in `<root>/dist`.
+fn build_python_source(source: &str, root: &std::path::Path) -> TestResult {
     fs::create_dir_all(root.join("src"))?;
-    fs::copy(&script, root.join("src/main.py"))?;
+    fs::write(root.join("src/main.py"), source)?;
     fs::write(
         root.join("Smelt.toml"),
         r#"[project]

@@ -48,7 +48,8 @@ use std::fmt::Write as _;
 
 use oxc::allocator::Allocator;
 use oxc::ast::ast::{
-    ComputedMemberExpression, Expression, MemberExpression, Statement, StaticMemberExpression,
+    ComputedMemberExpression, Expression, Function, MemberExpression, Statement,
+    StaticMemberExpression,
 };
 use oxc::parser::Parser;
 use oxc::span::{GetSpan, SourceType};
@@ -979,7 +980,7 @@ impl ModuleBuilder<'_> {
     /// like any other: each call substitutes it, as it does an annotated one.
     pub(in crate::lowering) fn checker_declaration_return_type(
         &mut self,
-        function: &oxc::ast::ast::Function<'_>,
+        function: &Function<'_>,
         name: Option<oxc::span::Span>,
     ) -> Option<TypeId> {
         if function.generator {
@@ -4326,9 +4327,7 @@ enum MergedKeys {
 }
 
 /// The value `function` answers, when its body is one `return`.
-fn sole_answer<'ast>(
-    function: &'ast oxc::ast::ast::Function<'ast>,
-) -> Option<&'ast oxc::ast::ast::Expression<'ast>> {
+fn sole_answer<'ast>(function: &'ast Function<'ast>) -> Option<&'ast Expression<'ast>> {
     let [oxc::ast::ast::Statement::ReturnStatement(only)] =
         function.body.as_deref()?.statements.as_slice()
     else {

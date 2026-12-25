@@ -256,6 +256,7 @@ pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
 mod types;
 pub(crate) mod union;
 mod union_projection;
+pub(crate) mod untyped_reads;
 /// Property writes through an erased view of a reference-class instance.
 pub(crate) mod view_write_through;
 mod virtual_slots;
@@ -271,7 +272,7 @@ pub(crate) use console_format::{
 pub(crate) use console_inspect::emit_console_inspect_support;
 pub(crate) use json_decode::emit_json_decoders;
 pub(crate) use list_link::emit_linked_function_impls;
-use list_link::is_container_of_functions;
+use list_link::{absent_erasure, is_container_of_functions};
 pub(crate) use literals::method_mutates_this;
 use literals::{assigned_locals, constant_expr};
 use rendered_value::RenderedValue;
@@ -451,6 +452,8 @@ pub(crate) struct EmitContext {
     /// `Rc<RefCell<Inner>>`), computed once by [`crate::classify`]. Every class
     /// not in this set stays a by-value value class with its current emission.
     reference_classes: HashSet<Symbol>,
+    /// The Python classes written with `object`'s text (`crate::object_text`).
+    object_text_classes: HashSet<Symbol>,
     /// The reference records whose erased and map views read and write the
     /// record itself (see [`live_view`]), computed once from the set above.
     live_records: HashSet<Symbol>,
@@ -516,6 +519,9 @@ pub(crate) struct EmitContext {
     /// Whether any body reads the dynamic `this` receiver channel (see
     /// [`receiver_bound_slot`]).
     program_reads_this: bool,
+    /// What reading a value back from its untyped form has to know of the
+    /// program (see [`untyped_reads`]).
+    untyped_reads: untyped_reads::UntypedReads,
     /// Whether the crate carries a JavaScript `bigint` (see
     /// `Need::BigInt`). The `SmeltUnknown::BigInt` tag only
     /// exists in such a crate, so an exhaustive match over the erased carrier
@@ -834,7 +840,7 @@ impl EmitContext {
             constructs_like: ::std::cell::OnceCell::new(),
             linked_functions: HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),
-            lifting_facts: crate::generic_lifting::LiftingFacts::default(),
+            lifting_facts: crate::generic_lifting::LiftingFacts::of(mir),
             generic_functions: RefCell::new(HashSet::new()),
             generic_demotions: RefCell::default(),
             map_key_bounds: map_key_bounds::plan(mir),
@@ -872,11 +878,13 @@ impl EmitContext {
                 .filter(|record| reference_classes.contains(record))
                 .collect(),
             deep_equality: crate::deep_equality::DeepEquality::plan(mir, &reference_classes),
+            object_text_classes: crate::object_text::object_text_classes(mir),
             reference_classes,
             static_receivers: crate::static_receiver::StaticReceiverPlan::compute(mir),
             type_param_elision,
             erased_view_write_through: view_write_through::program_writes_erased_fields(mir),
             program_reads_this: demand.has(Need::ThisRead),
+            untyped_reads: untyped_reads::UntypedReads::of(mir),
             needs_bigint: demand.has(Need::BigInt),
             python_crossing: std::cell::Cell::default(),
             demand,
@@ -1057,6 +1065,11 @@ impl EmitContext {
         self.program_reads_this
     }
 
+    /// What reading a value back from its untyped form has to know of the program.
+    pub(crate) const fn untyped_reads(&self) -> untyped_reads::UntypedReads {
+        self.untyped_reads
+    }
+
     /// Return whether any record type is emitted as a reference class.
     ///
     /// Gates the erased-view origin slot (see [`crate::reference_origin`]):
@@ -1125,6 +1138,12 @@ impl EmitContext {
     /// mutability; value classes keep the current by-value struct emission.
     pub(crate) fn is_reference_class(&self, symbol: Symbol) -> bool {
         self.reference_classes.contains(&symbol)
+    }
+
+    /// Whether instances of the class named `symbol` are written with
+    /// `object`'s text (`crate::object_text`).
+    pub(crate) fn has_object_text(&self, symbol: Symbol) -> bool {
+        self.object_text_classes.contains(&symbol)
     }
 
     /// The `Class::method` key of an own-property method of a reference class,
@@ -1514,6 +1533,11 @@ impl EmitContext {
         self.body_analyses
             .asserted_optionals(mir)
             .contains(owner, local)
+    }
+
+    /// The type parameters that stand only for record keys.
+    pub(crate) const fn record_keys(&self) -> &crate::record_keys::RecordKeys {
+        self.lifting_facts.record_keys()
     }
 
     /// Return whether the free function with `id` emits real Rust generics.

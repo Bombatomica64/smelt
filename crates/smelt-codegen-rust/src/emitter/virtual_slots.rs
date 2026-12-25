@@ -288,6 +288,10 @@ impl FunctionEmitter<'_> {
                     .structural_record_fields(instance_ty)
                     .and_then(|fields| fields.into_iter().find(|field| field.name == slot))
                 {
+                    // Bound at the type the slot is stored at.
+                    Some(_) if self.redeclared_field_storage(instance_ty, slot).is_some() => {
+                        substituted_closure
+                    }
                     Some(field) => self
                         .record_slot_abi_adapter(&substituted_closure, instance_ty, &field)?
                         .unwrap_or(substituted_closure),
@@ -440,7 +444,12 @@ impl FunctionEmitter<'_> {
         let Some(function_ty) = self
             .structural_record_fields(target)
             .and_then(|fields| fields.into_iter().find(|field| field.name == method))
-            .and_then(|field| self.optional_callable(field.ty).1)
+            // A subclass that narrows what the method returns shares the slot of
+            // the class that stores it, at that class's type.
+            .and_then(|field| {
+                let stored = self.redeclared_field_storage(target, method);
+                self.optional_callable(stored.unwrap_or(field.ty)).1
+            })
         else {
             return Ok(None);
         };
@@ -734,7 +743,14 @@ impl FunctionEmitter<'_> {
         let source_return_ty = if dispatches_to_source_field {
             function_ty.return_ty
         } else {
-            self.source_method_return_ty(source, source_function)
+            let settled = self.source_method_return_ty(source, source_function);
+            // An async method declares what its promise settles with, and
+            // answers the promise.
+            if source_function.is_async && !source_function.is_generator {
+                self.mir.types.intern_late(Type::Future(settled))
+            } else {
+                settled
+            }
         };
         // An error leaves through the slot's `Result`, or as the panic a `try`
         // around the slot's call catches.

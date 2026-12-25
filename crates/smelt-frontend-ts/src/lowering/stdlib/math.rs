@@ -3,6 +3,8 @@
 
 use crate::SmeltError;
 use crate::lowering::body_arena::BodyArena;
+use crate::lowering::erasure::NotNewErasure;
+use crate::lowering::expr::array_literals::SpreadPiece;
 use crate::lowering::{ModuleBuilder, stdlib_dispatch};
 use oxc::ast::ast::{Argument, Expression};
 use oxc::span::GetSpan;
@@ -286,36 +288,48 @@ impl ModuleBuilder<'_> {
             "min" => NumericExtremaOp::Min,
             _ => return Ok(None),
         };
-        // A single spread argument (`Math.max(...values)`) reduces the numeric
-        // list rather than treating it as one scalar operand. Separate any
-        // spread from the scalar arguments so the extrema can fold the list.
-        // Bail (returning `None`) on the uncommon multi-spread case so the
-        // generic call path is left untouched.
+        // A spread argument (`Math.max(...values)`) reduces the list of what it
+        // yields rather than one scalar operand. One spread is folded beside
+        // the scalar arguments; with more, all arguments form one list.
         let spread_count = call
             .arguments
             .iter()
             .filter(|argument| matches!(argument, Argument::SpreadElement(_)))
             .count();
-        if spread_count > 1 {
-            return Ok(None);
-        }
         let ty = self.ctx.krate.types.intern(Type::Float);
+        if spread_count > 1 {
+            let mut pieces = Vec::new();
+            for argument in &call.arguments {
+                pieces.push(match argument {
+                    Argument::SpreadElement(spread) => {
+                        SpreadPiece::Spread(self.spread_operand(spread, body)?, spread.span)
+                    }
+                    _ => SpreadPiece::Item(self.argument(argument, body)?),
+                });
+            }
+            let list = self.list_from_spread_pieces(&pieces, None, call.span, body)?;
+            return Ok(Some(body.push_expr(Expr {
+                kind: ExprKind::NumericExtrema {
+                    op,
+                    args: Vec::new(),
+                    spread: Some(list),
+                },
+                ty,
+                span: self.span(call.span.start, call.span.end),
+            })));
+        }
         let mut args = Vec::new();
         let mut spread = None;
         for argument in &call.arguments {
-            let lowered = self.argument(argument, body)?;
-            if matches!(argument, Argument::SpreadElement(_)) {
-                // The extrema reduction coerces each spread element to `Float`
-                // in the backend, so a list is taken as lowered. Another
-                // iterable is drained into one.
-                let spread_span = self.span(argument.span().start, argument.span().end);
-                let iterated = self.iterated_value(lowered, spread_span, body)?;
-                let items = self.sync_generator_list_ty(Self::expr_ty(body, iterated));
-                spread = Some(items.map_or(iterated, |list_ty| {
-                    self.generator_items_expr(iterated, list_ty, spread_span, body)
-                }));
+            if let Argument::SpreadElement(operand) = argument {
+                // The extrema reduction converts each element to `Float` in
+                // the backend, so the list keeps its own element type.
+                let unknown = self.unknown_type(NotNewErasure::ErasedUpstream);
+                let erased_list = self.ctx.krate.types.intern(Type::List(unknown));
+                spread = Some(self.spread_list_argument(operand, erased_list, body)?);
                 continue;
             }
+            let lowered = self.argument(argument, body)?;
             let arg = if matches!(
                 self.ctx.krate.types.get(Self::expr_ty(body, lowered)),
                 Some(&Type::Float)

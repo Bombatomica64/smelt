@@ -66,7 +66,7 @@ impl FunctionEmitter<'_> {
         let list_text = list_read_expr(&receiver_text);
         let needle_ty = self.operand_ty(item)?;
         if let Some((needle, matches)) =
-            self.function_member_search(&RustExpr::path("smelt_item"), item_ty, item)?
+            self.member_search(&RustExpr::path("smelt_item"), item_ty, item)?
         {
             return Ok(RustExpr::atom(format!(
                 "{{ let smelt_needle = {needle}; {list_text}.iter().any(|smelt_item| {matches}) }}",
@@ -221,12 +221,18 @@ impl FunctionEmitter<'_> {
     /// (a function that raises searched among ones whose type says they do
     /// not): the members were adapted from it and share its identity. An
     /// absent needle is never a member.
-    pub(super) fn function_member_search(
+    pub(super) fn member_search(
         &self,
         member: &RustExpr,
         member_ty: TypeId,
         needle: &Operand,
     ) -> Result<Option<(String, String)>, EmitError> {
+        if self.asks_argument_equality(member_ty) && self.operand_ty(needle)? == member_ty {
+            return Ok(Some((
+                self.operand_expr(needle)?.delimited().to_owned(),
+                format!("{}.smelt_is_or_eq(&smelt_needle)", member.tight()),
+            )));
+        }
         if !matches!(self.mir.types.get(member_ty), Some(Type::Function(_))) {
             return Ok(None);
         }

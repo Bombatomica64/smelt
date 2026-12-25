@@ -540,6 +540,7 @@ impl ModuleBuilder<'_> {
             .take(limit)
             .map(|arg| self.argument(arg, body))
             .collect::<Result<Vec<_>, _>>()?;
+        self.iterable_arguments_at_slots(&mut args, &function.params, function.rest, body)?;
         let span = self.span(call.span.start, call.span.end);
         let dropped = call.arguments.iter().skip(limit).map(CallArg::Source);
         self.thread_dropped_arguments(callee, &mut args, dropped, span, body)?;
@@ -660,6 +661,9 @@ impl ModuleBuilder<'_> {
         let mut args = Vec::new();
         for arg in &call.arguments {
             args.push(self.argument(arg, body)?);
+        }
+        if !Self::call_has_spread_arguments(call) {
+            self.iterable_arguments_at_slots(&mut args, &function.params, function.rest, body)?;
         }
         if function
             .params
