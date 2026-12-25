@@ -54,6 +54,9 @@ struct DeferredBody {
     type_params: Vec<String>,
     /// What `Self` stands for in it.
     own_type: Option<TypeAliasDef>,
+    /// For a copy of a method another module writes, a class of that module and
+    /// the class that has the copy (`lowering/written_names.rs`).
+    written_beside: Option<(String, String)>,
     /// The top-level definition it belongs to (the class for a method), which
     /// is recorded as failed when the body does not lower.
     definition: String,
@@ -111,6 +114,7 @@ impl ModuleBuilder<'_> {
             scope,
             type_params: self.function_type_params.clone(),
             own_type: self.type_aliases.get("Self").cloned(),
+            written_beside: None,
             definition: top_level,
         });
     }
@@ -138,10 +142,13 @@ impl ModuleBuilder<'_> {
             let mut fn_body = std::mem::replace(slot, Body::new(None, span));
             let enclosing_params = std::mem::replace(&mut self.function_type_params, job.type_params);
             let enclosing_scope = std::mem::replace(&mut self.scope, job.scope);
-            if let Some(own_type) = job.own_type {
-                self.type_aliases.insert("Self".to_owned(), own_type);
-            }
-            let result = self.lower_function_statements(&job.func, &mut fn_body);
+            let enclosing_type = self.type_aliases.get("Self").cloned();
+            self.set_own_type(job.own_type);
+            let result = match &job.written_beside {
+                Some((giver, class)) => self.with_names_of(giver, class, |this| this.lower_function_statements(&job.func, &mut fn_body)),
+                None => self.lower_function_statements(&job.func, &mut fn_body),
+            };
+            self.set_own_type(enclosing_type);
             self.scope = enclosing_scope;
             self.function_type_params = enclosing_params;
             if let Some(lowered) = self.ctx.krate.bodies.get_mut(index) {

@@ -119,43 +119,6 @@ impl ProgramClasses {
     }
 }
 
-/// The names a function loads and those it binds.
-#[derive(Default)]
-struct FunctionNames {
-    /// The names it loads.
-    loaded: HashSet<String>,
-    /// The names it binds: its parameters and what it assigns.
-    bound: HashSet<String>,
-}
-
-impl FunctionNames {
-    /// Read `function`.
-    fn of(function: &StmtFunctionDef) -> Self {
-        let mut names = Self::default();
-        ruff_python_ast::visitor::Visitor::visit_parameters(&mut names, &function.parameters);
-        ruff_python_ast::visitor::Visitor::visit_body(&mut names, &function.body);
-        if let Some(returned) = function.returns.as_deref() {
-            ruff_python_ast::visitor::Visitor::visit_expr(&mut names, returned);
-        }
-        names
-    }
-}
-
-impl<'a> ruff_python_ast::visitor::Visitor<'a> for FunctionNames {
-    fn visit_expr(&mut self, expr: &'a Expr) {
-        if let Expr::Name(name) = expr {
-            let names = if name.ctx.is_load() { &mut self.loaded } else { &mut self.bound };
-            names.insert(name.id.to_string());
-        }
-        ruff_python_ast::visitor::walk_expr(self, expr);
-    }
-
-    fn visit_parameter(&mut self, parameter: &'a ruff_python_ast::Parameter) {
-        self.bound.insert(parameter.name.to_string());
-        ruff_python_ast::visitor::walk_parameter(self, parameter);
-    }
-}
-
 impl ModuleBuilder<'_> {
     /// `answer`, what `method` of an instance of type `receiver_ty` returned: an
     /// instance of that type, not only of the class that writes the method, where
@@ -199,28 +162,17 @@ impl ModuleBuilder<'_> {
         body.push_expr(HirExpr { kind: ExprKind::UnknownCast { value: answer, target }, ty: target, span })
     }
 
-    /// `class` with its copies of the class methods it inherits, or `None` when
-    /// it has none.
+    /// `class` with its copies of the class methods it inherits from classes of
+    /// this module, or `None` when it has none. Those of another module's are
+    /// lowered with that one's names (`written_names.rs`).
     fn with_class_method_copies(&self, class: &StmtClassDef, class_name: &str) -> Option<StmtClassDef> {
-        let copied = self.program_classes.copied_methods(class_name);
+        let copied = self.program_classes.copied_methods(class_name).into_iter().filter(|(giver, _)| self.defines_class(giver)).collect::<Vec<_>>();
         if copied.is_empty() {
             return None;
         }
         let mut extended = class.clone();
-        for (index, (giver, function)) in copied.into_iter().enumerate() {
+        for (index, (_, function)) in copied.into_iter().enumerate() {
             let mut copy = function.clone();
-            // The places in another module's source mean nothing in this one's.
-            if !self.module_class_bases.iter().any(|(name, _)| name == bare_class_name(giver)) {
-                if !self.knows_names_of(&copy) {
-                    continue;
-                }
-                let relocate = RelocateTemplate { range: class.name.range };
-                ruff_python_ast::visitor::transformer::Transformer::visit_parameters(&relocate, &mut copy.parameters);
-                ruff_python_ast::visitor::transformer::Transformer::visit_body(&relocate, &mut copy.body);
-                if let Some(returned) = copy.returns.as_deref_mut() {
-                    ruff_python_ast::relocate::relocate_expr(returned, class.name.range);
-                }
-            }
             // Methods are told apart by where they start.
             let back = ruff_text_size::TextSize::try_from(index.saturating_add(1)).unwrap_or_default();
             copy.range = TextRange::empty(class.range.end().checked_sub(back).unwrap_or_default());
@@ -289,16 +241,6 @@ impl ModuleBuilder<'_> {
         let error = self.builtin_exception_with_message("TypeError", message, span, body);
         body.push_stmt_to_block(block, HirStmt::Throw(error));
         Ok(body.push_expr(HirExpr { kind: ExprKind::Block(block), ty, span }))
-    }
-
-    /// Whether every name `function`, of another module, uses means the same in
-    /// this one: a builtin, or a class or function of the program.
-    fn knows_names_of(&self, function: &StmtFunctionDef) -> bool {
-        let names = FunctionNames::of(function);
-        let is_known = |name: &String| {
-            name == "cls" || names.bound.contains(name) || self.items.contains_key(name) || ruff_python_stdlib::builtins::is_python_builtin(name, ruff_python_ast::PythonVersion::default().minor, false)
-        };
-        names.loaded.iter().all(is_known)
     }
 
     /// Reserve the methods by which instances of the class in `slot` call its

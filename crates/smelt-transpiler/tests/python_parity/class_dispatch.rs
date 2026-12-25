@@ -82,6 +82,7 @@ fn a_protocol_attribute_may_be_a_property() -> TestResult {
 #[test]
 fn self_is_the_class_called_on() -> TestResult {
     verified_program("methods_that_return_self")?;
+    verified_program("self_of_nested_classes")?;
     let program = verified_program("self_of_every_kind")?;
     ensure(
         !program.contains("SmeltPyValue::Object"),

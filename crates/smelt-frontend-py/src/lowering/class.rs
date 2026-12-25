@@ -204,7 +204,8 @@ impl ModuleBuilder<'_> {
             ty: class_ty,
             span,
         };
-        let (mut lowered, class_item_id) = self.lower_class_body(
+        let enclosing = self.type_aliases.get("Self").cloned();
+        let body = self.lower_class_body(
             class,
             materialized.as_ref(),
             &target,
@@ -213,20 +214,29 @@ impl ModuleBuilder<'_> {
             enum_base,
             &mut kind,
             hir_module,
-        )?;
+        );
+        let finished = body.and_then(|(mut lowered, class_item_id)| {
+            self.finalize_class_definition(
+                class,
+                materialized.as_ref(),
+                &target,
+                module,
+                base,
+                type_params,
+                kind,
+                &mut lowered,
+                class_item_id,
+                hir_module,
+            )
+        });
+        self.set_own_type(enclosing);
+        finished
+    }
 
-        self.finalize_class_definition(
-            class,
-            materialized.as_ref(),
-            &target,
-            module,
-            base,
-            type_params,
-            kind,
-            &mut lowered,
-            class_item_id,
-            hir_module,
-        )
+    /// Make `Self` stand for `own_type`, or for nothing outside a class.
+    fn set_own_type(&mut self, own_type: Option<TypeAliasDef>) {
+        self.type_aliases.remove("Self");
+        self.type_aliases.extend(own_type.map(|class| ("Self".to_owned(), class)));
     }
 
     /// Determine the class kind from its decorators, validating that only
@@ -623,6 +633,7 @@ impl ModuleBuilder<'_> {
         // declared later in the class (`self.helper()`, `cls.helper()`).
         let method_slots =
             self.reserve_class_method_slots(class, class_name_str, class_sym, materialized.is_some())?;
+        let foreign = self.reserve_foreign_copies(class_name_str, class_sym);
         if base.is_some() {
             let aliases = self.reserve_super_method_aliases(class_name_str, class_sym)?;
             hir_module.items.extend(aliases.iter().copied());
@@ -918,6 +929,9 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
+        let foreign_methods = self.lower_foreign_copies(foreign, target)?;
+        hir_module.items.extend(foreign_methods.iter().copied());
+        static_methods.extend(foreign_methods);
         self.finish_class_calls(&class_calls, class_ty, span);
 
         Ok((

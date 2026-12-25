@@ -686,6 +686,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         }
         let body_id = self.ctx.krate.push_body(body);
         hir_module.body = Some(body_id);
+        self.leave_names();
         Ok(self.ctx.krate.push_module(hir_module))
     }
 }
@@ -793,6 +794,8 @@ include!("lowering/module_variables.rs");
 include!("lowering/default_params.rs");
 // Host-runtime specialization manifest consumption.
 include!("lowering/specialization.rs");
+// What names mean in the module that wrote a method.
+include!("lowering/written_names.rs");
 // Attributes a method stores: the fields a class has without declaring them.
 include!("lowering/stored_attributes.rs");
 include!("lowering/class.rs");

@@ -77,6 +77,8 @@ pub struct ProgramClasses {
     unset: std::cell::RefCell<HashMap<(String, String), bool>>,
     /// What each dataclass lowered so far declares itself, by its class.
     dataclass_members: std::cell::RefCell<HashMap<Symbol, Vec<DataclassMember>>>,
+    /// What the names of each module lowered so far mean in it.
+    written_names: std::cell::RefCell<Vec<WrittenNames>>,
 }
 
 impl ProgramClasses {

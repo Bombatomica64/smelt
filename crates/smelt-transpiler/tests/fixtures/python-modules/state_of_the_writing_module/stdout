@@ -1,0 +1,3 @@
+sub {"n": 9} {"n": 10} 2 50 0
+Sub needs text base
+['Sub', 'Base', 'Sub']
