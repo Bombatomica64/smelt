@@ -1,0 +1,20 @@
+true false
+bool true false
+zero false false false true
+text false true true
+object true false true
+null false true
+undefined false true
+maybe false,false,true false,true,false
+union false,true,false,true
+captured false true
+2 4
+same true 1,2,3
+thrown true no bad
+nested true false 2 2
+inspected 2 true -1 false -1 true -1 false
+class true false true false
+factory 2 one! true false
+stored true 5 4 2
+bound bb 1,2
+dynamic false true true

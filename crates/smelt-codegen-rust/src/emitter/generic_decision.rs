@@ -34,6 +34,7 @@ use smelt_hir::Symbol;
 use smelt_mir::{BasicBlock, BodyOwner, Callee, FuncId, LocalId, Mir, MirFunction, Terminator};
 
 use super::{EmitContext, EmitError, FunctionEmitter, emit_role, type_param_seams};
+use crate::claimed_params::{ClaimedResult, claimed_results};
 use crate::strong_components::strong_components;
 use crate::type_param_uses::{TypeParamUse, TypeParamUses, UseReason, closures_made, inspections};
 
@@ -244,6 +245,26 @@ impl EmitContext {
                 reason: UseReason::ForwardedErased,
             })
             .collect();
+        // What a callback gave an erased function is of the parameter only by
+        // that function's word.
+        found.extend(
+            graph
+                .claimed
+                .get(&function.id)
+                .into_iter()
+                .flatten()
+                .filter(|taken| {
+                    lifted.contains(&taken.param)
+                        && !self
+                            .lifted_type_params(taken.callee)
+                            .contains(&taken.returned)
+                })
+                .map(|taken| TypeParamUse {
+                    param: taken.param,
+                    site: None,
+                    reason: UseReason::Claimed,
+                }),
+        );
         found.extend(type_param_seams::seams(mir, self, function, &lifted)?);
         Ok(found)
     }
@@ -342,6 +363,9 @@ struct DecisionGraph {
     depends_on: HashMap<FuncId, Vec<FuncId>>,
     /// The bounded parameters forwarded to each function.
     forwards: HashMap<FuncId, Vec<Forward>>,
+    /// The calls of each function whose result is only claimed to be of one of
+    /// its parameters.
+    claimed: HashMap<FuncId, Vec<ClaimedResult>>,
 }
 
 impl DecisionGraph {
@@ -374,6 +398,7 @@ impl DecisionGraph {
             functions,
             depends_on,
             forwards,
+            claimed: claimed_results(mir),
         }
     }
 

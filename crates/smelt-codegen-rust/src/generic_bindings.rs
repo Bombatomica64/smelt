@@ -892,9 +892,11 @@ pub(crate) fn substitution_matches(
 }
 
 /// Whether `actual`, a callback for the callback slot `declared`, is exact
-/// under `bindings` everywhere the slot spells a type parameter, and differs
-/// elsewhere only inside a returned synchronous generator, whose values the
-/// call site's adapter converts slot by slot (`SmeltGenerator::adapt`).
+/// under `bindings` everywhere the slot spells a type parameter. What it
+/// returns elsewhere the call site's adapter converts.
+///
+/// `check<T>(value: T, pred: (item: T) => unknown)` fed `(x: number) => x > 0`
+/// pins `T = f64`, and the adapter wraps the boolean.
 ///
 /// `stepIt<T>(mk: () => Iterator<T>, n)` fed `() => nat()` (`nat():
 /// Generator<number>`) returns `SmeltGenerator<f64, (), SmeltUnknown>` where
@@ -931,20 +933,22 @@ pub(crate) fn callback_matches_where_bound(
             .all(|(slot_param, param)| {
                 substituted_type_id(mir, *slot_param, bindings) == Some(*param)
             })
-        && adapted_generator_matches_where_bound(mir, slot.return_ty, callback.return_ty, bindings)
+        && adapted_return_matches_where_bound(mir, slot.return_ty, callback.return_ty, bindings)
 }
 
-/// [`callback_matches_where_bound`] for one returned value: exact under
-/// `bindings`, or two synchronous generators each of whose slots is exact
-/// where it spells a type parameter (recursively) and free where it spells
-/// none.
-fn adapted_generator_matches_where_bound(
+/// [`callback_matches_where_bound`] for one returned value: free where the
+/// slot spells no type parameter, exact under `bindings` where it does. Two
+/// synchronous generators are compared slot by slot
+/// (`SmeltGenerator::adapt`).
+pub(crate) fn adapted_return_matches_where_bound(
     mir: &Mir,
     declared: TypeId,
     actual: TypeId,
     bindings: &CalleeTypeParamBindings,
 ) -> bool {
-    if substituted_type_id(mir, declared, bindings) == Some(actual) {
+    if !visit_type_params(mir, declared, &mut |_| true)
+        || substituted_type_id(mir, declared, bindings) == Some(actual)
+    {
         return true;
     }
     let (
@@ -971,8 +975,7 @@ fn adapted_generator_matches_where_bound(
     ]
     .into_iter()
     .all(|(declared_slot, actual_slot)| {
-        !visit_type_params(mir, declared_slot, &mut |_| true)
-            || adapted_generator_matches_where_bound(mir, declared_slot, actual_slot, bindings)
+        adapted_return_matches_where_bound(mir, declared_slot, actual_slot, bindings)
     })
 }
 

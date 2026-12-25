@@ -81,6 +81,7 @@ pub(crate) mod class_polymorphism;
 pub(crate) mod class_proto;
 pub(crate) mod class_upcasts;
 pub(crate) mod class_widening;
+pub(crate) mod claimed_params;
 pub(crate) mod classes;
 pub(crate) mod classify;
 pub(crate) mod closure_frame;

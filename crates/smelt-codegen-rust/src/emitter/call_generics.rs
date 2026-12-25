@@ -629,9 +629,7 @@ impl FunctionEmitter<'_> {
         name: Symbol,
     ) -> Result<bool, EmitError> {
         // A parameter the callee does not lift is erased in its signature.
-        if !self.context.lifted_type_params(function.id)
-            .contains(&name)
-        {
+        if !self.context.lifted_type_params(function.id).contains(&name) {
             return Ok(false);
         }
         let generics = self.callee_free_function_type_params(function);
@@ -746,8 +744,9 @@ impl FunctionEmitter<'_> {
             // item => ..)` inside `meanBy<T>`: the one-argument arrow is
             // adapted to the two-argument callback, and `T` comes from `items`.)
             //
-            // Only its parameters may differ. A parameter accepts more than the
-            // pinned type, but a return is a further candidate for `T`:
+            // Its parameters may differ, and its return where the slot's spells
+            // no type parameter. A parameter accepts more than the pinned type,
+            // but a return that spells `T` is a further candidate for it:
             // TypeScript widens `T` to `unknown` for a callback returning
             // `unknown`, and the adapter would convert that value to the pinned
             // type instead of carrying it.
@@ -1889,8 +1888,9 @@ struct PinnedSite<'call> {
     actual: &'call [Option<TypeId>],
 }
 
-/// Whether both types are functions and the actual callback returns exactly
-/// the declared return under `bindings`.
+/// Whether both types are functions and the actual callback returns what the
+/// slot does under `bindings`, as far as the slot's return spells a type
+/// parameter.
 fn callback_return_fits(
     mir: &Mir,
     declared: TypeId,
@@ -1903,6 +1903,12 @@ fn callback_return_fits(
         return false;
     };
     substitution_matches(mir, declared.return_ty, actual.return_ty, bindings)
+        || crate::generic_bindings::adapted_return_matches_where_bound(
+            mir,
+            declared.return_ty,
+            actual.return_ty,
+            bindings,
+        )
 }
 
 /// Whether every type parameter `callback_ty` mentions is pinned at this call

@@ -117,6 +117,7 @@ mod subclass_slots;
 mod super_members;
 mod text_appends;
 mod this_types;
+mod type_parameter_uses;
 mod typed_proxies;
 mod undeclared_properties;
 mod union_absences;

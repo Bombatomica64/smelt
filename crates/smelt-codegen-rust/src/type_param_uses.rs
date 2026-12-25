@@ -75,6 +75,9 @@ pub(crate) enum UseReason {
     /// taken as one that gives, a list of erased values: only a list of known
     /// length can be a tuple.
     ArgumentList,
+    /// A function that keeps the parameter erased gives a value it only claims
+    /// to be of it ([`crate::claimed_params`]).
+    Claimed,
     /// A caller forwards its own bounded parameter without keeping it generic.
     ForwardedErased,
 }
@@ -95,6 +98,7 @@ impl UseReason {
             Self::OtherAbsence => "`null` is stored where its absent value is `undefined`",
             Self::AssertedPresent => "a value of it that may be absent is asserted present",
             Self::ArgumentList => "its argument list is given as a list of erased values",
+            Self::Claimed => "a value a callback gave an erased function is claimed to be of it",
             Self::ForwardedErased => {
                 "a caller forwards it a bounded parameter that caller does not lift"
             }
@@ -758,7 +762,7 @@ const fn date_read(value: &Rvalue) -> Option<&Operand> {
 }
 
 /// The local a statement writes, or writes through.
-const fn destination(statement: &Statement) -> Option<LocalId> {
+pub(crate) const fn destination(statement: &Statement) -> Option<LocalId> {
     match statement {
         Statement::Assign { dest, .. } => Some(*dest),
         Statement::AssignPlace { place, .. } => place_base(place),
