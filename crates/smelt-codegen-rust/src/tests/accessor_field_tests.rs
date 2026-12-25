@@ -5,10 +5,10 @@
 //!
 //! * Behaviour: a record field an object literal supplies through `get f()`
 //!   answers the getter's CURRENT value on every read — a direct read, a
-//!   destructuring, a spread (which copies the value at spread time) and the
-//!   erased view (evaluated at erase time). Node prints `true false / 1 true`
-//!   for the counter below; a value captured at construction printed
-//!   `false true / NaN true`.
+//!   destructuring, a spread (which copies the value at spread time) and a
+//!   read of the erased record, which keeps the getter itself. Node prints
+//!   `true false / 1 true` for the counter below; a value captured at
+//!   construction printed `false true / NaN true`.
 //! * Type preservation: the field keeps its declared type `T` everywhere it is
 //!   read; only its storage becomes `SmeltAccessor<T>`, and only on records
 //!   that some literal supplies through a getter. A plain data record keeps
@@ -82,22 +82,26 @@ fn getter_fields_store_accessors_only_on_their_record() {
     assert!(make.contains("cached_value: SmeltAccessor::new("), "{make}");
 }
 
-/// Every read runs the getter: direct reads and destructuring call `.get()`,
-/// and the erased view reads each accessor at erase time.
+/// Every read runs the getter: direct reads and destructuring call `.get()`.
+/// Erasing the record runs none: it hands each accessor over as a property.
 #[test]
 fn getter_fields_are_read_through_the_getter() {
     let source = source_for(COUNTER);
     let main_body = emitted_function_body(&source, "fn show(");
     assert!(main_body.contains(".cached_value.get()"), "{main_body}");
     assert!(main_body.contains(".is_pending.get()"), "{main_body}");
+    let (reads, erasure) = main_body
+        .split_once("erased = {")
+        .unwrap_or_else(|| panic!("the record is erased: {main_body}"));
     assert!(
-        !main_body.contains(".cached_value.clone()") && !main_body.contains(".is_pending.clone()"),
-        "no read takes the accessor itself: {main_body}"
+        !reads.contains(".cached_value.clone()") && !reads.contains(".is_pending.clone()"),
+        "no read takes the accessor itself: {reads}"
     );
     assert!(
-        source.contains("self.is_pending.get()")
-            || source.contains("smelt_object_value.is_pending.get()"),
-        "the erased view reads the getter: {source}"
+        erasure.contains("smelt_accessor.into_property(")
+            && !erasure.contains(".is_pending.get()")
+            && !erasure.contains(".cached_value.get()"),
+        "the erased record keeps the getters without running them: {erasure}"
     );
 }
 

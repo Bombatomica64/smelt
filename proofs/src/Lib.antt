@@ -18,6 +18,7 @@ pub mod Handles
 pub mod Int32
 pub mod Integers
 pub mod Interval
+pub mod Keys
 pub mod Point
 pub mod Shrink
 pub mod Store

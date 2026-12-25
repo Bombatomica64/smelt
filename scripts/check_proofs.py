@@ -42,7 +42,7 @@ BUILD_PROFILE = {
 
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
-              "views", "handles")
+              "views", "handles", "keys")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -482,6 +482,26 @@ def render_handle(case):
             f"{places[case['ask']]} ≡ Handles.{HANDLE_READS[case['answer']]}")
 
 
+def render_keys(case):
+    """The AnTT type of one case of keys.json: the answer for each member that admits `undefined`."""
+    only_keys(case, ("name", "members", "plain", "uses", "unchecked", "deleted", "lacked"))
+    numbers = {member: number for number, member in enumerate(case["members"])}
+    plain = case.get("plain", [])
+    if set(case["lacked"]) - (set(numbers) - set(plain)):
+        raise CaseError("a member that is lacked is not one that admits `undefined`")
+
+    def many(items):
+        return f"[ {', '.join(items)} ]" if items else "[]"
+
+    uses = many([f"({numbers[left]}, {numbers[right]})" for left, right in case["uses"]])
+    unchecked = many([str(numbers[member]) for member in case["unchecked"]])
+    asked = [member for member in case["members"] if member not in plain]
+    given = f"{len(numbers)} {uses} {unchecked} {str(case['deleted']).lower()}"
+    answers = many([f"lacked {given} {numbers[member]}" for member in asked])
+    wanted = many([str(member in case["lacked"]).lower() for member in asked])
+    return f"{answers} ≡ {wanted}"
+
+
 HEADER = """\
 -- Written by scripts/check_proofs.py from proofs/cases/*.json. Not committed.
 -- Each case is an equation that AnTT checks by running the model.
@@ -504,6 +524,8 @@ use smelt.Int32
 use smelt.Integers
 from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
+from smelt.Keys use lacked
+use smelt.Keys
 from smelt.Point use assign, assume, havoc
 from smelt.Shrink use mask, quotient, remainder, shift
 from smelt.View use copy, judge, kept, members, view
@@ -516,18 +538,19 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Handles.runs Int32.runs Integers.runs Interval.runs View.runs
+  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs View.runs
 """
 
 
-def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles):
+def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, keys):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
     kinds = (("zone", zones, render_zone), ("interval", intervals, render_interval), ("calls", calls, render_calls),
              ("captures", captures, render_captures), ("int32", int32s, render_int32), ("integers", integers, render_integers),
              ("cycle", cycles, render_cycle), ("default", defaults, render_default),
-             ("view", views, render_view), ("handle", handles, render_handle))
+             ("view", views, render_view), ("handle", handles, render_handle),
+             ("keys", keys, render_keys))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")

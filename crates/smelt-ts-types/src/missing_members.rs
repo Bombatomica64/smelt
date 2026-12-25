@@ -12,6 +12,11 @@
 //! - **steps**: a value used where another type is expected brings what it lacks
 //!   there: `Late` handed to a `{ tags: string[] }`.
 //!
+//! A required member that admits `undefined` has a field that can hold nothing
+//! already, and there the question is whether the key is there. Its sources are
+//! wider ([`crate::undefined_members`]) and its steps go to members that admit
+//! `undefined` only, so that no other field changes its type.
+//!
 //! # What does not count
 //!
 //! - A literal the program completes before it uses it as a whole
@@ -30,13 +35,14 @@
     reason = "pub(crate) makes the crate-internal visibility explicit; plain pub would trip rustc's unreachable_pub instead"
 )]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use tsrs_ast::{Kind, Node, SourceFile, Symbol, SymbolFlags};
 use tsrs_checker::{ContextFlags, ObjectFlags, SignatureKind, Type, TypeFlags};
 use tsrs_core::P;
 
 use crate::convert::{Converter, location_of};
+use crate::undefined_members::admits_undefined;
 
 /// A member's declaration: its file's program path, and where its name starts.
 pub(crate) type Member = (String, u32);
@@ -57,19 +63,28 @@ struct LeftOut {
     name: String,
 }
 
-/// How deep the members of two related types are compared.
-const MAX_DEPTH: usize = 3;
+/// How deep the members of a type are followed: past the records a program writes
+/// down, short of a generic type that contains ever larger instances of itself.
+/// Whoever stops there answers for what it did not see.
+pub(crate) const MAX_DEPTH: usize = 24;
 
 /// The members left out so far, by the declaration of each.
 #[derive(Default)]
 pub(crate) struct MissingMembers {
     /// Those literals leave out, and those their values bring elsewhere.
     missing: HashSet<Member>,
+    /// The members admitting `undefined` that a value can lack
+    /// ([`crate::undefined_members`]).
+    without_key: HashSet<Member>,
+    /// The members other values are read as that admit `undefined`.
+    admitting: HashSet<Member>,
     /// For each member, those it is read as where its object is used at
     /// another type.
     seen_as: HashMap<Member, HashSet<Member>>,
     /// The type pairs already compared.
     compared: HashSet<Use>,
+    /// Whether two types were too deep to compare, so that some step is not known.
+    unfollowed: bool,
 }
 
 impl MissingMembers {
@@ -110,9 +125,20 @@ impl MissingMembers {
         });
     }
 
-    /// Whether no literal leaves anything out, so nothing can be passed on.
+    /// Records `members`, which admit `undefined`, as ones a value can lack.
+    pub(crate) fn add_undefined(&mut self, members: HashSet<Member>) {
+        self.without_key.extend(members);
+    }
+
+    /// Whether a value can be read as a member that is not known. Each member
+    /// that admits `undefined` then counts as one a value can lack.
+    pub(crate) const fn has_unknown_step(&self) -> bool {
+        self.unfollowed
+    }
+
+    /// Whether no value lacks anything, so nothing can be passed on.
     pub(crate) fn is_empty(&self) -> bool {
-        self.missing.is_empty()
+        self.missing.is_empty() && self.without_key.is_empty()
     }
 
     /// Records what the values of `file` are used as.
@@ -125,7 +151,7 @@ impl MissingMembers {
                 let target = converter
                     .checker()
                     .get_type_from_type_node_exported(asserted);
-                self.relate(converter, own, target, 0);
+                self.relate(converter, own, target);
             }
             if !holds_a_value(node) {
                 return;
@@ -137,38 +163,47 @@ impl MissingMembers {
                 return;
             };
             let own = converter.checker().get_type_at_location(node);
-            self.relate(converter, own, expected, 0);
+            self.relate(converter, own, expected);
         });
     }
 
     /// Records that a value of type `own` is used as an `expected`.
-    fn relate(
-        &mut self,
-        converter: &mut Converter<'_>,
-        own: P<Type>,
-        expected: P<Type>,
-        depth: usize,
-    ) {
-        if own == expected || depth > MAX_DEPTH || !self.compared.insert((own, expected)) {
-            return;
-        }
-        for from in arms(own) {
-            for to in arms(expected) {
-                self.relate_arms(converter, from, to, depth);
+    ///
+    /// The nearest members come first, so that a pair is met at its least depth.
+    fn relate(&mut self, converter: &mut Converter<'_>, own: P<Type>, expected: P<Type>) {
+        let mut work = VecDeque::from([((own, expected), 0_usize)]);
+        while let Some(((held, wanted), depth)) = work.pop_front() {
+            if held == wanted || !self.compared.insert((held, wanted)) {
+                continue;
+            }
+            if depth > MAX_DEPTH {
+                self.unfollowed = true;
+                continue;
+            }
+            for from in arms(held) {
+                for to in arms(wanted) {
+                    let inner = self.relate_arms(converter, from, to);
+                    work.extend(
+                        inner
+                            .into_iter()
+                            .map(|pair| (pair, depth.saturating_add(1))),
+                    );
+                }
             }
         }
     }
 
-    /// [`Self::relate`] for two types that are no unions.
+    /// [`Self::relate`] for two types that are no unions. Answers the uses inside
+    /// them.
     fn relate_arms(
         &mut self,
         converter: &mut Converter<'_>,
         own: P<Type>,
         expected: P<Type>,
-        depth: usize,
-    ) {
+    ) -> Vec<Use> {
+        let mut inner = Vec::new();
         if own == expected || !is_object(own) || !is_object(expected) {
-            return;
+            return inner;
         }
         // Two instances of one generic type differ in their arguments alone.
         if own.symbol().is_some() && own.symbol() == expected.symbol() {
@@ -176,9 +211,7 @@ impl MissingMembers {
                 type_arguments(converter, own),
                 type_arguments(converter, expected),
             );
-            for (held, wanted) in from.into_iter().zip(to) {
-                self.relate(converter, held, wanted, depth.saturating_add(1));
-            }
+            inner.extend(from.into_iter().zip(to));
         }
         for kind in [SignatureKind::Call, SignatureKind::Construct] {
             let from = converter
@@ -191,7 +224,7 @@ impl MissingMembers {
                 let checker = converter.checker();
                 let answered = checker.get_return_type_of_signature_exported(own_call);
                 let wanted = checker.get_return_type_of_signature_exported(expected_call);
-                self.relate(converter, answered, wanted, depth.saturating_add(1));
+                inner.push((answered, wanted));
             }
         }
         for &wanted in converter
@@ -207,6 +240,9 @@ impl MissingMembers {
             if held == wanted {
                 continue;
             }
+            if admits_undefined(converter, wanted) {
+                self.admitting.extend(declared_members(wanted));
+            }
             for to in declared_members(wanted) {
                 for from in declared_members(held) {
                     if from != to {
@@ -217,22 +253,35 @@ impl MissingMembers {
             if declared_members(wanted).next().is_some() {
                 let from = converter.checker().get_type_of_symbol_exported(held);
                 let to = converter.checker().get_type_of_symbol_exported(wanted);
-                self.relate(converter, from, to, depth.saturating_add(1));
+                inner.push((from, to));
             }
         }
+        inner
     }
 
     /// Every member a value can lack: those left out, and those their values
     /// are read as.
     pub(crate) fn reached(self) -> HashSet<Member> {
+        let mut reached = self.closure(&self.missing);
+        // The value can pass through a member that does not admit `undefined`
+        // on its way to one that does. The former keeps its field.
+        let without_key = self.closure(&self.without_key);
+        reached.extend(
+            without_key.into_iter().filter(|member| {
+                self.without_key.contains(member) || self.admitting.contains(member)
+            }),
+        );
+        reached
+    }
+
+    /// `from`, and the members the values of its members are read as.
+    fn closure(&self, from: &HashSet<Member>) -> HashSet<Member> {
         let mut reached = HashSet::new();
-        let mut work: Vec<Member> = self.missing.into_iter().collect();
+        let mut work: Vec<&Member> = from.iter().collect();
         while let Some(member) = work.pop() {
-            if reached.contains(&member) {
-                continue;
+            if reached.insert(member.clone()) {
+                work.extend(self.seen_as.get(member).into_iter().flatten());
             }
-            work.extend(self.seen_as.get(&member).into_iter().flatten().cloned());
-            reached.insert(member);
         }
         reached
     }

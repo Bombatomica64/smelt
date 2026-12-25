@@ -296,6 +296,13 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
         Some(class),
         fields,
     )?;
+    let converted_accessors = crate::emitter::record_coercion::accessor_conversions(
+        mir,
+        context,
+        scoped_type_params,
+        Some(class),
+        fields,
+    )?;
     let mut assigns = Vec::new();
     // A live record adopts the plain object it is rebuilt from (see
     // `emitter::live_view`), but only when every property was carried over:
@@ -360,6 +367,17 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                 true,
             ),
         };
+        // A property that is a getter there stays one.
+        let accessor = converted_accessors.get(&field.name);
+        if let Some(conversions) = accessor {
+            let object = RustExpr::atom("&smelt_object");
+            let getter = crate::accessor_prelude::of_object_expr(&object, key, conversions);
+            assigns.push(format!(
+                "if let Some(smelt_live) = {} {{ {place} = smelt_live; }} else {{",
+                getter.delimited()
+            ));
+        }
+        let close = accessor.map(|_| "}".to_owned());
         if is_callback {
             let mut restore = crate::rust::CodeWriter::new();
             if let Some(converted) = functions.get(&field.name) {
@@ -387,6 +405,7 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                     "if smelt_erased_member(&smelt_object, {key:?}).is_none() {{ {throw}; }}"
                 ));
             }
+            assigns.extend(close);
             continue;
         }
         // A presence field keeps a present `undefined`, which the member read
@@ -404,6 +423,7 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
         assigns.push(format!(
             "if let Some(smelt_field) = {read} {{ {frame}{place} = {converted}; }}{absent}"
         ));
+        assigns.extend(close);
     }
     writer.line("/// Recover this reference record from an erased value: the live instance");
     writer.line("/// when the value is an erasure of one, else a fresh object rebuilt from it.");

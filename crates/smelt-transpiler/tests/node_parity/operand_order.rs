@@ -160,3 +160,19 @@ fn union_getters() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: a module variable, a static, a local, a field and an
+/// element counted by one operand (`f(n, n++, n)`) are read by the operands before
+/// it first, in calls, templates, literals and binary operators.
+#[test]
+fn operand_writes_in_place() -> TestResult {
+    verified_program("operand_writes_in_place", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a spread tuple and a call that binds something before
+/// it answers (`Object.assign(o, p)`) run after the operands before them, and a
+/// loop's counted test runs once a turn.
+#[test]
+fn operand_calls_in_place() -> TestResult {
+    verified_program("operand_calls_in_place", &[]).map(drop)
+}

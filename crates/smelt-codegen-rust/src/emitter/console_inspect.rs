@@ -584,6 +584,8 @@ pub(crate) fn emit_console_inspect_support(
             .map(|field| -> Result<InspectField, EmitError> {
                 let presence = crate::presence_storage::is_presence_field(mir, *symbol, field.name);
                 let accessor = crate::accessor_prelude::is_accessor_field(mir, *symbol, field.name);
+                let omitted =
+                    record.is_shape && crate::presence_storage::omits_empty(mir, *symbol, field);
                 Ok(InspectField {
                     presence,
                     accessor,
@@ -594,11 +596,10 @@ pub(crate) fn emit_console_inspect_support(
                         .unwrap_or("field")
                         .to_owned(),
                     rust_name: context.names().field(mir, field.name).into_string(),
-                    // Only an `undefined` layer (an optional property) makes a
-                    // field absent; a `T | null` field holds `null` when empty
+                    // Only an optional property makes a field absent; a `T | null` field holds `null` when empty
                     // and is printed.
                     skip_when_absent: !presence
-                        && record.is_shape
+                        && omitted
                         && matches!(
                             mir.types.get(field.ty),
                             Some(Type::Optional(_, smelt_hir::Absence::Undefined))
@@ -608,7 +609,7 @@ pub(crate) fn emit_console_inspect_support(
                         // value, whose own `null` layer (`x?: T | null`) is
                         // drawn as `null`.
                         Some(Type::Optional(inner, smelt_hir::Absence::Undefined))
-                            if record.is_shape && !presence && !accessor =>
+                            if omitted && !presence && !accessor =>
                         {
                             item.console_inspector_in(*inner, &record.params)?
                         }

@@ -6718,12 +6718,12 @@ fn main() {
     one = (JsString::from("a"),);
     named = vec![JsString::from("b")];
     label = bag.__smelt_get_label().clone();
-    __smelt_spread = one.clone();
-    __smelt_spread_1 = one;
     _smelt_tmp_30 = label.clone().__smelt_call.clone();
+    __smelt_spread = one.clone();
     _smelt_tmp_31 = (_smelt_tmp_30)(__smelt_spread.0.clone(), None);
     _smelt_tmp_32 = bag.__smelt_get_label().clone();
     _smelt_tmp_33 = _smelt_tmp_32.__smelt_call.clone();
+    __smelt_spread_1 = one;
     _smelt_tmp_34 = (_smelt_tmp_33)(__smelt_spread_1.0.clone(), None);
     _smelt_tmp_35 = label.__smelt_call.clone();
     _smelt_tmp_36 = (_smelt_tmp_35)(named[0].clone(), named.get(1).cloned());

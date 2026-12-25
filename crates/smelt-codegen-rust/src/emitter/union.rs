@@ -2509,8 +2509,7 @@ impl FunctionEmitter<'_> {
                     "matches!(&{binder}, SmeltUnknown::Object(smelt_map) if smelt_map.contains_key({key:?}))"
                 )));
             }
-            if literal_disjoint && let Some(test) = Self::literal_field_test(key, literals, binder)
-            {
+            if literal_disjoint && let Some(test) = self.literal_field_test(key, literals, binder) {
                 tests.push(test);
             }
         }
@@ -2560,24 +2559,32 @@ impl FunctionEmitter<'_> {
         reason = "single-shape recogniser: only boolean, string and finite numeric literals have an erased spelling to compare against"
     )]
     fn literal_field_test(
+        &self,
         key: &str,
         literals: &[smelt_hir::Literal],
         binder: &str,
     ) -> Option<String> {
+        // A stored getter answers with its value, as any read of it.
+        let stores_getters = self.context.demand().has(Need::StoredGetters);
+        let read = if stores_getters {
+            format!("smelt_erased_member(smelt_map, {key:?})")
+        } else {
+            format!("smelt_map.get({key:?})")
+        };
         let arms = literals
             .iter()
             .map(|literal| match literal {
                 smelt_hir::Literal::Bool(value) => {
-                    Some(format!("matches!(smelt_map.get({key:?}), Some(SmeltUnknown::Bool({value})))"))
+                    Some(format!("matches!({read}, Some(SmeltUnknown::Bool({value})))"))
                 }
                 smelt_hir::Literal::String(text) => Some(format!(
-                    "matches!(smelt_map.get({key:?}), Some(SmeltUnknown::String(smelt_text)) if smelt_text.to_string() == {text:?})"
+                    "matches!({read}, Some(SmeltUnknown::String(smelt_text)) if smelt_text.to_string() == {text:?})"
                 )),
                 smelt_hir::Literal::Float(number) if number.is_finite() => Some(format!(
-                    "matches!(smelt_map.get({key:?}), Some(SmeltUnknown::Number(smelt_number)) if smelt_number == {number:?})"
+                    "matches!({read}, Some(SmeltUnknown::Number(smelt_number)) if smelt_number == {number:?})"
                 )),
                 smelt_hir::Literal::Int(number) => Some(format!(
-                    "matches!(smelt_map.get({key:?}), Some(SmeltUnknown::Number(smelt_number)) if smelt_number == {number}.0)"
+                    "matches!({read}, Some(SmeltUnknown::Number(smelt_number)) if smelt_number == {number}.0)"
                 )),
                 _ => None,
             })

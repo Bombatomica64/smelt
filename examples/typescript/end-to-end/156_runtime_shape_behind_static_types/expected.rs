@@ -5572,6 +5572,7 @@ impl IntoSmeltUnknown for Reply {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("body".to_owned(), SmeltUnknown::String(self.body.into())),
+        ("__smelt_class".to_owned(), SmeltUnknown::String("Reply".into())),
         ])))
     }
 }

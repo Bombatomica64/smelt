@@ -58,6 +58,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Exact` | `integer_range/related.rs`: ranges from bounds between `number`s that are only integers if those bounds hold | `stays_exact`: if every step makes an exact integer wherever the bounds hold, then no step of a machine that computes in doubles makes anything else, and the bounds hold all along |
 | `View` | `absent_edges_refused` in `structural_views.rs`, `keep_undeclared` in `stray_storage.rs`, `read_kept_values` in `wide_reads.rs` | `answers_sound`: where a record is seen as one with a property the record does not declare, every object that gets there was built with a type that the property's type widens, if it had one, and whatever was written to it through a type since is of a type that fits: one of the two widens the other. Where code without a type may have written it, the view keeps the value. `loose_is_read`: a use that takes any value then reads the value the object holds, of whatever type. `narrow_reads_it`, `narrow_throws`: a use that needs the declared type gets such a value, or throws |
 | `Handles` | `viewed_handles` and `built_handles` in `viewed_handles.rs`: which handles of a generic class are read as the object itself | `viewed_sound`: a place whose type no conversion ends at never holds a view. `built_sound`: nor does one that only gets objects built here, or what another such place holds. `record_sound`: so where the answer is `record_itself`, no run leaves a view in the place, whatever the order of its assignments |
+| `Keys` | `reached` in `missing_members.rs`, fed by `undefined_members.rs`: which required members that admit `undefined` a value can lack | `present_sound`: where the answer is no, every object seen at the member has the key, whatever types it was used at, asserted to or deleted through before. How the uses of a program are found is not in the model |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
@@ -329,6 +330,21 @@ covers both operands: the model takes it, and the Rust has to find it.
   `"record"` where the file says `"accessor"` is a **wrong value**.
 
 `a_handle_is_read_as_its_proof_says` in `viewed_handle_tests.rs` writes each case as a TypeScript program.
+
+### `keys.json`
+
+```json
+{"name": "past_a_plain_member", "members": ["R", "P", "T"], "plain": ["P"],
+ "uses": [["R", "P"], ["P", "T"]], "unchecked": ["R"], "deleted": false, "lacked": ["R", "T"]}
+```
+
+- `members` are the declarations of one property name, each `tag: number | undefined`; those in `plain` (optional)
+  are `tag: number`.
+- `uses` are the types whose values are used at another, from and to; `unchecked` the ones an `any` value is used as;
+  `deleted` says whether the program deletes the property from some object.
+- `lacked` lists the members a value can be without. The model is asked about each that admits `undefined`.
+
+`type_facts.rs` of `smelt-ts-types` writes each case as a TypeScript program and asks the checker's facts.
 
 ## How to write one
 

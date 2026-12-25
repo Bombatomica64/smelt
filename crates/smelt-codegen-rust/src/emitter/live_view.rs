@@ -284,6 +284,25 @@ fn property_holder(mir: &Mir, body: MirBody<'_>, operand: &Operand) -> Option<Ty
 /// (`SmeltClassStatics` in the runtime), which the live-view runtime reads
 /// and writes.
 pub(crate) fn program_reads_erased_as_dicts(mir: &Mir) -> bool {
+    reads_as_typed_dicts(mir, |ty| {
+        matches!(ty, Type::Unknown | Type::TypeParam { .. })
+    })
+}
+
+/// Whether the program converts an erased value or a record of erased values
+/// to a typed JavaScript dictionary. Where such a record can store a getter,
+/// the dictionary is a live view of it (`SmeltAccessorObject` in the runtime):
+/// its type has no place for the getter, and a copy would run it once.
+pub(crate) fn program_reads_stored_getters_typed(mir: &Mir) -> bool {
+    reads_as_typed_dicts(mir, |ty| {
+        matches!(ty, Type::Unknown | Type::TypeParam { .. })
+            || matches!(ty, Type::Dict(_, value) if mir.types.get(*value) == Some(&Type::Unknown))
+    })
+}
+
+/// Whether a value of a type `source` picks flows into a slot of a typed
+/// JavaScript dictionary.
+fn reads_as_typed_dicts(mir: &Mir, source: impl Fn(&Type) -> bool) -> bool {
     let strip = |mut ty: TypeId| {
         while let Some(Type::Optional(inner, _)) = mir.types.get(ty) {
             ty = *inner;
@@ -298,15 +317,9 @@ pub(crate) fn program_reads_erased_as_dicts(mir: &Mir) -> bool {
                     && mir.types.get(*value) != Some(&Type::Unknown)
         )
     };
-    let erased = |ty: TypeId| {
-        matches!(
-            mir.types.get(strip(ty)),
-            Some(Type::Unknown | Type::TypeParam { .. })
-        )
-    };
     let mut found = false;
-    crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
-        found |= erased(source) && typed_dict(slot);
+    crate::classify::for_each_value_flow_into_parts(mir, |from, slot| {
+        found |= typed_dict(slot) && mir.types.get(strip(from)).is_some_and(&source);
     });
     found
 }

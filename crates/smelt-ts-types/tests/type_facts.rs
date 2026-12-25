@@ -11,6 +11,8 @@
     reason = "tests assert on checker output and use `?` for setup failures"
 )]
 
+use std::fmt::Write as _;
+
 use oxc::allocator::Allocator;
 use oxc::ast::ast::Expression;
 use oxc::ast_visit::{Visit, walk};
@@ -1305,6 +1307,164 @@ apart({ m_apart: 1 })
     assert!(at("function wrap", "m_shared")?);
     assert!(!at("interface Half", "m_half")?);
     assert!(!at("interface Apart", "m_apart")?);
+    Ok(())
+}
+
+/// A member that admits `undefined` can be missing from a value the checker did
+/// not check against its type: an unchecked one at any depth, one that fills a
+/// type parameter or passes a type predicate, one asserted from a type without
+/// the member, and one the program deletes it from.
+#[test]
+fn an_unchecked_value_can_lack_a_member_holding_undefined() -> Result<(), String> {
+    let source = r"
+interface Inner { m_inner: number | undefined }
+interface Read { m_read: string | undefined; m_text: string; m_nested: Inner[]; m_loose?: number }
+interface Filled { m_filled: number | undefined }
+interface Guarded { m_guarded: number | undefined }
+interface Cast { m_cast: number | undefined; m_had: number | undefined }
+interface Cut { m_cut: number | undefined; m_uncut: number | undefined }
+interface Onward { m_cut: number | undefined }
+interface Unrelated { m_kept: number | undefined }
+interface Annotated { m_annotated: number | undefined }
+interface Held<T> { m_held: T; m_maybe: T | undefined }
+interface Looked { m_looked: number | undefined }
+interface Written { m_written: number | undefined }
+declare function read(value: Read): void
+declare function onward(value: Onward): void
+declare function each(run: (value: any) => void): void
+declare const text: string
+function parse<T>(): T { return JSON.parse(text) as T }
+function guards(value: unknown): value is Guarded { return value !== null }
+read(JSON.parse(text))
+const held: Held<number | undefined> = JSON.parse(text)
+const filled = parse<Filled>()
+const cast = ({ m_had: 1 } as { m_had: number }) as Cast
+const cut: Cut = { m_cut: 1, m_uncut: undefined }
+delete cut.m_cut
+onward(cut)
+each((value: Annotated) => value)
+const looked = 'm_looked' in ({} as Looked)
+const written: Written = { m_written: undefined }
+";
+    assert_eq!(
+        missing(source)?,
+        [
+            "m_inner",
+            "m_read",
+            "m_filled",
+            "m_guarded",
+            "m_cast",
+            "m_cut",
+            "m_annotated",
+            "m_maybe",
+            "m_looked",
+        ]
+    );
+    Ok(())
+}
+
+/// A member is found however deep an assertion or a use at another type brings
+/// it, and where a generic type holds ever larger instances of itself, every
+/// member that admits `undefined` counts: what lies deeper was not looked at.
+#[test]
+fn a_member_can_be_lacked_at_any_depth() -> Result<(), String> {
+    let nested = |name: &str, levels: usize, member: &str| {
+        let open = "{ next: ".repeat(levels);
+        format!(
+            "type {name} = {open}{{ {member} }}{}\n",
+            " }".repeat(levels)
+        )
+    };
+    let asserted = [5, 23].map(|levels| {
+        [
+            nested("Own", levels, "a?: number"),
+            nested("Deep", levels, "a?: number; m_deep: number | undefined"),
+            "declare const own: Own\nexport const deep = own as Deep\n".to_owned(),
+        ]
+        .concat()
+    });
+    // The member asked about is the first one of its name.
+    let used = [
+        nested("Seen", 5, "m_same: number | undefined"),
+        nested("Cast", 5, "m_same: number | undefined"),
+        "interface Kept { m_kept: number | undefined }\ndeclare const text: string\n\
+         const cast = JSON.parse(text) as Cast\nexport const seen: Seen = cast\n"
+            .to_owned(),
+    ]
+    .concat();
+    let endless = "interface Grow<T> { m_value: T | undefined; more: Grow<Grow<T>> }\n\
+         interface Other { m_other: number | undefined; m_plain: number }\n\
+         declare const text: string\nexport const grown = JSON.parse(text) as Grow<number>\n";
+    for source in &asserted {
+        assert_eq!(missing(source)?, ["m_deep"], "{source}");
+    }
+    assert_eq!(missing(&used)?, ["m_same"]);
+    assert_eq!(missing(endless)?, ["m_value", "m_other"]);
+    Ok(())
+}
+
+/// The shared cases of `proofs/cases/keys.json`, which `AnTT` runs on its model:
+/// each as a program whose types declare `tag`, use one another's values, take
+/// an unchecked one and delete the property.
+#[test]
+fn a_member_is_lacked_as_the_proof_says() -> Result<(), Box<dyn std::error::Error>> {
+    let cases: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/cases/keys.json"
+    )))?;
+    let texts = |list: &serde_json::Value| -> Vec<String> {
+        let items = list.as_array().into_iter().flatten();
+        items
+            .filter_map(|item| item.as_str().map(str::to_owned))
+            .collect()
+    };
+    let list = cases
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("no cases")?;
+    assert!(!list.is_empty(), "no cases");
+    for case in list {
+        let (members, plain) = (texts(&case["members"]), texts(&case["plain"]));
+        let mut source = String::new();
+        for name in &members {
+            let ty = if plain.contains(name) {
+                "number"
+            } else {
+                "number | undefined"
+            };
+            writeln!(
+                source,
+                "interface {name} {{ tag: {ty} }}\ndeclare const a{name}: {name}\ndeclare function to{name}(value: {name}): void"
+            )?;
+        }
+        for pair in case["uses"].as_array().into_iter().flatten() {
+            let names = texts(pair);
+            let [from, to] = names.as_slice() else {
+                return Err("a use is a pair".into());
+            };
+            writeln!(source, "to{to}(a{from} as {to})")?;
+        }
+        for name in texts(&case["unchecked"]) {
+            writeln!(source, "to{name}(JSON.parse(''))")?;
+        }
+        if case["deleted"] == true {
+            writeln!(
+                source,
+                "delete a{}.tag",
+                members.last().ok_or("no members")?
+            )?;
+        }
+        let facts = facts(&source)?;
+        let mut lacked = Vec::new();
+        for name in &members {
+            let declared = format!("interface {name} {{ ");
+            let start = source.find(&declared).ok_or("no such type")? + declared.len();
+            if facts.member_may_be_missing(FILE, u32::try_from(start)?) {
+                lacked.push(name.clone());
+            }
+        }
+        assert_eq!(lacked, texts(&case["lacked"]), "{}\n{source}", case["name"]);
+    }
     Ok(())
 }
 

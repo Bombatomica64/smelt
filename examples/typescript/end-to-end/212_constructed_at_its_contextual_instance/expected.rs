@@ -5485,6 +5485,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> IntoSme
         let smelt_proto_entries = self.__smelt_proto_entries();
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("value".to_owned(), (self.value).into_smelt_unknown()),
+        ("__smelt_class".to_owned(), SmeltUnknown::String("Some".into())),
         ]).into_iter().chain(smelt_proto_entries).collect::<Vec<_>>()))
     }
 }
@@ -5511,6 +5512,7 @@ impl IntoSmeltUnknown for None_ {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         let smelt_proto_entries = self.__smelt_proto_entries();
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
+        ("__smelt_class".to_owned(), SmeltUnknown::String("None".into())),
         ]).into_iter().chain(smelt_proto_entries).collect::<Vec<_>>()))
     }
 }

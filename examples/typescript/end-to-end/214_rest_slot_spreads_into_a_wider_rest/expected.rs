@@ -5489,6 +5489,7 @@ impl IntoSmeltUnknown for Box_ {
         SmeltUnknown::Object(SmeltObject::new(Vec::<(String, _)>::from([
         ("call".to_owned(), SmeltUnknown::Null),
         ("later".to_owned(), SmeltUnknown::Null),
+        ("__smelt_class".to_owned(), SmeltUnknown::String("Box".into())),
         ])))
     }
 }
