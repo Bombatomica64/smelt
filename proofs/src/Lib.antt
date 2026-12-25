@@ -14,6 +14,7 @@ pub mod Fact
 pub mod Flow
 pub mod Forget
 pub mod Halve
+pub mod Handles
 pub mod Int32
 pub mod Integers
 pub mod Interval

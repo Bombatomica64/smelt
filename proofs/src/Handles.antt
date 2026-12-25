@@ -1,0 +1,176 @@
+-- Which handles of a generic class are read as the object itself. A handle that a conversion made may
+-- be a view of an object built at other type arguments, and a view has no record of its own to read.
+-- A place (a local, a field, an element) has the type `ty` gives it, and a list of definitions says
+-- all that is ever written to it, by any body. `sources` in viewed_handles.rs lists them,
+-- `viewed_handles` is `viewed`, `built_handles` is `built`. How the built places were found does not
+-- matter: `closed` checks them.
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb
+from smelt.Calls use At, here, there
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub data Source : Type 0 where
+  made : Source  -- an object built here, or none
+  copy : ℕ → Source  -- what another place holds, converted if that has another type
+  other : Source  -- any other value
+
+-- the place that is written, and what is written to it
+abbrev pub Def : Type 0
+Def = ℕ × Source
+
+-- may the value be converted on the way?
+unfoldable pub converts : (ℕ → ℕ) → ℕ → Source → Bool
+converts ty p made = false
+converts ty p (copy q) = not (eqb (ty q) (ty p))
+converts ty p other = true
+
+-- which places hold a view, in every state the program can be in: definitions run in any order
+unfoldable pub put : (ℕ → Bool) → ℕ → Bool → ℕ → Bool
+put σ p v k = cond (eqb k p) v (σ k)
+
+pub data Gives (ty : ℕ → ℕ) (σ : ℕ → Bool) (p : ℕ) : Source → Bool → Type 0 where
+  own : Gives ty σ p made false
+  same : {q : ℕ} → Gives ty σ p (copy q) (σ q)
+  converted : {s : Source} (v : Bool) → converts ty p s ≡ true → Gives ty σ p s v
+
+pub data Run (ty : ℕ → ℕ) (ds : List Def) : (ℕ → Bool) → Type 0 where
+  start : Run ty ds (λ k. false)
+  define : {σ : ℕ → Bool} {i : ℕ} {d : Def} {v : Bool} → Run ty ds σ → At 0 i ds d
+      → Gives ty σ d.0 d.1 v → Run ty ds (put σ d.0 v)
+
+-- does a conversion end at the type t?
+unfoldable pub viewed : (ℕ → ℕ) → List Def → ℕ → Bool
+viewed ty [] t = false
+viewed ty (d ∷ ds) t = (converts ty d.0 d.1 && eqb (ty d.0) t) || viewed ty ds t
+
+-- the places that only ever hold objects built here, by rounds: at first all, and each round drops those
+-- that get something else
+unfoldable pub keeps : (ℕ → ℕ) → (ℕ → Bool) → ℕ → Source → Bool
+keeps ty s p made = true
+keeps ty s p (copy q) = eqb (ty q) (ty p) && s q
+keeps ty s p other = false
+
+unfoldable pub stands : (ℕ → ℕ) → (ℕ → Bool) → List Def → ℕ → Bool
+stands ty s [] k = true
+stands ty s (d ∷ ds) k = (not (eqb d.0 k) || keeps ty s d.0 d.1) && stands ty s ds k
+
+unfoldable pub built : ℕ → (ℕ → ℕ) → List Def → ℕ → Bool
+built zero ty ds k = true
+built (suc n) ty ds k = built n ty ds k && stands ty (built n ty ds) ds k
+
+unfoldable pub closed : (ℕ → ℕ) → (ℕ → Bool) → List Def → Bool
+closed ty s [] = true
+closed ty s (d ∷ ds) = (not (s d.0) || keeps ty s d.0 d.1) && closed ty s ds
+
+pub data Read : Type 0 where
+  record_itself : Read  -- the place never holds a view
+  accessor : Read  -- it may, so the handle is asked
+
+unfoldable pub read : ℕ → (ℕ → ℕ) → List Def → ℕ → Read
+read n ty ds p = cond (viewed ty ds (ty p) && not (built n ty ds p && closed ty (built n ty ds) ds))
+    accessor record_itself
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true b e = (refl, e)
+both false b e = absurd (grind_qf e)
+
+implied : (a b : Bool) → (not a || b) ≡ true → a ≡ true → b ≡ true
+implied true b e h = e
+implied false b e h = absurd (grind_qf h)
+
+right : (a b : Bool) → b ≡ true → (a || b) ≡ true
+right true b e = refl
+right false b e = e
+
+same_place : (a b : ℕ) → eqb a b ≡ true → a ≡ b
+same_place a b e = grind e
+
+put_cases : (σ : ℕ → Bool) (p : ℕ) (v : Bool) (k : ℕ) (P : ℕ → Bool → Type 0)
+    → P p v → P k (σ k) → P k (put σ p v k)
+unfolding put
+put_cases σ p v k P a b = go (eqb k p) refl
+  where
+    go : (c : Bool) → eqb k p ≡ c → P k (cond c v (σ k))
+    go true e = subst (λ x. P x v) (sym (same_place k p e)) a
+    go false e = b
+
+found : (ty : ℕ → ℕ) (n i : ℕ) (d : Def) (ds : List Def) → At n i ds d
+    → converts ty d.0 d.1 ≡ true → viewed ty ds (ty d.0) ≡ true
+unfolding viewed
+found ty n i d [] t e = elim t [ ]
+found ty n i d (x ∷ ds) here e = grind_qf e
+found ty n i d (x ∷ ds) (there t) e =
+    right (converts ty x.0 x.1 && eqb (ty x.0) (ty d.0)) (viewed ty ds (ty d.0)) (found ty (suc n) i d ds t e)
+
+-- a place whose type no conversion ends at never holds a view
+pub viewed_sound : (ty : ℕ → ℕ) (ds : List Def) (σ : ℕ → Bool) → Run ty ds σ
+    → (k : ℕ) → σ k ≡ true → viewed ty ds (ty k) ≡ true
+unfolding converts
+viewed_sound ty ds σ start k = λ h. absurd (grind_qf h)
+viewed_sound ty ds σ (define {σ = ρ} {i = i} {d = d} {v = v} r t g) k =
+    put_cases ρ d.0 v k (λ x b. b ≡ true → viewed ty ds (ty x) ≡ true)
+      (given (viewed_sound ty ds ρ r) d.1 (found ty 0 i d ds t) v g) (viewed_sound ty ds ρ r k)
+  where
+    copied : ((q : ℕ) → ρ q ≡ true → viewed ty ds (ty q) ≡ true)
+        → (q : ℕ) → (converts ty d.0 (copy q) ≡ true → viewed ty ds (ty d.0) ≡ true)
+        → (c : Bool) → eqb (ty q) (ty d.0) ≡ c → ρ q ≡ true → viewed ty ds (ty d.0) ≡ true
+    copied known q f true c h =
+        subst (λ x. viewed ty ds x ≡ true) (same_place (ty q) (ty d.0) c) (known q h)
+    copied known q f false c h = f (grind_qf c)
+    given : ((q : ℕ) → ρ q ≡ true → viewed ty ds (ty q) ≡ true)
+        → (s : Source) → (converts ty d.0 s ≡ true → viewed ty ds (ty d.0) ≡ true)
+        → (b : Bool) → Gives ty ρ d.0 s b → b ≡ true → viewed ty ds (ty d.0) ≡ true
+    given known made f b own h = absurd (grind_qf h)
+    given known (copy q) f b same h = copied known q f (eqb (ty q) (ty d.0)) refl h
+    given known s f b (converted w c) h = f c
+
+stands_at : (ty : ℕ → ℕ) (s : ℕ → Bool) (n i : ℕ) (d : Def) (ds : List Def) → At n i ds d
+    → closed ty s ds ≡ true → s d.0 ≡ true → keeps ty s d.0 d.1 ≡ true
+unfolding closed
+stands_at ty s n i d [] t e h = elim t [ ]
+stands_at ty s n i d (x ∷ ds) here e h =
+    implied (s x.0) (keeps ty s x.0 x.1) (both (not (s x.0) || keeps ty s x.0 x.1) (closed ty s ds) e).0 h
+stands_at ty s n i d (x ∷ ds) (there t) e h =
+    stands_at ty s (suc n) i d ds t (both (not (s x.0) || keeps ty s x.0 x.1) (closed ty s ds) e).1 h
+
+-- nor does a place that only ever gets what is built here, or what such a place holds
+pub built_sound : (ty : ℕ → ℕ) (s : ℕ → Bool) (ds : List Def) → closed ty s ds ≡ true
+    → (σ : ℕ → Bool) → Run ty ds σ → (k : ℕ) → s k ≡ true → σ k ≡ false
+unfolding keeps converts
+built_sound ty s ds c σ start k = λ h. refl
+built_sound ty s ds c σ (define {σ = ρ} {i = i} {d = d} {v = v} r t g) k =
+    put_cases ρ d.0 v k (λ x b. s x ≡ true → b ≡ false)
+      (λ h. given (built_sound ty s ds c ρ r) d.1 v g (stands_at ty s 0 i d ds t c h))
+      (built_sound ty s ds c ρ r k)
+  where
+    given : ((q : ℕ) → s q ≡ true → ρ q ≡ false)
+        → (a : Source) (b : Bool) → Gives ty ρ d.0 a b → keeps ty s d.0 a ≡ true → b ≡ false
+    given known made b own q = refl
+    given known (copy q) b same e = known q (both (eqb (ty q) (ty d.0)) (s q) e).1
+    given known made b (converted w x) e = absurd (grind_qf x)
+    given known (copy q) b (converted w x) e =
+        absurd (grind_qf (x, (both (eqb (ty q) (ty d.0)) (s q) e).0))
+    given known other b (converted w x) e = absurd (grind_qf e)
+
+-- so a handle whose record is read is the object itself, whatever the program does
+pub record_sound : (n : ℕ) (ty : ℕ → ℕ) (ds : List Def) (p : ℕ) → read n ty ds p ≡ record_itself
+    → (σ : ℕ → Bool) → Run ty ds σ → σ p ≡ false
+unfolding read
+record_sound n ty ds p e σ r =
+    go (viewed ty ds (ty p)) (built n ty ds p) (closed ty (built n ty ds) ds) (σ p) refl refl refl refl e
+  where
+    go : (a b c h : Bool) → viewed ty ds (ty p) ≡ a → built n ty ds p ≡ b
+        → closed ty (built n ty ds) ds ≡ c → σ p ≡ h
+        → cond (a && not (b && c)) accessor record_itself ≡ record_itself → σ p ≡ false
+    go a b c false x y z w e = w
+    go false b c true x y z w e = absurd (grind_qf (sym x ∙ viewed_sound ty ds σ r p w))
+    go true true true true x y z w e = built_sound ty (built n ty ds) ds z σ r p y
+    go true true false true x y z w e = absurd (grind_qf e)
+    go true false c true x y z w e = absurd (grind_qf e)
+
+-- to unfold this is to unfold the functions that a case runs
+unfoldable pub runs : Unit {0}
+unfolding converts viewed keeps stands built closed read
+runs = tt
