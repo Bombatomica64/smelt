@@ -58,8 +58,10 @@ impl FunctionEmitter<'_> {
                 } else {
                     "SmeltRecord::with_id_from_entries(smelt_values.id, smelt_values.into_iter())"
                 };
+            let record_text = json_decode::ts_type_text(self.mir, target);
+            let fields = self.structural_record_fields(target).unwrap_or_default();
             // A string, a number, an array or a function has members too, so
-            // it is a value of any record type that declares only members it
+            // it is a value of a record type that declares only members it
             // has: the record is rebuilt from the value's own member reads and
             // the adapter judges what is missing (`smelt_record_source`). A
             // callable-object struct (`LazyMeta & ((...args) => LazyFn)`,
@@ -69,15 +71,20 @@ impl FunctionEmitter<'_> {
             // `lazy` through this path). The members carry the function's
             // identity, by which one that is its own property is found open
             // (`crate::self_holding`).
-            let record_text = json_decode::ts_type_text(self.mir, target);
-            let fields = self.structural_record_fields(target).unwrap_or_default();
-            let source = record::record_source_expr(
-                &record_text,
-                &format!("({text}).into_smelt_unknown()", text = text.delimited()),
-                &record::member_keys(self.mir, &fields),
-            );
+            if let Some(keys) = record::builtin_member_keys(self.mir, &fields) {
+                let source = record::record_source_expr(
+                    self.context,
+                    &record_text,
+                    &format!("({text}).into_smelt_unknown()", text = text.delimited()),
+                    &keys,
+                );
+                return Ok(Some(self.carrier_format(self.carrier()?, format_args!(
+                    "{{ let smelt_values = {source}; let smelt_record_map = {record_view}; {adapter} }}", adapter = adapter.delimited()
+                ))));
+            }
+            let not_a_record = format!("smelt_throw_not_a_record({record_text:?}, &smelt_other)");
             return Ok(Some(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_values = {source}; let smelt_record_map = {record_view}; {adapter} }}", adapter = adapter.delimited()
+                "match ({text}).into_smelt_unknown() {{ SmeltUnknown::Object(smelt_values) => {{ let smelt_record_map = {record_view}; {adapter} }}, smelt_other => {not_a_record} }}", text = text.delimited(), adapter = adapter.delimited()
             ))));
         }
         Ok(None)

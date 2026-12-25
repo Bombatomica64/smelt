@@ -166,7 +166,7 @@ impl FunctionEmitter<'_> {
                         | Type::Optional(..)
                 )
             ) || self.is_erased_class_type(*inner)
-                || self.is_declared_record_type(*inner)
+                || self.is_record_of_builtin_members(*inner)
             {
                 let inner_text = self.rvalue_expr_for_dest(value, *inner)?;
                 return Ok(RustExpr::chain(format!(
@@ -205,7 +205,7 @@ impl FunctionEmitter<'_> {
         // An array at a record type (`count([1, 2])` with `value: { length:
         // number }`) is read member by member, as a bound array is
         // (`builtin_value_at_record`).
-        let at_record = self.is_declared_record_type(dest_ty);
+        let at_record = self.is_record_of_builtin_members(dest_ty);
         if at_record || self.has_dynamic_shape(dest_ty) {
             let items_text = RustExpr::from(
                 items

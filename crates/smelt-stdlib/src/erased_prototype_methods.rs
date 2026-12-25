@@ -199,6 +199,66 @@ pub fn is_erased_prototype_method(name: &str) -> bool {
             || erased_string_prototype_method(name).is_some())
 }
 
+/// A kind of JavaScript value that is not a plain object and yet has members.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuiltinValueKind {
+    /// A string.
+    String,
+    /// An array.
+    Array,
+    /// A number.
+    Number,
+    /// A boolean, a `bigint` or a symbol: the members of `Object.prototype`.
+    Other,
+    /// A function.
+    Function,
+    /// A promise.
+    Promise,
+}
+
+/// Every [`BuiltinValueKind`].
+pub const BUILTIN_VALUE_KINDS: [BuiltinValueKind; 6] = [
+    BuiltinValueKind::String,
+    BuiltinValueKind::Array,
+    BuiltinValueKind::Number,
+    BuiltinValueKind::Other,
+    BuiltinValueKind::Function,
+    BuiltinValueKind::Promise,
+];
+
+impl BuiltinValueKind {
+    /// Whether the erased runtime answers `member` for a value of this kind
+    /// (`smelt_get_unknown_field`).
+    #[must_use]
+    pub fn has_member(self, member: &str) -> bool {
+        let is_index = || !member.is_empty() && member.bytes().all(|byte| byte.is_ascii_digit());
+        let own = match self {
+            Self::String => {
+                member == "length"
+                    || is_index()
+                    || ERASED_STRING_PROTOTYPE_METHODS.contains(&member)
+            }
+            Self::Array => {
+                member == "length" || is_index() || ERASED_ARRAY_PROTOTYPE_METHODS.contains(&member)
+            }
+            Self::Number => ERASED_NUMBER_PROTOTYPE_METHODS.contains(&member),
+            Self::Other => false,
+            Self::Function => matches!(member, "name" | "length" | "call" | "apply" | "bind"),
+            Self::Promise => matches!(member, "then" | "catch" | "finally"),
+        };
+        own || matches!(
+            member,
+            "constructor"
+                | "toString"
+                | "toLocaleString"
+                | "valueOf"
+                | "hasOwnProperty"
+                | "isPrototypeOf"
+                | "propertyIsEnumerable"
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

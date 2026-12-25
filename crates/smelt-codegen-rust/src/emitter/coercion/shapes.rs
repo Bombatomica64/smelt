@@ -197,17 +197,21 @@ impl FunctionEmitter<'_> {
                         | Type::Tuple(_)
                 )
             )
-            && self.is_declared_record_type(target)
+            && self.is_record_of_builtin_members(target)
     }
 
     /// Whether `ty` is a class or an object type the program declares, stored
-    /// as its generated struct.
-    pub(in crate::emitter) fn is_declared_record_type(&self, ty: TypeId) -> bool {
+    /// as its generated struct, whose members a value that is not an object can
+    /// have (`record::builtin_member_keys`).
+    pub(in crate::emitter) fn is_record_of_builtin_members(&self, ty: TypeId) -> bool {
         matches!(
             self.mir.types.get(ty),
             Some(Type::Class { name, .. })
                 if self.mir.has_class(*name) || self.mir.has_interface(*name)
         ) && !self.is_erased_class_type(ty)
+            && self.structural_record_fields(ty).is_some_and(|fields| {
+                super::record::builtin_member_keys(self.mir, &fields).is_some()
+            })
     }
 
     /// Whether a string-keyed dictionary's value type can populate a record field.
