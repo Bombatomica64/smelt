@@ -26,7 +26,7 @@ fn instance_properties_through_any() -> TestResult {
 }
 
 /// A setter runs when the untyped side writes, inherited and overridden ones
-/// too; a property with a getter alone keeps its value.
+/// too; a property with a getter alone refuses the write with a `TypeError`.
 #[test]
 fn instance_accessors_through_any() -> TestResult {
     verified_program("instance_accessors_through_any", &[]).map(drop)
