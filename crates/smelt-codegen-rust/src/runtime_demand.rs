@@ -25,8 +25,8 @@ mod op_needs;
 
 use smelt_hir::Type;
 use smelt_mir::{
-    BasicBlock, Callee, Constant, LocalDecl, LocalId, Mir, Operand, Place, Read, Rvalue, Statement,
-    Terminator,
+    BasicBlock, Callee, ConsoleArgs, Constant, LocalDecl, LocalId, Mir, Operand, Place, Read,
+    Rvalue, Statement, Terminator,
 };
 use smelt_stdlib::{BackendDependency, ClassRuntime, StdlibClass};
 
@@ -819,9 +819,9 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::JsString,
             Need::ParseNumber,
             Need::StringToNumber,
-            Need::PanicRaise,
         ],
     ),
+    (Need::InspectStyles, &[Need::JsString]),
     (
         Need::ConsoleFormatObject,
         &[
@@ -829,7 +829,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::InspectStyles,
             Need::Unknown,
             Need::DepSerdeJson,
-            Need::JsonStringifyValue,
+            Need::PanicRaise,
         ],
     ),
     (Need::StreamWrite, &[Need::ConsoleLine, Need::OutputErrors]),
@@ -1225,12 +1225,24 @@ impl RuntimeDemand {
             demand.add(Need::DeepEq);
         }
         demand.close();
-        // An argument its own type cannot draw is drawn erased, which only a
-        // program with the carrier has.
-        if demand.has(Need::InspectStyles) && demand.has(Need::Unknown) {
-            demand.add(Need::ConsoleFormatObject);
-            demand.close();
+        // A class converts itself under a directive by its own methods. What
+        // its own type cannot draw or convert is erased, which only a program
+        // with the carrier has.
+        if demand.has(Need::InspectStyles) {
+            let (erased, throws) = crate::emitter::conversion_needs(mir);
+            if erased {
+                demand.add(Need::Unknown);
+            }
+            if throws {
+                demand.add(Need::PanicRoute);
+            }
         }
+        if (demand.has(Need::InspectStyles) || demand.has(Need::ConsoleFormat))
+            && demand.has(Need::Unknown)
+        {
+            demand.add(Need::ConsoleFormatObject);
+        }
+        demand.close();
         // With the carrier, every concrete union in the type table gets its
         // enum (`emitter::union::emit_union_definitions`: the emitter derives
         // unions no position holds), and each enum is written against what its
@@ -1833,18 +1845,24 @@ impl RuntimeDemand {
                     }
                 }
                 if let Terminator::Call {
-                    callee: Callee::Builtin(smelt_mir::BuiltinFn::ConsoleLog { format: true, .. }),
+                    callee: Callee::Builtin(smelt_mir::BuiltinFn::ConsoleLog { args: read, .. }),
                     args,
                     ..
                 } = terminator
+                    && *read != ConsoleArgs::Printed
                 {
                     self.add(Need::ConsoleFormat);
-                    // A place without a type is read off an untyped value.
-                    if args.iter().filter_map(Operand::place).any(|place| {
-                        crate::place_types::place_ty(mir, locals, place)
-                            .is_none_or(|ty| !crate::emitter::is_format_scalar(&mir.types, ty))
+                    // A place without a type is read off an untyped value, in a
+                    // program that has the carrier.
+                    if args.iter().any(|arg| {
+                        crate::place_types::operand_ty(mir, locals, arg)
+                            .map(|ty| match (read, mir.types.get(ty)) {
+                                (ConsoleArgs::Spread, Some(Type::List(item))) => *item,
+                                _ => ty,
+                            })
+                            .is_some_and(|ty| !crate::emitter::is_format_scalar(&mir.types, ty))
                     }) {
-                        self.add(Need::ConsoleFormatObject);
+                        self.add(Need::InspectStyles);
                     }
                 }
                 // What a decorator printed when Python ran it, written again.
@@ -1982,19 +2000,18 @@ impl RuntimeDemand {
             directive,
             value: argument,
         } = value
-            && let Some(place) = argument.place()
-            && let ty = crate::place_types::place_ty(mir, locals, place)
-            && !ty.is_some_and(|found| crate::emitter::is_format_scalar(&mir.types, found))
         {
-            use smelt_hir::ConsoleDirective::{Hidden, Object, Text};
-            self.add(Need::InspectStyles);
-            if !matches!(directive, Text | Object | Hidden)
-                || matches!(
-                    ty.and_then(|found| mir.types.get(found)),
-                    None | Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. })
-                )
+            let ty = crate::place_types::operand_ty(mir, locals, argument);
+            let is = |wanted: fn(&smelt_hir::TypeInterner, smelt_hir::TypeId) -> bool| {
+                ty.is_some_and(|found| wanted(&mir.types, found))
+            };
+            if ty.is_some() && !is(crate::emitter::is_format_scalar) {
+                self.add(Need::InspectStyles);
+            }
+            if !is(crate::emitter::is_format_object)
+                || !crate::emitter::is_drawn_directive(*directive)
             {
-                self.add(Need::ConsoleFormatObject);
+                self.add(Need::ConsoleFormat);
             }
         }
         // A `JSON.stringify` typed `string | undefined` answers through the

@@ -141,9 +141,14 @@ impl FunctionEmitter<'_> {
         match callee {
             Callee::Builtin(BuiltinFn::ConsoleLog {
                 stderr,
-                format: true,
+                args: ConsoleArgs::Format,
                 ..
             }) => self.console_format_call(*stderr, args),
+            Callee::Builtin(BuiltinFn::ConsoleLog {
+                stderr,
+                args: ConsoleArgs::Spread,
+                ..
+            }) => self.console_spread_call(*stderr, args),
             Callee::Builtin(BuiltinFn::ConsoleLog { absent, stderr, .. }) => {
                 self.console_log_call(*absent, *stderr, args)
             }

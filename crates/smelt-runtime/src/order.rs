@@ -361,7 +361,6 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltOutputErrors"),
     Entry::Item("smelt_console_log"),
     Entry::Item("smelt_console_format"),
-    Entry::Item("SmeltFormatObject"),
     Entry::Item("smelt_stream_write"),
     Entry::Item("smelt_process_stream"),
     Entry::Item("smelt_console"),
@@ -370,6 +369,8 @@ pub const ORDER: &[Entry] = &[
 /// The `util.inspect` runtime, spliced in only when a `console.log` reaches it.
 pub const CONSOLE_INSPECT: &[Entry] = &[
     Entry::Item("SmeltInspectContext"),
+    Entry::Item("smelt_inspect_string"),
+    Entry::Item("smelt_inspect_key"),
     Entry::Item("impl_SmeltInspect_for_SmeltList"),
     Entry::Item("impl_SmeltInspect_for_SmeltPrimSet"),
     Entry::Item("impl_SmeltInspect_for_SmeltAccessor"),
@@ -377,4 +378,9 @@ pub const CONSOLE_INSPECT: &[Entry] = &[
     Entry::Item("impl_SmeltInspect_for_SmeltRecord"),
     Entry::Item("impl_SmeltInspect_for_erased_containers"),
     Entry::Item("impl_SmeltInspect_for_SmeltMatch"),
+    Entry::Item("smelt_convert_erased"),
 ];
+
+/// How `util.inspect` quotes a string: all of [`CONSOLE_INSPECT`] a program
+/// needs whose format arguments are primitives.
+pub const CONSOLE_QUOTE: &[Entry] = &[Entry::Item("smelt_inspect_string")];

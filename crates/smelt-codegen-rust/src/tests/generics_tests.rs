@@ -277,7 +277,7 @@ export function main(): void {
         r"fn loud<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A) -> A {
 let _smelt_tmp_1: JsString = a.speak();
 let _smelt_tmp_2: f64 = a.legs();
-let _ = { smelt_console_format(false, &[&_smelt_tmp_1, &_smelt_tmp_2]); };
+let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_1), SmeltFormatArg::Number(_smelt_tmp_2)]); };
 return a;
 }
 

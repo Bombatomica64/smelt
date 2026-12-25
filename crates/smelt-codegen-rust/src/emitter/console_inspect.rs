@@ -300,6 +300,9 @@ impl FunctionEmitter<'_> {
         if record.is_shape {
             return Ok(instance);
         }
+        if let Some(class) = crate::classes::find_class(self.mir, symbol) {
+            instance.conversions = self.own_conversion_text(class)?;
+        }
         if self.context.is_polymorphic_class(symbol) {
             for concrete in crate::class_polymorphism::concrete_classes(
                 self.mir,
@@ -495,8 +498,18 @@ pub(crate) fn emit_console_inspect_support(
     mir: &Mir,
     context: &EmitContext,
 ) -> Result<String, EmitError> {
-    if !context.console_inspect_used() {
-        return Ok(String::new());
+    if !context.console_inspect_used() && !context.demand().has(Need::InspectStyles) {
+        let mut quoting = crate::rust::CodeWriter::new();
+        if context.demand().has(Need::ConsoleFormat) {
+            crate::runtime_prelude::emit_entries(
+                &mut quoting,
+                smelt_runtime::order::CONSOLE_QUOTE,
+                mir,
+                context,
+                &context.settled_demand(),
+            )?;
+        }
+        return Ok(quoting.finish());
     }
     let Some(function) = mir.functions.first() else {
         return Ok(String::new());

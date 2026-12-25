@@ -291,6 +291,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         "live_containers" => Some(demand.has(Need::LiveContainers) && demand.has(Need::Unknown)),
         "json_quote" => Some(
             demand.has(Need::ConsoleFormat)
+                || demand.has(Need::InspectStyles)
                 || demand.has(Need::DepSerdeJson) && demand.has(Need::Unknown),
         ),
         // An `Option` method that reads its payload by value clones it.

@@ -1,0 +1,76 @@
+Keyed {}
+{ in: Keyed {}, list: [Array] }
+Self { a: 1 }
+n=3
+{ a: 1, b: [Getter] }
+2024-02-29T12:00:00.000Z
+{ day: 2024-02-29T12:00:00.000Z, days: [Array] }
+Map(2) { 'a' => [Array], 'b' => [] }
+{ map: [Map], set: [Set] }
+NaN
+NaN
+NaN
+3
+NaN
+1709208000000
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+"at:"
+{"in":"at:in","list":["at:0"]}
+{"a":1}
+{"n":3}
+{"a":1,"b":"got"}
+"2024-02-29T12:00:00.000Z"
+{"day":"2024-02-29T12:00:00.000Z","days":["2024-02-29T12:00:00.000Z"]}
+{}
+{"map":{},"set":{}}
+Keyed {}
+{ in: Keyed {}, list: [ Keyed {} ] }
+Self { a: 1 }
+Amount { n: 3 }
+{ a: 1, b: [Getter] }
+2024-02-29T12:00:00.000Z
+{ day: 2024-02-29T12:00:00.000Z, days: [ 2024-02-29T12:00:00.000Z ] }
+Map(2) { 'a' => [ 1 ], 'b' => [] }
+{ map: Map(2) { 'a' => [ 1 ], 'b' => [] }, set: Set(1) { { a: 1 } } }
+Keyed {}
+{ in: Keyed {}, list: [ Keyed {}, [length]: 1 ] }
+Self { a: 1 }
+Amount { n: 3 }
+{ a: 1, b: [Getter] }
+2024-02-29T12:00:00.000Z
+{
+  day: 2024-02-29T12:00:00.000Z,
+  days: [ 2024-02-29T12:00:00.000Z, [length]: 1 ]
+}
+Map(2) { 'a' => [ 1, [length]: 1 ], 'b' => [ [length]: 0 ] }
+{
+  map: Map(2) { 'a' => [ 1, [length]: 1 ], 'b' => [ [length]: 0 ] },
+  set: Set(1) { { a: 1 } }
+}
+1
+[Circular]
+Link { name: 'one', next: [Link] }
+[Circular]|after
+5n 5n 5n
+true
+true Do not know how to serialize a BigInt

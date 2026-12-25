@@ -174,7 +174,7 @@ fn smelt_console() -> SmeltUnknown {
 /// A `console` method.
 fn smelt_console_method(stderr: bool) -> SmeltUnknown {
     SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
-        smelt_console_format(stderr, &args.iter().map(|arg| arg as &dyn SmeltFormatArg).collect::<Vec<_>>());
+        smelt_console_format(stderr, &args.iter().map(SmeltFormatArg::of).collect::<Vec<_>>());
         Ok(SmeltUnknown::Undefined)
     }))
 }

@@ -13,7 +13,8 @@
 use smelt_hir::{BinOp, Expr, ExprId, ExprKind, PrimitiveCastOp, Span, Symbol, Type, TypeId};
 
 use crate::{
-    BuiltinFn, Callee, Constant, FuncId, LocalId, Operand, Place, Rvalue, Statement, Terminator,
+    BuiltinFn, Callee, ConsoleArgs, Constant, FuncId, LocalId, Operand, Place, Rvalue, Statement,
+    Terminator,
 };
 
 use super::context::LoweringCtx;
@@ -1200,17 +1201,19 @@ impl LoweringCtx<'_> {
             return Err(self.error("callee has an unknown symbol", Some(expr.span)));
         };
         let console = match name {
-            smelt_hir::CONSOLE_LOG_SYMBOL => Some((false, false)),
-            smelt_hir::CONSOLE_ERROR_SYMBOL => Some((true, false)),
-            smelt_hir::CONSOLE_FORMAT_SYMBOL => Some((false, true)),
-            smelt_hir::CONSOLE_ERROR_FORMAT_SYMBOL => Some((true, true)),
+            smelt_hir::CONSOLE_LOG_SYMBOL => Some((false, ConsoleArgs::Printed)),
+            smelt_hir::CONSOLE_ERROR_SYMBOL => Some((true, ConsoleArgs::Printed)),
+            smelt_hir::CONSOLE_FORMAT_SYMBOL => Some((false, ConsoleArgs::Format)),
+            smelt_hir::CONSOLE_ERROR_FORMAT_SYMBOL => Some((true, ConsoleArgs::Format)),
+            smelt_hir::CONSOLE_SPREAD_SYMBOL => Some((false, ConsoleArgs::Spread)),
+            smelt_hir::CONSOLE_ERROR_SPREAD_SYMBOL => Some((true, ConsoleArgs::Spread)),
             _ => None,
         };
-        if let Some((stderr, format)) = console {
+        if let Some((stderr, args)) = console {
             Ok(Callee::Builtin(BuiltinFn::ConsoleLog {
                 absent: AbsentSpelling::of(self.source_language(expr.span)),
                 stderr,
-                format,
+                args,
             }))
         } else if name == smelt_hir::CONSOLE_WRITE_SYMBOL {
             Ok(Callee::Builtin(BuiltinFn::ConsoleWrite))

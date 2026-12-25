@@ -204,6 +204,9 @@ pub(crate) struct InspectedInstance {
     /// The subclasses whose cell a base class's handle can hold, each drawn as
     /// itself.
     pub subclasses: Vec<InspectedSubclass>,
+    /// The statements by which the instance converts itself under a format
+    /// directive (`FunctionEmitter::own_conversion_text`).
+    pub conversions: String,
 }
 
 /// One subclass a base class's handle can hold ([`InspectedInstance`]).
@@ -220,6 +223,7 @@ impl InspectedInstance {
         Self {
             constructor: format!("{constructor:?}"),
             subclasses: Vec::new(),
+            conversions: String::new(),
         }
     }
 
@@ -295,7 +299,11 @@ pub(crate) fn struct_impl_text(
         "self"
     };
     let constructor = &instance.constructor;
-    let mut text = format!("\n{}", instance.as_subclass_text(generics));
+    let mut text = format!(
+        "\n{}{}",
+        instance.as_subclass_text(generics),
+        instance.conversions
+    );
     if live {
         text.push_str("        if smelt_live_is_open(&self.0) { return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }\n");
     }

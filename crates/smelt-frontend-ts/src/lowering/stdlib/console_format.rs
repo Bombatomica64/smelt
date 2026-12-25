@@ -10,6 +10,9 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::body_arena::BodyArena;
+use crate::lowering::erasure::NotNewErasure;
+use crate::lowering::expr::array_literals::SpreadPiece;
+use crate::lowering::spread_arguments::CallArg;
 use crate::lowering::to_primitive::PrimitiveHint;
 use smelt_hir::{
     BinOp, Body, ConsoleDirective, Expr, ExprId, ExprKind, Literal, PrimitiveCastOp, Span, Type,
@@ -176,6 +179,66 @@ impl ModuleBuilder<'_> {
         };
         let printing = self.console_item_call(symbol, printed, span, body);
         Ok(Self::finish_block(block, printing, ty, span, body))
+    }
+
+    /// `console.log(a, ...rest)`: one call with the list of its arguments, whose
+    /// first may be the format. A tuple is as many arguments as it has elements.
+    pub(super) fn spread_console_call(
+        &mut self,
+        stderr: bool,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        body: &mut Body,
+    ) -> Result<ExprId, SmeltError> {
+        let mut pieces = Vec::new();
+        for argument in self.expanded_call_arguments(&call.arguments, body)? {
+            pieces.push(match argument {
+                CallArg::UnexpandedSpread(spread) => {
+                    SpreadPiece::Spread(self.spread_operand(spread, body)?, spread.span)
+                }
+                CallArg::Source(_) | CallArg::Lowered(_) => {
+                    let value = self.lower_call_arg(argument, None, body)?;
+                    SpreadPiece::Item(self.inspected_value(body, value))
+                }
+            });
+        }
+        let span = self.span(call.span.start, call.span.end);
+        if pieces
+            .iter()
+            .all(|piece| matches!(piece, SpreadPiece::Item(_)))
+        {
+            let args = pieces
+                .into_iter()
+                .map(|piece| match piece {
+                    SpreadPiece::Item(value) | SpreadPiece::Spread(value, _) => (value, call.span),
+                })
+                .collect();
+            return self.formatted_console_call(stderr, args, span, body);
+        }
+        let mut items = Vec::new();
+        for piece in &pieces {
+            let ty = match piece {
+                SpreadPiece::Spread(value, _) => {
+                    self.array_spread_item_type(&[(*value, true)], body, None)
+                }
+                SpreadPiece::Item(value) => Self::expr_ty(body, *value),
+            };
+            items.push(ty);
+        }
+        // not a new erasure: an erased item was recorded where it was decided
+        let unknown = self.unknown_type(NotNewErasure::ErasedUpstream);
+        let item = if items.contains(&unknown) {
+            unknown
+        } else {
+            self.union_of_member_types(&items)
+        };
+        let hint = self.ctx.krate.types.intern(Type::List(item));
+        let list = self.list_from_spread_pieces(&pieces, Some(hint), call.span, body)?;
+        let symbol = if stderr {
+            smelt_hir::CONSOLE_ERROR_SPREAD_SYMBOL
+        } else {
+            smelt_hir::CONSOLE_SPREAD_SYMBOL
+        };
+        Ok(self.console_item_call(symbol, vec![list], span, body))
     }
 
     /// An argument printed without a directive.

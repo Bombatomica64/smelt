@@ -4,24 +4,144 @@
 //! conversion of its argument, and what is left here is the text of one argument
 //! under one directive ([`FunctionEmitter::console_directive`]). A format only the
 //! running program knows is applied by the runtime (`smelt_console_format`), which
-//! gets each argument by reference as a `SmeltFormatArg` and asks it for a text
-//! only where the format has a directive for it.
+//! gets each argument as a `SmeltFormatArg`: a primitive as itself, anything else
+//! by reference.
+//!
+//! No value is erased for it. A record, list or class is drawn and converted
+//! (`%j`, `%d`) by the walk `console.log` draws it with, `SmeltInspect`, in a
+//! style of its own (`SmeltInspectStyle`), so a program without erased values
+//! stays one. Only what `console.log` itself prints erased is erased here.
 
 use super::console_inspect::is_printed_scalar;
 use super::{EmitError, FunctionEmitter};
 use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 use smelt_hir::{Absence, ConsoleDirective, Type, TypeId, TypeInterner};
-use smelt_mir::{AbsentSpelling, Operand, Place};
+use smelt_mir::{AbsentSpelling, HirOrigin, Mir, MirClass, MirFunction, Operand, Place};
 
-/// Whether the runtime writes a `ty` under every directive without erasing it
-/// (`impl SmeltFormatArg`): a primitive, or an optional of one.
+/// Whether the runtime formats every value of `ty` as a primitive: one, or an
+/// optional or a union of them.
 pub(crate) fn is_format_scalar(types: &TypeInterner, ty: TypeId) -> bool {
-    let scalar = |found: &Type| is_printed_scalar(found) || matches!(found, Type::BigInt);
     match types.get(ty) {
-        Some(Type::Optional(inner, _)) => types.get(*inner).is_some_and(scalar),
-        Some(found) => scalar(found),
+        Some(Type::Optional(inner, _)) => is_format_scalar(types, *inner),
+        Some(Type::Union(arms)) => arms.iter().all(|arm| is_format_scalar(types, *arm)),
+        Some(found) => is_printed_scalar(found) || matches!(found, Type::BigInt),
         None => false,
+    }
+}
+
+/// Whether a `ty` is one object under every directive: `%s`, `%j`, `%O` and
+/// `%o` draw it by one call, without a `SmeltFormatArg`.
+pub(crate) fn is_format_object(types: &TypeInterner, ty: TypeId) -> bool {
+    matches!(
+        types.get(ty),
+        Some(
+            Type::List(_)
+                | Type::Tuple(_)
+                | Type::Set(_)
+                | Type::Dict(..)
+                | Type::JsMap(..)
+                | Type::Class { .. }
+        )
+    )
+}
+
+/// Whether `directive` draws an [object](is_format_object) by one call.
+pub(crate) const fn is_drawn_directive(directive: ConsoleDirective) -> bool {
+    matches!(
+        directive,
+        ConsoleDirective::Text
+            | ConsoleDirective::Object
+            | ConsoleDirective::Hidden
+            | ConsoleDirective::Json
+    )
+}
+
+/// The name of a `[Symbol.toPrimitive]` method.
+const TO_PRIMITIVE: &str = smelt_stdlib::runtime_symbols::markers::SMELT_SYMBOL_TO_PRIMITIVE;
+
+/// A method by which an instance of a class converts itself under a directive.
+pub(crate) struct OwnConversion<'mir> {
+    /// Its source name.
+    name: &'static str,
+    /// The method.
+    pub(crate) function: &'mir MirFunction,
+    /// The call is not one the inspect walk can make: it goes through the
+    /// instance's erased form.
+    pub(crate) erased: bool,
+}
+
+/// The conversions of the instances of `class`, in the order they are asked.
+pub(crate) fn own_conversions<'mir>(mir: &'mir Mir, class: &MirClass) -> Vec<OwnConversion<'mir>> {
+    let methods = crate::classes::effective_class_methods(mir, class)
+        .into_iter()
+        .filter_map(|id| mir.functions.get(usize::try_from(id.0).ok()?))
+        .collect::<Vec<_>>();
+    [TO_PRIMITIVE, "toJSON", "valueOf", "toString"]
+        .into_iter()
+        .filter_map(|name| {
+            let function = methods
+                .iter()
+                .copied()
+                .find(|function| method_source_name(mir, function) == Some(name))?;
+            let types = &mir.types;
+            let arguments = function
+                .params
+                .iter()
+                .skip(1)
+                .map(|param| crate::classify::declared_local_type(&function.locals, *param))
+                .collect::<Vec<_>>();
+            let takes = if name == "toJSON" {
+                matches!(arguments.as_slice(), [] | [Some(_)])
+                    && arguments
+                        .iter()
+                        .flatten()
+                        .all(|ty| types.get(*ty) == Some(&Type::String))
+            } else {
+                arguments.is_empty()
+            };
+            let answers = if name == "toJSON" {
+                !crate::classes::type_holds_function(
+                    mir,
+                    function.return_ty,
+                    crate::classes::NominalStorage::Followed,
+                )
+            } else {
+                is_format_scalar(types, function.return_ty)
+            };
+            let plain = function.type_params.is_empty()
+                && !function.is_async
+                && !function.is_generator
+                && function.rest.is_none();
+            Some(OwnConversion {
+                name,
+                function,
+                erased: name == TO_PRIMITIVE || !(takes && answers && plain),
+            })
+        })
+        .collect()
+}
+
+/// The source name of a class method.
+fn method_source_name<'mir>(mir: &'mir Mir, function: &MirFunction) -> Option<&'mir str> {
+    let HirOrigin::ClassMethod { method, .. } = function.origin else {
+        return None;
+    };
+    mir.names.get(method).or_else(|| mir.symbols.get(method))
+}
+
+/// One argument of a formatted call.
+struct FormatArg {
+    /// What the argument borrows, when that has to be made for it.
+    made: Option<String>,
+    /// The `SmeltFormatArg`.
+    value: String,
+}
+
+impl FormatArg {
+    /// `value`, which borrows the argument itself.
+    const fn of(value: String) -> Self {
+        Self { made: None, value }
     }
 }
 
@@ -33,126 +153,132 @@ impl FunctionEmitter<'_> {
         stderr: bool,
         args: &[Operand],
     ) -> Result<super::call::RenderedCall, EmitError> {
-        self.context.mark_console_inspect_used();
-        let rendered = args
-            .iter()
-            .enumerate()
-            .map(|(place, arg)| self.format_arg(arg, place == 0))
-            .collect::<Result<Vec<_>, _>>()?
-            .join(", ");
+        let mut setup = String::new();
+        let mut values = Vec::with_capacity(args.len());
+        for (place, arg) in args.iter().enumerate() {
+            let held = self.operand_reference(arg)?;
+            let formatted =
+                self.format_arg(&held, self.operand_ty(arg)?, &format!("&smelt_arg_{place}"))?;
+            if let Some(made) = formatted.made {
+                setup.push_str(&format!("let smelt_arg_{place} = {made}; "));
+            }
+            values.push(formatted.value);
+        }
         Ok(RustExpr::atom(format!(
-            "{{ smelt_console_format({stderr}, &[{rendered}]); }}"
+            "{{ {setup}smelt_console_format({stderr}, &[{}]); }}",
+            values.join(", ")
         ))
         .into())
     }
 
-    /// `operand` as a `&dyn SmeltFormatArg`; the `first` one may be the format.
-    fn format_arg(&self, operand: &Operand, first: bool) -> Result<String, EmitError> {
-        let ty = self.operand_ty(operand)?;
-        match self.mir.types.get(ty) {
-            Some(Type::None(Absence::Null)) => {
-                return Ok("&SmeltFormatNullable::<()>(&None)".to_owned());
-            }
-            Some(Type::None(_)) => return Ok("&()".to_owned()),
-            _ => {}
-        }
-        if is_format_scalar(&self.mir.types, ty) {
-            return self.scalar_format_arg(operand, ty);
-        }
-        let held = self.operand_reference(operand)?;
-        if matches!(self.mir.types.get(ty), Some(Type::Unknown)) {
-            return Ok(held);
-        }
-        let inspectable = self.type_is_console_inspectable(ty);
-        if let Some(shown) = self.typed_format_arg(ty, &held) {
-            return Ok(match self.format_text_of(ty, &held).filter(|_| first) {
-                Some(text) => format!("&SmeltFormatFirst({shown}, {text})"),
-                None => shown,
-            });
-        }
-        let erased = self
-            .erase_rendered(&RustExpr::path("smelt_value"), ty)?
-            .into_string();
-        let plain = if inspectable {
-            self.console_text_of(ty, "smelt_value")?
-        } else {
-            let own = self.erase_rendered(&RustExpr::path("smelt_value").cloned_value(), ty)?;
-            if self.console_draws_erased(ty) {
-                format!("SmeltInspect::smelt_console_text(&{})", own.tight())
-            } else {
-                format!("{}.to_string()", own.tight())
-            }
+    /// `console.log(...args)`: [`Self::console_format_call`] of the elements of
+    /// one list.
+    pub(super) fn console_spread_call(
+        &self,
+        stderr: bool,
+        args: &[Operand],
+    ) -> Result<super::call::RenderedCall, EmitError> {
+        let [list] = args else {
+            return Err(EmitError::new("a spread console call takes one list"));
         };
-        let rust_type = self.rendered_type(ty)?;
-        Ok(format!(
-            "&SmeltFormatObject {{ value: {held}, plain: |smelt_value: &{rust_type}| {plain}, erased: |smelt_value: {rust_type}| {erased} }}"
+        let Some(&Type::List(item)) = self.mir.types.get(self.operand_ty(list)?) else {
+            return Err(EmitError::new("a spread console call takes a list"));
+        };
+        let arg = self.format_arg("smelt_value", item, "smelt_arg")?;
+        let (made, each) = match arg.made {
+            Some(made) => (
+                format!(
+                    "let smelt_made = smelt_args.iter().map(|smelt_value| {made}).collect::<Vec<_>>(); "
+                ),
+                "zip(&smelt_made).map(|(smelt_value, smelt_arg)|",
+            ),
+            None => (String::new(), "map(|smelt_value|"),
+        };
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_list = {}; let smelt_args = smelt_list.borrow(); {made}smelt_console_format({stderr}, &smelt_args.iter().{each} {}).collect::<Vec<_>>()); }}",
+            self.operand_expr(list)?.into_string(),
+            arg.value
         ))
+        .into())
     }
 
-    /// `operand` of the scalar type `ty` (`is_format_scalar`) as an argument. The
-    /// runtime formats a JavaScript number, whatever integer holds it.
-    fn scalar_format_arg(&self, operand: &Operand, ty: TypeId) -> Result<String, EmitError> {
-        let int = |found: TypeId| matches!(self.mir.types.get(found), Some(Type::Int));
-        if int(ty) {
-            let value = self.operand_expr(operand)?;
-            return Ok(format!("&({} as f64)", value.delimited()));
+    /// The `SmeltFormatArg` of the value of type `ty` that `held` refers to;
+    /// `name` refers to what has to be made for it.
+    fn format_arg(&self, held: &str, ty: TypeId, name: &str) -> Result<FormatArg, EmitError> {
+        if self.renders_erased(ty).unwrap_or(false) {
+            return Ok(FormatArg::of(format!("SmeltFormatArg::of({held})")));
         }
-        let held = self.operand_reference(operand)?;
-        Ok(match self.mir.types.get(ty) {
-            Some(&Type::Optional(inner, absence)) => {
-                let value = if int(inner) {
-                    format!(
-                        "&{}.map(|smelt_value| smelt_value as f64)",
-                        held.trim_start_matches('&')
-                    )
-                } else {
-                    held
-                };
-                match absence {
-                    Absence::Null => format!("&SmeltFormatNullable({value})"),
-                    Absence::Undefined => value,
-                }
-            }
-            _ => held,
+        if is_format_scalar(&self.mir.types, ty) {
+            return Ok(FormatArg::of(self.format_value(held, ty, None)));
+        }
+        self.context.mark_console_inspect_used();
+        if !self.type_is_console_inspectable(ty) {
+            let own = RustExpr::path(held.trim_start_matches('&')).cloned_value();
+            return Ok(FormatArg {
+                made: Some(self.erase_rendered(&own, ty)?.into_string()),
+                value: format!("SmeltFormatArg::of({name})"),
+            });
+        }
+        Ok(match self.console_inspector(ty)? {
+            Some(inspector) => FormatArg {
+                made: Some(format!(
+                    "SmeltInspectWith {{ value: {held}, inspect: &{inspector} }}"
+                )),
+                value: self.format_value(held, ty, Some(name)),
+            },
+            None => FormatArg::of(self.format_value(held, ty, None)),
         })
     }
 
-    /// `held` of type `ty` as an argument drawn by the impls of its own type;
-    /// `None` where they do not say its text (`emitter::absent_value`).
-    fn typed_format_arg(&self, ty: TypeId, held: &str) -> Option<String> {
-        let own = |found: TypeId| {
-            self.type_is_console_inspectable(found) && !self.needs_inspector(found, &[])
-        };
-        if own(ty) {
-            return Some(format!("&SmeltFormatValue({held})"));
-        }
+    /// `held` of type `ty` as a `SmeltFormatArg`: the primitive it holds, or the
+    /// value itself, drawn by `drawer` where its own impl would draw it wrong.
+    fn format_value(&self, held: &str, ty: TypeId, drawer: Option<&str>) -> String {
+        let own = held
+            .strip_prefix('&')
+            .map_or_else(|| format!("*{held}"), str::to_owned);
+        let whole = || format!("SmeltFormatArg::Value({})", drawer.unwrap_or(held));
         match self.mir.types.get(ty) {
-            Some(&Type::Optional(inner, Absence::Null)) if own(inner) => Some(format!(
-                "&SmeltFormatNullable(&{}.as_ref().map(SmeltFormatValue))",
-                held.trim_start_matches('&')
-            )),
-            _ => None,
+            Some(Type::None(absence)) => absent_arg(*absence).to_owned(),
+            Some(Type::Bool) => format!("SmeltFormatArg::Bool({own})"),
+            Some(Type::Float) => format!("SmeltFormatArg::Number({own})"),
+            Some(Type::Int) => format!("SmeltFormatArg::Number({own} as f64)"),
+            Some(Type::FixedInt(_)) => format!("SmeltFormatArg::Number(f64::from({own}))"),
+            Some(Type::String) => format!("SmeltFormatArg::Text({held})"),
+            Some(Type::BigInt) => format!("SmeltFormatArg::BigInt({held})"),
+            Some(&Type::Optional(inner, absence)) => format!(
+                "match {held} {{ Some(smelt_value) => {}, None => {} }}",
+                self.format_value("smelt_value", inner, drawer),
+                absent_arg(absence)
+            ),
+            Some(Type::Union(_)) => {
+                let Some(members) = self.concrete_union_members(ty) else {
+                    return whole();
+                };
+                let name = self.context.union_name(self.mir, ty);
+                let mut arms = members
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, member)| is_format_scalar(&self.mir.types, **member))
+                    .map(|(index, member)| {
+                        format!(
+                            "{name}::M{index}(smelt_value) => {}",
+                            self.format_value("smelt_value", *member, None)
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                if arms.is_empty() {
+                    return whole();
+                }
+                if arms.len() < members.len() {
+                    arms.push(drawer.map_or_else(
+                        || "smelt_value => SmeltFormatArg::Value(smelt_value)".to_owned(),
+                        |_| format!("_ => {}", whole()),
+                    ));
+                }
+                format!("match {held} {{ {} }}", arms.join(", "))
+            }
+            _ => whole(),
         }
-    }
-
-    /// The string `held` holds where its type `ty` is a union with a string arm.
-    fn format_text_of(&self, ty: TypeId, held: &str) -> Option<String> {
-        let mut union = ty;
-        let mut layers = 0_usize;
-        while let Some(&Type::Optional(inner, _)) = self.mir.types.get(union) {
-            union = inner;
-            layers = layers.saturating_add(1);
-        }
-        let arm = self
-            .concrete_union_members(union)?
-            .iter()
-            .position(|member| self.mir.types.get(*member) == Some(&Type::String))?;
-        Some(format!(
-            "if let {}{}::M{arm}(smelt_text){} = {held} {{ Some(smelt_text) }} else {{ None }}",
-            "Some(".repeat(layers),
-            self.context.union_name(self.mir, union),
-            ")".repeat(layers)
-        ))
     }
 
     /// A reference to `operand`: a local by its name, without the clone a value
@@ -178,65 +304,114 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
     ) -> Result<RustExpr, EmitError> {
         let ty = self.operand_ty(operand)?;
-        let text = if is_format_scalar(&self.mir.types, ty) && directive == ConsoleDirective::Text {
+        if is_format_scalar(&self.mir.types, ty) && directive == ConsoleDirective::Text {
             let (format, value) = self.console_arg(operand, AbsentSpelling::Undefined)?;
-            format!("format!(\"{format}\", {value})")
-        } else if let Some(drawn) = self.drawn_directive(directive, operand, ty)? {
-            drawn
-        } else {
-            self.context.mark_console_inspect_used();
-            format!(
-                "SmeltFormatArg::smelt_directive({}, {:?})",
-                self.format_arg(operand, false)?,
-                directive.letter()
-            )
+            return Ok(RustExpr::chain(
+                self.text_from_string(&format!("format!(\"{format}\", {value})")),
+            ));
+        }
+        let arg = self.format_arg(&self.operand_reference(operand)?, ty, "&smelt_arg")?;
+        let drawn = arg
+            .value
+            .strip_prefix("SmeltFormatArg::Value(")
+            .and_then(|rest| rest.strip_suffix(')'))
+            .filter(|_| is_format_object(&self.mir.types, ty));
+        let converted = match (directive, drawn) {
+            (ConsoleDirective::Text, Some(value)) => {
+                format!("smelt_inspect_styled({value}, SmeltInspectStyle::Shallow)")
+            }
+            (ConsoleDirective::Object, Some(value)) => {
+                format!("smelt_inspect_styled({value}, SmeltInspectStyle::Console)")
+            }
+            (ConsoleDirective::Hidden, Some(value)) => {
+                format!("smelt_inspect_styled({value}, SmeltInspectStyle::Hidden)")
+            }
+            (ConsoleDirective::Json, Some(value)) => format!("smelt_inspect_json({value})"),
+            _ => format!("({}).directive({:?})", arg.value, directive.letter()),
+        };
+        let text = match arg.made {
+            Some(made) => format!("{{ let smelt_arg = {made}; {converted} }}"),
+            None => converted,
         };
         Ok(RustExpr::chain(self.text_from_string(&text)))
     }
 
-    /// `operand` drawn by `util.inspect` at its own type; `None` where the
-    /// directive converts it, or where only its erased value can say what it is.
-    fn drawn_directive(
-        &self,
-        directive: ConsoleDirective,
-        operand: &Operand,
-        ty: TypeId,
-    ) -> Result<Option<String>, EmitError> {
-        let style = match directive {
-            ConsoleDirective::Text => "Shallow",
-            ConsoleDirective::Object => "Console",
-            ConsoleDirective::Hidden => "Hidden",
-            ConsoleDirective::Number
-            | ConsoleDirective::Integer
-            | ConsoleDirective::Float
-            | ConsoleDirective::Json => return Ok(None),
-        };
-        let erased_text = directive == ConsoleDirective::Text
-            && self.context.demand().has(Need::ConsoleFormatObject)
-            && matches!(
-                self.mir.types.get(ty),
-                Some(Type::Unknown | Type::Union(_) | Type::Optional(..) | Type::TypeParam { .. })
-            );
-        if erased_text || !self.type_is_console_inspectable(ty) {
-            return Ok(None);
+    /// The statements by which an instance of `class` converts itself in the
+    /// inspect walk: one per `toJSON`, `valueOf` and `toString` it has.
+    pub(super) fn own_conversion_text(&self, class: &MirClass) -> Result<String, EmitError> {
+        if !self.context.demand().has(Need::InspectStyles) {
+            return Ok(String::new());
         }
-        self.context.mark_console_inspect_used();
-        let value = self.operand_reference(operand)?;
-        if is_format_scalar(&self.mir.types, ty) {
-            return Ok(Some(match self.console_inspector(ty)? {
-                Some(inspector) => {
-                    format!("({inspector})({value}, &mut SmeltInspectContext::default(), 0)")
-                }
-                None => format!(
-                    "SmeltInspect::smelt_inspect({value}, &mut SmeltInspectContext::default(), 0)"
-                ),
-            }));
+        let conversions = own_conversions(self.mir, class);
+        if conversions.iter().any(|conversion| conversion.erased) {
+            return Ok("        if ctx.style.converts() || depth == 0 && ctx.style == SmeltInspectStyle::Shallow { return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }\n".to_owned());
         }
-        Ok(Some(match self.console_inspector(ty)? {
-            Some(inspector) => format!(
-                "smelt_inspect_styled(&SmeltInspectWith {{ value: {value}, inspect: &{inspector} }}, SmeltInspectStyle::{style})"
-            ),
-            None => format!("smelt_inspect_styled({value}, SmeltInspectStyle::{style})"),
-        }))
+        conversions
+            .iter()
+            .map(|conversion| self.own_conversion_line(class, conversion))
+            .collect()
     }
+
+    /// One statement of [`Self::own_conversion_text`].
+    fn own_conversion_line(
+        &self,
+        class: &MirClass,
+        conversion: &OwnConversion<'_>,
+    ) -> Result<String, EmitError> {
+        let OwnConversion { name, function, .. } = conversion;
+        let method = match function.origin {
+            HirOrigin::ClassMethod { method, .. } => self.context.names().method(method),
+            _ => None,
+        }
+        .ok_or_else(|| EmitError::new("a class method has no planned name"))?;
+        let key = if function.params.len() > 1 {
+            "JsString::from(ctx.key.as_str())"
+        } else {
+            ""
+        };
+        let instance = if super::literals::method_mutates_this(function)
+            && !self.context.is_reference_class(class.name)
+        {
+            "self.clone()"
+        } else {
+            "self"
+        };
+        let raised = if function.can_throw {
+            ".unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))"
+        } else {
+            ""
+        };
+        let answer = format!("&{instance}.{}({key}){raised}", method.as_str());
+        let drawn = match self.console_inspector(function.return_ty)? {
+            Some(inspector) => format!("({inspector})({answer}, ctx, depth)"),
+            None => format!("SmeltInspect::smelt_inspect({answer}, ctx, depth)"),
+        };
+        Ok(format!(
+            "        if ctx.calls({name:?}, depth) {{ return {drawn}; }}\n"
+        ))
+    }
+}
+
+/// The `SmeltFormatArg` of an absent value.
+const fn absent_arg(absence: Absence) -> &'static str {
+    match absence {
+        Absence::Undefined => "SmeltFormatArg::Undefined",
+        Absence::Null => "SmeltFormatArg::Null",
+    }
+}
+
+/// What the conversions of the program's classes need of the runtime when a
+/// directive may ask for them: whether one goes through the erased form, and
+/// whether one can throw.
+pub(crate) fn conversion_needs(mir: &Mir) -> (bool, bool) {
+    let mut needs = (false, false);
+    for conversion in mir
+        .classes
+        .iter()
+        .flat_map(|class| own_conversions(mir, class))
+    {
+        needs.0 |= conversion.erased;
+        needs.1 |= conversion.function.can_throw;
+    }
+    needs
 }

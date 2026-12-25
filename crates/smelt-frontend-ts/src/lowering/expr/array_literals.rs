@@ -677,7 +677,7 @@ impl ModuleBuilder<'_> {
     /// Lower the operand of `...operand` to the value its elements are read
     /// from: an object to its `[Symbol.iterator]()`, a `Map` to its entries, a
     /// typed-array view or a regex match to its elements.
-    fn spread_operand(
+    pub(in crate::lowering) fn spread_operand(
         &mut self,
         spread: &SpreadElement<'_>,
         body: &mut Body,

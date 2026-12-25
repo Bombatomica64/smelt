@@ -147,14 +147,17 @@ impl ModuleBuilder<'_> {
         member: &oxc::ast::ast::StaticMemberExpression<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let stderr = matches!(member.property.name.as_str(), "warn" | "error");
+        let span = self.span(call.span.start, call.span.end);
+        if Self::call_has_spread_arguments(call) {
+            return self.spread_console_call(stderr, call, body);
+        }
         let mut args = Vec::new();
         for arg in &call.arguments {
             let value = self.argument(arg, body)?;
             let value = self.inspected_value(body, value);
             args.push((value, arg.span()));
         }
-        let stderr = matches!(member.property.name.as_str(), "warn" | "error");
-        let span = self.span(call.span.start, call.span.end);
         self.formatted_console_call(stderr, args, span, body)
     }
 

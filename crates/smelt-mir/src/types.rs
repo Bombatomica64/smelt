@@ -1521,6 +1521,18 @@ pub enum Callee {
     BaseInit(FuncId),
 }
 
+/// How a `console` call reads its arguments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ConsoleArgs {
+    /// Each is printed.
+    Printed,
+    /// The first may be a format string (`"%s: %d"`) that only the running
+    /// program knows. A format written in the call is applied by the frontend.
+    Format,
+    /// As [`Self::Format`], and the one operand is the list of the arguments.
+    Spread,
+}
+
 /// Builtin functions recognized by MIR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BuiltinFn {
@@ -1537,10 +1549,8 @@ pub enum BuiltinFn {
         absent: AbsentSpelling,
         /// Whether it goes to standard error (`console.error`, `console.warn`).
         stderr: bool,
-        /// Whether the first argument may be a format string (`"%s: %d"`) that
-        /// only the running program knows. A format written in the call is
-        /// applied by the frontend.
-        format: bool,
+        /// How the call reads its arguments.
+        args: ConsoleArgs,
     },
     /// Write exact text to stdout.
     ConsoleWrite,

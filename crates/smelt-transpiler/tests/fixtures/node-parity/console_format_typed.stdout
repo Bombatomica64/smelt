@@ -1,0 +1,151 @@
+text text
+42.9 -0
+true
+{ label: 'a"b', kids: [Array] }
+{ a: undefined, b: null } { a: undefined, b: null }
+[ 1, 'two' ]
+[ [Array], [Array] ] []
+[ NaN, Infinity, 1e+21, 0.1, -0 ]
+[ 'x', undefined ]
+{ text: "a\nb\t'\x01é€", long: 'xxxxxxxxxxxxxxxxxxxx' }
+named!
+Plain { x: 1, inner: [Object] }
+Priced { cents: 250 }
+Tagged { tag: 't' }
+Wrapped { tag: 't' }
+Special { x: 1, inner: [Object], more: [Array] }
+[ [Tagged], [Tagged] ]
+{ held: [Wrapped], named: [Named] }
+[ [Named], [Named] ]
+Counted { reads: 0 }
+NaN text
+42.9 -0
+1
+NaN
+NaN { a: undefined, b: null }
+NaN
+NaN []
+NaN
+NaN
+NaN
+NaN
+NaN
+2.5
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN text
+42 -0
+NaN
+NaN
+NaN { a: undefined, b: null }
+1
+1 []
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN text
+42.9 -0
+NaN
+NaN
+NaN { a: undefined, b: null }
+1
+1 []
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+NaN
+"text" text
+42.9 -0
+true
+{"label":"a\"b","kids":[{"label":"c","note":"n","kids":[{"label":"d","kids":[{"label":"e","kids":[]}]}]}]}
+{"b":null} { a: undefined, b: null }
+[1,"two"]
+[[1,2],[3,0]] []
+[null,null,1e+21,0.1,0]
+["x",null]
+{"text":"a\nb\t'\u0001é€","long":"xxxxxxxxxxxxxxxxxxxx"}
+{"x":1}
+{"x":1,"inner":{"deep":1}}
+{"cents":250}
+"<t>"
+{"tag":"t","by":"json"}
+{"x":1,"inner":{"deep":1},"more":[1,2]}
+["<in>","<list>"]
+{"held":{"tag":"in","by":"json"},"named":{"x":1}}
+[{"x":1},{"x":1}]
+{"reads":0}
+'text' text
+42.9 -0
+true
+{ label: 'a"b', kids: [ { label: 'c', note: 'n', kids: [Array] } ] }
+{ a: undefined, b: null } { a: undefined, b: null }
+[ 1, 'two' ]
+[ [ 1, 2 ], [ 3, -0 ] ] []
+[ NaN, Infinity, 1e+21, 0.1, -0 ]
+[ 'x', undefined ]
+{ text: "a\nb\t'\x01é€", long: 'xxxxxxxxxxxxxxxxxxxx' }
+Named { x: 1 }
+Plain { x: 1, inner: { deep: 1 } }
+Priced { cents: 250 }
+Tagged { tag: 't' }
+Wrapped { tag: 't' }
+Special { x: 1, inner: { deep: 1 }, more: [ 1, 2 ] }
+[ Tagged { tag: 'in' }, Tagged { tag: 'list' } ]
+{ held: Wrapped { tag: 'in' }, named: Named { x: 1 } }
+[ Named { x: 1 }, Named { x: 1 } ]
+Counted { reads: 0 }
+'text' text
+42.9 -0
+true
+{
+  label: 'a"b',
+  kids: [
+    {
+      label: 'c',
+      note: 'n',
+      kids: [ { label: 'd', kids: [Array] }, [length]: 1 ]
+    },
+    [length]: 1
+  ]
+}
+{ a: undefined, b: null } { a: undefined, b: null }
+[ 1, 'two', [length]: 2 ]
+[ [ 1, 2, [length]: 2 ], [ 3, -0, [length]: 2 ], [length]: 2 ] []
+[ NaN, Infinity, 1e+21, 0.1, -0, [length]: 5 ]
+[ 'x', undefined, [length]: 2 ]
+{ text: "a\nb\t'\x01é€", long: 'xxxxxxxxxxxxxxxxxxxx' }
+Named { x: 1 }
+Plain { x: 1, inner: { deep: 1 } }
+Priced { cents: 250 }
+Tagged { tag: 't' }
+Wrapped { tag: 't' }
+Special { x: 1, inner: { deep: 1 }, more: [ 1, 2, [length]: 2 ] }
+[ Tagged { tag: 'in' }, Tagged { tag: 'list' }, [length]: 2 ]
+{ held: Wrapped { tag: 'in' }, named: Named { x: 1 } }
+[ Named { x: 1 }, Named { x: 1 }, [length]: 2 ]
+Counted { reads: 0, [next]: [Getter] }
+0
