@@ -119,7 +119,7 @@ impl FunctionEmitter<'_> {
         let (_, descriptor) = self.descriptor_for_field(receiver_ty, field)?;
         let function = self.function_by_id(descriptor.getter?);
         Some(function.map_or(descriptor.read_ty, |getter| {
-            self.source_method_substituted_ty(receiver_ty, getter, getter.return_ty)
+            self.source_method_return_ty(receiver_ty, getter)
         }))
     }
 
@@ -549,7 +549,9 @@ impl FunctionEmitter<'_> {
             )));
             if matches!(
                 self.mir.types.get(dest_ty),
-                Some(Type::Optional(inner, _)) if self.has_dynamic_shape(*inner)
+                Some(Type::Optional(inner, _))
+                    if self.has_dynamic_shape(*inner)
+                        && self.concrete_union_members(*inner).is_none()
             ) {
                 return Ok(RustExpr::chain(format!(
                     "Some({coalesced})",
@@ -1026,7 +1028,7 @@ impl FunctionEmitter<'_> {
                         let scrutinee =
                             self.erase_concrete_union_expr(&index_text.cloned_value(), index_ty)?;
                         RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                            "match {scrutinee} {{ SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Number), scrutinee = scrutinee.delimited()
+                            "match {scrutinee} {{ {smelt_boxed_arm}SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Number), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Number), scrutinee = scrutinee.delimited()
                         )))
                     }
                     _ => RustExpr::atom("f64::NAN"),

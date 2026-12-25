@@ -105,6 +105,7 @@ mod runtime {
     include!("runtime/captures.rs");
     include!("runtime/clock.rs");
     include!("runtime/cycle_collector.rs");
+    include!("runtime/console_format.rs");
     include!("runtime/console_inspect.rs");
     include!("runtime/console_object.rs");
     include!("runtime/conversions.rs");
@@ -143,6 +144,7 @@ mod runtime {
     include!("runtime/number_format.rs");
     include!("runtime/object.rs");
     include!("runtime/object_model.rs");
+    include!("runtime/open_record.rs");
     include!("runtime/prim_set.rs");
     include!("runtime/promise.rs");
     include!("runtime/property_access.rs");
@@ -222,5 +224,16 @@ mod runtime {
         use super::*;
 
         include!("collection_walk_tests.rs");
+    }
+    /// Conversions of erased objects that contain themselves, in the same scope.
+    #[cfg(test)]
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the objects are the ones the test lists, and a bad index is a failed test"
+    )]
+    mod open_records {
+        use super::*;
+
+        include!("open_record_tests.rs");
     }
 }

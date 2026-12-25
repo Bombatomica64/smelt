@@ -1,6 +1,7 @@
 //! Record-shaped coercion: a generated record's crossings to and from the
 //! erased carrier, field by field.
 
+use crate::emitter::SMELT_CALL;
 use crate::rust::RustExpr;
 use std::collections::{HashMap, HashSet};
 
@@ -36,6 +37,7 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
     decode_facts: &[smelt_hir::FieldDecodeFacts],
     identity: Option<smelt_hir::Symbol>,
 ) -> Result<(), EmitError> {
+    let accessors = accessor_conversions(mir, context, scoped_type_params, accessor_owner, fields)?;
     // Genuine dynamic boundary: this impl IS the typed-to-erased crossing, so
     // `smelt-unknown-report` counts its body as a boundary, not as erasure.
     writer.block(
@@ -47,16 +49,25 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                 // is what an object spread, `in` and `Object.keys` observe. A
                 // spread of `{ ...defaults, ...options }` used to copy an
                 // `undefined` over every default the caller left out.
+                let is_accessor = |field: &smelt_mir::MirField| {
+                    accessor_owner
+                        .is_some_and(|owner| accessor_prelude::is_accessor_field(mir, owner, field.name))
+                };
                 let is_presence = |field: &smelt_mir::MirField| {
                     accessor_owner.is_some_and(|owner| {
                         crate::presence_storage::is_presence_field(mir, owner, field.name)
                     })
                 };
-                // A field stored with its presence omits its key exactly when
-                // the record lacks it; a present `undefined` stays.
+                // A field stored with its presence, or as an accessor, omits
+                // its key exactly when the record lacks it; a present
+                // `undefined` stays.
+                let keeps_presence = |field: &smelt_mir::MirField| {
+                    is_presence(field)
+                        || is_accessor(field) && accessor_prelude::holds_undefined(mir, field.ty)
+                };
                 let presence_keys = fields
                     .iter()
-                    .filter(|field| field.visibility.is_own_property() && is_presence(field))
+                    .filter(|field| field.visibility.is_own_property() && keeps_presence(field))
                     .map(|field| {
                         let key = mir
                             .names
@@ -75,12 +86,10 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                 let absent_keys = fields
                     .iter()
                     .filter(|field| {
-                        !is_presence(field)
+                        !keeps_presence(field)
                             && field.visibility.is_own_property()
                             && matches!(mir.types.get(field.ty), Some(Type::Optional(..)))
-                            && decode_facts
-                                .iter()
-                                .any(|facts| facts.name == field.name && facts.may_be_absent)
+                            && field.optional
                     })
                     .map(|field| {
                         mir.names
@@ -144,6 +153,18 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                         .get(field.name)
                         .or_else(|| mir.symbols.get(field.name))
                         .unwrap_or("field");
+                    // An accessor stays one, which every read of the erased
+                    // object runs.
+                    if let Some(conversions) = accessors.get(&field.name) {
+                        let property = accessor_prelude::erased_property_expr(
+                            &RustExpr::path(format!("self.{field_name}")),
+                            &conversions.erase,
+                            accessor_prelude::may_have_setter(mir, field.name)
+                                .then_some(&conversions.recover),
+                        );
+                        fn_writer.line(format!("({key:?}.to_owned(), {}),", property.delimited()));
+                        continue;
+                    }
                     // A field declared `p: T | null` (it admits `null` and can
                     // never be absent) holds `null` when its `Option` is empty,
                     // and its erased view says so: `JSON.stringify` prints
@@ -154,14 +175,8 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                     ) || decode_facts.iter().any(|facts| {
                         facts.name == field.name && facts.admits_null && !facts.may_be_absent
                     });
-                    // An accessor is read by running its getter now: the erased
-                    // view holds the value the property answers at erase time.
                     let field_source = if is_presence(field) {
                         RustExpr::atom(format!("{}.into_value()", RustExpr::path(format!("self.{field_name}")).tight()))
-                    } else if accessor_owner
-                        .is_some_and(|owner| accessor_prelude::is_accessor_field(mir, owner, field.name))
-                    {
-                        RustExpr::atom(format!("({})", accessor_prelude::read_expr(&RustExpr::from(format!("self.{field_name}"))).delimited()))
                     } else {
                         RustExpr::path(format!("self.{field_name}"))
                     };
@@ -188,14 +203,23 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                     .unwrap_or_else(|_| "SmeltUnknown::Null".to_owned());
                     fn_writer.line(format!("({key:?}.to_owned(), {value}),"));
                 }
-                // A class carrying its runtime tag names the class it was
-                // constructed as (`crate::class_identity`), as the inline
-                // erasure does.
-                if identity.is_some_and(|class| context.carries_class_identity(class)) {
+                // The object names the class it was constructed as, as the
+                // inline erasure does (`emitter::coercion::erase`): an upcast
+                // keeps it in the runtime tag (`crate::class_identity`), any
+                // other instance is of the class its type names. A statics
+                // frame is the class value, not an instance.
+                if let Some(class) = identity.and_then(|class| crate::classes::find_class(mir, class))
+                    && class.statics_of.is_none()
+                {
+                    let tag = if context.carries_class_identity(class.name) {
+                        format!("self.{}", crate::class_identity::CLASS_IDENTITY_FIELD)
+                    } else {
+                        let source = mir.names.get(class.name).or_else(|| mir.symbols.get(class.name));
+                        format!("{:?}", source.unwrap_or(name))
+                    };
                     fn_writer.line(format!(
-                        "(\"{}\".to_owned(), SmeltUnknown::String(self.{}.into())),",
+                        "(\"{}\".to_owned(), SmeltUnknown::String({tag}.into())),",
                         smelt_stdlib::runtime_symbols::markers::SMELT_CLASS,
-                        crate::class_identity::CLASS_IDENTITY_FIELD
                     ));
                 }
                 let presence_tests = presence_keys
@@ -449,6 +473,7 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
     presence_owner: Option<smelt_hir::Symbol>,
 ) -> Result<(), EmitError> {
     let functions = function_field_texts(mir, context, scoped_type_params, identity, fields)?;
+    let accessors = accessor_conversions(mir, context, scoped_type_params, presence_owner, fields)?;
     writer.block(
         format!("impl{impl_generics} SmeltFromUnknown for {name}{type_args}"),
         |impl_writer| {
@@ -462,7 +487,15 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                     }
                     fn_writer.line("let mut result = Self::default();");
                     let record_text = name.to_owned();
-                    fn_writer.block("if let SmeltUnknown::Object(object) = value.clone()", |body| {
+                    // A value that is not an object is one of these records only when
+                    // it has the members (`builtin_member_keys`).
+                    let keys = builtin_member_keys(mir, fields);
+                    let head = if keys.is_some() { "" } else { "if let SmeltUnknown::Object(object) = value.clone()" };
+                    fn_writer.block(head, |body| {
+                        if let Some(members) = &keys {
+                            // No program name is in scope here for `object` to hide.
+                            body.line(["let object = ", &record_source_expr(context, &record_text, "&value", members), ";"].concat());
+                        }
                         // The object's own keys the record type does not
                         // declare stay the record's (`crate::json_extras`).
                         if let Some(owner) = presence_owner
@@ -507,35 +540,33 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                                 .get(field.name)
                                 .or_else(|| mir.symbols.get(field.name))
                                 .unwrap_or("field");
-                            let presence = presence_owner.is_some_and(|owner| {
-                                crate::presence_storage::is_presence_field(mir, owner, field.name)
-                            });
+                            let fill = |filled: &mut CodeWriter| {
                             if is_callback_field(mir, field.ty) {
                                 if hidden {
-                                    continue;
+                                    return;
                                 }
                                 if let Some(converted) = functions.get(&field.name) {
                                     emit_function_field(
-                                        body,
+                                        filled,
                                         mir,
                                         "object",
                                         &format!("result.{field_name}"),
                                         key,
                                         field.ty,
                                         converted,
-                                        presence,
+                                        CallbackStorage::of(mir, presence_owner, field.name),
                                         None,
                                     );
                                 }
                                 if let Some(throw) = missing_required_field_throw(mir, &record_text, key, field.ty) {
-                                    body.block(format!("if smelt_erased_member(&object, {key:?}).is_none()"), |absent| {
+                                    filled.block(format!("if smelt_erased_member(&object, {key:?}).is_none()"), |absent| {
                                         absent.line(format!("{throw};"));
                                     });
                                 }
-                                continue;
+                                return;
                             }
                             if !field_recovers_from_unknown(mir, context, field.ty) {
-                                continue;
+                                return;
                             }
                             // Read the SOURCE spelling out of the erased object;
                             // write the sanitized Rust field. See the outbound
@@ -552,7 +583,7 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                             } else {
                                 format!("smelt_erased_member(&object, {key:?})")
                             };
-                            body.block(
+                            filled.block(
                                 format!("if let Some(smelt_field) = {read}"),
                                 |assign| {
                                     let converted = if type_holds_generated_record(mir, field.ty) {
@@ -579,20 +610,195 @@ pub(crate) fn emit_record_from_smelt_unknown_impl(
                             // only observable if one is read, so absence is not a shape mismatch
                             // (es-toolkit's `cloneDeep` spec reads the clone's other members).
                             if let Some(throw) = missing_required_field_throw(mir, &record_text, key, field.ty).filter(|_| !hidden) {
-                                body.block("else", |absent| absent.line(format!("{throw};")));
+                                filled.block("else", |absent| absent.line(format!("{throw};")));
+                            }
+                            };
+                            // A property that is a getter there stays one.
+                            if let Some(conversions) = accessors.get(&field.name) {
+                                let object = RustExpr::atom("&object");
+                                let live = accessor_prelude::of_object_expr(&object, key, conversions);
+                                body.block(format!("if let Some(smelt_live) = {}", live.delimited()), |held| {
+                                    held.line(format!("result.{field_name} = smelt_live;"));
+                                });
+                                body.block("else", fill);
+                            } else {
+                                fill(body);
                             }
                         }
                     });
-                    // `else` of the object test: the value is not a record.
-                    fn_writer.block("else", |absent| {
-                        absent.line(format!("smelt_throw_not_a_record({name:?}, &value);"));
-                    });
+                    if keys.is_none() {
+                        fn_writer.block("else", |absent| {
+                            absent.line(format!("smelt_throw_not_a_record({name:?}, &value);"));
+                        });
+                    }
                     fn_writer.line("result");
                 },
             );
         },
     );
     Ok(())
+}
+
+/// The members a conversion to a record with `fields` reads off a value that is
+/// not an object, or `None` when no such value is one of these records: every
+/// required member has to be one that a string, an array, a number, a function
+/// or a promise has, and at least one member has to be (`{ length: number }`,
+/// not `{ id: number }`). A record with a call slot is a function, whose other
+/// members are its own properties.
+pub(crate) fn builtin_member_keys<'mir>(
+    mir: &'mir Mir,
+    fields: &[smelt_mir::MirField],
+) -> Option<Vec<&'mir str>> {
+    // A private field makes the class nominal: only its own instances fit.
+    if !fields
+        .iter()
+        .all(|field| matches!(field.visibility, smelt_hir::Visibility::Public))
+    {
+        return None;
+    }
+    let members = fields
+        .iter()
+        .map(|field| {
+            let key = mir
+                .names
+                .get(field.name)
+                .or_else(|| mir.symbols.get(field.name))?;
+            // Only a member that may be `undefined` may be missing.
+            let required = !matches!(
+                mir.types.get(field.ty),
+                Some(Type::Optional(_, smelt_hir::Absence::Undefined))
+            );
+            Some((key, required))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let is_a_record_of = |has: &dyn Fn(&str) -> bool| {
+        members.iter().any(|(key, _)| has(key))
+            && members.iter().all(|(key, required)| !required || has(key))
+    };
+    (members.iter().any(|(key, _)| *key == SMELT_CALL)
+        || smelt_stdlib::BUILTIN_VALUE_KINDS
+            .iter()
+            .any(|kind| is_a_record_of(&|key| kind.has_member(key))))
+    .then(|| members.iter().map(|(key, _)| *key).collect())
+}
+
+/// The erased object the record type `record` with the members `keys`
+/// ([`builtin_member_keys`]) is converted from, given `value`, a reference to the
+/// erased value: the object itself, or the members JavaScript reads off any
+/// other value (`smelt_record_source`).
+pub(crate) fn record_source_expr(
+    context: &EmitContext,
+    record: &str,
+    value: &str,
+    keys: &[&str],
+) -> String {
+    context.note_emitted_need(crate::runtime_demand::Need::BuiltinRecord);
+    format!("smelt_record_source({record:?}, {value}, &{keys:?})")
+}
+
+/// The conversions of each accessor field among `fields`, those of the record
+/// `owner`, by name.
+pub(crate) fn accessor_conversions(
+    mir: &Mir,
+    context: &EmitContext,
+    scoped_type_params: &HashSet<smelt_hir::Symbol>,
+    owner: Option<smelt_hir::Symbol>,
+    fields: &[smelt_mir::MirField],
+) -> Result<HashMap<smelt_hir::Symbol, accessor_prelude::AccessorConversions>, EmitError> {
+    let Some(record) = owner else {
+        return Ok(HashMap::new());
+    };
+    fields
+        .iter()
+        .filter(|field| field.visibility.is_own_property())
+        .filter(|field| accessor_prelude::is_accessor_field(mir, record, field.name))
+        .map(|field| {
+            let conversions = accessor_prelude::AccessorConversions {
+                value_ty: FunctionEmitter::rust_type_with_scoped_type_params(
+                    mir,
+                    context,
+                    field.ty,
+                    &TypeSubstitution::lexical(scoped_type_params),
+                )?
+                .to_string(),
+                erase: erased_accessor_value(mir, context, scoped_type_params, record, field),
+                recover: recovered_accessor_value(mir, context, scoped_type_params, field)?,
+            };
+            Ok((field.name, conversions))
+        })
+        .collect()
+}
+
+/// The erased form of `smelt_value`, a value of the accessor field `field` of the
+/// record `owner`.
+fn erased_accessor_value(
+    mir: &Mir,
+    context: &EmitContext,
+    scoped_type_params: &HashSet<smelt_hir::Symbol>,
+    owner: smelt_hir::Symbol,
+    field: &smelt_mir::MirField,
+) -> RustExpr {
+    let value = RustExpr::path("smelt_value");
+    let declares_null = mir
+        .interfaces
+        .iter()
+        .filter(|interface| interface.name == owner)
+        .flat_map(|interface| &interface.decode_facts)
+        .any(|facts| facts.name == field.name && facts.admits_null && !facts.may_be_absent);
+    let erased = match mir.types.get(field.ty) {
+        Some(&Type::Optional(inner, absence))
+            if declares_null || absence == smelt_hir::Absence::Null =>
+        {
+            let present = RustExpr::path("smelt_present");
+            record_field_unknown_expr(mir, &present, inner).map(|erased| {
+                value.postfix(format!(
+                    ".map_or(SmeltUnknown::Null, |smelt_present| {})",
+                    erased.delimited()
+                ))
+            })
+        }
+        _ => erased_function_field_expr(mir, context, scoped_type_params, &value, field.ty)
+            .map_or_else(|| record_field_unknown_expr(mir, &value, field.ty), Ok),
+    };
+    erased.unwrap_or_else(|_| RustExpr::atom("SmeltUnknown::Null"))
+}
+
+/// The value of the accessor field `field` that the erased `smelt_value` stands
+/// for. A type no erased value converts to refuses it.
+fn recovered_accessor_value(
+    mir: &Mir,
+    context: &EmitContext,
+    scoped_type_params: &HashSet<smelt_hir::Symbol>,
+    field: &smelt_mir::MirField,
+) -> Result<RustExpr, EmitError> {
+    let key = mir
+        .names
+        .get(field.name)
+        .or_else(|| mir.symbols.get(field.name))
+        .unwrap_or("field");
+    if let Some(converted) = function_field_text(mir, context, scoped_type_params, None, field)? {
+        let function = match mir.types.get(field.ty) {
+            Some(Type::Optional(..)) => format!(
+                "if smelt_unknown_is_nullish(&smelt_field) {{ None }} else {{ Some({converted}) }}"
+            ),
+            _ => converted,
+        };
+        return Ok(RustExpr::atom(format!(
+            "{{ let smelt_field = smelt_value; {function} }}"
+        )));
+    }
+    Ok(RustExpr::atom(
+        if !field_recovers_from_unknown(mir, context, field.ty) {
+            format!(
+                "{{ drop(smelt_value); smelt_throw_builtin_error(\"TypeError\", {:?}.to_owned()) }}",
+                format!("{key} cannot be read from an untyped value")
+            )
+        } else if is_int32_property(mir, field.ty) {
+            format!("SmeltFromUnknown::smelt_from_property(smelt_value, {key:?})")
+        } else {
+            "SmeltFromUnknown::smelt_from_unknown(smelt_value)".to_owned()
+        },
+    ))
 }
 
 /// Whether a record field holds a callback ([`emit_function_field`]
@@ -604,6 +810,36 @@ pub(crate) fn is_callback_field(mir: &Mir, ty: TypeId) -> bool {
             matches!(mir.types.get(*inner), Some(Type::Function(_)))
         }
         _ => false,
+    }
+}
+
+/// How a record stores a callback field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CallbackStorage {
+    /// The function itself, or an `Option` of it.
+    Plain,
+    /// With its key presence (`crate::presence_storage`).
+    Presence,
+    /// As an accessor (`crate::accessor_prelude`).
+    Accessor,
+}
+
+impl CallbackStorage {
+    /// The storage of field `field` of the record `owner`.
+    pub(crate) fn of(
+        mir: &Mir,
+        owner: Option<smelt_hir::Symbol>,
+        field: smelt_hir::Symbol,
+    ) -> Self {
+        match owner {
+            Some(record) if accessor_prelude::is_accessor_field(mir, record, field) => {
+                Self::Accessor
+            }
+            Some(record) if crate::presence_storage::is_presence_field(mir, record, field) => {
+                Self::Presence
+            }
+            _ => Self::Plain,
+        }
     }
 }
 
@@ -641,8 +877,10 @@ pub(crate) fn function_field_text(
         Some(Type::Optional(inner, _)) => *inner,
         _ => ty,
     };
-    let inherited =
-        class.and_then(|own| crate::classes::inherited_generic_slot(mir, own, field.name));
+    let inherited = class.and_then(|own| {
+        let storing = emitter.nested_slot_level(own, field.name);
+        crate::classes::inherited_generic_slot(mir, own, storing, field.name)
+    });
     let converted = emitter.rendering_a_decided_type(|| match inherited {
         Some((declared, arguments))
             if let Some(Type::Function(function)) = mir.types.get(present(declared)) =>
@@ -724,9 +962,8 @@ pub(crate) fn function_field_texts(
 /// Fills a function-typed record field from an erased object with `converted`,
 /// what [`function_field_text`] answers for it.
 ///
-/// `presence` says the field keeps its key presence
-/// (`crate::presence_storage`): a present key then stays present, whatever it
-/// holds.
+/// `storage` is how the record stores the field; a present key of a field
+/// that keeps its key presence stays present, whatever it holds.
 ///
 /// `whole` names a `bool` of the generated body that is cleared when the object
 /// holds a value here that the field does not take.
@@ -738,24 +975,28 @@ pub(crate) fn emit_function_field(
     key: &str,
     field_ty: TypeId,
     converted: &str,
-    presence: bool,
+    storage: CallbackStorage,
     whole: Option<&str>,
 ) {
-    let filled = match mir.types.get(field_ty) {
-        Some(Type::Optional(..)) if presence => {
-            format!("SmeltPresence::Present(Some({converted}))")
-        }
+    let value = match mir.types.get(field_ty) {
         Some(Type::Optional(..)) => format!("Some({converted})"),
         _ => converted.to_owned(),
     };
+    let filled = match (storage, mir.types.get(field_ty)) {
+        (CallbackStorage::Presence, Some(Type::Optional(..))) => {
+            format!("SmeltPresence::Present({value})")
+        }
+        (CallbackStorage::Accessor, _) => format!("SmeltAccessor::constant({value})"),
+        (CallbackStorage::Plain | CallbackStorage::Presence, _) => value,
+    };
     body.block(format!("if let Some(smelt_field) = {object}.get({key:?})"), |assign| {
-        if presence {
+        if storage == CallbackStorage::Presence {
             assign.line(format!("{place} = SmeltPresence::Present(None);"));
         }
         assign.block("if !smelt_unknown_is_nullish(&smelt_field)", |held| {
-            if let Some(whole) = whole {
+            if let Some(flag) = whole {
                 held.line(format!(
-                    "if !(matches!(smelt_field, SmeltUnknown::Function(_)) || matches!(&smelt_field, SmeltUnknown::Object(smelt_object) if smelt_object.contains_key({:?}))) {{ {whole} = false; }}",
+                    "if !(matches!(smelt_field, SmeltUnknown::Function(_)) || matches!(&smelt_field, SmeltUnknown::Object(smelt_object) if smelt_object.contains_key({:?}))) {{ {flag} = false; }}",
                     smelt_stdlib::runtime_symbols::markers::SMELT_CALL
                 ));
             }
@@ -907,6 +1148,9 @@ pub(crate) fn erased_function_field_expr(
     value_text: &RustExpr,
     ty: TypeId,
 ) -> Option<RustExpr> {
+    if let Some(container) = erased_function_container_expr(mir, context, value_text, ty) {
+        return Some(container);
+    }
     let (optional, function_ty) = match mir.types.get(ty)? {
         Type::Optional(inner, _) => (true, *inner),
         _ => (false, ty),
@@ -992,6 +1236,23 @@ pub(crate) fn erased_function_field_expr(
     })
 }
 
+/// The erased form of a field that is a container of functions
+/// (`hooks: Map<string, Handler>`), where the program shares those with its
+/// erased calls: a live view of the field, as a method called through an erased
+/// value gets and keeps it.
+fn erased_function_container_expr(
+    mir: &Mir,
+    context: &EmitContext,
+    value_text: &RustExpr,
+    ty: TypeId,
+) -> Option<RustExpr> {
+    let shared = context
+        .demand()
+        .has(crate::runtime_demand::Need::ArgumentAliases)
+        && super::super::is_container_of_functions(mir, ty, context.linked_functions());
+    shared.then(|| value_text.postfix(".smelt_shared_erasure()"))
+}
+
 /// Whether a value of `ty` holds a function anywhere inside it.
 fn type_holds_function(mir: &Mir, ty: TypeId) -> bool {
     let mut pending = vec![ty];
@@ -1042,16 +1303,16 @@ pub(crate) fn record_field_unknown_expr(
             value_text = value_text.as_cast_operand()
         )),
         Some(Type::PyInt) => RustExpr::atom(format!(
-            "({value_text}).clone().into_smelt_unknown()",
-            value_text = value_text.delimited()
+            "{value_text}.into_smelt_unknown()",
+            value_text = value_text.cloned_value().tight()
         )),
         Some(Type::BigInt) => RustExpr::atom(format!(
-            "SmeltUnknown::BigInt(({value_text}).clone())",
-            value_text = value_text.delimited()
+            "SmeltUnknown::BigInt({value_text})",
+            value_text = value_text.cloned_value().delimited()
         )),
         Some(Type::Symbol) => RustExpr::atom(format!(
-            "({value_text}).clone().into_smelt_unknown()",
-            value_text = value_text.delimited()
+            "{value_text}.into_smelt_unknown()",
+            value_text = value_text.cloned_value().tight()
         )),
         Some(Type::PropKey) => RustExpr::atom(format!(
             "({value_text}).to_unknown()",

@@ -117,9 +117,9 @@ impl FunctionEmitter<'_> {
                 // The store goes through a class handle, which any binding of it
                 // reaches.
                 Statement::AssignPlace {
-                    value: Rvalue::StoreBack(_),
+                    value: Rvalue::StoreBack(changed),
                     ..
-                } => false,
+                } if self.is_handle(&function.locals, changed) => false,
                 Statement::AssignPlace {
                     place:
                         Place::Field {
@@ -666,10 +666,9 @@ impl FunctionEmitter<'_> {
                 "{place_expr}.into_iter().map(IntoSmeltUnknown::into_smelt_unknown).collect::<SmeltList<_>>()", place_expr = place_expr.cloned_value().tight()
             ))));
         }
-        Ok(place_expr.postfix(self.carrier_format(
-            self.carrier()?,
-            format_args!(".clone().into_smelt_unknown()"),
-        )))
+        Ok(place_expr
+            .cloned_value()
+            .postfix(self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()"))))
     }
 
     /// Returns whether a non-escaping capture must share outer storage.
@@ -978,9 +977,9 @@ impl FunctionEmitter<'_> {
                 // The store goes through a class handle, which any binding of it
                 // reaches.
                 Statement::AssignPlace {
-                    value: Rvalue::StoreBack(_),
+                    value: Rvalue::StoreBack(changed),
                     ..
-                } => false,
+                } if self.is_handle(&closure.locals, changed) => false,
                 Statement::AssignPlace {
                     place:
                         Place::Local(candidate)

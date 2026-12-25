@@ -59,6 +59,26 @@ fn a_generator_demands_its_crate_and_the_carrier() {
     );
 }
 
+/// An array iterator is typed from end to end: holding one carries the state
+/// machine and none of the erased runtime.
+#[test]
+fn a_held_array_iterator_demands_no_carrier() {
+    let demand = demand_of(
+        r"
+function main(): void {
+  const items: string[] = ['a', 'b'];
+  const held = items.values();
+  console.log(held.next().done);
+  for (const item of held) { console.log(item); }
+}
+main();
+",
+    );
+    assert!(demand.has(Need::IteratorResult), "the iterator is held");
+    assert!(!demand.has(Need::Generator), "nothing here has a body");
+    assert!(!demand.has(Need::Unknown), "no erased value exists here");
+}
+
 /// A program with nothing dynamic in it stays out of the carrier entirely.
 #[test]
 fn a_wholly_typed_program_demands_no_carrier() {
@@ -144,6 +164,8 @@ fn every_need_closes_to_a_self_contained_runtime() {
         function_tokens: true,
         cycle_collection: true,
         erased_cycles: true,
+        self_holding_records: true,
+        stand_ins: true,
     };
     let mut failures = Vec::new();
     for need in Need::ALL {
@@ -349,4 +371,27 @@ fn typeof_of_an_optional_demands_the_carrier_only_where_the_value_decides() {
     }
     let decided = "interface C { (): void; tag: string } export function f(c: C | undefined): string { return typeof c; }";
     assert!(demand_of(decided).has(Need::Unknown), "{decided}");
+}
+
+#[test]
+fn only_a_program_that_erases_a_nested_container_carries_its_erasure() {
+    // `counts` erases, but nothing inside it is a container.
+    let stored = source_for(
+        r"
+const rows: number[][] = [[1], [2]];
+const counts: number[] = rows.map((row) => row.length);
+const shown: unknown = counts;
+console.log(shown, rows[0]);
+",
+    );
+    assert!(!stored.contains("SmeltErasure"), "{stored}");
+
+    for erased in [
+        "const shown: unknown = rows;\nconsole.log(shown);",
+        "const kept: unknown[] = [rows];\nconsole.log(kept);",
+        "function show<T>(value: T): void { const shown: unknown = value; console.log(shown); }\nshow(rows);",
+    ] {
+        let source = source_for(&format!("const rows: number[][] = [[1], [2]];\n{erased}\n"));
+        assert!(source.contains("struct SmeltErasure"), "{erased}");
+    }
 }

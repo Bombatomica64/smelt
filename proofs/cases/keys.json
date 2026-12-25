@@ -1,0 +1,12 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "only_checked", "members": ["R", "S"], "uses": [["R", "S"]], "unchecked": [], "deleted": false, "lacked": []},
+    {"name": "decoded", "members": ["R", "S"], "uses": [], "unchecked": ["R"], "deleted": false, "lacked": ["R"]},
+    {"name": "decoded_then_used", "members": ["R", "S", "T"], "uses": [["R", "S"], ["S", "T"]], "unchecked": ["R"], "deleted": false, "lacked": ["R", "S", "T"]},
+    {"name": "not_against_the_use", "members": ["R", "S", "T"], "uses": [["R", "S"], ["S", "T"]], "unchecked": ["S"], "deleted": false, "lacked": ["S", "T"]},
+    {"name": "round_a_cycle", "members": ["R", "S", "T"], "uses": [["R", "S"], ["S", "R"]], "unchecked": ["S"], "deleted": false, "lacked": ["R", "S"]},
+    {"name": "past_a_plain_member", "members": ["R", "P", "T"], "plain": ["P"], "uses": [["R", "P"], ["P", "T"]], "unchecked": ["R"], "deleted": false, "lacked": ["R", "T"]},
+    {"name": "deleted_through_another_type", "members": ["R", "S"], "uses": [["R", "S"]], "unchecked": [], "deleted": true, "lacked": ["R", "S"]}
+  ]
+}

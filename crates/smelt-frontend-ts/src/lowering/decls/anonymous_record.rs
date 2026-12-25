@@ -38,6 +38,9 @@
 //! the cycle of a recursive alias (`{ k: "g"; o: E }` in `type E = { k: "n"; v:
 //! number } | { k: "g"; o: E }`): its structure holds itself, so it is named by
 //! its declaration (`crate::recursive_aliases`), as an interface is.
+//!
+//! An intersection of records is such an object type too, with the properties
+//! of its members (`ty::annotations::record_intersections`).
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -53,11 +56,11 @@ use crate::recursive_aliases::RecursiveLiteral;
 use super::types_iface::StructuralMembers;
 
 /// The struct an object type on the cycle of a recursive alias declares.
-struct RecursiveRecord {
+pub(in crate::lowering) struct RecursiveRecord {
     /// Its name, derived from where it is declared.
-    name: smelt_hir::SynthesizedName,
+    pub(in crate::lowering) name: smelt_hir::SynthesizedName,
     /// The type parameters of the alias, in declaration order.
-    params: Vec<String>,
+    pub(in crate::lowering) params: Vec<String>,
 }
 
 impl ModuleBuilder<'_> {
@@ -109,14 +112,14 @@ impl ModuleBuilder<'_> {
                 let annotation = prop.type_annotation.as_ref()?;
                 Some(self.field_decode_facts(
                     field.name,
-                    prop.optional,
+                    self.member_is_optional(prop),
                     &annotation.type_annotation,
                 ))
             })
             .collect();
         // An object type on the cycle of a recursive alias is the struct of its
         // declaration, so the field that refers back to the alias can name it.
-        let recursive = self.recursive_literal(literal);
+        let recursive = self.recursive_record_at(literal.span, 0);
         Some(match recursive {
             Some(declared) => self.declare_recursive_record(
                 &declared,
@@ -130,9 +133,14 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// The recursive alias `literal` lies on the cycle of, when it is one of
-    /// this module's own type literals.
-    fn recursive_literal(&self, literal: &TSTypeLiteral<'_>) -> Option<RecursiveRecord> {
+    /// The struct of the object type or intersection written at `span`, when it
+    /// is one of this module's own on the cycle of a recursive alias. An
+    /// intersection of unions is several structs, told apart by `arm`.
+    pub(in crate::lowering) fn recursive_record_at(
+        &self,
+        span: oxc::span::Span,
+        arm: usize,
+    ) -> Option<RecursiveRecord> {
         if self.type_origin == TypeOrigin::Respelled {
             return None;
         }
@@ -140,12 +148,15 @@ impl ModuleBuilder<'_> {
             alias,
             path,
             params,
-        } = self.recursive_literals.get(&literal.span.start)?;
+        } = self.recursive_literals.get(&(span.start, span.end))?;
         // The module as the project spells it, the alias and the place inside
         // it: neither where the project lies nor an edit elsewhere in the file
         // renames the struct.
         let mut hasher = DefaultHasher::new();
         (self.ctx.project_relative(&self.path), alias, path).hash(&mut hasher);
+        if arm != 0 {
+            arm.hash(&mut hasher);
+        }
         Some(RecursiveRecord {
             name: smelt_hir::SynthesizedName::new(format!("SmeltRecord{:016x}", hasher.finish())),
             params: params.clone(),
@@ -164,7 +175,7 @@ impl ModuleBuilder<'_> {
     /// The name of the shape its fields spell is recorded as a second name of
     /// it, so the same object type written elsewhere, by the source or by the
     /// checker, is this struct ([`Self::mint_anonymous_record`]).
-    fn declare_recursive_record(
+    pub(in crate::lowering) fn declare_recursive_record(
         &mut self,
         declared: &RecursiveRecord,
         members: StructuralMembers,
@@ -196,7 +207,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Each of `type_params` as the argument that passes it through.
-    fn type_params_as_arguments(
+    pub(in crate::lowering) fn type_params_as_arguments(
         &mut self,
         type_params: &[smelt_hir::TypeParamDef],
     ) -> Vec<smelt_hir::TypeId> {
@@ -219,24 +230,11 @@ impl ModuleBuilder<'_> {
         fields: Vec<Field>,
         decode_facts: Vec<smelt_hir::FieldDecodeFacts>,
     ) -> smelt_hir::TypeId {
-        let minted = self.anonymous_record_name(&fields, &decode_facts);
-        if let Some(declared) = self.ctx.recursive_records.get(minted.as_str()) {
-            return *declared;
-        }
-        let name = self.intern_synthesized_type_name(&minted);
-        let name_text = minted.as_str().to_owned();
-        let span = self.span(0, 0);
-        // The struct is generic over exactly the parameters its fields name;
-        // the reference forwards them, so the enclosing scope binds them.
-        let type_params = self.type_params_mentioned(&fields, span);
-        let args = self.type_params_as_arguments(&type_params);
-        let members = StructuralMembers {
+        self.mint_structural_record(StructuralMembers {
             fields,
             decode_facts,
             ..Default::default()
-        };
-        self.declare_synthesized_interface(name, name_text, type_params, members);
-        self.ctx.krate.types.intern(Type::Class { name, args })
+        })
     }
 
     /// Lower an inline type literal that declares a METHOD to its synthesized
@@ -279,26 +277,36 @@ impl ModuleBuilder<'_> {
         }
         let mut members = StructuralMembers::default();
         self.lower_structural_members(&literal.members, &mut members)?;
-        if let Some(declared) = self.recursive_literal(literal) {
+        if let Some(declared) = self.recursive_record_at(literal.span, 0) {
             return Ok(Some(self.declare_recursive_record(&declared, members)));
         }
+        Ok(Some(self.mint_structural_record(members)))
+    }
+
+    /// The synthesized struct of an object type with `members`, named by its
+    /// structure as [`Self::mint_anonymous_record`] names one of properties
+    /// only.
+    pub(in crate::lowering) fn mint_structural_record(
+        &mut self,
+        members: StructuralMembers,
+    ) -> smelt_hir::TypeId {
         // The struct's fields, method fields included, name its shape and the
         // type parameters it declares; registration adds the same method fields.
         let mut shape = members.fields.clone();
         self.add_interface_method_fields(&mut shape, &members.methods);
         let minted = self.anonymous_record_name(&shape, &members.decode_facts);
         if let Some(declared) = self.ctx.recursive_records.get(minted.as_str()) {
-            return Ok(Some(*declared));
+            return *declared;
         }
         let name = self.intern_synthesized_type_name(&minted);
         let name_text = minted.as_str().to_owned();
         let span = self.span(0, 0);
+        // The struct is generic over exactly the parameters its fields name;
+        // the reference forwards them, so the enclosing scope binds them.
         let type_params = self.type_params_mentioned(&shape, span);
         let args = self.type_params_as_arguments(&type_params);
         self.declare_synthesized_interface(name, name_text, type_params, members);
-        Ok(Some(
-            self.ctx.krate.types.intern(Type::Class { name, args }),
-        ))
+        self.ctx.krate.types.intern(Type::Class { name, args })
     }
 
     /// Derive the generated name of an anonymous record from its structure.

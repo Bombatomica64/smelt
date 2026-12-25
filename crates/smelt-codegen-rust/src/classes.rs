@@ -578,16 +578,24 @@ fn chain_type_substitutions(mir: &Mir, chain: &[&MirClass]) -> Vec<HashMap<Symbo
 /// The type at which a generic base of `owner` declares the property `field` that
 /// `owner` inherits, with the arguments of that base's type parameters in
 /// `owner`'s scope. `None` for a property no generic base declares.
+///
+/// `storing` is the base whose record holds the property when a nested layout
+/// decided it (`FunctionEmitter::nested_slot_level`): a method that `owner`
+/// overrides is one of its own fields too, but its slot is the base's.
 pub(crate) fn inherited_generic_slot(
     mir: &Mir,
     owner: Symbol,
+    storing: Option<Symbol>,
     field: Symbol,
 ) -> Option<(TypeId, HashMap<Symbol, TypeId>)> {
-    let (declaring, slot) = mir.class_mro(owner).into_iter().find_map(|name| {
+    let declared_by = |name: Symbol| {
         let class = find_class(mir, name)?;
         let slot = class.fields.iter().find(|own| own.name == field)?;
         Some((name, slot.ty))
-    })?;
+    };
+    let (declaring, slot) = storing
+        .and_then(declared_by)
+        .or_else(|| mir.class_mro(owner).into_iter().find_map(declared_by))?;
     let arguments = inherited_type_substitution(mir, owner, declaring);
     (declaring != owner && !arguments.is_empty()).then_some((slot, arguments))
 }
@@ -1063,6 +1071,12 @@ pub(crate) fn effective_interface_fields(mir: &Mir, interface: &MirInterface) ->
     fields
 }
 
+/// The field `name` of [`effective_interface_fields`], without the others: a
+/// literal asks for each of its properties.
+pub(crate) fn interface_field(interface: &MirInterface, name: Symbol) -> Option<&MirField> {
+    interface.fields.iter().rfind(|field| field.name == name)
+}
+
 /// The name of the copy of the ancestor method `function` that a `super` call
 /// reaches on a subclass, whose own method of that name is the override.
 ///
@@ -1125,7 +1139,7 @@ pub(crate) fn super_calls(mir: &Mir, layouts: &ClassLayouts) -> Vec<(Symbol, Fun
     for (locals, blocks) in bodies {
         for block in blocks {
             let Some(Terminator::Call {
-                callee: smelt_mir::Callee::Static(function, _),
+                callee: Callee::Static(function, _),
                 args,
                 ..
             }) = &block.terminator

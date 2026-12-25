@@ -44,7 +44,8 @@
 //!   kept beside the cell;
 //! - otherwise a read of `v` at the record's own type throws a `TypeError`. This
 //!   is where the program differs from JavaScript, which hands the string on as
-//!   the `number` its type says: no Rust value of that type is `x`;
+//!   the `number` its type says: no Rust value of that type is `x`. A record in
+//!   place of another record has such a value, a stand-in ([`records`]);
 //! - an assignment at the record's own type puts `v` back in its field;
 //! - a deleted property is missing, not `undefined` and not `null`.
 //!
@@ -55,6 +56,8 @@
     reason = "the plan is shared by classification, the storage emitters and the function emitter"
 )]
 
+pub(crate) mod records;
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use smelt_hir::type_normalize::peel_optional;
@@ -63,8 +66,12 @@ use smelt_mir::stray_properties::{PropertyKey, StrayProperties, only_absence, pr
 use smelt_mir::{Callee, Mir, MirField, Operand, Place, Terminator};
 
 use crate::{
+    EmitError,
+    emitter::{EmitContext, FunctionEmitter},
     generic_bindings::{CalleeTypeParamBindings, substituted_type_id_interning, visit_type_params},
+    generic_lifting::holds_bare_function,
     presence_storage,
+    rust::RustExpr,
     structural_views::{self, FieldAccess, StructuralViews},
 };
 
@@ -252,6 +259,9 @@ pub(crate) struct StrayPlan {
     undeclared: BTreeSet<(u32, u32)>,
     /// Whether a declared property may hold a value its type does not have.
     mistyped: bool,
+    /// The records some of these properties hold, and the types they are seen as
+    /// ([`records`]).
+    records: BTreeSet<u32>,
 }
 
 impl StrayPlan {
@@ -286,6 +296,7 @@ impl StrayPlan {
                     .map(|class| (class.0, field)),
             );
         }
+        plan.find_records(mir, views);
         plan.assert_reads_are_caught(mir);
         plan
     }
@@ -319,7 +330,7 @@ impl StrayPlan {
                 let mut undeclared = instance
                     .fields
                     .iter()
-                    .filter(|field| field.held.is_none())
+                    .filter(|field| field.held.is_none() && field.code.is_none())
                     .peekable();
                 if undeclared.peek().is_none()
                     || !std::iter::once(source)
@@ -378,6 +389,10 @@ impl StrayPlan {
                         .fields
                         .iter()
                         .find(|found| found.name == own.name)?;
+                    // Its own code decides what becomes of a value it is given.
+                    if field.code.is_some() {
+                        return None;
+                    }
                     // A generic source stores the property at each of its own
                     // type arguments.
                     let own_params = structural_views::record_type_params(mir, *source);
@@ -451,6 +466,17 @@ impl StrayPlan {
     /// property `field`.
     pub(crate) fn may_be_undeclared(&self, target: Symbol, field: Symbol) -> bool {
         self.undeclared.contains(&(target.0, field.0))
+    }
+
+    /// The types of the properties a kept value is read, written or stored at.
+    pub(crate) fn kept_types(&self, mir: &Mir) -> Vec<TypeId> {
+        [&self.stored, &self.seen, &self.undeclared]
+            .into_iter()
+            .flatten()
+            .filter_map(|(record, field)| {
+                crate::classify::record_field_type(mir, Symbol(*record), Symbol(*field))
+            })
+            .collect()
     }
 
     /// Whether [`Self::may_be_undeclared`] holds of some property.
@@ -562,8 +588,19 @@ pub(crate) fn typed_cell(mir: &Mir, cell: &str, field: &MirField, write: bool) -
     }
 }
 
-/// The address of a record's cell, where `self` is that cell.
-const OWN_ADDRESS: &str = "::std::ptr::from_ref(self).cast::<()>() as usize";
+/// `value` as a field stores it, with its presence when it is `keyed`.
+fn presented(value: String, keyed: bool) -> String {
+    if keyed {
+        format!("{}::Present({value})", presence_storage::PRESENCE_TYPE)
+    } else {
+        value
+    }
+}
+
+/// The address of a record's cell, `cell` being a reference to it.
+fn address(cell: &str) -> String {
+    format!("::std::ptr::from_ref({cell}).cast::<()>() as usize")
+}
 
 /// The name of the erased value a [`store_method`] tests.
 const ERASED: &str = "smelt_erased";
@@ -597,14 +634,7 @@ pub(crate) fn seen_text(
     take: &str,
     keyed: bool,
 ) -> String {
-    let seen = |value: &str| {
-        format!(
-            "smelt_stray_seen({}, {value}, {}, {}, |smelt_present| {take})",
-            key_text(mir, field),
-            admits(mir, wanted, Absence::Null),
-            admits(mir, wanted, Absence::Undefined)
-        )
-    };
+    let seen = |value: &str| kept_at_text(mir, &key_text(mir, field), value, wanted, take);
     if keyed {
         format!(
             "smelt_stray.map_or({}, |smelt_kept| {}::Present({}))",
@@ -628,11 +658,18 @@ pub(crate) fn replaced_arm(
     keyed: bool,
 ) -> String {
     let undefineds = admits(mir, wanted, Absence::Undefined);
+    let admitted = if holds_bare_function(mir, wanted) {
+        kind_text(mir, "*smelt_kept", wanted)
+    } else {
+        format!(
+            "smelt_stray_admits::<{text}>(smelt_kept, {}, {undefineds})",
+            admits(mir, wanted, Absence::Null)
+        )
+    };
     // Deleted: a view that answers presence says so, another has `undefined`.
     let deleted = !keyed && !undefineds;
     format!(
-        "Some(smelt_stray) if smelt_stray.as_ref().map_or({deleted}, |smelt_kept| !smelt_stray_admits::<{text}>(smelt_kept, {}, {undefineds})) => {placeholder}, ",
-        admits(mir, wanted, Absence::Null)
+        "Some(smelt_stray) if smelt_stray.as_ref().map_or({deleted}, |smelt_kept| !({admitted})) => {placeholder}, "
     )
 }
 
@@ -640,22 +677,148 @@ pub(crate) fn replaced_arm(
 /// `wanted` a copy of the object holds its values at. `take` makes a `wanted` of
 /// the erased `smelt_present`; a value `wanted` does not have throws.
 pub(crate) fn carried_text(mir: &Mir, wanted: TypeId, take: &str) -> String {
+    kept_at_text(
+        mir,
+        "&smelt_key.to_string_lossy()",
+        "smelt_stray",
+        wanted,
+        take,
+    )
+}
+
+/// The erased `value`, kept for the property `key`, at the type `wanted`, which
+/// `take` makes of `smelt_present`; a value `wanted` does not have throws.
+fn kept_at_text(mir: &Mir, key: &str, value: &str, wanted: TypeId, take: &str) -> String {
+    if holds_bare_function(mir, wanted) {
+        return format!(
+            "smelt_stray_seen_as({key}, {value}, |smelt_value| {}, |smelt_present| {take})",
+            kind_text(mir, "*smelt_value", wanted)
+        );
+    }
     format!(
-        "smelt_stray_seen(&smelt_key.to_string_lossy(), smelt_stray, {}, {}, |smelt_present| {take})",
+        "smelt_stray_seen({key}, {value}, {}, {}, |smelt_present| {take})",
         admits(mir, wanted, Absence::Null),
         admits(mir, wanted, Absence::Undefined)
     )
+}
+
+/// A test that the erased `value` is of the kind of the type `ty`, which holds a
+/// bare function and so has no conversion of its own to ask: a set, a map and a
+/// promise of functions are objects.
+fn kind_text(mir: &Mir, value: &str, ty: TypeId) -> String {
+    match mir.types.get(ty) {
+        Some(Type::Optional(inner, absence)) => format!(
+            "(matches!({value}, {}) || {})",
+            absent_text(*absence),
+            kind_text(mir, value, *inner)
+        ),
+        _ => admitted_text(mir, value, ty)
+            .unwrap_or_else(|| format!("matches!({value}, SmeltUnknown::Object(_))")),
+    }
+}
+
+/// How a value crosses between its type and what is kept beside a cell, in an
+/// item that declares the type parameters `scope`.
+///
+/// A type converts by its impls. A function (`Rc<dyn Fn(..)>`) has none that
+/// erases it, so the emitter writes the erasure of a type that holds one; and it
+/// has one that reads it back, `emitter::emit_linked_function_impls`, unless it
+/// is over a type parameter. Either way back gives the function an erased one was
+/// made from.
+pub(crate) struct Crossing<'text> {
+    /// The program.
+    pub(crate) mir: &'text Mir,
+    /// Its emit context.
+    pub(crate) context: &'text EmitContext,
+    /// The type parameters in scope.
+    pub(crate) scope: &'text HashSet<Symbol>,
+}
+
+impl Crossing<'_> {
+    /// Whether an erased value becomes one of type `ty` through the emitter's
+    /// adapters: it holds a function with no conversion of its own, or it is a
+    /// dictionary, which only they read as a view of the object it was
+    /// (`smelt_typed_view`).
+    fn taken_by_adapter(&self, ty: TypeId) -> bool {
+        matches!(self.mir.types.get(ty), Some(Type::Dict(..)))
+            || holds_bare_function(self.mir, ty)
+                && !crate::list_links::function_types(self.mir, ty)
+                    .is_subset(self.context.linked_functions())
+    }
+
+    /// An emitter for text of the item.
+    fn emitter(&self) -> Result<FunctionEmitter<'_>, EmitError> {
+        let host = self
+            .mir
+            .functions
+            .first()
+            .ok_or_else(|| EmitError::new("a kept function needs a function to render in"))?;
+        FunctionEmitter::for_generated_item(self.mir, self.context, host, self.scope.clone())
+    }
+
+    /// `value`, a value of type `ty`, erased: each optional layer's `None` is the
+    /// absence it stands for. A list or a record is kept as the object it is, so
+    /// what a later write does to it is seen by everyone who holds it.
+    pub(crate) fn erased(&self, ty: TypeId, value: &str) -> Result<String, EmitError> {
+        Ok(match self.mir.types.get(ty) {
+            Some(Type::Optional(inner, absence)) => format!(
+                "match {value} {{ None => {}, Some(smelt_present) => {} }}",
+                absent_text(*absence),
+                self.erased(*inner, "smelt_present")?
+            ),
+            _ if holds_bare_function(self.mir, ty) => self
+                .emitter()?
+                .erased_value_text(&RustExpr::path(value), ty)?
+                .into_string(),
+            _ => {
+                if crate::runtime_demand::can_hold_a_container(self.mir, ty) {
+                    self.context
+                        .note_emitted_need(crate::runtime_demand::Need::SharedContainers);
+                }
+                format!("SmeltFromUnknown::smelt_into_shared_unknown({value})")
+            }
+        })
+    }
+
+    /// `value`, an erased value of the type `ty` (`text` as Rust), as that type:
+    /// in each optional layer the one value that is its absence is `None`, the
+    /// other one is not. A record is the object kept, or a stand-in for it
+    /// ([`records`]).
+    pub(crate) fn taken(
+        &self,
+        (ty, text): (TypeId, &str),
+        value: &str,
+    ) -> Result<String, EmitError> {
+        if !matches!(self.mir.types.get(ty), Some(Type::Optional(..)))
+            && let Some(record) = records::Held::of(self.mir, self.context, (ty, text))
+        {
+            return Ok(record.taken(value));
+        }
+        Ok(
+            match (self.mir.types.get(ty), text.strip_prefix("Option<")) {
+                (Some(Type::Optional(inner, absence)), Some(payload)) => format!(
+                    "match {value} {{ {} => None, smelt_present => Some({}) }}",
+                    absent_text(*absence),
+                    self.taken(
+                        (*inner, payload.strip_suffix('>').unwrap_or(payload)),
+                        "smelt_present"
+                    )?
+                ),
+                _ if self.taken_by_adapter(ty) => self
+                    .emitter()?
+                    .typed_value_text(&RustExpr::path(value), ty)?
+                    .into_string(),
+                _ => format!("smelt_view_store({value})"),
+            },
+        )
+    }
 }
 
 /// `.smelt_admitting(...)`, which tells a dictionary view of value type `item`
 /// which of the values its object keeps are `item`'s. Empty when no property of
 /// the program can hold another type's value, and for a type whose values only
 /// its conversion can tell (an erased or generic one).
-pub(crate) fn admitting_text(
-    mir: &Mir,
-    context: &crate::emitter::EmitContext,
-    item: TypeId,
-) -> String {
+pub(crate) fn admitting_text(mir: &Mir, context: &EmitContext, item: TypeId) -> String {
     if !context.strays().mistypes() {
         return String::new();
     }
@@ -696,8 +859,11 @@ fn admits(mir: &Mir, ty: TypeId, absence: Absence) -> bool {
 
 /// One stray-capable property of the cell of a record, seen by a view.
 pub(crate) struct StrayField<'text> {
-    /// The program.
-    pub(crate) mir: &'text Mir,
+    /// How its values cross.
+    pub(crate) crossing: &'text Crossing<'text>,
+    /// The cell, borrowed, in the two accessors. The [`store_method`] has it as
+    /// `self`.
+    pub(crate) cell: &'text str,
     /// The property's name.
     pub(crate) name: Symbol,
     /// The type the record stores it at, and as Rust.
@@ -708,6 +874,9 @@ pub(crate) struct StrayField<'text> {
     pub(crate) stored: &'text str,
     /// Whether the record stores its presence (`crate::presence_storage`).
     pub(crate) source_keyed: bool,
+    /// Whether the record is a class, whose instances have the property from the
+    /// start, `undefined` or not, until it is deleted.
+    pub(crate) always_owned: bool,
     /// Whether the view answers its presence.
     pub(crate) target_keyed: bool,
     /// The view's trait, which names the method when a record has several views.
@@ -717,48 +886,64 @@ pub(crate) struct StrayField<'text> {
 impl StrayField<'_> {
     /// The statement before the field is lent as it is.
     pub(crate) fn before_lent(&self, write: bool) -> String {
-        let key = key_text(self.mir, self.name);
+        let (own, key) = (address(self.cell), key_text(self.crossing.mir, self.name));
         if write {
-            format!("smelt_stray_clear({OWN_ADDRESS}, {key});")
+            format!("smelt_stray_clear({own}, {key});")
         } else {
             format!(
-                "smelt_stray_check({OWN_ADDRESS}, {key}, {});",
-                !may_be_missing(self.mir, self.held.0)
+                "smelt_stray_check({own}, {key}, {});",
+                !may_be_missing(self.crossing.mir, self.held.0)
             )
         }
     }
 
+    /// The field lent to a view of its own type by `read`, or a stand-in for the
+    /// object kept in its place ([`records`]). `None` when it holds no record.
+    pub(crate) fn lent_or_stand_in(&self, read: &str) -> Result<Option<String>, EmitError> {
+        let Crossing { mir, context, .. } = *self.crossing;
+        if records::Held::of(mir, context, self.wanted).is_none() {
+            return Ok(None);
+        }
+        let (own, key) = (address(self.cell), key_text(mir, self.name));
+        Ok(Some(format!(
+            "if let Some(Some(smelt_present @ SmeltUnknown::Object(_))) = smelt_stray_get({own}, {key}) {{ return SmeltFieldRead::Owned({}); }} {} {read}",
+            presented(
+                self.crossing.taken(self.wanted, "smelt_present")?,
+                self.target_keyed
+            ),
+            self.before_lent(false)
+        )))
+    }
+
     /// The property as the view answers it, or as its guard to `write` it starts
     /// ([`replaced_arm`]): what is kept for it, else `seen`.
-    pub(crate) fn current(&self, seen: &str, write: bool) -> String {
+    pub(crate) fn current(&self, seen: &str, write: bool) -> Result<String, EmitError> {
         let replaced = if write {
-            replaced_arm(self.mir, self.wanted, seen, self.target_keyed)
+            replaced_arm(self.crossing.mir, self.wanted, seen, self.target_keyed)
         } else {
             String::new()
         };
-        format!(
-            "match smelt_stray_get({OWN_ADDRESS}, {}) {{ {replaced}Some(smelt_stray) => {}, None => {seen} }}",
-            key_text(self.mir, self.name),
+        Ok(format!(
+            "match smelt_stray_get({}, {}) {{ {replaced}Some(smelt_stray) => {}, None => {seen} }}",
+            address(self.cell),
+            key_text(self.crossing.mir, self.name),
             seen_text(
-                self.mir,
+                self.crossing.mir,
                 self.name,
                 self.wanted.0,
-                &taken_text(self.mir, self.wanted, "smelt_present"),
+                &self.crossing.taken(self.wanted, "smelt_present")?,
                 self.target_keyed
             )
-        )
+        ))
     }
 
-    /// The assignment of `value`, a value of the stored type.
-    fn assign(&self, value: &str) -> String {
-        let present = if self.source_keyed {
-            format!("{}::Present({value})", presence_storage::PRESENCE_TYPE)
-        } else {
-            value.to_owned()
-        };
+    /// The assignment of `value`, a value of the stored type, to the field of `cell`.
+    fn assign(&self, cell: &str, value: &str) -> String {
+        let present = presented(value.to_owned(), self.source_keyed);
         format!(
-            "smelt_stray_clear({OWN_ADDRESS}, {}); ::std::cell::RefCell::borrow_mut(self).{} = {present};",
-            key_text(self.mir, self.name),
+            "smelt_stray_clear({}, {}); ::std::cell::RefCell::borrow_mut({cell}).{} = {present};",
+            address(cell),
+            key_text(self.crossing.mir, self.name),
             self.stored
         )
     }
@@ -767,15 +952,16 @@ impl StrayField<'_> {
     /// `fit` answers it as a `Result`, the stored type's value or the erased
     /// one its field cannot take as it is.
     pub(crate) fn written(&self, get_mut: &str, value: &str, fit: &str) -> String {
+        let cell = self.cell;
         let store = format!("{}::{}", self.view_trait, store_method(get_mut));
         let stored = format!(
-            "let smelt_fit: Result<{}, SmeltUnknown> = {fit}; match smelt_fit {{ Ok(smelt_stored) => {{ {} }}, Err(smelt_other) => {store}(self, smelt_cell, Some(smelt_other)) }}",
+            "let smelt_fit: Result<{}, SmeltUnknown> = {fit}; match smelt_fit {{ Ok(smelt_stored) => {{ {} }}, Err(smelt_other) => {store}({cell}, smelt_cell, Some(smelt_other)) }}",
             self.held.1,
-            self.assign("smelt_stored")
+            self.assign(cell, "smelt_stored")
         );
         if self.target_keyed {
             format!(
-                "match smelt_value {{ {} => {store}(self, smelt_cell, None), {}::Present({value}) => {{ {stored} }} }}",
+                "match smelt_value {{ {} => {store}({cell}, smelt_cell, None), {}::Present({value}) => {{ {stored} }} }}",
                 presence_storage::ABSENT,
                 presence_storage::PRESENCE_TYPE
             )
@@ -786,44 +972,56 @@ impl StrayField<'_> {
 
     /// The [`store_method`] of the cell. `order` answers the object's own keys
     /// from `smelt_cell`.
-    pub(crate) fn store_text(&self, get_mut: &str, order: &str) -> String {
-        let key = key_text(self.mir, self.name);
+    pub(crate) fn store_text(&self, get_mut: &str, order: &str) -> Result<String, EmitError> {
+        let Crossing { mir, context, .. } = *self.crossing;
+        let (own, key) = (address("self"), key_text(mir, self.name));
         let (held, held_text) = self.held;
-        let kept = taken_text(self.mir, self.held, ERASED);
+        let kept = self.crossing.taken(self.held, ERASED)?;
         let removed = if self.source_keyed {
             format!(
-                "smelt_stray_clear({OWN_ADDRESS}, {key}); ::std::cell::RefCell::borrow_mut(self).{} = {};",
+                "smelt_stray_clear({own}, {key}); ::std::cell::RefCell::borrow_mut(self).{} = {};",
                 self.stored,
                 presence_storage::ABSENT
             )
-        } else if may_be_missing(self.mir, held) {
-            self.assign("None")
+        } else if may_be_missing(mir, held) && self.always_owned {
+            // An instance has the key though its field is empty.
+            format!(
+                "{} smelt_stray_remove(&smelt_cell, || {order}, {key});",
+                self.assign("self", "None")
+            )
+        } else if may_be_missing(mir, held) {
+            self.assign("self", "None")
         } else {
             format!("smelt_stray_remove(&smelt_cell, || {order}, {key});")
         };
-        let fits = crate::emitter::live_view::erased_value_is(self.mir, ERASED, held)
-            .unwrap_or_else(|| {
-                match (self.mir.types.get(held), held_text.strip_prefix("Option<")) {
+        let fits = records::instance_test(mir, context, self.held)?
+            .or_else(|| crate::emitter::live_view::erased_value_is(mir, ERASED, held))
+            .or_else(|| holds_bare_function(mir, held).then(|| kind_text(mir, ERASED, held)))
+            .unwrap_or_else(
+                || match (mir.types.get(held), held_text.strip_prefix("Option<")) {
                     (Some(Type::Optional(_, absence)), Some(payload)) => format!(
                         "(matches!({ERASED}, {}) || smelt_stray_fits::<{payload}(&{ERASED}))",
                         absent_text(*absence)
                     ),
                     _ => format!("smelt_stray_fits::<{held_text}>(&{ERASED})"),
-                }
-            });
-        format!(
+                },
+            );
+        Ok(format!(
             "{} {{ match smelt_value {{ Some({ERASED}) if {fits} => {{ let smelt_stored: {held_text} = {kept}; {} }}, Some({ERASED}) => smelt_stray_put(&smelt_cell, || {order}, {key}, {ERASED}), None => {{ {removed} }} }} }}",
             store_signature(get_mut),
-            self.assign("smelt_stored")
-        )
+            self.assign("self", "smelt_stored")
+        ))
     }
 }
 
 /// A property a view declares optional and the record of the cell does not
 /// declare: what the object has of it is kept beside the cell.
 pub(crate) struct AbsentField<'text> {
-    /// The program.
-    pub(crate) mir: &'text Mir,
+    /// How its values cross.
+    pub(crate) crossing: &'text Crossing<'text>,
+    /// The cell, borrowed, in the two accessors. The [`store_method`] has it as
+    /// `self`.
+    pub(crate) cell: &'text str,
     /// The property's name.
     pub(crate) name: Symbol,
     /// The type the view answers it at, and as Rust.
@@ -837,90 +1035,66 @@ pub(crate) struct AbsentField<'text> {
 impl AbsentField<'_> {
     /// The property as the view answers it, or as its guard to `write` it starts
     /// ([`replaced_arm`]); `kept` when the object may hold a value for it.
-    pub(crate) fn current(&self, kept: bool, write: bool) -> String {
+    pub(crate) fn current(&self, kept: bool, write: bool) -> Result<String, EmitError> {
         let absent = if self.keyed {
             presence_storage::ABSENT
         } else {
             "None"
         };
         if !kept {
-            return absent.to_owned();
+            return Ok(absent.to_owned());
         }
-        let take = taken_text(self.mir, self.wanted, "smelt_present");
+        let take = self.crossing.taken(self.wanted, "smelt_present")?;
         let replaced = if write {
-            replaced_arm(self.mir, self.wanted, absent, self.keyed)
+            replaced_arm(self.crossing.mir, self.wanted, absent, self.keyed)
         } else {
             String::new()
         };
-        format!(
-            "match smelt_stray_get({OWN_ADDRESS}, {}) {{ {replaced}Some(smelt_stray) => {}, None => {absent} }}",
-            key_text(self.mir, self.name),
-            seen_text(self.mir, self.name, self.wanted.0, &take, self.keyed)
-        )
+        Ok(format!(
+            "match smelt_stray_get({}, {}) {{ {replaced}Some(smelt_stray) => {}, None => {absent} }}",
+            address(self.cell),
+            key_text(self.crossing.mir, self.name),
+            seen_text(
+                self.crossing.mir,
+                self.name,
+                self.wanted.0,
+                &take,
+                self.keyed
+            )
+        ))
     }
 
     /// The statements keeping `smelt_value`, which the view was assigned.
     /// Without `leaves` the program has no such write.
-    pub(crate) fn written(&self, get_mut: &str, leaves: bool) -> String {
+    pub(crate) fn written(&self, get_mut: &str, leaves: bool) -> Result<String, EmitError> {
         if !leaves {
-            return format!(
+            return Ok(format!(
                 "let _ = smelt_value; unreachable!(\"no view writes {{}}\", {})",
-                key_text(self.mir, self.name)
-            );
+                key_text(self.crossing.mir, self.name)
+            ));
         }
         let store = format!("{}::{}", self.view_trait, store_method(get_mut));
-        let erased = erased_text(self.mir, self.wanted.0, "smelt_value");
-        if self.keyed {
+        let cell = self.cell;
+        let erased = self.crossing.erased(self.wanted.0, "smelt_value")?;
+        Ok(if self.keyed {
             format!(
-                "match smelt_value {{ {} => {store}(self, smelt_cell, None), {}::Present(smelt_value) => {store}(self, smelt_cell, Some({erased})) }}",
+                "match smelt_value {{ {} => {store}({cell}, smelt_cell, None), {}::Present(smelt_value) => {store}({cell}, smelt_cell, Some({erased})) }}",
                 presence_storage::ABSENT,
                 presence_storage::PRESENCE_TYPE
             )
         } else {
-            format!("{store}(self, smelt_cell, Some({erased}));")
-        }
+            format!("{store}({cell}, smelt_cell, Some({erased}));")
+        })
     }
 
     /// The [`store_method`] of the cell. `order` answers the object's own keys
     /// from `smelt_cell`.
     pub(crate) fn store_text(&self, get_mut: &str, order: &str) -> String {
-        let key = key_text(self.mir, self.name);
+        let key = key_text(self.crossing.mir, self.name);
         format!(
             "{} {{ match smelt_value {{ Some({ERASED}) => smelt_stray_put(&smelt_cell, || {order}, {key}, {ERASED}), None => smelt_stray_remove(&smelt_cell, || {order}, {key}) }} }}",
             store_signature(get_mut)
         )
-    }
-}
-
-/// `value`, a value of type `ty`, erased: each optional layer's `None` is the
-/// absence it stands for. A list or a record is kept as the object it is, so what
-/// a later write does to it is seen by everyone who holds it.
-fn erased_text(mir: &Mir, ty: TypeId, value: &str) -> String {
-    match mir.types.get(ty) {
-        Some(Type::Optional(inner, absence)) => format!(
-            "match {value} {{ None => {}, Some(smelt_present) => {} }}",
-            absent_text(*absence),
-            erased_text(mir, *inner, "smelt_present")
-        ),
-        _ => format!("SmeltFromUnknown::smelt_into_shared_unknown({value})"),
-    }
-}
-
-/// `value`, an erased value of the type `ty` (`text` as Rust), as that type: in
-/// each optional layer the one value that is its absence is `None`, the other
-/// one is not.
-fn taken_text(mir: &Mir, (ty, text): (TypeId, &str), value: &str) -> String {
-    match (mir.types.get(ty), text.strip_prefix("Option<")) {
-        (Some(Type::Optional(inner, absence)), Some(payload)) => format!(
-            "match {value} {{ {} => None, smelt_present => Some({}) }}",
-            absent_text(*absence),
-            taken_text(
-                mir,
-                (*inner, payload.strip_suffix('>').unwrap_or(payload)),
-                "smelt_present"
-            )
-        ),
-        _ => format!("smelt_view_store({value})"),
     }
 }
 

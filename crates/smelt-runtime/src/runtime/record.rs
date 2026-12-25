@@ -167,6 +167,21 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
     #[allow(dead_code)]
     #[inline]
     fn smelt_value_at(&self, position: usize) -> Option<V> where V: Clone { self.store.borrow().entries.at(position).map(|entry| entry.value.clone()) }
+    // @smelt:if slot_walk
+    //~ The same by slot, for a loop that does not write it (`SmeltSlots::next_slot`).
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_next_slot(&self, from: usize) -> usize { let store = self.store.borrow(); let mut slot = store.entries.next_slot(from); while store.entries.get(slot).is_some_and(|entry| entry.key.smelt_is_internal_key()) { slot = store.entries.next_slot(slot + 1); } slot }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_entry_in(&self, slot: usize) -> Option<(K, V)> where V: Clone { self.store.borrow().entries.get(slot).map(|entry| (entry.key.clone(), entry.value.clone())) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_key_in(&self, slot: usize) -> Option<K> { self.store.borrow().entries.get(slot).map(|entry| entry.key.clone()) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_value_in(&self, slot: usize) -> Option<V> where V: Clone { self.store.borrow().entries.get(slot).map(|entry| entry.value.clone()) }
+    // @smelt:end
 // @smelt:if reference_origins
     fn new() -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) } }
 // @smelt:else
@@ -188,7 +203,7 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
     //~ one). A reference value is still stored: it replaces the handle the
     //~ view hands out for that key.
     fn insert(&self, key: K, value: V) -> Option<V> { /*@if live_views*/if self.store.live_set(&key, &value) == Some(false) { return None; } /*@end*/self.store.borrow_mut().insert(key, value) }
-    fn remove<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized { /*@if live_views*/self.store.sync(); /*@end*//*@if live_views*/self.store.live_remove(key); /*@end*/self.store.borrow_mut().remove(key) }
+    fn remove<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized { /*@if accessor_dicts*/if self.store.runs_getters() { self.store.live_remove(key); return self.store.borrow_mut().remove(key); } /*@end*//*@if live_views*/self.store.sync(); /*@end*//*@if live_views*/self.store.live_remove(key); /*@end*/self.store.borrow_mut().remove(key) }
     fn get<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized, V: Clone { /*@if live_views*/self.store.live_get(key).or_store(|| /*@end*/self.store.borrow().get(key).cloned()/*@if live_views*/)/*@end*/ }
     fn iter(&self) -> ::std::vec::IntoIter<(K, V)> where V: Clone { /*@if strays*/self.store.check_kept(); /*@end*//*@if live_views*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| (entry.key.clone(), entry.value.clone())).into_iter() }
     fn keys(&self) -> ::std::vec::IntoIter<K> { /*@if live_views*/if let Some(keys) = self.store.live_keys() { return keys.into_iter(); } /*@end*/self.store.borrow().entries.collect_with(|entry| entry.key.clone()).into_iter() }
@@ -220,7 +235,11 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
 // @smelt:if strays
         self.store.check_kept_key(&key);
 // @smelt:end
-        self.store.sync();
+// @smelt:if accessor_dicts
+        self.store.sync_at(&key);
+// @smelt:else
+//=         self.store.sync();
+// @smelt:end
         let missing = !self.store.borrow().contains_key(&key);
         if missing { self.insert(key.clone(), default()); }
         let slot = ::std::cell::RefMut::map(self.store.borrow_mut(), { let key = key.clone(); move |store| store.get_mut(&key).expect("record entry just inserted") });

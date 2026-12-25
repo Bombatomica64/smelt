@@ -30,7 +30,7 @@
 //! how it is drawn (`Cell<number | null>`, `emitter::absent_value`).
 //!
 //! The predicate rejects: functions, futures, generators, a function's own
-//! type parameters kept as Rust generics, host classes (`Request`, `Error`, …) whose Node rendering
+//! type parameters kept as Rust generics, host classes other than `Blob` and `File` (`Request`, `Error`, …) whose Node rendering
 //! is not a field listing, a class whose base chain leaves the program, and a
 //! string-keyed `Record` stored in a `HashMap` (its iteration order is not
 //! JavaScript's insertion order, so no faithful rendering exists).
@@ -78,7 +78,7 @@ type Judged<'scope> = HashSet<(TypeId, ItemParams<'scope>)>;
 /// `SmeltPyRepr` for how each is stored. The one list every question about
 /// printing asks, so a scalar added here is printed bare, in an optional, and
 /// inside every list, record and class alike.
-const fn is_printed_scalar(ty: &Type) -> bool {
+pub(super) const fn is_printed_scalar(ty: &Type) -> bool {
     matches!(
         ty,
         Type::Bool
@@ -132,7 +132,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether every Rust type a value of `ty` can hold implements
     /// `SmeltInspect`. See the module docs for what is rejected and why.
-    fn type_is_console_inspectable(&self, ty: TypeId) -> bool {
+    pub(super) fn type_is_console_inspectable(&self, ty: TypeId) -> bool {
         let records = inspect_records(self.mir, self.context);
         self.inspectable_in(ty, None, &records, &mut HashSet::new())
     }
@@ -205,6 +205,21 @@ impl FunctionEmitter<'_> {
                 if self.match_class_kind(*name).ok().flatten().is_some() =>
             {
                 needs_unknown && self.context.demand().has(Need::DepRegress)
+            }
+            // A `Blob` or a `File`, one runtime type.
+            Some(Type::Class { name, .. })
+                if self
+                    .symbol_name(*name)
+                    .ok()
+                    .and_then(smelt_stdlib::typescript_stdlib_class)
+                    .is_some_and(smelt_stdlib::StdlibClass::is_blob_runtime_type) =>
+            {
+                self.context.demand().has(Need::Blob)
+            }
+            Some(Type::Class { .. })
+                if crate::bound_traits::constraint_is_date(self.mir, Some(ty)) =>
+            {
+                self.context.demand().has(Need::Date)
             }
             Some(Type::Class { name, .. }) => {
                 records
@@ -303,11 +318,12 @@ impl FunctionEmitter<'_> {
         if record.is_shape {
             return Ok(instance);
         }
-        if let Some(getter) = crate::classes::find_class(self.mir, symbol)
-            .and_then(|class| crate::container_classes::tag_getter(self.mir, class))
-        {
-            let tag = self.tag_getter_call(&RustExpr::path("self"), getter)?;
-            instance.tag = Some(tag.into_string());
+        if let Some(class) = crate::classes::find_class(self.mir, symbol) {
+            instance.conversions = self.own_conversion_text(class)?;
+            if let Some(getter) = crate::container_classes::tag_getter(self.mir, class) {
+                let tag = self.tag_getter_call(&RustExpr::path("self"), getter)?;
+                instance.tag = Some(tag.into_string());
+            }
         }
         instance.contents = self.inspected_contents(record)?;
         if self.context.is_polymorphic_class(symbol) {
@@ -539,8 +555,18 @@ pub(crate) fn emit_console_inspect_support(
     mir: &Mir,
     context: &EmitContext,
 ) -> Result<String, EmitError> {
-    if !context.console_inspect_used() {
-        return Ok(String::new());
+    if !context.console_inspect_used() && !context.demand().has(Need::InspectStyles) {
+        let mut quoting = crate::rust::CodeWriter::new();
+        if context.demand().has(Need::ConsoleFormat) {
+            crate::runtime_prelude::emit_entries(
+                &mut quoting,
+                smelt_runtime::order::CONSOLE_QUOTE,
+                mir,
+                context,
+                &context.settled_demand(),
+            )?;
+        }
+        return Ok(quoting.finish());
     }
     let Some(function) = mir.functions.first() else {
         return Ok(String::new());
@@ -604,7 +630,8 @@ pub(crate) fn emit_console_inspect_support(
                     implementors.push(context.names().type_name(*implementor)?.as_str().to_owned());
                 }
             }
-            let accessors = crate::structural_views::accessor_names(mir, context, &record.fields);
+            let accessors =
+                crate::structural_views::accessor_names(mir, context, *symbol, &record.fields);
             let views = context.structural_views();
             let unnamed = views.holds_unnamed_cells(mir, *symbol)
                 || (views.retargets(*symbol) && context.strays().stores_any(*symbol));
@@ -615,7 +642,21 @@ pub(crate) fn emit_console_inspect_support(
                     .fields
                     .iter()
                     .filter(|field| field.visibility.is_own_property())
-                    .filter_map(|field| accessors.get(&field.name).map(|names| names.get.clone()))
+                    .filter_map(|field| {
+                        let read = accessors.get(&field.name)?.read_call("self");
+                        Some(
+                            if crate::accessor_prelude::is_accessor_field(mir, *symbol, field.name)
+                            {
+                                held_accessor_text(
+                                    &record.rust_name,
+                                    &context.names().field_text(mir, field.name),
+                                    &read,
+                                )
+                            } else {
+                                read
+                            },
+                        )
+                    })
                     .collect(),
             })
         } else {
@@ -628,6 +669,8 @@ pub(crate) fn emit_console_inspect_support(
             .map(|field| -> Result<InspectField, EmitError> {
                 let presence = crate::presence_storage::is_presence_field(mir, *symbol, field.name);
                 let accessor = crate::accessor_prelude::is_accessor_field(mir, *symbol, field.name);
+                let omitted =
+                    record.is_shape && crate::presence_storage::omits_empty(mir, *symbol, field);
                 Ok(InspectField {
                     presence,
                     accessor,
@@ -638,11 +681,10 @@ pub(crate) fn emit_console_inspect_support(
                         .unwrap_or("field")
                         .to_owned(),
                     rust_name: context.names().field(mir, field.name).into_string(),
-                    // Only an `undefined` layer (an optional property) makes a
-                    // field absent; a `T | null` field holds `null` when empty
+                    // Only an optional property makes a field absent; a `T | null` field holds `null` when empty
                     // and is printed.
                     skip_when_absent: !presence
-                        && record.is_shape
+                        && omitted
                         && matches!(
                             mir.types.get(field.ty),
                             Some(Type::Optional(_, smelt_hir::Absence::Undefined))
@@ -652,7 +694,7 @@ pub(crate) fn emit_console_inspect_support(
                         // value, whose own `null` layer (`x?: T | null`) is
                         // drawn as `null`.
                         Some(Type::Optional(inner, smelt_hir::Absence::Undefined))
-                            if record.is_shape && !presence && !accessor =>
+                            if omitted && !presence && !accessor =>
                         {
                             item.console_inspector_in(*inner, &record.params)?
                         }
@@ -672,7 +714,9 @@ pub(crate) fn emit_console_inspect_support(
                 .as_deref(),
             // A live record's views may have given the object properties and
             // a key order its fields do not describe (`emitter::live_view`).
-            context.is_live_record(*symbol) || context.strays().stores_any(*symbol),
+            context.is_live_record(*symbol)
+                || context.is_live_class(*symbol)
+                || context.strays().stores_any(*symbol),
             crate::json_extras::has_field(mir, context, *symbol),
             view.as_ref(),
             generics.as_ref(),
@@ -950,43 +994,7 @@ impl FunctionEmitter<'_> {
                     self.operand_expr(operand)?.tight()
                 ),
             ))
-        } else if absent == AbsentSpelling::Undefined
-            && matches!(self.mir.types.get(ty), Some(Type::GeneratorResult { .. }))
-        {
-            // An iterator result is the `{ value, done }` object, and the erased
-            // carrier is what draws an object.
-            self.context.mark_console_inspect_used();
-            Ok((
-                "{}",
-                format!(
-                    "{}::{}(&{})",
-                    console_inspect_prelude::INSPECT_TRAIT,
-                    console_inspect_prelude::CONSOLE_TEXT_METHOD,
-                    self.erase(operand)?.tight()
-                ),
-            ))
-        } else if absent == AbsentSpelling::Undefined
-            && (matches!(self.mir.types.get(ty), Some(Type::TypeParam { .. }))
-                || matches!(
-                    self.mir.types.get(ty),
-                    Some(
-                        Type::List(_)
-                            | Type::Dict(_, _)
-                            | Type::Tuple(_)
-                            | Type::Set(_)
-                            | Type::JsMap(..)
-                            | Type::Class { .. }
-                            | Type::Union(_)
-                    )
-                ) && self.type_mentions_any(ty, &self.current_function_type_params())
-                || matches!(self.mir.types.get(ty), Some(Type::Dict(key, _)) if self.dict_uses_js_key_map(*key)))
-        {
-            // A container, class or union of a Rust generic has no
-            // `SmeltInspect` impl to call: the generic carries no such bound,
-            // so its values print through the erased carrier their bound provides.
-            // A record backed by a `SmeltJsMap` (its keys are not plain
-            // strings) has no object rendering of its own either; erased, it
-            // is the object JavaScript prints, keyed by property-key strings.
+        } else if absent == AbsentSpelling::Undefined && self.console_draws_erased(ty) {
             self.context.mark_console_inspect_used();
             Ok((
                 "{}",
@@ -1093,6 +1101,32 @@ impl FunctionEmitter<'_> {
                 self.erase_rendered(&self.operand_expr(operand)?, ty)?
                     .into_string(),
             ))
+        }
+    }
+
+    /// Whether a JavaScript console draws a `ty` through its erased form.
+    ///
+    /// An iterator result is the `{ value, done }` object, and the erased
+    /// carrier is what draws an object. A container, class or union of a Rust
+    /// generic has no `SmeltInspect` impl to call: the generic carries no such
+    /// bound, so its values print through the erased carrier their bound
+    /// provides. A record backed by a `SmeltJsMap` (its keys are not plain
+    /// strings) has no object rendering of its own either; erased, it is the
+    /// object JavaScript prints, keyed by property-key strings.
+    pub(super) fn console_draws_erased(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::GeneratorResult { .. } | Type::TypeParam { .. }) => true,
+            Some(Type::Dict(key, _)) if self.dict_uses_js_key_map(*key) => true,
+            Some(
+                Type::List(_)
+                | Type::Dict(_, _)
+                | Type::Tuple(_)
+                | Type::Set(_)
+                | Type::JsMap(..)
+                | Type::Class { .. }
+                | Type::Union(_),
+            ) => self.type_mentions_any(ty, &self.current_function_type_params()),
+            _ => false,
         }
     }
 
@@ -1208,4 +1242,12 @@ impl FunctionEmitter<'_> {
             erased = erased.delimited()
         )))
     }
+}
+
+/// The accessor the view handle `self` of the record `rust_name` holds for its property
+/// `stored`, or one of the value `read` when the object was built as another record.
+fn held_accessor_text(rust_name: &str, stored: &str, read: &str) -> String {
+    format!(
+        "::std::rc::Rc::clone(&self.0).smelt_any().downcast::<::std::cell::RefCell<{rust_name}Inner>>().map_or_else(|_| SmeltAccessor::constant({read}.clone()), |smelt_own| ::std::cell::RefCell::borrow(&smelt_own).{stored}.clone())"
+    )
 }

@@ -37,16 +37,18 @@ fn first (FuncId(1)) -> String
 fn paths (FuncId(2)) -> String
   locals
     %0 param req: Request
-    %1 temp: List<(String, String)>
-    %2 temp: fn((String, String), Int, List<(String, String)>) -> String
-    %3 temp: List<String>
-    %4 temp: String
+    %1 temp: (List<(String, String)>)
+    %2 temp: List<(String, String)>
+    %3 temp: fn((String, String), Int, List<(String, String)>) -> String
+    %4 temp: List<String>
+    %5 temp: String
   bb0:
-    %1 = tuple_index copy %0.field1, 0
-    %2 = closure ClosureId(0) []
-    %3 = list_map move %1, move %2
-    %4 = string_join move %3, ","
-    return move %4
+    %1 = copy %0.field1
+    %2 = tuple_index move %1, 0
+    %3 = closure ClosureId(0) []
+    %4 = list_map move %2, move %3
+    %5 = string_join move %4, ","
+    return move %5
 
 fn context_of (FuncId(3)) -> String
   locals
@@ -137,7 +139,7 @@ fn main (FuncId(7)) -> None
     %7 = {"limit": 9.0}
     %8 = call fn0(move %7) -> bb3
   bb3:
-    %9 = call @console_log(move %4, move %6, move %8) -> bb4
+    %9 = call @console_log_format(move %4, move %6, move %8) -> bb4
   bb4:
     %10 = {"value": "a", "count": 2.0}
     %11 = call fn1(move %10) -> bb5
@@ -159,7 +161,7 @@ fn main (FuncId(7)) -> None
   bb10:
     %21 = call fn3(move %20) -> bb11
   bb11:
-    %22 = call @console_log(move %18, move %19, move %21) -> bb12
+    %22 = call @console_log_format(move %18, move %19, move %21) -> bb12
   bb12:
     return undefined
 

@@ -1,0 +1,53 @@
+42px|1.5|undefined|null|w
+12n Symbol(q) true -0
+named! Plain { x: 1, inner: [Object] }
+{ a: 1, b: [Object] } [ 1, 2, 3 ] { x: 1 } { k: [Array] }
+Map(1) { 'a' => [Object] } Set(1) { 1 }
+[ 1, [Array] ]
+-0 -0
+1.5 NaN 42 12n NaN
+1 NaN 0 NaN 7
+-0 -0 -0
+42 42 12n NaN NaN
+1.5 NaN 12 1e+21
+NaN 1 -0
+{"a":1,"b":{"c":{"d":{"e":{"f":1}}}}} [1,2,3] "q\"uote" {"j":1}
+undefined null 1.5
+"it's"|{ a: 1, b: { c: { d: [Object] } } }|[ 1, 2, 3 ]|1.5
+'a'|1.5|{
+  a: 1,
+  b: {
+    c: { d: { e: { f: 1 } } }
+  }
+}
+[ 1, 2, 3, [length]: 3 ] [
+  [
+    'a',
+    { b: { c: { d: [Object] } } },
+    [length]: 2
+  ],
+  [length]: 1
+]
+ styled x
+
+a b { x: 'y' }
+1 %s %x
+100% 1
+50% of 3 %s
+% 1
+%%
+%s %%
+%s
+%x 1 2
+a%
+%s 1
+ab
+5%
+1 %s 2
+it's %s 3
+info
+7
+a b c
+new a,new b,new c,text a,text b
+1-2 3
+3 3 4

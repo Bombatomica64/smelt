@@ -637,11 +637,7 @@ impl FunctionEmitter<'_> {
             {
                 return Ok(linked);
             }
-            return Ok(RustExpr::atom(format!(
-                "{{ let smelt_l: SmeltList<_> = {op}.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| {value_text}).collect::<Vec<_>>()) }}",
-                op = op.tight(),
-                value_text = value_text.delimited()
-            )));
+            return Ok(list_of_converted(&op, &value_text));
         }
         if let Some(Type::List(target_item)) = self.mir.types.get(target)
             && matches!(
@@ -705,9 +701,9 @@ impl FunctionEmitter<'_> {
     /// inert default and did nothing.
     ///
     /// Declines (`None`) unless `source` is a function type and `target` is a
-    /// record carrying `__smelt_call` whose every OTHER field is optional (a
-    /// bare function has no value for a required data member; those records
-    /// keep the `Object.assign` construction path).
+    /// record carrying `__smelt_call`. A member the interface requires is one
+    /// the program assigns after the assertion (`const c = f as Chain; c.value
+    /// = 1`): until then it holds what a record without it does.
     ///
     /// With the `operand` at hand the slot takes it as any function-typed place
     /// does, so the adapter still knows the closure and its length. A `target`
@@ -741,13 +737,12 @@ impl FunctionEmitter<'_> {
         for field in &fields {
             if self.symbol_name(field.name)? == SMELT_CALL {
                 call_slot = Some(field.ty);
-            } else if !matches!(self.mir.types.get(field.ty), Some(Type::Optional(..))) {
-                return Ok(None);
             }
         }
         let Some(call_slot_ty) = call_slot else {
             return Ok(None);
         };
+        let type_params = self.current_function_type_params();
         let mut field_text = Vec::new();
         for field in &fields {
             let raw_name = self.symbol_name(field.name)?;
@@ -761,12 +756,18 @@ impl FunctionEmitter<'_> {
                     }
                 }
             } else {
-                self.default_value(field.ty)?
+                self.absent_member_value(
+                    field.name,
+                    field.ty,
+                    &TypeSubstitution::lexical(&type_params),
+                )?
             };
+            // A slot keeps the ABI its declaration gave it (`record_slot_abi`).
+            let stored = self.record_field_value_at_slot_abi(value.into_string(), target, field)?;
             field_text.push(format!(
-                "{}: {value}",
+                "{}: {stored}",
                 self.context.names().field_text(self.mir, field.name),
-                value = value.delimited()
+                stored = stored.delimited()
             ));
         }
         self.callable_record_literal(field_text, *name, args.len())
@@ -931,6 +932,123 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// The dictionary `target` holding the entries of the dictionary `source`,
+    /// each key and value converted; `None` when the two are stored alike.
+    fn dict_entries_rebuilt(
+        &self,
+        value_text: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if let (
+            Some(
+                source_ty @ (Type::Dict(source_key, source_value)
+                | Type::JsMap(source_key, source_value)),
+            ),
+            Some(
+                target_ty @ (Type::Dict(target_key, target_value)
+                | Type::JsMap(target_key, target_value)),
+            ),
+        ) = (self.mir.types.get(source), self.mir.types.get(target))
+            && (source_key != target_key
+                || source_value != target_value
+                || self.call_rebinds(source)
+                || self.map_backing_differs(source_ty, target_ty))
+        {
+            let key_text = if self.mir.types.get(*target_key).is_some_and(Type::is_text) {
+                self.property_key_to_string_expr(&RustExpr::path("smelt_key"), *source_key)?
+            } else {
+                self.at_call_part(source, 0, || {
+                    self.rendered_at_type(
+                        &RustExpr::path("smelt_key"),
+                        *source_key,
+                        *target_key,
+                        scope,
+                    )
+                })?
+            };
+            let mapped_value_text = self.at_call_part(source, 1, || {
+                self.rendered_at_type(
+                    &RustExpr::path("smelt_value"),
+                    *source_value,
+                    *target_value,
+                    scope,
+                )
+            })?;
+            let target_text = self.collected_container_type(target, scope)?;
+            if matches!(source_ty, Type::Dict(..))
+                && let Some(kept) =
+                    self.kept_entry_at(*source_key, *source_value, *target_value, scope)?
+            {
+                return Ok(Some(RustExpr::opaque(format!(
+                    "{value_text}.smelt_carried().map(|(smelt_key, smelt_value)| ({key_text}, match smelt_value {{ Ok(smelt_value) => {mapped_value_text}, Err(smelt_stray) => {kept} }})).collect::<{target_text}>()",
+                    value_text = value_text.tight(),
+                    key_text = key_text.delimited(),
+                    mapped_value_text = mapped_value_text.delimited(),
+                    kept = kept.delimited()
+                ))));
+            }
+            return Ok(Some(RustExpr::opaque(format!(
+                "{value_text}.into_iter().map(|(smelt_key, smelt_value)| ({key_text}, {mapped_value_text})).collect::<{target_text}>()",
+                value_text = value_text.tight(),
+                key_text = key_text.delimited(),
+                mapped_value_text = mapped_value_text.delimited()
+            ))));
+        }
+        Ok(None)
+    }
+
+    /// A record of erased values read as a typed dictionary, in a program where
+    /// such a record can store a getter: one that does is viewed
+    /// (`SmeltAccessorObject` in the runtime), so each read runs the getter, and
+    /// any other is rebuilt. `None` for every other pair.
+    fn dict_accessor_narrowing(
+        &self,
+        value_text: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let (
+            Some(Type::Dict(source_key, source_value)),
+            Some(Type::Dict(target_key, target_value)),
+        ) = (self.mir.types.get(source), self.mir.types.get(target))
+        else {
+            return Ok(None);
+        };
+        let keyed = |key: TypeId| {
+            self.mir.types.get(key) == Some(&Type::String) || self.is_prop_key_record_key(key)
+        };
+        if self.mir.types.get(*source_value) != Some(&Type::Unknown)
+            || !keyed(*source_key)
+            || !keyed(*target_key)
+        {
+            return Ok(None);
+        }
+        let item = self.extract_rendered(&RustExpr::path("smelt_value"), *target_value, scope)?;
+        let held = RustExpr::path("smelt_source");
+        let (Some(view), Some(rebuilt)) = (
+            self.accessor_view_text("smelt_source.shared_object()", item.as_str(), *target_value)?,
+            self.dict_entries_rebuilt(&held, source, target, scope)?,
+        ) else {
+            return Ok(None);
+        };
+        let viewed = if self.is_prop_key_record_key(*target_key) {
+            "SmeltPropKeyRecord::smelt_of_view(smelt_view)"
+        } else {
+            "smelt_view"
+        };
+        Ok(Some(RustExpr::atom(self.carrier_format(
+            self.carrier()?,
+            format_args!(
+                "{{ let smelt_source = {value}; match {view} {{ Some(smelt_view) => {viewed}, None => {rebuilt} }} }}",
+                value = value_text.cloned_value().delimited(),
+                rebuilt = rebuilt.delimited()
+            ),
+        ))))
+    }
+
     /// Rules of [`Self::rendered_at_type`] for two containers of one kind, element by element.
     pub(super) fn rendered_at_same_container(
         &self,
@@ -1017,11 +1135,7 @@ impl FunctionEmitter<'_> {
             )? {
                 return Ok(linked);
             }
-            return Ok(RustExpr::atom(format!(
-                "{{ let smelt_l: SmeltList<_> = {smelt_owned_value}.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| {element_text}).collect::<Vec<_>>()) }}",
-                smelt_owned_value = smelt_owned_value.tight(),
-                element_text = element_text.delimited()
-            )));
+            return Ok(list_of_converted(&smelt_owned_value, &element_text));
         }
         // A set at another member type, member by member in insertion order.
         if let (Some(&Type::Set(source_item)), Some(&Type::Set(target_item))) =
@@ -1279,7 +1393,7 @@ impl FunctionEmitter<'_> {
             && !self.is_erased_class_type(payload)
         {
             if let Some(record) = self.function_record_expr(
-                crate::emitter::function_name::FunctionValue::Text(value_text),
+                function_name::FunctionValue::Text(value_text),
                 source,
                 target,
             )? {
@@ -1640,60 +1754,11 @@ impl FunctionEmitter<'_> {
         if let Some(live) = self.dict_live_widening(value_text, source, target)? {
             return Ok(live);
         }
-        if let (
-            Some(
-                source_ty @ (Type::Dict(source_key, source_value)
-                | Type::JsMap(source_key, source_value)),
-            ),
-            Some(
-                target_ty @ (Type::Dict(target_key, target_value)
-                | Type::JsMap(target_key, target_value)),
-            ),
-        ) = (self.mir.types.get(source), self.mir.types.get(target))
-            && (source_key != target_key
-                || source_value != target_value
-                || self.call_rebinds(source)
-                || self.map_backing_differs(source_ty, target_ty))
-        {
-            let key_text = if self.mir.types.get(*target_key).is_some_and(Type::is_text) {
-                self.property_key_to_string_expr(&RustExpr::path("smelt_key"), *source_key)?
-            } else {
-                self.at_call_part(source, 0, || {
-                    self.rendered_at_type(
-                        &RustExpr::path("smelt_key"),
-                        *source_key,
-                        *target_key,
-                        scope,
-                    )
-                })?
-            };
-            let mapped_value_text = self.at_call_part(source, 1, || {
-                self.rendered_at_type(
-                    &RustExpr::path("smelt_value"),
-                    *source_value,
-                    *target_value,
-                    scope,
-                )
-            })?;
-            let target_text = self.collected_container_type(target, scope)?;
-            if matches!(source_ty, Type::Dict(..))
-                && let Some(kept) =
-                    self.kept_entry_at(*source_key, *source_value, *target_value, scope)?
-            {
-                return Ok(RustExpr::opaque(format!(
-                    "{value_text}.smelt_carried().map(|(smelt_key, smelt_value)| ({key_text}, match smelt_value {{ Ok(smelt_value) => {mapped_value_text}, Err(smelt_stray) => {kept} }})).collect::<{target_text}>()",
-                    value_text = value_text.tight(),
-                    key_text = key_text.delimited(),
-                    mapped_value_text = mapped_value_text.delimited(),
-                    kept = kept.delimited()
-                )));
-            }
-            return Ok(RustExpr::opaque(format!(
-                "{value_text}.into_iter().map(|(smelt_key, smelt_value)| ({key_text}, {mapped_value_text})).collect::<{target_text}>()",
-                value_text = value_text.tight(),
-                key_text = key_text.delimited(),
-                mapped_value_text = mapped_value_text.delimited()
-            )));
+        if let Some(viewed) = self.dict_accessor_narrowing(value_text, source, target, scope)? {
+            return Ok(viewed);
+        }
+        if let Some(rebuilt) = self.dict_entries_rebuilt(value_text, source, target, scope)? {
+            return Ok(rebuilt);
         }
         if let (Some(Type::Dict(source_key, source_value)), Some(Type::Class { .. })) =
             (self.mir.types.get(source), self.mir.types.get(target))
@@ -1706,6 +1771,10 @@ impl FunctionEmitter<'_> {
             )?
         {
             return Ok(adapter);
+        }
+        if self.builtin_value_at_record(source, target) {
+            let erased = self.erase_rendered(&value_text.cloned_value(), source)?;
+            return self.extract_rendered(&erased, target, scope);
         }
         // Last resort, after every structural rule above has declined: a value
         // asked for at `string` is its STRING CONVERSION. That is what
@@ -1789,9 +1858,32 @@ impl FunctionEmitter<'_> {
         let Some(_guard) = self.enter_type_expansion(source, target) else {
             return Ok(None);
         };
-        let slot_text = value_text.postfix(format!(".{SMELT_CALL}")).cloned_value();
-        Ok(Some(
-            self.rendered_at_type(&slot_text, call_ty, target, scope)?,
-        ))
+        let slot = self.callable_slot(value_text, source);
+        // The slot holds the function at the ABI its declaration gave it.
+        let call = self
+            .structural_record_fields(source)
+            .and_then(|fields| fields.into_iter().find(|field| field.ty == call_ty));
+        let read = match call {
+            Some(field) => self.slot_read_at_substituted_abi(slot, source, field.name)?,
+            None => slot,
+        };
+        Ok(Some(self.rendered_at_type(&read, call_ty, target, scope)?))
     }
+}
+
+/// `list` with each element, a `smelt_value`, converted by `element`. Where that
+/// is the element itself, nothing is to convert and it stays the same list: two
+/// types that render alike, as a type that names itself and its expansion do.
+fn list_of_converted(list: &RustExpr, element: &RustExpr) -> RustExpr {
+    if element.as_str() == "smelt_value" {
+        return RustExpr::atom(format!(
+            "Into::<SmeltList<_>>::into({list})",
+            list = list.delimited()
+        ));
+    }
+    RustExpr::atom(format!(
+        "{{ let smelt_l: SmeltList<_> = {list}.into(); SmeltList::with_id(smelt_l.id(), smelt_l.into_iter().map(|smelt_value| {element}).collect::<Vec<_>>()) }}",
+        list = list.tight(),
+        element = element.delimited()
+    ))
 }

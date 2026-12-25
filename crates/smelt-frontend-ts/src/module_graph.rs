@@ -47,7 +47,7 @@ use crate::context::{ModuleKey, QualifiedExport};
 use crate::lowering::{js_str_text, module_export_name};
 use crate::module_references::ModuleReferences;
 use crate::module_shapes::{ModuleShapes, aliased_name, split_declarations};
-use crate::recursive_aliases::{AliasDeclaration, RecursiveAliases};
+use crate::recursive_aliases::{RecursiveAliases, TypeDeclaration};
 
 /// The name a module exports its default under, and the name an anonymous
 /// default export is declared by: no source binding can be spelled `default`.
@@ -135,8 +135,8 @@ pub struct ModuleRecord {
     export_assignment: bool,
     /// The namespaces it declares and what their members name.
     shapes: ModuleShapes,
-    /// The type aliases it declares, at any depth.
-    type_aliases: Vec<AliasDeclaration>,
+    /// The type aliases and interfaces it declares, at any depth.
+    type_declarations: Vec<TypeDeclaration>,
 }
 
 /// The declaration, or module, an import names.
@@ -287,9 +287,9 @@ impl ModuleGraph {
         let known = self
             .modules
             .get(&key)
-            .map(|recorded| &recorded.type_aliases);
-        if known.map_or(!record.type_aliases.is_empty(), |known| {
-            *known != record.type_aliases
+            .map(|recorded| &recorded.type_declarations);
+        if known.map_or(!record.type_declarations.is_empty(), |known| {
+            *known != record.type_declarations
         }) {
             self.recursive_aliases.take();
         }
@@ -302,7 +302,7 @@ impl ModuleGraph {
             RecursiveAliases::find(
                 self.modules
                     .iter()
-                    .map(|(key, record)| (key, record.type_aliases.as_slice())),
+                    .map(|(key, record)| (key, record.type_declarations.as_slice())),
                 |module, path| {
                     let declared = self.imported_declaration(module, path)?;
                     Some((declared.module, declared.name))
@@ -1195,7 +1195,7 @@ impl ModuleRecord {
         }
         record.ambient = declaration_file && !module_syntax;
         record.collect_shapes(shapes, &mut declared);
-        record.type_aliases = AliasDeclaration::collect(program);
+        record.type_declarations = TypeDeclaration::collect(program);
         // `export default process` names no binding of the module, and
         // `export default count` of a `let` or `var` names one that can change
         // after: each exports the value, as any other expression does.
@@ -1455,6 +1455,12 @@ impl ModuleRecord {
     /// export.
     pub(crate) fn initialized_at(&self, name: &str, end: u32) -> bool {
         self.initialized_at.get(name) == Some(&end)
+    }
+
+    /// Whether the module declares a value by `name` at top level: a variable,
+    /// a function, a class or an enum.
+    pub(crate) fn declares_value(&self, name: &str) -> bool {
+        self.functions.contains(name) || self.initialized_at.contains_key(name)
     }
 
     /// Whether the module declares a class named `name` at top level.

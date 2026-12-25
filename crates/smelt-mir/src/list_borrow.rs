@@ -74,11 +74,12 @@
 //! call's result is resolved through the callee's `return` operands, with the
 //! callee's parameters bound to the call's arguments ([`Frame`]).
 //!
-//! # Loops over a Python `dict` or `set`
+//! # Loops over a `Map`, `Set`, record or `dict`
 //!
 //! The size check of such a loop asks the same question of another container:
 //! may the code of the loop write the collection it walks
-//! ([`collection_walks_that_write`])? The effects, their fixpoint, the
+//! ([`collection_walks_that_write`])? So does a loop over a `Map`, `Set` or
+//! record, which steps over the storage itself when nothing writes it. The effects, their fixpoint, the
 //! requirements and the alias rule are the ones above, with the writes to
 //! dicts and sets counted instead of those to lists ([`Written`]).
 //!
@@ -107,6 +108,7 @@ pub use method_walk::{MethodWalk, method_walks_that_write};
 use record_stores::{RecordStores, StoredReads};
 use smelt_hir::{Symbol, Type, TypeId};
 
+use crate::getter_names::ReadKey;
 use crate::getters::{Getters, makes_erased_getters};
 use crate::list_escape::{
     BodyKey, ListLocalClass, ReadOnlyArguments, analyze_list_escapes, overridable_methods,
@@ -1249,6 +1251,17 @@ impl<'mir> Analysis<'mir> {
         }
     }
 
+    /// Whether a store into a property of a value of type `ty` is a write that
+    /// counts: a property of a record is an entry (`totals.sum = 1`), one of a
+    /// class instance is its own field.
+    fn counts_property(&self, ty: Option<TypeId>) -> bool {
+        self.written == Written::Collections
+            && !matches!(
+                ty.and_then(|known| self.mir.types.get(known)),
+                Some(Type::Class { .. })
+            )
+    }
+
     /// The operands whose container `value` writes in place, of those that
     /// count.
     fn written_operands<'v>(&self, body: &BodyFacts<'_>, value: &'v Rvalue) -> Vec<&'v Operand> {
@@ -1399,9 +1412,12 @@ impl<'mir> Analysis<'mir> {
     /// getter behind an interface, or behind a class that has subclasses, is one
     /// ([`Getters`]) that is not known.
     fn accessor(&self, body: &BodyFacts<'_>, place: &Place) -> Option<Accessor> {
-        let (base, member) = match place {
-            Place::Field { base, field } => (*base, Some(*field)),
-            Place::Index { base, .. } => (*base, None),
+        let (base, key) = match place {
+            Place::Field { base, field } => (*base, ReadKey::Named(*field)),
+            Place::Index { base, index, .. } => (
+                *base,
+                ReadKey::of_operand(&self.mir.types, index, |local| body.local_ty(local)),
+            ),
             Place::Local(_) | Place::Global { .. } => return None,
         };
         let ty = body.local_ty(base)?;
@@ -1409,7 +1425,7 @@ impl<'mir> Analysis<'mir> {
         if matches!(receiver, Some(Type::Dict(..))) && !self.erased_getters {
             return None;
         }
-        let declared = match (receiver, member) {
+        let declared = match (receiver, key.name()) {
             (Some(Type::Class { name, .. }), Some(field)) => {
                 self.accessors.get(&(*name, field)).copied()
             }
@@ -1417,7 +1433,7 @@ impl<'mir> Analysis<'mir> {
         };
         declared.or_else(|| {
             self.getters
-                .read_may_run(&self.mir.types, ty, member)
+                .read_may_run(&self.mir.types, ty, key)
                 .then_some(Accessor::Unknown)
         })
     }
@@ -1431,19 +1447,23 @@ impl<'mir> Analysis<'mir> {
             Place::Field { .. } if self.accessor(frame.body, place).is_some() => {
                 effect.top.insert(HazardRoute::Dynamic);
             }
-            Place::Global {
-                base,
-                projection: GlobalProjection::Index { .. },
-            } => {
+            Place::Field { base, .. } if self.counts_property(frame.body.local_ty(*base)) => {
+                Self::mutate_local(frame, *base, effect);
+            }
+            Place::Global { base, projection } => {
                 let global_ty = usize::try_from(*base)
                     .ok()
                     .and_then(|position| self.mir.globals.get(position))
                     .map(|global| global.ty);
-                if self.counts_store(global_ty) {
+                let counts = match projection {
+                    GlobalProjection::Index { .. } => self.counts_store(global_ty),
+                    GlobalProjection::Field(_) => self.counts_property(global_ty),
+                };
+                if counts {
                     effect.top.insert(HazardRoute::SharedState);
                 }
             }
-            Place::Local(_) | Place::Index { .. } | Place::Field { .. } | Place::Global { .. } => {}
+            Place::Local(_) | Place::Index { .. } | Place::Field { .. } => {}
         }
     }
 
@@ -1451,6 +1471,11 @@ impl<'mir> Analysis<'mir> {
     fn rvalue_effect(&self, frame: Frame<'_, '_>, value: &Rvalue, effect: &mut Effect) {
         for operand in self.written_operands(frame.body, value) {
             Self::mutate(frame, operand, effect);
+        }
+        if self.written == Written::Collections && matches!(value, Rvalue::DefineProperties { .. })
+        {
+            // The target may be the erased form of any record.
+            effect.top.insert(HazardRoute::SharedState);
         }
         let converts_in_source = rvalue_converted_operands(value)
             .into_iter()
@@ -2287,6 +2312,9 @@ fn rvalue_converted_operands(value: &Rvalue) -> Vec<&Operand> {
         Rvalue::StringJoin { items, .. } => vec![items],
         Rvalue::GlobalTextPush { piece, .. } => vec![piece],
         Rvalue::JsonStringify {
+            value: converted, ..
+        }
+        | Rvalue::ConsoleText {
             value: converted, ..
         }
         | Rvalue::PyStr { value: converted }

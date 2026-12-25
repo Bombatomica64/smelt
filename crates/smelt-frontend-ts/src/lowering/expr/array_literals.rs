@@ -104,46 +104,7 @@ impl ModuleBuilder<'_> {
                 self.expression(&satisfies.expression, body)
             }
             ArrayExpressionElement::ArrayExpression(array) => {
-                if let [ArrayExpressionElement::SpreadElement(spread)] = array.elements.as_slice() {
-                    return self.expression(&spread.argument, body);
-                }
-                let mut items = Vec::new();
-                for nested_element in &array.elements {
-                    let item = match nested_element {
-                        ArrayExpressionElement::SpreadElement(_) => {
-                            return Err(SmeltError::unsupported(
-                                self.span(nested_element.span().start, nested_element.span().end),
-                                "array spread elements are not lowered yet",
-                            ));
-                        }
-                        ArrayExpressionElement::Elision(_) => {
-                            // A hole reads as `undefined` (see the sibling
-                            // elision arm in `array_expression`).
-                            let ty = self.erase_with(ErasureReason::DynamicOperator, "array hole");
-                            body.push_expr(Expr {
-                                kind: ExprKind::Literal(Literal::Undefined),
-                                ty,
-                                span: self
-                                    .span(nested_element.span().start, nested_element.span().end),
-                            })
-                        }
-                        _ => self.array_element(nested_element, body)?,
-                    };
-                    items.push(item);
-                }
-                let Some(first) = items.first().copied() else {
-                    return Err(SmeltError::unsupported(
-                        self.span(array.span.start, array.span.end),
-                        "empty nested arrays require an explicit type annotation",
-                    ));
-                };
-                let item_ty = Self::expr_ty(body, first);
-                let ty = self.ctx.krate.types.intern(Type::List(item_ty));
-                Ok(body.push_expr(Expr {
-                    kind: ExprKind::ListLit(items),
-                    ty,
-                    span: self.span(array.span.start, array.span.end),
-                }))
+                self.array_expression(array, body, None)
             }
             ArrayExpressionElement::ObjectExpression(object) => {
                 self.object_expression(object, body, None)
@@ -343,10 +304,14 @@ impl ModuleBuilder<'_> {
         // `[[1, 'a'], [2, 'b']]` hinted `SmeltList<(f64, String)>` lowers each
         // inner literal as the `(f64, String)` tuple). Only the homogeneous list
         // element type is propagated; the per-index tuple path above still wins
-        // when the hint is itself a tuple.
-        let list_element_hint = type_hint.and_then(|hint| match self.ctx.krate.types.get(hint) {
-            Some(Type::List(item)) => Some(*item),
-            _ => None,
+        // when the hint is itself a tuple. A slot that can also be absent
+        // (`items?: Item[]`) says the same of the elements.
+        let list_element_hint = type_hint.and_then(|hint| {
+            let (list, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint);
+            match self.ctx.krate.types.get(list) {
+                Some(Type::List(item)) => Some(*item),
+                _ => None,
+            }
         });
         // Several list arms (`A[] | B[]`): TypeScript types each element
         // against the union of their elements, and the literal is a value of
@@ -567,6 +532,13 @@ impl ModuleBuilder<'_> {
             ArrayExpressionElement::NewExpression(new_expr) => {
                 self.new_expression_with_hint(new_expr, body, type_hint)?
             }
+            // `[Object.freeze({ .. })]`: see `object_integrity_call_with_hint`.
+            ArrayExpressionElement::CallExpression(call) => {
+                match self.object_integrity_call_with_hint(call, type_hint, body)? {
+                    Some(object) => object,
+                    None => self.array_element(element, body)?,
+                }
+            }
             _ => self.array_element(element, body)?,
         };
         let value = self.value_at_slot(value, type_hint, body);
@@ -636,6 +608,15 @@ impl ModuleBuilder<'_> {
         // assembly lets homogeneous literals such as `[...typedArrays,
         // 'DataView']` keep their concrete item type instead of erasing to
         // `List<Unknown>` and mismatching against the typed spread operand.
+        // An element that is a literal takes the type of its slot, as it does
+        // in a list without a spread.
+        let slot = type_hint
+            .and_then(|hint| self.array_literal_hint(Some(hint)))
+            .and_then(|hint| match self.ctx.krate.types.get(hint) {
+                Some(Type::List(item)) => Some(*item),
+                _ => None,
+            })
+            .filter(|item| !self.type_param_is_out_of_scope(*item));
         let mut pieces = Vec::new();
         for element in &array.elements {
             match element {
@@ -650,12 +631,7 @@ impl ModuleBuilder<'_> {
                     ));
                 }
                 _ => {
-                    let value = self.array_element(element, body)?;
-                    let slot = type_hint.and_then(|hint| match self.ctx.krate.types.get(hint) {
-                        Some(Type::List(item)) => Some(*item),
-                        _ => None,
-                    });
-                    self.class_at_object_slot(value, slot, body);
+                    let value = self.array_element_with_hint(element, body, slot)?;
                     pieces.push(SpreadPiece::Item(value));
                 }
             }
@@ -666,7 +642,7 @@ impl ModuleBuilder<'_> {
     /// Lower the operand of `...operand` to the value its elements are read
     /// from: an object to its `[Symbol.iterator]()`, a `Map` to its entries, a
     /// typed-array view or a regex match to its elements.
-    fn spread_operand(
+    pub(in crate::lowering) fn spread_operand(
         &mut self,
         spread: &SpreadElement<'_>,
         body: &mut Body,
@@ -682,6 +658,42 @@ impl ModuleBuilder<'_> {
             .typed_array_spread_list(value, span, body)
             .or_else(|| self.match_array_view(value, span, body))
             .unwrap_or(value))
+    }
+
+    /// Lower `...items` as an argument of a call: a `Set` or a synchronous
+    /// iterator (`f(...xs.values())`) as the list of what it yields, which is
+    /// what the callee receives, and any other operand as it is.
+    pub(in crate::lowering) fn spread_argument_value(
+        &mut self,
+        spread: &SpreadElement<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.expression(&spread.argument, body)?;
+        self.iterated_argument_value(value, spread.span, body)
+    }
+
+    /// [`Self::spread_argument_value`] for an already lowered `value`.
+    pub(in crate::lowering) fn iterated_argument_value(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: oxc::span::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if !matches!(
+            self.ctx.krate.types.get(Self::expr_ty(body, value)),
+            Some(
+                Type::Set(_)
+                    | Type::Generator {
+                        is_async: false,
+                        ..
+                    }
+            )
+        ) {
+            return Ok(value);
+        }
+        let item_ty = self.array_spread_item_type(&[(value, true)], body, None);
+        let list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
+        self.list_expr_from_spread_value(value, list_ty, span, body)
     }
 
     /// Lower `...items` in a call that adds elements to a list of `list_ty`
@@ -730,12 +742,13 @@ impl ModuleBuilder<'_> {
         let list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
         let mut packed = None;
         let mut current_items = Vec::new();
+        let joined_span = self.span(span.start, span.end);
         let mut append = |target: &mut Body, right: smelt_hir::ExprId| {
             packed = Some(packed.map_or(right, |left| {
                 target.push_expr(Expr {
                     kind: ExprKind::ListConcat { left, right },
                     ty: list_ty,
-                    span: self.span(span.start, span.end),
+                    span: joined_span,
                 })
             }));
         };
@@ -902,7 +915,7 @@ impl ModuleBuilder<'_> {
 
     /// Convert an iterable spread operand into the list value required by list concatenation.
     pub(in crate::lowering) fn list_expr_from_spread_value(
-        &self,
+        &mut self,
         value: smelt_hir::ExprId,
         list_ty: smelt_hir::TypeId,
         span: oxc::span::Span,
@@ -955,7 +968,7 @@ impl ModuleBuilder<'_> {
             })),
             Some(Type::Generator {
                 is_async: false, ..
-            }) => Ok(Self::generator_items_expr(
+            }) => Ok(self.generator_items_expr(
                 value,
                 list_ty,
                 self.span(span.start, span.end),

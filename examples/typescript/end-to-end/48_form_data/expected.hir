@@ -62,197 +62,193 @@ module examples/typescript/end-to-end/48_form_data/input.ts (ModuleId(0))
     #37: None = form_data_set #34, #35, #36
     #38: FormData = %0
     #39: List<String> = form_data_keys #38
-    #40: List<String> = []
-    #41: List<String> = list_concat #39, #40
-    #42: String = ","
-    #43: String = string_join #41, #42
-    #44: None = @6(console_log)
-    #45: None = call #44(#43)
-    #46: FormData = %0
-    #47: List<(String, String | File)> = form_data_entries #46
+    #40: Generator<String, None, None> = list_iterator values #39
+    #41: String = ","
+    #42: String = string_join #39, #41
+    #43: None = @6(console_log)
+    #44: None = call #43(#42)
+    #45: FormData = %0
+    #46: List<(String, String | File)> = form_data_entries #45
+    #47: Generator<(String, String | File), None, None> = list_iterator values #46
     #48: (String, String | File) = %1
-    #49: Float = 0.0
-    #50: String = tuple_index #48, 0
-    #51: Float = 1.0
-    #52: String | File = tuple_index #48, 1
-    #53: String = %2
-    #54: String | File = %3
-    #55: None = @7(console_log)
-    #56: None = call #55(#53, #54)
-    #57: FormData = %0
-    #58: String = "a"
-    #59: None = form_data_delete #57, #58
-    #60: FormData = %0
-    #61: List<String> = form_data_keys #60
-    #62: List<String> = []
-    #63: List<String> = list_concat #61, #62
-    #64: String = ","
-    #65: String = string_join #63, #64
-    #66: None = @8(console_log)
-    #67: None = call #66(#65)
-    #68: FormData = %0
-    #69: String = "a"
-    #70: Nullable<String | File> = form_data_get #68, #69
-    #71: String = "absent"
-    #72: String | File = #70 ?? #71
-    #73: None = @9(console_log)
-    #74: None = call #73(#72)
-    #75: FormData = form_data_new
-    #76: FormData = %4
-    #77: String = "plain"
-    #78: String = "hello"
-    #79: List<String> = [#78]
-    #80: String = "text/plain"
-    #81: Blob = blob_from_parts #79, #80, none, none
-    #82: None = form_data_append #76, #77, #81
-    #83: FormData = %4
-    #84: String = "named"
-    #85: String = "hello"
-    #86: List<String> = [#85]
-    #87: String = "text/plain"
-    #88: Blob = blob_from_parts #86, #87, none, none
-    #89: String = "note.txt"
-    #90: None = form_data_append #83, #84, #88, #89
-    #91: FormData = %4
-    #92: String = "file"
-    #93: String = "bye"
-    #94: List<String> = [#93]
-    #95: String = "given.txt"
-    #96: String = "text/plain"
-    #97: File = blob_from_parts #94, #96, #95, none
-    #98: None = form_data_append #91, #92, #97
-    #99: FormData = %4
-    #100: List<String | File> = form_data_values #99
-    #101: String | File = %5
-    #102: Bool = unknown_is String #101
-    #103: String = "text"
-    #104: String | File = %5
-    #105: String = unknown_cast #104 as String
-    #106: None = @10(console_log)
-    #107: None = call #106(#103, #105)
-    #108: String = "file"
-    #109: String | File = %5
-    #110: File = unknown_cast #109 as File
-    #111: String = blob_name #110
-    #112: String | File = %5
-    #113: File = unknown_cast #112 as File
-    #114: String = blob_type #113
-    #115: String | File = %5
-    #116: File = unknown_cast #115 as File
-    #117: Float = blob_size #116
-    #118: String | File = %5
-    #119: File = unknown_cast #118 as File
-    #120: Future<String> = blob_text #119
-    #121: String = await #120
-    #122: None = @11(console_log)
-    #123: None = call #122(#108, #111, #114, #117, #121)
-    #124: String = "a=1&b=hello+world&a=2"
-    #125: String = "content-type"
-    #126: String = "application/x-www-form-urlencoded"
-    #127: Dict<String, String> = {#125: #126}
-    #128: Response = response_new body=#124 headers=#127
-    #129: Response = %6
-    #130: Future<FormData> = response_form_data #129
-    #131: FormData = await #130
-    #132: FormData = %7
-    #133: List<(String, String | File)> = form_data_entries #132
-    #134: (String, String | File) = %8
-    #135: Float = 0.0
-    #136: String = tuple_index #134, 0
-    #137: Float = 1.0
-    #138: String | File = tuple_index #134, 1
-    #139: String = %9
-    #140: String | File = %10
-    #141: None = @12(console_log)
-    #142: None = call #141(#139, #140)
-    #143: Response = %6
-    #144: Bool = response_body_used #143
-    #145: None = @13(console_log)
-    #146: None = call #145(#144)
-    #147: String = "----SmeltBoundary"
-    #148: String = "--"
-    #149: String = %11
-    #150: String = Add #148, #149
-    #151: String = "Content-Disposition: form-data; name="title""
-    #152: String = ""
-    #153: String = "hello"
-    #154: String = "--"
-    #155: String = %11
-    #156: String = Add #154, #155
-    #157: String = "Content-Disposition: form-data; name="doc"; filename="a.txt""
-    #158: String = "Content-Type: text/plain"
-    #159: String = ""
-    #160: String = "file body"
+    #49: String = tuple_index #48, 0
+    #50: String | File = tuple_index #48, 1
+    #51: String = %2
+    #52: String | File = %3
+    #53: None = @7(console_format)
+    #54: None = call #53(#51, #52)
+    #55: FormData = %0
+    #56: String = "a"
+    #57: None = form_data_delete #55, #56
+    #58: FormData = %0
+    #59: List<String> = form_data_keys #58
+    #60: Generator<String, None, None> = list_iterator values #59
+    #61: String = ","
+    #62: String = string_join #59, #61
+    #63: None = @8(console_log)
+    #64: None = call #63(#62)
+    #65: FormData = %0
+    #66: String = "a"
+    #67: Nullable<String | File> = form_data_get #65, #66
+    #68: String = "absent"
+    #69: String | File = #67 ?? #68
+    #70: None = @9(console_log)
+    #71: None = call #70(#69)
+    #72: FormData = form_data_new
+    #73: FormData = %4
+    #74: String = "plain"
+    #75: String = "hello"
+    #76: List<String> = [#75]
+    #77: String = "text/plain"
+    #78: Blob = blob_from_parts #76, #77, none, none
+    #79: None = form_data_append #73, #74, #78
+    #80: FormData = %4
+    #81: String = "named"
+    #82: String = "hello"
+    #83: List<String> = [#82]
+    #84: String = "text/plain"
+    #85: Blob = blob_from_parts #83, #84, none, none
+    #86: String = "note.txt"
+    #87: None = form_data_append #80, #81, #85, #86
+    #88: FormData = %4
+    #89: String = "file"
+    #90: String = "bye"
+    #91: List<String> = [#90]
+    #92: String = "given.txt"
+    #93: String = "text/plain"
+    #94: File = blob_from_parts #91, #93, #92, none
+    #95: None = form_data_append #88, #89, #94
+    #96: FormData = %4
+    #97: List<String | File> = form_data_values #96
+    #98: Generator<String | File, None, None> = list_iterator values #97
+    #99: String | File = %5
+    #100: Bool = unknown_is String #99
+    #101: String = "text"
+    #102: String | File = %5
+    #103: String = unknown_cast #102 as String
+    #104: None = @10(console_log)
+    #105: None = call #104(#101, #103)
+    #106: String = "file"
+    #107: String | File = %5
+    #108: File = unknown_cast #107 as File
+    #109: String = blob_name #108
+    #110: String | File = %5
+    #111: File = unknown_cast #110 as File
+    #112: String = blob_type #111
+    #113: String | File = %5
+    #114: File = unknown_cast #113 as File
+    #115: Float = blob_size #114
+    #116: String | File = %5
+    #117: File = unknown_cast #116 as File
+    #118: Future<String> = blob_text #117
+    #119: String = await #118
+    #120: None = @11(console_log)
+    #121: None = call #120(#106, #109, #112, #115, #119)
+    #122: String = "a=1&b=hello+world&a=2"
+    #123: String = "content-type"
+    #124: String = "application/x-www-form-urlencoded"
+    #125: Dict<String, String> = {#123: #124}
+    #126: Response = response_new body=#122 headers=#125
+    #127: Response = %6
+    #128: Future<FormData> = response_form_data #127
+    #129: FormData = await #128
+    #130: FormData = %7
+    #131: List<(String, String | File)> = form_data_entries #130
+    #132: Generator<(String, String | File), None, None> = list_iterator values #131
+    #133: (String, String | File) = %8
+    #134: String = tuple_index #133, 0
+    #135: String | File = tuple_index #133, 1
+    #136: String = %9
+    #137: String | File = %10
+    #138: None = @12(console_format)
+    #139: None = call #138(#136, #137)
+    #140: Response = %6
+    #141: Bool = response_body_used #140
+    #142: None = @13(console_log)
+    #143: None = call #142(#141)
+    #144: String = "----SmeltBoundary"
+    #145: String = "--"
+    #146: String = %11
+    #147: String = Add #145, #146
+    #148: String = "Content-Disposition: form-data; name="title""
+    #149: String = ""
+    #150: String = "hello"
+    #151: String = "--"
+    #152: String = %11
+    #153: String = Add #151, #152
+    #154: String = "Content-Disposition: form-data; name="doc"; filename="a.txt""
+    #155: String = "Content-Type: text/plain"
+    #156: String = ""
+    #157: String = "file body"
+    #158: String = "--"
+    #159: String = %11
+    #160: String = Add #158, #159
     #161: String = "--"
-    #162: String = %11
-    #163: String = Add #161, #162
-    #164: String = "--"
-    #165: String = Add #163, #164
-    #166: String = ""
-    #167: List<String> = [#150, #151, #152, #153, #156, #157, #158, #159, #160, #165, #166]
-    #168: String = "
+    #162: String = Add #160, #161
+    #163: String = ""
+    #164: List<String> = [#147, #148, #149, #150, #153, #154, #155, #156, #157, #162, #163]
+    #165: String = "
 "
-    #169: String = string_join #167, #168
-    #170: String = "https://forms.test/upload"
-    #171: String = "POST"
-    #172: String = "content-type"
-    #173: String = "multipart/form-data; boundary="
-    #174: String = %11
-    #175: String = Add #173, #174
-    #176: Dict<String, String> = {#172: #175}
-    #177: String = %12
-    #178: Request = request_new input=#170 method=#171 headers=#176 body=#177
-    #179: Request = %13
-    #180: Future<FormData> = request_form_data #179
-    #181: FormData = await #180
-    #182: FormData = %14
-    #183: List<(String, String | File)> = form_data_entries #182
-    #184: (String, String | File) = %15
-    #185: Float = 0.0
-    #186: String = tuple_index #184, 0
-    #187: Float = 1.0
-    #188: String | File = tuple_index #184, 1
+    #166: String = string_join #164, #165
+    #167: String = "https://forms.test/upload"
+    #168: String = "POST"
+    #169: String = "content-type"
+    #170: String = "multipart/form-data; boundary="
+    #171: String = %11
+    #172: String = Add #170, #171
+    #173: Dict<String, String> = {#169: #172}
+    #174: String = %12
+    #175: Request = request_new input=#167 method=#168 headers=#173 body=#174
+    #176: Request = %13
+    #177: Future<FormData> = request_form_data #176
+    #178: FormData = await #177
+    #179: FormData = %14
+    #180: List<(String, String | File)> = form_data_entries #179
+    #181: Generator<(String, String | File), None, None> = list_iterator values #180
+    #182: (String, String | File) = %15
+    #183: String = tuple_index #182, 0
+    #184: String | File = tuple_index #182, 1
+    #185: String | File = %17
+    #186: Bool = unknown_is String #185
+    #187: String = %16
+    #188: String = "text"
     #189: String | File = %17
-    #190: Bool = unknown_is String #189
-    #191: String = %16
-    #192: String = "text"
-    #193: String | File = %17
-    #194: String = unknown_cast #193 as String
-    #195: None = @14(console_log)
-    #196: None = call #195(#191, #192, #194)
-    #197: String = %16
-    #198: String = "file"
-    #199: String | File = %17
-    #200: File = unknown_cast #199 as File
-    #201: String = blob_name #200
-    #202: String | File = %17
-    #203: File = unknown_cast #202 as File
-    #204: String = blob_type #203
-    #205: String | File = %17
-    #206: File = unknown_cast #205 as File
-    #207: Float = blob_size #206
-    #208: String | File = %17
-    #209: File = unknown_cast #208 as File
-    #210: Future<String> = blob_text #209
-    #211: String = await #210
-    #212: None = @15(console_log)
-    #213: None = call #212(#197, #198, #201, #204, #207, #211)
-    #214: String = "plain"
-    #215: String = "content-type"
-    #216: String = "text/plain"
-    #217: Dict<String, String> = {#215: #216}
-    #218: Response = response_new body=#214 headers=#217
-    #219: String = "wrong type"
-    #220: async fn(Response, String) -> Future<None> = @0(read_or_report)
-    #221: Future<None> = call #220(#218, #219)
-    #222: None = await #221
-    #223: Response = %6
-    #224: String = "second read"
-    #225: async fn(Response, String) -> Future<None> = @0(read_or_report)
-    #226: Future<None> = call #225(#223, #224)
-    #227: None = await #226
-    #228: Future<None> = async_exit_drain()
-    #229: None = await #228
+    #190: String = unknown_cast #189 as String
+    #191: None = @14(console_format)
+    #192: None = call #191(#187, #188, #190)
+    #193: String = %16
+    #194: String = "file"
+    #195: String | File = %17
+    #196: File = unknown_cast #195 as File
+    #197: String = blob_name #196
+    #198: String | File = %17
+    #199: File = unknown_cast #198 as File
+    #200: String = blob_type #199
+    #201: String | File = %17
+    #202: File = unknown_cast #201 as File
+    #203: Float = blob_size #202
+    #204: String | File = %17
+    #205: File = unknown_cast #204 as File
+    #206: Future<String> = blob_text #205
+    #207: String = await #206
+    #208: None = @15(console_format)
+    #209: None = call #208(#193, #194, #197, #200, #203, #207)
+    #210: String = "plain"
+    #211: String = "content-type"
+    #212: String = "text/plain"
+    #213: Dict<String, String> = {#211: #212}
+    #214: Response = response_new body=#210 headers=#213
+    #215: String = "wrong type"
+    #216: async fn(Response, String) -> Future<None> = @0(read_or_report)
+    #217: Future<None> = call #216(#214, #215)
+    #218: None = await #217
+    #219: Response = %6
+    #220: String = "second read"
+    #221: async fn(Response, String) -> Future<None> = @0(read_or_report)
+    #222: Future<None> = call #221(#219, #220)
+    #223: None = await #222
+    #224: Future<None> = async_exit_drain()
+    #225: None = await #224
   stmts
     s0: let %0: FormData = #0
     s1: #4
@@ -262,72 +258,75 @@ module examples/typescript/end-to-end/48_form_data/input.ts (ModuleId(0))
     s5: #25
     s6: #33
     s7: #37
-    s8: #45
-    s9: let %2: String = #50
-    s10: let %3: String | File = #52
-    s11: #56
-    s12: for %1 in #47 BlockId(1)
-    s13: #59
-    s14: #67
-    s15: #74
-    s16: let %4: FormData = #75
-    s17: #82
-    s18: #90
-    s19: #98
-    s20: #107
-    s21: #123
-    s22: if #102 then BlockId(3) else BlockId(4)
-    s23: for %5 in #100 BlockId(2)
-    s24: let %6: Response = #128
-    s25: let %7: FormData = #131
-    s26: let %9: String = #136
-    s27: let %10: String | File = #138
-    s28: #142
-    s29: for %8 in #133 BlockId(5)
-    s30: #146
-    s31: let %11: String = #147
-    s32: let %12: String = #169
-    s33: let %13: Request = #178
-    s34: let %14: FormData = #181
-    s35: let %16: String = #186
-    s36: let %17: String | File = #188
-    s37: #196
-    s38: #213
-    s39: if #190 then BlockId(7) else BlockId(8)
-    s40: for %15 in #183 BlockId(6)
-    s41: #222
-    s42: #227
-    s43: #229
+    s8: #44
+    s9: let %2: String = #49
+    s10: let %3: String | File = #50
+    s11: #54
+    s12: for %1 in #46 BlockId(12)
+    s13: #57
+    s14: #64
+    s15: #71
+    s16: let %4: FormData = #72
+    s17: #79
+    s18: #87
+    s19: #95
+    s20: #105
+    s21: #121
+    s22: if #100 then BlockId(24) else BlockId(26)
+    s23: for %5 in #97 BlockId(23)
+    s24: let %6: Response = #126
+    s25: let %7: FormData = #129
+    s26: let %9: String = #134
+    s27: let %10: String | File = #135
+    s28: #139
+    s29: for %8 in #131 BlockId(31)
+    s30: #143
+    s31: let %11: String = #144
+    s32: let %12: String = #166
+    s33: let %13: Request = #175
+    s34: let %14: FormData = #178
+    s35: let %16: String = #183
+    s36: let %17: String | File = #184
+    s37: #192
+    s38: #209
+    s39: if #186 then BlockId(38) else BlockId(40)
+    s40: for %15 in #180 BlockId(37)
+    s41: #218
+    s42: #223
+    s43: #225
   async state machine
     states [state0, state1, state2, state3, state4, state5, state6, state7]
-    suspend #121 on #120 -> state122
-    suspend #131 on #130 -> state132
-    suspend #181 on #180 -> state182
-    suspend #211 on #210 -> state212
-    suspend #222 on #221 -> state223
-    suspend #227 on #226 -> state228
-    suspend #229 on #228 -> state230
+    suspend #119 on #118 -> state120
+    suspend #129 on #128 -> state130
+    suspend #178 on #177 -> state179
+    suspend #207 on #206 -> state208
+    suspend #218 on #217 -> state219
+    suspend #223 on #222 -> state224
+    suspend #225 on #224 -> state226
 
 interned types
   t0 = FormData
   t1 = String
   t2 = Dict<String, String>
   t3 = Response
-  t4 = Unknown
-  t5 = List<String>
-  t6 = Request
-  t7 = None
-  t8 = Future<None>
-  t9 = async fn(Response, String) -> Future<None>
-  t10 = Future<FormData>
+  t4 = List<String>
+  t5 = Request
+  t6 = None
+  t7 = Future<None>
+  t8 = async fn(Response, String) -> Future<None>
+  t9 = Future<FormData>
+  t10 = Unknown
   t11 = File
   t12 = String | File
   t13 = Nullable<String | File>
   t14 = List<String | File>
   t15 = Float
   t16 = Bool
-  t17 = (String, String | File)
-  t18 = List<(String, String | File)>
-  t19 = Blob
-  t20 = Future<String>
-  t21 = async fn(Response, String) -> Future<None>
+  t17 = Generator<String, None, None>
+  t18 = (String, String | File)
+  t19 = List<(String, String | File)>
+  t20 = Generator<(String, String | File), None, None>
+  t21 = Blob
+  t22 = Generator<String | File, None, None>
+  t23 = Future<String>
+  t24 = async fn(Response, String) -> Future<None>

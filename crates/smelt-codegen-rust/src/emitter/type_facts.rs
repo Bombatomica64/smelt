@@ -50,9 +50,10 @@ impl FunctionEmitter<'_> {
     ///
     /// `HashSet` is used only for value-equality primitives (`bool`, `i64`,
     /// `String`) where Rust `Eq + Hash` both exists and matches JavaScript
-    /// SameValueZero, and for a Python program's tuples of them. Every other element type — `f64` (no `Eq`), generated
-    /// unions and generic type parameters (no `Eq + Hash` bound), and
-    /// object-like values whose JS equality is by reference, not structure —
+    /// SameValueZero, and for a Python program's tuples of them. Every other
+    /// element type — `f64` (no `Eq`), generated unions and generic type
+    /// parameters (no `Eq + Hash` bound), promises and other values whose JS
+    /// equality is by reference, not structure —
     /// routes through the `SmeltJsSet` runtime container instead, which
     /// projects each element through its `IntoSmeltUnknown` erasure for
     /// SameValueZero membership and preserves insertion order. So does every

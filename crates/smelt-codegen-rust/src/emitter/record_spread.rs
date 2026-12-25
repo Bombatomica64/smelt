@@ -85,6 +85,15 @@ impl FunctionEmitter<'_> {
             for (_, source) in copies.iter().filter(|(copied, _)| *copied == field.name) {
                 value = self.spread_copy_expr(source, &field, presence, &value)?;
             }
+            // A spread defines a data property: the record answers the value
+            // its source had, also at a field another record computes.
+            if crate::accessor_prelude::is_accessor_field(self.mir, *name, field.name) {
+                value = if written.is_some() {
+                    crate::accessor_prelude::constant_expr(&value)
+                } else {
+                    crate::accessor_prelude::stored_expr(self.mir, &field, &value)
+                };
+            }
             field_text.push(format!("{field_name}: {}", value.delimited()));
         }
         let extras = self.spread_json_extras(sources, *name)?;
@@ -150,6 +159,14 @@ impl FunctionEmitter<'_> {
             .ok_or_else(|| EmitError::new("record spread source lacks the copied field"))?;
         let receiver = self.operand_borrow_expr(source)?;
         let storage = self.presence_storage_place(&receiver, source_ty, field.name, false)?;
+        // What the source's field holds; an accessor runs its getter.
+        let held = if crate::accessor_prelude::is_accessor_field_of_type(
+            self.mir, source_ty, field.name,
+        ) {
+            crate::accessor_prelude::read_shared_expr(&storage)
+        } else {
+            storage.cloned_value()
+        };
         let source_presence =
             presence_storage::is_presence_field_of_type(self.mir, source_ty, field.name);
         // The source's value at the target field's type.
@@ -184,7 +201,7 @@ impl FunctionEmitter<'_> {
                 ))
             }
             (false, true) => {
-                let value = source_value(&storage.cloned_value())?;
+                let value = source_value(&held)?;
                 RustExpr::chain(format!(
                     "{}.or({})",
                     presence_storage::from_option_expr(&value).tight(),
@@ -192,7 +209,7 @@ impl FunctionEmitter<'_> {
                 ))
             }
             (false, false) => {
-                let value = source_value(&storage.cloned_value())?;
+                let value = source_value(&held)?;
                 RustExpr::chain(format!("{}.or({})", value.tight(), earlier.delimited()))
             }
         })

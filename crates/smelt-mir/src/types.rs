@@ -121,6 +121,12 @@ pub struct Mir {
     /// [`smelt_hir::Crate::container_classes`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub container_classes: Vec<(Symbol, String)>,
+    /// The names of the getters a record of the program can store.
+    #[serde(default)]
+    pub stored_getters: crate::GetterNames,
+    /// These and the names of the getters the classes declare.
+    #[serde(default)]
+    pub declared_getters: crate::GetterNames,
     /// [`smelt_hir::Crate::keyed_record_reads`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyed_record_reads: Vec<(TypeId, TypeId)>,
@@ -221,6 +227,8 @@ impl Mir {
             names,
             accessor_fields: Vec::new(),
             container_classes: Vec::new(),
+            stored_getters: crate::GetterNames::default(),
+            declared_getters: crate::GetterNames::default(),
             keyed_record_reads: Vec::new(),
             objects_convert_themselves: false,
             presence_fields: Vec::new(),
@@ -1159,6 +1167,12 @@ macro_rules! define_rvalue {
             /// Only the backend knows: a class instance seen at wider type
             /// arguments (`Parser<unknown>` over a `Parser<number>`) converts
             /// its fields on read, one built at them does not.
+            ///
+            /// A plain value read from a property that may be an accessor is
+            /// stored back this way too. The program changed the value, it did
+            /// not write the property: no setter runs, and a getter keeps
+            /// answering its own. The property takes the value only when it holds
+            /// one.
             StoreBack(Operand),
             /// `dict[key].push(item)` through the entry, in place.
             ///
@@ -1529,6 +1543,18 @@ pub enum Callee {
     BaseInit(FuncId),
 }
 
+/// How a `console` call reads its arguments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ConsoleArgs {
+    /// Each is printed.
+    Printed,
+    /// The first may be a format string (`"%s: %d"`) that only the running
+    /// program knows. A format written in the call is applied by the frontend.
+    Format,
+    /// As [`Self::Format`], and the one operand is the list of the arguments.
+    Spread,
+}
+
 /// Builtin functions recognized by MIR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BuiltinFn {
@@ -1545,6 +1571,8 @@ pub enum BuiltinFn {
         absent: AbsentSpelling,
         /// Whether it goes to standard error (`console.error`, `console.warn`).
         stderr: bool,
+        /// How the call reads its arguments.
+        args: ConsoleArgs,
     },
     /// Write exact text to stdout.
     ConsoleWrite,

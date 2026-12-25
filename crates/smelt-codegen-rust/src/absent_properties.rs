@@ -38,7 +38,9 @@ use smelt_hir::{Symbol, Type, TypeArgumentValue, TypeId};
 use smelt_mir::stray_properties::only_absence;
 use smelt_mir::{Callee, LocalDecl, Mir, Operand, Place, Rvalue, Statement, Terminator};
 
-use crate::classify::{declared_local_type, for_each_operand_flow, record_field_type};
+use crate::classify::{
+    declared_local_type, for_each_operand_flow, record_field_type, record_fields,
+};
 use crate::structural_views::view_source_fields;
 
 /// The properties of `mir` that may be left holding a value though their type is
@@ -48,9 +50,15 @@ pub(crate) fn kept_absences(mir: &Mir) -> HashMap<Symbol, Vec<Symbol>> {
     if declared.is_empty() {
         return declared;
     }
-    let reached = Reached::of(mir);
-    declared.retain(|record, _| reached.records.contains(record));
+    let reached = erased_records(mir);
+    declared.retain(|record, _| reached.contains(record));
     declared
+}
+
+/// The records one operation of the program handles beside an erased value: an
+/// object of one may have any property.
+pub(crate) fn erased_records(mir: &Mir) -> HashSet<Symbol> {
+    Reached::of(mir).records
 }
 
 /// Every property whose type is only an absence, by the record declaring it.
@@ -142,8 +150,8 @@ impl<'mir> Reached<'mir> {
             if let Type::Class { name, .. } = found
                 && self.records.insert(*name)
             {
-                let fields = view_source_fields(self.mir, *name);
-                pending.extend(fields.into_iter().flatten().map(|field| field.ty));
+                let fields = record_fields(self.mir, *name);
+                pending.extend(fields.into_iter().map(|field| field.ty));
             }
         }
     }

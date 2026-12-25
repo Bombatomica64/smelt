@@ -300,6 +300,18 @@ impl<T> SmeltJsSet<T> {
     #[allow(dead_code)]
     #[inline]
     fn smelt_entry_at(&self, position: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_at(position).map(|member| (member.clone(), member)) }
+    // @smelt:if slot_walk
+    //~ The same by slot, for a loop that does not write it (`SmeltSlots::next_slot`).
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_next_slot(&self, from: usize) -> usize { self.store.borrow().entries.next_slot(from) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_member_in(&self, slot: usize) -> Option<T> where T: Clone { self.store.borrow().entries.get(slot).cloned() }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_entry_in(&self, slot: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_in(slot).map(|member| (member.clone(), member)) }
+    // @smelt:end
     fn new() -> Self { Self::with_id(smelt_next_object_id()) }
     //~ Build an empty set that keeps a caller-supplied JavaScript object identity.
     fn with_id(id: usize) -> Self { Self { id, weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsSetStore::new())) } }
@@ -388,7 +400,14 @@ fn smelt_js_set_into_members<T: Clone>(store: ::std::rc::Rc<::std::cell::RefCell
 //~ spreading / iterating an erased Set yields a deterministic order and
 //~ structural equality over two sets with the same members (but different
 //~ insertion order) still compares equal.
-impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltJsSet<T> { fn into_smelt_unknown(self) -> SmeltUnknown { self.into_smelt_unknown_with(&T::into_smelt_unknown) } }
+impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltJsSet<T> {
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.into_smelt_unknown_with(&T::into_smelt_unknown) }
+    // @smelt:if nested_containers
+    fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<SmeltErasure<T>>>() { *slot = Some(SmeltErasure::of()); } }
+    // @smelt:else
+//=     fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<fn(T) -> SmeltUnknown>>() { *slot = Some(T::into_smelt_unknown); } }
+    // @smelt:end
+}
 
 impl<T: Clone> SmeltJsSet<T> {
     //~ The erased `__smelt_set` marker object, each member erased by `erase`

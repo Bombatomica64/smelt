@@ -46,7 +46,7 @@ module examples/typescript/end-to-end/185_break_continue_run_finally/input.ts (M
     s6: #15
     s7: #20
     s8: #24
-    s9: for %0 in #21 BlockId(1)
+    s9: for %0 in #21 BlockId(8)
 
 interned types
   t0 = String

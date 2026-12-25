@@ -99,14 +99,6 @@ impl ModuleBuilder<'_> {
             .is_some_and(|declared| self.ctx.changing_bindings.contains(&declared))
     }
 
-    /// Known gap, for a const ITEM only: a value whose SOURCE annotation holds
-    /// an erased part (`export const falsey: unknown[]`, recorded in
-    /// `HirCtx::source_erased_consts`) keeps being rebuilt per read.
-    /// Its slot's initializer would be one more erased binding than the inline
-    /// reads it replaces, which the typedness ratchet forbids; such a value is
-    /// therefore not yet `===` to itself across reads. A folded object
-    /// constant keeps its slot whatever its metadata type (date-fns' locales).
-    ///
     /// Whether `ty` holds `unknown` anywhere in its element, entry, field-less
     /// tuple or function signature types (`unknown[]`, `Record<string,
     /// unknown>`). Bounded so a recursive type terminates.
@@ -133,8 +125,8 @@ impl ModuleBuilder<'_> {
     /// slot, else the recreated literal.
     ///
     /// The literal remains for a collection registered without a declaring
-    /// site and, as for a const item, for one whose type holds an erased part
-    /// (see [`Self::type_holds_erasure`]).
+    /// site, and for one whose type holds an erased part: no reader of it can
+    /// tell two reads apart, or the binding would have a module slot.
     pub(in crate::lowering) fn const_collection_read(
         &mut self,
         name: &str,
@@ -378,6 +370,9 @@ impl ModuleBuilder<'_> {
     ) -> Result<MutableGlobalRef, SmeltError> {
         let mut init_body = Body::new(None, span);
         let symbol = self.intern_synthesized_name(&format!("smelt_identity__{name}"));
+        // A message about the value (`obj.missing is not a function`) names the
+        // binding the source wrote.
+        self.ctx.krate.names.record(symbol, name);
         let items_before = self.ctx.krate.items.len();
         let push_slot = |this: &mut Self, slot_ty: TypeId| {
             let item =

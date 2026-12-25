@@ -119,7 +119,7 @@ module examples/typescript/end-to-end/126_optional_presence_through_assertion/in
     #104: Dict<String, String> = #103.params
     #105: String = "k"
     #106: Optional<String> = #104[#105]
-    #107: None = @13(console_log)
+    #107: None = @13(console_format)
     #108: None = call #107(#100, #102, #106)
   stmts
     s0: let %0: Table = #0
@@ -153,12 +153,11 @@ interned types
   t9 = Table
   t10 = Unknown
   t11 = Dict<String, Unknown>
-  t12 = List<HandlerSet>
-  t13 = Optional<HandlerSet>
-  t14 = List<Unknown>
-  t15 = HandlerParamsSet
-  t16 = Dict<String, String>
-  t17 = Bool
-  t18 = Optional<Dict<String, HandlerSet>>
-  t19 = Optional<HandlerParamsSet>
-  t20 = Optional<String>
+  t12 = Optional<HandlerSet>
+  t13 = List<Unknown>
+  t14 = HandlerParamsSet
+  t15 = Dict<String, String>
+  t16 = Bool
+  t17 = Optional<Dict<String, HandlerSet>>
+  t18 = Optional<HandlerParamsSet>
+  t19 = Optional<String>

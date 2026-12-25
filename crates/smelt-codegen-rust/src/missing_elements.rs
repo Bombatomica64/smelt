@@ -256,11 +256,13 @@ impl<'mir> Search<'mir> {
         ) else {
             return false;
         };
+        let declared = crate::classify::record_properties(self.mir, *name);
         entries.iter().any(|(key, operand)| {
             let Operand::Const(Constant::String(property)) = key else {
                 return false;
             };
-            crate::classify::record_property(self.mir, *name, property)
+            declared
+                .get(property.as_str())
                 .is_some_and(|field| self.field_loses_absence(body, dest, field.name, operand))
         })
     }
@@ -378,8 +380,10 @@ impl<'mir> Search<'mir> {
             .any(|operand| self.unknown_function(body, operand, own));
         self.makes |=
             self.stores_absence(body, value, dest) || self.literal_loses_absence(body, value, dest);
-        // The list whose length is set, which may leave a gap at its end.
-        let sized = if let Rvalue::ListResize { list, .. } = value {
+        // The list whose length is set, which may leave a gap at its end, or
+        // that a slot of is deleted.
+        let sized = if let Rvalue::ListResize { list, .. } | Rvalue::ListVacate { list, .. } = value
+        {
             list.local()
         } else {
             matches!(value, Rvalue::ListFromLength { .. }).then_some(dest)

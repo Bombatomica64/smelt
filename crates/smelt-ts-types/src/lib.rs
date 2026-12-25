@@ -32,12 +32,15 @@
 mod convert;
 mod diagnostics;
 mod layered_fs;
+mod missing_members;
 mod node_types;
 mod project;
+mod shared_tuples;
 mod unchecked_values;
+mod undefined_members;
 mod walk;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 pub use project::{CheckProgram, SourceInput, declares_module};
@@ -45,9 +48,13 @@ pub use smelt_ts_model::{
     Absences, FileTypes, ParameterAbsences, SpanKey, TsDiagnostic, TsDiagnosticCategory, TsType,
     TsTypeFacts, TsTypeId, TsTypeKind, TsTypeTable, model,
 };
+use smelt_ts_model::{FileInstantiations, FileKeys, TupleRead};
 
 use crate::convert::Converter;
+use crate::missing_members::{Member, MissingMembers};
+use crate::shared_tuples::SharedTuples;
 use crate::unchecked_values::UncheckedValues;
+use crate::undefined_members::UndefinedMembers;
 
 /// Stack size of the checker thread; matches the tsrs command line.
 const CHECKER_STACK_BYTES: usize = 512 << 20;
@@ -168,6 +175,141 @@ fn unchecked_parameters(
         .collect())
 }
 
+/// The members of `inputs` a value can lack although its type requires them, by
+/// input path and where the member's name starts.
+fn missing_members(
+    converter: &mut Converter<'_>,
+    program: &tsrs_compiler::Program,
+    inputs: &[SourceInput],
+) -> Result<HashSet<Member>, TsTypesError> {
+    let mut paths = HashMap::new();
+    let mut files = Vec::new();
+    let mut missing = MissingMembers::default();
+    for input in inputs {
+        let program_path = input.program_path();
+        let file = program
+            .get_source_file(&program_path)
+            .ok_or_else(|| TsTypesError::MissingFile(program_path.clone()))?;
+        missing.collect(converter, file);
+        files.push(file);
+        paths.insert(program_path, input.path.as_str());
+    }
+    let own_files = paths.keys().cloned().collect();
+    let mut undefined = UndefinedMembers::new(&own_files);
+    for &file in &files {
+        undefined.collect(converter, file);
+    }
+    for &file in &files {
+        undefined.collect_instances(converter, file);
+    }
+    for &file in &files {
+        undefined.collect_deleted(converter, file);
+    }
+    missing.add_undefined(undefined.found());
+    if missing.is_empty() {
+        return Ok(HashSet::new());
+    }
+    for &file in &files {
+        missing.collect_uses(converter, file);
+    }
+    if missing.has_unknown_step() {
+        undefined.lack_any();
+        for file in files {
+            undefined.collect_deleted(converter, file);
+        }
+        missing.add_undefined(undefined.found());
+    }
+    let reached = missing.reached();
+    converter.mark_missing(&reached);
+    Ok(reached
+        .into_iter()
+        .filter_map(|(file, start)| Some(((*paths.get(&file)?).to_owned(), start)))
+        .collect())
+}
+
+/// The types and the element reads [`shared_tuples`] finds.
+type SharedPlaces = (HashSet<Member>, HashMap<Member, TupleRead>);
+
+/// The tuple types written in `inputs` that have a shared value, by their
+/// start, and the element reads of such tuples with another use than a plain
+/// one of the element's type, by their end.
+fn shared_tuples(
+    converter: &mut Converter<'_>,
+    program: &tsrs_compiler::Program,
+    inputs: &[SourceInput],
+) -> Result<SharedPlaces, TsTypesError> {
+    let mut files = Vec::new();
+    let mut shared = SharedTuples::default();
+    for input in inputs {
+        let program_path = input.program_path();
+        let file = program
+            .get_source_file(&program_path)
+            .ok_or(TsTypesError::MissingFile(program_path))?;
+        shared.collect(converter, file);
+        if input.read_by_python {
+            shared.keep_exported(converter, file);
+        }
+        files.push((input.path.as_str(), file));
+    }
+    let sources: Vec<_> = files.iter().map(|(_, file)| *file).collect();
+    let reached = shared.reached(converter, &sources);
+    if reached.is_empty() {
+        return Ok((HashSet::new(), HashMap::new()));
+    }
+    converter.mark_shared(&reached);
+    let mut written = HashSet::new();
+    let mut reads = HashMap::new();
+    for (path, file) in files {
+        let place = |offset| (path.to_owned(), offset);
+        written.extend(
+            shared_tuples::written_at(converter, file, &reached)
+                .into_iter()
+                .map(place),
+        );
+        reads.extend(
+            shared_tuples::element_reads(converter, file, &reached)
+                .into_iter()
+                .map(|(end, read)| (place(end), read)),
+        );
+    }
+    Ok((written, reads))
+}
+
+/// What each file's calls take for type parameters and which keys it declares,
+/// by input path.
+#[derive(Default)]
+struct InstantiationFacts {
+    /// The type arguments of each generic call.
+    instantiations: HashMap<String, FileInstantiations>,
+    /// The types generic values are used at.
+    generic_value_slots: HashMap<String, FileTypes>,
+    /// The keys written as declared.
+    declared_keys: HashMap<String, FileKeys>,
+}
+
+/// Collects the [`InstantiationFacts`] of `inputs`.
+fn instantiation_facts(
+    converter: &mut Converter<'_>,
+    program: &tsrs_compiler::Program,
+    inputs: &[SourceInput],
+) -> Result<InstantiationFacts, TsTypesError> {
+    let mut facts = InstantiationFacts::default();
+    for input in inputs {
+        let program_path = input.program_path();
+        let file = program
+            .get_source_file(&program_path)
+            .ok_or_else(|| TsTypesError::MissingFile(program_path.clone()))?;
+        let (calls, slots) = walk::collect_instantiations(converter, file);
+        facts.instantiations.insert(input.path.clone(), calls);
+        facts.generic_value_slots.insert(input.path.clone(), slots);
+        facts.declared_keys.insert(
+            input.path.clone(),
+            walk::collect_declared_keys(converter, file),
+        );
+    }
+    Ok(facts)
+}
+
 /// Builds, checks and walks the program; runs on the checker thread.
 fn analyze_on_checker_thread(
     check: &CheckProgram,
@@ -214,33 +356,22 @@ fn analyze_on_checker_thread(
     }
     // Last, over every file: asking for type arguments can make the checker
     // create types, and the order it creates them in orders its unions.
-    let mut instantiations = HashMap::new();
-    let mut generic_value_slots = HashMap::new();
-    let mut declared_keys = HashMap::new();
-    for input in inputs {
-        let program_path = input.program_path();
-        let file = program
-            .get_source_file(&program_path)
-            .ok_or_else(|| TsTypesError::MissingFile(program_path.clone()))?;
-        let (calls, slots) = walk::collect_instantiations(&mut converter, file);
-        instantiations.insert(input.path.clone(), calls);
-        generic_value_slots.insert(input.path.clone(), slots);
-        declared_keys.insert(
-            input.path.clone(),
-            walk::collect_declared_keys(&mut converter, file),
-        );
-    }
+    let calls = instantiation_facts(&mut converter, program, inputs)?;
     let unchecked_parameters = unchecked_parameters(&mut converter, program, inputs)?;
+    let missing_members = missing_members(&mut converter, program, inputs)?;
+    let (shared_tuples, tuple_reads) = shared_tuples(&mut converter, program, inputs)?;
     let types = converter.finish();
     drop(checker);
     Ok(TsTypeFacts::new(types, diagnostics, by_span, type_nodes)
         .with_evolved_arrays(evolved_arrays)
         .with_overload_calls(overload_calls)
         .with_consumed_instances(consumed_instances)
-        .with_instantiations(instantiations)
-        .with_generic_value_slots(generic_value_slots)
-        .with_declared_keys(declared_keys)
-        .with_unchecked_parameters(unchecked_parameters))
+        .with_instantiations(calls.instantiations)
+        .with_generic_value_slots(calls.generic_value_slots)
+        .with_declared_keys(calls.declared_keys)
+        .with_unchecked_parameters(unchecked_parameters)
+        .with_missing_members(missing_members)
+        .with_shared_tuples(shared_tuples, tuple_reads))
 }
 
 /// Best-effort text of a thread panic payload.

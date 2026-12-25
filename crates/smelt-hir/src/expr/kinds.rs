@@ -389,6 +389,12 @@ mod tests {
                 items: Vec::new(),
                 mutate: true,
             },
+            ExprKind::OptionalMethod {
+                receiver: id,
+                method: Symbol(0),
+                type_args: crate::TypeArguments::SYNTHESIZED_USE,
+                args: Vec::new(),
+            },
             ExprKind::Block(BlockId(0)),
         ] {
             assert!(effectful.runs_code_or_stores(), "{effectful:?}");

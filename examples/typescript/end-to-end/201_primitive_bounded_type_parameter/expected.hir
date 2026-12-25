@@ -73,7 +73,7 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #41: String = call #40(#39)
     #42: SmeltRecord55750ecd7df14898 = %3
     #43: Float = #42.size
-    #44: None = @28(console_log)
+    #44: None = @28(console_format)
     #45: None = call #44(#41, #43)
     #46: String = "green"
     #47: fn(String) -> String = @7(echo)<#12 = type 0>
@@ -82,7 +82,7 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #50: fn(String) -> String = @14(paint)
     #51: String = call #50(#49)
     #52: String = %4
-    #53: None = @29(console_log)
+    #53: None = @29(console_format)
     #54: None = call #53(#51, #52)
     #55: String = "red"
     #56: String = "green"
@@ -94,7 +94,7 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #62: None = @30(console_log)
     #63: None = call #62(#61)
     #64: Float = 2.0
-    #65: fn(Float) -> Float = @11(keep)<#58 = type 1>
+    #65: fn(Float) -> Float = @11(keep)<#60 = type 1>
     #66: Float = call #65(#64)
     #67: Float = %5
     #68: fn(Float) -> String = @15(rank)
@@ -102,10 +102,10 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #70: Float = %5
     #71: Float = 1.0
     #72: Float = Add #70, #71
-    #73: None = @31(console_log)
+    #73: None = @31(console_format)
     #74: None = call #73(#69, #72)
     #75: Bool = true
-    #76: fn(Bool) -> Bool = @12(flag)<#59 = type 4>
+    #76: fn(Bool) -> Bool = @12(flag)<#61 = type 4>
     #77: Bool = call #76(#75)
     #78: Bool = %6
     #79: String = "yes"
@@ -118,12 +118,12 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #86: String = "y"
     #87: fn(Optional<String>) -> String = @16(with_default)<#12 = type 0>
     #88: String = call #87(#86)
-    #89: None = @33(console_log)
+    #89: None = @33(console_format)
     #90: None = call #89(#85, #88)
     #91: String = "a"
     #92: String = "b"
     #93: List<String> = [#91, #92]
-    #94: fn(List<String>) -> Dict<PropKey, Float> = @17(counts)<#61 = type 0>
+    #94: fn(List<String>) -> Dict<PropKey, Float> = @17(counts)<#63 = type 0>
     #95: Dict<PropKey, Float> = call #94(#93)
     #96: Dict<String, Float> = %7
     #97: Float = #96.a
@@ -139,31 +139,31 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #107: String = %8
     #108: String = string_upper #107
     #109: Float = 3.0
-    #110: fn(Float) -> Float = @11(keep)<#58 = type 1>
+    #110: fn(Float) -> Float = @11(keep)<#60 = type 1>
     #111: Float = call #110(#109)
     #112: Float = 1.0
     #113: Float = Add #111, #112
-    #114: None = @35(console_log)
+    #114: None = @35(console_format)
     #115: None = call #114(#108, #113)
     #116: String = "hi"
     #117: fn(String) -> String = @18(shout)<#12 = type 0>
     #118: String = call #117(#116)
     #119: Float = 21.0
-    #120: fn(Float) -> Float = @19(double)<#58 = type 1>
+    #120: fn(Float) -> Float = @19(double)<#60 = type 1>
     #121: Float = call #120(#119)
     #122: Bool = true
-    #123: fn(Bool) -> Bool = @20(negate)<#59 = type 4>
+    #123: fn(Bool) -> Bool = @20(negate)<#61 = type 4>
     #124: Bool = call #123(#122)
     #125: BigInt = 41n
-    #126: fn(BigInt) -> BigInt = @21(bump)<#66 = type 31>
+    #126: fn(BigInt) -> BigInt = @21(bump)<#68 = type 31>
     #127: BigInt = call #126(#125)
-    #128: None = @36(console_log)
+    #128: None = @36(console_format)
     #129: None = call #128(#118, #121, #124, #127)
     #130: Float = 1.0
     #131: Float = 2.0
     #132: List<Float> = [#130, #131]
     #133: String = "n"
-    #134: fn(List<T>, String) -> List<String> = @22(tag_all)<#68 = type 1, #61 = type 0>
+    #134: fn(List<T>, String) -> List<String> = @22(tag_all)<#70 = type 1, #63 = type 0>
     #135: List<String> = call #134(#132, #133)
     #136: String = ","
     #137: String = string_join #135, #136
@@ -233,12 +233,12 @@ interned types
   t35 = List<T>
   t36 = fn(List<T>, String) -> List<String>
   t37 = fn(String) -> SmeltRecord55750ecd7df14898
-  t38 = fn(String) -> String
-  t39 = None
-  t40 = Optional<Float>
-  t41 = Int
-  t42 = fn(T, Int, List<T>) -> String
-  t43 = List<Unknown>
+  t38 = None
+  t39 = Optional<Float>
+  t40 = Int
+  t41 = fn(T, Int, List<T>) -> String
+  t42 = List<Unknown>
+  t43 = fn(String) -> String
   t44 = fn(String, String, Bool) -> String
   t45 = fn(String) -> List<String>
   t46 = fn(Float) -> Float

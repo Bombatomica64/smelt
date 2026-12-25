@@ -336,6 +336,18 @@ impl ModuleBuilder<'_> {
             .map(|(declared, _)| declared.name.clone())
     }
 
+    /// Add to `names` the declaration behind each pending self-import it holds.
+    pub(in crate::lowering) fn add_self_import_targets(
+        &self,
+        names: &mut std::collections::HashSet<String>,
+    ) {
+        for (declared, local) in &self.pending_self_imports {
+            if names.contains(local) {
+                names.insert(declared.name.clone());
+            }
+        }
+    }
+
     /// Give each self-import still unbound once every module item is lowered
     /// the erased module global any unresolved import has: its declaration
     /// has no item (a binding only the module body holds).

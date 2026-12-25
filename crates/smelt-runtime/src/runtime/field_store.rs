@@ -496,6 +496,13 @@ impl<K, V> SmeltStoreCell<K, V> {
     //~ Whether this store is a live view of a typed record.
     #[inline]
     fn is_live(&self) -> bool { self.live.borrow().is_some() }
+    //~ Whether a typed record built from this store may become its object: it
+    //~ stands for no typed value yet and carries none of the runtime's keys.
+    fn is_adoptable(&self) -> bool { !self.is_live() && self.origin().is_none() && !self.borrow().has_internal_keys() }
+    //~ What gives a record the identity of this object, where it may adopt it
+    //~ (`SmeltOpenRecord`).
+    #[allow(dead_code)]
+    fn adopter<T: SmeltLiveObject>(&self) -> Option<fn(&T, usize)> { self.is_adoptable().then_some(smelt_live_identify::<T> as fn(&T, usize)) }
     //~ Refresh a live view's data entries from its record, before a
     //~ whole-store read; nothing to do for any other store. A store already
     //~ borrowed was refreshed by that borrower and is left as it is.
@@ -511,6 +518,7 @@ impl<K, V> SmeltStoreCell<K, V> {
     //~ record (`live_get`) or refreshes first (`sync`).
     fn live_keys(&self) -> Option<Vec<K>> where K: Clone + SmeltPropertyKey {
         let (object, key) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.object), link.key))?;
+        self.materialize();
         let mut keys = smelt_live_keys(&object).into_iter().map(key).collect::<Vec<_>>();
         if let Ok(store) = self.cell.try_borrow() && store.has_internal_keys() { keys.extend(store.entries().filter(|entry| entry.key.smelt_is_internal_key() && !entry.key.smelt_live_key().is_some_and(|name| object.smelt_owns_internal_key(name))).map(|entry| entry.key.clone())); }
         Some(keys)
@@ -522,6 +530,7 @@ impl<K, V> SmeltStoreCell<K, V> {
     //~ only a refresh (`sync`) lists with the data.
     fn live_data(&self) -> Option<Vec<(K, V)>> {
         let (object, key, wrap) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.object), link.key, ::std::rc::Rc::clone(&link.wrap)))?;
+        self.materialize();
         if self.cell.try_borrow().map_or(true, |store| store.has_internal_keys()) { return None; }
         Some(smelt_live_entries(&object).into_iter().map(|(name, value)| (key(name), wrap(value))).collect())
     }
@@ -594,8 +603,25 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     //~ as for `live_get`.
     fn live_has<Q>(&self, key: &Q) -> Option<bool> where Q: SmeltPropertyKey + ?Sized {
         let (object, name) = self.live_target(key)?;
+// @smelt:if accessor_dicts
+        if let Some(held) = object.smelt_accessors() { return Some(held.0.contains_key(&name)); }
+// @smelt:end
         Some(smelt_live_get(&object, name).is_some())
     }
+// @smelt:if accessor_dicts
+    //~ Whether a read of this store can run a getter (`SmeltAccessorObject`).
+    fn runs_getters(&self) -> bool { self.live.borrow().as_ref().is_some_and(|link| link.object.smelt_accessors().is_some()) }
+    //~ Refresh the one entry `key`, which is about to be updated in place.
+    //~ Where a read can run a getter, no other property may be read for it.
+    fn sync_at(&self, key: &K) where K: Clone {
+        if !self.runs_getters() { return self.sync(); }
+        let Some((object, name)) = self.live_target(key) else { return };
+        let Some(wrap) = self.live.borrow().as_ref().map(|link| ::std::rc::Rc::clone(&link.wrap)) else { return };
+        let found = smelt_live_get(&object, name).map(|value| wrap(value));
+        let mut store = self.cell.borrow_mut();
+        drop(match found { Some(value) => store.insert(key.clone(), value), None => store.remove(key) });
+    }
+// @smelt:end
     //~ Write a data key of a live view into its record. `None` when this
     //~ store is not a live view or the key is the runtime's own: the write
     //~ is then the store's alone. Otherwise whether the view keeps the

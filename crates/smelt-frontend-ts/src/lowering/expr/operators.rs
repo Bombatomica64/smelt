@@ -5,8 +5,8 @@ use crate::lowering::js_text::js_str_text;
 use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::resolve::ValueBinding;
 use crate::lowering::{
-    BinOp, BinaryOperator, Body, ChainElement, Expr, ExprKind, Expression, Item, Literal, ModuleBuilder,
-    PrimitiveCastOp, SmeltError, Span, Stmt, Type, UnaryOp, UnaryOperator,
+    BinOp, BinaryOperator, Body, ChainElement, Expr, ExprKind, Expression, Item, Literal,
+    ModuleBuilder, PrimitiveCastOp, SmeltError, Span, Stmt, Type, UnaryOp, UnaryOperator,
 };
 use crate::module_graph::runs_code;
 use oxc::span::GetSpan;
@@ -123,8 +123,8 @@ impl ModuleBuilder<'_> {
         let (mut lhs, mut rhs) = (lhs, rhs);
         if op == BinOp::Add {
             // `"x" + m.get(k)!` writes the word of an absent value.
-            let is_string = |this: &Self, operand, body: &Body| {
-                this.ctx.krate.types.get(Self::expr_ty(body, operand)) == Some(&Type::String)
+            let is_string = |this: &Self, operand, within: &Body| {
+                this.ctx.krate.types.get(Self::expr_ty(within, operand)) == Some(&Type::String)
             };
             if is_string(self, lhs, body) {
                 rhs = self.absence_kept(rhs, body);
@@ -973,7 +973,30 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// Lower JavaScript `delete object[key]` to a dictionary key removal.
+    /// The key of a list slot as a number: a `for..in` key is its text.
+    fn list_slot_number(
+        &mut self,
+        key: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, key);
+        if matches!(self.ctx.krate.types.get(ty), Some(Type::Float)) {
+            return key;
+        }
+        let float = self.ctx.krate.types.intern(Type::Float);
+        body.push_expr(Expr {
+            kind: ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToJsNumber,
+                operand: key,
+            },
+            ty: float,
+            span,
+        })
+    }
+
+    /// Lower JavaScript `delete object[key]` to the removal of a dictionary key
+    /// or, for a list, to an emptied slot ([`ExprKind::ListVacate`]).
     pub(in crate::lowering) fn delete_unary_expression(
         &mut self,
         unary: &oxc::ast::ast::UnaryExpression<'_>,
@@ -1045,11 +1068,19 @@ impl ModuleBuilder<'_> {
             }
         };
         let ty = self.ctx.krate.types.intern(Type::Bool);
-        Ok(body.push_expr(Expr {
-            kind: ExprKind::DictRemoveKey { dict, key },
-            ty,
-            span: self.span(source_span.start, source_span.end),
-        }))
+        let span = self.span(source_span.start, source_span.end);
+        let kind = if matches!(
+            self.ctx.krate.types.get(Self::expr_ty(body, dict)),
+            Some(Type::List(_))
+        ) {
+            ExprKind::ListVacate {
+                list: dict,
+                index: self.list_slot_number(key, span, body),
+            }
+        } else {
+            ExprKind::DictRemoveKey { dict, key }
+        };
+        Ok(body.push_expr(Expr { kind, ty, span }))
     }
 
     /// Lower a static member access expression.

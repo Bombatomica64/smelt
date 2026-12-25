@@ -42,3 +42,9 @@ bus.on(show); console.log(bus.last === show, bus.subs.length); bus.emit(4);
 const wide = new Wide<number>(); wide.on((xs) => console.log(xs.length)); wide.emit([1, 2]);
 const ids = new Bus<{ id: number }>().on(({ id }) => console.log(id));
 ids.emit({ id: 8 });
+
+// A callback handed on from one generic class to another at the same parameter.
+class Pile<T> { items: T[] = []; put(x: T): this { this.items.push(x); return this; } plain(f: (x: T) => void): void { for (const x of this.items) f(x); } }
+class Owner<T> { pile = new Pile<T>(); run(f: (x: T) => void): void { this.pile.plain(f); } }
+const owner = new Owner<string>(); owner.pile.put("m").put("n"); owner.run((x) => console.log(x));
+const counted = new Owner<number>(); counted.pile.put(4); counted.run((x) => console.log(x + 1));

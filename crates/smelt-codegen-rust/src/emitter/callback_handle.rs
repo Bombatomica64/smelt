@@ -489,6 +489,17 @@ impl FunctionEmitter<'_> {
                     owned = owned.delimited()
                 )));
             }
+            // A callable object is called through its slot.
+            if self
+                .callable_interface_call_field_ty(self.operand_ty(operand)?)
+                .is_some()
+            {
+                let owned = self.value_at_type_in(operand, target, &self.render_scope())?;
+                return Ok(RustExpr::loose(format!(
+                    "&*({owned})",
+                    owned = owned.delimited()
+                )));
+            }
             return self.borrowed_default_function_expr(target, callee_bindings);
         }
         if let Some(local) = operand.local()
@@ -649,7 +660,7 @@ pub(crate) fn is_erased_unknown_rest_function_in(
         Some(Type::List(item))
             if matches!(
                 types.get(*item),
-                Some(Type::Unknown | Type::TypeParam { .. } | Type::Never)
+                Some(Type::Unknown | Type::Never)
             )
     )
 }

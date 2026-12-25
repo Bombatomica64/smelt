@@ -102,7 +102,11 @@ impl ReachableTypes {
 /// to `args`, as the table already interned them (codegen holds `&Mir` and
 /// renders an instantiation through the same lookup). A field type whose
 /// instantiation was never interned is its declaration, already reachable.
-fn instantiated_field_types(mir: &Mir, name: smelt_hir::Symbol, args: &[TypeId]) -> Vec<TypeId> {
+pub(crate) fn instantiated_field_types(
+    mir: &Mir,
+    name: smelt_hir::Symbol,
+    args: &[TypeId],
+) -> Vec<TypeId> {
     let (params, fields) = if let Some(class) = crate::classes::find_class(mir, name) {
         (&class.type_params, &class.fields)
     } else if let Some(interface) = mir.interface_named(name) {

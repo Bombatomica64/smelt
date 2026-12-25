@@ -162,6 +162,21 @@ impl<K, V> SmeltJsMap<K, V> {
     #[allow(dead_code)]
     #[inline]
     fn smelt_entry_at(&self, position: usize) -> Option<(K, V)> where K: Clone, V: Clone { self.store.borrow().entries.at(position).cloned() }
+    // @smelt:if slot_walk
+    //~ The same by slot, for a loop that does not write it (`SmeltSlots::next_slot`).
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_next_slot(&self, from: usize) -> usize { self.store.borrow().entries.next_slot(from) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_key_in(&self, slot: usize) -> Option<K> where K: Clone { self.store.borrow().entries.get(slot).map(|(key, _)| key.clone()) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_value_in(&self, slot: usize) -> Option<V> where V: Clone { self.store.borrow().entries.get(slot).map(|(_, value)| value.clone()) }
+    #[allow(dead_code)]
+    #[inline]
+    fn smelt_entry_in(&self, slot: usize) -> Option<(K, V)> where K: Clone, V: Clone { self.store.borrow().entries.get(slot).cloned() }
+    // @smelt:end
     fn new() -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsMapStore::new())) } }
     //~ This map as a `WeakMap` (`new WeakMap()`), set once at construction.
     #[allow(dead_code)]
@@ -251,7 +266,11 @@ impl<K: SmeltJsKeyEq + Clone, V: Eq + Clone> Eq for SmeltJsMap<K, V> {}
 //~ work on the erased value and `SmeltFromUnknown` can restore it losslessly.
 impl<K: IntoSmeltUnknown + Clone, V: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltJsMap<K, V> {
     // @smelt:if live_containers
-    fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<(fn(K) -> SmeltUnknown, fn(V) -> SmeltUnknown)>>() { *slot = Some((K::into_smelt_unknown, V::into_smelt_unknown)); } }
+    // @smelt:if nested_containers
+    fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<(SmeltErasure<K>, SmeltErasure<V>)>>() { *slot = Some((SmeltErasure::of(), SmeltErasure::of())); } }
+    // @smelt:else
+//=     fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<(fn(K) -> SmeltUnknown, fn(V) -> SmeltUnknown)>>() { *slot = Some((K::into_smelt_unknown, V::into_smelt_unknown)); } }
+    // @smelt:end
     // @smelt:end
     fn into_smelt_unknown(self) -> SmeltUnknown { self.into_smelt_unknown_with(&K::into_smelt_unknown, &V::into_smelt_unknown) }
 }

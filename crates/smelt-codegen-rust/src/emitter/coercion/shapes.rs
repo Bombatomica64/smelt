@@ -17,12 +17,15 @@ impl FunctionEmitter<'_> {
         self.has_dynamic_shape(inner)
             || self.structural_record_adapter_available(source, inner)
             || self.string_dict_record_adapter_available(source, inner)
+            || self.builtin_value_at_record(source, inner)
             || self.record_reads_as_dict(source, inner)
             || self.host_value_reads_erased(source, inner)
+            || self.callable_object_and_function(source, inner)
             || matches!(
                 (self.mir.types.get(source), self.mir.types.get(inner)),
                 (Some(Type::Int), Some(Type::Float))
-                    | (Some(Type::Float), Some(Type::Int))
+                    | (Some(Type::Float), Some(Type::Int | Type::FixedInt(_)))
+                    | (Some(Type::FixedInt(_)), Some(Type::Float))
                     | (
                         Some(Type::Int | Type::Float | Type::Bool),
                         Some(Type::PyInt)
@@ -176,6 +179,42 @@ impl FunctionEmitter<'_> {
         matches!(self.mir.types.get(target), Some(Type::Class { .. }))
     }
 
+    /// Whether a value of type `source` used at `target` is a string, number,
+    /// boolean, bigint or array at a record type (`"abc"` at `{ length: number }`).
+    ///
+    /// Such a value has the members of its prototype, so the record is read off
+    /// it member by member, as for an erased one (`smelt_record_source`).
+    pub(super) fn builtin_value_at_record(&self, source: TypeId, target: TypeId) -> bool {
+        self.indexes_utf16()
+            && matches!(
+                self.mir.types.get(source),
+                Some(
+                    Type::String
+                        | Type::Float
+                        | Type::Int
+                        | Type::Bool
+                        | Type::BigInt
+                        | Type::List(_)
+                        | Type::Tuple(_)
+                )
+            )
+            && self.is_record_of_builtin_members(target)
+    }
+
+    /// Whether `ty` is a class or an object type the program declares, stored
+    /// as its generated struct, whose members a value that is not an object can
+    /// have (`record::builtin_member_keys`).
+    pub(in crate::emitter) fn is_record_of_builtin_members(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(Type::Class { name, .. })
+                if self.mir.has_class(*name) || self.mir.has_interface(*name)
+        ) && !self.is_erased_class_type(ty)
+            && self.structural_record_fields(ty).is_some_and(|fields| {
+                super::record::builtin_member_keys(self.mir, &fields).is_some()
+            })
+    }
+
     /// Whether a string-keyed dictionary's value type can populate a record field.
     ///
     /// The sibling emitter modules use this to ask "would the field-wise adapter
@@ -189,6 +228,17 @@ impl FunctionEmitter<'_> {
     pub(super) fn can_render_dict_value_as(&self, source: TypeId, target: TypeId) -> bool {
         self.can_render_non_function_dict_value_as(source, target)
             || self.can_adapt_rendered_function_value(source, target)
+            || self.callable_object_and_function(source, target)
+    }
+
+    /// Whether one of the types is a callable object's and the other a
+    /// function's: the object is read as the function in its slot
+    /// (`callable_object_call_slot_expr`), and the function fills the slot of a
+    /// new object (`callable_interface_from_function_expr`).
+    fn callable_object_and_function(&self, source: TypeId, target: TypeId) -> bool {
+        let function = |ty| matches!(self.mir.types.get(ty), Some(Type::Function(_)));
+        let object = |ty| self.callable_interface_call_field_ty(ty).is_some();
+        function(target) && object(source) || function(source) && object(target)
     }
 
     /// Whether a record whose values are `source` can never hold a value of
@@ -257,13 +307,14 @@ impl FunctionEmitter<'_> {
             || self.container_items_render_as(source, target)
     }
 
-    /// Whether `source` and `target` are containers of one kind whose items a
+    /// Whether `source` and `target` are containers (or promises) of one kind whose items a
     /// dictionary value can hold at the other's type: a list of `RegExpRouter`s
     /// fills a field that is a list of `Router`s, item by item.
     fn container_items_render_as(&self, source: TypeId, target: TypeId) -> bool {
         match (self.mir.types.get(source), self.mir.types.get(target)) {
             (Some(Type::List(from)), Some(Type::List(to)))
-            | (Some(Type::Set(from)), Some(Type::Set(to))) => {
+            | (Some(Type::Set(from)), Some(Type::Set(to)))
+            | (Some(Type::Future(from)), Some(Type::Future(to))) => {
                 self.can_render_dict_value_as(*from, *to)
             }
             (Some(Type::Dict(from_key, from)), Some(Type::Dict(to_key, to))) => {
@@ -598,7 +649,7 @@ impl FunctionEmitter<'_> {
         {
             return true;
         }
-        if source_function.is_async || target_function.is_async {
+        if source_function.is_async != target_function.is_async {
             return false;
         }
         // An erased-rest source is the `SmeltErasedFunction` callable ABI: the
@@ -713,7 +764,14 @@ impl FunctionEmitter<'_> {
         };
         match self.mir.types.get(*item) {
             Some(Type::Unknown) => true,
-            Some(Type::TypeParam { name }) => !scope.spells(*name),
+            // One of a base's, in a body its subclass has a copy of, is what the
+            // subclass extends the base at.
+            Some(Type::TypeParam { name }) => {
+                !scope.spells(*name)
+                    && self
+                        .inherited_bound(*name)
+                        .is_none_or(|bound| self.mir.types.get(bound) == Some(&Type::Unknown))
+            }
             _ => false,
         }
     }

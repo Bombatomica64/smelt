@@ -2,6 +2,7 @@
 
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::js_text::js_str_literal;
+use crate::lowering::stmt::destructured_pattern::DestructuringPattern;
 use oxc::span::GetSpan;
 
 use crate::lowering::{
@@ -10,6 +11,20 @@ use crate::lowering::{
     Statement, Stmt, Type,
 };
 use smelt_hir::ErasureReason;
+
+/// What the head of a loop over values does with each item.
+pub(in crate::lowering) struct LoopHead<'a> {
+    /// The names it declares, or the places it writes.
+    pub(in crate::lowering) pattern: DestructuringPattern<'a, 'a>,
+    /// The item's declared type.
+    pub(in crate::lowering) annotated_ty: Option<smelt_hir::TypeId>,
+    /// Whether the names can be written.
+    pub(in crate::lowering) mutable: bool,
+    /// Whether the items are awaited: `for await` over an iterable of values,
+    /// each of which may be a promise. An async generator's step is awaited
+    /// instead.
+    pub(in crate::lowering) awaits_items: bool,
+}
 
 impl ModuleBuilder<'_> {
     /// Lower a C-style TypeScript `for` statement into HIR control-flow blocks.
@@ -292,6 +307,9 @@ impl ModuleBuilder<'_> {
                     self.lower_logical_assignment(assign, body, Some(loop_body), false)?;
                     return Ok(());
                 }
+                if self.destructuring_assignment_statement(assign, body, loop_body)? {
+                    return Ok(());
+                }
                 let (target, value) = self.assignment_parts(assign, body)?;
                 let store = self.store_statement(target, value, body);
                 body.push_stmt_to_block(loop_body, store);
@@ -378,30 +396,16 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn for_left_destructuring<'a>(
         &mut self,
         left: &'a ForStatementLeft<'a>,
+        awaits_items: bool,
         loop_statement: &Statement<'_>,
         iter_ty: smelt_hir::TypeId,
         body: &mut Body,
-    ) -> Result<
-        Option<(
-            smelt_hir::PatternId,
-            smelt_hir::ExprId,
-            &'a BindingPattern<'a>,
-            Option<smelt_hir::TypeId>,
-            bool,
-        )>,
-        SmeltError,
-    > {
-        let ForStatementLeft::VariableDeclaration(decl) = left else {
-            return Ok(None);
-        };
-        if decl.declarations.len() != 1 {
-            return Ok(None);
-        }
-        let Some(declarator) = decl.declarations.first() else {
-            return Ok(None);
-        };
-        if let BindingPattern::BindingIdentifier(binding) = &declarator.id
-            && !(decl.kind == oxc::ast::ast::VariableDeclarationKind::Let
+    ) -> Result<Option<(smelt_hir::PatternId, smelt_hir::ExprId, LoopHead<'a>)>, SmeltError> {
+        let head = self.loop_head(left, awaits_items)?;
+        if let DestructuringPattern::Declared(BindingPattern::BindingIdentifier(binding)) =
+            head.pattern
+            && !head.awaits_items
+            && !(head.mutable
                 && crate::lowering::scoped_references::statement_uses_captured(
                     loop_statement,
                     binding.name.as_str(),
@@ -409,30 +413,100 @@ impl ModuleBuilder<'_> {
         {
             return Ok(None);
         }
-        let item_ty = declarator
-            .type_annotation
-            .as_ref()
-            .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
-            .transpose()?
-            .unwrap_or(self.loop_item_type(iter_ty)?);
+        let item_ty = match head.annotated_ty {
+            Some(annotated) if !head.awaits_items => annotated,
+            _ => self.loop_item_type(iter_ty)?,
+        };
+        let head_span = head.pattern.span();
         let symbol = self.intern_synthesized_name("__smelt_for_item");
         let local = body.push_local(LocalDecl {
             name: Some(symbol),
             ty: item_ty,
             mutable: true,
-            span: self.span(declarator.span.start, declarator.span.end),
+            span: self.span(head_span.start, head_span.end),
         });
         let value = body.push_expr(Expr {
             kind: ExprKind::Local(local),
             ty: item_ty,
-            span: self.span(declarator.span.start, declarator.span.end),
+            span: self.span(head_span.start, head_span.end),
         });
         let pat = body.push_pattern(Pattern::Binding(local));
-        let mutable = decl.kind == oxc::ast::ast::VariableDeclarationKind::Let;
-        Ok(Some((pat, value, &declarator.id, Some(item_ty), mutable)))
+        let annotated_ty = if head.awaits_items {
+            head.annotated_ty
+        } else {
+            Some(item_ty)
+        };
+        Ok(Some((
+            pat,
+            value,
+            LoopHead {
+                annotated_ty,
+                ..head
+            },
+        )))
     }
 
-    /// Lower a `for…of` over a synchronous generator via the resume protocol.
+    /// What the head of a `for...of` or `for...in` loop does with each item:
+    /// declares it (`for (const [k, v] of ..)`), or writes places that exist
+    /// (`for (i of ..)`, `for ([a, box.b] of ..)`).
+    fn loop_head<'a>(
+        &mut self,
+        left: &'a ForStatementLeft<'a>,
+        awaits_items: bool,
+    ) -> Result<LoopHead<'a>, SmeltError> {
+        let ForStatementLeft::VariableDeclaration(decl) = left else {
+            return Ok(LoopHead {
+                pattern: DestructuringPattern::Assigned(left.to_assignment_target()),
+                annotated_ty: None,
+                mutable: false,
+                awaits_items,
+            });
+        };
+        let [declarator] = decl.declarations.as_slice() else {
+            return Err(SmeltError::unsupported(
+                self.span(decl.span.start, decl.span.end),
+                "for...of currently supports exactly one loop binding",
+            ));
+        };
+        Ok(LoopHead {
+            pattern: DestructuringPattern::Declared(&declarator.id),
+            annotated_ty: declarator
+                .type_annotation
+                .as_ref()
+                .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
+                .transpose()?,
+            mutable: decl.kind == oxc::ast::ast::VariableDeclarationKind::Let,
+            awaits_items,
+        })
+    }
+
+    /// Gives `item` to the head of its loop, at the start of `loop_body`.
+    pub(in crate::lowering) fn bind_loop_item(
+        &mut self,
+        head: &LoopHead<'_>,
+        item: smelt_hir::ExprId,
+        body: &mut Body,
+        loop_body: smelt_hir::BlockId,
+    ) -> Result<(), SmeltError> {
+        let item = if head.awaits_items {
+            let span = Self::body_expr_span(body, item);
+            self.with_stmt_block(loop_body, |this| {
+                this.awaited_value(item, head.annotated_ty, span, body)
+            })?
+        } else {
+            item
+        };
+        self.destructure(
+            head.pattern,
+            Some(item),
+            head.annotated_ty,
+            head.mutable,
+            body,
+            loop_body,
+        )
+    }
+
+    /// Lower a `for…of` over a generator via the resume protocol.
     ///
     /// A generator has no indexable Rust representation, so the ordinary
     /// index-based [`Stmt::For`] lowering cannot drive it. Instead desugar the
@@ -445,8 +519,8 @@ impl ModuleBuilder<'_> {
     /// `WhileUpdate` makes the `continue` target — keeps `continue` advancing
     /// the generator rather than spinning on a stale step.
     ///
-    /// Only concrete `Generator` receivers reach here; async generators keep the
-    /// existing unsupported path because their resume returns a future.
+    /// Only concrete `Generator` receivers reach here. `for await` over an async
+    /// generator is the same loop with each resume awaited.
     pub(in crate::lowering) fn lower_generator_for_of(
         &mut self,
         for_stmt: &oxc::ast::ast::ForOfStatement<'_>,
@@ -456,27 +530,13 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        let ForStatementLeft::VariableDeclaration(decl) = &for_stmt.left else {
-            return Err(SmeltError::unsupported(
-                self.span(for_stmt.left.span().start, for_stmt.left.span().end),
-                "for...of targets must be variable declarations for now",
-            ));
-        };
-        let [declarator] = decl.declarations.as_slice() else {
-            return Err(SmeltError::unsupported(
-                self.span(decl.span.start, decl.span.end),
-                "for...of currently supports exactly one loop binding",
-            ));
-        };
-        let annotated_ty = declarator
-            .type_annotation
-            .as_ref()
-            .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
-            .transpose()?;
-        let mutable = decl.kind == oxc::ast::ast::VariableDeclarationKind::Let;
-
         let iter_span = self.expression_span(&for_stmt.right);
         let generator_ty = Self::expr_ty(body, iter);
+        let steps_are_promises = matches!(
+            self.ctx.krate.types.get(generator_ty),
+            Some(Type::Generator { is_async: true, .. })
+        );
+        let head = self.loop_head(&for_stmt.left, for_stmt.r#await && !steps_are_promises)?;
         let result_ty = self.ctx.krate.types.intern(Type::GeneratorResult {
             yield_ty,
             return_ty,
@@ -537,14 +597,7 @@ impl ModuleBuilder<'_> {
         });
         // The body's flow facts stay inside the loop (see `for_binding_and_body`).
         self.with_narrowing(Some(std::collections::HashMap::default()), |this| {
-            this.binding_declaration(
-                &declarator.id,
-                Some(value_expr),
-                annotated_ty,
-                mutable,
-                body,
-                loop_body,
-            )?;
+            this.bind_loop_item(&head, value_expr, body, loop_body)?;
             if let Statement::BlockStatement(block_stmt) = &for_stmt.body {
                 this.predeclare_block_forward_reads(&block_stmt.body, body, loop_body)?;
                 for nested_statement in &block_stmt.body {
@@ -584,6 +637,23 @@ impl ModuleBuilder<'_> {
             ty: result_ty,
             span: iter_span,
         });
+        // A built-in iterator has no `return()` for `IteratorClose` to call, so
+        // leaving the loop early only stops stepping it.
+        if Self::builtin_iterator(iter, body) {
+            let update_value =
+                self.generator_resume_expr(generator_local, generator_ty, iter_span, body);
+            body.push_stmt_to_block(
+                block,
+                Stmt::WhileUpdate {
+                    cond,
+                    body: loop_body,
+                    update_target,
+                    update_value,
+                },
+            );
+            return Ok(());
+        }
+
         // Whether the loop is inside its body: cleared around each resume, so
         // a `next()` that throws leaves the iterator unclosed, as
         // `IteratorClose` specifies (only an abrupt exit of the body closes
@@ -721,15 +791,13 @@ impl ModuleBuilder<'_> {
             ty: generator_ty,
             span: iter_span,
         });
-        let returned = body.push_expr(Expr {
-            kind: ExprKind::GeneratorNext {
-                generator: generator_expr,
-                value: None,
-                kind: smelt_hir::GeneratorResumeKind::Return,
-            },
-            ty: result_ty,
-            span: iter_span,
-        });
+        let returned = self.awaited_resume(
+            generator_expr,
+            smelt_hir::GeneratorResumeKind::Return,
+            result_ty,
+            iter_span,
+            body,
+        );
         body.push_stmt_to_block(returning, Stmt::Expr(returned));
         body.push_stmt_to_block(
             close,
@@ -777,6 +845,110 @@ impl ModuleBuilder<'_> {
             }
             _ => None,
         }
+    }
+
+    /// `iter`, a fresh iterator over an array (`xs.values()`, `xs.entries()`),
+    /// as the projection of the array a loop over it reads item by item, with
+    /// no iterator object. `None` for any other iterable.
+    pub(in crate::lowering) fn list_walk(
+        &mut self,
+        iter: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let fresh = body.expr_at(iter)?;
+        let ExprKind::ListIterator { op, list } = fresh.kind else {
+            return None;
+        };
+        // A constant holds a snapshot for this one loop
+        // ([`Self::collection_iterated_once`]), so nothing else reaches it.
+        let made = match body.expr_at(list)?.kind {
+            ExprKind::Local(local) => Self::const_initializer(body, local).unwrap_or(list),
+            _ => list,
+        };
+        if op == smelt_hir::ListProjectionOp::Values && Self::is_fresh_snapshot(made, body) {
+            return Some(list);
+        }
+        let span = fresh.span;
+        let ty = self.sync_generator_list_ty(fresh.ty)?;
+        Some(body.push_expr(Expr {
+            kind: ExprKind::ListProjection { op, list },
+            ty,
+            span,
+        }))
+    }
+
+    /// What a constant declared as `declarator` holds for its lowered
+    /// initializer `value`: the collection itself, when `value` makes a built-in
+    /// iterator over one (`const it = xs.values()`) and the constant's one use
+    /// iterates it. The iterator is then made at that use
+    /// ([`Self::iterator_of_constant`]), so a loop walks the collection and a
+    /// spread copies it as if the source had made the iterator there.
+    ///
+    /// Nothing can tell the difference: nothing steps the iterator before its
+    /// one use, an iterator not stepped yet sees every change of its collection
+    /// whenever it was made, and the collection is evaluated where it was.
+    pub(in crate::lowering) fn collection_iterated_once(
+        &mut self,
+        declarator: &oxc::ast::ast::VariableDeclarator<'_>,
+        value: smelt_hir::ExprId,
+        body: &Body,
+    ) -> smelt_hir::ExprId {
+        let BindingPattern::BindingIdentifier(binding) = &declarator.id else {
+            return value;
+        };
+        let Some(place) = self
+            .source_facts
+            .iterated_once(binding.name.as_str(), binding.span)
+        else {
+            return value;
+        };
+        // One declaration can be lowered more than once, not always alike.
+        self.iterated_constants.remove(&place);
+        let Some(made) = body.expr_at(value) else {
+            return value;
+        };
+        let (ExprKind::ListIterator {
+            list: collection, ..
+        }
+        | ExprKind::CollectionIterator {
+            collection,
+            checked: false,
+            ..
+        }) = made.kind
+        else {
+            return value;
+        };
+        if declarator.type_annotation.is_some() {
+            return value;
+        }
+        self.iterated_constants.insert(place, made.clone());
+        collection
+    }
+
+    /// The built-in iterator the constant `name` stands for, made at this its
+    /// one use over the collection the constant holds
+    /// ([`Self::collection_iterated_once`]). `None` for any other name.
+    ///
+    /// # Errors
+    /// As [`Self::identifier_expression`].
+    pub(in crate::lowering) fn iterator_of_constant(
+        &mut self,
+        name: &oxc::ast::ast::IdentifierReference<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Some(mut iterator) = self.iterated_constants.get(&name.span.start).cloned() else {
+            return Ok(None);
+        };
+        let held =
+            self.identifier_expression(name.name.as_str(), name.span.start, name.span.end, body)?;
+        if let ExprKind::ListIterator {
+            list: collection, ..
+        }
+        | ExprKind::CollectionIterator { collection, .. } = &mut iterator.kind
+        {
+            *collection = held;
+        }
+        Ok(Some(body.push_expr(iterator)))
     }
 
     /// The live iterator over the keys, values or entries of the `Map` or `Set`
@@ -892,15 +1064,73 @@ impl ModuleBuilder<'_> {
             ty: generator_ty,
             span,
         });
-        body.push_expr(Expr {
+        self.awaited_resume(
+            generator_expr,
+            smelt_hir::GeneratorResumeKind::Next,
+            result_ty,
+            span,
+            body,
+        )
+    }
+
+    /// Resume `generator`, and await the step when it is an async generator.
+    fn awaited_resume(
+        &mut self,
+        generator: smelt_hir::ExprId,
+        kind: smelt_hir::GeneratorResumeKind,
+        result_ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let is_async = matches!(
+            self.ctx.krate.types.get(Self::expr_ty(body, generator)),
+            Some(Type::Generator { is_async: true, .. })
+        );
+        let ty = if is_async {
+            self.ctx.krate.types.intern(Type::Future(result_ty))
+        } else {
+            result_ty
+        };
+        let builtin = matches!(kind, smelt_hir::GeneratorResumeKind::Next)
+            && Self::builtin_iterator(generator, body);
+        let resumed = body.push_expr(Expr {
             kind: ExprKind::GeneratorNext {
-                generator: generator_expr,
+                generator,
                 value: None,
-                kind: smelt_hir::GeneratorResumeKind::Next,
+                kind,
+                builtin,
             },
+            ty,
+            span,
+        });
+        if !is_async {
+            return resumed;
+        }
+        body.push_expr(Expr {
+            kind: ExprKind::Await(resumed),
             ty: result_ty,
             span,
         })
+    }
+
+    /// Whether `iterator` is one of the language's own iterators, an array's, a
+    /// `Map`'s or a `Set`'s: one made right here, or held by a constant of this
+    /// body made as one.
+    ///
+    /// Such an iterator runs no program code, so stepping it cannot throw, and
+    /// it has no `return()`, so there is nothing to close. Any other iterator,
+    /// one reached through a parameter or a field for instance, answers `false`
+    /// and keeps the full protocol, which is right for a built-in one too.
+    pub(in crate::lowering) fn builtin_iterator(iterator: smelt_hir::ExprId, body: &Body) -> bool {
+        match body.expr_at(iterator).map(|expr| &expr.kind) {
+            // A `checked` one is Python's, which raises when resized.
+            Some(
+                ExprKind::ListIterator { .. } | ExprKind::CollectionIterator { checked: false, .. },
+            ) => true,
+            Some(ExprKind::Local(local)) => Self::const_initializer(body, *local)
+                .is_some_and(|made| Self::builtin_iterator(made, body)),
+            _ => false,
+        }
     }
 
     /// Adapt TypeScript for-of iterables whose Rust representation is not indexable.

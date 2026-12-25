@@ -138,7 +138,6 @@ impl ModuleBuilder<'_> {
             | ExprKind::ListIterator { .. }
             | ExprKind::ListPop { .. }
             | ExprKind::ListShift { .. }
-            | ExprKind::ListNext { .. }
             | ExprKind::ListToSet { .. }
             | ExprKind::ListPairsToDict { .. }
             | ExprKind::ListToTuple { .. }
@@ -209,6 +208,7 @@ impl ModuleBuilder<'_> {
             | ExprKind::ListClear { .. }
             | ExprKind::ListFromLength { .. }
             | ExprKind::ListWithCapacity { .. }
+            | ExprKind::ArrayLength { .. }
             | ExprKind::SetContains { .. }
             | ExprKind::SetRemove { .. }
             | ExprKind::SetClear { .. }

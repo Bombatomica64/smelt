@@ -208,7 +208,7 @@ impl ModuleBuilder<'_> {
             // not reach here -- `lower_call_arg` asserts that -- because
             // lowering the operand as a single argument is what silently bound a
             // whole tuple to parameter 0 and let the emitter default the rest.
-            Argument::SpreadElement(spread) => self.expression(&spread.argument, body),
+            Argument::SpreadElement(spread) => self.spread_argument_value(spread, body),
             // Every other argument is an expression, and means what it means anywhere.
             _ => match argument.as_expression() {
                 Some(expression) => self.expression(expression, body),
@@ -377,6 +377,10 @@ impl ModuleBuilder<'_> {
             Argument::CallExpression(call) => {
                 if let Some(parsed) = self.json_parse_call_with_hint(call, type_hint, body)? {
                     return Ok(parsed);
+                }
+                // `take(Object.freeze({ .. }))`: see `object_integrity_call_with_hint`.
+                if let Some(object) = self.object_integrity_call_with_hint(call, type_hint, body)? {
+                    return Ok(object);
                 }
                 self.argument(argument, body)
             }

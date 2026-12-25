@@ -115,6 +115,31 @@ impl FunctionEmitter<'_> {
             Some(Type::Function(function)) => Some(function.return_ty),
             _ => None,
         };
+        // In a copy of a base's method the destination is spelled in the
+        // receiving class's scope and the closure in the base's. A destination
+        // that is the closure's own return there is that return, and a value of
+        // the base's `T` converts nothing. Only the receiver is of the receiving
+        // class, so a return at a class above it keeps the destination `this`
+        // widens to.
+        let own_return = self.mir_closure(id)?.return_ty;
+        let returns_receiver = match (self.role.copied_for(), self.mir.types.get(own_return)) {
+            (Some(owner), Some(Type::Class { name, .. })) => {
+                self.class_extends_or_equals(owner, *name)
+            }
+            _ => false,
+        };
+        let target_return_ty = target_return_ty.map(|target| {
+            let received = crate::generic_bindings::substitute_existing_type(
+                self.mir,
+                own_return,
+                self.role.closure_inherited_type_args(),
+            );
+            if received == target && !returns_receiver {
+                own_return
+            } else {
+                target
+            }
+        });
         // The contextual function type may spell an overlapping parameter more
         // loosely than the closure's own MIR param local (e.g. an optional
         // `target?: V` lowers to `Option<SmeltUnknown>` in the destination
@@ -730,7 +755,26 @@ impl FunctionEmitter<'_> {
                         return Ok(format!("{name}: {target_ty_text}", name = name.delimited()));
                     }
                     let by_ref = by_ref_prefix(index, local.ty);
-                    if !by_ref.is_empty() && (needs_mut || body_moves_into_static_block) {
+                    // A type that passes by value everywhere else is by reference
+                    // here because a generic class stores the function
+                    // (`crate::stored_callables`): the body uses the value.
+                    let takes_value =
+                        !by_ref.is_empty() && !emitter.param_type_is_by_shared_reference(local.ty);
+                    if takes_value
+                        && !needs_mut
+                        && matches!(
+                            emitter.mir.types.get(local.ty),
+                            Some(Type::Float | Type::Int | Type::Bool)
+                        )
+                    {
+                        return Ok(format!(
+                            "&{name}: &{local_ty_text}",
+                            name = name.delimited()
+                        ));
+                    }
+                    if !by_ref.is_empty()
+                        && (needs_mut || body_moves_into_static_block || takes_value)
+                    {
                         // The contextual `dyn Fn` passes this parameter by shared
                         // reference, but this particular closure body cannot use a
                         // borrow. Either it needs a MUTABLE binding — it reassigns the

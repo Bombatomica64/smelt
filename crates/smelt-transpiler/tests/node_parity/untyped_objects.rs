@@ -16,7 +16,7 @@ use crate::verified_program;
 #[test]
 fn an_untyped_object_seen_with_a_property_more_is_one_object() -> TestResult {
     let program = verified_program("untyped_object_seen_with_more", &[])?;
-    for use_ in 1..=9 {
+    for use_ in 1_i32..=9_i32 {
         ensure(
             program.contains(&format!("struct Bare{use_}Inner {{\n    a: f64,\n}}")),
             format!("`Bare{use_}` stores what it declares"),
@@ -91,4 +91,35 @@ fn a_base_takes_a_type_made_of_the_class_parameter() -> TestResult {
         ),
         "a restored callback is typed by the class's own parameter",
     )
+}
+
+/// Rule: a function kept beside an object that does not declare it is one
+/// function for every type the object is seen as, and so is a value that holds
+/// functions.
+///
+/// Behaviour, against Node: an optional function, one that may be `null`, one
+/// assigned with `??=`, a union with a function arm, a function property seen as a
+/// wider type and as `unknown`, an async function, one that throws, and a list,
+/// tuple, `Set`, `Map`, dictionary, dictionary of lists and record of functions;
+/// each written through one type and read, called, compared or changed through the
+/// other. Type preservation: every one keeps its type in the view.
+#[test]
+fn a_function_kept_beside_an_object_is_one_function() -> TestResult {
+    let program = verified_program("stray_functions", &[])?;
+    for bare in ["Plain", "List", "Set", "Map", "Dict", "Record", "Later"] {
+        ensure(
+            program.contains(&format!("struct {bare}BareInner {{\n    a: f64,\n}}")),
+            format!("`{bare}Bare` stores what it declares"),
+        )?;
+    }
+    for held in [
+        "Option<::std::rc::Rc<dyn Fn(f64) -> f64>>",
+        "Option<SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>>>",
+        "Option<SmeltJsSet<::std::rc::Rc<dyn Fn(f64) -> f64>>>",
+        "Option<SmeltJsMap<JsString, ::std::rc::Rc<dyn Fn(f64) -> f64>>>",
+        "Option<SmeltRecord<JsString, ::std::rc::Rc<dyn Fn(f64) -> f64>>>",
+    ] {
+        ensure(program.contains(held), format!("no `{held}`"))?;
+    }
+    Ok(())
 }

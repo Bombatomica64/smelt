@@ -33,6 +33,7 @@ use crate::list_links::{self, SettledLinks};
 use crate::prepared::PreparedProgram;
 use crate::runtime_demand::{self, GenericsCarrier, Need};
 use crate::startup::StartupBody;
+use crate::stored_shapes::StoredShapes;
 
 /// The final representation decision of one settled program.
 #[derive(Clone)]
@@ -45,6 +46,11 @@ pub(crate) struct RepresentationPlan {
     /// whether the runtime carries [`Need::ListLinks`], and which function
     /// types convert both ways for it.
     list_links: SettledLinks,
+    /// Whether the erased adapter of some method adopts the untyped containers
+    /// it is given (`crate::class_proto::adoption`).
+    adopts_arguments: bool,
+    /// The containers of functions that convert generically.
+    stored_shapes: Rc<StoredShapes>,
     /// The runtime the trials rendered against; see [`Self::carrier`].
     carrier: GenericsCarrier,
     /// What the trials worked out about the program's bodies.
@@ -59,8 +65,8 @@ impl RepresentationPlan {
     /// Decide the plan of `mir`, a settled program.
     ///
     /// The trial renders bodies, and a body render reads what the runtime
-    /// carries. A program whose generic items are its only reason to carry the
-    /// erased runtime is therefore decided without it first. A trial that
+    /// carries. A program whose generic items or converting views are its only
+    /// reason to carry the erased runtime is therefore decided without it first. A trial that
     /// needs the carrier abandons that attempt before it answers, and the
     /// program is decided with the carrier. The plan keeps which runtime
     /// answered, and holds for both: an emission retried with the carrier
@@ -74,7 +80,7 @@ impl RepresentationPlan {
 
     /// [`Self::decide`], untraced.
     fn decide_with_the_runtime_needed(mir: &Mir) -> Result<Self, EmitError> {
-        if runtime_demand::has_generic_items(mir) {
+        if runtime_demand::may_do_without_the_carrier(mir) {
             match Self::decide_with(mir, GenericsCarrier::Speculative) {
                 // A call that failed may have failed for want of the carrier.
                 Ok(plan) if !call_decision::any_failed(&plan.calls) => {
@@ -103,8 +109,10 @@ impl RepresentationPlan {
         // (`decide_call_monomorphization`), so the links stay settled.
         let mut decided_calls = call_decision::decide_calls(mir, &context)?;
         let list_links = list_links::settle(mir, &context, &decided_calls)?;
-        if list_links.links {
-            context.demand = context.demand.with_need(Need::ListLinks);
+        if list_links.links || !list_links.functions.is_empty() {
+            if list_links.links {
+                context.demand = context.demand.with_need(Need::ListLinks);
+            }
             context.linked_functions.clone_from(&list_links.functions);
             let linked = call_decision::decide_calls(mir, &context)?;
             debug_assert!(
@@ -113,6 +121,9 @@ impl RepresentationPlan {
             );
             decided_calls = linked;
         }
+        let stored_shapes = Rc::new(StoredShapes::of(mir, &context)?);
+        let adopts_arguments = stored_shapes.needs_shared_erasure()
+            || crate::class_proto::program_adopts_arguments(mir, &context);
         let calls = Rc::new(decided_calls);
         context.call_decisions = Some(Rc::clone(&calls));
         context.absences = Rc::new(AbsencePolicies::decide(mir, &context)?);
@@ -126,6 +137,8 @@ impl RepresentationPlan {
             generic_functions: context.generic_functions.into_inner(),
             demotions: context.generic_demotions.into_inner(),
             list_links,
+            adopts_arguments,
+            stored_shapes,
             carrier,
             body_analyses: context.body_analyses,
         })
@@ -216,9 +229,13 @@ impl PlannedContext {
         if plan.list_links.links {
             context.demand = context.demand.with_need(Need::ListLinks);
         }
+        if plan.adopts_arguments {
+            context.demand = context.demand.with_need(Need::ArgumentAliases);
+        }
         context
             .linked_functions
             .clone_from(&plan.list_links.functions);
+        context.stored_shapes = Rc::clone(&plan.stored_shapes);
         context.call_decisions = Some(Rc::clone(&plan.calls));
         context.absences = Rc::clone(&plan.absences);
         if !plan.absences.is_empty() {

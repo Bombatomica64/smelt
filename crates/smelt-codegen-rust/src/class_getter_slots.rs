@@ -30,6 +30,10 @@
 //! stores a getter closure over the instance
 //! (`FunctionEmitter::class_getter_slot_expr`).
 //!
+//! That is for an interface value that is a record built from the instance. Most
+//! are a view of the instance itself (`crate::structural_views`), whose accessor
+//! runs the getter and where the interface keeps its plain field.
+//!
 //! # Requirements
 //!
 //! Behavior: a read of the property through the interface value runs the
@@ -58,6 +62,11 @@ pub(crate) fn instance_getter(
     class: Symbol,
     property: Symbol,
 ) -> Option<&MirDescriptor> {
+    declared_getter(mir, class, property).map(|(_, descriptor)| descriptor)
+}
+
+/// [`instance_getter`] with the class that declares it.
+fn declared_getter(mir: &Mir, class: Symbol, property: Symbol) -> Option<(Symbol, &MirDescriptor)> {
     let found = crate::classes::find_class(mir, class)?;
     let shadowed = crate::classes::effective_class_fields(mir, found)
         .iter()
@@ -74,7 +83,7 @@ pub(crate) fn instance_getter(
                 && !descriptor.is_static
                 && !descriptor.data_descriptor
         }) {
-            return Some(descriptor);
+            return Some((level.name, descriptor));
         }
         depth = depth.saturating_add(1);
         if depth > 64 {
@@ -85,6 +94,25 @@ pub(crate) fn instance_getter(
             .and_then(|base| crate::classes::find_class(mir, base));
     }
     None
+}
+
+/// The class that declares the getter of `property` an instance of `class` has,
+/// which JavaScript names when it refuses a write; and, for each subclass whose
+/// instances have another one, that subclass and the class that declares it.
+pub(crate) fn getter_owners(
+    mir: &Mir,
+    class: Symbol,
+    property: Symbol,
+) -> Option<(Symbol, Vec<(Symbol, Symbol)>)> {
+    let (owner, _) = declared_getter(mir, class, property)?;
+    let others = mir
+        .classes
+        .iter()
+        .filter(|other| other.name != class && mir.class_derives_from(other.name, class))
+        .filter_map(|other| Some((other.name, declared_getter(mir, other.name, property)?.0)))
+        .filter(|(_, declaring)| *declaring != owner)
+        .collect();
+    Some((owner, others))
 }
 
 /// Every `(class, interface)` pair some value flow converts an instance of
@@ -130,12 +158,43 @@ pub(crate) fn for_each_instance_into_interface(mir: &Mir, mut visit: impl FnMut(
     });
 }
 
-/// The `(interface, property)` pairs some class getter answers: an instance
-/// of a class flows into the interface ([`for_each_instance_into_interface`]),
-/// and the interface declares a non-callable property the class answers with
-/// an instance getter ([`instance_getter`]).
+/// The `(interface, property)` pairs to store as accessors: an instance of a class
+/// flows into the interface ([`for_each_instance_into_interface`]), the class
+/// answers a member the interface declares with an instance getter
+/// ([`instance_getter`]), and the interface value is a record built from the
+/// instance. A declared method is such a member when the getter returns a function.
+///
+/// Where the value is a view of the instance (`crate::structural_views`), the view's
+/// accessor runs the getter and the interface keeps its plain field. An accessor
+/// field takes its record out of the views, and with it the pairs that relied on it,
+/// so the pairs are asked again until none is left out.
 fn getter_answered_properties(mir: &Mir) -> Vec<(Symbol, Symbol)> {
+    let mut answered = answered_by_getters(mir);
     let mut found: Vec<(Symbol, Symbol)> = Vec::new();
+    let mut settled = Cow::Borrowed(mir);
+    while !answered.is_empty() {
+        let views = crate::structural_views::StructuralViews::plan(&settled);
+        let (viewed, copied): (Vec<_>, Vec<_>) = answered
+            .into_iter()
+            .partition(|(class, (record, _))| views.converts(*class, *record));
+        if copied.is_empty() {
+            break;
+        }
+        for (_, slot) in copied {
+            if !found.contains(&slot) {
+                found.push(slot);
+                settled.to_mut().accessor_fields.push(slot);
+            }
+        }
+        answered = viewed;
+    }
+    found
+}
+
+/// Each class an instance of which flows into an interface, with a property of that
+/// interface its getter answers.
+fn answered_by_getters(mir: &Mir) -> Vec<(Symbol, (Symbol, Symbol))> {
+    let mut found = Vec::new();
     for_each_instance_into_interface(mir, |class, record| {
         let Some(interface) = mir
             .interfaces
@@ -145,12 +204,9 @@ fn getter_answered_properties(mir: &Mir) -> Vec<(Symbol, Symbol)> {
             return;
         };
         for field in crate::classes::effective_interface_fields(mir, interface) {
-            if matches!(mir.types.get(field.ty), Some(Type::Function(_))) {
-                continue;
-            }
-            let pair = (record, field.name);
+            let pair = (class, (record, field.name));
             if !found.contains(&pair)
-                && !mir.accessor_fields.contains(&pair)
+                && !mir.accessor_fields.contains(&pair.1)
                 && instance_getter(mir, class, field.name).is_some()
             {
                 found.push(pair);
@@ -158,6 +214,26 @@ fn getter_answered_properties(mir: &Mir) -> Vec<(Symbol, Symbol)> {
         }
     });
     found
+}
+
+/// The classes that answer a property of an interface they flow into with a
+/// getter and no setter, where the getter a write meets is another in a subclass
+/// ([`getter_owners`]).
+pub(crate) fn for_each_refusing_hierarchy(mir: &Mir, mut visit: impl FnMut(Symbol)) {
+    for_each_instance_into_interface(mir, |class, record| {
+        let refuses = crate::classify::record_fields(mir, record)
+            .iter()
+            .filter(|field| {
+                instance_getter(mir, class, field.name)
+                    .is_some_and(|descriptor| descriptor.setter.is_none())
+            })
+            .any(|field| {
+                getter_owners(mir, class, field.name).is_some_and(|(_, others)| !others.is_empty())
+            });
+        if refuses {
+            visit(class);
+        }
+    });
 }
 
 /// Store every interface property a class getter answers as an accessor

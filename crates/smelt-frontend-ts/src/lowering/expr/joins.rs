@@ -10,10 +10,11 @@
 
 use crate::lowering::js_text::static_name_text;
 use crate::lowering::peel::{Wrappers, peel};
+use crate::lowering::ty::primitive_params::checker_primitive;
 use crate::lowering::{Body, Expr, ExprKind, Expression, ModuleBuilder, Type};
 use oxc::ast::ast::{LogicalExpression, ObjectExpression, ObjectPropertyKind};
 use oxc::span::{GetSpan, Span};
-use smelt_hir::record_views::{holds_callable, seen_in_place};
+use smelt_hir::record_views::{Slot, holds_callable, seen_as, slot_of};
 use smelt_hir::type_normalize::{peel_optional, rebuild_optional};
 use smelt_hir::{
     Absence, CLASS_INDEX_STORE_FIELD, ExprId, Field, FunctionOwner, InterfaceHeritage, Item,
@@ -260,14 +261,16 @@ impl ModuleBuilder<'_> {
     /// type, or of one and a record literal's.
     fn are_records(&self, left: TypeId, right: TypeId) -> bool {
         let is_map = |ty| matches!(self.ctx.krate.types.get(ty), Some(Type::Dict(..)));
-        self.is_record(left) && self.is_record(right) && !(is_map(left) && is_map(right))
+        self.joins_as_record(left)
+            && self.joins_as_record(right)
+            && !(is_map(left) && is_map(right))
     }
 
     /// Whether every value of `ty` is an object of a declared type, or a
     /// record literal typed by its own properties.
-    fn is_record(&self, ty: TypeId) -> bool {
+    fn joins_as_record(&self, ty: TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::Union(arms)) => arms.iter().all(|arm| self.is_record(*arm)),
+            Some(Type::Union(arms)) => arms.iter().all(|arm| self.joins_as_record(*arm)),
             // Without the checker nothing says which properties a map has.
             Some(Type::Dict(..)) => self.ts_facts.is_some() && !self.type_contains_unknown(ty),
             _ => self.declared_class_type(ty),
@@ -288,11 +291,17 @@ impl ModuleBuilder<'_> {
         if !self.union_arm_has_concrete_storage(ty) || !self.union_arm_has_concrete_storage(other) {
             return false;
         }
-        let wider = matches!(self.ctx.krate.types.get(other), Some(Type::Union(arms)) if arms.contains(&ty));
-        wider
-            || !self.nullish_fallback_types_are_structurally_compatible(ty, other)
-                && !self.type_assignable_to(other, ty)
-                && !self.numeric_type_compatible(ty, other)
+        let arms = self.flatten_union_member_types(ty);
+        let others = self.flatten_union_member_types(other);
+        if arms.len() > 1 || others.len() > 1 {
+            // Each kind of value `other` can be is one of the kinds `ty` is.
+            return others.into_iter().any(|one| {
+                !arms.contains(&one) && arms.iter().all(|arm| self.is_other_kind(*arm, one))
+            });
+        }
+        !self.nullish_fallback_types_are_structurally_compatible(ty, other)
+            && !self.type_assignable_to(other, ty)
+            && !self.numeric_type_compatible(ty, other)
     }
 
     /// Whether every object of type `value` is a `slot` as it is, two types
@@ -300,7 +309,7 @@ impl ModuleBuilder<'_> {
     /// the other type, where elsewhere it would build a new one.
     ///
     /// A class holds its own instances and those of the classes that extend it.
-    /// An interface holds what [`seen_in_place`] says, the test codegen plans
+    /// An interface holds what [`seen_as`] says, the test codegen plans
     /// its views by.
     fn holds_record(&mut self, slot: TypeId, value: TypeId) -> bool {
         if slot == value {
@@ -325,32 +334,59 @@ impl ModuleBuilder<'_> {
                         .record_ancestors(held, held_args, Heritage::Stored)
                         .contains(&(name, args));
                 }
-                self.shows_as(held, held_args, name, args)
+                seen_as((value, slot), |pair| self.record_slots(pair)).is_some()
             }
             _ => false,
         }
     }
 
-    /// Whether an object of the declared type `value` is seen in place as the
-    /// interface `slot`, each at its type arguments.
-    fn shows_as(
-        &mut self,
-        value: Symbol,
-        value_args: Vec<TypeId>,
-        slot: Symbol,
-        slot_args: Vec<TypeId>,
-    ) -> bool {
-        let Some(wanted) = self.declared_fields(slot, slot_args) else {
-            return false;
+    /// How an object of the declared type `value` answers the properties of the
+    /// interface `slot`, `None` where it is not seen in place as one.
+    fn record_slots(&mut self, (value_ty, slot_ty): (TypeId, TypeId)) -> Option<Vec<Slot>> {
+        let types = &self.ctx.krate.types;
+        let (
+            Some(Type::Class {
+                name: value,
+                args: value_args,
+            }),
+            Some(Type::Class {
+                name: slot,
+                args: slot_args,
+            }),
+        ) = (types.get(value_ty).cloned(), types.get(slot_ty).cloned())
+        else {
+            return None;
         };
+        let generic = !slot_args.is_empty();
+        let wanted = self.declared_fields(slot, slot_args)?;
         // A callable of a generic record keeps the parameter passing its
         // declaration gave it, which is another Rust type at the arguments.
         if wanted.iter().any(|field| field.respelled) {
-            return false;
+            return None;
         }
-        let Some(own) = self.stored_fields(value, value_args) else {
-            return false;
+        let own = self.stored_fields(value, value_args)?;
+        // A method or a getter of that name is on the object, and answers there.
+        let members = if self.find_class(value).is_some() {
+            let levels = self.record_ancestors(value, Vec::new(), Heritage::Stored);
+            self.members_of(levels)
+        } else {
+            Vec::new()
         };
+        let computed: Vec<&DeclaredField> = wanted
+            .iter()
+            .filter(|field| {
+                !own.iter().any(|stored| stored.name == field.name)
+                    && members.iter().any(|member| member.name == field.name)
+            })
+            .collect();
+        if generic && !computed.is_empty() {
+            return None;
+        }
+        // Methods alone are bound functions, and share nothing.
+        let runs_getter = computed.iter().any(|field| {
+            let present = peel_optional(&self.ctx.krate.types, field.ty).0;
+            !matches!(self.ctx.krate.types.get(present), Some(Type::Function(_)))
+        });
         let stored_at = |fields: &[DeclaredField], name: Symbol| {
             fields
                 .iter()
@@ -365,15 +401,26 @@ impl ModuleBuilder<'_> {
                     .all(|field| stored_at(&fields, field.name) == stored_at(&own, field.name))
             });
             if !as_stored {
-                return false;
+                return None;
             }
         }
-        seen_in_place(
-            &self.ctx.krate.types,
+        let shared = runs_getter
+            || wanted
+                .iter()
+                .any(|field| stored_at(&own, field.name).is_some());
+        shared.then(|| {
             wanted
                 .iter()
-                .map(|field| (stored_at(&own, field.name), field.ty)),
-        )
+                .map(|field| {
+                    if computed.iter().any(|by_code| by_code.name == field.name) {
+                        return Slot::Stored;
+                    }
+                    stored_at(&own, field.name).map_or(Slot::Apart, |held| {
+                        slot_of(&self.ctx.krate.types, held, field.ty)
+                    })
+                })
+                .collect()
+        })
     }
 
     /// The classes lowered so far that extend the class `base`, however far.
@@ -475,6 +522,38 @@ impl ModuleBuilder<'_> {
             }
         }
         Some(found)
+    }
+
+    /// Whether an object of the declared type `source` stores a property of a
+    /// type other than `value`, one named in `replaced` aside.
+    ///
+    /// Such an object spread into a dictionary of `value`s makes it a dictionary
+    /// of more than those.
+    pub(in crate::lowering) fn stores_other_than(
+        &mut self,
+        source: TypeId,
+        value: TypeId,
+        replaced: &[String],
+    ) -> bool {
+        let types = &self.ctx.krate.types;
+        let source = match types.get(source) {
+            Some(Type::Optional(present, _)) => *present,
+            _ => source,
+        };
+        let Some(Type::Class { name, args }) = types.get(source).cloned() else {
+            return false;
+        };
+        self.stored_fields(name, args).is_some_and(|fields| {
+            fields.iter().any(|field| {
+                field.ty != value
+                    && !self
+                        .ctx
+                        .krate
+                        .symbols
+                        .source(field.name)
+                        .is_some_and(|name| replaced.iter().any(|written| written == name))
+            })
+        })
     }
 
     /// Whether an instance of the class `value` enters the interface `slot`
@@ -650,21 +729,136 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type an operand is asked for beside one of type `other`: `other`,
-    /// except for an object literal with a property no `other` declares
-    /// (`point ?? { x: 1, label: "a" }`), which would lose it.
+    /// except for a literal that is no `other`, which takes the type it is asked
+    /// for on trust. An object literal with a property no `other` declares
+    /// (`point ?? { x: 1, label: "a" }`) would lose it, and an array literal
+    /// (`texts ?? [1]`) would convert its elements.
     pub(in crate::lowering) fn operand_hint(
         &mut self,
         operand: &Expression<'_>,
         other: TypeId,
     ) -> Option<TypeId> {
-        let Expression::ObjectExpression(object) = peel(operand, Wrappers::Parens) else {
-            return Some(other);
+        self.literal_can_be(operand, other).then_some(other)
+    }
+
+    /// Whether the literal `operand` can be a value of `ty`. `true` for any
+    /// other expression, which has a type of its own; a conditional asks each
+    /// of its arms.
+    fn literal_can_be(&mut self, operand: &Expression<'_>, ty: TypeId) -> bool {
+        let base = peel_optional(&self.ctx.krate.types, ty).0;
+        match peel(operand, Wrappers::Parens) {
+            Expression::ObjectExpression(object) => self
+                .flatten_union_member_types(base)
+                .into_iter()
+                .any(|arm| self.declares_all(arm, object)),
+            Expression::ArrayExpression(array) => {
+                let mut arms = self.flatten_union_member_types(base);
+                // `cache.get(key) || []` over a `Record<number, string>`: an empty
+                // literal has no element the record would convert.
+                let empty = array.elements.is_empty();
+                arms.retain(|arm| {
+                    !self.is_plain_other_than(*arm, |kind| {
+                        matches!(kind, Type::List(_) | Type::Tuple(_))
+                    }) || empty && matches!(self.ctx.krate.types.get(*arm), Some(Type::Dict(..)))
+                });
+                arms.into_iter().any(|arm| {
+                    array.elements.iter().enumerate().all(|(at, element)| {
+                        element
+                            .as_expression()
+                            .is_none_or(|value| self.element_can_be(value, at, arm))
+                    })
+                })
+            }
+            _ => true,
+        }
+    }
+
+    /// Whether `element`, at the index `at` of an array literal, can be in a
+    /// value of the array type `array`.
+    fn element_can_be(&mut self, element: &Expression<'_>, at: usize, array: TypeId) -> bool {
+        let slot = match self.ctx.krate.types.get(array) {
+            Some(Type::List(item)) => *item,
+            Some(Type::Tuple(items)) => match items.get(at) {
+                Some(item) => *item,
+                None => return true,
+            },
+            _ => return true,
         };
-        let base = peel_optional(&self.ctx.krate.types, other).0;
-        self.flatten_union_member_types(base)
+        let kind = match peel(element, Wrappers::Parens) {
+            Expression::NumericLiteral(_) => Some(Type::Float),
+            Expression::StringLiteral(_) | Expression::TemplateLiteral(_) => Some(Type::String),
+            Expression::BooleanLiteral(_) => Some(Type::Bool),
+            other => self.checked_primitive(other.span()),
+        };
+        match kind {
+            Some(kind) => {
+                let primitive = self.ctx.krate.types.intern(kind);
+                !self.cannot_hold(slot, primitive)
+            }
+            None => self.literal_can_be(element, slot),
+        }
+    }
+
+    /// The primitive type the checker gives the expression at `span`, if that is
+    /// one. `None` without facts.
+    fn checked_primitive(&self, span: Span) -> Option<Type> {
+        let facts = self.ts_facts?;
+        let id = facts.type_id_at(&self.path, span.start, span.end)?;
+        checker_primitive(&facts.types, id)
+    }
+
+    /// Whether some value of `value` is of a kind no `slot` is: a number where
+    /// only strings or records are held, a list where only a number is. Kinds
+    /// alone decide, so `false` says nothing about two records or two lists of
+    /// records.
+    pub(in crate::lowering) fn cannot_hold(&mut self, slot: TypeId, value: TypeId) -> bool {
+        let slot_base = peel_optional(&self.ctx.krate.types, slot).0;
+        let value_base = peel_optional(&self.ctx.krate.types, value).0;
+        let slots = self.flatten_union_member_types(slot_base);
+        self.flatten_union_member_types(value_base)
             .into_iter()
-            .any(|arm| self.declares_all(arm, object))
-            .then_some(other)
+            .any(|arm| slots.iter().all(|slot| self.is_another_kind(*slot, arm)))
+    }
+
+    /// Whether the single type `value` is a kind of value the single type `slot`
+    /// is not ([`Self::cannot_hold`]).
+    fn is_another_kind(&mut self, slot: TypeId, value: TypeId) -> bool {
+        let types = &self.ctx.krate.types;
+        match (types.get(slot).cloned(), types.get(value).cloned()) {
+            (Some(Type::List(held)), Some(Type::List(item))) => self.cannot_hold(held, item),
+            (_, Some(Type::Bool)) => self.is_plain_other_than(slot, |kind| *kind == Type::Bool),
+            (_, Some(Type::String)) => self.is_plain_other_than(slot, |kind| *kind == Type::String),
+            (_, Some(Type::Int | Type::Float | Type::FixedInt(_))) => self
+                .is_plain_other_than(slot, |kind| {
+                    matches!(kind, Type::Int | Type::Float | Type::FixedInt(_))
+                }),
+            (_, Some(Type::List(_))) => self
+                .is_plain_other_than(slot, |kind| matches!(kind, Type::List(_) | Type::Tuple(_))),
+            _ => false,
+        }
+    }
+
+    /// Whether every value of `ty` is of one known kind, which `same` does not
+    /// answer for. An erased type, a type parameter and a name the program does
+    /// not declare may be any kind.
+    fn is_plain_other_than(&self, ty: TypeId, same: fn(&Type) -> bool) -> bool {
+        let plain = matches!(
+            self.ctx.krate.types.get(ty),
+            Some(
+                Type::Bool
+                    | Type::Int
+                    | Type::Float
+                    | Type::FixedInt(_)
+                    | Type::String
+                    | Type::List(_)
+                    | Type::Tuple(_)
+                    | Type::Set(_)
+                    | Type::Dict(..)
+                    | Type::JsMap(..)
+                    | Type::Function(_)
+            )
+        ) || self.declared_class_type(ty);
+        plain && !self.ctx.krate.types.get(ty).is_some_and(same)
     }
 
     /// Whether `ty` has a member for every property the literal `object`

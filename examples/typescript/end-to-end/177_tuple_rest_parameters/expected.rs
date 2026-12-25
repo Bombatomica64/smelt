@@ -73,6 +73,70 @@ fn smelt_js_string_to_number(text: impl SmeltJsText) -> f64 {
     smelt_string_to_number(&text.to_string_lossy())
 }
 
+/// Whether `ch` is an ECMA-262 `StrWhiteSpaceChar` (`WhiteSpace` or `LineTerminator`).
+#[allow(dead_code)]
+const fn smelt_is_js_whitespace(ch: char) -> bool {
+    matches!(ch, '\u{9}'..='\u{d}' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
+}
+
+/// ECMA-262 `parseInt(text, radix)`, with `radix` as the number the caller
+/// passed (`0` when it was absent or `undefined`).
+#[allow(dead_code)]
+fn smelt_parse_int(text: &(impl SmeltHostText + ?Sized), radix: f64) -> f64 { let text = text.host_text(); let text: &str = &text;
+    let text = text.trim_start_matches(smelt_is_js_whitespace);
+    let (sign, text) = match text.as_bytes().first() { Some(b'-') => (-1.0, &text[1..]), Some(b'+') => (1.0, &text[1..]), _ => (1.0, text) };
+    let wrapped = if radix.is_finite() { radix.trunc().rem_euclid(4_294_967_296.0) } else { 0.0 };
+    let radix_int32 = if wrapped >= 2_147_483_648.0 { wrapped - 4_294_967_296.0 } else { wrapped };
+    let (mut radix, mut strip_prefix) = (10_u32, true);
+    if radix_int32 != 0.0 {
+        let Some(given) = (2..=36_u32).find(|candidate| f64::from(*candidate).total_cmp(&radix_int32).is_eq()) else { return f64::NAN; };
+        radix = given;
+        strip_prefix = radix == 16;
+    }
+    let mut digits = text;
+    if strip_prefix && matches!(digits.get(..2), Some("0x" | "0X")) {
+        digits = &digits[2..];
+        radix = 16;
+    }
+    let end = digits.find(|ch: char| !ch.is_digit(radix)).unwrap_or(digits.len());
+    let digits = &digits[..end];
+    if digits.is_empty() { return f64::NAN; }
+    let magnitude = if radix == 10 {
+        digits.parse::<f64>().unwrap_or(f64::NAN)
+    } else {
+        u128::from_str_radix(digits, radix).map_or_else(
+            |_| digits.chars().fold(0.0, |value, ch| { let scaled = value * f64::from(radix); scaled + f64::from(ch.to_digit(radix).unwrap_or(0)) }),
+            |value| value as f64,
+        )
+    };
+    sign * magnitude
+}
+
+/// ECMA-262 `parseFloat(text)`: the longest `StrDecimalLiteral` prefix.
+#[allow(dead_code)]
+fn smelt_parse_float(text: &(impl SmeltHostText + ?Sized)) -> f64 { let text = text.host_text(); let text: &str = &text;
+    let text = text.trim_start_matches(smelt_is_js_whitespace);
+    let bytes = text.as_bytes();
+    let signed = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+    if text[signed..].starts_with("Infinity") {
+        return if bytes[0] == b'-' { f64::NEG_INFINITY } else { f64::INFINITY };
+    }
+    let digits_from = |mut at: usize| { while at < bytes.len() && bytes[at].is_ascii_digit() { at += 1; } at };
+    let int_end = digits_from(signed);
+    let mut end = int_end;
+    if bytes.get(int_end) == Some(&b'.') {
+        let frac_end = digits_from(int_end + 1);
+        if frac_end > int_end + 1 || int_end > signed { end = frac_end; }
+    }
+    if end == signed { return f64::NAN; }
+    if matches!(bytes.get(end), Some(b'e' | b'E')) {
+        let exp_start = if matches!(bytes.get(end + 1), Some(b'+' | b'-')) { end + 2 } else { end + 1 };
+        let exp_end = digits_from(exp_start);
+        if exp_end > exp_start { end = exp_end; }
+    }
+    text[..end].parse::<f64>().unwrap_or(f64::NAN)
+}
+
 /// A count or index of code units as a JavaScript number: exact, since a
 /// string's length is far below 2^53.
 #[allow(dead_code)]
@@ -788,6 +852,36 @@ fn smelt_string_repeat(text: &JsString, count: f64) -> JsString {
     if text.len() as f64 * times > LONGEST { range_error("Invalid string length".to_owned()) }
     text.repeat(times as usize)
 }
+fn smelt_json_quote(text: impl SmeltJsText, out: &mut String) {
+    use ::std::fmt::Write as _;
+    let text = text.as_js_str();
+    let units = text.units();
+    out.reserve(units.len() + 2);
+    out.push('"');
+    let mut index = 0;
+    while index < units.len() {
+        let unit = units[index];
+        index += 1;
+        match unit {
+            0x22 => out.push_str("\\\""),
+            0x5c => out.push_str("\\\\"),
+            0x08 => out.push_str("\\b"),
+            0x0c => out.push_str("\\f"),
+            0x0a => out.push_str("\\n"),
+            0x0d => out.push_str("\\r"),
+            0x09 => out.push_str("\\t"),
+            0xd800..=0xdbff if index < units.len() && (0xdc00..=0xdfff).contains(&units[index]) => {
+                let low = units[index];
+                index += 1;
+                let code = 0x10000 + ((u32::from(unit) - 0xd800) << 10) + (u32::from(low) - 0xdc00);
+                out.push(char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER));
+            }
+            0x00..=0x1f | 0xd800..=0xdfff => { let _ = write!(out, "\\u{unit:04x}"); }
+            _ => out.push(char::from_u32(u32::from(unit)).unwrap_or(char::REPLACEMENT_CHARACTER)),
+        }
+    }
+    out.push('"');
+}
 /// `console.log`: one line to standard output.
 #[allow(dead_code)]
 fn smelt_console_log(line: ::std::fmt::Arguments<'_>) { smelt_write_output(format_args!("{line}\n"), false, true); }
@@ -818,6 +912,167 @@ fn smelt_output_written(written: ::std::io::Result<()>, stderr: bool, console: b
     let done = written.is_ok();
     let _ = (stderr, console);
     done
+}
+
+/// One argument of a `console` call whose format is only known at run time.
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+enum SmeltFormatArg<'a> {
+    Undefined,
+    Null,
+    Bool(bool),
+    Number(f64),
+    Text(&'a JsString),
+}
+
+/// The argument without a directive, as `console.log(value)` prints it.
+impl ::std::fmt::Display for SmeltFormatArg<'_> {
+    fn fmt(&self, out: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        match self {
+            Self::Undefined => out.write_str("undefined"),
+            Self::Null => out.write_str("null"),
+            Self::Bool(value) => ::std::fmt::Display::fmt(value, out),
+            Self::Number(value) => out.write_str(&smelt_console_number(value)),
+            Self::Text(value) => ::std::fmt::Display::fmt(value, out),
+        }
+    }
+}
+
+#[allow(dead_code)]
+impl SmeltFormatArg<'_> {
+    /// The argument as `directive` (`s`, `d`, `i`, `f`, `j`, `O` or `o`) writes it.
+    fn directive(self, directive: char) -> String {
+        match (directive, self) {
+            ('d', Self::Undefined) => "NaN".to_owned(),
+            ('d', Self::Null) => "0".to_owned(),
+            ('d', Self::Bool(value)) => u8::from(value).to_string(),
+            ('d', Self::Text(value)) => smelt_console_number(smelt_js_string_to_number(value)),
+            ('i', _) => smelt_console_number(smelt_parse_int(self.converted().as_str(), 0.0)),
+            ('f', _) => smelt_console_number(smelt_parse_float(self.converted().as_str())),
+            ('j', Self::Number(value)) if !value.is_finite() => "null".to_owned(),
+            ('j', Self::Number(_)) => self.converted(),
+            ('j', Self::Text(value)) => { let mut out = String::new(); smelt_json_quote(value, &mut out); out }
+            ('O' | 'o', Self::Text(value)) => smelt_inspect_string(0, value),
+            _ => self.to_string(),
+        }
+    }
+    /// `String(value)`.
+    fn converted(self) -> String {
+        match self {
+            Self::Number(value) => smelt_number_to_string(value),
+            _ => self.to_string(),
+        }
+    }
+}
+
+/// `console.log(first, ...rest)`, or `console.error` with `stderr`.
+#[allow(dead_code)]
+fn smelt_console_format(stderr: bool, args: &[SmeltFormatArg<'_>]) {
+    let formatted = smelt_format(args);
+    let line = SmeltFormatLine(formatted.as_ref().map(|(text, _)| text), formatted.as_ref().map_or(args, |(_, rest)| rest));
+    if stderr { smelt_console_error(format_args!("{line}")); } else { smelt_console_log(format_args!("{line}")); }
+}
+
+/// The formatted text, if there is one, and the arguments after it.
+struct SmeltFormatLine<'a>(Option<&'a String>, &'a [SmeltFormatArg<'a>]);
+
+impl ::std::fmt::Display for SmeltFormatLine<'_> {
+    fn fmt(&self, out: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        if let Some(text) = self.0 { out.write_str(text)?; }
+        for (index, arg) in self.1.iter().enumerate() {
+            if index > 0 || self.0.is_some() { out.write_str(" ")?; }
+            ::std::fmt::Display::fmt(arg, out)?;
+        }
+        Ok(())
+    }
+}
+
+/// The formatted text and the arguments no directive took; `None` when the
+/// first argument is no format.
+fn smelt_format<'a>(args: &'a [SmeltFormatArg<'a>]) -> Option<(String, &'a [SmeltFormatArg<'a>])> {
+    let [SmeltFormatArg::Text(format), rest @ ..] = args else { return None };
+    let (units, mut rest) = (format.units(), rest);
+    if rest.is_empty() || !units.contains(&u16::from(b'%')) { return None; }
+    let (mut text, mut written, mut index) = (String::new(), 0, 0);
+    while index + 1 < units.len() {
+        if units[index] != u16::from(b'%') { index += 1; continue; }
+        let directive = char::from_u32(u32::from(units[index + 1])).unwrap_or('\0');
+        let value = match (directive, rest) {
+            ('%', _) => "%".to_owned(),
+            ('c', [_, after @ ..]) => { rest = after; String::new() }
+            ('s' | 'd' | 'i' | 'f' | 'j' | 'O' | 'o', [arg, after @ ..]) => { rest = after; arg.directive(directive) }
+            _ => { index += 2; continue; }
+        };
+        text.push_str(&String::from_utf16_lossy(&units[written..index]));
+        text.push_str(&value);
+        index += 2;
+        written = index;
+    }
+    if written == 0 { return None; }
+    text.push_str(&String::from_utf16_lossy(&units[written..]));
+    Some((text, rest))
+}
+
+/// The quote `strEscape` picks for `value`.
+fn smelt_inspect_quote_char(value: &str) -> char {
+    if !value.contains('\'') {
+        '\''
+    } else if !value.contains('"') {
+        '"'
+    } else if !value.contains('`') && !value.contains("${") {
+        '`'
+    } else {
+        '\''
+    }
+}
+
+/// Appends `ch` to a string quoted with `quote`, escaped as `strEscape` does.
+fn smelt_inspect_escape(out: &mut String, ch: char, quote: char) {
+    let code = ch as u32;
+    match ch {
+        '\u{8}' => out.push_str("\\b"),
+        '\t' => out.push_str("\\t"),
+        '\n' => out.push_str("\\n"),
+        '\u{c}' => out.push_str("\\f"),
+        '\r' => out.push_str("\\r"),
+        '\\' => out.push_str("\\\\"),
+        '\'' if quote == '\'' => out.push_str("\\'"),
+        _ if code < 0x20 || (0x7f..0xa0).contains(&code) => out.push_str(&format!("\\x{code:02X}")),
+        _ => out.push(ch),
+    }
+}
+
+/// `strEscape` over a JavaScript string: a lone surrogate shows as its
+/// `\uXXXX` escape in lowercase hex, as Node prints it.
+fn smelt_inspect_quote_js(value: impl SmeltJsText) -> String {
+    let value = value.as_js_str();
+    let quote = smelt_inspect_quote_char(&value.to_string_lossy());
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push(quote);
+    for decoded in value.chars_lossless() {
+        match decoded {
+            Ok(ch) => smelt_inspect_escape(&mut out, ch, quote),
+            Err(lone) => { let _ = ::std::fmt::Write::write_fmt(&mut out, format_args!("\\u{lone:04x}")); }
+        }
+    }
+    out.push(quote);
+    out
+}
+
+/// `formatPrimitive` for a string entry: a long multi-line string is split at
+/// its newlines into `'line\n' +` pieces, one per row.
+fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
+    let value = value.as_js_str();
+    let length = value.len();
+    if length > 16 && length + indentation + 4 > 80 {
+        let units = value.units();
+        let lines = units.split_inclusive(|unit| *unit == u16::from(b'\n')).collect::<Vec<_>>();
+        if lines.len() > 1 {
+            let separator = format!(" +\n{}", " ".repeat(indentation + 2));
+            return lines.iter().map(|line| smelt_inspect_quote_js(JsStr::from_units(line))).collect::<Vec<_>>().join(&separator);
+        }
+    }
+    smelt_inspect_quote_js(value)
 }
 
 // @smelt:prelude-end — generated program below
@@ -877,12 +1132,15 @@ fn main() {
     let _smelt_tmp_12: JsString;
     let _smelt_tmp_16: JsString;
     let _smelt_tmp_17: JsString;
-    let _smelt_tmp_21: ::std::rc::Rc<dyn Fn(JsString, Option<f64>, Option<JsString>) -> JsString>;
-    let _smelt_tmp_22: JsString;
-    let _smelt_tmp_23: ::std::rc::Rc<dyn Fn(JsString, Option<f64>, Option<JsString>) -> JsString>;
-    let _smelt_tmp_24: JsString;
+    let _smelt_tmp_21: Respond;
+    let _smelt_tmp_22: ::std::rc::Rc<dyn Fn(JsString, Option<f64>, Option<JsString>) -> JsString>;
+    let _smelt_tmp_23: JsString;
+    let _smelt_tmp_24: Respond;
     let _smelt_tmp_25: ::std::rc::Rc<dyn Fn(JsString, Option<f64>, Option<JsString>) -> JsString>;
     let _smelt_tmp_26: JsString;
+    let _smelt_tmp_27: Respond;
+    let _smelt_tmp_28: ::std::rc::Rc<dyn Fn(JsString, Option<f64>, Option<JsString>) -> JsString>;
+    let _smelt_tmp_29: JsString;
     let _smelt_tmp_6 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: f64, closure_arg_2: bool| {
     let args: (JsString, f64, bool) = (closure_arg_0, closure_arg_1, closure_arg_2);
     let _smelt_tmp_5: JsString = args.0.clone();
@@ -917,21 +1175,24 @@ fn main() {
     _smelt_tmp_12 = (triple)(JsString::from("x"), 1.0, true);
     let _smelt_tmp_13: Box_ = Box_::new();
     let _smelt_tmp_14: JsString = _smelt_tmp_13.put(JsString::from("ab"), 2.0);
-    let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_10, _smelt_tmp_11, _smelt_tmp_12, _smelt_tmp_14)); };
-    __smelt_spread = values;
+    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_10), SmeltFormatArg::Text(&_smelt_tmp_11), SmeltFormatArg::Text(&_smelt_tmp_12), SmeltFormatArg::Text(&_smelt_tmp_14)]); };
     _smelt_tmp_16 = (handler)(JsString::from("h"), 4.0);
     _smelt_tmp_17 = (forward)(JsString::from("f"), 1.0);
+    __smelt_spread = values;
     let _smelt_tmp_18: JsString = pair(__smelt_spread.0.clone(), Some(__smelt_spread.1));
-    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_16, _smelt_tmp_17, _smelt_tmp_18)); };
+    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_16), SmeltFormatArg::Text(&_smelt_tmp_17), SmeltFormatArg::Text(&_smelt_tmp_18)]); };
     let _smelt_tmp_20: Ctx = Ctx::new();
     ctx = _smelt_tmp_20;
-    _smelt_tmp_21 = ctx.__smelt_get_respond().clone().__smelt_call.clone();
-    _smelt_tmp_22 = (_smelt_tmp_21)(JsString::from("a"), None, None);
-    _smelt_tmp_23 = ctx.__smelt_get_respond().clone().__smelt_call.clone();
-    _smelt_tmp_24 = (_smelt_tmp_23)(JsString::from("b"), Some(301.0), None);
-    _smelt_tmp_25 = ctx.__smelt_get_respond().clone().__smelt_call.clone();
-    _smelt_tmp_26 = (_smelt_tmp_25)(JsString::from("c"), Some(302.0), Some(JsString::from("x")));
-    let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_22, _smelt_tmp_24, _smelt_tmp_26)); };
+    _smelt_tmp_21 = ctx.__smelt_get_respond().clone();
+    _smelt_tmp_22 = _smelt_tmp_21.__smelt_call.clone();
+    _smelt_tmp_23 = (_smelt_tmp_22)(JsString::from("a"), None, None);
+    _smelt_tmp_24 = ctx.__smelt_get_respond().clone();
+    _smelt_tmp_25 = _smelt_tmp_24.__smelt_call.clone();
+    _smelt_tmp_26 = (_smelt_tmp_25)(JsString::from("b"), Some(301.0), None);
+    _smelt_tmp_27 = ctx.__smelt_get_respond().clone();
+    _smelt_tmp_28 = _smelt_tmp_27.__smelt_call.clone();
+    _smelt_tmp_29 = (_smelt_tmp_28)(JsString::from("c"), Some(302.0), Some(JsString::from("x")));
+    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_23), SmeltFormatArg::Text(&_smelt_tmp_26), SmeltFormatArg::Text(&_smelt_tmp_29)]); };
     return;
 }
 

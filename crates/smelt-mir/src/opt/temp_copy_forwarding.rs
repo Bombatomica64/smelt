@@ -544,6 +544,8 @@ mod tests {
             symbols: smelt_hir::SymbolInterner::default(),
             names: smelt_hir::OriginalNameTable::default(),
             accessor_fields: Vec::default(),
+            stored_getters: crate::GetterNames::default(),
+            declared_getters: crate::GetterNames::default(),
             keyed_record_reads: Vec::default(),
             objects_convert_themselves: false,
             presence_fields: Vec::default(),

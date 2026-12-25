@@ -1741,6 +1741,8 @@ impl ModuleBuilder<'_> {
                 // declarations are its own.
                 if let ClassElement::StaticBlock(block) = element {
                     let saved = self.scope.snapshot_bindings();
+                    let entry = self.stmt_sink_block(body);
+                    self.predeclare_block_forward_reads(&block.body, body, entry)?;
                     for statement in crate::lowering::hoisting::hoisted_statements(&block.body) {
                         self.statement(statement, body)?;
                     }

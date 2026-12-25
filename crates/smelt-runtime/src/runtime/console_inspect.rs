@@ -5,6 +5,31 @@
 // program's own items, and only when a `console.log` reaches them.
 
 // @smelt:item SmeltInspectContext
+// @smelt:if inspect_styles
+/// How far `util.inspect` draws, and whether hidden properties show.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum SmeltInspectStyle {
+    //~ `console.log(value)` and `%O`: two levels below the value.
+    #[default]
+    Console,
+    //~ `%s`: the value alone.
+    Shallow,
+    //~ `%o`: four levels, an array with its `length`.
+    Hidden,
+    //~ `%j`: `JSON.stringify(value)`, empty for a value without a JSON text.
+    Json,
+    //~ `%i` and `%f`: `String(value)`.
+    Text,
+    //~ `%d`: the text of `Number(value)`.
+    Number,
+}
+
+impl SmeltInspectStyle {
+    //~ Whether the value is converted, not drawn.
+    const fn converts(self) -> bool { matches!(self, Self::Json | Self::Text | Self::Number) }
+}
+
+// @smelt:end
 /// `util.inspect` state for one `console.log` argument (Node's `ctx`).
 #[derive(Default)]
 struct SmeltInspectContext {
@@ -17,9 +42,47 @@ struct SmeltInspectContext {
     //~ `ctx.circular`: the containers found inside themselves; `<ref *n>` is
     //~ the n-th.
     circular: Vec<usize>,
+// @smelt:if inspect_styles
+    //~ `ctx.depth` and `ctx.showHidden`.
+    style: SmeltInspectStyle,
+    //~ The key of the property being converted, which a `toJSON` receives.
+    key: String,
+    //~ Whether the value is what a `toJSON` answered, which is not asked again.
+    answered: bool,
+// @smelt:end
 }
 
 impl SmeltInspectContext {
+// @smelt:if inspect_styles
+    //~ The deepest level a container is drawn at (`ctx.depth`).
+    const fn deepest(&self) -> usize { match self.style { SmeltInspectStyle::Console => 2, SmeltInspectStyle::Shallow => 0, _ => 4 } }
+    //~ Whether an object converts by its own `method` here.
+    fn calls(&mut self, method: &str, depth: usize) -> bool {
+        match (self.style, method) {
+            (SmeltInspectStyle::Json, "toJSON") => !::std::mem::replace(&mut self.answered, true),
+            (SmeltInspectStyle::Text | SmeltInspectStyle::Number, "toString") | (SmeltInspectStyle::Number, "valueOf") => true,
+            (SmeltInspectStyle::Shallow, "toString") if depth == 0 => { self.style = SmeltInspectStyle::Text; true }
+            _ => false,
+        }
+    }
+    //~ The absent value `word`: no JSON text for `undefined`, and nothing
+    //~ between the commas of an array's text.
+    fn absent(&self, word: &str, depth: usize) -> String {
+        match self.style {
+            SmeltInspectStyle::Json if word == "undefined" => "",
+            SmeltInspectStyle::Text | SmeltInspectStyle::Number if depth > 0 => "",
+            SmeltInspectStyle::Number if word == "null" => "0",
+            _ => word,
+        }.to_owned()
+    }
+    fn number(&self, value: f64) -> String {
+        match self.style {
+            SmeltInspectStyle::Json if !value.is_finite() => "null".to_owned(),
+            style if style.converts() => smelt_number_to_string(value),
+            _ => smelt_console_number(value),
+        }
+    }
+// @smelt:end
     //~ The `[Circular *n]` entry for a container that is already being drawn.
     fn circular_text(&mut self, identity: Option<usize>) -> Option<String> {
         let id = identity.filter(|id| self.seen.contains(id))?;
@@ -52,6 +115,56 @@ trait SmeltInspect {
     fn smelt_console_text(&self) -> String { self.smelt_inspect(&mut SmeltInspectContext::default(), 0) }
 }
 
+// @smelt:if inspect_styles
+/// `util.inspect(value)` in a style of its own, for one directive.
+fn smelt_inspect_styled(value: &dyn SmeltInspect, style: SmeltInspectStyle) -> String {
+    value.smelt_inspect(&mut SmeltInspectContext { style, ..SmeltInspectContext::default() }, 0)
+}
+
+/// `JSON.stringify(value)` as `%j` writes it.
+fn smelt_inspect_json(value: &dyn SmeltInspect) -> String {
+    let mut ctx = SmeltInspectContext { style: SmeltInspectStyle::Json, ..SmeltInspectContext::default() };
+    let text = value.smelt_inspect(&mut ctx, 0);
+    if !ctx.circular.is_empty() { "[Circular]".to_owned() } else if text.is_empty() { "undefined".to_owned() } else { text }
+}
+
+/// An array converted: its JSON, or its elements joined.
+fn smelt_convert_array(ctx: &mut SmeltInspectContext, identity: Option<usize>, entries: &[&dyn SmeltInspect]) -> String {
+    let json = ctx.style == SmeltInspectStyle::Json;
+    if ctx.circular_text(identity).is_some() { return String::new(); }
+    if !json { ctx.style = SmeltInspectStyle::Text; }
+    ctx.open(identity, 0);
+    let mut output = Vec::with_capacity(entries.len());
+    for (index, entry) in entries.iter().enumerate() {
+        (ctx.key, ctx.answered) = (index.to_string(), false);
+        let text = if entry.smelt_inspect_is_hole() { String::new() } else { entry.smelt_inspect(ctx, 1) };
+        output.push(if json && text.is_empty() { "null".to_owned() } else { text });
+    }
+    let _ = ctx.close(identity);
+    if json { format!("[{}]", output.join(",")) } else { output.join(",") }
+}
+
+/// An object converted: its JSON, or what `Object.prototype.toString` answers.
+fn smelt_convert_object(ctx: &mut SmeltInspectContext, identity: Option<usize>, entries: &[(&str, &dyn SmeltInspect)]) -> String {
+    if ctx.style != SmeltInspectStyle::Json { return "[object Object]".to_owned(); }
+    if ctx.circular_text(identity).is_some() { return String::new(); }
+    ctx.open(identity, 0);
+    let mut out = "{".to_owned();
+    for (key, entry) in entries {
+        (ctx.key, ctx.answered) = ((*key).to_owned(), false);
+        let text = entry.smelt_inspect(ctx, 1);
+        if text.is_empty() { continue; }
+        if out.len() > 1 { out.push(','); }
+        smelt_json_quote(JsString::from(*key), &mut out);
+        out.push(':');
+        out.push_str(&text);
+    }
+    let _ = ctx.close(identity);
+    out.push('}');
+    out
+}
+
+// @smelt:end
 /// How one entry of a container is inspected, when not by its Rust type's own impl.
 //~
 //~ The emitter hands one for an element type whose JavaScript rendering differs
@@ -94,6 +207,8 @@ fn smelt_inspect_quote(value: &str) -> String {
     out
 }
 
+// @smelt:item-end
+// @smelt:item smelt_inspect_string
 /// The quote `strEscape` picks for `value`.
 fn smelt_inspect_quote_char(value: &str) -> char {
     if !value.contains('\'') {
@@ -145,20 +260,22 @@ fn smelt_inspect_quote_js(value: impl SmeltJsText) -> String {
 
 /// `formatPrimitive` for a string entry: a long multi-line string is split at
 /// its newlines into `'line\n' +` pieces, one per row.
-fn smelt_inspect_string(ctx: &SmeltInspectContext, value: impl SmeltJsText) -> String {
+fn smelt_inspect_string(indentation: usize, value: impl SmeltJsText) -> String {
     let value = value.as_js_str();
     let length = value.len();
-    if length > 16 && length + ctx.indentation + 4 > 80 {
+    if length > 16 && length + indentation + 4 > 80 {
         let units = value.units();
         let lines = units.split_inclusive(|unit| *unit == u16::from(b'\n')).collect::<Vec<_>>();
         if lines.len() > 1 {
-            let separator = format!(" +\n{}", " ".repeat(ctx.indentation + 2));
+            let separator = format!(" +\n{}", " ".repeat(indentation + 2));
             return lines.iter().map(|line| smelt_inspect_quote_js(JsStr::from_units(line))).collect::<Vec<_>>().join(&separator);
         }
     }
     smelt_inspect_quote_js(value)
 }
 // @smelt:end
+// @smelt:item-end
+// @smelt:item smelt_inspect_key
 
 /// A property key: bare when it is an identifier (`/^[a-zA-Z_][a-zA-Z_0-9]*$/`), quoted otherwise.
 fn smelt_inspect_key(key: &str) -> String {
@@ -276,13 +393,23 @@ fn smelt_inspect_more(remaining: usize) -> String {
 //~ `identity` is the object id a container found inside itself is told by, here
 //~ and in the functions below; `None` for a value that cannot hold itself.
 fn smelt_inspect_array(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, entries: &[&dyn SmeltInspect]) -> String {
+// @smelt:if inspect_styles
+    if ctx.style.converts() { return smelt_convert_array(ctx, identity, entries); }
+// @smelt:end
     if let Some(circular) = ctx.circular_text(identity) {
         return circular;
     }
     if entries.is_empty() {
+// @smelt:if inspect_styles
+        if ctx.style == SmeltInspectStyle::Hidden { return "[ [length]: 0 ]".to_owned(); }
+// @smelt:end
         return "[]".to_owned();
     }
-    if depth > 2 {
+// @smelt:if inspect_styles
+    if depth > ctx.deepest() {
+// @smelt:else
+//=     if depth > 2 {
+// @smelt:end
         return "[Array]".to_owned();
     }
     let depth = depth + 1;
@@ -310,6 +437,9 @@ fn smelt_inspect_array(ctx: &mut SmeltInspectContext, depth: usize, identity: Op
     if remaining > 0 {
         output.push(smelt_inspect_more(remaining));
     }
+// @smelt:if inspect_styles
+    if ctx.style == SmeltInspectStyle::Hidden { output.push(format!("[length]: {}", entries.len())); }
+// @smelt:end
     let reference = ctx.close(identity);
     smelt_inspect_reduce(ctx, output, &reference, "[", "]", depth, Some(numbers), remaining > 0)
 }
@@ -319,6 +449,9 @@ fn smelt_inspect_array(ctx: &mut SmeltInspectContext, depth: usize, identity: Op
 //~ `constructor` is the class name Node prefixes (`Point { x: 1 }`), empty for
 //~ a plain object.
 fn smelt_inspect_object(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, constructor: &str, entries: &[(&str, &dyn SmeltInspect)]) -> String {
+// @smelt:if inspect_styles
+    if ctx.style.converts() { return smelt_convert_object(ctx, identity, entries); }
+// @smelt:end
     if let Some(circular) = ctx.circular_text(identity) {
         return circular;
     }
@@ -326,7 +459,11 @@ fn smelt_inspect_object(ctx: &mut SmeltInspectContext, depth: usize, identity: O
     if entries.is_empty() {
         return format!("{open}}}");
     }
-    if depth > 2 {
+// @smelt:if inspect_styles
+    if depth > ctx.deepest() {
+// @smelt:else
+//=     if depth > 2 {
+// @smelt:end
         return format!("[{}]", if constructor.is_empty() { "Object" } else { constructor });
     }
     let depth = depth + 1;
@@ -370,25 +507,33 @@ struct SmeltInspectedInstance<'a> {
 /// `formatRaw` over an instance of a class that extends `Map` or `Set`: the
 /// contents, then the own properties.
 fn smelt_inspect_contents(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, instance: &SmeltInspectedInstance<'_>, entries: &[(&dyn SmeltInspect, Option<&dyn SmeltInspect>)]) -> String {
+// @smelt:else
+//= fn smelt_inspect_collection(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, kind: &str, entries: &[(&dyn SmeltInspect, Option<&dyn SmeltInspect>)]) -> String {
+// @smelt:end
+// @smelt:if inspect_styles & container_classes
+    if ctx.style.converts() { return if ctx.style == SmeltInspectStyle::Json { smelt_convert_object(ctx, identity, instance.properties) } else { format!("[object {}]", if instance.tag.is_empty() { instance.constructor.to_owned() } else { instance.tag.to_string_lossy() }) }; }
+// @smelt:end
+// @smelt:if inspect_styles & !container_classes
+    if ctx.style.converts() { return if ctx.style == SmeltInspectStyle::Json { "{}".to_owned() } else { format!("[object {kind}]") }; }
+// @smelt:end
     if let Some(circular) = ctx.circular_text(identity) {
         return circular;
     }
+// @smelt:if container_classes
     let kind = smelt_inspect_prefix(instance.constructor, "", instance.tag);
     let open = format!("{} {{", smelt_inspect_prefix(instance.constructor, &format!("({})", entries.len()), instance.tag));
     if entries.is_empty() && instance.properties.is_empty() {
-        return format!("{open}}}");
-    }
 // @smelt:else
-//= fn smelt_inspect_collection(ctx: &mut SmeltInspectContext, depth: usize, identity: Option<usize>, kind: &str, entries: &[(&dyn SmeltInspect, Option<&dyn SmeltInspect>)]) -> String {
-//=     if let Some(circular) = ctx.circular_text(identity) {
-//=         return circular;
-//=     }
 //=     let open = format!("{kind}({}) {{", entries.len());
 //=     if entries.is_empty() {
-//=         return format!("{open}}}");
-//=     }
 // @smelt:end
-    if depth > 2 {
+        return format!("{open}}}");
+    }
+// @smelt:if inspect_styles
+    if depth > ctx.deepest() {
+// @smelt:else
+//=     if depth > 2 {
+// @smelt:end
         return format!("[{kind}]");
     }
     let depth = depth + 1;
@@ -424,35 +569,59 @@ fn smelt_inspect_contents(ctx: &mut SmeltInspectContext, depth: usize, identity:
 }
 
 impl SmeltInspect for f64 {
-    fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_console_number(*self) }
+// @smelt:if inspect_styles
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { ctx.number(*self) }
+// @smelt:else
+//=     fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_console_number(*self) }
+// @smelt:end
     fn smelt_inspect_is_number(&self) -> bool { true }
     fn smelt_inspect_is_hole(&self) -> bool { smelt_is_number_hole(*self) }
 }
 
 // @smelt:if int32_values
 impl SmeltInspect for i32 {
-    fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_console_number(f64::from(*self)) }
+// @smelt:if inspect_styles
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { ctx.number(f64::from(*self)) }
+// @smelt:else
+//=     fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_console_number(f64::from(*self)) }
+// @smelt:end
     fn smelt_inspect_is_number(&self) -> bool { true }
 }
 
 // @smelt:end
 impl SmeltInspect for i64 {
-    fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_console_number(*self as f64) }
+// @smelt:if inspect_styles
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { ctx.number(*self as f64) }
+// @smelt:else
+//=     fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_console_number(*self as f64) }
+// @smelt:end
     fn smelt_inspect_is_number(&self) -> bool { true }
 }
 
 impl SmeltInspect for bool {
-    fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { self.to_string() }
+// @smelt:if inspect_styles
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { if ctx.style == SmeltInspectStyle::Number { u8::from(*self).to_string() } else { self.to_string() } }
+// @smelt:else
+//=     fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { self.to_string() }
+// @smelt:end
 }
 
 // @smelt:if js_string
 impl SmeltInspect for String {
-    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_inspect_string(ctx, JsString::from(self.as_str())) }
+// @smelt:if inspect_styles
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { match ctx.style { SmeltInspectStyle::Text | SmeltInspectStyle::Number => self.clone(), SmeltInspectStyle::Json => { let mut out = Self::new(); smelt_json_quote(JsString::from(self.as_str()), &mut out); out }, _ => smelt_inspect_string(ctx.indentation, JsString::from(self.as_str())) } }
+// @smelt:else
+//=     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_inspect_string(ctx.indentation, JsString::from(self.as_str())) }
+// @smelt:end
     fn smelt_console_text(&self) -> String { self.clone() }
 }
 
 impl SmeltInspect for JsString {
-    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_inspect_string(ctx, self) }
+// @smelt:if inspect_styles
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { match ctx.style { SmeltInspectStyle::Text | SmeltInspectStyle::Number => self.to_string_lossy(), SmeltInspectStyle::Json => { let mut out = String::new(); smelt_json_quote(self, &mut out); out }, _ => smelt_inspect_string(ctx.indentation, self) } }
+// @smelt:else
+//=     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_inspect_string(ctx.indentation, self) }
+// @smelt:end
     fn smelt_console_text(&self) -> String { self.to_string_lossy() }
 }
 // @smelt:end
@@ -460,18 +629,30 @@ impl SmeltInspect for JsString {
 //~ Rust `()` is a value typed exactly `undefined` (or `void`); a bare `null`
 //~ is `JsNull`.
 impl SmeltInspect for () {
-    fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { "undefined".to_owned() }
+// @smelt:if inspect_styles
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { ctx.absent("undefined", depth) }
+// @smelt:else
+//=     fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { "undefined".to_owned() }
+// @smelt:end
 }
 
 // @smelt:if js_null
 impl SmeltInspect for JsNull {
-    fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { "null".to_owned() }
+// @smelt:if inspect_styles
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { ctx.absent("null", depth) }
+// @smelt:else
+//=     fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { "null".to_owned() }
+// @smelt:end
 }
 // @smelt:end
 
 impl<T: SmeltInspect> SmeltInspect for Option<T> {
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
-        match self { Some(value) => value.smelt_inspect(ctx, depth), None => "undefined".to_owned() }
+// @smelt:if inspect_styles
+        match self { Some(value) => value.smelt_inspect(ctx, depth), None => ctx.absent("undefined", depth) }
+// @smelt:else
+//=         match self { Some(value) => value.smelt_inspect(ctx, depth), None => "undefined".to_owned() }
+// @smelt:end
     }
     fn smelt_inspect_is_number(&self) -> bool { self.as_ref().is_some_and(SmeltInspect::smelt_inspect_is_number) }
     fn smelt_console_text(&self) -> String {
@@ -514,6 +695,9 @@ impl<T: SmeltInspect> SmeltInspect for SmeltList<T> {
 fn smelt_inspect_list_with<T: SmeltInspect>(list: &SmeltList<T>, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, T>) -> String {
     let values = list.borrow();
     let elements = values.iter().map(|value| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
+// @smelt:if inspect_styles
+    if ctx.style.converts() { return smelt_convert_array(ctx, Some(list.id()), &elements.iter().map(|value| value as &dyn SmeltInspect).collect::<Vec<_>>()); }
+// @smelt:end
     //~ Named properties written through an erased view (`(list as any).x = 1`) follow the elements.
     /*@if unknown*/let named = smelt_array_named_properties(list.id()); let keyed = named.iter().map(|(key, value)| SmeltInspectKeyed { key, value }).collect::<Vec<_>>();/*@end*/
     let entries = elements.iter().map(|value| value as &dyn SmeltInspect)/*@if unknown*/.chain(keyed.iter().map(|entry| entry as &dyn SmeltInspect))/*@end*/.collect::<Vec<_>>();
@@ -558,9 +742,14 @@ fn smelt_inspect_set_instance<T: SmeltInspect + Clone + IntoSmeltUnknown>(set: &
 /// `formatProperty`: a getter is named and not run; a plain value is drawn.
 impl<T: SmeltInspect> SmeltAccessor<T> {
     fn smelt_inspect_with(&self, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, T>) -> String {
+// @smelt:if inspect_styles
+        //~ A conversion reads the property.
+        if let (true, Self::Getter(getter, _) | Self::Property(getter, _)) = (ctx.style.converts(), self) { return inspect(&getter(), ctx, depth); }
+// @smelt:end
         match self {
-            Self::Value(value) => inspect(value, ctx, depth),
-            Self::Getter(_) => "[Getter]".to_owned(),
+            Self::Value(value) | Self::Absent(value) => inspect(value, ctx, depth),
+            Self::Getter(..) => "[Getter]".to_owned(),
+            Self::Property(..) => "[Getter/Setter]".to_owned(),
         }
     }
 }
@@ -573,8 +762,61 @@ impl<T: SmeltInspect> SmeltInspect for SmeltAccessor<T> {
 // @smelt:item impl_SmeltInspect_for_BigInt when bigint
 
 impl SmeltInspect for ::num_bigint::BigInt {
-    fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { format!("{self}n") }
+// @smelt:if inspect_styles
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { match ctx.style { SmeltInspectStyle::Json => smelt_json_bigint(), style if style.converts() => format!("{self}"), _ => format!("{self}n") } }
+// @smelt:else
+//=     fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { format!("{self}n") }
+// @smelt:end
     fn smelt_inspect_is_number(&self) -> bool { true }
+}
+// @smelt:item-end
+
+// @smelt:item impl_SmeltInspect_for_SmeltDate when date
+
+/// A date prints as its ISO text.
+impl SmeltInspect for SmeltDate {
+// @smelt:if inspect_styles
+    //~ `Number(date)` is its time value. The text a date converts to reads as no
+    //~ number, which `%i` and `%f` ask of it, and nothing else asks for it here.
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
+        match ctx.style {
+            SmeltInspectStyle::Json if self.get_time().is_nan() => "null".to_owned(),
+            SmeltInspectStyle::Json => format!("\"{}\"", self.to_iso_string()),
+            SmeltInspectStyle::Number if depth == 0 => smelt_number_to_string(self.get_time()),
+            SmeltInspectStyle::Text | SmeltInspectStyle::Number => "Invalid Date".to_owned(),
+            _ => self.to_iso_string(),
+        }
+    }
+// @smelt:else
+//=     fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { self.to_iso_string() }
+// @smelt:end
+}
+// @smelt:item-end
+
+// @smelt:item impl_SmeltInspect_for_SmeltBlob when blob
+
+/// A blob prints as Node prints it, `Blob { size: 3, type: '' }`, and a file with
+/// its `name` and `lastModified`.
+//~ Node inspects the listed properties on their own, with one level less and from
+//~ the first column, and puts the class name before the text.
+impl SmeltInspect for SmeltBlob {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
+        let class = if self.is_file() { "File" } else { "Blob" };
+// @smelt:if inspect_styles
+        if ctx.style.converts() { return if ctx.style == SmeltInspectStyle::Json { "{}".to_owned() } else { format!("[object {class}]") }; }
+        if depth > ctx.deepest() { return format!("[{class}]"); }
+        if ctx.deepest() == 0 { return format!("{class} [Object]"); }
+// @smelt:else
+//=         if depth > 2 { return format!("[{class}]"); }
+// @smelt:end
+        let (size, kind, name, modified) = (self.size(), self.blob_type(), self.file_name(), self.last_modified());
+        let mut entries: Vec<(&str, &dyn SmeltInspect)> = vec![("size", &size), ("type", &kind)];
+        if self.is_file() { entries.push(("name", &name)); entries.push(("lastModified", &modified)); }
+        let (indentation, current) = (::std::mem::take(&mut ctx.indentation), ctx.current_depth);
+        let listed = smelt_inspect_object(ctx, 0, None, "", &entries);
+        (ctx.indentation, ctx.current_depth) = (indentation, current);
+        format!("{class} {}", listed.replace('\n', &format!("\n{}", " ".repeat(indentation))))
+    }
 }
 // @smelt:item-end
 
@@ -644,6 +886,9 @@ impl SmeltInspect for SmeltInspectKeyed<'_> {
 
 impl SmeltInspect for SmeltUnknown {
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
+// @smelt:if console_format_object
+        if let Some(text) = smelt_convert_erased(self, ctx, depth) { return text; }
+// @smelt:end
         match self {
             Self::Null => "null".to_owned(),
             Self::Undefined => "undefined".to_owned(),
@@ -655,7 +900,7 @@ impl SmeltInspect for SmeltUnknown {
 // @smelt:if py_value
             Self::Python(value) => value.py_repr(),
 // @smelt:end
-            Self::String(value) => smelt_inspect_string(ctx, value),
+            Self::String(value) => smelt_inspect_string(ctx.indentation, value),
             Self::Array(array) => {
                 //~ An array's own named properties (a match's `index`, `input`,
                 //~ `groups`, or `arr.extra = 1`) follow its elements as `key: value`.
@@ -668,6 +913,12 @@ impl SmeltInspect for SmeltUnknown {
             //~ An accessor marker (an object literal's `get`/`set`) is only ever
             //~ stored as a property, which Node shows by kind without running it.
             Self::Object(object) if smelt_is_accessor(object) => match (object.contains_key("__smelt_get"), object.contains_key("__smelt_setter")) { (true, true) => "[Getter/Setter]", (true, false) => "[Getter]", _ => "[Setter]" }.to_owned(),
+// @smelt:if date
+            Self::Object(object) if object.contains_key("__smelt_date") => SmeltDate::smelt_from_unknown(self.clone()).to_iso_string(),
+// @smelt:end
+// @smelt:if blob
+            Self::Object(object) if object.contains_key("__smelt_blob") => SmeltBlob::smelt_from_unknown(self.clone()).smelt_inspect(ctx, depth),
+// @smelt:end
             Self::Object(object) => {
                 /*@if live_containers*/smelt_live_container_refresh(object);/*@end*/
                 if let Some(Self::Array(members)) = object.get("__smelt_set") {
@@ -725,6 +976,67 @@ impl SmeltInspect for SmeltUnknown {
 impl SmeltInspect for SmeltMatch {
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
         self.clone().into_smelt_unknown().smelt_inspect(ctx, depth)
+    }
+}
+// @smelt:item-end
+
+// @smelt:item smelt_convert_erased when console_format_object
+impl<'a> SmeltFormatArg<'a> {
+    fn of(value: &'a SmeltUnknown) -> Self {
+        match value {
+            SmeltUnknown::Undefined => Self::Undefined,
+            SmeltUnknown::Null => Self::Null,
+            SmeltUnknown::Bool(value) => Self::Bool(*value),
+            SmeltUnknown::Number(value) => Self::Number(*value),
+            SmeltUnknown::String(value) => Self::Text(value),
+// @smelt:if bigint
+            SmeltUnknown::BigInt(value) => Self::BigInt(value),
+// @smelt:end
+            _ => Self::Value(value),
+        }
+    }
+}
+
+/// An argument no walk draws at its own type: it is erased where it is drawn.
+#[allow(dead_code)]
+struct SmeltInspectErased<'a, T> { value: &'a T, erase: fn(&T) -> SmeltUnknown }
+
+impl<T> SmeltInspect for SmeltInspectErased<'_, T> {
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { (self.erase)(self.value).smelt_inspect(ctx, depth) }
+    fn smelt_console_text(&self) -> String { (self.erase)(self.value).smelt_console_text() }
+}
+
+/// The text of an erased value where it is converted, not drawn.
+fn smelt_convert_erased(value: &SmeltUnknown, ctx: &mut SmeltInspectContext, depth: usize) -> Option<String> {
+    let converts_itself = match value {
+        SmeltUnknown::Object(object) => ["toString", "__smelt_proto:toString", "__smelt_method:toString", "__smelt_symbol_to_primitive", "__smelt_method:__smelt_symbol_to_primitive"].iter().any(|name| object.contains_key(*name)),
+        value => !matches!(value, SmeltUnknown::Array(_)),
+    };
+    Some(match ctx.style {
+        SmeltInspectStyle::Json => smelt_erased_json(value, ctx),
+        SmeltInspectStyle::Text | SmeltInspectStyle::Number if depth > 0 && matches!(value, SmeltUnknown::Undefined | SmeltUnknown::Null) => String::new(),
+        SmeltInspectStyle::Number if matches!(value, SmeltUnknown::Symbol(_)) => "NaN".to_owned(),
+        SmeltInspectStyle::Number if !matches!(value, SmeltUnknown::Array(_)) => smelt_number_to_string(smelt_unknown_to_number(value)),
+        SmeltInspectStyle::Text | SmeltInspectStyle::Number => smelt_erased_to_js_string(value).to_string_lossy(),
+        SmeltInspectStyle::Shallow if depth == 0 && converts_itself => smelt_erased_to_js_string(value).to_string_lossy(),
+        _ => return None,
+    })
+}
+
+/// The JSON of an erased value, empty for one without a JSON text.
+fn smelt_erased_json(value: &SmeltUnknown, ctx: &mut SmeltInspectContext) -> String {
+    let value = smelt_resolve_accessor(value.clone(), || SmeltUnknown::Undefined);
+    let answer = if ctx.answered { value } else { smelt_json_property(&SmeltJsonReplacer::None, &SmeltUnknown::Undefined, SmeltJsonKey::Name(&ctx.key), value) };
+    match &answer {
+        SmeltUnknown::Undefined | SmeltUnknown::Function(_) | SmeltUnknown::Symbol(_) => return String::new(),
+        SmeltUnknown::Object(object) if object.contains_key("__smelt_call") => return String::new(),
+        _ => {}
+    }
+    let mut out = String::new();
+    match smelt_json_write(&answer, &SmeltJsonReplacer::None, &mut Vec::new(), &mut out) {
+        Ok(()) => out,
+        Err(SMELT_JSON_CIRCULAR) => { ctx.circular.push(0); String::new() }
+        Err(message) => smelt_panic_throw(smelt_prototype_type_error(message.to_owned())),
     }
 }
 // @smelt:item-end

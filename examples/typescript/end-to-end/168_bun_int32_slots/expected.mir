@@ -115,7 +115,7 @@ fn bits (FuncId(2)) -> i32
     %25 = primitive_cast_float move %5
     %26 = move %24 ^ move %25
     %27 = move %26
-    %29 = primitive_cast_float copy %27
+    %29 = primitive_cast_float move %27
     %28 = primitive_cast_int32 move %29
     return move %28
 
@@ -152,7 +152,7 @@ fn count (FuncId(3)) -> i32
     switch move %8 ? bb2 : bb4
   bb2:
     %9 = primitive_cast_float copy %3
-    %10 = copy %0[copy %9] == copy %1
+    %10 = copy %0[move %9] == copy %1
     switch move %10 ? bb5 : bb6
   bb3:
     %15 = primitive_cast_float move %3
@@ -180,7 +180,7 @@ fn wrap_around (FuncId(4)) -> i32
     %3 temp: Float
   bb0:
     %1 = move %0
-    %3 = primitive_cast_float copy %1
+    %3 = primitive_cast_float move %1
     %2 = primitive_cast_int32 move %3
     return move %2
 
@@ -299,15 +299,15 @@ fn main (FuncId(6)) -> None
     %19 = -4.0
     %20 = primitive_cast_int32 move %19
     %1 = {"x": move %18, "y": move %20}
-    %22 = primitive_cast_float copy %1.field19
-    %23 = primitive_cast_float copy %1.field20
+    %22 = primitive_cast_float copy %1.field17
+    %23 = primitive_cast_float copy %1.field18
     %24 = move %22 + move %23
-    %25 = primitive_cast_float copy %1.field21
+    %25 = primitive_cast_float copy %1.field19
     %26 = move %25 == undefined
-    %27 = primitive_cast_float copy %1.field19
+    %27 = primitive_cast_float copy %1.field17
     %28 = "" + move %27
     %29 = move %28 + ","
-    %30 = primitive_cast_float copy %1.field20
+    %30 = primitive_cast_float copy %1.field18
     %31 = move %29 + move %30
     %32 = call @console_log(move %24, move %26, move %31) -> bb7
   bb7:
@@ -315,8 +315,8 @@ fn main (FuncId(6)) -> None
     %34 = primitive_cast_int32 2.0
     %35 = primitive_cast_int32 255.0
     %2 = {"x": move %33, "y": move %34, "alpha": move %35}
-    %37 = primitive_cast_float copy %2.field21
-    %38 = primitive_cast_float copy %2.field21
+    %37 = primitive_cast_float copy %2.field19
+    %38 = primitive_cast_float copy %2.field19
     %39 = move %38 ?? 0.0
     %40 = move %39 + 1.0
     %41 = call @console_log(move %37, move %40) -> bb8

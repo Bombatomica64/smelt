@@ -20,7 +20,8 @@
 //! * construction from a literal spells [`present_expr`] for a key the
 //!   literal writes and [`ABSENT`] for one it leaves out; a value that comes
 //!   from a plain `Option` (another record's field, a default, an adapter)
-//!   goes through [`from_option_expr`], whose empty value is absent;
+//!   goes through [`from_option_expr`], whose empty value is absent, unless
+//!   that field's key is always there ([`omits_empty`]);
 //! * a key test is [`is_present_expr`], and erasure omits an absent key and
 //!   keeps a present `undefined` one.
 //!
@@ -33,13 +34,24 @@
 
 use crate::rust::RustExpr;
 use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::Mir;
+use smelt_mir::{Mir, MirField};
 
 /// The generated presence storage type.
 pub(crate) const PRESENCE_TYPE: &str = "SmeltPresence";
 
 /// The storage of an absent key.
 pub(crate) const ABSENT: &str = "SmeltPresence::Absent";
+
+/// The storage of a field of `owner` nothing has been written to: a class
+/// instance owns its declared fields, holding `undefined`, and another record
+/// lacks the key.
+pub(crate) fn unwritten(mir: &Mir, owner: Option<Symbol>) -> &'static str {
+    if owner.is_some_and(|name| crate::classes::find_class(mir, name).is_some()) {
+        "SmeltPresence::Present(None)"
+    } else {
+        ABSENT
+    }
+}
 
 /// Whether field `field` of the record named `owner` stores its presence.
 pub(crate) fn is_presence_field(mir: &Mir, owner: Symbol, field: Symbol) -> bool {
@@ -100,6 +112,37 @@ pub(crate) fn present_expr(value_text: &RustExpr) -> RustExpr {
         "{PRESENCE_TYPE}::Present({})",
         value_text.delimited()
     ))
+}
+
+/// Whether an empty value in `field` of the record named `owner`, stored as a
+/// plain `Option`, means that the record lacks the key.
+///
+/// Only an optional property (`f?: T`) can be missing: `f: T | undefined` is a
+/// key every value has, whatever it holds, and a value that lacks it all the
+/// same makes the member optional (`TsTypeFacts::member_may_be_missing`). A
+/// class instance owns the fields it declares, one no value was written to as
+/// well. The `stack` and `cause` of an error are its built-in base's, which
+/// lists neither.
+pub(crate) fn omits_empty(mir: &Mir, owner: Symbol, field: &MirField) -> bool {
+    if !matches!(mir.types.get(field.ty), Some(Type::Optional(..))) {
+        return false;
+    }
+    crate::classes::find_class(mir, owner).map_or(field.optional, |class| {
+        let name = mir
+            .names
+            .get(field.name)
+            .or_else(|| mir.symbols.get(field.name));
+        matches!(name, Some("stack" | "cause"))
+            && smelt_mir::presence::has_built_in_base(mir, class)
+    })
+}
+
+/// [`omits_empty`] for `field` of a value of record type `ty`.
+pub(crate) fn omits_empty_of_type(mir: &Mir, ty: TypeId, field: &MirField) -> bool {
+    match mir.types.get(ty) {
+        Some(Type::Class { name, .. }) => omits_empty(mir, *name, field),
+        _ => field.optional,
+    }
 }
 
 /// The storage of a key whose value comes from a plain `Option<T>`, which

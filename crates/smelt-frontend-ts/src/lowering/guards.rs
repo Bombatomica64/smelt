@@ -1038,18 +1038,21 @@ impl ModuleBuilder<'_> {
             })));
         }
         // A missing entry of a record whose values are never `null` is
-        // `undefined`, which is never `=== null`; the storage's one absent case
-        // cannot tell the two apart. (A `T | null` value has two.)
+        // `undefined`, which is never `=== null`, and so is a member an
+        // asserted literal left out; the storage's one absent case cannot tell
+        // the two apart. (A `T | null` value has two, and a value of a type
+        // parameter or an erased one can itself be `null`.)
+        let (present, undefined, null) = smelt_hir::type_normalize::peel_optional(
+            &self.ctx.krate.types,
+            Self::expr_ty(body, value),
+        );
         if is_strict
             && !is_undefined_comparison
-            && matches!(
-                smelt_hir::type_normalize::peel_optional(
-                    &self.ctx.krate.types,
-                    Self::expr_ty(body, value)
-                ),
-                (_, true, false)
-            )
-            && self.record_read_may_miss(body, value)
+            && undefined
+            && !null
+            && !self.may_hold_null(present)
+            && (self.record_read_may_miss(body, value)
+                || self.lacks_a_declared_property(body, value))
         {
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::Bool(
@@ -1297,6 +1300,7 @@ impl ModuleBuilder<'_> {
         if Self::expr_ty(body, value) == target {
             return Ok(value);
         }
+        let value = self.function_behind_unknown(value, target, body);
         if self.ctx.krate.types.get(Self::expr_ty(body, value)) == Some(&Type::Unknown)
             && target != Self::expr_ty(body, value)
         {
@@ -1331,7 +1335,8 @@ impl ModuleBuilder<'_> {
         if matches!(
             self.ctx.krate.types.get(Self::expr_ty(body, value)),
             Some(Type::List(_))
-        ) && matches!(self.ctx.krate.types.get(target), Some(Type::Tuple(_)))
+        ) && (matches!(self.ctx.krate.types.get(target), Some(Type::Tuple(_)))
+            || self.annotates_tuple(annotation.span()))
         {
             return Ok(value);
         }
@@ -1398,6 +1403,41 @@ impl ModuleBuilder<'_> {
             self.require_asserted(assertion, body);
         }
         Ok(assertion)
+    }
+
+    /// The function `value` asserts to `unknown`, where it is asserted on to a
+    /// callable object (`((x) => x) as unknown as Tagged`); `value` itself
+    /// otherwise.
+    ///
+    /// Neither assertion exists at run time, so the function becomes the object
+    /// as it does under a single one: its members are assigned later.
+    fn function_behind_unknown(
+        &mut self,
+        value: smelt_hir::ExprId,
+        target: smelt_hir::TypeId,
+        body: &Body,
+    ) -> smelt_hir::ExprId {
+        let Some(&ExprKind::TypeAssert { value: held }) =
+            body.expr_at(value).map(|expr| &expr.kind)
+        else {
+            return value;
+        };
+        let is_function = matches!(
+            self.ctx.krate.types.get(Self::expr_ty(body, held)),
+            Some(Type::Function(_))
+        );
+        let through_unknown =
+            self.ctx.krate.types.get(Self::expr_ty(body, value)) == Some(&Type::Unknown);
+        let object = matches!(self.ctx.krate.types.get(target), Some(Type::Class { .. }));
+        if is_function
+            && through_unknown
+            && object
+            && self.function_type_of_callable(target).is_some()
+        {
+            held
+        } else {
+            value
+        }
     }
 
     /// Return whether a TypeScript assertion is the runtime-erased `as const` form.

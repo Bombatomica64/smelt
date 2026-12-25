@@ -32,7 +32,7 @@ fn new (FuncId(2)) -> ListRouter<T>
     %1 temp: List<T>
   bb0:
     %0 = struct0 {}
-    %0.field24 = "list"
+    %0.field23 = "list"
     %1 = []
     %0.field7 = move %1
     return move %0
@@ -110,7 +110,7 @@ fn main (FuncId(5)) -> None throws
     %9 = copy %0.field11
     %10 = closure_call copy %9.field6("GET", "/x")
     %11 = string_join move %10, ","
-    %12 = call @console_log(move %8, move %11) -> bb3
+    %12 = call @console_log_format(move %8, move %11) -> bb3
   bb3:
     return undefined
 

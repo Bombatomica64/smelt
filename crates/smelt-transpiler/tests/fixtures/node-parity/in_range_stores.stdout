@@ -1,0 +1,65 @@
+upTo 0| 0 false
+downFrom 0|
+halfFilled 0|
+caught 0| 0
+changed 2|0,1, 1.5
+cut 1|0,
+upTo 1|0, 1 false
+downFrom 1|0,
+halfFilled 1|none,
+caught 1|2, 1
+changed 3|0,1,2, 2.5
+cut 2|0,1,
+upTo 4|0,-1,4,6, 4 false
+downFrom 4|0,0.5,1,1.5,
+halfFilled 4|v0,v1,v2,v3,
+caught 4|8,8,8,8, 4
+changed 6|0,1,2,3,4,5, 5.5
+cut 5|0,1,2,3,4,
+upTo 0| 0 true
+downFrom 0|
+halfFilled 0|
+caught 0| 0
+changed 2|0,1, 1.5
+upTo RangeError
+downFrom RangeError
+halfFilled RangeError
+caught caught 2.5 5
+changed RangeError
+upTo RangeError
+downFrom RangeError
+halfFilled RangeError
+caught caught -1 -2
+changed RangeError
+upTo RangeError
+downFrom RangeError
+halfFilled RangeError
+caught caught NaN NaN
+changed RangeError
+upTo RangeError
+downFrom RangeError
+halfFilled RangeError
+caught caught Infinity Infinity
+changed RangeError
+upTo RangeError
+downFrom RangeError
+halfFilled RangeError
+caught caught 4294967296 8589934592
+changed RangeError
+rounded 0| 0
+rounded 2|1,2, 2
+rounded 3|1,2,3, 2.5
+5|5,7,9,2,9, 3|5,7,9, 3 0| 0| 0 1|1, 0| 0
+2|b,c, 0|
+4|10,11,3,12, 5 0| 0
+3|9,9,9, 3 3|9,2,9, 6 3|9,2,3, 0
+0 -1 0
+0 0 0
+1 2 1
+3 -1 3
+5 5 5
+6 -1 6
+0 -1 0 -1073741824 1073741823
+empty 1|2, 3|6,4,5, undefined,undefined,undefined, 0,0,0,
+3|6,11,20, 0| 3|4,5,6, 2|4,3, 1|1,
+2|2,3, true 3|0,1,2, 3|3,4,5, 

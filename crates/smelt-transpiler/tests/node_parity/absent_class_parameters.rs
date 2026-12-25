@@ -58,10 +58,13 @@ fn a_class_stores_absent_values_beside_its_parameter() -> TestResult {
 #[test]
 fn a_class_uses_other_instances_of_itself() -> TestResult {
     let program = verified_program("own_class_receivers", &[])?;
-    let shelf = program.split("impl<T").find(|part| part.contains("fn add_all"));
+    let shelf = program
+        .split("impl<T")
+        .find(|part| part.contains("fn add_all"));
     ensure(
         shelf.is_some_and(|part| {
-            part.split("\n}")
+            // The methods, without the erased view a value of the class has.
+            part.split("fn __smelt_proto_entries")
                 .next()
                 .is_some_and(|body| !body.contains("Shelf<SmeltUnknown>"))
         }),

@@ -1117,21 +1117,8 @@ impl ModuleBuilder<'_> {
                                         }
                                         MethodDefinitionKind::Set => {
                                             // The written type is the setter's own
-                                            // parameter type; a setter takes exactly one
-                                            // parameter, and an unannotated one is the
-                                            // erased boundary the same way an
-                                            // unannotated getter return is.
-                                            let write_ty =
-                                                match method.value.params.items.first().and_then(
-                                                    |param| param.type_annotation.as_ref(),
-                                                ) {
-                                                    Some(annotation) => this.ts_type_to_hir(
-                                                        &annotation.type_annotation,
-                                                    )?,
-                                                    None => {
-                                                        this.erase(ErasureReason::MissingAnnotation)
-                                                    }
-                                                };
+                                            // parameter type.
+                                            let write_ty = this.setter_value_type(method)?;
                                             if let Some(existing) = source_descriptors
                                                 .iter_mut()
                                                 .find(|descriptor| descriptor.name == name)
@@ -1557,11 +1544,9 @@ impl ModuleBuilder<'_> {
         // so every inherited field and method was silently dropped (`E0609`).
         // The resolution is the identity for a local, unambiguous name, which is
         // why this stays a general rule rather than an alias special case.
-        let container = self.container_base(name);
-        let mut base = match container {
-            Some(class) => class,
-            None => self.resolve_type_reference_symbol(name),
-        };
+        let mut base = self
+            .container_base(name)
+            .unwrap_or_else(|| self.resolve_type_reference_symbol(name));
         // …and when the name is bound to a class DECLARED UNDER ANOTHER SPELLING,
         // the declaration is what the base chain has to record. An export alias
         // (`class Hono {..}; export { Hono as HonoBase }`) is exactly that: the

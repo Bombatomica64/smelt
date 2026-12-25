@@ -110,7 +110,7 @@ fn insert (FuncId(2)) -> None throws
     %12 = 0
     goto bb7
   bb6:
-    %2 = present move %4 else "Cannot read properties of undefined"
+    %2 = present move %4 else "next is undefined where a value is required"
     goto bb3
   bb7:
     %13 = len copy %11
@@ -135,7 +135,7 @@ fn insert (FuncId(2)) -> None throws
   bb12:
     goto bb9
   bb13:
-    %22[copy %3] = copy %23
+    %22[move %3] = copy %23
     %4 = move %23
     goto bb6
   bb14:
@@ -160,55 +160,53 @@ fn #insert_path (FuncId(4)) -> None throws
     %0 param this: Router
     %1 param method: String
     %2 param path: String
-    %3 user e: Unknown
-    %4 temp: Optional<TrieNode>
-    %5 temp: Bool
-    %6 temp: Optional<None>
-    %7 temp: TrieNode
-    %8 temp: List<String>
-    %9 temp: fn(String, Int, List<String>) -> Bool
-    %10 temp: List<String>
-    %11 temp: None
-    %12 temp: Bool
-    %13 temp: UnsupportedPathError
+    %3 user smelt_optional_link: Optional<TrieNode>
+    %4 user e: Unknown
+    %5 temp: Optional<TrieNode>
+    %6 temp: Bool
+    %7 temp: Bool
+    %8 temp: TrieNode
+    %9 temp: List<String>
+    %10 temp: fn(String, Int, List<String>) -> Bool
+    %11 temp: List<String>
+    %12 temp: None
+    %13 temp: Bool
+    %14 temp: UnsupportedPathError
   bb0:
     goto bb1
   bb1:
-    %4 = copy %0.field13?.[move %1]
-    %5 = copy %4 != none
-    switch move %5 ? bb4 : bb5
+    %3 = copy %0.field13?.[move %1]
+    %6 = copy %3 == none
+    %7 = !move %6
+    switch move %7 ? bb4 : bb5
   bb2:
     return undefined
   bb3:
-    %12 = copy %3 == symbol("Symbol()@237")
-    switch move %12 ? bb9 : bb10
+    %13 = copy %4 == symbol("Symbol()@237")
+    switch move %13 ? bb8 : bb9
   bb4:
-    %7 = move %4
-    %8 = string_split copy %2, "/", _
-    %9 = closure ClosureId(0) []
-    %10 = call @callback_op(move %8, move %9) -> bb6 unwind bb3
+    %8 = move %3
+    %9 = string_split copy %2, "/", _
+    %10 = closure ClosureId(0) []
+    %11 = call @callback_op(move %9, move %10) -> bb6 unwind bb3
   bb5:
-    %6 = none
-    goto bb8
-  bb6:
-    %11 = call fn2(move %7, move %10) -> bb7 unwind bb3
-  bb7:
-    %6 = move %11
-    goto bb8
-  bb8:
     goto bb2
+  bb6:
+    %12 = call fn2(move %8, move %11) -> bb7 unwind bb3
+  bb7:
+    goto bb5
+  bb8:
+    %14 = call fn1(move %2) -> bb10
   bb9:
-    %13 = call fn1(move %2) -> bb11
+    throw move %4
   bb10:
-    throw move %3
-  bb11:
-    throw move %13
+    throw move %14
 
 fn smelt_global_init__regexp__7 (FuncId(5)) -> RegExp
   locals
     %0 temp: RegExp
   bb0:
-    %0 = external_new34("\((?!\?:)", "")
+    %0 = external_new36("\((?!\?:)", "")
     return move %0
 
 fn add (FuncId(6)) -> None throws

@@ -40,9 +40,20 @@ impl FunctionEmitter<'_> {
     /// are erased into placeholder method references instead of dispatching
     /// through the concrete adapter-bound closure.
     pub(in crate::emitter) fn storage_field_is_function(&self, ty: TypeId, field: Symbol) -> bool {
-        self.structural_record_field(ty, field)
-            .map(|candidate| candidate.ty)
-            .is_some_and(|field_ty| matches!(self.mir.types.get(field_ty), Some(Type::Function(_))))
+        self.storage_field_function(ty, field).is_some()
+    }
+
+    /// The type of the callable a storage field holds, where it is one.
+    pub(in crate::emitter) fn storage_field_function(
+        &self,
+        ty: TypeId,
+        field: Symbol,
+    ) -> Option<&FunctionType> {
+        let held = self.structural_record_field(ty, field)?.ty;
+        let Some(Type::Function(function)) = self.mir.types.get(held) else {
+            return None;
+        };
+        Some(function)
     }
 
     /// `value_text`, an object of type `source`, at `target` when that stays the
@@ -243,11 +254,7 @@ impl FunctionEmitter<'_> {
             // getter, so the property stays live through the narrowing.
             if let Some(source_field) = source_field_match.as_ref().filter(|source_field| {
                 source_field.ty == target_field.ty
-                    && crate::accessor_prelude::is_accessor_field_of_type(
-                        self.mir,
-                        source,
-                        source_field.name,
-                    )
+                    && self.reads_accessor(source, source_field.name)
                     && crate::accessor_prelude::is_accessor_field(
                         self.mir,
                         *name,
@@ -272,6 +279,10 @@ impl FunctionEmitter<'_> {
                 continue;
             }
             let mut value_at_slot_abi = false;
+            // Whether the source has the property, whatever it holds.
+            let has_key = source_field_match.as_ref().is_some_and(|held| {
+                !crate::presence_storage::omits_empty_of_type(self.mir, source, held)
+            });
             let value = if let Some(value) =
                 self.virtual_method_storage_field_expr(source, target, target_field.name)?
             {
@@ -292,11 +303,7 @@ impl FunctionEmitter<'_> {
                     self.context.names().field_text(self.mir, source_field.name);
                 // A reference-class source keeps its fields inside the shared
                 // `Rc<RefCell<Inner>>` cell, so they are read through it.
-                let source_accessor = crate::accessor_prelude::is_accessor_field_of_type(
-                    self.mir,
-                    source,
-                    source_field.name,
-                );
+                let source_accessor = self.reads_accessor(source, source_field.name);
                 let source_value = if self.is_reference_class_type(source) {
                     let place = RustExpr::chain(self.reference_field_read_place(
                         "smelt_struct_value",
@@ -304,7 +311,7 @@ impl FunctionEmitter<'_> {
                         source_field.name,
                     )?);
                     if source_accessor {
-                        crate::accessor_prelude::read_expr(&place)
+                        crate::accessor_prelude::read_shared_expr(&place)
                     } else {
                         place.cloned_value()
                     }
@@ -379,7 +386,7 @@ impl FunctionEmitter<'_> {
             };
             // An accessor field of the target stores the value as an accessor
             // answering it (`crate::accessor_prelude`).
-            let stored = self.accessor_storage(*name, target_field.name, value);
+            let stored = self.accessor_storage(*name, &target_field, value, has_key);
             field_text.push(format!(
                 "{field_name}: {stored}",
                 stored = stored.delimited()
@@ -464,7 +471,7 @@ impl FunctionEmitter<'_> {
     /// The presence storage of target field `target_field` adapted from
     /// `source_field` of the record `smelt_struct_value` (of type `source`):
     /// the source's own key when it stores its presence too, else its
-    /// `Option` value, whose `None` is absent.
+    /// `Option` value, whose `None` is absent where the source's key can be.
     fn presence_field_from_source(
         &self,
         source: TypeId,
@@ -493,7 +500,13 @@ impl FunctionEmitter<'_> {
         }
         let value = storage.cloned_value();
         let adapted = self.rendered_at_type(&value, source_field.ty, target_field.ty, scope)?;
-        Ok(crate::presence_storage::from_option_expr(&adapted))
+        Ok(
+            if crate::presence_storage::omits_empty_of_type(self.mir, source, source_field) {
+                crate::presence_storage::from_option_expr(&adapted)
+            } else {
+                crate::presence_storage::present_expr(&adapted)
+            },
+        )
     }
 
     /// The call to a hoisted adapter from `source` to `target`, registering
@@ -606,6 +619,7 @@ impl FunctionEmitter<'_> {
             let member = self.symbol_source_name(target_field.name)?.to_owned();
             let read =
                 self.host_class_member_read(&RustExpr::path("smelt_host_value"), source, &member)?;
+            let has_key = read.is_some();
             let value = match read {
                 Some((read_expr, member_ty)) => {
                     self.rendered_at_type(&read_expr, member_ty, target_field.ty, scope)?
@@ -622,7 +636,7 @@ impl FunctionEmitter<'_> {
                 }
                 None => return Ok(None),
             };
-            let stored = self.accessor_storage(*name, target_field.name, value);
+            let stored = self.accessor_storage(*name, target_field, value, has_key);
             field_text.push(format!(
                 "{field_name}: {stored}",
                 stored = stored.delimited()
@@ -881,7 +895,19 @@ impl FunctionEmitter<'_> {
             // A callable slot keeps the ABI its DECLARATION gave it, whatever
             // the record was instantiated at (`emitter::record_slot_abi`).
             let value = self.record_field_value_at_slot_abi(value.into_string(), target, &field)?;
-            let stored = self.accessor_storage(*name, field.name, value);
+            // A field a subclass redeclares is stored at its declaring level's
+            // type (`emitter::redeclared_field`).
+            let at_storage = self.field_value_at_storage(value, target, &field)?;
+            let plain = self.accessor_storage(*name, &field, at_storage, false);
+            let stored = if source_is_erased
+                && !hidden
+                && crate::accessor_prelude::is_accessor_field(self.mir, *name, field.name)
+            {
+                let object = RustExpr::atom("&smelt_record_map.shared_object()");
+                self.accessor_of_erased(*name, &field, &object, &plain, scope)?
+            } else {
+                plain
+            };
             field_text.push(format!(
                 "{field_name}: {stored}",
                 stored = stored.delimited()
@@ -936,54 +962,69 @@ impl FunctionEmitter<'_> {
             // Only an erased-valued `SmeltRecord` view can share an erased
             // object's store; a concretely typed dictionary never carries one.
             let body = if source_is_erased && self.dict_uses_smelt_record(source_key) {
-                let kept = crate::reference_origin::keeping_strays(
-                    self.mir,
-                    self.context,
-                    *name,
-                    &rebuild,
-                    "&SmeltObject::from_unknown_record(smelt_record_map.clone())",
-                );
-                // A polymorphic class also takes back an erased instance of
-                // a subclass, as the same object (`crate::class_polymorphism`).
-                let subclass_origins = match crate::classes::find_class(self.mir, *name) {
-                    Some(class) if self.context.is_polymorphic_class(*name) => {
-                        let arg_texts = self.listed_args_here(*name, args)?;
-                        let mut origins = crate::class_polymorphism::subclass_origins_at(
+                let self_holding = self.context.is_self_holding_record(*name);
+                let kept = if self_holding {
+                    let record_type = self.rendered_type(target)?;
+                    crate::reference_origin::OpenRecord {
+                        context: self.context,
+                        class: *name,
+                        record_type: record_type.as_str(),
+                        object: "smelt_record_map",
+                        adopts: self.context.is_live_record(*name),
+                    }
+                    .convert_expr(self.mir, &target_name, &inner)
+                } else {
+                    crate::reference_origin::keeping_strays(
+                        self.mir,
+                        self.context,
+                        *name,
+                        &rebuild,
+                        "&SmeltObject::from_unknown_record(smelt_record_map.clone())",
+                    )
+                };
+                let mut subclass_origins = Vec::new();
+                let polymorphic = self.context.is_polymorphic_class(*name);
+                let widened = self.context.is_widened_class(*name);
+                if (polymorphic || widened)
+                    && let Some(class) = crate::classes::find_class(self.mir, *name)
+                {
+                    let arg_texts = self.listed_args_here(*name, args)?;
+                    // A polymorphic class also takes back an erased instance of
+                    // a subclass, as the same object (`crate::class_polymorphism`).
+                    if polymorphic {
+                        subclass_origins = crate::class_polymorphism::subclass_origins_at(
                             self.mir,
                             self.context,
                             class,
                             &arg_texts,
                             &|index, ty| args.get(index) == Some(&ty),
                         )?;
-                        // A widened class also takes back an instance at
-                        // other arguments, as the same object
-                        // (`crate::class_widening`).
-                        if self.context.is_widened_class(*name) {
-                            let carried = self
-                                .context
-                                .type_param_elision()
-                                .retain_carried(*name, arg_texts);
-                            let path = if carried.is_empty() {
-                                target_name
-                            } else {
-                                format!("{target_name}::<{}>", carried.join(", "))
-                            };
-                            origins.extend(crate::class_widening::instantiation_origins(
-                                self.mir,
-                                self.context,
-                                class,
-                                &path,
-                            )?);
-                        }
-                        origins
                     }
-                    _ => Vec::new(),
-                };
+                    // A widened class also takes back an instance at other
+                    // arguments, as the same object (`crate::class_widening`).
+                    if widened {
+                        let carried = self
+                            .context
+                            .type_param_elision()
+                            .retain_carried(*name, arg_texts);
+                        let path = if carried.is_empty() {
+                            target_name
+                        } else {
+                            format!("{target_name}::<{}>", carried.join(", "))
+                        };
+                        subclass_origins.extend(crate::class_widening::instantiation_origins(
+                            self.mir,
+                            self.context,
+                            class,
+                            &path,
+                        )?);
+                    }
+                }
                 crate::reference_origin::restore_subclass_or_rebuild_expr(
                     &RustExpr::path("smelt_record_map"),
                     &kept,
                     &subclass_origins,
-                    self.context.is_live_record(*name),
+                    self.context.is_live_record(*name) && !self_holding,
                 )
             } else if let Some(adopted) = self.typed_dict_adopting_rebuild(
                 &rebuild,

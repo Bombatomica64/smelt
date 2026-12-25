@@ -42,7 +42,7 @@ BUILD_PROFILE = {
 
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
-              "views")
+              "views", "handles", "tuples", "keys", "seen", "plain")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -51,7 +51,13 @@ REFERENCES = {"early": "false", "late": "true"}
 CALL_ANSWERS = ("writes", "keeps")
 MEMBERS = ("string", "number", "boolean")
 VERDICTS = ("view", "kept", "copy")
+HANDLE_READS = {"record": "record_itself", "accessor": "accessor"}
+TUPLE_ANSWERS = ("value", "shared")
+# How many steps into a value a path names (`NAMED_STEPS` in shared_tuples.rs).
+NAMED_STEPS = 4
 CAPTURE_ANSWERS = ("copied", "shared")
+SEEN_ANSWERS = ("viewed", "copied")
+PLAIN_ANSWERS = ("printed", "formatted")
 CAPTURE_STEPS = ("assign", "start", "other")
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
 # The operations of int32.json, by what follows `left`.
@@ -164,6 +170,10 @@ class Variables:
                 only_keys(step, ("int32",))
                 target, source = step["int32"]
                 moves.append(f"cuts {self.number(target)} {self.operand(source)}")
+            elif "middle" in step:
+                only_keys(step, ("middle",))
+                target, left, right = step["middle"]
+                moves.append(f"halves {self.number(target)} {self.operand(left)} {self.operand(right)}")
             else:
                 moves.append(f"steps ({self.step(step)})")
         return f"[ {', '.join(moves)} ]"
@@ -177,7 +187,7 @@ def leaves_different(step):
 
 def depends_on_the_point(step):
     """Whether what `step` says depends on what is known before it."""
-    return leaves_different(step) or "make" in step or "int32" in step
+    return leaves_different(step) or not {"make", "int32", "middle"}.isdisjoint(step)
 
 
 def render_zone(case):
@@ -313,6 +323,61 @@ def render_captures(case):
     body = ", ".join(f"({steps}, {following})" for steps, following in blocks)
     # Each round but the last visits a block more, so this many always suffice.
     return f"capture {len(blocks) + 1} [ {body} ] {' '.join(blocks[0])} ≡ {case['answer']}"
+
+
+def render_seen(case):
+    """The AnTT type of one case of seen.json."""
+    only_keys(case, ("name", "table", "pair", "answer"))
+    if case["answer"] not in SEEN_ANSWERS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    numbers = {}
+
+    def number(name):
+        return numbers.setdefault(name, len(numbers))
+
+    def slot(value):
+        if value in ("stored", "apart"):
+            return f"Seen.{value}"
+        held, wanted = value
+        return f"Seen.nested {number(held)} {number(wanted)}"
+
+    first, second = (number(name) for name in case["pair"])
+    table = ", ".join(f"((({number(held)}, {number(wanted)}), {slot(value)}))"
+                      for held, wanted, value in case["table"])
+    # Each read that arrives at a new pair takes an entry of the table.
+    return f"Seen.plan {len(case['table'])} [ {table} ] {first} {second} ≡ Seen.{case['answer']}"
+
+
+def render_plain(case):
+    """The AnTT type of one case of plain.json."""
+    only_keys(case, ("name", "definitions", "asked", "answer"))
+    if case["answer"] not in PLAIN_ANSWERS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    numbers = {}
+
+    def number(name):
+        return numbers.setdefault(name, len(numbers))
+
+    def made(value):
+        if value is None:
+            return "Plain.opaque"
+        if isinstance(value, str):
+            return f"(Plain.name {number(value)})"
+        (kind, inner), = value.items()
+        if kind == "text":
+            units = ", ".join(str(ord(unit)) for unit in inner)
+            return f"(Plain.text [ {units} ])" if units else "(Plain.text [])"
+        if kind == "both":
+            first, second = inner
+            return f"(Plain.both {made(first)} {made(second)})"
+        if kind == "part":
+            return f"(Plain.part {made(inner)})"
+        raise CaseError(f"unknown text `{kind}`")
+
+    asked = number(case["asked"])
+    definitions = ", ".join(f"({number(name)}, {made(value)})" for name, value in case["definitions"])
+    # Each round before the last takes out at least one variable.
+    return f"Plain.plan {len(case['definitions'])} [ {definitions} ] {asked} ≡ Plain.{case['answer']}"
 
 
 def optional(value, one):
@@ -458,6 +523,121 @@ def render_view(case):
     return f"judge {views} {records} {untyped} {numbers[left]} {numbers[right]} ≡ {case['answer']}"
 
 
+def render_handle(case):
+    """The AnTT type of one case of handles.json."""
+    only_keys(case, ("name", "places", "gets", "ask", "answer"))
+    if case["answer"] not in HANDLE_READS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    places = {name: number for number, name in enumerate(case["places"])}
+    kinds = {}
+    types = [str(kinds.setdefault(kind, len(kinds))) for kind in case["places"].values()]
+    gets = []
+    for place, source, *by in case["gets"]:
+        # A closure's assignment is one like any other.
+        if by not in ([], ["closure"]):
+            raise CaseError(f"{by} assigns nothing")
+        value = {"new": "Handles.made", "erased": "Handles.other"}.get(source) or f"Handles.copy {places[source]}"
+        gets.append(f"({places[place]}, {value})")
+    return (f"Handles.read {len(places)} (λ k. get_or [ {', '.join(types)} ] k 0) [ {', '.join(gets)} ] "
+            f"{places[case['ask']]} ≡ Handles.{HANDLE_READS[case['answer']]}")
+
+
+def render_tuple(case):
+    """The AnTT type of one case of tuples.json."""
+    only_keys(case, ("name", "places", "flows", "writes", "ask", "answer"))
+    if case["answer"] not in TUPLE_ANSWERS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    places = {name: number for number, name in enumerate(case["places"])}
+    tuples = {}
+
+    def step(ty, index):
+        """The type at an index of a value of type `ty`, and the step there."""
+        if ty == "any":
+            return ty, "any"
+        kind, *held = ty
+        return (held[index], f"at {index}") if kind == "tuple" else (held[0], "any")
+
+    def place(text):
+        """The type, the declaration and the steps of `rows[0][1]`."""
+        name, *indices = text.replace("]", "").split("[")
+        ty, steps = case["places"][name], []
+        for index in indices:
+            ty, taken = step(ty, int(index))
+            steps.append(taken)
+        return ty, places[name], steps
+
+    def in_place(_, number, steps):
+        listed = f"[ {', '.join(steps)} ]" if steps else "[]"
+        return f"place {number} (short {NAMED_STEPS} {listed} false)"
+
+    def is_tuple(ty):
+        return isinstance(ty, list) and ty[0] == "tuple"
+
+    def holder(ty, number, steps):
+        if is_tuple(ty):
+            return f"tuple {tuples.setdefault(json.dumps(ty), len(tuples))}"
+        return in_place(ty, number, steps)
+
+    def inside(at, shape, index):
+        """The value at an index of a value of the shape `shape`, which is held `at` a place."""
+        ty, number, steps = at
+        inner, taken = step(shape, index)
+        return ("any" if ty == "any" else inner), number, [*steps, taken]
+
+    flows = []
+
+    def relate(own, used):
+        """The flows of a value of one place used at another, as `SharedTuples::relate` finds them."""
+        if not all(ty == "any" or isinstance(ty, list) for ty in (own[0], used[0])):
+            return
+        if is_tuple(own[0]) or is_tuple(used[0]):
+            flows.extend((holder(*own), to) for to in (holder(*used), in_place(*used)))
+            if is_tuple(used[0]):
+                flows.append((holder(*used), holder(*own)))
+        # What is inside an erased value is found by the other side's steps.
+        shapes = (own[0] if own[0] != "any" else used[0], used[0] if used[0] != "any" else own[0])
+        if "any" in shapes:
+            return
+        for one in range(len(shapes[0]) - 1):
+            for other in range(len(shapes[1]) - 1):
+                if one == other or not all(map(is_tuple, shapes)):
+                    relate(*(inside(at, shape, index) for at, shape, index in zip((own, used), shapes, (one, other))))
+
+    for source, target in case["flows"]:
+        own, used = place(source), place(target)
+        flows.append((in_place(*own), in_place(*used)))
+        relate(own, used)
+    writes = [holder(*place(written)) for written in case["writes"]]
+    asked = holder(*place(case["ask"]))
+    if not asked.startswith("tuple "):
+        raise CaseError(f"{case['ask']} is no tuple")
+    flows = [f"({one}, {other})" for one, other in dict.fromkeys(flows)]
+    pairs = ", ".join(flows)
+    marks = ", ".join(writes)
+    return (f"Tuples.judge {len(flows) + 1} {NAMED_STEPS} {f'[ {pairs} ]' if pairs else '[]'} "
+            f"{f'[ {marks} ]' if marks else '[]'} {asked.removeprefix('tuple ')} ≡ Tuples.{case['answer']}")
+
+
+def render_keys(case):
+    """The AnTT type of one case of keys.json: the answer for each member that admits `undefined`."""
+    only_keys(case, ("name", "members", "plain", "uses", "unchecked", "deleted", "lacked"))
+    numbers = {member: number for number, member in enumerate(case["members"])}
+    plain = case.get("plain", [])
+    if set(case["lacked"]) - (set(numbers) - set(plain)):
+        raise CaseError("a member that is lacked is not one that admits `undefined`")
+
+    def many(items):
+        return f"[ {', '.join(items)} ]" if items else "[]"
+
+    uses = many([f"({numbers[left]}, {numbers[right]})" for left, right in case["uses"]])
+    unchecked = many([str(numbers[member]) for member in case["unchecked"]])
+    asked = [member for member in case["members"] if member not in plain]
+    given = f"{len(numbers)} {uses} {unchecked} {str(case['deleted']).lower()}"
+    answers = many([f"lacked {given} {numbers[member]}" for member in asked])
+    wanted = many([str(member in case["lacked"]).lower() for member in asked])
+    return f"{answers} ≡ {wanted}"
+
+
 HEADER = """\
 -- Written by scripts/check_proofs.py from proofs/cases/*.json. Not committed.
 -- Each case is an equation that AnTT checks by running the model.
@@ -471,37 +651,46 @@ from smelt.Cycle use collection, link, malformed, plain, traced
 use smelt.Cycle
 from smelt.Default use field, storage
 use smelt.Default
-from smelt.Differ use apart, cuts, shrinks, steps, walked
+from smelt.Differ use apart, cuts, halves, shrinks, steps, walked
 use smelt.Differ
+use smelt.Handles
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
 use native.Bool as Bool
 use smelt.Int32
 use smelt.Integers
 from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
+from smelt.Keys use lacked
+use smelt.Keys
+use smelt.Plain
+use smelt.Seen
 from smelt.Point use assign, assume, havoc
 from smelt.Shrink use mask, quotient, remainder, shift
 from smelt.View use copy, judge, kept, members, view
 use smelt.View
+from smelt.Tuples use any, at, place, short, tuple
+use smelt.Tuples
 from native.Int use computes, neg_of_nat, of_nat
+from native.List use get_or
 from std.Bool use cond, false, true
 from std.List use [], ◌++◌, ◌∷◌
 from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Int32.runs Integers.runs Interval.runs View.runs
+  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Seen.runs Tuples.runs View.runs
 """
 
 
-def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views):
+def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
     kinds = (("zone", zones, render_zone), ("interval", intervals, render_interval), ("calls", calls, render_calls),
              ("captures", captures, render_captures), ("int32", int32s, render_int32), ("integers", integers, render_integers),
              ("cycle", cycles, render_cycle), ("default", defaults, render_default),
-             ("view", views, render_view))
+             ("view", views, render_view), ("handle", handles, render_handle), ("tuple", tuples, render_tuple),
+             ("keys", keys, render_keys), ("seen", seen_as, render_seen), ("plain", texts, render_plain))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -512,7 +701,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
             seen.add((prefix, name))
             try:
                 statement = one(case)
-            except (CaseError, KeyError, TypeError, ValueError) as error:
+            except (CaseError, IndexError, KeyError, TypeError, ValueError) as error:
                 raise CaseError(f"{prefix} case `{name}`: {error!r}") from error
             text.append(f"  {prefix}_{name} : {statement}\n  {prefix}_{name} = refl\n")
     missing = set(ANSWERS) - {case["answer"] for case in zones}
@@ -527,6 +716,18 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(VERDICTS) - {case["answer"] for case in views}
     if missing:
         raise CaseError(f"no view case expects {sorted(missing)}")
+    missing = set(SEEN_ANSWERS) - {case["answer"] for case in seen_as}
+    if missing:
+        raise CaseError(f"no seen case expects {sorted(missing)}")
+    missing = set(HANDLE_READS) - {case["answer"] for case in handles}
+    if missing:
+        raise CaseError(f"no handle case expects {sorted(missing)}")
+    missing = set(TUPLE_ANSWERS) - {case["answer"] for case in tuples}
+    if missing:
+        raise CaseError(f"no tuple case expects {sorted(missing)}")
+    missing = set(PLAIN_ANSWERS) - {case["answer"] for case in texts}
+    if missing:
+        raise CaseError(f"no plain case expects {sorted(missing)}")
     return "\n".join(text)
 
 

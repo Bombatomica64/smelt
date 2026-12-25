@@ -151,21 +151,21 @@ module examples/typescript/end-to-end/122_loop_inside_branch_inside_loop/input.t
     s5: let %5: Float = #14
     s6: #24
     s7: #25 = #27
-    s8: while #17 BlockId(3) update-block BlockId(4)
+    s8: while #17 BlockId(3) update-block BlockId(5)
     s9: if #11 then BlockId(2)
     s10: #32
     s11: #33 = #35
-    s12: while #5 BlockId(1) update-block BlockId(5)
+    s12: while #5 BlockId(1) update-block BlockId(7)
     s13: #40
     s14: let %6: Float = #41
     s15: let %7: Float = #42
     s16: let %8: Float = #51
     s17: #57 = #59
     s18: #60 = #62
-    s19: while #56 BlockId(8)
-    s20: if #50 then BlockId(7)
+    s19: while #56 BlockId(11)
+    s20: if #50 then BlockId(10)
     s21: #63 = #65
-    s22: while #45 BlockId(6)
+    s22: while #45 BlockId(9)
     s23: #68
     s24: let %9: String = #69
     s25: let %10: String = #70
@@ -177,16 +177,16 @@ module examples/typescript/end-to-end/122_loop_inside_branch_inside_loop/input.t
     s31: let %14: Float = #88
     s32: let %15: Float = #90
     s33: #99
-    s34: if #96 then BlockId(11)
+    s34: if #96 then BlockId(17)
     s35: #108
     s36: continue
-    s37: if #105 then BlockId(13)
+    s37: if #105 then BlockId(20)
     s38: #111
-    s39: for %16 in #102 BlockId(12)
+    s39: for %16 in #102 BlockId(19)
     s40: #112 = #114
-    s41: while #93 BlockId(10) update-block BlockId(14)
+    s41: while #93 BlockId(16) update-block BlockId(23)
     s42: #115 = #117
-    s43: while #87 BlockId(9) update-block BlockId(15)
+    s43: while #87 BlockId(15) update-block BlockId(24)
     s44: #122
 
 interned types

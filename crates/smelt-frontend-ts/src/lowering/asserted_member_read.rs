@@ -308,11 +308,11 @@ impl ModuleBuilder<'_> {
         if read != expr {
             return read;
         }
-        let read = self.absence_kept(expr, body);
-        if read == expr {
+        let kept = self.absence_kept(expr, body);
+        if kept == expr {
             self.inspected_choice(body, expr)
         } else {
-            read
+            kept
         }
     }
 
@@ -403,8 +403,6 @@ impl ModuleBuilder<'_> {
         found: Expr,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        let (ty, span) = (found.ty, found.span);
-        let found = body.push_expr(found);
         let mut asked = sought;
         while let Some(ExprKind::PrimitiveCast { operand, .. }) =
             body.expr_at(asked).map(|inner| &inner.kind)
@@ -413,8 +411,34 @@ impl ModuleBuilder<'_> {
         }
         let read = self.asserted_value(body, asked);
         if read == asked || self.admits_absent(item) {
-            return found;
+            return body.push_expr(found);
         }
+        let span = found.span;
+        let is_absent = |this: &mut Self, into: &mut Body| {
+            into.push_expr(Expr {
+                kind: ExprKind::UnknownIs {
+                    value: read,
+                    kind: UnknownKind::Undefined,
+                },
+                ty: this.ctx.krate.types.intern(Type::Bool),
+                span,
+            })
+        };
+        self.missing_where((receiver, read), is_absent, missing, found, body)
+    }
+
+    /// `missing` where `test`, one of the member `read`, holds, else `found`,
+    /// the search of `receiver` for that member, which is then not run.
+    pub(in crate::lowering) fn missing_where(
+        &mut self,
+        (receiver, read): (smelt_hir::ExprId, smelt_hir::ExprId),
+        test: impl FnOnce(&mut Self, &mut Body) -> smelt_hir::ExprId,
+        missing: Literal,
+        found: Expr,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let (ty, span) = (found.ty, found.span);
+        let searched = body.push_expr(found);
         // Both statements stay with the search, which `go && ..` may skip.
         let block = body.push_block(span);
         self.with_stmt_block(block, |this| {
@@ -427,14 +451,7 @@ impl ModuleBuilder<'_> {
             }
             this.read_once(read, body);
         });
-        let cond = body.push_expr(Expr {
-            kind: ExprKind::UnknownIs {
-                value: read,
-                kind: UnknownKind::Undefined,
-            },
-            ty: self.ctx.krate.types.intern(Type::Bool),
-            span,
-        });
+        let cond = test(self, body);
         let missing_ty = if missing == Literal::Undefined {
             self.ctx.krate.types.intern(Type::UNDEFINED)
         } else {
@@ -449,7 +466,7 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::Conditional {
                 cond,
                 then_expr: missing,
-                else_expr: found,
+                else_expr: searched,
             },
             ty,
             span,

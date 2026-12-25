@@ -121,9 +121,9 @@ fn indexed_read (FuncId(4)) -> Float
     %2 = move %0
     %3 = copy %2
     %2 = move %2 + 1
-    %4 = copy %1[copy %3] + copy %1[copy %2]
+    %4 = copy %1[move %3] + copy %1[copy %2]
     %8 = move %4 * 100.0
-    %10 = primitive_cast_float copy %2
+    %10 = primitive_cast_float move %2
     %9 = move %8 + move %10
     return move %9
 

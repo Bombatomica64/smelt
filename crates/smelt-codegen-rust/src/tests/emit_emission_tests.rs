@@ -292,6 +292,10 @@ flag: Option<bool>,
     assert!(!source.contains("serde::Serialize"), "{source}");
 }
 
+/// Corrected expectation (`console` formats). Old: the arguments were joined in
+/// one `format_args!`. New: the first may be a string holding `%s`, which Node
+/// reads as a format, so the runtime looks for one. Evidence: Node-parity fixture
+/// `console_format_runtime`.
 #[test]
 fn preserves_runtime_value_through_never_assertion() {
     let source = source_for(
@@ -308,7 +312,7 @@ console.log(tuple, record);
 
     assert_eq!(
         rust_items(&source, &["fn main"]),
-        r#"fn main() {
+        r"fn main() {
 let result: bool;
 let tuple: SmeltUnknown;
 let record: SmeltRecord<JsString, SmeltUnknown>;
@@ -317,9 +321,9 @@ let _smelt_tmp_4: bool = consume(_smelt_tmp_3);
 result = _smelt_tmp_4;
 tuple = SmeltUnknown::Array(vec![SmeltUnknown::Number(1.0 as f64)].into());
 record = SmeltRecord::from([]);
-let _ = { smelt_console_log(format_args!("{} {}", SmeltInspect::smelt_console_text(&tuple), SmeltInspect::smelt_console_text(&record))); };
+let _ = { let smelt_arg_1 = SmeltInspectErased { value: &record, erase: |smelt_value| SmeltUnknown::Object(SmeltObject::from_unknown_record(smelt_value.clone())) }; smelt_console_format(false, &[SmeltFormatArg::of(&tuple), SmeltFormatArg::Value(&smelt_arg_1)]); };
 return;
-}"#
+}"
     );
 }
 
@@ -395,7 +399,7 @@ fn module_bound_intersection_alias_reads_its_slot() {
         r"
 type A = { locale?: unknown };
 type B = { weekStartsOn?: number };
-type DefaultOptions = A & B;
+type DefaultOptions = A & B & Record<string, unknown>;
 
 let defaultOptions: DefaultOptions = {};
 
@@ -697,7 +701,7 @@ __smelt_delegate = _smelt_tmp_2;
 let _smelt_tmp_3: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.clone().try_resume(SmeltGeneratorCommand::Next(None))?;
 __smelt_delegate_step = _smelt_tmp_3;
 loop {
-_smelt_tmp_4 = matches!(__smelt_delegate_step.clone(), SmeltGeneratorResult::Complete(_));
+_smelt_tmp_4 = matches!(__smelt_delegate_step, SmeltGeneratorResult::Complete(_));
 _smelt_tmp_5 = !(_smelt_tmp_4);
 if !(_smelt_tmp_5) { break; }
 _smelt_tmp_6 = match __smelt_delegate_step { SmeltGeneratorResult::Yielded(smelt_value) => smelt_value, SmeltGeneratorResult::Complete(smelt_value) => smelt_js_string_to_number(&smelt_value) };
@@ -727,7 +731,7 @@ __smelt_delegate = _smelt_tmp_3;
 let _smelt_tmp_4: SmeltGeneratorResult<f64, JsString> = __smelt_delegate.clone().try_resume(SmeltGeneratorCommand::Next(None))?;
 __smelt_delegate_step = _smelt_tmp_4;
 loop {
-_smelt_tmp_5 = matches!(__smelt_delegate_step.clone(), SmeltGeneratorResult::Complete(_));
+_smelt_tmp_5 = matches!(__smelt_delegate_step, SmeltGeneratorResult::Complete(_));
 _smelt_tmp_6 = !(_smelt_tmp_5);
 if !(_smelt_tmp_6) { break; }
 _smelt_tmp_7 = match __smelt_delegate_step { SmeltGeneratorResult::Yielded(smelt_value) => smelt_value, SmeltGeneratorResult::Complete(smelt_value) => smelt_js_string_to_number(&smelt_value) };
@@ -892,7 +896,7 @@ fn instanceof_boxed_primitive_wrapper_emits_marker_check() {
     assert_eq!(
         rust_items(&source, &["fn f"]),
         r#"fn f(value: SmeltUnknown) -> bool {
-let _smelt_tmp_1: bool = matches!(value.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_boolean"));
+let _smelt_tmp_1: bool = matches!(value, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_boolean"));
 return _smelt_tmp_1;
 }"#
     );
@@ -913,7 +917,7 @@ fn instanceof_buffer_and_is_buffer_emit_marker_check() {
     assert_eq!(
         rust_items(&instance, &["fn f"]),
         r#"fn f(value: SmeltUnknown) -> bool {
-let _smelt_tmp_1: bool = matches!(value.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_buffer"));
+let _smelt_tmp_1: bool = matches!(value, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key("__smelt_buffer"));
 return _smelt_tmp_1;
 }"#
     );
@@ -1076,13 +1080,13 @@ const isSignal = signal instanceof AbortSignal;
     // is observed in `emission_rules_behaviour`.
     assert!(
         source.contains(
-            "matches!(controller.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortcontroller\"))"
+            "matches!(controller, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortcontroller\"))"
         ),
         "instanceof AbortController must check the controller marker\n{source}"
     );
     assert!(
         source.contains(
-            "matches!(signal.clone(), SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortsignal\"))"
+            "matches!(signal, SmeltUnknown::Object(smelt_value) if smelt_value.contains_key(\"__smelt_abortsignal\"))"
         ),
         "instanceof AbortSignal must check the signal marker\n{source}"
     );
@@ -2235,6 +2239,9 @@ const seen = reporter(1, 2, 3);
 /// callable interface, not the builtin collection. Matching the lib table by
 /// spelling alone turned the class field into a `SmeltJsSet<_>` collection,
 /// and `ctx.set('k', 1)` then failed as an unknown class method.
+///
+/// Expectation corrected: the field was a record holding the function; an
+/// interface with a call signature alone is that function (`c === f`).
 #[test]
 fn module_declared_type_shadows_the_global_lib_type() {
     let source = source_for(
@@ -2253,12 +2260,12 @@ ctx.set('ab', 3);
     );
 
     assert!(
-        source.contains("    set: Set,") && !source.contains("set: SmeltJsSet<"),
+        !source.contains("set: SmeltJsSet<"),
         "the module's `Set` must not lower to the builtin collection:\n{source}"
     );
     assert!(
-        source.contains("__smelt_call: ::std::rc::Rc<dyn Fn(JsString, f64) -> ()>"),
-        "the field keeps the module's own callable `Set` interface:\n{source}"
+        source.contains("set: ::std::rc::Rc<dyn Fn(JsString, f64) -> ()>,"),
+        "the field holds the function the module's own `Set` interface declares:\n{source}"
     );
 }
 

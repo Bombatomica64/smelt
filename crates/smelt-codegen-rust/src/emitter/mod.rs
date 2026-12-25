@@ -21,9 +21,10 @@ use literals::operand_mutation_root;
 use render_scope::RenderScope;
 use smelt_hir::{FileId, PropertyLookup, Span, Symbol, Type, TypeId};
 use smelt_mir::{
-    AbsentSpelling, BasicBlock, BodyOwner, BuiltinFn, Callee, Constant, FuncId, HirOrigin,
-    LocalDecl, LocalId, LocalKind, Mir, MirClass, MirClosure, MirDescriptor, MirField, MirFunction,
-    MirListSpliceItem, NegativeIndex, Operand, Place, Read, Rvalue, Statement, Terminator,
+    AbsentSpelling, BasicBlock, BodyOwner, BuiltinFn, Callee, ConsoleArgs, Constant, FuncId,
+    HirOrigin, LocalDecl, LocalId, LocalKind, Mir, MirClass, MirClosure, MirDescriptor, MirField,
+    MirFunction, MirListSpliceItem, NegativeIndex, Operand, Place, Read, Rvalue, Statement,
+    Terminator,
 };
 use smelt_stdlib::runtime_symbols::markers::*;
 use std::{
@@ -140,6 +141,7 @@ mod structured_clone;
 pub(crate) mod typedness;
 pub(crate) use coercion::record as record_coercion;
 mod blob;
+mod console_format;
 mod console_inspect;
 mod construct;
 mod container_view;
@@ -183,6 +185,7 @@ mod in_bounds;
 pub(crate) mod inherited_render;
 mod instance_absence;
 mod instance_of;
+mod instance_view;
 mod json_decode;
 mod list;
 mod list_link;
@@ -262,9 +265,13 @@ mod widened_view;
 
 pub(crate) use callback_handle::is_erased_unknown_rest_function_in;
 pub(crate) use capture_analysis::parameter_is_mutable_reference;
+pub(crate) use console_format::{
+    conversion_needs, is_drawn_directive, is_format_object, is_format_scalar,
+};
 pub(crate) use console_inspect::emit_console_inspect_support;
 pub(crate) use json_decode::emit_json_decoders;
 pub(crate) use list_link::emit_linked_function_impls;
+use list_link::is_container_of_functions;
 pub(crate) use literals::method_mutates_this;
 use literals::{assigned_locals, constant_expr};
 use rendered_value::RenderedValue;
@@ -449,6 +456,11 @@ pub(crate) struct EmitContext {
     live_records: HashSet<Symbol>,
     /// See [`live_view::map_viewed_classes`].
     map_viewed_classes: HashSet<Symbol>,
+    /// See [`live_view::live_classes`].
+    live_classes: HashSet<Symbol>,
+    /// The reference records an erased object that contains itself may be
+    /// converted to ([`crate::self_holding`]).
+    self_holding_records: HashSet<Symbol>,
     /// The records with a generated `impl SmeltDeepEq` (`crate::deep_equality`).
     deep_equality: crate::deep_equality::DeepEquality,
     /// Classes whose instances carry the hidden runtime class tag, computed
@@ -463,6 +475,17 @@ pub(crate) struct EmitContext {
     polymorphic_classes: HashSet<Symbol>,
     /// The widened generic classes ([`crate::class_widening`]).
     widened_classes: HashSet<Symbol>,
+    /// Their types at known arguments whose handles may be views
+    /// ([`crate::viewed_handles`]).
+    viewed_handles: HashSet<TypeId>,
+    /// The locals that hold only objects their function built, of those types.
+    built_handles: HashSet<(FuncId, LocalId)>,
+    /// The function types a generic class stores or answers
+    /// ([`crate::stored_callables`]).
+    stored_callables: crate::stored_callables::StoredCallables,
+    /// The containers of functions that convert generically
+    /// ([`crate::stored_shapes`]); empty until the plan is made.
+    stored_shapes: std::rc::Rc<crate::stored_shapes::StoredShapes>,
     /// Which object shapes are viewed as which other shapes, sharing the
     /// object ([`crate::structural_views`]).
     structural_views: crate::structural_views::StructuralViews,
@@ -714,6 +737,8 @@ impl EmitContext {
         let type_param_elision = crate::generic_elision::compute(mir);
         let widened_classes =
             crate::class_widening::widened_classes(mir, &reference_classes, &type_param_elision);
+        let viewed_handles = crate::viewed_handles::viewed_handles(mir, &widened_classes);
+        let built_handles = crate::viewed_handles::built_handles(mir, &viewed_handles);
         // Every declared item's Rust name, decided once by identity; see
         // `crate::names`. Declarations and references both read it.
         let mut names = crate::names::RustNames::plan(mir, none_ty, &reference_classes)?;
@@ -782,7 +807,9 @@ impl EmitContext {
             demand.has(Need::Unknown),
         );
 
-        Ok(Self {
+        let stored_callables =
+            crate::stored_callables::StoredCallables::of(mir, &owned_callback_params);
+        let mut context = Self {
             none_ty,
             bound_traits,
             test_runtime_resets: TestRuntimeResets {
@@ -830,11 +857,20 @@ impl EmitContext {
                 .collect(),
             polymorphic_classes,
             widened_classes,
+            viewed_handles,
+            built_handles,
+            stored_callables,
+            stored_shapes: std::rc::Rc::default(),
             structural_views,
             strays,
             cycle_plan,
             live_records: live_view::live_records(mir, &reference_classes, &demand),
             map_viewed_classes,
+            live_classes: live_view::live_classes(mir, &reference_classes, &demand),
+            self_holding_records: crate::self_holding::self_holding_records(mir)
+                .into_iter()
+                .filter(|record| reference_classes.contains(record))
+                .collect(),
             deep_equality: crate::deep_equality::DeepEquality::plan(mir, &reference_classes),
             reference_classes,
             static_receivers: crate::static_receiver::StaticReceiverPlan::compute(mir),
@@ -852,7 +888,11 @@ impl EmitContext {
             bound_conversion_used: std::cell::Cell::new(false),
             minted: render_state::MintedItems::default(),
             startup: Vec::new(),
-        })
+        };
+        if live_view::holds_live_dicts(mir, &context) {
+            context.demand = context.demand.with_need(Need::LiveDicts);
+        }
+        Ok(context)
     }
 
     /// The module bodies `main` runs at start, in order (`crate::startup`).
@@ -1036,6 +1076,24 @@ impl EmitContext {
         self.map_viewed_classes.contains(&symbol)
     }
 
+    /// Whether an erased instance of the class `symbol` is a live view of it
+    /// (see [`live_view::live_classes`]).
+    pub(crate) fn is_live_class(&self, symbol: Symbol) -> bool {
+        self.live_classes.contains(&symbol)
+    }
+
+    /// Whether an erased object that contains itself may be converted to the
+    /// record `symbol` ([`crate::self_holding`]).
+    pub(crate) fn is_self_holding_record(&self, symbol: Symbol) -> bool {
+        self.self_holding_records.contains(&symbol)
+    }
+
+    /// Whether the crate converts to any such record, which is what the
+    /// runtime's `SmeltOpenRecord` is emitted for.
+    pub(crate) fn has_self_holding_records(&self) -> bool {
+        !self.self_holding_records.is_empty()
+    }
+
     /// The records the program's deep comparisons compare field with field
     /// (see [`crate::deep_equality`]).
     pub(crate) fn deep_equality(&self) -> &crate::deep_equality::DeepEquality {
@@ -1045,7 +1103,9 @@ impl EmitContext {
     /// Whether the crate emits any live record, which is what the live-view
     /// runtime (`smelt-runtime/src/runtime/live_view.rs`) is emitted for.
     pub(crate) fn has_live_records(&self) -> bool {
-        !(self.live_records.is_empty() && self.map_viewed_classes.is_empty())
+        !(self.live_records.is_empty()
+            && self.map_viewed_classes.is_empty()
+            && self.live_classes.is_empty())
     }
 
     /// Which types sit on a possible reference cycle and are traced by the
@@ -1127,6 +1187,30 @@ impl EmitContext {
     /// The widened generic classes ([`crate::class_widening`]).
     pub(crate) fn widened_classes(&self) -> &HashSet<Symbol> {
         &self.widened_classes
+    }
+
+    /// The widened class types at known arguments whose handles may be views
+    /// ([`crate::viewed_handles`]).
+    pub(crate) const fn viewed_handles(&self) -> &HashSet<TypeId> {
+        &self.viewed_handles
+    }
+
+    /// The function types a generic class stores or answers
+    /// ([`crate::stored_callables`]).
+    pub(crate) const fn stored_callables(&self) -> &crate::stored_callables::StoredCallables {
+        &self.stored_callables
+    }
+
+    /// The containers of functions that convert generically
+    /// ([`crate::stored_shapes`]).
+    pub(crate) fn stored_shapes(&self) -> &crate::stored_shapes::StoredShapes {
+        &self.stored_shapes
+    }
+
+    /// Whether `local` of `function` only ever holds an object the function built
+    /// ([`crate::viewed_handles::built_handles`]).
+    pub(crate) fn is_built_handle(&self, function: FuncId, local: LocalId) -> bool {
+        self.built_handles.contains(&(function, local))
     }
 
     /// Whether the class named `symbol` is widened ([`crate::class_widening`]).
@@ -1463,19 +1547,9 @@ fn emitted_signature_priority(function: &MirFunction) -> u8 {
 fn compute_owned_callback_params(
     mir: &Mir,
     demand: &RuntimeDemand,
-    widened_classes: &HashSet<Symbol>,
+    widened: &HashSet<Symbol>,
 ) -> Result<HashSet<(FuncId, LocalId)>, EmitError> {
     let mut owned = HashSet::new();
-    // A method of a widened class hands its arguments to the instantiation a
-    // view looks at, and a callback crosses there as an owned erased value.
-    let forwards_to_a_view = |function: &MirFunction| {
-        let HirOrigin::ClassMethod { class, .. } = function.origin else {
-            return false;
-        };
-        widened_classes
-            .iter()
-            .any(|widened| crate::classes::is_self_or_ancestor(mir, class, *widened))
-    };
     let bound_targets_are_read =
         demand.has(Need::FunctionLengths) || demand.has(Need::FunctionNames);
     for function in &mir.functions {
@@ -1491,6 +1565,10 @@ fn compute_owned_callback_params(
         } else {
             HashSet::new()
         };
+        // Called on a view, the method hands its callback to the object's own
+        // method through the erased adapter, which holds it.
+        let forwards = demand.has(Need::Unknown)
+            && crate::class_proto::method_may_run_on_a_view(mir, widened, function);
         for param in &function.params {
             let local = function
                 .locals
@@ -1503,7 +1581,7 @@ fn compute_owned_callback_params(
             // the call: a callback (an `Iterable<T>`'s thunk among them) is
             // held, not borrowed.
             if function.is_generator
-                || forwards_to_a_view(function)
+                || forwards
                 || callback_param_escapes_locally(mir, function, *param)?
                 || callback_param_compared_by_identity(function, *param)
                 || callback_param_reads_own_property(function, *param)

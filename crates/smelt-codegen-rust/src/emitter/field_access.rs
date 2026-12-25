@@ -2,6 +2,7 @@
 //! expression, class method references, and match-result and regexp members.
 
 use super::*;
+use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 
 impl FunctionEmitter<'_> {
@@ -205,10 +206,11 @@ impl FunctionEmitter<'_> {
                 } else {
                     ".cloned()"
                 };
-                return Ok(receiver_text.postfix(format!(
-                    ".{lookup}{cloned}.unwrap_or({})",
-                    self.absent_value()?.delimited()
-                )));
+                let entry = receiver_text.postfix(format!(".{lookup}{cloned}"));
+                let read = self.stored_getter_run(entry, receiver_text, (*key, *value))?;
+                return Ok(
+                    read.postfix(format!(".unwrap_or({})", self.absent_value()?.delimited()))
+                );
             }
             if self.dict_uses_smelt_record(*key) {
                 return Ok(receiver_text.postfix(format!(".{lookup}.expect(\"missing field\")")));
@@ -341,14 +343,13 @@ impl FunctionEmitter<'_> {
         // optional-typed receiver stopped being rejected in MIR.
         // An accessor field runs its getter on every read
         // (`crate::accessor_prelude`).
-        let accessor =
-            crate::accessor_prelude::is_accessor_field_of_type(self.mir, receiver_ty, field);
+        let accessor = self.reads_accessor(receiver_ty, field);
         if self.is_reference_class_type(receiver_ty)
             && self.class_has_named_field(receiver_ty, field)
         {
             let read = self.reference_field_read_expr(receiver_text, receiver_ty, field)?;
             if accessor {
-                return Ok(crate::accessor_prelude::read_expr(&read));
+                return Ok(crate::accessor_prelude::read_shared_expr(&read));
             }
             return Ok(read.cloned_value());
         }
@@ -813,10 +814,11 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let owned = self.dict_uses_smelt_record(key_ty) || self.dict_uses_js_key_map(key_ty);
         let cloned = if owned { "" } else { ".cloned()" };
-        let read = store_text.postfix(format!(
+        let entry = store_text.postfix(format!(
             ".get({key_text}){cloned}",
             key_text = key_text.delimited()
         ));
+        let read = self.stored_getter_run(entry, store_text, (key_ty, value_ty))?;
         if value_ty == result_ty {
             return Ok(read);
         }
@@ -825,6 +827,36 @@ impl FunctionEmitter<'_> {
             return Ok(read.postfix(".flatten()"));
         }
         self.optional_value_map_expr(&read, value_ty, result_ty, &self.render_scope())
+    }
+}
+
+impl FunctionEmitter<'_> {
+    /// `read`, the stored entry of the dictionary `store_text`, as a property
+    /// read answers it: a getter an object literal left in a record of erased
+    /// values is called, with the record as its `this`.
+    pub(super) fn stored_getter_run(
+        &self,
+        read: RustExpr,
+        store_text: &RustExpr,
+        (key_ty, value_ty): (TypeId, TypeId),
+    ) -> Result<RustExpr, EmitError> {
+        if !self.context.demand().has(Need::StoredGetters) || !self.renders_erased(value_ty)? {
+            return Ok(read);
+        }
+        let receiver = if self.is_prop_key_record_key(key_ty) {
+            format!("{}.share_unknown()", store_text.tight())
+        } else if self.mir.types.get(key_ty) == Some(&Type::String) {
+            format!(
+                "SmeltUnknown::Object({}.shared_object())",
+                store_text.tight()
+            )
+        } else {
+            return Ok(read);
+        };
+        Ok(read.postfix(self.carrier_format(
+            self.carrier()?,
+            format_args!(".map(|smelt_value| smelt_resolve_accessor(smelt_value, || {receiver}))"),
+        )))
     }
 }
 

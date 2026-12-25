@@ -1,0 +1,6 @@
+RangeError negative
+4
+target,value,target,added 6 12 12
+get,set2,get,get,set6
+1 3 get,set2,get,get,set6,get,get
+true

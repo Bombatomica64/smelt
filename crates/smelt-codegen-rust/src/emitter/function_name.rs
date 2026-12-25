@@ -369,6 +369,9 @@ impl FunctionEmitter<'_> {
     /// payload of an optional function) the name is the registered one, the
     /// arity the signature's, and the record is still that function.
     ///
+    /// A string or an array `operand` whose record declares only `length` is
+    /// read the same way.
+    ///
     /// A `target` that may be absent holds the record as a present value.
     ///
     /// Answers `None` when `target` is not a record type or has a required
@@ -380,13 +383,18 @@ impl FunctionEmitter<'_> {
         source: TypeId,
         target: TypeId,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let Some(Type::Function(function)) = self.mir.types.get(source) else {
-            return Ok(None);
+        let function = match self.mir.types.get(source) {
+            Some(Type::Function(function)) => Some(function),
+            Some(Type::String | Type::List(_))
+                if matches!(value, FunctionValue::Operand(_)) && self.indexes_utf16() =>
+            {
+                None
+            }
+            _ => return Ok(None),
         };
         if let Some(&Type::Optional(present, _)) = self.mir.types.get(target) {
             let record = self.function_record_expr(value, source, present)?;
-            return Ok(record
-                .map(|value| RustExpr::atom(format!("Some({value})", value = value.delimited()))));
+            return Ok(record.map(|built| RustExpr::atom(format!("Some({})", built.delimited()))));
         }
         let Some(Type::Class { name: class, args }) = self.mir.types.get(target) else {
             return Ok(None);
@@ -399,16 +407,18 @@ impl FunctionEmitter<'_> {
         let Some(fields) = self.structural_record_fields(target) else {
             return Ok(None);
         };
-        let signature_length = function
-            .required_params
-            .unwrap_or_else(|| function.rest.unwrap_or(function.params.len()));
+        let signature_length = function.map_or(0, |signature| {
+            signature
+                .required_params
+                .unwrap_or_else(|| signature.rest.unwrap_or(signature.params.len()))
+        });
         let mut parts = Vec::new();
         // Every read is of one evaluation of a rendered value.
         let bound = RustExpr::path("smelt_function");
         for field in fields {
             let field_ty = self.mir.types.get(field.ty);
             let read = match (self.symbol_source_name(field.name)?, field_ty) {
-                ("name", Some(Type::String)) => Some(match value {
+                ("name", Some(Type::String)) if function.is_some() => Some(match value {
                     FunctionValue::Operand(operand) => {
                         self.function_name_expr(operand, field.ty)?
                     }
@@ -426,6 +436,10 @@ impl FunctionEmitter<'_> {
                     }
                     FunctionValue::Text(_) => RustExpr::atom(format!("{signature_length}")),
                 }),
+                // Only a function's other members are known to be missing: a
+                // string and an array have prototype methods
+                // (`builtin_value_at_record` reads those).
+                _ if function.is_none() => return Ok(None),
                 _ => None,
             };
             let accessor = crate::accessor_prelude::is_accessor_field(self.mir, *class, field.name);
@@ -443,7 +457,7 @@ impl FunctionEmitter<'_> {
                 None if matches!(field_ty, Some(Type::Optional(..))) => {
                     let default = self.default_value(field.ty)?;
                     if accessor {
-                        crate::accessor_prelude::constant_expr(&default)
+                        crate::accessor_prelude::stored_expr(self.mir, &field, &default)
                     } else {
                         default
                     }
@@ -461,7 +475,7 @@ impl FunctionEmitter<'_> {
         // The record IS the function in JavaScript: it carries the function's
         // identity, so `===` and `Object.is` still see one object
         // (`crate::function_identity`).
-        if self.context.carries_function_identity(*class) {
+        if function.is_some() && self.context.carries_function_identity(*class) {
             let token = match value {
                 FunctionValue::Operand(operand) => {
                     self.function_identity_key_text(operand, FunctionKeyForm::Token)?
@@ -475,13 +489,18 @@ impl FunctionEmitter<'_> {
         }
         let reads_bound = parts.iter().any(|part| part.contains("smelt_function)"));
         let record = self.finish_record_literal(*class, args.len(), target, parts)?;
-        Ok(Some(match value {
-            FunctionValue::Text(text) if reads_bound => RustExpr::atom(format!(
-                "{{ let smelt_function = {}; {} }}",
-                text.cloned_value().delimited(),
-                record.delimited()
-            )),
-            _ => record,
-        }))
+        Ok(Some(
+            if let FunctionValue::Text(text) = value
+                && reads_bound
+            {
+                RustExpr::atom(format!(
+                    "{{ let smelt_function = {}; {} }}",
+                    text.cloned_value().delimited(),
+                    record.delimited()
+                ))
+            } else {
+                record
+            },
+        ))
     }
 }

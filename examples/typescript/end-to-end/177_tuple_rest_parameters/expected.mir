@@ -116,13 +116,16 @@ fn main (FuncId(6)) -> None
     %18 temp: String
     %19 temp: None
     %20 temp: Ctx
-    %21 temp: fn(String, Optional<Float>, Optional<String>) -> String
-    %22 temp: String
-    %23 temp: fn(String, Optional<Float>, Optional<String>) -> String
-    %24 temp: String
+    %21 temp: Respond
+    %22 temp: fn(String, Optional<Float>, Optional<String>) -> String
+    %23 temp: String
+    %24 temp: Respond
     %25 temp: fn(String, Optional<Float>, Optional<String>) -> String
     %26 temp: String
-    %27 temp: None
+    %27 temp: Respond
+    %28 temp: fn(String, Optional<Float>, Optional<String>) -> String
+    %29 temp: String
+    %30 temp: None
   bb0:
     %6 = closure ClosureId(1) []
     %0 = move %6
@@ -140,25 +143,28 @@ fn main (FuncId(6)) -> None
   bb3:
     %14 = call fn1(move %13, "ab", 2.0) -> bb4
   bb4:
-    %15 = call @console_log(move %10, move %11, move %12, move %14) -> bb5
+    %15 = call @console_log_format(move %10, move %11, move %12, move %14) -> bb5
   bb5:
-    %4 = move %3
     %16 = closure_call move %1("h", 4.0)
     %17 = closure_call move %2("f", 1.0)
+    %4 = move %3
     %18 = call fn0(copy %4[0], copy %4[1]) -> bb6
   bb6:
-    %19 = call @console_log(move %16, move %17, move %18) -> bb7
+    %19 = call @console_log_format(move %16, move %17, move %18) -> bb7
   bb7:
     %20 = call fn5() -> bb8
   bb8:
     %5 = move %20
     %21 = copy %5.field9
-    %22 = closure_call move %21("a")
-    %23 = copy %5.field9
-    %24 = closure_call move %23("b", 301.0)
-    %25 = copy %5.field9
-    %26 = closure_call move %25("c", 302.0, "x")
-    %27 = call @console_log(move %22, move %24, move %26) -> bb9
+    %22 = move %21
+    %23 = closure_call move %22("a")
+    %24 = copy %5.field9
+    %25 = move %24
+    %26 = closure_call move %25("b", 301.0)
+    %27 = copy %5.field9
+    %28 = move %27
+    %29 = closure_call move %28("c", 302.0, "x")
+    %30 = call @console_log_format(move %23, move %26, move %29) -> bb9
   bb9:
     return undefined
 

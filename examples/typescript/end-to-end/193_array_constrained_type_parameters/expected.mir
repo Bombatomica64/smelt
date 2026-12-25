@@ -90,7 +90,7 @@ fn main (FuncId(2)) -> None
   bb0:
     %5 = [1.0, 2.0, 10.0, 3.0, 4.0]
     %6 = closure ClosureId(0) []
-    %7 = call fn0<#5 = type 2147483648>(move %5, move %6) -> bb1
+    %7 = call fn0<#5 = type 30>(move %5, move %6) -> bb1
   bb1:
     %0 = move %7
     %8 = string_join copy %0, ","
@@ -99,7 +99,7 @@ fn main (FuncId(2)) -> None
   bb2:
     %11 = ["a", "bb", "ccc"]
     %12 = closure ClosureId(1) []
-    %13 = call fn0<#5 = type 2147483649>(move %11, move %12) -> bb3
+    %13 = call fn0<#5 = type 35>(move %11, move %12) -> bb3
   bb3:
     %1 = move %13
     %14 = closure ClosureId(2) []
@@ -109,7 +109,7 @@ fn main (FuncId(2)) -> None
   bb4:
     %18 = [5.0, 1.0, 7.0]
     %19 = closure ClosureId(3) []
-    %20 = call fn0<#5 = type 21>(move %18, move %19) -> bb5
+    %20 = call fn0<#5 = type 8>(move %18, move %19) -> bb5
   bb5:
     %2 = move %20
     %21 = len copy %2
@@ -121,7 +121,7 @@ fn main (FuncId(2)) -> None
     %25 = call @console_log(move %24) -> bb7
   bb7:
     %26 = ["x", "y"]
-    %27 = call fn1<#7 = type 2147483650>(move %26) -> bb8
+    %27 = call fn1<#7 = type 39>(move %26) -> bb8
   bb8:
     %4 = move %27
     %28 = copy %4 == undefined

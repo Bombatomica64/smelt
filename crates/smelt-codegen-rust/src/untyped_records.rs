@@ -263,9 +263,9 @@ impl Scan<'_> {
                     _ => None,
                 };
                 match (literal, slot) {
-                    (Some(entries), Some(slot)) if self.declares_all(slot, entries) => {
+                    (Some(entries), Some(target)) if self.declares_all(target, entries) => {
                         stored.extend(entries.iter().map(|(_, held)| held));
-                        types.extend(self.literal_slots(slot));
+                        types.extend(self.literal_slots(target));
                     }
                     _ => types.extend(read),
                 }
@@ -347,11 +347,11 @@ impl Scan<'_> {
     /// The types of what an object of `ty` holds. A value without a type holds
     /// others.
     fn contents(&self, ty: TypeId) -> Vec<TypeId> {
-        let ty = strip_optionals(self.mir, ty);
-        match self.mir.types.get(ty) {
+        let present = strip_optionals(self.mir, ty);
+        match self.mir.types.get(present) {
             Some(Type::Class { name, .. }) => self.property_types(*name).collect(),
             Some(Type::Dict(_, value)) => vec![*value],
-            _ => vec![ty],
+            _ => vec![present],
         }
     }
 
@@ -372,7 +372,7 @@ impl Scan<'_> {
         ) {
             return;
         }
-        let Some(made) = declared_local_type(locals, made) else {
+        let Some(made_ty) = declared_local_type(locals, made) else {
             return;
         };
         let mut read = Vec::new();
@@ -384,7 +384,7 @@ impl Scan<'_> {
         if operands == 0 {
             return;
         }
-        let mut records = self.held(made).records.clone();
+        let mut records = self.held(made_ty).records.clone();
         for ty in read {
             let held = self.held(ty);
             records.retain(|record| !held.records.contains(record));
@@ -531,8 +531,8 @@ impl Scan<'_> {
     /// a union, that of each arm.
     fn projected(&self, ty: TypeId, field: Option<Symbol>) -> Vec<TypeId> {
         match (self.mir.types.get(strip_optionals(self.mir, ty)), field) {
-            (Some(Type::Class { name, .. }), Some(field)) => {
-                if let Some(found) = record_field_type(self.mir, *name, field) {
+            (Some(Type::Class { name, .. }), Some(property)) => {
+                if let Some(found) = record_field_type(self.mir, *name, property) {
                     return vec![found];
                 }
                 std::iter::once(ty)
@@ -579,11 +579,7 @@ fn records_within(mir: &Mir, types: impl Iterator<Item = TypeId>) -> HashSet<Sym
         if let Type::Class { name, .. } = kind
             && found.insert(*name)
         {
-            pending.extend(
-                crate::classify::record_fields(mir, *name)
-                    .into_iter()
-                    .map(|field| field.ty),
-            );
+            pending.extend(record_fields(mir, *name).into_iter().map(|field| field.ty));
         }
     }
     found

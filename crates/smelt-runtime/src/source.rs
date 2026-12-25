@@ -143,6 +143,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/clock.rs"),
     },
     RuntimeModule {
+        name: "console_format",
+        source: include_str!("runtime/console_format.rs"),
+    },
+    RuntimeModule {
         name: "console_inspect",
         source: include_str!("runtime/console_inspect.rs"),
     },
@@ -293,6 +297,10 @@ const MODULES: &[RuntimeModule] = &[
     RuntimeModule {
         name: "object_model",
         source: include_str!("runtime/object_model.rs"),
+    },
+    RuntimeModule {
+        name: "open_record",
+        source: include_str!("runtime/open_record.rs"),
     },
     RuntimeModule {
         name: "prim_set",

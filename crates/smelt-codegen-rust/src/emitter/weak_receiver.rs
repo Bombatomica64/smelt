@@ -33,7 +33,9 @@
 //!   pins the instance for the rest of the program (`smelt_pin_receiver`),
 //!   the lifetime a strong capture would have. Reads that are only called
 //!   (`c.json(x)`, including through a temporary) are gone by then and pin
-//!   nothing, so no read site has to be classified;
+//!   nothing, so no read site has to be classified. The last handle may be of
+//!   another type, a base class or a record the instance is seen as: it asks the
+//!   instance ([`holds_others_closures`]);
 //! * the instance is erased (`IntoSmeltUnknown`, the live callable-field
 //!   getter): the erased value of each such field is wrapped to hold the
 //!   instance strongly (`smelt_keep_receiver_alive`), so a callable read off the
@@ -708,7 +710,11 @@ fn only_use_is_field_store(
                 uses = uses.saturating_add(1);
                 if let Statement::AssignPlace {
                     place: Place::Field { base, field },
-                    value: Rvalue::Use(operand),
+                    value:
+                        Rvalue::Use(operand)
+                        | Rvalue::AccessorFunction {
+                            function: operand, ..
+                        },
                 } = statement
                     && *base == instance
                     && operand_is_local(operand, holder)
@@ -844,16 +850,48 @@ fn smelt_keep_receiver_alive<H: SmeltReferenceHandle>(erased: SmeltUnknown, rece
     }
 }"#;
 
+/// A runtime type that can hold a closure over the instance, and so needs to say
+/// whether another handle shares that closure.
+#[derive(Clone, Copy)]
+pub(crate) enum ShareCheck {
+    /// `SmeltErasedFunction`.
+    ErasedFunction,
+    /// An emitter field: its listener list is shared when any other handle on the
+    /// emitter exists, and only through such a handle can a listener run without
+    /// the instance.
+    Emitter,
+    /// A literal's getter and setter.
+    Accessor,
+    /// A method at an optional field stored with its presence.
+    Presence,
+}
+
+impl ShareCheck {
+    /// Its `SmeltClosureShare` impl.
+    const fn source(self) -> &'static str {
+        match self {
+            Self::ErasedFunction => {
+                "impl SmeltClosureShare for SmeltErasedFunction { fn smelt_closure_shared(&self) -> bool { ::std::rc::Rc::strong_count(&self.callback) > 1 } }"
+            }
+            Self::Emitter => {
+                "impl SmeltClosureShare for SmeltEventEmitter { fn smelt_closure_shared(&self) -> bool { ::std::rc::Rc::strong_count(&self.listeners) > 1 } }"
+            }
+            Self::Accessor => {
+                "impl<T> SmeltClosureShare for SmeltAccessor<T> { fn smelt_closure_shared(&self) -> bool { match self { Self::Value(_) | Self::Absent(_) => false, Self::Getter(getter, _) => getter.smelt_closure_shared(), Self::Property(getter, setter) => getter.smelt_closure_shared() || setter.smelt_closure_shared() } } }"
+            }
+            Self::Presence => {
+                "impl<T: SmeltClosureShare> SmeltClosureShare for SmeltPresence<T> { fn smelt_closure_shared(&self) -> bool { matches!(self, Self::Present(Some(closure)) if closure.smelt_closure_shared()) } }"
+            }
+        }
+    }
+}
+
 /// Emit the weak-receiver runtime; `needs_unknown` adds the erasure helpers,
-/// `needs_erased_function` the share check of `SmeltErasedFunction`,
-/// `needs_emitter` the share check of an emitter field (its listener list is
-/// shared when any other handle on the emitter exists, and only through such a
-/// handle can a listener run without the instance).
+/// `checks` names the runtime types the program uses that can hold a closure.
 pub(crate) fn emit_prelude(
     writer: &mut crate::rust::CodeWriter,
     needs_unknown: bool,
-    needs_erased_function: bool,
-    needs_emitter: bool,
+    checks: impl IntoIterator<Item = ShareCheck>,
 ) {
     for line in PRELUDE.lines() {
         writer.line(line);
@@ -865,35 +903,122 @@ pub(crate) fn emit_prelude(
         }
         writer.blank_line();
     }
-    if needs_erased_function {
-        writer.line("impl SmeltClosureShare for SmeltErasedFunction { fn smelt_closure_shared(&self) -> bool { ::std::rc::Rc::strong_count(&self.callback) > 1 } }");
-        writer.blank_line();
-    }
-    if needs_emitter {
-        writer.line("impl SmeltClosureShare for SmeltEventEmitter { fn smelt_closure_shared(&self) -> bool { ::std::rc::Rc::strong_count(&self.listeners) > 1 } }");
+    for check in checks {
+        writer.line(check.source());
         writer.blank_line();
     }
 }
 
-/// The `Drop` of a reference class with weak-receiver fields.
-///
-/// `fields` pairs each weak field's Rust name with its closure slot (see
-/// [`closure_slot`]). Only the LAST strong handle checks: while any other
-/// handle exists the instance is alive anyway. `type_params` is the struct's
-/// own (unbounded) generic list: a `Drop` impl may not add bounds, which is
-/// also why the pin leaks a handle rather than storing it in a table.
-pub(crate) fn drop_impl_text(
-    name: &str,
-    type_params: &str,
-    type_args: &str,
-    fields: &[(String, &str)],
-    release: bool,
-) -> String {
-    let shared = fields
+/// The method of a generated trait that says whether a closure stored on the
+/// object behind the handle is still held elsewhere.
+const SHARED_CLOSURES: &str = "smelt_closures_shared";
+
+/// Whether a closure stored in a weak field of the record `record` is shared, its
+/// cell being `cell`; `None` when it has no such field.
+fn shared_closures_text(
+    mir: &Mir,
+    context: &super::EmitContext,
+    record: Symbol,
+    cell: &str,
+) -> Option<String> {
+    let plan = context.weak_receivers();
+    if !plan.has_weak_fields(record) {
+        return None;
+    }
+    let shared = crate::classify::record_fields(mir, record)
         .iter()
-        .map(|(field, slot)| format!("smelt_inner.{field}{slot}.smelt_closure_shared()"))
+        .filter(|field| plan.is_weak_field(record, field.name))
+        .map(|field| {
+            let slot = if crate::accessor_prelude::is_accessor_field(mir, record, field.name) {
+                ""
+            } else {
+                closure_slot(mir, field.ty).unwrap_or("")
+            };
+            format!(
+                "smelt_inner.{}{slot}.smelt_closure_shared()",
+                context.names().field(mir, field.name)
+            )
+        })
         .collect::<Vec<_>>()
         .join(" || ");
+    Some(format!("{cell}.map_or(true, |smelt_inner| {shared})"))
+}
+
+/// Whether a handle of the record type `name` may hold an object with weak fields
+/// `name` does not know: one of a subclass, or one seen as `name`. The handle then
+/// asks the object (see [`drop_impl_text`]).
+pub(crate) fn holds_others_closures(mir: &Mir, context: &super::EmitContext, name: Symbol) -> bool {
+    let plan = context.weak_receivers();
+    if plan.is_empty() {
+        return false;
+    }
+    let polymorphic = context.polymorphic_classes();
+    if polymorphic.contains(&name) {
+        return plan.fields.iter().any(|(class, field)| {
+            !plan.is_weak_field(name, *field)
+                && crate::class_polymorphism::polymorphic_ancestors(mir, polymorphic, *class)
+                    .contains(&name)
+        });
+    }
+    let views = context.structural_views();
+    views.is_target(name)
+        && std::iter::once(&name)
+            .chain(views.implementors(name))
+            .any(|record| plan.has_weak_fields(*record))
+}
+
+/// [`SHARED_CLOSURES`] as the trait of the record type `name` declares it, when
+/// [`holds_others_closures`]: an object without such fields shares none.
+pub(crate) fn closure_check_declaration(
+    mir: &Mir,
+    context: &super::EmitContext,
+    name: Symbol,
+) -> Option<String> {
+    holds_others_closures(mir, context, name)
+        .then(|| format!("fn {SHARED_CLOSURES}(&self) -> bool {{ false }}"))
+}
+
+/// [`SHARED_CLOSURES`] as the cell of `record` answers it in the trait of `owner`, when
+/// that one declares it.
+pub(crate) fn closure_check_impl(
+    mir: &Mir,
+    context: &super::EmitContext,
+    (owner, record): (Symbol, Symbol),
+) -> Option<String> {
+    if !holds_others_closures(mir, context, owner) {
+        return None;
+    }
+    let shared = shared_closures_text(
+        mir,
+        context,
+        record,
+        "::std::cell::RefCell::try_borrow(self)",
+    )?;
+    Some(format!(
+        "fn {SHARED_CLOSURES}(&self) -> bool {{ {shared} }}"
+    ))
+}
+
+/// The `Drop` of the handle of the record type `declared`, when an object behind it
+/// has weak-receiver fields.
+///
+/// Only the LAST strong handle checks: while any other handle exists the instance
+/// is alive anyway. A handle whose object may have been built as another type asks
+/// the object, which knows its own fields. `type_params` is the struct's own
+/// (unbounded) generic list: a `Drop` impl may not add bounds, which is also why
+/// the pin leaks a handle rather than storing it in a table.
+pub(crate) fn drop_impl_text(
+    mir: &Mir,
+    context: &super::EmitContext,
+    declared: Symbol,
+    (name, type_params, type_args): (&str, &str, &str),
+    release: bool,
+) -> Option<String> {
+    let shared = if holds_others_closures(mir, context, declared) {
+        format!("self.0.{SHARED_CLOSURES}()")
+    } else {
+        shared_closures_text(mir, context, declared, "self.0.try_borrow()")?
+    };
     // A cycle-collector root also releases a candidate
     // (`crate::cycle_collection`): the pin above only acts at the last handle.
     let release_text = if release {
@@ -901,9 +1026,9 @@ pub(crate) fn drop_impl_text(
     } else {
         String::new()
     };
-    format!(
-        "impl{type_params} Drop for {name}{type_args} {{ fn drop(&mut self) {{ if ::std::rc::Rc::strong_count(&self.0) == 1 {{ let smelt_shared = self.0.try_borrow().map_or(true, |smelt_inner| {shared}); if smelt_shared {{ ::std::mem::forget(::std::rc::Rc::clone(&self.0)); }} }}{release_text} }} }}"
-    )
+    Some(format!(
+        "impl{type_params} Drop for {name}{type_args} {{ fn drop(&mut self) {{ if ::std::rc::Rc::strong_count(&self.0) == 1 {{ let smelt_shared = {shared}; if smelt_shared {{ ::std::mem::forget(::std::rc::Rc::clone(&self.0)); }} }}{release_text} }} }}"
+    ))
 }
 
 /// The `SmeltReferenceHandle` impl of one reference class with weak fields;

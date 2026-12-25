@@ -32,8 +32,13 @@
 //!
 //! Requirements: every `(record, field)` pair whose presence some construct
 //! of the program can observe at run time is in the result (a missing pair
-//! answers `{}` for `{ type: undefined }` at that construct); class fields
-//! are never in it (a class instance always owns its declared fields).
+//! answers `{}` for `{ type: undefined }` at that construct).
+//!
+//! A class instance owns its declared fields from its construction on, those
+//! without a value too, so its fields need the storage only where the program
+//! can `delete` one: a class field that admits `undefined` and whose name some
+//! `delete` spells, on anything but a dictionary (the instance can be behind a
+//! view or an erased value there).
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -78,17 +83,46 @@ struct Observation {
     deep: bool,
 }
 
+/// Whether `class` descends from a class the program does not declare, an
+/// `Error` or a `DOMException` say, whose own properties it did not name.
+#[must_use]
+pub fn has_built_in_base(mir: &Mir, class: &crate::MirClass) -> bool {
+    let mut base = class.base;
+    for _ in 0..=mir.classes.len() {
+        let Some(name) = base else {
+            return false;
+        };
+        let Some(parent) = mir.classes.iter().find(|parent| parent.name == name) else {
+            return true;
+        };
+        base = parent.base;
+    }
+    false
+}
+
 /// The `(record, field)` pairs whose key presence some construct of `mir`
 /// observes, sorted by symbol id and without duplicates.
 #[must_use]
 pub fn observed_fields(mir: &Mir) -> Vec<(Symbol, Symbol)> {
     let program = Program::new(mir);
     let mut observations = Vec::new();
-    let mut collect = |locals: &[LocalDecl], blocks: &[BasicBlock]| {
+    let mut deleted = BTreeSet::new();
+    let mut deleted_untyped = ErasedKeys::default();
+    let functions = mir
+        .functions
+        .iter()
+        .map(|function| (&function.locals, &function.blocks));
+    let closures = mir
+        .closures
+        .iter()
+        .map(|closure| (&closure.locals, &closure.blocks));
+    for (locals, blocks) in functions.chain(closures) {
         for block in blocks {
             for statement in &block.statements {
                 if let Statement::Assign { value, .. } = statement {
                     program.observation_of(locals, value, &mut observations);
+                    deleted.extend(program.deleted_property(locals, value));
+                    program.untyped_deletion(locals, value, &mut deleted_untyped);
                 }
             }
             if let Some(Terminator::Call {
@@ -97,14 +131,10 @@ pub fn observed_fields(mir: &Mir) -> Vec<(Symbol, Symbol)> {
             }) = &block.terminator
             {
                 program.observation_of(locals, rvalue, &mut observations);
+                deleted.extend(program.deleted_property(locals, rvalue));
+                program.untyped_deletion(locals, rvalue, &mut deleted_untyped);
             }
         }
-    };
-    for function in &mir.functions {
-        collect(&function.locals, &function.blocks);
-    }
-    for closure in &mir.closures {
-        collect(&closure.locals, &closure.blocks);
     }
     let mut marked = BTreeSet::new();
     let mut erased = ErasedKeys::default();
@@ -136,6 +166,9 @@ pub fn observed_fields(mir: &Mir) -> Vec<(Symbol, Symbol)> {
             }
         }
     }
+    // A record loses the key a `delete` through an untyped value names.
+    erased.every |= deleted_untyped.every;
+    erased.keys.extend(deleted_untyped.keys);
     if !erased.is_empty() {
         for record in program.records_reaching_erased_slots() {
             if erased.every {
@@ -147,9 +180,72 @@ pub fn observed_fields(mir: &Mir) -> Vec<(Symbol, Symbol)> {
             }
         }
     }
+    for class in &mir.classes {
+        marked.extend(
+            class
+                .fields
+                .iter()
+                .filter(|field| {
+                    program.admits_undefined(field)
+                        && program.source_name(field.name).is_some_and(|name| {
+                            (deleted_untyped.every || deleted.contains(name))
+                                && !(matches!(name, "stack" | "cause")
+                                    && has_built_in_base(mir, class))
+                        })
+                })
+                .map(|field| (class.name.0, field.name.0)),
+        );
+    }
+    along_inheritance(mir, marked)
+}
+
+/// `marked` with every class that has one of its fields in common with a marked one.
+///
+/// A class stores an inherited field in its base's record, so the two read and write
+/// one slot. Sorted by symbol id and without duplicates.
+#[must_use]
+pub fn along_inheritance(mir: &Mir, mut marked: BTreeSet<(u32, u32)>) -> Vec<(Symbol, Symbol)> {
+    let classes: HashMap<Symbol, &crate::MirClass> = mir
+        .classes
+        .iter()
+        .map(|class| (class.name, class))
+        .collect();
+    // The class highest up that declares `field`, which stores it.
+    let storing = |class: Symbol, field: Symbol| {
+        let mut found = None;
+        let mut seen = HashSet::new();
+        let mut next = classes.get(&class);
+        while let Some(level) = next
+            && seen.insert(level.name)
+        {
+            if level.fields.iter().any(|own| own.name == field) {
+                found = Some(level.name);
+            }
+            next = level.base.and_then(|base| classes.get(&base));
+        }
+        found
+    };
+    let slots: BTreeSet<(u32, u32)> = marked
+        .iter()
+        .filter_map(|(class, field)| Some((*field, storing(Symbol(*class), Symbol(*field))?.0)))
+        .collect();
+    let names: BTreeSet<u32> = slots.iter().map(|(field, _)| *field).collect();
+    for class in &mir.classes {
+        marked.extend(
+            names
+                .iter()
+                .filter(|field| {
+                    storing(class.name, Symbol(**field))
+                        .is_some_and(|owner| slots.contains(&(**field, owner.0)))
+                })
+                .map(|field| (class.name.0, *field)),
+        );
+    }
     marked
         .into_iter()
         .map(|(record, field)| (Symbol(record), Symbol(field)))
+        // An accessor field's own storage tells an absent key apart.
+        .filter(|field| !mir.accessor_fields.contains(field))
         .collect()
 }
 
@@ -310,11 +406,55 @@ impl<'a> Program<'a> {
     /// Whether `field` is an optional property (`f?: T`) whose value admits
     /// `undefined`, so a value of its record may lack the key.
     fn is_absent_capable(&self, field: &crate::MirField) -> bool {
-        field.optional
-            && matches!(
-                self.mir.types.get(field.ty),
-                Some(Type::Optional(_, Absence::Undefined))
+        field.optional && self.admits_undefined(field)
+    }
+
+    /// Whether the value of `field` admits `undefined`.
+    fn admits_undefined(&self, field: &crate::MirField) -> bool {
+        matches!(
+            self.mir.types.get(field.ty),
+            Some(Type::Optional(_, Absence::Undefined))
+        )
+    }
+
+    /// The property `rvalue` deletes, when it is a `delete` of a named one and
+    /// not of a dictionary's entry.
+    fn deleted_property<'r>(&self, locals: &[LocalDecl], rvalue: &'r Rvalue) -> Option<&'r str> {
+        let Rvalue::DictRemoveKey {
+            dict,
+            key: Operand::Const(crate::Constant::String(key)),
+        } = rvalue
+        else {
+            return None;
+        };
+        let entry = self.operand_ty(locals, dict).is_some_and(|ty| {
+            matches!(
+                self.mir.types.get(ty),
+                Some(Type::Dict(..) | Type::JsMap(..))
             )
+        });
+        (!entry).then_some(key.as_str())
+    }
+
+    /// Adds the key `rvalue` deletes from an untyped value, if it does.
+    fn untyped_deletion(&self, locals: &[LocalDecl], rvalue: &Rvalue, keys: &mut ErasedKeys) {
+        let Rvalue::DictRemoveKey { dict, key } = rvalue else {
+            return;
+        };
+        let untyped = self.operand_ty(locals, dict).is_some_and(|ty| {
+            matches!(
+                self.mir.types.get(ty),
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+            )
+        });
+        if !untyped {
+            return;
+        }
+        if let Operand::Const(crate::Constant::String(name)) = key {
+            keys.keys.insert(name.clone());
+        } else {
+            keys.every = true;
+        }
     }
 
     /// The JavaScript spelling of the property `name`.

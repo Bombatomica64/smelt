@@ -1,7 +1,7 @@
 //! Module globals: the type of each top-level binding a function body may read,
 //! inferred from its annotation or initializer before bodies are lowered.
 
-use super::super::{ConstCollection, ModuleBuilder};
+use super::super::{ConstCollection, InitializerLowering, ModuleBuilder};
 use crate::SmeltError;
 use crate::lowering::state::const_registry::ConstRegexp;
 use oxc::ast::ast::{
@@ -88,7 +88,12 @@ impl ModuleBuilder<'_> {
                     .mark_global_object_alias(binding.name.as_str().to_owned());
                 continue;
             }
-            if decl.kind == oxc::ast::ast::VariableDeclarationKind::Const
+            let folds = declarator
+                .init
+                .as_ref()
+                .is_some_and(|init| !self.holds_function_of_module(init));
+            if folds
+                && decl.kind == oxc::ast::ast::VariableDeclarationKind::Const
                 && let Some(init) = &declarator.init
                 && let Some(object) = Self::object_const_initializer(init)
                 && let Ok(mut value) = {
@@ -139,7 +144,8 @@ impl ModuleBuilder<'_> {
                     collection,
                 );
             }
-            if decl.kind == oxc::ast::ast::VariableDeclarationKind::Const
+            if folds
+                && decl.kind == oxc::ast::ast::VariableDeclarationKind::Const
                 && !self.consts.has_object(binding.name.as_str())
                 && let Some(init) = &declarator.init
                 && let Some(mut map_const) = self.map_const_from_initializer(init)
@@ -203,16 +209,7 @@ impl ModuleBuilder<'_> {
                     && (self.is_module_global_array_initializer(init)
                         || Self::object_const_initializer(init).is_some())
                 {
-                    let ty = self
-                        .infer_module_global_literal_type(init, binding)
-                        .unwrap_or_else(|_| {
-                            let span = self.span(init.span().start, init.span().end);
-                            self.erase_at(
-                                ErasureReason::MissingAnnotation,
-                                span,
-                                "module global initializer",
-                            )
-                        });
+                    let ty = self.unannotated_global_type(init, binding);
                     self.module_globals
                         .insert(binding.name.as_str().to_owned(), ty);
                     if let Some(mut collection) = self.const_collection_from_initializer(init, ty) {
@@ -230,16 +227,7 @@ impl ModuleBuilder<'_> {
                     && let Some(init) = &declarator.init
                     && !matches!(init, Expression::ArrowFunctionExpression(_))
                 {
-                    let ty = self
-                        .infer_module_global_literal_type(init, binding)
-                        .unwrap_or_else(|_| {
-                            let span = self.span(init.span().start, init.span().end);
-                            self.erase_at(
-                                ErasureReason::MissingAnnotation,
-                                span,
-                                "module global initializer",
-                            )
-                        });
+                    let ty = self.unannotated_global_type(init, binding);
                     self.module_globals
                         .insert(binding.name.as_str().to_owned(), ty);
                 }
@@ -263,6 +251,64 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
+    }
+
+    /// Whether the initializer `init` holds a function that reads what the
+    /// module declares.
+    ///
+    /// Such an initializer has no folded value: folding lowers the function
+    /// now, before the module's bindings have their slots and its functions
+    /// their items, so the function would read a copy of its own of `store` in
+    /// `const api = { add: (s) => { store.list.push(s); } }`. A constant
+    /// holding a primitive is its value wherever it is read.
+    fn holds_function_of_module(&self, init: &Expression<'_>) -> bool {
+        self.ctx
+            .module_graph
+            .module(&self.module_key)
+            .is_some_and(|module| {
+                Self::nested_functions_free_names(init)
+                    .iter()
+                    .any(|name| module.declares_value(name) && self.consts.literal(name).is_none())
+            })
+    }
+
+    /// The type of an unannotated module `const`, before the module's
+    /// functions are lowered: its initializer's own type, else (the
+    /// initializer calls a function declared further down) the checker's.
+    fn unannotated_global_type(
+        &mut self,
+        init: &Expression<'_>,
+        binding: &BindingIdentifier<'_>,
+    ) -> smelt_hir::TypeId {
+        if let Ok(ty) = self.infer_module_global_literal_type(init, binding) {
+            return ty;
+        }
+        let checked = self.checker_binding_type(binding.span.start, binding.span.end);
+        checked
+            .filter(|ty| self.ctx.krate.types.get(*ty) != Some(&Type::Unknown))
+            .or_else(|| self.type_before_slots(init))
+            .unwrap_or_else(|| {
+                let span = self.span(init.span().start, init.span().end);
+                self.erase_at(
+                    ErasureReason::MissingAnnotation,
+                    span,
+                    "module global initializer",
+                )
+            })
+    }
+
+    /// The type of the initializer `init` when it reads a binding of the module
+    /// that has no slot yet (`{ n: 0, get next() { calls += 1; .. } }`, a type the
+    /// checker has no name for): what such a read answers has its recorded type,
+    /// and nothing lowered here is kept.
+    fn type_before_slots(&mut self, init: &Expression<'_>) -> Option<smelt_hir::TypeId> {
+        let outer = std::mem::replace(
+            &mut self.initializer_lowering,
+            InitializerLowering::TypeOnly,
+        );
+        let ty = self.infer_module_global_initializer_type(init).ok();
+        self.initializer_lowering = outer;
+        ty.filter(|found| self.ctx.krate.types.get(*found) != Some(&Type::Unknown))
     }
 
     /// Drop folded collection metadata for bindings lifted to mutable globals.
@@ -440,7 +486,30 @@ impl ModuleBuilder<'_> {
         if let Some(ty) = self.checker_literal_binding_type(binding.span.start, binding.span.end) {
             return Ok(ty);
         }
-        self.infer_module_global_initializer_type(init)
+        let inferred = self.infer_module_global_initializer_type(init)?;
+        Ok(self
+            .instance_type_arguments(inferred, binding)
+            .unwrap_or(inferred))
+    }
+
+    /// The type of the constant `binding` with its type arguments, when
+    /// `inferred` is an instance without any: `const s = new Stack<number>()`
+    /// is typed before the class is lowered, when nothing says yet that it takes
+    /// one. TypeScript knows.
+    fn instance_type_arguments(
+        &mut self,
+        inferred: smelt_hir::TypeId,
+        binding: &BindingIdentifier<'_>,
+    ) -> Option<smelt_hir::TypeId> {
+        let class_of = |builder: &Self, ty| match builder.ctx.krate.types.get(ty) {
+            Some(Type::Class { name, args }) => Some((*name, args.is_empty())),
+            _ => None,
+        };
+        let (class, true) = class_of(self, inferred)? else {
+            return None;
+        };
+        let checked = self.checker_binding_type(binding.span.start, binding.span.end)?;
+        (class_of(self, checked) == Some((class, false))).then_some(checked)
     }
 
     /// Infer the type of a top-level constant initializer for later test-body reads.

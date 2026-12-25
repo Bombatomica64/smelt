@@ -161,7 +161,11 @@ fn a_variable_written_twice_is_not_the_calls_own() {
 #[test]
 fn only_an_undeclared_object_type_is_guarded() {
     for (ty, declaration, expected) in [
-        ("U", "type U = { a?: string } & ({ b: 1 } | { b?: 2 });", 1),
+        (
+            "U",
+            "type U = { a?: string } & ({ b: 1 } | { b?: 2 }) & Record<string, unknown>;",
+            1,
+        ),
         ("D", "interface D { a?: string }", 0),
     ] {
         let body = "try { return v.a; } catch { return 2; }";
@@ -188,4 +192,53 @@ fn a_typed_read_that_can_throw_is_guarded() {
     ));
     assert_eq!(erased_temps(&checked), 0);
     assert_eq!(guarded(&source("return o.v;")).len(), 0);
+}
+
+/// A property a class answers with a getter is guarded through an interface: a
+/// read is one, and a write runs the accessor first and then stores the value only
+/// where the property holds one. A property no getter answers is left alone.
+#[test]
+fn an_accessor_behind_an_interface_is_guarded() {
+    let types = "interface Has { n: number }\ninterface Plain { m: number }\n\
+        class G { get n(): number { return 1; } }\n";
+    let source = |param: &str, body: &str| {
+        lower_source(&format!(
+            "{types}function f(h: {param}): number {{\n{body}\n}}\n"
+        ))
+    };
+    let read = source("Has", "try { return h.n; } catch { return 0; }");
+    assert!(matches!(guarded(&read)[..], [check] if is_read(check)));
+    let written = source("Has", "try { h.n = 2; } catch { return 0; } return 1;");
+    assert!(matches!(
+        guarded(&written)[..],
+        [Rvalue::AccessorSet { .. }]
+    ));
+    let stores = function(&written)
+        .blocks
+        .iter()
+        .filter(|block| matches!(block.statements[..], [Statement::AssignPlace { .. }]));
+    assert_eq!(stores.count(), 1);
+    let plain = source("Plain", "try { h.m = 2; return h.m; } catch { return 0; }");
+    assert_eq!(guarded(&plain).len(), 0);
+}
+
+/// A read whose value nothing takes still runs a getter that may answer it.
+#[test]
+fn a_discarded_read_runs_its_getter() {
+    let reads = |class: &str| {
+        let mir = lower_source(&format!(
+            "interface Seen {{ n: number }}\nclass Held {{ {class} }}\n\
+             export function see(): Seen {{ return new Held(); }}\n\
+             function f(o: Seen, on: boolean) {{ o.n; on ? o.n : 0; }}\n"
+        ));
+        function(&mir)
+            .blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .filter_map(Statement::value)
+            .filter(|value| is_read(value))
+            .count()
+    };
+    assert_eq!(reads("get n() { return 1; }"), 2);
+    assert_eq!(reads("n = 1;"), 0);
 }

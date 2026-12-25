@@ -337,7 +337,7 @@ fn main (FuncId(20)) -> None throws
   bb5:
     %21 = closure_call copy %1.field10("/users")
     %23 = closure_call copy %1.field10("/nope")
-    %24 = call @console_log(move %21, move %23) -> bb6
+    %24 = call @console_log_format(move %21, move %23) -> bb6
   bb6:
     %25 = call fn4() -> bb7
   bb7:
@@ -345,7 +345,7 @@ fn main (FuncId(20)) -> None throws
     %27 = closure_call copy %2.field9("a")
     %29 = closure_call copy %2.field10("a")
     %30 = len copy %2.field7
-    %31 = call @console_log(move %29, move %30) -> bb8
+    %31 = call @console_log_format(move %29, move %30) -> bb8
   bb8:
     %32 = call fn7() -> bb9
   bb9:
@@ -385,7 +385,7 @@ fn main (FuncId(20)) -> None throws
   bb24:
     %48 = call fn17(move %6) -> bb25
   bb25:
-    %49 = call @console_log(move %47, move %48) -> bb26
+    %49 = call @console_log_format(move %47, move %48) -> bb26
   bb26:
     return undefined
 

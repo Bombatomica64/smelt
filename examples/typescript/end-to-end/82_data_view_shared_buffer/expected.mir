@@ -107,7 +107,7 @@ fn main (FuncId(0)) -> None throws
   bb3:
     %19 = primitive_cast_string copy %0
     %20 = primitive_cast_string move %1
-    %21 = call @console_log(move %19, move %20) -> bb4
+    %21 = call @console_log_format(move %19, move %20) -> bb4
   bb4:
     %2 = typed_array_new Uint8Array copy %0
     %2[0.0] = 7.0
@@ -128,7 +128,7 @@ fn main (FuncId(0)) -> None throws
     %35 = move %34 == copy %4
     %36 = call @console_log(move %32, move %33, move %35) -> bb7
   bb7:
-    %37 = instanceof copy %5, class11
+    %37 = instanceof copy %5, class4
     %38 = primitive_cast_string copy %5
     %39 = call @console_log(move %37, move %38, true) -> bb8
   bb8:
@@ -202,13 +202,13 @@ fn main (FuncId(0)) -> None throws
     %78 = json_stringify copy %5
     %79 = []
     %80 = len move %79
-    %81 = call @console_log(move %78, move %80) -> bb38
+    %81 = call @console_log_format(move %78, move %80) -> bb38
   bb38:
     %82 = object_to_string_tag copy %5
     %83 = object_to_string_tag move %0
-    %84 = call @console_log(move %82, move %83) -> bb39
+    %84 = call @console_log_format(move %82, move %83) -> bb39
   bb39:
-    %85 = instanceof copy %5, class11
+    %85 = instanceof copy %5, class4
     switch move %85 ? bb40 : bb41
   bb40:
     %86 = byte_array_byte_length move %5

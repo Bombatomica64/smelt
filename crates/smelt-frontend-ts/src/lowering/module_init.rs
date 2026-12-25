@@ -68,7 +68,11 @@ impl ModuleBuilder<'_> {
         self.any_written_bindings = any_written.bindings;
         self.any_written_returns = any_written.returning_functions;
         self.unchecked_params = super::unchecked_params::unchecked_params(program);
-        self.required_members = super::assertion_views::RequiredMembers::collect(program);
+        self.required_members =
+            super::assertion_views::RequiredMembers::collect(program, &|start| {
+                self.ts_facts
+                    .is_some_and(|facts| facts.member_may_be_missing(&self.path, start))
+            });
         self.function_names = super::function_names::function_names(program);
         if let Some(record) = self.ctx.module_graph.module(&self.module_key) {
             // Each name is renamed on its own, so the order does not matter.
@@ -159,6 +163,7 @@ impl ModuleBuilder<'_> {
             forward_arrow_consts,
             &signatures,
         );
+        self.reserve_queued_arrows(&arrow_queue);
         self.drain_forward_arrow_queue(&mut arrow_queue, &mut module, &mut errors);
         // The previous top-level statement, examined once it is lowered
         // (`note_lowered_function`): the loop body leaves through `continue`s.

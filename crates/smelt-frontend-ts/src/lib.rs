@@ -66,7 +66,8 @@ pub mod test_support;
 mod type_declarations;
 mod untyped_imports;
 pub use program_facts::{
-    OwnMethodFields, TypeOnlyBrands, analyze_own_method_fields, analyze_type_only_brands,
+    AbstractMembers, OwnMethodFields, TypeOnlyBrands, analyze_abstract_members,
+    analyze_own_method_fields, analyze_type_only_brands,
 };
 pub use untyped_imports::untyped_callback_parameter_spans;
 
@@ -79,7 +80,7 @@ pub use ident::camel_to_snake;
 pub use lowering::{
     ConstCollection, ConstLiteral, EnumFacts, FrontendOptions, InterfaceHeritageRef, ProgramRun,
     RestParam, SourceTrust, ambient_test_globals, analyze_program, declare_early_bindings,
-    modeled_module_declarations, predeclare_type_declarations_with_facts,
+    modeled_module_declarations, predeclare_program_types, predeclare_type_declarations_with_facts,
     predeclare_type_declarations_with_path, record_module_declarations, record_module_references,
     scan_declared_type_names, scan_sets_integrity_levels, scan_written_host_globals, to_hir,
     to_hir_with_options, to_hir_with_path,

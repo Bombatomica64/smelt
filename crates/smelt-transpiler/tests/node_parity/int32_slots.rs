@@ -175,3 +175,19 @@ fn an_erased_value_that_is_no_int32_throws() -> TestResult {
 fn int32_rebuilt_records() -> TestResult {
     verify_node_parity("int32_rebuilt_records")
 }
+
+/// Behaviour, against Node: `int32` as a type argument. `new Box<int32>(4)` and
+/// `Map<int32, V>.get(3)` did not compile or were refused, and
+/// `Map<int32, V>.delete(3.5)` removed the entry of `3`: a number that is no
+/// `int32` is no key of such a map.
+#[test]
+fn int32_type_arguments() -> TestResult {
+    let program = verified_program("int32_type_arguments", &[])?;
+    for expected in ["SmeltJsMap<i32, JsString>", "Box_<i32>"] {
+        ensure(
+            program.contains(expected),
+            format!("expected `{expected}` in the generated program:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

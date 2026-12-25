@@ -103,9 +103,10 @@ impl ModuleBuilder<'_> {
         // is a ternary in ARGUMENT position (`console.log(first ? first.join(',')
         // : ..)`).
         let then_narrowing = self.guard_narrowing(&conditional.test, body);
+        let then_hint = type_hint.and_then(|hint| self.operand_hint(&conditional.consequent, hint));
         let then_expr = self.with_narrowing(then_narrowing, |this| {
             this.lower_conditional_arm(body, arm_span, |slf, body| {
-                slf.expression_with_hint(&conditional.consequent, body, type_hint)
+                slf.expression_with_hint(&conditional.consequent, body, then_hint)
             })
         });
         let then_expr = then_expr?;
@@ -149,7 +150,7 @@ impl ModuleBuilder<'_> {
             || then_is_primitive
             || number_view.is_some()
         {
-            type_hint
+            type_hint.and_then(|hint| self.operand_hint(&conditional.alternate, hint))
         } else if self.match_array_absences(then_ty).is_some() {
             // An array literal beside a match is the match's array view, not
             // a match.
@@ -266,6 +267,50 @@ impl ModuleBuilder<'_> {
             then_undefined || else_undefined,
             then_null || else_null,
         ))
+    }
+
+    /// Whether `ty` is a promise, or a union one of whose members is.
+    fn has_promise_arm(&self, ty: smelt_hir::TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Future(_)) => true,
+            Some(Type::Union(members)) => members
+                .iter()
+                .any(|member| self.future_inner_type(*member).is_some()),
+            _ => false,
+        }
+    }
+
+    /// The join of a promise with an arm of another type: `c ? 1 : load()` is
+    /// `number | Promise<number>`.
+    ///
+    /// The position the conditional is in does not say so when it takes what
+    /// the promise settles with (`return c ? 1 : load()` in an `async` body
+    /// asks for a `number`), so only a hint that holds a promise is used.
+    ///
+    /// `None` when neither arm is a promise, or an arm is erased.
+    fn promise_arm_join(
+        &mut self,
+        then_ty: smelt_hir::TypeId,
+        else_ty: smelt_hir::TypeId,
+        type_hint: Option<smelt_hir::TypeId>,
+    ) -> Option<smelt_hir::TypeId> {
+        let erased = |ty: smelt_hir::TypeId| {
+            matches!(
+                self.ctx.krate.types.get(ty),
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
+            )
+        };
+        if !(self.has_promise_arm(then_ty) || self.has_promise_arm(else_ty))
+            || erased(then_ty)
+            || erased(else_ty)
+        {
+            return None;
+        }
+        Some(
+            type_hint
+                .filter(|hint| self.has_promise_arm(*hint))
+                .unwrap_or_else(|| self.union_of_branch_types(then_ty, else_ty)),
+        )
     }
 
     /// Whether `ty` is a function type whose declared return is `never`.
@@ -517,6 +562,8 @@ impl ModuleBuilder<'_> {
             unified
         } else if let Some(joined) = self.optional_class_arm_join(then_ty, else_ty) {
             joined
+        } else if let Some(joined) = self.promise_arm_join(then_ty, else_ty, type_hint) {
+            joined
         } else if self.compatible_function_branch_types(then_ty, else_ty) {
             then_ty
         } else if let Some(function_ty) = self.single_function_branch_type(then_ty, else_ty) {
@@ -617,6 +664,9 @@ impl ModuleBuilder<'_> {
             self.erased_join(&[then_ty, else_ty])
         } else if let Some(hint) = type_hint
             && !self.concrete_type_requires_never_value(hint)
+            // The hint is only the other operand's type under `??` and `||`.
+            && !self.cannot_hold(hint, then_ty)
+            && !self.cannot_hold(hint, else_ty)
         {
             hint
         } else if self.erased_or_union_surface(then_ty)
@@ -741,6 +791,8 @@ impl ModuleBuilder<'_> {
             // to `Optional<unified-inner>` so the optional surface is preserved
             // instead of aborting because a bare and an optional numeric differ.
             Ok(unified)
+        } else if let Some(joined) = self.promise_arm_join(then_ty, else_ty, type_hint) {
+            Ok(joined)
         } else if self.compatible_function_branch_types(then_ty, else_ty) {
             Ok(then_ty)
         } else if let Some(function_ty) = self.single_function_branch_type(then_ty, else_ty) {

@@ -1,0 +1,15 @@
+chain 4
+list 1 true true
+optional 2 true true undefined
+record 3 true
+mapAndSet 4 true true
+twoRecords 7 true true
+union 2 true true
+tuple 7 true
+generic 3 true
+classRecord 5 true
+getter 4 true
+parsed 1 true null
+functions hello hello 3 3 t
+writes 10 20 5 true 5
+again 8 true true again

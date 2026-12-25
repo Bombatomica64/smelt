@@ -1,0 +1,7 @@
+2 run 1 a,x,run true {"a":1,"x":2} | undefined undefined a false {"a":5} | undefined undefined a,x true {"a":7}
+18 run 9
+18 100 20
+5 2 3 3
+1 undefined {"n":1,"next":2} 2
+3 9 5,6
+7 7

@@ -31,7 +31,10 @@ impl ModuleBuilder<'_> {
     /// Resume the generator in `generator` (a local of `generator_ty`) once,
     /// in `block`: when it is exhausted `exhausted` runs (a `break` or a
     /// `return`), otherwise the answer reads the value it yielded.
-    #[expect(clippy::too_many_arguments, reason = "one resumption, its source and its lowering position")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one resumption, its source and its lowering position"
+    )]
     fn pull_generator(
         &mut self,
         generator: smelt_hir::LocalId,
@@ -41,31 +44,93 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let Some(Type::Generator { is_async: false, yield_ty, return_ty, .. }) = self.ctx.krate.types.get(generator_ty).cloned() else {
-            return Err(SmeltError::unsupported(span, "internal error: expected a generator"));
+        let Some(Type::Generator {
+            is_async: false,
+            yield_ty,
+            return_ty,
+            ..
+        }) = self.ctx.krate.types.get(generator_ty).cloned()
+        else {
+            return Err(SmeltError::unsupported(
+                span,
+                "internal error: expected a generator",
+            ));
         };
         let bool_ty = self.intern_type(Type::Bool);
-        let step_ty = self.intern_type(Type::GeneratorResult { yield_ty, return_ty });
-        let handle = body.push_expr(HirExpr { kind: ExprKind::Local(generator), ty: generator_ty, span });
+        let step_ty = self.intern_type(Type::GeneratorResult {
+            yield_ty,
+            return_ty,
+        });
+        let handle = body.push_expr(HirExpr {
+            kind: ExprKind::Local(generator),
+            ty: generator_ty,
+            span,
+        });
         let next = body.push_expr(HirExpr {
-            kind: ExprKind::GeneratorNext { generator: handle, value: None, kind: smelt_hir::GeneratorResumeKind::Next },
+            kind: ExprKind::GeneratorNext {
+                generator: handle,
+                value: None,
+                kind: smelt_hir::GeneratorResumeKind::Next,
+                builtin: false,
+            },
             ty: step_ty,
             span,
         });
         let step = body.push_local(self.synthetic_local("__smelt_step", step_ty, false, span));
         let step_pat = body.push_pattern(HirPattern::Binding(step));
-        body.push_stmt_to_block(block, HirStmt::Let { pat: step_pat, ty: step_ty, value: Some(next) });
-        let step_read = body.push_expr(HirExpr { kind: ExprKind::Local(step), ty: step_ty, span });
-        let done = body.push_expr(HirExpr { kind: ExprKind::GeneratorDone { result: step_read }, ty: bool_ty, span });
+        body.push_stmt_to_block(
+            block,
+            HirStmt::Let {
+                pat: step_pat,
+                ty: step_ty,
+                value: Some(next),
+            },
+        );
+        let step_read = body.push_expr(HirExpr {
+            kind: ExprKind::Local(step),
+            ty: step_ty,
+            span,
+        });
+        let done = body.push_expr(HirExpr {
+            kind: ExprKind::GeneratorDone { result: step_read },
+            ty: bool_ty,
+            span,
+        });
         let exhausted_block = body.push_block(span);
         body.push_stmt_to_block(exhausted_block, exhausted);
-        body.push_stmt_to_block(block, HirStmt::If { cond: done, then_block: exhausted_block, else_block: None });
-        let step_value = body.push_expr(HirExpr { kind: ExprKind::Local(step), ty: step_ty, span });
-        let value = body.push_expr(HirExpr { kind: ExprKind::GeneratorValue { result: step_value }, ty: yield_ty, span });
+        body.push_stmt_to_block(
+            block,
+            HirStmt::If {
+                cond: done,
+                then_block: exhausted_block,
+                else_block: None,
+            },
+        );
+        let step_value = body.push_expr(HirExpr {
+            kind: ExprKind::Local(step),
+            ty: step_ty,
+            span,
+        });
+        let value = body.push_expr(HirExpr {
+            kind: ExprKind::GeneratorValue { result: step_value },
+            ty: yield_ty,
+            span,
+        });
         let item = body.push_local(self.synthetic_local("__smelt_item", yield_ty, false, span));
         let item_pat = body.push_pattern(HirPattern::Binding(item));
-        body.push_stmt_to_block(block, HirStmt::Let { pat: item_pat, ty: yield_ty, value: Some(value) });
-        Ok(body.push_expr(HirExpr { kind: ExprKind::Local(item), ty: yield_ty, span }))
+        body.push_stmt_to_block(
+            block,
+            HirStmt::Let {
+                pat: item_pat,
+                ty: yield_ty,
+                value: Some(value),
+            },
+        );
+        Ok(body.push_expr(HirExpr {
+            kind: ExprKind::Local(item),
+            ty: yield_ty,
+            span,
+        }))
     }
 
     /// `any(g)` / `all(g)` of a generator object, resumed until a value
@@ -90,34 +155,101 @@ impl ModuleBuilder<'_> {
         let generator_ty = Self::expr_ty(body, generator);
         let bool_ty = self.intern_type(Type::Bool);
         let outer = body.push_block(span);
-        let handle = body.push_local(self.synthetic_local("__smelt_generator", generator_ty, false, span));
+        let handle =
+            body.push_local(self.synthetic_local("__smelt_generator", generator_ty, false, span));
         let handle_pat = body.push_pattern(HirPattern::Binding(handle));
-        body.push_stmt_to_block(outer, HirStmt::Let { pat: handle_pat, ty: generator_ty, value: Some(generator) });
+        body.push_stmt_to_block(
+            outer,
+            HirStmt::Let {
+                pat: handle_pat,
+                ty: generator_ty,
+                value: Some(generator),
+            },
+        );
         let seed = op == smelt_hir::BoolFoldOp::All;
         let result = body.push_local(self.synthetic_local("__smelt_fold", bool_ty, true, span));
         let result_pat = body.push_pattern(HirPattern::Binding(result));
-        let seed_expr = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(seed)), ty: bool_ty, span });
-        body.push_stmt_to_block(outer, HirStmt::Let { pat: result_pat, ty: bool_ty, value: Some(seed_expr) });
+        let seed_expr = body.push_expr(HirExpr {
+            kind: ExprKind::Literal(Literal::Bool(seed)),
+            ty: bool_ty,
+            span,
+        });
+        body.push_stmt_to_block(
+            outer,
+            HirStmt::Let {
+                pat: result_pat,
+                ty: bool_ty,
+                value: Some(seed_expr),
+            },
+        );
         let loop_block = body.push_block(span);
-        let item = self.pull_generator(handle, generator_ty, HirStmt::Break, span, body, loop_block)?;
+        let item =
+            self.pull_generator(handle, generator_ty, HirStmt::Break, span, body, loop_block)?;
         let truth = self.python_truth(item, span, body)?;
         let decides = if seed {
-            body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: truth }, ty: bool_ty, span })
+            body.push_expr(HirExpr {
+                kind: ExprKind::UnaryOp {
+                    op: UnaryOp::Not,
+                    operand: truth,
+                },
+                ty: bool_ty,
+                span,
+            })
         } else {
             truth
         };
         let deciding = body.push_block(span);
-        let target = body.push_expr(HirExpr { kind: ExprKind::Local(result), ty: bool_ty, span });
-        let answer = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(!seed)), ty: bool_ty, span });
-        body.push_stmt_to_block(deciding, HirStmt::Assign { target, value: answer });
+        let target = body.push_expr(HirExpr {
+            kind: ExprKind::Local(result),
+            ty: bool_ty,
+            span,
+        });
+        let answer = body.push_expr(HirExpr {
+            kind: ExprKind::Literal(Literal::Bool(!seed)),
+            ty: bool_ty,
+            span,
+        });
+        body.push_stmt_to_block(
+            deciding,
+            HirStmt::Assign {
+                target,
+                value: answer,
+            },
+        );
         body.push_stmt_to_block(deciding, HirStmt::Break);
-        body.push_stmt_to_block(loop_block, HirStmt::If { cond: decides, then_block: deciding, else_block: None });
-        let forever = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(true)), ty: bool_ty, span });
-        body.push_stmt_to_block(outer, HirStmt::While { cond: forever, body: loop_block });
-        let tail = body.push_expr(HirExpr { kind: ExprKind::Local(result), ty: bool_ty, span });
-        let outer_index = usize::try_from(outer.0).map_err(|error| SmeltError::unsupported(span, error.to_string()))?;
+        body.push_stmt_to_block(
+            loop_block,
+            HirStmt::If {
+                cond: decides,
+                then_block: deciding,
+                else_block: None,
+            },
+        );
+        let forever = body.push_expr(HirExpr {
+            kind: ExprKind::Literal(Literal::Bool(true)),
+            ty: bool_ty,
+            span,
+        });
+        body.push_stmt_to_block(
+            outer,
+            HirStmt::While {
+                cond: forever,
+                body: loop_block,
+            },
+        );
+        let tail = body.push_expr(HirExpr {
+            kind: ExprKind::Local(result),
+            ty: bool_ty,
+            span,
+        });
+        let outer_index = usize::try_from(outer.0)
+            .map_err(|error| SmeltError::unsupported(span, error.to_string()))?;
         body.blocks[outer_index].tail = Some(tail);
-        Ok(body.push_expr(HirExpr { kind: ExprKind::Block(outer), ty: bool_ty, span }))
+        Ok(body.push_expr(HirExpr {
+            kind: ExprKind::Block(outer),
+            ty: bool_ty,
+            span,
+        }))
     }
 
     /// `enumerate(g, start)` of a generator object: the generator
@@ -140,38 +272,126 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let generator_ty = Self::expr_ty(body, generator);
-        let Some(Type::Generator { yield_ty, .. }) = self.ctx.krate.types.get(generator_ty).cloned() else {
-            return Err(SmeltError::unsupported(span, "internal error: expected a generator"));
+        let Some(Type::Generator { yield_ty, .. }) =
+            self.ctx.krate.types.get(generator_ty).cloned()
+        else {
+            return Err(SmeltError::unsupported(
+                span,
+                "internal error: expected a generator",
+            ));
         };
         let int_ty = self.intern_type(Type::PyInt);
         let bool_ty = self.intern_type(Type::Bool);
         let none_ty = self.intern_type(Type::UNDEFINED);
         let pair_ty = self.intern_type(Type::Tuple(vec![int_ty, yield_ty]));
-        let result_ty = self.intern_type(Type::Generator { is_async: false, yield_ty: pair_ty, return_ty: none_ty, next_ty: none_ty });
+        let result_ty = self.intern_type(Type::Generator {
+            is_async: false,
+            yield_ty: pair_ty,
+            return_ty: none_ty,
+            next_ty: none_ty,
+        });
         let mut adapter = Body::new(None, span);
         adapter.set_generator(true);
-        let params = self.adapter_params(&mut adapter, &[("__smelt_iterator", generator_ty), ("__smelt_start", int_ty)], span);
-        let (Some(iterator), Some(start_param)) = (params.first().map(|param| param.local), params.get(1).map(|param| param.local)) else {
-            return Err(SmeltError::unsupported(span, "internal error: enumerate adapter parameters"));
+        let params = self.adapter_params(
+            &mut adapter,
+            &[
+                ("__smelt_iterator", generator_ty),
+                ("__smelt_start", int_ty),
+            ],
+            span,
+        );
+        let (Some(iterator), Some(start_param)) = (
+            params.first().map(|param| param.local),
+            params.get(1).map(|param| param.local),
+        ) else {
+            return Err(SmeltError::unsupported(
+                span,
+                "internal error: enumerate adapter parameters",
+            ));
         };
         let index = adapter.push_local(self.synthetic_local("__smelt_index", int_ty, true, span));
         let index_pat = adapter.push_pattern(HirPattern::Binding(index));
-        let start_read = adapter.push_expr(HirExpr { kind: ExprKind::Local(start_param), ty: int_ty, span });
-        adapter.push_stmt(HirStmt::Let { pat: index_pat, ty: int_ty, value: Some(start_read) });
+        let start_read = adapter.push_expr(HirExpr {
+            kind: ExprKind::Local(start_param),
+            ty: int_ty,
+            span,
+        });
+        adapter.push_stmt(HirStmt::Let {
+            pat: index_pat,
+            ty: int_ty,
+            value: Some(start_read),
+        });
         let loop_block = adapter.push_block(span);
-        let item = self.pull_generator(iterator, generator_ty, HirStmt::Return(None), span, &mut adapter, loop_block)?;
-        let index_read = adapter.push_expr(HirExpr { kind: ExprKind::Local(index), ty: int_ty, span });
-        let pair = adapter.push_expr(HirExpr { kind: ExprKind::TupleLit(vec![index_read, item]), ty: pair_ty, span });
-        let suspend = adapter.push_expr(HirExpr { kind: ExprKind::GeneratorYield { value: pair }, ty: none_ty, span });
+        let item = self.pull_generator(
+            iterator,
+            generator_ty,
+            HirStmt::Return(None),
+            span,
+            &mut adapter,
+            loop_block,
+        )?;
+        let index_read = adapter.push_expr(HirExpr {
+            kind: ExprKind::Local(index),
+            ty: int_ty,
+            span,
+        });
+        let pair = adapter.push_expr(HirExpr {
+            kind: ExprKind::TupleLit(vec![index_read, item]),
+            ty: pair_ty,
+            span,
+        });
+        let suspend = adapter.push_expr(HirExpr {
+            kind: ExprKind::GeneratorYield { value: pair },
+            ty: none_ty,
+            span,
+        });
         adapter.push_stmt_to_block(loop_block, HirStmt::Expr(suspend));
-        let current = adapter.push_expr(HirExpr { kind: ExprKind::Local(index), ty: int_ty, span });
-        let one = adapter.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Int(1)), ty: int_ty, span });
-        let next_index = self.python_arithmetic(PythonArithmetic::Plain(BinOp::Add), current, one, span, &mut adapter)?;
-        let target = adapter.push_expr(HirExpr { kind: ExprKind::Local(index), ty: int_ty, span });
-        adapter.push_stmt_to_block(loop_block, HirStmt::Assign { target, value: next_index });
-        let forever = adapter.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(true)), ty: bool_ty, span });
-        adapter.push_stmt(HirStmt::While { cond: forever, body: loop_block });
-        Ok(self.call_adapter(adapter, params, vec![generator, start], result_ty, span, body))
+        let current = adapter.push_expr(HirExpr {
+            kind: ExprKind::Local(index),
+            ty: int_ty,
+            span,
+        });
+        let one = adapter.push_expr(HirExpr {
+            kind: ExprKind::Literal(Literal::Int(1)),
+            ty: int_ty,
+            span,
+        });
+        let next_index = self.python_arithmetic(
+            PythonArithmetic::Plain(BinOp::Add),
+            current,
+            one,
+            span,
+            &mut adapter,
+        )?;
+        let target = adapter.push_expr(HirExpr {
+            kind: ExprKind::Local(index),
+            ty: int_ty,
+            span,
+        });
+        adapter.push_stmt_to_block(
+            loop_block,
+            HirStmt::Assign {
+                target,
+                value: next_index,
+            },
+        );
+        let forever = adapter.push_expr(HirExpr {
+            kind: ExprKind::Literal(Literal::Bool(true)),
+            ty: bool_ty,
+            span,
+        });
+        adapter.push_stmt(HirStmt::While {
+            cond: forever,
+            body: loop_block,
+        });
+        Ok(self.call_adapter(
+            adapter,
+            params,
+            vec![generator, start],
+            result_ty,
+            span,
+            body,
+        ))
     }
 
     /// `zip(left, right)` where an operand is a generator object (the other a
@@ -187,82 +407,240 @@ impl ModuleBuilder<'_> {
         let left_ty = Self::expr_ty(body, left);
         let right_ty = Self::expr_ty(body, right);
         let item_of = |this: &Self, ty: TypeId| match this.ctx.krate.types.get(ty) {
-            Some(Type::Generator { is_async: false, yield_ty, .. }) => Some((*yield_ty, true)),
+            Some(Type::Generator {
+                is_async: false,
+                yield_ty,
+                ..
+            }) => Some((*yield_ty, true)),
             Some(Type::List(item)) => Some((*item, false)),
             _ => None,
         };
-        let (Some((left_item, left_lazy)), Some((right_item, right_lazy))) = (item_of(self, left_ty), item_of(self, right_ty)) else {
-            return Err(SmeltError::unsupported(span, "zip() of a generator takes a generator or a list, set, dict or str"));
+        let (Some((left_item, left_lazy)), Some((right_item, right_lazy))) =
+            (item_of(self, left_ty), item_of(self, right_ty))
+        else {
+            return Err(SmeltError::unsupported(
+                span,
+                "zip() of a generator takes a generator or a list, set, dict or str",
+            ));
         };
         let bool_ty = self.intern_type(Type::Bool);
         let none_ty = self.intern_type(Type::UNDEFINED);
         let pair_ty = self.intern_type(Type::Tuple(vec![left_item, right_item]));
-        let result_ty = self.intern_type(Type::Generator { is_async: false, yield_ty: pair_ty, return_ty: none_ty, next_ty: none_ty });
+        let result_ty = self.intern_type(Type::Generator {
+            is_async: false,
+            yield_ty: pair_ty,
+            return_ty: none_ty,
+            next_ty: none_ty,
+        });
         let mut adapter = Body::new(None, span);
         adapter.set_generator(true);
-        let params = self.adapter_params(&mut adapter, &[("__smelt_left", left_ty), ("__smelt_right", right_ty)], span);
-        let (Some(left_param), Some(right_param)) = (params.first().map(|param| param.local), params.get(1).map(|param| param.local)) else {
-            return Err(SmeltError::unsupported(span, "internal error: zip adapter parameters"));
+        let params = self.adapter_params(
+            &mut adapter,
+            &[("__smelt_left", left_ty), ("__smelt_right", right_ty)],
+            span,
+        );
+        let (Some(left_param), Some(right_param)) = (
+            params.first().map(|param| param.local),
+            params.get(1).map(|param| param.local),
+        ) else {
+            return Err(SmeltError::unsupported(
+                span,
+                "internal error: zip adapter parameters",
+            ));
         };
         let loop_block = adapter.push_block(span);
         // A list operand is the loop's own iteration; a generator is pulled
         // inside it.
         let (left_value, right_value) = match (left_lazy, right_lazy) {
             (true, true) => {
-                let left_value = self.pull_generator(left_param, left_ty, HirStmt::Return(None), span, &mut adapter, loop_block)?;
-                let right_value = self.pull_generator(right_param, right_ty, HirStmt::Return(None), span, &mut adapter, loop_block)?;
+                let left_value = self.pull_generator(
+                    left_param,
+                    left_ty,
+                    HirStmt::Return(None),
+                    span,
+                    &mut adapter,
+                    loop_block,
+                )?;
+                let right_value = self.pull_generator(
+                    right_param,
+                    right_ty,
+                    HirStmt::Return(None),
+                    span,
+                    &mut adapter,
+                    loop_block,
+                )?;
                 (left_value, right_value)
             }
             (false, true) => {
-                let item = adapter.push_local(self.synthetic_local("__smelt_left_item", left_item, false, span));
-                let left_value = adapter.push_expr(HirExpr { kind: ExprKind::Local(item), ty: left_item, span });
-                let right_value = self.pull_generator(right_param, right_ty, HirStmt::Return(None), span, &mut adapter, loop_block)?;
-                let pair = adapter.push_expr(HirExpr { kind: ExprKind::TupleLit(vec![left_value, right_value]), ty: pair_ty, span });
-                let suspend = adapter.push_expr(HirExpr { kind: ExprKind::GeneratorYield { value: pair }, ty: none_ty, span });
+                let item = adapter.push_local(self.synthetic_local(
+                    "__smelt_left_item",
+                    left_item,
+                    false,
+                    span,
+                ));
+                let left_value = adapter.push_expr(HirExpr {
+                    kind: ExprKind::Local(item),
+                    ty: left_item,
+                    span,
+                });
+                let right_value = self.pull_generator(
+                    right_param,
+                    right_ty,
+                    HirStmt::Return(None),
+                    span,
+                    &mut adapter,
+                    loop_block,
+                )?;
+                let pair = adapter.push_expr(HirExpr {
+                    kind: ExprKind::TupleLit(vec![left_value, right_value]),
+                    ty: pair_ty,
+                    span,
+                });
+                let suspend = adapter.push_expr(HirExpr {
+                    kind: ExprKind::GeneratorYield { value: pair },
+                    ty: none_ty,
+                    span,
+                });
                 adapter.push_stmt_to_block(loop_block, HirStmt::Expr(suspend));
                 let pat = adapter.push_pattern(HirPattern::Binding(item));
-                let iter = adapter.push_expr(HirExpr { kind: ExprKind::Local(left_param), ty: left_ty, span });
-                adapter.push_stmt(HirStmt::For { pat, iter, body: loop_block, walk: smelt_hir::ListWalk::Iterator });
-                return Ok(self.call_adapter(adapter, params, vec![left, right], result_ty, span, body));
+                let iter = adapter.push_expr(HirExpr {
+                    kind: ExprKind::Local(left_param),
+                    ty: left_ty,
+                    span,
+                });
+                adapter.push_stmt(HirStmt::For {
+                    pat,
+                    iter,
+                    body: loop_block,
+                    walk: smelt_hir::ListWalk::Iterator,
+                });
+                return Ok(self.call_adapter(
+                    adapter,
+                    params,
+                    vec![left, right],
+                    result_ty,
+                    span,
+                    body,
+                ));
             }
             (true, false) => {
                 // `for item in right: left = next(left) or return; yield ...`,
                 // then one more pull of the left generator: CPython pulls it
                 // before finding the right list exhausted (that value is lost).
-                let item = adapter.push_local(self.synthetic_local("__smelt_right_item", right_item, false, span));
-                let left_value = self.pull_generator(left_param, left_ty, HirStmt::Return(None), span, &mut adapter, loop_block)?;
-                let right_value = adapter.push_expr(HirExpr { kind: ExprKind::Local(item), ty: right_item, span });
-                let pair = adapter.push_expr(HirExpr { kind: ExprKind::TupleLit(vec![left_value, right_value]), ty: pair_ty, span });
-                let suspend = adapter.push_expr(HirExpr { kind: ExprKind::GeneratorYield { value: pair }, ty: none_ty, span });
+                let item = adapter.push_local(self.synthetic_local(
+                    "__smelt_right_item",
+                    right_item,
+                    false,
+                    span,
+                ));
+                let left_value = self.pull_generator(
+                    left_param,
+                    left_ty,
+                    HirStmt::Return(None),
+                    span,
+                    &mut adapter,
+                    loop_block,
+                )?;
+                let right_value = adapter.push_expr(HirExpr {
+                    kind: ExprKind::Local(item),
+                    ty: right_item,
+                    span,
+                });
+                let pair = adapter.push_expr(HirExpr {
+                    kind: ExprKind::TupleLit(vec![left_value, right_value]),
+                    ty: pair_ty,
+                    span,
+                });
+                let suspend = adapter.push_expr(HirExpr {
+                    kind: ExprKind::GeneratorYield { value: pair },
+                    ty: none_ty,
+                    span,
+                });
                 adapter.push_stmt_to_block(loop_block, HirStmt::Expr(suspend));
                 let pat = adapter.push_pattern(HirPattern::Binding(item));
-                let iter = adapter.push_expr(HirExpr { kind: ExprKind::Local(right_param), ty: right_ty, span });
-                adapter.push_stmt(HirStmt::For { pat, iter, body: loop_block, walk: smelt_hir::ListWalk::Iterator });
+                let iter = adapter.push_expr(HirExpr {
+                    kind: ExprKind::Local(right_param),
+                    ty: right_ty,
+                    span,
+                });
+                adapter.push_stmt(HirStmt::For {
+                    pat,
+                    iter,
+                    body: loop_block,
+                    walk: smelt_hir::ListWalk::Iterator,
+                });
                 let root = adapter.root;
-                let _lost = self.pull_generator(left_param, left_ty, HirStmt::Return(None), span, &mut adapter, root)?;
-                return Ok(self.call_adapter(adapter, params, vec![left, right], result_ty, span, body));
+                let _lost = self.pull_generator(
+                    left_param,
+                    left_ty,
+                    HirStmt::Return(None),
+                    span,
+                    &mut adapter,
+                    root,
+                )?;
+                return Ok(self.call_adapter(
+                    adapter,
+                    params,
+                    vec![left, right],
+                    result_ty,
+                    span,
+                    body,
+                ));
             }
             (false, false) => {
-                return Err(SmeltError::unsupported(span, "internal error: zip of two lists is not lazy"));
+                return Err(SmeltError::unsupported(
+                    span,
+                    "internal error: zip of two lists is not lazy",
+                ));
             }
         };
-        let pair = adapter.push_expr(HirExpr { kind: ExprKind::TupleLit(vec![left_value, right_value]), ty: pair_ty, span });
-        let suspend = adapter.push_expr(HirExpr { kind: ExprKind::GeneratorYield { value: pair }, ty: none_ty, span });
+        let pair = adapter.push_expr(HirExpr {
+            kind: ExprKind::TupleLit(vec![left_value, right_value]),
+            ty: pair_ty,
+            span,
+        });
+        let suspend = adapter.push_expr(HirExpr {
+            kind: ExprKind::GeneratorYield { value: pair },
+            ty: none_ty,
+            span,
+        });
         adapter.push_stmt_to_block(loop_block, HirStmt::Expr(suspend));
-        let forever = adapter.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(true)), ty: bool_ty, span });
-        adapter.push_stmt(HirStmt::While { cond: forever, body: loop_block });
+        let forever = adapter.push_expr(HirExpr {
+            kind: ExprKind::Literal(Literal::Bool(true)),
+            ty: bool_ty,
+            span,
+        });
+        adapter.push_stmt(HirStmt::While {
+            cond: forever,
+            body: loop_block,
+        });
         Ok(self.call_adapter(adapter, params, vec![left, right], result_ty, span, body))
     }
 
     /// Declare a synthesized adapter's parameters, in order.
-    fn adapter_params(&mut self, adapter: &mut Body, specs: &[(&str, TypeId)], span: Span) -> Vec<Param> {
+    fn adapter_params(
+        &mut self,
+        adapter: &mut Body,
+        specs: &[(&str, TypeId)],
+        span: Span,
+    ) -> Vec<Param> {
         specs
             .iter()
             .map(|&(name, ty)| {
                 let symbol = self.intern_synthesized_name(name);
-                let local = adapter.push_local(LocalDecl { name: Some(symbol), ty, mutable: false, span });
+                let local = adapter.push_local(LocalDecl {
+                    name: Some(symbol),
+                    ty,
+                    mutable: false,
+                    span,
+                });
                 adapter.params.push(local);
-                Param { name: symbol, local, ty, span }
+                Param {
+                    name: symbol,
+                    local,
+                    ty,
+                    span,
+                }
             })
             .collect()
     }
@@ -270,7 +648,10 @@ impl ModuleBuilder<'_> {
     /// The call of the synthesized generator closure `adapter` with `args`,
     /// answering the generator of type `generator_ty`. It captures nothing:
     /// its sources are its parameters.
-    #[expect(clippy::too_many_arguments, reason = "the adapter, its signature and arguments, and its lowering position")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the adapter, its signature and arguments, and its lowering position"
+    )]
     fn call_adapter(
         &mut self,
         adapter: Body,
@@ -281,13 +662,23 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let closure = self.adapter_closure(adapter, params, generator_ty, span, body);
-        body.push_expr(HirExpr { kind: ExprKind::ClosureCall { callee: closure, args }, ty: generator_ty, span })
+        body.push_expr(HirExpr {
+            kind: ExprKind::ClosureCall {
+                callee: closure,
+                args,
+            },
+            ty: generator_ty,
+            span,
+        })
     }
 
     /// The synthesized generator closure `adapter` as a value: a function of
     /// `params` answering the generator of type `generator_ty`, capturing
     /// nothing.
-    #[expect(clippy::too_many_arguments, reason = "the adapter, its signature, and its lowering position")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the adapter, its signature, and its lowering position"
+    )]
     fn adapter_closure(
         &mut self,
         adapter: Body,
@@ -302,7 +693,10 @@ impl ModuleBuilder<'_> {
     /// The generator closure `generator` as a value: a function of `params`
     /// answering the generator of type `generator_ty`, reading the enclosing
     /// locals `captures` names (by reference, as a Python closure does).
-    #[expect(clippy::too_many_arguments, reason = "the generator body, its signature and captures, and its lowering position")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the generator body, its signature and captures, and its lowering position"
+    )]
     fn generator_closure(
         &mut self,
         generator: Body,
@@ -366,7 +760,10 @@ impl ModuleBuilder<'_> {
     /// iterables' items, as in a comprehension. A sink that drains its
     /// argument at once lowers a generator expression argument through
     /// `drained_iterable` instead, which is observably identical.
-    #[expect(clippy::iter_over_hash_type, reason = "each callback's defaults are cleared on their own, so order cannot show")]
+    #[expect(
+        clippy::iter_over_hash_type,
+        reason = "each callback's defaults are cleared on their own, so order cannot show"
+    )]
     pub(crate) fn generator_expression(
         &mut self,
         comp: &ruff_python_ast::ExprGenerator,
@@ -374,10 +771,16 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(comp.range);
         let Some((first, rest)) = comp.generators.split_first() else {
-            return Err(SmeltError::unsupported(span, "comprehension requires at least one `for` clause"));
+            return Err(SmeltError::unsupported(
+                span,
+                "comprehension requires at least one `for` clause",
+            ));
         };
         if comp.generators.iter().any(|clause| clause.is_async) {
-            return Err(SmeltError::unsupported(span, "async generator expressions are not supported"));
+            return Err(SmeltError::unsupported(
+                span,
+                "async generator expressions are not supported",
+            ));
         }
         let raw_source = self.expression(&first.iter, body)?;
         let source = self.walked_iterable(&first.iter, raw_source, body);
@@ -385,13 +788,25 @@ impl ModuleBuilder<'_> {
         let none_ty = self.intern_type(Type::UNDEFINED);
         let mut generator = Body::new(None, span);
         generator.set_generator(true);
-        let params = self.adapter_params(&mut generator, &[("__smelt_genexp_source", source_ty)], span);
+        let params = self.adapter_params(
+            &mut generator,
+            &[("__smelt_genexp_source", source_ty)],
+            span,
+        );
         let Some(source_param) = params.first().map(|param| param.local) else {
-            return Err(SmeltError::unsupported(span, "internal error: generator expression parameter"));
+            return Err(SmeltError::unsupported(
+                span,
+                "internal error: generator expression parameter",
+            ));
         };
         let mut locals = HashMap::new();
         let free = Self::generator_expression_free_names(comp);
-        let captures = self.captures_of_names(free.iter().map(String::as_str), &mut locals, &mut generator, body);
+        let captures = self.captures_of_names(
+            free.iter().map(String::as_str),
+            &mut locals,
+            &mut generator,
+            body,
+        );
         let mut callbacks = self.scope.local_callbacks.clone();
         for callback in callbacks.values_mut() {
             callback.defaults.fill(None);
@@ -408,25 +823,55 @@ impl ModuleBuilder<'_> {
             this.scope.local_callbacks = callbacks;
             this.scope.lambda_templates = lambda_templates;
             this.scope.globals = globals;
-            let source_read = generator.push_expr(HirExpr { kind: ExprKind::Local(source_param), ty: source_ty, span });
+            let source_read = generator.push_expr(HirExpr {
+                kind: ExprKind::Local(source_param),
+                ty: source_ty,
+                span,
+            });
             let mut levels = Vec::with_capacity(comp.generators.len());
-            levels.push(this.comprehension_level(first, Some(source_read), span, &mut generator)?);
+            levels.push(this.comprehension_level(
+                first,
+                Some(source_read),
+                span,
+                &mut generator,
+            )?);
             for clause in rest {
                 levels.push(this.comprehension_level(clause, None, span, &mut generator)?);
             }
             let facts = this.comprehension_facts(&comp.generators, &generator);
-            let item = this.with_narrowings(&facts, |inner| inner.expression(&comp.elt, &mut generator))?;
+            let item =
+                this.with_narrowings(&facts, |inner| inner.expression(&comp.elt, &mut generator))?;
             let yield_ty = Self::expr_ty(&generator, item);
-            this.scope.generator = Some(GeneratorScope { yielded: yield_ty, sent: none_ty, returned: none_ty });
+            this.scope.generator = Some(GeneratorScope {
+                yielded: yield_ty,
+                sent: none_ty,
+                returned: none_ty,
+            });
             let append = ComprehensionAppend::Yield { item };
-            let build = ComprehensionBuild { acc: None, append: &append, span };
+            let build = ComprehensionBuild {
+                acc: None,
+                append: &append,
+                span,
+            };
             let root = generator.root;
             this.emit_comprehension_levels(root, &levels, &build, &mut generator)?;
             Ok(yield_ty)
         })?;
-        let generator_ty = self.intern_type(Type::Generator { is_async: false, yield_ty, return_ty: none_ty, next_ty: none_ty });
+        let generator_ty = self.intern_type(Type::Generator {
+            is_async: false,
+            yield_ty,
+            return_ty: none_ty,
+            next_ty: none_ty,
+        });
         let closure = self.generator_closure(generator, params, captures, generator_ty, span, body);
-        Ok(body.push_expr(HirExpr { kind: ExprKind::ClosureCall { callee: closure, args: vec![source] }, ty: generator_ty, span }))
+        Ok(body.push_expr(HirExpr {
+            kind: ExprKind::ClosureCall {
+                callee: closure,
+                args: vec![source],
+            },
+            ty: generator_ty,
+            span,
+        }))
     }
 
     /// The names a generator expression's body reads from the enclosing
@@ -448,6 +893,10 @@ impl ModuleBuilder<'_> {
             }
         }
         read.visit_expr(&comp.elt);
-        read.names.iter().filter(|name| !bound.names.contains(*name)).map(|name| (*name).to_owned()).collect()
+        read.names
+            .iter()
+            .filter(|name| !bound.names.contains(*name))
+            .map(|name| (*name).to_owned())
+            .collect()
     }
 }

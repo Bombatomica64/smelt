@@ -9,7 +9,7 @@ use super::super::state::interface_registry::InterfaceRegistry;
 use super::super::state::local_scope::LocalScope;
 use super::super::state::lowering_mode::UnknownIndexAccess;
 use super::super::state::type_scope::TypeScope;
-use super::super::{ModuleBuilder, SourceTrust, SpecializationData};
+use super::super::{InitializerLowering, ModuleBuilder, SourceTrust, SpecializationData};
 use crate::HirCtx;
 use oxc::ast::ast::Program;
 use smelt_hir::{FileId, Span};
@@ -50,6 +50,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             scope: LocalScope::default(),
             module_globals: HashMap::new(),
             ambient_value_declarations: HashSet::new(),
+            initializer_lowering: InitializerLowering::Value,
             mutable_global_items: HashMap::new(),
             items: HashMap::new(),
             imports: ImportScope::default(),
@@ -110,12 +111,14 @@ impl<'ctx> ModuleBuilder<'ctx> {
             type_param_owners: HashMap::new(),
             receiver_frames: Vec::new(),
             kept_receivers: Vec::new(),
+            iterated_constants: HashMap::new(),
             enum_folding_scope: None,
             source_facts: super::super::source_facts::SourceFacts::default(),
             literal_record_uses: super::super::literal_record_uses::LiteralRecordUses::default(),
             empty_literal_lowering: super::super::EmptyLiteralLowering::OpenType,
             recursive_literals,
             type_origin: super::super::TypeOrigin::Module,
+            open_intersections: Vec::new(),
             checked_early_reads: HashSet::new(),
             assignment_proofs: crate::lowering::absent_reads::AssignmentProofs::default(),
             unproven_reads: HashMap::new(),

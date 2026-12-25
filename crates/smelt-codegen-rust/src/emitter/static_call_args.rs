@@ -101,12 +101,12 @@ pub(super) enum StaticArgumentKind {
         /// read through this call's bindings.
         under_bindings: bool,
     },
-    /// 3b. A borrowed callback parameter of a method that spells its class's
-    ///     type parameters, which the receiver pins.
-    ReceiverCallback {
-        /// The callback type as the receiver's class declares it.
+    /// 3a. A borrowed callback parameter that spells type parameters of the
+    ///     receiver's class.
+    MemberCallback {
+        /// The callback type the member called emits.
         target_ty: TypeId,
-        /// The receiver's class parameters at its type.
+        /// The type parameters `target_ty` spells, at this call.
         bindings: CalleeTypeParamBindings,
     },
     /// 4. A `&mut` value parameter: the callee mutates it through a mutable
@@ -550,7 +550,7 @@ impl FunctionEmitter<'_> {
                 *target_ty,
                 callee_bindings.filter(|_| *under_bindings),
             )?,
-            StaticArgumentKind::ReceiverCallback {
+            StaticArgumentKind::MemberCallback {
                 target_ty,
                 bindings,
             } => self.borrowed_function_argument_expr(arg, *target_ty, Some(bindings))?,
@@ -607,7 +607,7 @@ impl FunctionEmitter<'_> {
             StaticArgumentKind::ErasedFunctionDefault { target_ty } => {
                 let source_ty = self.operand_ty(arg)?;
                 if let Some(record) = self.function_record_expr(
-                    crate::emitter::function_name::FunctionValue::Operand(arg),
+                    function_name::FunctionValue::Operand(arg),
                     source_ty,
                     *target_ty,
                 )? {

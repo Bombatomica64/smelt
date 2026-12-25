@@ -209,7 +209,25 @@ export function byArgumentType(): ((...args: any[]) => any) & { placeholder: unk
 ";
 
 fn source_for(ts: &str) -> String {
+    source_in(HirCtx::new(), ts)
+}
+
+/// [`source_for`] after the pass over the declarations that the transpiler runs
+/// first, which types the getters of a class for its own bodies.
+fn predeclared_source_for(ts: &str) -> String {
     let mut ctx = HirCtx::new();
+    let declared = smelt_frontend_ts::predeclare_type_declarations_with_path(
+        ts,
+        FileId(0),
+        "<memory>",
+        &mut ctx,
+    );
+    assert!(declared.is_ok(), "predeclaration failed: {declared:?}");
+    source_in(ctx, ts)
+}
+
+/// Lowers TypeScript `ts` in `ctx`, optimizes it and emits its Rust source.
+fn source_in(mut ctx: HirCtx, ts: &str) -> String {
     if let Err(errors) = to_hir(ts, FileId(0), &mut ctx) {
         panic!("HIR lowering failed: {errors:?}");
     }
@@ -320,6 +338,7 @@ mod fetch_types_tests;
 mod function_identity_tests;
 mod function_semantics_tests;
 mod generic_call_site_tests;
+mod generic_member_tests;
 mod generics_tests;
 mod host_constructor_and_iteration_tests;
 mod host_override_tests;
@@ -342,6 +361,7 @@ mod representation_plan_tests;
 mod reserved_name_tests;
 mod runtime_demand_tests;
 mod runtime_manifest_tests;
+mod self_holding_tests;
 mod snapshot_family_tests;
 mod snapshot_tests;
 mod static_call_arg_precedence_tests;
@@ -358,4 +378,5 @@ mod union_arm_fit_tests;
 mod union_callback_arm_lift_tests;
 mod union_element_read_tests;
 mod union_type_param_scope_tests;
+mod viewed_handle_tests;
 mod weak_receiver_tests;

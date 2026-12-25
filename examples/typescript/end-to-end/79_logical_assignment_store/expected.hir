@@ -58,7 +58,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #18: SmeltRecordafe31d233aec0610 = %2
     #19: Float = #18.field
     #20: Float = 5.0
-    #21: Float = block BlockId(2)
+    #21: Float = block BlockId(5)
     #22: String = "field: "
     #23: Float = %3
     #24: String = primitive_cast_string #23
@@ -76,7 +76,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #36: String = "a"
     #37: Float = #35[#36]
     #38: Float = 5.0
-    #39: Float = block BlockId(3)
+    #39: Float = block BlockId(9)
     #40: String = "element: "
     #41: Float = %5
     #42: String = primitive_cast_string #41
@@ -129,8 +129,8 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #89: Float = #88.field
     #90: Float = #88.field
     #91: Float = 0.0
-    #92: Bool = NotEq #90, #91
-    #93: Bool = numeric_is_nan #90
+    #92: Bool = NotEq #89, #91
+    #93: Bool = numeric_is_nan #89
     #94: Bool = Not #93
     #95: Bool = And #92, #94
     #96: Bool = Not #95
@@ -324,7 +324,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     s15: #70 = #71
     s16: #72 = #61
     s17: let %7: Float
-    s18: if #67 then BlockId(4) else BlockId(5)
+    s18: if #67 then BlockId(15) else BlockId(16)
     s19: let %9: Float = #73
     s20: #84
     s21: let %10: SmeltRecordafe31d233aec0610 = #87
@@ -333,7 +333,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     s24: #99 = #100
     s25: #101 = #89
     s26: let %11: Float
-    s27: if #96 then BlockId(6) else BlockId(7)
+    s27: if #96 then BlockId(20) else BlockId(21)
     s28: let %13: Float = #102
     s29: #114
     s30: let %14: Dict<String, Leaf> = #115
@@ -342,7 +342,7 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     s33: #125 = #126
     s34: #127 = #118
     s35: let %15: Leaf
-    s36: if #121 then BlockId(8) else BlockId(9)
+    s36: if #121 then BlockId(25) else BlockId(26)
     s37: let %17: Leaf = #128
     s38: #141
     s39: let %19: Leaf = #149
@@ -350,38 +350,38 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     s41: #151 = #152
     s42: #153 = #144
     s43: let %18: Leaf
-    s44: if #147 then BlockId(10) else BlockId(11)
+    s44: if #147 then BlockId(30) else BlockId(31)
     s45: let %20: Leaf = #154
     s46: #167
     s47: let %21: Dict<String, Float> = #168
     s48: let %22: Float = #175
     s49: #171 = #176
-    s50: if #174 then BlockId(12)
+    s50: if #174 then BlockId(35)
     s51: #191
     s52: let %23: Dict<String, Float> = #192
     s53: let %24: Float = #198
     s54: #195 = #199
-    s55: if #197 then BlockId(13)
+    s55: if #197 then BlockId(40)
     s56: #207
     s57: let %25: Dict<String, Float> = #210
     s58: let %26: Float = #216
     s59: #213 = #217
-    s60: if #215 then BlockId(14)
+    s60: if #215 then BlockId(44)
     s61: #225
     s62: let %27: Optional<Float> = #226
     s63: let %28: Float = #230
     s64: #227 = #231
-    s65: if #229 then BlockId(15)
+    s65: if #229 then BlockId(47)
     s66: #237
     s67: let %29: SmeltRecord4c1fc0a993eec0c2 = #238
     s68: let %30: Float = #243
     s69: #240 = #244
-    s70: if #242 then BlockId(16)
+    s70: if #242 then BlockId(50)
     s71: #251
     s72: let %31: Float = #252
     s73: let %32: Float = #260
     s74: #253 = #261
-    s75: if #259 then BlockId(17)
+    s75: if #259 then BlockId(53)
     s76: #267
 
 interned types

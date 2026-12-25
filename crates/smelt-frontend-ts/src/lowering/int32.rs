@@ -847,7 +847,7 @@ impl ModuleBuilder<'_> {
             self.ctx
                 .krate
                 .types
-                .intern(Type::Optional(float, smelt_hir::Absence::Undefined))
+                .intern(Type::Optional(float, Absence::Undefined))
         } else {
             float
         };
@@ -1972,7 +1972,7 @@ impl ModuleBuilder<'_> {
             self.ctx
                 .krate
                 .types
-                .intern(Type::Optional(int32, smelt_hir::Absence::Undefined))
+                .intern(Type::Optional(int32, Absence::Undefined))
         } else {
             int32
         };
@@ -2781,6 +2781,21 @@ impl ModuleBuilder<'_> {
                 keep.insert(*operand);
                 if *op == PrimitiveCastOp::ToInt32 {
                     keep.insert(ExprId(u32::try_from(index).unwrap_or(u32::MAX)));
+                }
+            }
+            // What answers with one of its parts converts as a whole: its parts
+            // are not read here.
+            if int32_slot(&self.ctx.krate.types, expr.ty).is_some() {
+                match expr.kind {
+                    ExprKind::Conditional {
+                        then_expr,
+                        else_expr,
+                        ..
+                    } => keep.extend([then_expr, else_expr]),
+                    ExprKind::Block(block) => {
+                        keep.extend(body.blocks.get(block.0 as usize).and_then(|held| held.tail));
+                    }
+                    _ => {}
                 }
             }
         }

@@ -210,6 +210,9 @@ pub(crate) struct InspectedInstance {
     /// The subclasses whose cell a base class's handle can hold, each drawn as
     /// itself.
     pub subclasses: Vec<InspectedSubclass>,
+    /// The statements by which the instance converts itself under a format
+    /// directive (`FunctionEmitter::own_conversion_text`).
+    pub conversions: String,
 }
 
 /// The container an instance holds ([`InspectedInstance`]).
@@ -238,6 +241,7 @@ impl InspectedInstance {
             tag: None,
             contents: None,
             subclasses: Vec::new(),
+            conversions: String::new(),
         }
     }
 
@@ -247,13 +251,9 @@ impl InspectedInstance {
         let constructor = &self.constructor;
         let tag = self.tag.as_deref().unwrap_or("JsString::new()");
         if let Some(contents) = &self.contents {
-            let inspectors = contents
-                .inspectors
-                .iter()
-                .map(|inspector| format!(", &{inspector}"))
-                .collect::<String>();
+            let inspectors = contents.inspectors.join(", &");
             return format!(
-                "{}(&{receiver}.{}, &SmeltInspectedInstance {{ constructor: {constructor}, tag: &{tag}, properties: &entries }}, ctx, depth, {own_id}{inspectors})",
+                "{}(&{receiver}.{}, &SmeltInspectedInstance {{ constructor: {constructor}, tag: &{tag}, properties: &entries }}, ctx, depth, {own_id}, &{inspectors})",
                 contents.helper, contents.rust_name
             );
         }
@@ -336,7 +336,11 @@ pub(crate) fn struct_impl_text(
     } else {
         "self"
     };
-    let mut text = format!("\n{}", instance.as_subclass_text(generics));
+    let mut text = format!(
+        "\n{}{}",
+        instance.as_subclass_text(generics),
+        instance.conversions
+    );
     if live {
         text.push_str("        if smelt_live_is_open(&self.0) { return SmeltInspect::smelt_inspect(&IntoSmeltUnknown::into_smelt_unknown(self.clone()), ctx, depth); }\n");
     }
@@ -360,9 +364,7 @@ pub(crate) fn struct_impl_text(
             ));
         }
         for (index, getter) in found.getters.iter().enumerate() {
-            text.push_str(&format!(
-                "        let smelt_lent_{index} = self.0.{getter}();\n"
-            ));
+            text.push_str(&format!("        let smelt_lent_{index} = {getter};\n"));
         }
     }
     if identity.is_some() && view.is_none() {
@@ -370,7 +372,9 @@ pub(crate) fn struct_impl_text(
     }
     // Where a field is read: the record's own, or lent by the view.
     let place_of = |index: usize, field: &InspectField| {
-        if view.is_some() {
+        if view.is_some() && field.accessor {
+            format!("smelt_lent_{index}")
+        } else if view.is_some() {
             format!("(*smelt_lent_{index})")
         } else {
             format!("{receiver}.{}", field.rust_name)
@@ -430,7 +434,7 @@ pub(crate) fn struct_impl_text(
                 format!("&{read}")
             };
             let guard = if field.skip_when_absent {
-                format!("if !matches!({read}, SmeltAccessor::Value(None)) ")
+                format!("if {read}.is_present() ")
             } else {
                 String::new()
             };

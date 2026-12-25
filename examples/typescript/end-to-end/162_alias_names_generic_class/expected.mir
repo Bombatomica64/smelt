@@ -52,7 +52,7 @@ fn main (FuncId(4)) -> None
   bb3:
     %3 = call fn1(move %2) -> bb4
   bb4:
-    %4 = call @console_log(move %1, move %3) -> bb5
+    %4 = call @console_log_format(move %1, move %3) -> bb5
   bb5:
     return undefined
 

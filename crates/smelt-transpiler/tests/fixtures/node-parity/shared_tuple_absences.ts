@@ -1,0 +1,28 @@
+type T3 = [string, number | null, string | undefined];
+const t: T3 = ["a", null, "u"];
+const u = t;
+t[1] = 5; t[2] = undefined;
+console.log(u, u[1], u[2], JSON.stringify(u), u === t);
+if (u[1] !== null) { u[1]++; console.log(u[1] + 1); }
+t[1] = null;
+console.log(u[1] === null, u[2] === undefined, u[1] ?? "none", u[0].toUpperCase(), u[0] + "b");
+if (u[1] !== null) console.log(u[1] + 1); else console.log("null");
+const [a, b, c] = u;
+console.log(a, b, c);
+const [d, , f = "f"] = u;
+console.log(d.length, f.length);
+const g: [string | null, number] = [null, 1];
+const h = g;
+h[1]++; h[1] += 2;
+const before = g[1]++;
+console.log(g[1] + 1, before + 1, h[0]);
+const [name, count] = h;
+console.log(name === null ? "no name" : name.length, count + 1);
+h[0] = "xy";
+console.log(g[0]?.length, h);
+const i: [string | null, string | null] = ["x", null];
+const j = i;
+i[1] = "y";
+console.log(j[1]?.length, j, j[0] + "!");
+j.length = 0 as 2;
+console.log(i[0], i[0] === undefined);

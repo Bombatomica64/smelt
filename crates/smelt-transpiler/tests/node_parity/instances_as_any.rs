@@ -1,0 +1,88 @@
+//! Class instances, and objects of one value type, seen from the untyped side:
+//! `any` and `unknown` hold the object itself, never a copy of it.
+
+use crate::common::{TestResult, ensure};
+use crate::verified_program;
+
+/// What a method writes is read through `any`, and what is written through
+/// `any` is read by a method: fields, inherited and private ones, a getter, an
+/// arrow property, properties the class does not declare.
+///
+/// Type preservation, on the same source: the fields keep their types.
+#[test]
+fn instance_methods_through_any() -> TestResult {
+    let program = verified_program("instance_methods_through_any", &[])?;
+    ensure(
+        program.contains("rows: SmeltList<f64>"),
+        "the instance's list is not typed",
+    )
+}
+
+/// Key listing, `in`, spread, `Object.assign`, `delete`, `for..in`, a computed
+/// key, a `Map` key and a replaced method.
+#[test]
+fn instance_properties_through_any() -> TestResult {
+    verified_program("instance_properties_through_any", &[]).map(drop)
+}
+
+/// A setter runs when the untyped side writes, inherited and overridden ones
+/// too; a property with a getter alone keeps its value.
+#[test]
+fn instance_accessors_through_any() -> TestResult {
+    verified_program("instance_accessors_through_any", &[]).map(drop)
+}
+
+/// Instances of generic, derived and abstract classes, and one that holds
+/// itself.
+#[test]
+fn derived_instances_through_any() -> TestResult {
+    verified_program("derived_instances_through_any", &[]).map(drop)
+}
+
+/// A list or dictionary of functions a method stored is called from the untyped
+/// side, and a function the untyped side adds is called by a method.
+#[test]
+fn instance_callbacks_through_any() -> TestResult {
+    verified_program("instance_callbacks_through_any", &[]).map(drop)
+}
+
+/// An array, dictionary, `Map` or `Set` made by untyped code and stored in a
+/// typed field stays one object with its field.
+#[test]
+fn instance_containers_through_any() -> TestResult {
+    verified_program("instance_containers_through_any", &[]).map(drop)
+}
+
+/// An object whose properties share one type, passed through `any` or through
+/// the bound of a type parameter: the callee writes the caller's object.
+#[test]
+fn dictionary_through_any() -> TestResult {
+    verified_program("dictionary_through_any", &[]).map(drop)
+}
+
+/// `delete` through `any` takes a field from the instance itself: a typed read,
+/// `in`, `Object.keys`, a spread, JSON and `console.log` all miss it, through
+/// every other holder too, and one written again comes last.
+#[test]
+fn untyped_delete_reaches_instance() -> TestResult {
+    verified_program("untyped_delete_reaches_instance", &[]).map(drop)
+}
+
+/// Rule: a spread, `Object.assign` and an object rest copy the own properties of an
+/// instance into a plain object.
+///
+/// Behaviour, against Node: the copy of an instance, typed or behind `any`, of a
+/// subclass and of an object with a prototype has no class name when it is printed, alone
+/// and beside a text, has `Object.prototype`, is not the instance, and has none of its
+/// methods and getters.
+#[test]
+fn copied_instances() -> TestResult {
+    verified_program("copied_instances", &[]).map(drop)
+}
+
+/// An instance taken out of an untyped object at its class type is the instance
+/// the object holds: a method's write to a list and to a number both land there.
+#[test]
+fn typed_handle_on_untyped_instance() -> TestResult {
+    verified_program("typed_handle_on_untyped_instance", &[]).map(drop)
+}

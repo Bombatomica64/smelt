@@ -1001,20 +1001,20 @@ fn kept_reads(uses: &Uses<'_>, blocks: &[BasicBlock]) -> Vec<KeptRead> {
     let mut found = Vec::new();
     for (block, own) in blocks.iter().enumerate() {
         for (at, statement) in own.statements.iter().enumerate() {
-            let mut read = Vec::new();
+            let mut operands = Vec::new();
             statement.reads(|one| {
                 if let crate::Read::Operand(operand) = one {
-                    read.push(operand.clone());
+                    operands.push(operand.clone());
                 }
             });
-            let read: Vec<&Operand> = read.iter().collect();
+            let read: Vec<&Operand> = operands.iter().collect();
             let taken = uses.wholly_taken(&read, &uses.statement_slots(statement));
             found.extend(taken.into_iter().map(|place| (block, Some(at), place)));
         }
         if let Some(terminator) = &own.terminator {
-            let mut read = Vec::new();
-            terminator.reads(|operand| read.push(operand.clone()));
-            let read: Vec<&Operand> = read.iter().collect();
+            let mut operands = Vec::new();
+            terminator.reads(|operand| operands.push(operand.clone()));
+            let read: Vec<&Operand> = operands.iter().collect();
             let taken = uses.wholly_taken(&read, &uses.terminator_slots(terminator));
             found.extend(taken.into_iter().map(|place| (block, None, place)));
         }
@@ -1060,15 +1060,15 @@ fn read_erased(
             dest: view,
             value: Rvalue::Use(Operand::Copy(Place::Local(*base))),
         };
-        if let Some(at) = at {
-            if let Some(statement) = own.statements.get_mut(at) {
+        if let Some(position) = at {
+            if let Some(statement) = own.statements.get_mut(position) {
                 statement.reads_mut(|one| {
                     if let crate::ReadMut::Operand(operand) = one {
                         moved(operand);
                     }
                 });
             }
-            own.statements.insert(at, taken);
+            own.statements.insert(position, taken);
         } else {
             if let Some(terminator) = &mut own.terminator {
                 terminator.reads_mut(moved);

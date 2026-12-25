@@ -280,12 +280,6 @@ pub(crate) enum ConstCollectionValue {
     Expr(ExprKind),
     /// A JavaScript `null` represented as erased unknown.
     UnknownNull,
-    /// A JavaScript array represented as erased unknown.
-    UnknownArray,
-    /// A JavaScript object-like value represented as erased unknown.
-    UnknownObject,
-    /// A JavaScript function represented as erased unknown.
-    UnknownFunction,
 }
 
 /// Literal collection value visible to nested function bodies in the same module.
@@ -734,6 +728,19 @@ pub fn predeclare_type_declarations_with_facts(
     ctx: &mut HirCtx,
     ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
 ) -> Result<(), Vec<SmeltError>> {
+    predeclare_due_types(source, file_id, path, ctx, ts_facts, |_| true)
+}
+
+/// [`predeclare_type_declarations_with_facts`] for the aliases and interfaces
+/// whose place in the source `is_due`.
+fn predeclare_due_types(
+    source: &str,
+    file_id: FileId,
+    path: &str,
+    ctx: &mut HirCtx,
+    ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
+    is_due: impl Fn(std::ops::Range<u32>) -> bool,
+) -> Result<(), Vec<SmeltError>> {
     if is_generated_declaration_file(path, source) {
         return Ok(());
     }
@@ -764,7 +771,7 @@ pub fn predeclare_type_declarations_with_facts(
     // exporting module's rendering (see `predeclare_import_provenance`).
     builder.predeclare_import_provenance(&program);
     builder.predeclare_class_method_fields(&program);
-    builder.predeclare_type_alias_items(&program);
+    builder.predeclare_type_items(&program, is_due);
     // After the aliases: a call signature routinely names one of its own
     // module's aliases (`headers?: HeaderRecord`), and it must lower to the
     // same type the interface's full lowering will give it.
@@ -780,6 +787,40 @@ pub fn predeclare_type_declarations_with_facts(
     // The aliases lowered above are bindings an importer ordered before this
     // module already names.
     builder.publish_module_bindings(&[]);
+    Ok(())
+}
+
+/// [`predeclare_type_declarations_with_facts`] for each of `modules` (its path,
+/// its source and its file), in the order they lower.
+///
+/// A type may need one of a module that lowers after its own, by a type-only
+/// import or in an import cycle. It is predeclared again once that one is.
+///
+/// # Errors
+///
+/// Returns the path of the first module that is not valid TypeScript, with its
+/// parse diagnostics.
+pub fn predeclare_program_types(
+    modules: &[(&str, &str, FileId)],
+    ctx: &mut HirCtx,
+    ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
+) -> Result<(), (String, Vec<SmeltError>)> {
+    let order: Vec<ModuleKey> = modules
+        .iter()
+        .map(|(path, ..)| ctx.module_key(path))
+        .collect();
+    let rounds = ctx.module_graph.recursive_aliases().rounds_across(&order);
+    let most = order.iter().map(|module| rounds.of(module)).max();
+    for round in 0..most.unwrap_or_default() {
+        for (&(path, source, file_id), module) in modules.iter().zip(&order) {
+            if round < rounds.of(module) {
+                predeclare_due_types(source, file_id, path, ctx, ts_facts, |place| {
+                    round < rounds.within(module, place)
+                })
+                .map_err(|errors| (path.to_owned(), errors))?;
+            }
+        }
+    }
     Ok(())
 }
 
@@ -1293,6 +1334,16 @@ enum Stage {
     ClassShell,
 }
 
+/// What an initializer is lowered for (see
+/// `ModuleBuilder::initializer_lowering`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InitializerLowering {
+    /// Its value.
+    Value,
+    /// Its type alone.
+    TypeOnly,
+}
+
 /// How an empty object type literal (`{}`) lowers (see
 /// `ModuleBuilder::empty_literal_lowering`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1303,6 +1354,10 @@ enum EmptyLiteralLowering {
     /// literal, one JavaScript object of known, empty, layout.
     NoFieldRecord,
 }
+
+/// How text that spells a checker type names the list a shared tuple is stored
+/// as: `__SmeltSharedTuple<[A, B]>`.
+const SHARED_TUPLE: &str = "__SmeltSharedTuple";
 
 /// Where a type is written.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1328,7 +1383,7 @@ struct ModuleBuilder<'ctx> {
     checked_early_reads: HashSet<u32>,
     /// Which reads of this module's `var`s and uninitialized `let`s find them
     /// assigned (`absent_reads`).
-    assignment_proofs: absent_reads::AssignmentProofs,
+    assignment_proofs: AssignmentProofs,
     /// The reads of a module `var` or uninitialized `let` not proven assigned
     /// whose consumer has not yet handled the absent value
     /// (`Self::module_global_read`), by span start, span end and expression,
@@ -1345,6 +1400,10 @@ struct ModuleBuilder<'ctx> {
     /// owned-member probe lowered and kept (see
     /// [`stdlib::call_dispatch::KeptReceiver`]).
     kept_receivers: Vec<Option<stdlib::call_dispatch::KeptReceiver>>,
+    /// The built-in iterators made where a constant is declared and iterated
+    /// at the constant's one use, by where that use starts: the constant holds
+    /// the collection (`Self::collection_iterated_once`).
+    iterated_constants: HashMap<u32, Expr>,
     /// The `enum` whose member initializers are being folded, with the members
     /// folded so far: while it is set, a bare member name (`AB = A | B`) and a
     /// qualified self-reference (`AB = F.A | F.B`) inside any foldable
@@ -1373,11 +1432,14 @@ struct ModuleBuilder<'ctx> {
     /// property value of it). Everywhere else `{}` is the open type every
     /// non-nullish value satisfies.
     empty_literal_lowering: EmptyLiteralLowering,
-    /// The object types of this module on the cycle of a recursive alias, by
-    /// where they start (`crate::recursive_aliases`).
-    recursive_literals: HashMap<u32, crate::recursive_aliases::RecursiveLiteral>,
+    /// The object types and intersections of this module on the cycle of a
+    /// recursive alias, by where they start and end (`crate::recursive_aliases`).
+    recursive_literals: HashMap<(u32, u32), crate::recursive_aliases::RecursiveLiteral>,
     /// Where the type being lowered is written.
     type_origin: TypeOrigin,
+    /// The intersections of records being combined, outermost first
+    /// (`lowering::ty::annotations::record_intersections`).
+    open_intersections: Vec<ty::OpenIntersection>,
     /// Values of literal bindings that keep their dictionary for a key-set
     /// use, by the source span of the value, each with the binding's own
     /// record type: such a value is lowered as that record wherever it lands
@@ -1404,6 +1466,10 @@ struct ModuleBuilder<'ctx> {
     /// ambient-global resolution path FIRST and only fall back to the declared
     /// type when the target profile models no such global.
     ambient_value_declarations: HashSet<String>,
+    /// `TypeOnly` while an initializer is lowered only for its type
+    /// (`unannotated_global_type`), before the module's bindings have their
+    /// slots: a binding it reads answers its recorded type.
+    initializer_lowering: InitializerLowering,
     /// Module-level `let`/`var` bindings lifted to mutable globals, mapped to
     /// their HIR item id. Reads of these names lower to `GlobalGet` and writes
     /// to `GlobalSet` instead of the const-inline or local-assignment paths.

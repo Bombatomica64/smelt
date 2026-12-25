@@ -298,7 +298,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Optional(inner, _)) => {
                 let optional = self.operand_expr(list)?;
                 (
-                    optional.postfix(super::absent_value::PRESENT_AFTER_NARROWING),
+                    optional.postfix(absent_value::PRESENT_AFTER_NARROWING),
                     *inner,
                 )
             }
@@ -1202,6 +1202,45 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// `delete list[index]`: the slot takes the value a gap holds
+    /// ([`Self::element_missing_value`]). A number no slot has (negative, with a
+    /// fraction, `NaN`, past the end) names a property the list does not have.
+    pub(super) fn list_vacate_expr(
+        &self,
+        list: &Operand,
+        index: &Operand,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(&Type::List(item_ty)) = self.mir.types.get(self.operand_ty(list)?) else {
+            return Err(EmitError::new("delete receiver must be a list"));
+        };
+        let receiver =
+            if let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) = list {
+                self.local_value(*local)?
+            } else {
+                self.operand_expr(list)?
+            };
+        let hole = self.element_missing_value(item_ty)?;
+        // A linked view of the list is kept in step by `set_index`.
+        let store = if self.context.demand().has(Need::LinkedLists) && !receiver.is_plain_vec() {
+            format!(
+                "{receiver}.set_index(smelt_slot, {hole}, || unreachable!(\"the slot is in the list\"));",
+                receiver = receiver.tight(),
+                hole = hole.delimited()
+            )
+        } else {
+            format!(
+                "let smelt_hole = {hole}; {list_mut}[smelt_slot] = smelt_hole;",
+                hole = hole.delimited(),
+                list_mut = list_write_expr(&receiver).tight()
+            )
+        };
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_index: f64 = {index}; let smelt_slot = smelt_index as usize; if smelt_index >= 0.0 && smelt_index.fract() == 0.0 && smelt_slot < {receiver}.len() {{ {store} }} true }}",
+            index = self.operand_expr(index)?.delimited(),
+            receiver = receiver.tight()
+        )))
+    }
+
     /// Converts an array fill operation to Rust text.
     pub(super) fn list_fill_expr(
         &self,
@@ -1343,8 +1382,13 @@ impl FunctionEmitter<'_> {
         if !matches!(self.mir.types.get(list_ty), Some(Type::List(_)))
             && matches!(self.mir.types.get(dest_ty), Some(Type::List(_)))
         {
-            let read =
-                self.extract_rendered(&self.operand_expr(list)?, dest_ty, &self.render_scope())?;
+            // A container of functions has no impl that erases it.
+            let source = if self.holds_bare_function(list_ty) {
+                self.erase(list)?
+            } else {
+                self.operand_expr(list)?
+            };
+            let read = self.extract_rendered(&source, dest_ty, &self.render_scope())?;
             return Ok(RustExpr::atom(format!(
                 "SmeltList::fresh_copy(&{})",
                 read.delimited()
@@ -1399,10 +1443,9 @@ impl FunctionEmitter<'_> {
         // handle holds it (`into_owned_vec`).
         let items_text = match self.owned_last_list_handle(list)? {
             Some(owned) => format!("{}.into_owned_vec()", owned.tight()),
-            None => format!(
-                "{}.clone()",
-                list_read_expr(&self.operand_borrow_expr(list)?).tight()
-            ),
+            None => list_read_expr(&self.operand_borrow_expr(list)?)
+                .cloned_value()
+                .into_string(),
         };
         let index_text = format!("({})", self.operand_expr(index)?.delimited());
         let value_text = self.value_at_type(value, *item_ty)?;
@@ -1730,7 +1773,7 @@ impl FunctionEmitter<'_> {
                     Some(Type::Optional(inner, _))
                         if self.mir.types.get(*inner) == Some(&Type::Float) =>
                     {
-                        Ok(text.postfix(".clone().unwrap_or(1.0)"))
+                        Ok(text.cloned_value().postfix(".unwrap_or(1.0)"))
                     }
                     Some(Type::Float) => Ok(text),
                     _ => Err(EmitError::new("array flat depth must be numeric")),

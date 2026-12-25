@@ -197,15 +197,20 @@ macro_rules! op_group_transcribed {
                 value: opt,
                 /// Protocol method used for this resumption.
                 kind: [$crate::GeneratorResumeKind],
+                /// Whether the iterator is one of the language's own, an array's,
+                /// a `Map`'s or a `Set`'s, known where it is stepped.
+                builtin: [bool],
             }
                 // The generator's body may throw, and a `try` around the
-                // `.next()` that resumed it must see the throw.
-                fallible(true)
+                // `.next()` that resumed it must see the throw. A built-in
+                // iterator runs no program code, so its step cannot.
+                fallible(!*builtin)
                 call(format!("@generator_{kind:?}"))
                 => (
-                    value.map_or_else(
-                        || format!("{kind:?} {generator}"),
-                        |value| format!("{kind:?} {generator} with {value}"),
+                    format!(
+                        "{kind:?} {generator}{}{}",
+                        value.map_or_else(String::new, |value| format!(" with {value}")),
+                        if *builtin { " builtin" } else { "" },
                     )
                 );
             /// Drain a synchronous generator into a fresh list (`[...gen]`,
@@ -214,24 +219,29 @@ macro_rules! op_group_transcribed {
             GeneratorCollect {
                 /// Generator handle to drain.
                 generator: one,
+                /// [`GeneratorNext`](Self::GeneratorNext)'s `builtin`.
+                builtin: [bool],
             }
-                fallible(true)
+                fallible(!*builtin)
                 call("@generator_collect".to_owned())
-                => (format!("generator_collect {generator}"));
+                => (format!("generator_collect {generator}{}", if *builtin { " builtin" } else { "" }));
             /// Take up to `count` values from a synchronous generator into a
             /// fresh list, then close it (`IteratorClose`, its `return()`):
             /// array destructuring without a rest element (`const [a, b] =
             /// it`) reads only the elements it binds. A throw from the body or
-            /// from the close reaches the enclosing `try`.
+            /// from the close reaches the enclosing `try`. A built-in iterator
+            /// has no `return()`: it stays open, and a later read goes on.
             GeneratorTake {
                 /// Generator handle to take from.
                 generator: one,
                 /// How many values the pattern binds.
                 count: [usize],
+                /// [`GeneratorNext`](Self::GeneratorNext)'s `builtin`.
+                builtin: [bool],
             }
-                fallible(true)
+                fallible(!*builtin)
                 call("@generator_take".to_owned())
-                => (format!("generator_take {generator} {count}"));
+                => (format!("generator_take {generator} {count}{}", if *builtin { " builtin" } else { "" }));
             /// A hand-written iterator object as the generator carrier
             /// (`SmeltGenerator::from_protocol`): each resume command calls the
             /// iterator's own protocol method, so `next(v)`, `return(v)` and
@@ -334,6 +344,41 @@ macro_rules! op_group_transcribed {
             /// methods). Nothing reads the placeholder.
             MethodPlaceholder
                 => ("method_placeholder".to_owned());
+            /// The getter or the setter of a property of an object literal: a
+            /// value of the record's accessor field
+            /// (`Crate::accessor_fields`), either in the literal itself or
+            /// stored into it right after.
+            ///
+            /// It states what the function is for. A property can hold a
+            /// function VALUE of the same signature (`{ v: () => 5 }` beside
+            /// `{ get v() { return 5; } }`), so its type cannot tell.
+            AccessorFunction {
+                /// Which half of the property it is.
+                half: [$crate::AccessorHalf],
+                /// The function type of that half: `() => T` or `(value: T) => void`
+                /// for a field of type `T`.
+                slot: (ty),
+                /// The function.
+                function: one,
+            }
+                => (format!("accessor_{half} {function} : {slot}"));
+            /// Run the accessor of a property about to be written.
+            ///
+            /// Its setter takes the value; a property with only a getter throws.
+            /// Answers whether the property holds a value instead: the write is
+            /// then still to be made. MIR lowering puts this before such a write
+            /// inside a `try` (`lower::passes::erased_reads`), so that the throw
+            /// has the handler's unwind edge.
+            AccessorSet {
+                /// The object written to.
+                receiver: one,
+                /// The property.
+                field: (sym "field"),
+                /// The value written.
+                value: one,
+            }
+                side_effect(true)
+                => (format!("accessor_set {receiver}.{field} = {value}"));
             /// Check the current receiver before a Promise static creates a
             /// capability. Primitive receivers, non-constructors and constructors
             /// that fail to provide the resolving functions throw a `TypeError`.
@@ -1651,6 +1696,15 @@ macro_rules! op_group_transcribed {
             }
                 fresh(true)
                 => (format!("list_with_capacity {capacity}{}", if *capacity_checked { " checked" } else { "" }));
+            /// The length of `new Array(length)`: `length` itself, or the
+            /// `RangeError` for one that no array has. No frontend produces it:
+            /// MIR's `IntegerRange` splits it from a checked allocation, for the
+            /// loops that count up to it.
+            ArrayLength {
+                /// Numeric length source.
+                length: one @READ,
+            }
+                => (format!("array_length {length}"));
             /// Build a list by invoking a mapper for indexes from zero to length.
             ListFromLengthMap {
                 /// Numeric length source.
@@ -1734,32 +1788,17 @@ macro_rules! op_group_transcribed {
             }
                 mutates(Some(list))
                 => (format!("list_resize {list}, {length}{}", if *length_checked { " checked" } else { "" }));
-            /// Fill a list range with one value.
-            ListFill {
+            /// Empty one slot of a list (`delete xs[i]`): the slot holds what a
+            /// store past the end leaves in a gap, the length stays, and an
+            /// index the list does not have changes nothing. Answers `true`.
+            ListVacate {
                 /// List value to mutate.
-                list: one @ALIAS_MUT,
-                /// Value to assign.
-                value: one @STORED,
-                /// Inclusive start index, or omitted for zero.
-                start: opt,
-                /// Exclusive end index, or omitted for collection length.
-                end: opt,
+                list: one @RECV_MUT,
+                /// The number of the slot.
+                index: one @READ,
             }
                 mutates(Some(list))
-                => (format!("list_fill {}, {}, {}, {}", list, value, opt(&start), opt(&end)));
-            /// Copy a range inside a list.
-            ListCopyWithin {
-                /// List value to mutate.
-                list: one @ALIAS_MUT,
-                /// Target index.
-                target: one,
-                /// Source start index.
-                start: one,
-                /// Source end index, or omitted for collection length.
-                end: opt,
-            }
-                mutates(Some(list))
-                => (format!("list_copy_within {}, {}, {}, {}", list, target, start, opt(&end)));
+                => (format!("list_vacate {list}, {index}"));
             /// Return a copied list with one replaced item.
             ListWith {
                 /// List value to copy.
@@ -1889,13 +1928,6 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call("@list_index".to_owned())
                 => (format!("list_index {list}, {item}"));
-            /// Consume the first list item and return a JavaScript iterator-result object.
-            ListNext {
-                /// List value to mutate.
-                list: one @RECV_MUT,
-            }
-                mutates(Some(list))
-                => (format!("list_next {list}"));
             /// Test whether a tuple contains an item.
             TupleContains {
                 /// Tuple value to search in.
@@ -2135,8 +2167,11 @@ macro_rules! op_group_transcribed {
                 collection: one,
                 /// The position the walk is at.
                 after: opt,
+                /// Whether the loop is proven to leave the collection as it is.
+                /// Its places in the storage are then the positions.
+                unwritten: [bool],
             }
-                => (match after { Some(after) => format!("collection_next set={set} {collection} after {after}"), None => format!("collection_next set={set} {collection}") });
+                => (format!("collection_next set={set}{} {collection}{}", if *unwritten { " unwritten" } else { "" }, after.map_or_else(String::new, |after| format!(" after {after}"))));
             /// `CollectionNext` for a loop over a Python `dict` or `set`, which
             /// raises `RuntimeError` when the collection changed size since the
             /// loop began, or (a `dict`) offers more keys than it had then.
@@ -2167,8 +2202,10 @@ macro_rules! op_group_transcribed {
                 collection: one,
                 /// The position, one that holds an entry.
                 index: one,
+                /// Whether the position is one of an `unwritten` walk.
+                unwritten: [bool],
             }
-                => (format!("collection_at {op} set={set} {collection}[{index}]"));
+                => (format!("collection_at {op} set={set}{} {collection}[{index}]", if *unwritten { " unwritten" } else { "" }));
             /// A live, single-pass iterator over a `Map` or `Set`
             /// (`map.keys()`, `set.values()`, `map.entries()`), typed as a
             /// generator of the collection's keys, values or entries.
@@ -2191,17 +2228,18 @@ macro_rules! op_group_transcribed {
             }
                 fresh(true)
                 => (format!("collection_iterator {op} set={set} checked={checked} {collection}"));
-            /// A live iterator over an array's elements (`arr[Symbol.iterator]()`),
-            /// typed as a generator of the element type: it reads the array by
-            /// position at each step, so it sees elements pushed after it was
-            /// made, as JavaScript's array iterator does. What an
-            /// `Iterable<T>` built from an array answers each time it is
-            /// iterated.
+            /// A live iterator over an array's positions, elements or pairs of
+            /// both (`arr.keys()`, `arr.values()`, `arr[Symbol.iterator]()`,
+            /// `arr.entries()`), typed as a generator of them: a position on the
+            /// array, which it reads at each step, so it sees elements pushed
+            /// after it was made, as JavaScript's array iterator does.
             ListIterator {
+                /// What a step answers.
+                op: [$crate::ListProjectionOp],
                 /// The array.
                 list: one,
             }
-                => (format!("list_iterator {list}"));
+                => (format!("list_iterator {op} {list}"));
             /// Split a string into a list of strings.
             StringSplit {
                 /// String value to split.
@@ -2278,6 +2316,15 @@ macro_rules! op_group_transcribed {
                 space: one @READ,
             }
                 => (format!("json_indent {text}, {space}"));
+            /// The text one argument of a `console` call has under a directive
+            /// of the call's format string.
+            ConsoleText {
+                /// The directive that takes the argument.
+                directive: [$crate::ConsoleDirective],
+                /// The argument.
+                value: one @READ,
+            }
+                => (format!("console_text %{} {value}", directive.letter()));
             /// Perform a blocking HTTP GET request and return response text.
             HttpGetText {
                 /// URL to request.
@@ -3630,6 +3677,7 @@ macro_rules! op_group_custom {
                 /// Call arguments.
                 args: many @CALLED,
             }
+                side_effect(true)
                 => (format!("{receiver}?.{method}{type_args}({})", args.join(", ")));
             /// Return an optional value's content or a fallback operand.
             OptionalCoalesce {
@@ -3696,6 +3744,32 @@ macro_rules! op_group_custom {
             }
                 mutates(Some(list))
                 => (format!("list_reverse {list}"));
+            /// Fill a list range with one value.
+            ListFill {
+                /// List value to mutate.
+                list: one @ALIAS_MUT,
+                /// Value to assign.
+                value: one @STORED,
+                /// Inclusive start index, or omitted for zero.
+                start: opt,
+                /// Exclusive end index, or omitted for collection length.
+                end: opt,
+            }
+                mutates(Some(list))
+                => (format!("list_fill {}, {}, {}, {}", list, value, opt(&start), opt(&end)));
+            /// Copy a range inside a list.
+            ListCopyWithin {
+                /// List value to mutate.
+                list: one @ALIAS_MUT,
+                /// Target index.
+                target: one,
+                /// Source start index.
+                start: one,
+                /// Source end index, or omitted for collection length.
+                end: opt,
+            }
+                mutates(Some(list))
+                => (format!("list_copy_within {}, {}, {}, {}", list, target, start, opt(&end)));
             /// Python's `del xs[start:end:step]`: removes, in place, the items
             /// at the positions `CPython`'s `slice.indices` picks (out-of-range
             /// bounds clamp, a zero step is a `ValueError`).

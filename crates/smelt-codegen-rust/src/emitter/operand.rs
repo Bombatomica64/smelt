@@ -157,7 +157,20 @@ impl FunctionEmitter<'_> {
                 {
                     return Ok(self.place_expr(place)?.cloned_value());
                 }
-                self.place_expr(place)
+                let moved = self.place_expr(place)?;
+                Ok(
+                    if matches!(place, Place::Local(_))
+                        && !self.place_type_is_copy_scalar(place)?
+                        && !matches!(
+                            self.mir.types.get(self.place_ty(place)?),
+                            Some(Type::Function(_))
+                        )
+                    {
+                        moved.given_up()
+                    } else {
+                        moved
+                    },
+                )
             }
             Operand::Const(constant) => Ok(constant_expr(constant, self.indexes_utf16())),
         }
@@ -206,7 +219,7 @@ impl FunctionEmitter<'_> {
     /// capture, a closure parameter spelled `name: &T`, or a function
     /// parameter passed `&mut` (`parameter_needs_mutable_reference`). MIR may
     /// move a parameter at its last use; such a binding still has to copy.
-    fn local_binding_is_borrowed(&self, place: &Place) -> Result<bool, EmitError> {
+    pub(super) fn local_binding_is_borrowed(&self, place: &Place) -> Result<bool, EmitError> {
         let Place::Local(local) = place else {
             return Ok(false);
         };

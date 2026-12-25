@@ -166,6 +166,7 @@ impl FunctionEmitter<'_> {
                         | Type::Optional(..)
                 )
             ) || self.is_erased_class_type(*inner)
+                || self.is_record_of_builtin_members(*inner)
             {
                 let inner_text = self.rvalue_expr_for_dest(value, *inner)?;
                 return Ok(RustExpr::chain(format!(
@@ -201,7 +202,11 @@ impl FunctionEmitter<'_> {
                 inner = inner.delimited()
             )));
         }
-        if self.has_dynamic_shape(dest_ty) {
+        // An array at a record type (`count([1, 2])` with `value: { length:
+        // number }`) is read member by member, as a bound array is
+        // (`builtin_value_at_record`).
+        let at_record = self.is_record_of_builtin_members(dest_ty);
+        if at_record || self.has_dynamic_shape(dest_ty) {
             let items_text = RustExpr::from(
                 items
                     .iter()
@@ -210,6 +215,9 @@ impl FunctionEmitter<'_> {
                     .join(", "),
             );
             let erased = self.erase_array_expr(&items_text)?;
+            if at_record {
+                return self.extract_rendered(&erased, dest_ty, &self.render_scope());
+            }
             // A concrete-union destination rebuilds the tagged union from
             // the erased array.
             if self.concrete_union_members(dest_ty).is_some() {
@@ -559,6 +567,17 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// The storage of `field` of a new instance of `class` holding `value`: an
+    /// instance owns every field it declares, one without a value too, so one
+    /// stored with its presence starts present.
+    fn constructed_field(&self, class: Symbol, field: &MirField, value: RustExpr) -> RustExpr {
+        if crate::presence_storage::is_presence_field(self.mir, class, field.name) {
+            crate::presence_storage::present_expr(&value)
+        } else {
+            value
+        }
+    }
+
     /// A class instance built from its field initializers.
     pub(super) fn struct_literal_expr(
         &self,
@@ -589,7 +608,8 @@ impl FunctionEmitter<'_> {
                     dest_ty,
                     &field,
                 )?;
-                let value = self.field_value_at_storage(at_slot_abi, dest_ty, &field)?;
+                let stored = self.field_value_at_storage(at_slot_abi, dest_ty, &field)?;
+                let value = self.constructed_field(class, &field, stored);
                 parts.push(format!("{name}: {}", value.delimited()));
             } else {
                 // A default callback is spelled at the substituted field type;
@@ -603,7 +623,8 @@ impl FunctionEmitter<'_> {
                     )?
                     .into_string();
                 let at_slot_abi = self.record_field_value_at_slot_abi(default, dest_ty, &field)?;
-                let value = self.field_value_at_storage(at_slot_abi, dest_ty, &field)?;
+                let stored = self.field_value_at_storage(at_slot_abi, dest_ty, &field)?;
+                let value = self.constructed_field(class, &field, stored);
                 parts.push(format!("{name}: {}", value.delimited()));
             }
         }
@@ -778,10 +799,9 @@ impl FunctionEmitter<'_> {
             }
             let value = if let Some(entry_value) = literal_entries.get(source_name) {
                 // The literal's getter becomes the field's accessor; a plain
-                // value at an accessor field answers itself on every read.
-                if accessor
-                    && matches!(self.mir.types.get(self.operand_ty(entry_value)?), Some(Type::Function(getter)) if getter.params.is_empty())
-                {
+                // value at an accessor field, also a function value, answers
+                // itself on every read.
+                if accessor && self.is_literal_getter(entry_value) {
                     crate::accessor_prelude::getter_expr(&self.operand_expr(entry_value)?)
                 } else if accessor {
                     crate::accessor_prelude::constant_expr(
@@ -801,7 +821,7 @@ impl FunctionEmitter<'_> {
             } else if matches!(self.mir.types.get(field.ty), Some(Type::Optional(..))) {
                 let default = self.default_value(field.ty)?;
                 if accessor {
-                    crate::accessor_prelude::constant_expr(&default)
+                    crate::accessor_prelude::stored_expr(self.mir, &field, &default)
                 } else if self
                     .record_slot_abi_adapter(&default, dest_ty, &field)?
                     .is_some()

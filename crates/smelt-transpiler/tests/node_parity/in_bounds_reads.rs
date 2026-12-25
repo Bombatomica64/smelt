@@ -185,6 +185,23 @@ fn shrunk_indexes() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: stores in range by the length a list was made with,
+/// by a second counter, by the middle of two bounds and by a remainder, with
+/// lengths that are fractions, negative, `NaN`, `-0` and too large.
+#[test]
+fn in_range_stores() -> TestResult {
+    verified_program("in_range_stores", &[])?;
+    ensure_marks("in_range_stores", &[])
+}
+
+/// Behaviour, against Node: a store in range into a list that an `unknown[]`
+/// holds too is seen by both names.
+#[test]
+fn linked_list_stores() -> TestResult {
+    verified_program("linked_list_stores", &[])?;
+    ensure_marks("linked_list_stores", &[])
+}
+
 /// Checks how many reads and stores of each body of a fixture are proven in bounds. A body
 /// is named as the MIR text heads it: `fn NAME` or `closure ClosureId(N)`.
 fn ensure_marks(fixture: &str, expected: &[(&str, usize)]) -> TestResult {

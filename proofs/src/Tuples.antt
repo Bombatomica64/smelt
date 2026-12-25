@@ -1,0 +1,398 @@
+-- Which tuples a program can tell from a copy. A Rust tuple is copied where a JavaScript one is handed
+-- on, so a tuple type may be a Rust tuple only if no write (nor an identity test, nor a read at a computed
+-- index) ever goes to one of its values. `SharedTuples` in shared_tuples.rs collects the flows, from what
+-- holds a value to what holds it next, and the marks, what the program writes through. `reached` goes from
+-- the marks back along the flows. Here a value is followed the other way, by any number of flows in any order.
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb
+from smelt.Calls use At, here, there
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub data Step : Type 0 where
+  at : ℕ → Step  -- the element of a tuple at this position
+  any : Step  -- some element or member
+
+-- the steps to a value inside another, and whether everything further inside is meant too
+abbrev pub Path : Type 0
+Path = List Step × Bool
+
+pub data Holder : Type 0 where
+  tuple : ℕ → Holder  -- a tuple type, for all its values
+  place : ℕ → Path → Holder  -- what is there inside the value of a declaration
+
+abbrev pub Flow : Type 0
+Flow = Holder × Holder
+
+-- where a value is while the program runs: in a variable or property of a tuple type, or inside a declaration's
+-- value, each element or member on the way by its number
+pub data Spot : Type 0 where
+  typed : ℕ → Spot
+  inside : ℕ → List ℕ → Spot
+
+unfoldable pub takes : Step → ℕ → Bool
+takes (at m) n = eqb m n
+takes any n = true
+
+unfoldable pub covers : List Step → Bool → List ℕ → Bool
+covers [] b [] = true
+covers [] b (x ∷ c) = b
+covers (s ∷ p) b [] = false
+covers (s ∷ p) b (x ∷ c) = takes s x && covers p b c
+
+unfoldable pub stands : Holder → Spot → Bool
+stands (tuple t) (typed u) = eqb t u
+stands (tuple t) (inside d c) = false
+stands (place d p) (typed u) = false
+stands (place d p) (inside e c) = eqb d e && covers p.0 p.1 c
+
+-- one value handed on by a flow; from a place to a place everything inside it goes along
+pub data Moves : Holder → Holder → Spot → Spot → Type 0 where
+  retyped : {t u : ℕ} → Moves (tuple t) (tuple u) (typed t) (typed u)
+  stored : {t e : ℕ} {q : Path} (c : List ℕ) → covers q.0 q.1 c ≡ true
+      → Moves (tuple t) (place e q) (typed t) (inside e (c ++ []))
+  taken : {d u : ℕ} {p : Path} (c : List ℕ) → covers p.0 p.1 c ≡ true
+      → Moves (place d p) (tuple u) (inside d (c ++ [])) (typed u)
+  handed : {d e : ℕ} {p q : Path} (a b r : List ℕ) → covers p.0 p.1 a ≡ true → covers q.0 q.1 b ≡ true
+      → Moves (place d p) (place e q) (inside d (a ++ r)) (inside e (b ++ r))
+
+-- where the values made at the tuple type t can be
+pub data Holds (fs : List Flow) (t : ℕ) : Spot → Type 0 where
+  made : Holds fs t (typed t)
+  moved : {x y : Spot} {i : ℕ} {f : Flow} → Holds fs t x → At 0 i fs f → Moves f.0 f.1 x y → Holds fs t y
+
+-- `Step::meets`, `Path::after` and `Path::append`
+unfoldable pub meets : Step → Step → Bool
+meets any s = true
+meets (at m) any = true
+meets (at m) (at n) = eqb m n
+
+unfoldable pub after : List Step → Bool → List Step → Bool → Option Path
+after p b [] e = cond e (some ([], true)) (some (p, b))
+after [] b (s ∷ q) e = cond b (some ([], true)) none
+after (t ∷ p) b (s ∷ q) e = cond (meets t s) (after p b q e) none
+
+-- no more than n steps are named
+unfoldable pub short : ℕ → List Step → Bool → Path
+short n [] b = ([], b)
+short zero (s ∷ p) b = ([], true)
+short (suc n) (s ∷ p) b = (s ∷ (short n p b).0, (short n p b).1)
+
+unfoldable pub append : ℕ → List Step → Bool → Path → Path
+append n [] true r = ([], true)
+append n [] false r = short n r.0 r.1
+append zero (s ∷ p) b r = ([], true)
+append (suc n) (s ∷ p) b r = (s ∷ (append n p b r).0, (append n p b r).1)
+
+-- the values of the holder that are at the path r inside it: a tuple is a holder as a whole
+unfoldable pub within : ℕ → Holder → Path → Option Holder
+within n (tuple t) ([], b) = some (tuple t)
+within n (tuple t) (s ∷ p, b) = none
+within n (place d p) r = some (place d (append n p.0 p.1 r))
+
+unfoldable pub reach : ℕ → Holder → Option Path → Option Holder
+reach n h none = none
+reach n h (some r) = within n h r
+
+-- one step of `reached`: where the values that h stands for were before the flow
+unfoldable pub back : ℕ → Holder → Holder → Holder → Option Holder
+back n from (tuple t) (tuple u) = cond (eqb t u) (some from) none
+back n from (tuple t) (place d p) = none
+back n from (place e q) (tuple u) = none
+back n from (place e q) (place d p) = cond (eqb d e) (reach n from (after p.0 p.1 q.0 q.1)) none
+
+unfoldable pub same_step : Step → Step → Bool
+same_step any any = true
+same_step (at m) (at n) = eqb m n
+same_step any (at n) = false
+same_step (at m) any = false
+
+unfoldable pub same_steps : List Step → List Step → Bool
+same_steps [] [] = true
+same_steps (s ∷ p) (t ∷ q) = same_step s t && same_steps p q
+same_steps [] (t ∷ q) = false
+same_steps (s ∷ p) [] = false
+
+unfoldable pub same_bool : Bool → Bool → Bool
+same_bool true b = b
+same_bool false b = not b
+
+unfoldable pub same_holder : Holder → Holder → Bool
+same_holder (tuple t) (tuple u) = eqb t u
+same_holder (place d p) (place e q) = eqb d e && (same_steps p.0 q.0 && same_bool p.1 q.1)
+same_holder (tuple t) (place e q) = false
+same_holder (place d p) (tuple u) = false
+
+unfoldable pub member : Holder → List Holder → Bool
+member h [] = false
+member h (g ∷ gs) = same_holder h g || member h gs
+
+unfoldable pub add : Option Holder → List Holder → List Holder
+add none gs = gs
+add (some h) gs = cond (member h gs) gs (h ∷ gs)
+
+unfoldable pub listed : Option Holder → List Holder → Bool
+listed none gs = true
+listed (some h) gs = member h gs
+
+-- `reached`, by rounds. How the holders were found does not matter: `closed` checks them
+unfoldable pub before : ℕ → Flow → List Holder → List Holder → List Holder
+before n f [] gs = gs
+before n f (h ∷ hs) gs = add (back n f.0 f.1 h) (before n f hs gs)
+
+unfoldable pub round : ℕ → List Flow → List Holder → List Holder
+round n [] hs = hs
+round n (f ∷ fs) hs = before n f hs (round n fs hs)
+
+unfoldable pub reached : ℕ → ℕ → List Flow → List Holder → List Holder
+reached zero n fs ms = ms
+reached (suc k) n fs ms = round n fs (reached k n fs ms)
+
+unfoldable pub closed_under : ℕ → Flow → List Holder → List Holder → Bool
+closed_under n f [] gs = true
+closed_under n f (h ∷ hs) gs = listed (back n f.0 f.1 h) gs && closed_under n f hs gs
+
+unfoldable pub closed : ℕ → List Flow → List Holder → Bool
+closed n [] gs = true
+closed n (f ∷ fs) gs = closed_under n f gs gs && closed n fs gs
+
+unfoldable pub within_all : List Holder → List Holder → Bool
+within_all [] gs = true
+within_all (m ∷ ms) gs = member m gs && within_all ms gs
+
+pub data Answer : Type 0 where
+  value : Answer  -- a Rust tuple
+  shared : Answer  -- the one array it is
+
+unfoldable pub decide : ℕ → List Flow → List Holder → List Holder → ℕ → Answer
+decide n fs ms gs t = cond (within_all ms gs && (closed n fs gs && not (member (tuple t) gs))) value shared
+
+unfoldable pub judge : ℕ → ℕ → List Flow → List Holder → ℕ → Answer
+judge k n fs ms t = decide n fs ms (reached k n fs ms) t
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true b e = (refl, e)
+both false b e = absurd (grind_qf e)
+
+pair : (a b : Bool) → a ≡ true → b ≡ true → (a && b) ≡ true
+pair true b e f = f
+pair false b e f = absurd (grind_qf e)
+
+either : (a b : Bool) → (a || b) ≡ true → (P : Type 0) → (a ≡ true → P) → (b ≡ true → P) → P
+either true b e P f g = f refl
+either false b e P f g = g e
+
+same : (a b : ℕ) → eqb a b ≡ true → a ≡ b
+same a b e = grind e
+
+meets_at : (s t : Step) (x : ℕ) → takes s x ≡ true → takes t x ≡ true → meets s t ≡ true
+unfolding takes meets
+meets_at any t x e f = refl
+meets_at (at m) any x e f = refl
+meets_at (at m) (at n) x e f = grind (e, f)
+
+everything : (r : List ℕ) → covers [] true r ≡ true
+unfolding covers
+everything [] = refl
+everything (x ∷ r) = refl
+
+abbrev Found : Option Path → List ℕ → Type 0
+Found o r = (p : Path) × (o ≡ some p) × (covers p.0 p.1 r ≡ true)
+
+-- a value of the path p that is inside one of the path q is, inside it, where `after` says
+pub after_covers : (p : List Step) (b : Bool) (q : List Step) (e : Bool) (c r : List ℕ)
+    → covers q e c ≡ true → covers p b (c ++ r) ≡ true → Found (after p b q e) r
+unfolding after covers
+after_covers p b [] true c r = λ f g. (([], true), refl, everything r)
+after_covers p b [] false [] r = λ f g. ((p, b), refl, g)
+after_covers p b [] false (x ∷ c) r = λ f g. absurd (grind_qf f)
+after_covers p b (s ∷ q) e [] r = λ f g. absurd (grind_qf f)
+after_covers [] true (s ∷ q) e (x ∷ c) r = λ f g. (([], true), refl, everything r)
+after_covers [] false (s ∷ q) e (x ∷ c) r = λ f g. absurd (grind_qf g)
+after_covers (t ∷ p) b (s ∷ q) e (x ∷ c) r = λ f g.
+    subst (λ m. Found (cond m (after p b q e) none) r)
+      (sym (meets_at t s x (both (takes t x) (covers p b (c ++ r)) g).0 (both (takes s x) (covers q e c) f).0))
+      (after_covers p b q e c r (both (takes s x) (covers q e c) f).1 (both (takes t x) (covers p b (c ++ r)) g).1)
+
+-- a path that stops being named loses nothing
+short_covers : (n : ℕ) (p : List Step) (b : Bool) (r : List ℕ) → covers p b r ≡ true
+    → covers (short n p b).0 (short n p b).1 r ≡ true
+unfolding short covers
+short_covers n [] b r = λ f. f
+short_covers zero (s ∷ p) b r = λ f. everything r
+short_covers (suc n) (s ∷ p) b [] = λ f. absurd (grind_qf f)
+short_covers (suc n) (s ∷ p) b (x ∷ r) = λ f.
+    pair (takes s x) (covers (short n p b).0 (short n p b).1 r) (both (takes s x) (covers p b r) f).0
+      (short_covers n p b r (both (takes s x) (covers p b r) f).1)
+
+-- a value at r inside one of the path p is one of the longer path
+pub append_covers : (n : ℕ) (p : List Step) (b : Bool) (q : Path) (c r : List ℕ)
+    → covers p b c ≡ true → covers q.0 q.1 r ≡ true
+    → covers (append n p b q).0 (append n p b q).1 (c ++ r) ≡ true
+unfolding append covers
+append_covers n [] true q c r = λ f g. everything (c ++ r)
+append_covers n [] false q [] r = λ f g. short_covers n q.0 q.1 r g
+append_covers n [] false q (x ∷ c) r = λ f g. absurd (grind_qf f)
+append_covers zero (s ∷ p) b q c r = λ f g. everything (c ++ r)
+append_covers (suc n) (s ∷ p) b q [] r = λ f g. absurd (grind_qf f)
+append_covers (suc n) (s ∷ p) b q (x ∷ c) r = λ f g.
+    pair (takes s x) (covers (append n p b q).0 (append n p b q).1 (c ++ r)) (both (takes s x) (covers p b c) f).0
+      (append_covers n p b q c r (both (takes s x) (covers p b c) f).1 g)
+
+reflexive : (a : ℕ) → eqb a a ≡ true
+reflexive a = grind
+
+swapped : (a b : ℕ) → eqb a b ≡ true → eqb b a ≡ true
+swapped a b e = grind e
+
+covers_end : (p : List Step) (b : Bool) (c : List ℕ) → covers p b c ≡ true → covers p b (c ++ []) ≡ true
+unfolding covers
+covers_end p b [] = λ f. f
+covers_end [] b (x ∷ c) = λ f. f
+covers_end (s ∷ p) b (x ∷ c) = λ f.
+    pair (takes s x) (covers p b (c ++ [])) (both (takes s x) (covers p b c) f).0
+      (covers_end p b c (both (takes s x) (covers p b c) f).1)
+
+abbrev Known : Option Holder → Spot → Type 0
+Known o x = (g : Holder) × (o ≡ some g) × (stands g x ≡ true)
+
+-- a holder that stands for a value after a flow has one that stands for it before
+pub back_sound : (n : ℕ) (f g h : Holder) (x y : Spot) → Moves f g x y → stands h y ≡ true
+    → Known (back n f g h) x
+unfolding back within reach stands covers
+back_sound n f g (tuple w) x y (retyped {t = t} {u = u}) e =
+    subst (λ m. Known (cond m (some (tuple t)) none) (typed t)) (sym (swapped w u e))
+      (tuple t, refl, reflexive t)
+back_sound n f g (place w p) x y (retyped {t = t} {u = u}) e = absurd (grind_qf e)
+back_sound n f g (tuple w) x y (stored {t = t} {e = d} {q = q} c k) e = absurd (grind_qf e)
+back_sound n f g (place w p) x y (stored {t = t} {e = d} {q = q} c k) e =
+    subst (λ m. Known (cond m (reach n (tuple t) (after p.0 p.1 q.0 q.1)) none) (typed t))
+      (sym (both (eqb w d) (covers p.0 p.1 (c ++ [])) e).0)
+      (go (after p.0 p.1 q.0 q.1)
+        (after_covers p.0 p.1 q.0 q.1 c [] k (both (eqb w d) (covers p.0 p.1 (c ++ [])) e).1))
+  where
+    whole : (r : List Step) (b : Bool) → covers r b [] ≡ true → Known (within n (tuple t) (r, b)) (typed t)
+    whole [] b v = (tuple t, refl, reflexive t)
+    whole (s ∷ r) b v = absurd (grind_qf v)
+    go : (o : Option Path) → Found o [] → Known (reach n (tuple t) o) (typed t)
+    go o (r, l, v) = subst (λ m. Known (reach n (tuple t) m) (typed t)) (sym l) (whole r.0 r.1 v)
+back_sound n f g (tuple w) x y (taken {d = d} {u = u} {p = p} c k) e =
+    subst (λ m. Known (cond m (some (place d p)) none) (inside d (c ++ []))) (sym (swapped w u e))
+      (place d p, refl, pair (eqb d d) (covers p.0 p.1 (c ++ [])) (reflexive d) (covers_end p.0 p.1 c k))
+back_sound n f g (place w q) x y (taken {d = d} {u = u} {p = p} c k) e = absurd (grind_qf e)
+back_sound n f g (tuple w) x y (handed a b r k l) e = absurd (grind_qf e)
+back_sound n f g (place w q') x y (handed {d = d} {e = d'} {p = p} {q = q} a b r k l) e =
+    subst (λ m. Known (cond m (reach n (place d p) (after q'.0 q'.1 q.0 q.1)) none) (inside d (a ++ r)))
+      (sym (both (eqb w d') (covers q'.0 q'.1 (b ++ r)) e).0)
+      (go (after q'.0 q'.1 q.0 q.1)
+        (after_covers q'.0 q'.1 q.0 q.1 b r l (both (eqb w d') (covers q'.0 q'.1 (b ++ r)) e).1))
+  where
+    go : (o : Option Path) → Found o r → Known (reach n (place d p) o) (inside d (a ++ r))
+    go o (z, m, v) = subst (λ j. Known (reach n (place d p) j) (inside d (a ++ r))) (sym m)
+        (place d (append n p.0 p.1 z), refl,
+          pair (eqb d d) (covers (append n p.0 p.1 z).0 (append n p.0 p.1 z).1 (a ++ r)) (reflexive d)
+            (append_covers n p.0 p.1 z a r k v))
+
+-- equal by the test is equal
+step_same : (s t : Step) → same_step s t ≡ true → s ≡ t
+unfolding same_step
+step_same any any e = refl
+step_same (at m) (at n) e = ap at (same m n e)
+step_same any (at n) e = absurd (grind_qf e)
+step_same (at m) any e = absurd (grind_qf e)
+
+steps_same : (p q : List Step) → same_steps p q ≡ true → p ≡ q
+unfolding same_steps
+steps_same [] [] e = refl
+steps_same (s ∷ p) (t ∷ q) e =
+    ap (λ x. x ∷ p) (step_same s t (both (same_step s t) (same_steps p q) e).0)
+      ∙ ap (λ x. t ∷ x) (steps_same p q (both (same_step s t) (same_steps p q) e).1)
+steps_same [] (t ∷ q) e = absurd (grind_qf e)
+steps_same (s ∷ p) [] e = absurd (grind_qf e)
+
+bool_same : (a b : Bool) → same_bool a b ≡ true → a ≡ b
+unfolding same_bool
+bool_same true true e = refl
+bool_same true false e = absurd (grind_qf e)
+bool_same false true e = absurd (grind_qf e)
+bool_same false false e = refl
+
+holder_same : (g h : Holder) → same_holder g h ≡ true → g ≡ h
+unfolding same_holder
+holder_same (tuple t) (tuple u) e = ap tuple (same t u e)
+holder_same (place d p) (place f q) e =
+    ap (λ x. place x p) (same d f (both (eqb d f) (same_steps p.0 q.0 && same_bool p.1 q.1) e).0)
+      ∙ ap (λ x. place f (x, p.1)) (steps_same p.0 q.0 (both (same_steps p.0 q.0) (same_bool p.1 q.1) rest).0)
+      ∙ ap (λ x. place f (q.0, x)) (bool_same p.1 q.1 (both (same_steps p.0 q.0) (same_bool p.1 q.1) rest).1)
+  where
+    rest : (same_steps p.0 q.0 && same_bool p.1 q.1) ≡ true
+    rest = (both (eqb d f) (same_steps p.0 q.0 && same_bool p.1 q.1) e).1
+holder_same (tuple t) (place f q) e = absurd (grind_qf e)
+holder_same (place d p) (tuple u) e = absurd (grind_qf e)
+
+-- what holds of every flow and every holder found holds of one of them
+under : (n : ℕ) (f : Flow) (h : Holder) (hs gs : List Holder) → closed_under n f hs gs ≡ true
+    → member h hs ≡ true → listed (back n f.0 f.1 h) gs ≡ true
+unfolding closed_under member
+under n f h [] gs c e = absurd (grind_qf e)
+under n f h (k ∷ hs) gs c e =
+    either (same_holder h k) (member h hs) e (listed (back n f.0 f.1 h) gs ≡ true)
+      (λ s. subst (λ x. listed (back n f.0 f.1 x) gs ≡ true) (sym (holder_same h k s))
+        (both (listed (back n f.0 f.1 k) gs) (closed_under n f hs gs) c).0)
+      (λ m. under n f h hs gs (both (listed (back n f.0 f.1 k) gs) (closed_under n f hs gs) c).1 m)
+
+closed_at : (n k i : ℕ) (f : Flow) (fs : List Flow) (gs : List Holder) → At k i fs f
+    → closed n fs gs ≡ true → closed_under n f gs gs ≡ true
+unfolding closed
+closed_at n k i f [] gs t c = elim t [ ]
+closed_at n k i f (e ∷ fs) gs here c = (both (closed_under n e gs gs) (closed n fs gs) c).0
+closed_at n k i f (e ∷ fs) gs (there t) c =
+    closed_at n (suc k) i f fs gs t (both (closed_under n e gs gs) (closed n fs gs) c).1
+
+-- a value made at the type t leads every holder that stands for it back to t
+pub holds_sound : (n : ℕ) (fs : List Flow) (gs : List Holder) (t : ℕ) → closed n fs gs ≡ true
+    → (y : Spot) → Holds fs t y → (h : Holder) → member h gs ≡ true → stands h y ≡ true
+    → member (tuple t) gs ≡ true
+unfolding stands member listed
+holds_sound n fs gs t c y made (tuple w) m s = subst (λ x. member (tuple x) gs ≡ true) (same w t s) m
+holds_sound n fs gs t c y made (place d p) m s = absurd (grind_qf s)
+holds_sound n fs gs t c y (moved {x = x} {i = i} {f = f} o a v) h m s =
+    go (holds_sound n fs gs t c x o) (back n f.0 f.1 h) (back_sound n f.0 f.1 h x y v s)
+      (under n f h gs gs (closed_at n 0 i f fs gs a c) m)
+  where
+    go : ((g : Holder) → member g gs ≡ true → stands g x ≡ true → member (tuple t) gs ≡ true)
+        → (b : Option Holder) → Known b x → listed b gs ≡ true → member (tuple t) gs ≡ true
+    go known b (g, e, z) l = known g (subst (λ q. listed q gs ≡ true) e l) z
+
+listed_at : (k i : ℕ) (h : Holder) (ms gs : List Holder) → At k i ms h → within_all ms gs ≡ true
+    → member h gs ≡ true
+unfolding within_all
+listed_at k i h [] gs t e = elim t [ ]
+listed_at k i h (m ∷ ms) gs here e = (both (member m gs) (within_all ms gs) e).0
+listed_at k i h (m ∷ ms) gs (there t) e =
+    listed_at (suc k) i h ms gs t (both (member m gs) (within_all ms gs) e).1
+
+-- so no mark stands for a value of a type that stays a Rust tuple, wherever the program has handed it
+pub value_sound : (n : ℕ) (fs : List Flow) (ms gs : List Holder) (t : ℕ) → decide n fs ms gs t ≡ value
+    → (y : Spot) → Holds fs t y → (i : ℕ) (h : Holder) → At 0 i ms h → stands h y ≡ false
+unfolding decide
+value_sound n fs ms gs t e y o i h a =
+    go (within_all ms gs) (closed n fs gs) (member (tuple t) gs) (stands h y) refl refl refl refl e
+  where
+    go : (a' b c d : Bool) → within_all ms gs ≡ a' → closed n fs gs ≡ b → member (tuple t) gs ≡ c
+        → stands h y ≡ d → cond (a' && (b && not c)) value shared ≡ value → stands h y ≡ false
+    go a' b c false u v w z r = z
+    go true true false true u v w z r =
+        absurd (grind_qf (sym w ∙ holds_sound n fs gs t v y o h (listed_at 0 i h ms gs a u) z))
+    go true true true true u v w z r = absurd (grind_qf r)
+    go true false c true u v w z r = absurd (grind_qf r)
+    go false b c true u v w z r = absurd (grind_qf r)
+
+-- to unfold this is to unfold the functions that a case runs
+unfoldable pub runs : Unit {0}
+unfolding
+  meets after short append within reach back same_step same_steps same_bool same_holder member add
+  listed before round reached closed_under closed within_all decide judge
+runs = tt

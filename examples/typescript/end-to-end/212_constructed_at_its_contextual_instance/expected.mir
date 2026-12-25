@@ -96,7 +96,7 @@ fn main (FuncId(5)) -> None
     %6 = union_method copy %0.field7.method2()
     %7 = call fn0(copy %0.field7, "-") -> bb2
   bb2:
-    %8 = call @console_log(move %6, move %7) -> bb3
+    %8 = call @console_log_format(move %6, move %7) -> bb3
   bb3:
     %9 = "a"
     %10 = call fn1<#1 = type 1>(move %9) -> bb4

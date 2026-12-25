@@ -71,6 +71,22 @@ This is what a hand port writes: a lookup in a `HashMap<String, Option<T>>` alre
   `typeof x === "undefined"`) takes the absent value.
 - Apart from these, an absent value the source type does not mention is never replaced by a default. Where JavaScript needs an object
   (`x.name`, `x()`, `[...x]`), the generated code throws a `TypeError`.
+- A type assertion can hide that a value lacks something its type requires; decided by the project owner on 2026-12-24
+  ("merge, then as Node"):
+  - An object literal that leaves members out (`{ name: "p" } as Late`, with `tags: string[]` required) makes exactly
+    those members `Option` fields, in `Late` and in every type its values are used at. So `late.tags` is `undefined`,
+    `Object.keys` and `JSON.stringify` list only what is there, and `late.tags.length` throws Node's `TypeError`. A
+    literal the program completes before using it (`const o = {} as Late; o.name = …; o.tags = …; return o`) lacks
+    nothing, and a program with no such literal has no such field. The analysis is
+    `crates/smelt-ts-types/src/missing_members.rs`.
+  - A value whose own type says nothing (`JSON.parse(text) as Late`, or a generic `make<T>(): T` that returns one
+    unchecked) is checked where it becomes the typed value: one that lacks a required member throws a `TypeError` there
+    instead of being read later as `undefined`.
+  - A required member that admits `undefined` (`tag: string | undefined`) is a key every value has, so `Object.keys`,
+    `in` and `console.log` list it when it holds `undefined`. Only a value the checker did not check against the type
+    can lack the key: the literals above, an `any` or `unknown` one, one asserted from another record, one a type
+    predicate names, one the program deletes it from. The analysis is
+    `crates/smelt-ts-types/src/undefined_members.rs`.
 
 ## Reading an absent value at a type without `undefined`
 

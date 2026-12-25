@@ -1,0 +1,55 @@
+-- Which `number`s are integers, by bounds that suppose they are.
+--
+-- A bound such as `n - i ≤ 0` is about integers, and what bounds n is what shows that it stays one. That is
+-- no circle: up to the first step that made a value that is not exact, the bounds hold, so they are about the
+-- value of that step too, and it is exact.
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Int use neg, ℤ, ◌≤◌
+from smelt.Closure use State
+from smelt.Forget use set
+from smelt.Int32 use max_exact
+from smelt.Point use At, Point
+from std.Path use subst, sym, ◌≡◌
+
+abbrev pub Exact : ℤ → Type 0
+Exact x = (neg max_exact ≤ x) × (x ≤ max_exact)
+
+-- What a machine that computes in doubles stores for the integer x: x where that is exact, or else some
+-- other number.
+abbrev pub Stores : (ℤ → ℤ) → Type 0
+Stores round = (x : ℤ) → Exact x → round x ≡ x
+
+-- A run of steps `x = e`. The k-th sets `target k` to what `made k` gives in the state before it.
+abbrev pub Run : Type 0
+Run = (ℕ → ℕ) × (ℕ → State → ℤ)
+
+-- the states of the machine
+abbrev pub machine : (ℤ → ℤ) → Run → State → ℕ → State
+machine round r σ zero = σ
+machine round r σ (suc k) =
+    set (machine round r σ k) (r.0 k) (round (r.1 k (machine round r σ k)))
+
+-- `points k` is what is known before the k-th step. It has to hold at the start, each step on integers has to
+-- keep it (`kept`), and in it every step has to make an exact integer (`bounded`): the pass looks at each.
+-- Then the machine's states are those of integers, and what is known of integers is true of them.
+pub stays_exact :
+    (round : ℤ → ℤ) (r : Run) (n : ℕ) (points : ℕ → Point) (σ : State)
+    → Stores round
+    → At n (points zero) σ
+    → (kept : (k : ℕ) (τ : State)
+      → At n (points k) τ
+      → At n (points (suc k)) (set τ (r.0 k) (r.1 k τ)))
+    → (bounded : (k : ℕ) (τ : State) → At n (points k) τ → Exact (r.1 k τ))
+    → (k : ℕ)
+    → At n (points k) (machine round r σ k)
+      × (round (r.1 k (machine round r σ k)) ≡ r.1 k (machine round r σ k))
+stays_exact round r n points σ e h kept bounded k =
+    let a = known k in (a, e (r.1 k (machine round r σ k)) (bounded k (machine round r σ k) a))
+  where
+    known : (k : ℕ) → At n (points k) (machine round r σ k)
+    known zero = h
+    known (suc k) =
+        let τ : State = machine round r σ k in
+        subst (λ v. At n (points (suc k)) (set τ (r.0 k) v))
+          (sym (e (r.1 k τ) (bounded k τ (known k))))
+          (kept k τ (known k))

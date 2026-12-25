@@ -1672,7 +1672,9 @@ impl FunctionEmitter<'_> {
             // `.clone()` copies the handle (an `Rc`), and reads through a
             // borrowed item of a container walk as well as an owned operand.
             Some(Type::Class { .. }) if self.is_live_record_type(ty) => RustExpr::atom(format!(
-                "smelt_live_deep_eq({left_receiver}.clone(), {right_receiver}.clone())"
+                "smelt_live_deep_eq({}, {})",
+                left.cloned_value().delimited(),
+                right.cloned_value().delimited()
             )),
             Some(Type::Class { .. })
                 if self
@@ -1948,7 +1950,9 @@ impl FunctionEmitter<'_> {
     /// adopted view, `SmeltRecord::smelt_adopt_typed`) is read by its erased
     /// object id, which is the dictionary's space. An instance of a class that
     /// extends `Map` or `Set` compared with a container is read by the container
-    /// it holds. Any other pair by [`Self::reference_identity_expr`].
+    /// it holds. Two records one of which may stand in for another object
+    /// (`crate::stray_storage::records`) are read by the object they are; any
+    /// other pair by [`Self::reference_identity_expr`].
     pub(super) fn identity_against(
         &self,
         text: &RustExpr,
@@ -1981,7 +1985,35 @@ impl FunctionEmitter<'_> {
         {
             return self.reference_identity_expr(&contents, held);
         }
+        if self.is_plain_record(ty)
+            && self.is_plain_record(other)
+            && (self.may_stand_in(ty) || self.may_stand_in(other))
+        {
+            return Some(RustExpr::atom(format!(
+                "smelt_record_identity(&({}).0)",
+                text.delimited()
+            )));
+        }
         self.reference_identity_expr(text, ty)
+    }
+
+    /// Whether `ty` is a reference record whose handle holds its object's own cell.
+    fn is_plain_record(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(Type::Class { name, .. })
+                if self.context.is_reference_class(*name)
+                    && !self.context.is_widened_class(*name)
+                    && !self.context.structural_views().retargets(*name)
+        )
+    }
+
+    /// Whether an object of type `ty` may stand in for another one, or be stood in for.
+    fn may_stand_in(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(Type::Class { name, .. }) if self.context.strays().stands_in(*name)
+        )
     }
 
     /// Emits JavaScript SameValue checks for numeric and reference values.
@@ -2613,11 +2645,22 @@ impl FunctionEmitter<'_> {
         if !self.has_dynamic_shape(lhs_ty) && !self.has_dynamic_shape(rhs_ty) {
             return Ok(None);
         }
-        let lhs_text = self.erase(lhs)?;
-        let rhs_text = self.erase(rhs)?;
         // Both operands are evaluated before either is converted. A primitive
         // is its own conversion.
         let converts = self.may_convert_itself(lhs_ty) || self.may_convert_itself(rhs_ty);
+        // A `Number` object adds as the number it holds.
+        let out_of_box = |value: RustExpr, ty| {
+            if !converts
+                && self.has_dynamic_shape(ty)
+                && self.context.demand().has(Need::BoxedPrimitives)
+            {
+                RustExpr::chain(format!("smelt_out_of_box({})", value.delimited()))
+            } else {
+                value
+            }
+        };
+        let lhs_text = out_of_box(self.erase(lhs)?, lhs_ty);
+        let rhs_text = out_of_box(self.erase(rhs)?, rhs_ty);
         let mut to_primitives = String::new();
         let mut bound_name = |ty, value: &'static str, primitive: &'static str| {
             let already_primitive = matches!(
