@@ -341,15 +341,13 @@ impl FunctionEmitter<'_> {
 
     /// The erasure of one `ty` element named `param`, as a closure for the
     /// runtime's `_with` container erasures, or `None` when the element type's
-    /// own `IntoSmeltUnknown` impl already answers right. The impl of a nested
-    /// list copies it, so a list with a live view is erased to that view: an
-    /// element of an erased array is the caller's own inner array.
+    /// own `IntoSmeltUnknown` impl already answers right.
     pub(super) fn element_erasure_closure(
         &self,
         ty: TypeId,
         param: &str,
     ) -> Result<Option<String>, EmitError> {
-        if !self.own_reading_differs(ty, 0) && !self.nested_list_has_its_own_erasure(ty) {
+        if !self.own_reading_differs(ty, 0) && !self.holds_bare_function(ty) {
             return Ok(None);
         }
         let erased = self.erase_rendered(&RustExpr::path(param), ty)?;
