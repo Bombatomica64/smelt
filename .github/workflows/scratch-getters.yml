@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [ '-p smelt-transpiler --test node_parity_tests -- getter selected_operands' ]
+        what: [ '-p smelt-transpiler --test node_parity_tests -- record_getter_runs_by_use' ]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -23,4 +23,4 @@ jobs:
           save-if: false
       - uses: ./.github/actions/setup-test-tools
       - run: cargo test ${{ matrix.what }}
-# round 6
+# round 7
