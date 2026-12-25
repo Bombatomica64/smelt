@@ -40,7 +40,8 @@
 use std::collections::HashMap;
 
 use smelt_hir::{
-    DictProjectionOp, OriginalNameTable, Span, Symbol, SymbolInterner, Type, TypeId, TypeInterner,
+    DictProjectionOp, OriginalNameTable, RecordMerge, Span, Symbol, SymbolInterner, Type, TypeId,
+    TypeInterner,
 };
 
 use crate::getter_names::{GetterNames, ReadKey};
@@ -331,12 +332,17 @@ impl GuardedBody<'_> {
             }
             Place::Local(_) | Place::Global { .. } => return None,
         };
-        let is_untold = self.is_erased(base)
-            || self.locals.get(base.index()).is_some_and(|decl| {
+        (self.accessors.may_answer(asked) && self.may_store_accessor(base)).then_some(key)
+    }
+
+    /// Whether `local` holds an object whose type does not say if a property of it has
+    /// an accessor: an erased value, or a record with text keys.
+    fn may_store_accessor(&self, local: LocalId) -> bool {
+        self.is_erased(local)
+            || self.locals.get(local.index()).is_some_and(|decl| {
                 matches!(self.types.get(decl.ty), Some(Type::Dict(named_by, _))
                     if self.types.get(*named_by).is_some_and(Type::is_text))
-            });
-        (is_untold && self.accessors.may_answer(asked)).then_some(key)
+            })
     }
 
     /// Makes the first statement of `block`, a write, depend on `plain`, whether
@@ -427,6 +433,17 @@ impl GuardedBody<'_> {
             Some(Rvalue::OptionalField { receiver, field }) => receiver
                 .local()
                 .is_some_and(|local| self.has_accessor(local, *field)),
+            // `Object.assign(target, ..)` writes whatever keys the sources have.
+            Some(Rvalue::DictAssign {
+                target,
+                merge: RecordMerge::Assign,
+                ..
+            }) => {
+                self.accessors.may_answer(ReadKey::Computed)
+                    && target
+                        .local()
+                        .is_some_and(|local| self.may_store_accessor(local))
+            }
             _ => false,
         }
     }

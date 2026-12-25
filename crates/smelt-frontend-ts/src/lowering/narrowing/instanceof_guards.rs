@@ -74,14 +74,12 @@ impl ModuleBuilder<'_> {
         // concrete thing is not made into something else by an `instanceof`
         // test: that is either a tautology or dead code, and rewriting its type
         // would discard what the source said it was.
-        // A class local tested against one of its SUBCLASSES narrows to the
-        // subclass: `s: Shape` with `s instanceof Rect` holds a `Rect` in the
-        // true branch, the downcast TypeScript itself performs. (A test
-        // against the class itself or an unrelated class still narrows
-        // nothing.)
-        if let Some(Type::Class { name: base, .. }) = self.ctx.krate.types.get(ty).cloned()
-            && let Some(narrowed) = self.subclass_instance_type(base, class_name)
-        {
+        // A local tested against a class below its type narrows to that class:
+        // `s: Shape` with `s instanceof Rect` holds a `Rect` in the true branch,
+        // the downcast TypeScript itself performs, whether `Shape` is a base
+        // class or an interface `Rect` has the members of. (A test against the
+        // class itself or an unrelated class still narrows nothing.)
+        if let Some(narrowed) = self.narrowed_instance_type(ty, class_name) {
             return Some((local_name.to_owned(), narrowed));
         }
         if !matches!(self.ctx.krate.types.get(ty), Some(Type::Unknown)) {
@@ -96,13 +94,13 @@ impl ModuleBuilder<'_> {
     }
 
     /// The instance type of the class named `class_name` when it is a
-    /// non-generic STRICT subclass of the class `base`, else `None`.
+    /// non-generic class [below](Self::is_narrower_class) the type `held`.
     ///
-    /// A generic subclass is left alone: its type arguments would have to be
-    /// recovered from the base's, which this guard does not attempt.
-    fn subclass_instance_type(
+    /// A generic class is left alone: its type arguments would have to be
+    /// recovered from the held type's, which this guard does not attempt.
+    fn narrowed_instance_type(
         &mut self,
-        base: smelt_hir::Symbol,
+        held: smelt_hir::TypeId,
         class_name: &str,
     ) -> Option<smelt_hir::TypeId> {
         let item = self.classes.item(class_name)?;
@@ -111,33 +109,87 @@ impl ModuleBuilder<'_> {
         else {
             return None;
         };
-        if !target.type_params.is_empty() || target.name == base {
+        if !target.type_params.is_empty() {
             return None;
         }
-        let target_name = target.name;
-        let mut current = target.base;
-        let mut seen = std::collections::HashSet::new();
-        while let Some(symbol) = current {
-            if symbol == base {
-                return Some(self.ctx.krate.types.intern(Type::Class {
-                    name: target_name,
-                    args: Vec::new(),
-                }));
-            }
-            if !seen.insert(symbol) {
-                return None;
-            }
-            current = self
-                .ctx
-                .krate
-                .items
-                .iter()
-                .find_map(|candidate| match candidate {
-                    smelt_hir::Item::Class(class) if class.name == symbol => Some(class.base),
-                    _ => None,
-                })?;
+        let instance = Type::Class {
+            name: target.name,
+            args: Vec::new(),
+        };
+        let instance = self.ctx.krate.types.intern(instance);
+        self.is_narrower_class(held, instance).then_some(instance)
+    }
+
+    /// Whether `instance` is a class whose instances a value of the record type
+    /// `held` can be without `held` saying so: a strict subclass of the class
+    /// `held`, or a class with the members the interface `held` requires.
+    pub(in crate::lowering) fn is_narrower_class(
+        &mut self,
+        held: smelt_hir::TypeId,
+        instance: smelt_hir::TypeId,
+    ) -> bool {
+        let types = &self.ctx.krate.types;
+        let (Some(&Type::Class { name: wide, .. }), Some(&Type::Class { name: class, .. })) =
+            (types.get(held), types.get(instance))
+        else {
+            return false;
+        };
+        if wide == class || self.find_class(class).is_none() {
+            return false;
         }
-        None
+        if self.find_class(wide).is_some() {
+            return self.is_class_below(instance, wide);
+        }
+        self.has_required_members(instance, wide)
+    }
+
+    /// Whether the class type `instance` has every member the interface
+    /// `interface`, or one it extends, requires.
+    fn has_required_members(
+        &mut self,
+        instance: smelt_hir::TypeId,
+        interface: smelt_hir::Symbol,
+    ) -> bool {
+        let Some(&Type::Class { name: class, .. }) = self.ctx.krate.types.get(instance) else {
+            return false;
+        };
+        let mut seen = std::collections::HashSet::new();
+        let mut pending = vec![interface];
+        let mut required = Vec::new();
+        while let Some(name) = pending.pop() {
+            if !seen.insert(name) {
+                continue;
+            }
+            let Some(declared) = self.find_interface(name) else {
+                return false;
+            };
+            required.extend(
+                declared
+                    .fields
+                    .iter()
+                    .filter(|field| !field.optional)
+                    .map(|field| field.name),
+            );
+            if self.interfaces.index_value(name).is_some() {
+                return false;
+            }
+            pending.extend(
+                self.interfaces
+                    .extends(name)
+                    .into_iter()
+                    .flatten()
+                    .map(|parent| parent.parent),
+            );
+        }
+        let records = self.ctx.krate.erasures.len();
+        let has_all = required.into_iter().all(|member| {
+            matches!(
+                self.declared_class_member_type(instance, class, &[], member),
+                Ok(Some(_))
+            )
+        });
+        self.ctx.krate.erasures.truncate(records);
+        has_all
     }
 
     /// Whether every value of the union arm `member` is an instance of `class_name`:

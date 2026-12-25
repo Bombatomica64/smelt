@@ -471,7 +471,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether `ty` is a class that extends `ancestor`, directly or not.
-    fn is_class_below(&mut self, ty: TypeId, ancestor: Symbol) -> bool {
+    pub(in crate::lowering) fn is_class_below(&mut self, ty: TypeId, ancestor: Symbol) -> bool {
         let Some(Type::Class { name, args }) = self.ctx.krate.types.get(ty).cloned() else {
             return false;
         };

@@ -178,6 +178,7 @@ use crate::union_arm_fit::RecordFacts;
 
 pub(crate) mod cases;
 mod code;
+pub(crate) mod instance_of;
 mod nested;
 
 use cases::{Case, Declared, Form, Method};
@@ -839,6 +840,9 @@ pub(crate) struct StructuralViews {
     retargets: HashSet<Symbol>,
     /// The targets behind which every record is known ([`cases`]).
     closed: HashSet<Symbol>,
+    /// The targets with a trait object some `instanceof` asks for the class behind it
+    /// ([`instance_of`]).
+    names_class: HashSet<Symbol>,
 }
 
 /// Whether the record `name` declares type parameters.
@@ -1238,7 +1242,7 @@ impl StructuralViews {
                 }
             }
         }
-        let closed = implementors
+        let closed: HashSet<Symbol> = implementors
             .iter()
             .filter(|(target, sources)| {
                 std::iter::once(*target)
@@ -1261,6 +1265,10 @@ impl StructuralViews {
             computed_fields,
             copies,
             retargets: HashSet::new(),
+            names_class: instance_of::tested_types(mir)
+                .into_iter()
+                .filter(|record| !closed.contains(record))
+                .collect(),
             closed,
         };
         crate::view_retarget::settle(mir, &views, &mut retargets);
@@ -1283,6 +1291,11 @@ impl StructuralViews {
     /// it ([`cases`]), and not a trait object.
     pub(crate) fn is_closed(&self, name: Symbol) -> bool {
         self.closed.contains(&name)
+    }
+
+    /// Whether the trait of the view target `name` has [`instance_of::CLASS_METHOD`].
+    pub(crate) fn names_class(&self, name: Symbol) -> bool {
+        self.names_class.contains(&name)
     }
 
     /// Whether a value of `source` handed to a slot of `target` is copied into
@@ -1462,6 +1475,7 @@ const RESERVED_METHODS: &[&str] = &[
     "smelt_handles",
     "smelt_identity",
     "smelt_root",
+    instance_of::CLASS_METHOD_NAME,
     "into_smelt_unknown_as_concrete",
 ];
 
@@ -1833,6 +1847,9 @@ fn declared_methods(
     if erases {
         methods.push(Declared::required(ERASE_METHOD));
     }
+    if context.structural_views().names_class(target) {
+        methods.push(Declared::required(instance_of::CLASS_METHOD));
+    }
     if wrapped(context, target, erases) {
         methods.extend(
             crate::view_retarget::TRAIT_METHODS
@@ -2188,6 +2205,9 @@ fn record_methods(
         };
         methods.push(Method::new(ERASE_METHOD.to_owned(), erase));
     }
+    if context.structural_views().names_class(target) {
+        methods.push(instance_of::record_method(mir, concrete));
+    }
     if wrapped(context, target, erases) {
         methods.extend(
             crate::view_retarget::TRAIT_METHODS
@@ -2283,6 +2303,9 @@ fn static_side_methods(
     ));
     if erases {
         methods.push(Method::new(ERASE_METHOD.to_owned(), class_value));
+    }
+    if context.structural_views().names_class(target) {
+        methods.push(instance_of::static_side_method());
     }
     let side = static_side_name(context.names().type_name(class)?.as_str());
     for further in context.structural_views().targets(target) {
