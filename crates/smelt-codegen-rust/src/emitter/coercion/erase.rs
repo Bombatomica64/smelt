@@ -945,11 +945,26 @@ impl FunctionEmitter<'_> {
                     }
                     // An accessor erases the value its getter answers now.
                     let accessor = self.reads_accessor(target, field.name);
+                    let accessor_read = || {
+                        let slot = RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight()));
+                        if self.is_reference_class_type(target) {
+                            crate::accessor_prelude::read_shared_expr(&slot)
+                        } else {
+                            crate::accessor_prelude::read_expr(&slot)
+                        }
+                    };
                     let optional_read = if accessor {
-                        crate::accessor_prelude::read_expr(&RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight())))
+                        accessor_read()
                     } else {
                         let stored = field_place(field.name, &field_name)?.cloned_value();
-                        self.slot_read_at_substituted_abi(stored, target, field.name)?
+                        // A callable field is erased at the ABI its class declares
+                        // (above). One a generic base stores is bridged to it.
+                        if matches!(self.mir.types.get(field.ty), Some(Type::Function(_))) {
+                            self.record_slot_read_at_substituted_abi(&stored, target, field)?
+                                .unwrap_or(stored)
+                        } else {
+                            self.slot_read_at_substituted_abi(stored, target, field.name)?
+                        }
                     };
                     // A field stored with its presence keeps exactly the keys
                     // the record carries: an absent one is omitted, a present
@@ -974,6 +989,27 @@ impl FunctionEmitter<'_> {
                             field_value = field_value.delimited()
                         ));
                     }
+                    // So does an accessor; a getter answering `undefined` is a
+                    // key the object has.
+                    if accessor
+                        && crate::accessor_prelude::holds_undefined(self.mir, field.ty)
+                        && let Some(&Type::Optional(inner, _)) = self.mir.types.get(field.ty)
+                    {
+                        let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), inner)?;
+                        let read = field_base.postfix(format!(".{field_name}"));
+                        // The getter may write a shared record: its accessor is
+                        // taken out of the cell.
+                        let slot = if self.is_reference_class_type(target) {
+                            read.cloned_value()
+                        } else {
+                            RustExpr::atom(format!("&{}", read.tight()))
+                        };
+                        return Ok(format!(
+                            "{{ let smelt_accessor = {slot}; if smelt_accessor.is_present() {{ smelt_object_entries.push(({source_name:?}.to_owned(), match smelt_accessor.get() {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Undefined }})); }} }}",
+                            slot = slot.delimited(),
+                            field_value = field_value.delimited()
+                        ));
+                    }
                     if let Some(&Type::Optional(inner, _)) = self.mir.types.get(field.ty) {
                         let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), inner)?;
                         // A `p: T | null` field holds `null` when its `Option` is
@@ -984,6 +1020,19 @@ impl FunctionEmitter<'_> {
                         {
                             return Ok(self.carrier_format(self.carrier()?, format_args!(
                                 "smelt_object_entries.push(({source_name:?}.to_owned(), match {optional_read} {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Null }}));", optional_read = optional_read.delimited(), field_value = field_value.delimited()
+                            )));
+                        }
+                        // A class instance owns the fields it declares, one no
+                        // value was written to as well. The `stack` and `cause`
+                        // of an error are its built-in base's, which lists
+                        // neither.
+                        let owned = crate::classes::find_class(self.mir, *name).is_some_and(|class| {
+                            !(matches!(source_name, "stack" | "cause")
+                                && smelt_mir::presence::has_built_in_base(self.mir, class))
+                        });
+                        if owned {
+                            return Ok(self.carrier_format(self.carrier()?, format_args!(
+                                "smelt_object_entries.push(({source_name:?}.to_owned(), {optional_read}.map(|smelt_value| {field_value}).unwrap_or_default()));", optional_read = optional_read.tight(), field_value = field_value.delimited()
                             )));
                         }
                         return Ok(format!(
@@ -1062,6 +1111,17 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::chain(format!(
                 "IntoSmeltUnknown::into_smelt_unknown({})",
                 value_text.cloned_value().delimited()
+            )));
+        }
+        // A handle of a widened class may be a view, whose own cell is empty: it
+        // erases as the object it stands for (`crate::class_widening`).
+        if crate::class_widening::handle_may_be_view(self.mir, self.context, target) {
+            let handle = RustExpr::path("smelt_object_handle");
+            let own = self.concrete_class_unknown_object_expr(&handle, target)?;
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_object_handle = {value}; match smelt_object_handle.smelt_view() {{ Some(smelt_view) => smelt_view.smelt_erase(), None => {own} }} }}",
+                value = value_text.delimited(),
+                own = own.delimited(),
             )));
         }
         self.concrete_class_unknown_object_expr(value_text, target)

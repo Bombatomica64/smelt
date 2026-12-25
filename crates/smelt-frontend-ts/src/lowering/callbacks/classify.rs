@@ -251,9 +251,11 @@ impl ModuleBuilder<'_> {
     /// TypeScript accepts a `(f | undefined)` value as a callback only where it
     /// proved the function present (`o.format ? xs.map(o.format) : ..`), and
     /// the array method throws a `TypeError` for an absent one, so an optional
-    /// function is read as [`smelt_hir::ExprKind::PresentValue`]. A value of any other type is returned as it is.
+    /// function is read as [`smelt_hir::ExprKind::PresentValue`]. A callable
+    /// object is read as the function its call signature declares. A value of any
+    /// other type is returned as it is.
     pub(in crate::lowering) fn present_function_value(
-        &self,
+        &mut self,
         value: smelt_hir::ExprId,
         span: smelt_hir::Span,
         body: &mut Body,
@@ -261,22 +263,46 @@ impl ModuleBuilder<'_> {
         let ty = Self::expr_ty(body, value);
         let (present, undefined, _) =
             smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
-        let Some(Type::Function(function)) = self.ctx.krate.types.get(present).cloned() else {
+        let Some(function_ty) = self.function_type_of_callable(present) else {
             return (value, None);
         };
-        if present == ty {
-            return (value, Some(function));
+        let Some(Type::Function(function)) = self.ctx.krate.types.get(function_ty).cloned() else {
+            return (value, None);
+        };
+        let mut callable = if present == ty {
+            value
+        } else {
+            let absent = if undefined { "undefined" } else { "null" };
+            body.push_expr(smelt_hir::Expr {
+                kind: smelt_hir::ExprKind::PresentValue {
+                    value,
+                    message: format!("{absent} is not a function").into(),
+                },
+                ty: present,
+                span,
+            })
+        };
+        if function_ty != present {
+            callable = body.push_expr(smelt_hir::Expr {
+                kind: smelt_hir::ExprKind::TypeAssert { value: callable },
+                ty: function_ty,
+                span,
+            });
         }
-        let absent = if undefined { "undefined" } else { "null" };
-        let function_value = body.push_expr(smelt_hir::Expr {
-            kind: smelt_hir::ExprKind::PresentValue {
-                value,
-                message: format!("{absent} is not a function").into(),
-            },
-            ty: present,
-            span,
-        });
-        (function_value, Some(function))
+        (callable, Some(function))
+    }
+
+    /// The function type a value of type `ty` is called at: a function type
+    /// itself, the one call signature of a callable object. `None` for overloads,
+    /// which only the arguments of a call can tell apart.
+    fn function_type_of_callable(&mut self, ty: smelt_hir::TypeId) -> Option<smelt_hir::TypeId> {
+        match self.ctx.krate.types.get(ty).cloned()? {
+            Type::Function(_) => Some(ty),
+            Type::Class { name, args } if self.interfaces.call_signatures(name)?.len() == 1 => {
+                self.interface_call_signature_type_for_args(name, &args, None, &[])
+            }
+            _ => None,
+        }
     }
 
     /// Return whether a local's type can hold a callable value handed to an

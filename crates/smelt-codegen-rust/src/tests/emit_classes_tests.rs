@@ -376,7 +376,8 @@ export function read(holder: Holder): number {
     assert_eq!(
         rust_items(&source, &["fn read"]),
         r"fn read(holder: Holder) -> f64 {
-return holder.__smelt_get___smelt_symbol_unique__at_13();
+let _smelt_tmp_1: f64 = holder.__smelt_get___smelt_symbol_unique__at_13();
+return _smelt_tmp_1;
 }"
     );
 }
@@ -1585,7 +1586,8 @@ return self._value.clone();
 }
 
 fn read(o: Ok_) -> SmeltPyInt {
-return o.ok_value().clone();
+let _smelt_tmp_1: SmeltPyInt = o.ok_value().clone();
+return _smelt_tmp_1;
 }"
     );
 }
@@ -1834,7 +1836,7 @@ return { let smelt_source_value = (({ let smelt_receiver = self.clone(); let sme
 /// Expectation corrected: a spread copied a getter itself; it now copies what the getter answers
 /// (`smelt_copied_value`).
 #[test]
-fn a_throwing_getter_read_is_fallible_in_both_enclosures() {
+fn a_throwing_getter_read_panics_where_no_error_returns() {
     let source = source_for(
         r"
 export class Holder {
@@ -1849,21 +1851,12 @@ export class Holder {
   spread(): unknown {
     return { ...this.active };
   }
-  rethrow(): string {
-    if (this.inner === 'x') {
-      throw new Error('x');
-    }
-    return this.active;
-  }
 }
 ",
     );
 
     assert_eq!(
-        rust_items(
-            &source,
-            &["fn __smelt_get_active", "fn spread", "fn rethrow"]
-        ),
+        rust_items(&source, &["fn __smelt_get_active", "fn spread"]),
         r#"fn __smelt_get_active(&self) -> Result<JsString, Box<dyn std::error::Error>> {
 let _smelt_tmp_1: bool = self.inner == "";
 if _smelt_tmp_1 {
@@ -1874,17 +1867,42 @@ return Ok(self.inner.clone());
 
 fn spread(&self) -> SmeltUnknown {
 let _smelt_tmp_1: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([]);
-let _smelt_tmp_2: SmeltRecord<JsString, SmeltUnknown> = { _smelt_tmp_1.extend(match IntoSmeltUnknown::into_smelt_unknown(self.__smelt_get_active().unwrap_or_else(|error| smelt_panic_throw(error)).clone()) { SmeltUnknown::Object(smelt_map) => SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.iter().map(|(smelt_key, smelt_value)| { let smelt_value = smelt_copied_value(&smelt_key, smelt_value, || SmeltUnknown::Object(smelt_map.clone())); (smelt_key, smelt_value) })), SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_value)).collect(), _ => SmeltRecord::new() }.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_1.clone() };
-return SmeltUnknown::Object(SmeltObject::from_unknown_record(_smelt_tmp_2));
+let _smelt_tmp_2: SmeltUnknown = SmeltUnknown::String((self.__smelt_get_active().unwrap_or_else(|error| smelt_panic_throw(error)).clone()).into());
+let _smelt_tmp_3: SmeltRecord<JsString, SmeltUnknown> = { _smelt_tmp_1.extend(match _smelt_tmp_2 { SmeltUnknown::Object(smelt_map) => SmeltRecord::with_id_from_entries(smelt_map.id, smelt_map.iter().map(|(smelt_key, smelt_value)| { let smelt_value = smelt_copied_value(&smelt_key, smelt_value, || SmeltUnknown::Object(smelt_map.clone())); (smelt_key, smelt_value) })), SmeltUnknown::Function(smelt_function) => smelt_function_members(&smelt_function).into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_value)).collect(), _ => SmeltRecord::new() }.iter().map(|(smelt_key, smelt_value)| (smelt_key.clone(), smelt_value.clone()))); _smelt_tmp_1.clone() };
+return SmeltUnknown::Object(SmeltObject::from_unknown_record(_smelt_tmp_3));
+}"#
+    );
 }
 
-fn rethrow(&self) -> Result<JsString, Box<dyn std::error::Error>> {
-let _smelt_tmp_1: bool = self.inner == "x";
-if _smelt_tmp_1 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record((SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("x".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])).clone()))));
+/// The other enclosure: a method that returns an error passes the getter's on with
+/// `?`, and the temporary the answer is read into has the type the getter declares.
+#[test]
+fn a_throwing_getter_read_returns_its_error() {
+    let source = predeclared_source_for(
+        r"
+export class Holder {
+  tag: unknown = 0;
+  private inner: string = 'a';
+  private get active(): string {
+    if (this.inner === '') {
+      throw new Error('empty');
+    }
+    return this.inner;
+  }
+  rethrow(): string {
+    if (this.inner === 'x') {
+      throw new Error('x');
+    }
+    return this.active;
+  }
 }
-return Ok((self.__smelt_get_active()?).clone());
-}"#
+",
+    );
+    let rethrow = rust_items(&source, &["fn rethrow"]);
+    assert!(rethrow.contains("let _smelt_tmp_4: JsString;"), "{rethrow}");
+    assert!(
+        rethrow.contains("_smelt_tmp_4 = (self.__smelt_get_active()?).clone();"),
+        "{rethrow}"
     );
 }
 

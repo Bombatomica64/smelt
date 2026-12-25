@@ -204,8 +204,8 @@ fn a_widened_handle_is_the_same_object() -> TestResult {
         !all.contains("smelt_struct_value.0.borrow().last"),
         "no field-wise copy of the instance",
     )?;
-    // A placeholder exists only at an erased instantiation, so every other one
-    // skips the slot test at compile time.
+    // A placeholder exists only at an instantiation some conversion ends at, so
+    // every other one skips the slot test at compile time.
     ensure(
         all.contains("smelt_self == ::std::any::TypeId::of::<Parser<SmeltUnknown>>()"),
         "the view test is a constant per instantiation",

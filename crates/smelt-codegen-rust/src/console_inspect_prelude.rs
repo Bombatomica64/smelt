@@ -389,7 +389,7 @@ pub(crate) fn struct_impl_text(
                 format!("&{read}")
             };
             let guard = if field.skip_when_absent {
-                format!("if !matches!({read}, SmeltAccessor::Value(None)) ")
+                format!("if {read}.is_present() ")
             } else {
                 String::new()
             };

@@ -124,7 +124,35 @@ impl<'mir> FunctionEmitter<'mir> {
         let base_ty = self.descriptor_receiver_ty(base, field)?;
         let base_text = self.local_value(base)?;
         let propagate = self.function.can_throw;
-        self.descriptor_getter_on(&base_text, base_ty, field, propagate)
+        let Some(read) = self.descriptor_getter_on(&base_text, base_ty, field, propagate)? else {
+            return Ok(None);
+        };
+        // An override may answer a narrower type (`string` for `string |
+        // undefined`) than the one the copied body reads the property at.
+        let read_at = self.getter_read_ty(self.local_decl(base)?.ty, field);
+        match (self.entered_getter_ty(base, base_ty, field), read_at) {
+            (Some(answered), Some(wanted)) if answered != wanted => self
+                .rendered_at_type(&read, answered, wanted, &self.render_scope())
+                .map(Some),
+            _ => Ok(Some(read)),
+        }
+    }
+
+    /// The type answered by the getter that a read of `field` enters on
+    /// `base`, the receiver of a body copied into a subclass: the subclass's
+    /// own getter where it has one. `None` on any other local.
+    fn entered_getter_ty(&self, base: LocalId, base_ty: TypeId, field: Symbol) -> Option<TypeId> {
+        let class = self.copied_receiver_class(base)?;
+        let (_, descriptor) = self.descriptor_for_field(base_ty, field)?;
+        let HirOrigin::ClassMethod { method, .. } = self.function_by_id(descriptor.getter?)?.origin
+        else {
+            return None;
+        };
+        let entered = self.function_by_id(crate::class_polymorphism::implementing_method(
+            self.mir, class, method,
+        )?)?;
+        let class_ty = crate::classes::class_self_type(self.mir, class)?;
+        Some(self.source_method_return_ty(class_ty, entered))
     }
 
     /// [`Self::descriptor_getter_expr`] on the receiver `base_text` of class
@@ -239,30 +267,10 @@ impl<'mir> FunctionEmitter<'mir> {
         field: Symbol,
         value: &Rvalue,
     ) -> Result<Option<String>, EmitError> {
-        let stored = |write_ty| self.rvalue_expr_for_dest(value, write_ty);
-        self.descriptor_write_on(
-            base_text,
-            (receiver_ty, field),
-            &stored,
-            self.function.can_throw,
-        )
-    }
-
-    /// [`Self::descriptor_write`] of the value `stored` renders at the type the
-    /// setter takes. What it throws propagates with `?` when `propagate` (the
-    /// enclosing Rust body returns `Result`), and takes the panic route of a
-    /// non-fallible seam otherwise.
-    pub(super) fn descriptor_write_on(
-        &self,
-        base_text: &RustExpr,
-        (receiver_ty, field): (TypeId, Symbol),
-        stored: &dyn Fn(TypeId) -> Result<RustExpr, EmitError>,
-        propagate: bool,
-    ) -> Result<Option<String>, EmitError> {
         let Some((owner, descriptor)) = self.descriptor_for_field(receiver_ty, field) else {
             return Ok(None);
         };
-        let Some(setter_id) = descriptor.setter else {
+        if descriptor.setter.is_none() {
             // An accessor that declares only a getter cannot be the target of a
             // SOURCE assignment -- `tsc` rejects `c.req = x` for a getter-only
             // `get req()` before Smelt ever sees it. So a write reaching here is
@@ -275,7 +283,34 @@ impl<'mir> FunctionEmitter<'mir> {
                 self.symbol_name(owner.name).unwrap_or("<class>"),
                 self.symbol_name(field).unwrap_or("<field>"),
             )));
-        };
+        }
+        let write_ty = descriptor
+            .write_ty
+            .ok_or_else(|| EmitError::new("read-only descriptor cannot be assigned"))?;
+        let rendered = self.rvalue_expr_for_dest(value, write_ty)?;
+        self.descriptor_setter_on(
+            base_text,
+            (owner, descriptor),
+            &rendered,
+            self.function.can_throw,
+        )
+        .map(Some)
+    }
+
+    /// The statement that calls the setter of `descriptor`, a property of the
+    /// class `owner`, on the instance `base_text` with the value `rendered` of
+    /// the property's written type. A throwing setter's error propagates with
+    /// `?` when `propagate`, and takes the panic route otherwise.
+    pub(super) fn descriptor_setter_on(
+        &self,
+        base_text: &RustExpr,
+        (owner, descriptor): (&MirClass, &MirDescriptor),
+        rendered: &RustExpr,
+        propagate: bool,
+    ) -> Result<String, EmitError> {
+        let setter_id = descriptor
+            .setter
+            .ok_or_else(|| EmitError::new("descriptor write has no source setter"))?;
         let setter = self
             .mir
             .functions
@@ -291,10 +326,6 @@ impl<'mir> FunctionEmitter<'mir> {
                 "descriptor setter did not lower as a class method",
             ));
         };
-        let write_ty = descriptor
-            .write_ty
-            .ok_or_else(|| EmitError::new("read-only descriptor cannot be assigned"))?;
-        let rendered = stored(write_ty)?;
         let method_name = self.method_rust_name(method_symbol)?;
         // A setter that can throw answers `Result`: its error propagates as a
         // getter's does (a `try` around the store sees it through the call
@@ -307,11 +338,11 @@ impl<'mir> FunctionEmitter<'mir> {
             ".unwrap_or_else(|error| smelt_panic_throw(error))"
         };
         if setter_class == owner.name {
-            return Ok(Some(format!(
+            return Ok(format!(
                 "{base_text}.{method_name}({rendered}){propagated};",
                 base_text = base_text.tight(),
                 rendered = rendered.delimited()
-            )));
+            ));
         }
         let descriptor_value = self.descriptor_value(setter_class, descriptor)?;
         let mut arguments = setter
@@ -332,34 +363,29 @@ impl<'mir> FunctionEmitter<'mir> {
             })
             .collect::<Vec<_>>();
         if let Some(last) = arguments.last_mut() {
-            *last = rendered.into();
+            rendered.as_str().clone_into(last);
         }
-        Ok(Some(format!(
+        Ok(format!(
             "{descriptor_value}.{method_name}({}){propagated};",
             arguments.join(", "),
             descriptor_value = descriptor_value.tight()
-        )))
+        ))
     }
 
     /// The class type a descriptor of `field` is looked up on for a place
     /// based at `base`.
     ///
     /// That is `base`'s declared type, except for the receiver of an
-    /// inherited method copy: MIR types it at the DECLARING base, but in the
+    /// inherited method copy, also as a closure in it captures it: MIR types it at the DECLARING base, but in the
     /// copy it is the class whose `impl` receives it, and JavaScript resolves
     /// `this.x` on that class first. So when that class has its own accessor
     /// for `field` (an override, or a statics frame's inherited-static
     /// accessor), the copy calls it rather than reading the base's storage.
     fn descriptor_receiver_ty(&self, base: LocalId, field: Symbol) -> Result<TypeId, EmitError> {
         let declared = self.local_decl(base)?.ty;
-        let Some(owner) = self.role.inherited_impl_owner() else {
+        let Some(owner) = self.copied_receiver_class(base) else {
             return Ok(declared);
         };
-        if self.function.params.first() != Some(&base)
-            || !matches!(self.function.origin, HirOrigin::ClassMethod { .. })
-        {
-            return Ok(declared);
-        }
         let Some(owner_ty) = crate::classes::class_self_type(self.mir, owner) else {
             return Ok(declared);
         };
@@ -478,9 +504,8 @@ impl<'mir> FunctionEmitter<'mir> {
                 } else {
                     self.class_layout(class).field(field).is_some_and(shadows)
                 };
-            if !instance_storage_shadows {
-                return Some((class.name, index));
-            }
+            // The field is the nearest property then, whatever a base declares.
+            return (!instance_storage_shadows).then_some((class.name, index));
         }
         // The bases in order (the base chain under single inheritance). A
         // base no interned type names is not searched, as when the search
@@ -1804,7 +1829,9 @@ impl FunctionEmitter<'_> {
             let place = self.reference_field_read_place_at("_smelt_value", base, *inner, field)?;
             // An accessor field runs its getter (`crate::accessor_prelude`).
             let read = if self.reads_accessor(*inner, field) {
-                format!("{place}.get()")
+                crate::accessor_prelude::read_shared_expr(&RustExpr::path(place))
+                    .tight()
+                    .to_string()
             } else {
                 format!("{place}.clone()")
             };
@@ -1912,10 +1939,7 @@ impl FunctionEmitter<'_> {
         if matches!(self.symbol_source_name(field)?, "apply" | "call" | "bind")
             && let Some(call_ty) = self.callable_interface_call_field_ty(base_ty)
         {
-            let call_field = self
-                .local_value(base)?
-                .postfix(format!(".{SMELT_CALL}"))
-                .cloned_value();
+            let call_field = self.callable_slot(&self.local_value(base)?, base_ty);
             return self.erase_rendered(&call_field, call_ty);
         }
         if matches!(
@@ -1934,18 +1958,25 @@ impl FunctionEmitter<'_> {
             // named a field the handle newtype does not have (E0609);
             // it is reached before the general reference-class field arm
             // further down, so the projection has to be repeated here.
-            if self.is_reference_class_type(base_ty) && self.class_has_named_field(base_ty, field) {
-                return Ok(self
-                    .reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?
-                    .cloned_value());
-            }
-            return Ok(self
-                .local_value(base)?
-                .postfix(format!(
+            let read = if self.is_reference_class_type(base_ty)
+                && self.class_has_named_field(base_ty, field)
+            {
+                self.reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?
+            } else {
+                self.local_value(base)?.postfix(format!(
                     ".{}",
                     self.context.names().field_text(self.mir, field)
                 ))
-                .cloned_value());
+            };
+            // An accessor field answers the function its getter returns.
+            if self.reads_accessor(base_ty, field) {
+                return Ok(if self.is_reference_class_type(base_ty) {
+                    crate::accessor_prelude::read_shared_expr(&read)
+                } else {
+                    crate::accessor_prelude::read_expr(&read)
+                });
+            }
+            return Ok(read.cloned_value());
         }
         if matches!(self.mir.types.get(base_ty), Some(Type::Class { .. }))
             && let Some(method_text) =
@@ -1999,7 +2030,12 @@ impl FunctionEmitter<'_> {
         {
             let base_text = self.local_value(base)?;
             let key = self.symbol_source_name(field)?;
-            return Ok(base_text.postfix(format!(".{SMELT_CALL}.smelt_property({key:?})")));
+            let slot = if self.is_reference_class_type(base_ty) {
+                self.callable_slot(&base_text, base_ty)
+            } else {
+                base_text.postfix(format!(".{SMELT_CALL}"))
+            };
+            return Ok(slot.postfix(format!(".smelt_property({key:?})")));
         }
         // A declared field of a reference class lives inside the shared
         // cell. Read it through a narrow `borrow()` and clone the value
@@ -2010,7 +2046,7 @@ impl FunctionEmitter<'_> {
                 self.reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?;
             // An accessor field runs its getter (`crate::accessor_prelude`).
             if self.reads_accessor(base_ty, field) {
-                return Ok(crate::accessor_prelude::read_expr(&read));
+                return Ok(crate::accessor_prelude::read_shared_expr(&read));
             }
             return Ok(read.cloned_value());
         }

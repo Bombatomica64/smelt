@@ -68,7 +68,13 @@ fn smelt_stray_check(address: usize, key: &str, required: bool) {
 /// makes of it; `nulls` and `undefineds` say which absence that type has.
 #[allow(dead_code)]
 fn smelt_stray_seen<T: SmeltFromUnknown + IntoSmeltUnknown>(key: &str, value: SmeltUnknown, nulls: bool, undefineds: bool, take: impl FnOnce(SmeltUnknown) -> T) -> T {
-    if !smelt_stray_admits::<T>(&value, nulls, undefineds) { smelt_stray_refuse(key, Some(&value)) }
+    smelt_stray_seen_as(key, value, |value| smelt_stray_admits::<T>(value, nulls, undefineds), take)
+}
+/// [`smelt_stray_seen`] of a type that converts by no impl of its own, one with a
+/// function in it: `admits` says whether it has the value.
+#[allow(dead_code)]
+fn smelt_stray_seen_as<T>(key: &str, value: SmeltUnknown, admits: impl FnOnce(&SmeltUnknown) -> bool, take: impl FnOnce(SmeltUnknown) -> T) -> T {
+    if !admits(&value) { smelt_stray_refuse(key, Some(&value)) }
     take(value)
 }
 /// Whether a view's type `T`, with the absences `nulls` and `undefineds`, has the

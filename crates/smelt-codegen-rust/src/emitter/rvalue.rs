@@ -104,7 +104,7 @@ impl FunctionEmitter<'_> {
         // A function at an object type: its `name` and `length` read off the
         // operand itself, where the static name is known.
         if let Some(record) = self.function_record_expr(
-            crate::emitter::function_name::FunctionValue::Operand(operand),
+            function_name::FunctionValue::Operand(operand),
             self.operand_ty(operand)?,
             dest_ty,
         )? {
@@ -182,7 +182,7 @@ impl FunctionEmitter<'_> {
             }
             return Ok(self
                 .operand_expr(operand)?
-                .postfix(super::absent_value::PRESENT_AFTER_NARROWING));
+                .postfix(absent_value::PRESENT_AFTER_NARROWING));
         }
         self.value_at_type(operand, dest_ty)
     }
@@ -208,6 +208,14 @@ impl FunctionEmitter<'_> {
             // Overwritten by the literal's method right after the record is
             // built; the field type's default is never observed.
             Rvalue::MethodPlaceholder => self.default_value(dest_ty),
+            // A slot of the accessor storage returns the plain value: a getter
+            // or a setter that can throw does it by the panic route.
+            Rvalue::AccessorFunction { slot, function, .. } => self.value_at_type(function, *slot),
+            Rvalue::AccessorSet {
+                receiver,
+                field,
+                value: written,
+            } => self.accessor_set_expr(receiver, *field, written),
             Rvalue::RequirePromiseReceiver { builtin } => Ok(RustExpr::chain(format!(
                 "smelt_require_promise_receiver(&{this}, {builtin:?})",
                 this = self.this_read_text()
@@ -395,7 +403,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::BindingCheck { .. }
             | Rvalue::ListCheck { .. }
             | Rvalue::PropertyWriteCheck { .. }
-            | Rvalue::PropertySet { .. }
             | Rvalue::PropertyReadCheck { .. }
             | Rvalue::DictPopItem { .. }
             | Rvalue::CheckedCollectionNext { .. }
@@ -955,6 +962,7 @@ impl FunctionEmitter<'_> {
                         &RustExpr::atom("SmeltUnknown::String(smelt_ch)"),
                     ),
                     *count,
+                    coercion::ContainerAdoption::None,
                 );
                 // Taken in place into an erased local, the items are an erased
                 // array (same identity as the list just built).

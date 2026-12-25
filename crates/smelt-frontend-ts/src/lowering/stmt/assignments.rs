@@ -7,6 +7,7 @@ use crate::lowering::body_arena::BodyArena;
 use crate::lowering::checker_types::MemberRead;
 use crate::lowering::compound_operators::PlaceOperator;
 use crate::lowering::specialization::StaticWriteTarget;
+use crate::lowering::stmt::destructured_pattern::DestructuringPattern;
 use oxc::ast::ast::{AssignmentTarget, Expression, SimpleAssignmentTarget};
 use oxc::span::GetSpan;
 use oxc::syntax::operator::{AssignmentOperator, UpdateOperator};
@@ -19,7 +20,7 @@ impl ModuleBuilder<'_> {
     ///
     /// A function-local or test-body binding with the same name shadows the
     /// module global, so a registered local always wins over the global path.
-    pub(super) fn assignment_target_mutable_global(
+    fn assignment_target_mutable_global(
         &self,
         target: &AssignmentTarget<'_>,
     ) -> Option<StaticWriteTarget> {
@@ -33,21 +34,16 @@ impl ModuleBuilder<'_> {
         let AssignmentTarget::AssignmentTargetIdentifier(identifier) = target else {
             return None;
         };
-        self.unbound_mutable_global(identifier.name.as_str())
-    }
-
-    /// The mutable global `name` is, unless a local of that name hides it.
-    pub(super) fn unbound_mutable_global(&self, name: &str) -> Option<StaticWriteTarget> {
-        if self.scope.is_bound(name) {
+        if self.scope.is_bound(identifier.name.as_str()) {
             return None;
         }
-        self.mutable_global_target(name)
+        self.mutable_global_target(identifier.name.as_str())
     }
 
     /// The store of `value` into `target`, evaluating to the stored value: a
     /// `GlobalSet`, or a call of an inherited static's setter (which returns
     /// what it stored).
-    pub(super) fn static_target_store(
+    fn static_target_store(
         &mut self,
         target: StaticWriteTarget,
         value: smelt_hir::ExprId,
@@ -804,6 +800,117 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// Lower a destructuring assignment statement (`[a, b] = [b, a]`,
+    /// `({ x, ...rest } = point)`): one store per place, in source order.
+    pub(in crate::lowering) fn destructuring_assignment_statement(
+        &mut self,
+        assign: &oxc::ast::ast::AssignmentExpression<'_>,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> Result<bool, SmeltError> {
+        let Some(pattern) = DestructuringPattern::assigned(&assign.left) else {
+            return Ok(false);
+        };
+        let value = self.expression(&assign.right, body)?;
+        self.destructure(pattern, Some(value), None, false, body, block)?;
+        Ok(true)
+    }
+
+    /// Lower a destructuring assignment used as a value: the stores, then the
+    /// value that was taken apart.
+    fn destructuring_assignment_value(
+        &mut self,
+        pattern: DestructuringPattern<'_, '_>,
+        assign: &oxc::ast::ast::AssignmentExpression<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(assign.span.start, assign.span.end);
+        let block = body.push_block(span);
+        let value = self.with_stmt_block(block, |this| {
+            let source = this.expression(&assign.right, body)?;
+            let value = this.held_value(source, span, body, block);
+            this.destructure(pattern, Some(value), None, false, body, block)?;
+            Ok::<_, SmeltError>(value)
+        })?;
+        if let Some(entry) = body.block_at_mut(block) {
+            entry.tail = Some(value);
+        }
+        let ty = Self::expr_ty(body, value);
+        Ok(body.push_expr(Expr {
+            kind: ExprKind::Block(block),
+            ty,
+            span,
+        }))
+    }
+
+    /// `value` in a compiler local of `block`, read from there.
+    pub(in crate::lowering) fn held_value(
+        &mut self,
+        value: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, value);
+        let local = self.evaluated_once("__smelt_destructure", value, span, body, block);
+        body.push_expr(Expr {
+            kind: ExprKind::Local(local),
+            ty,
+            span,
+        })
+    }
+
+    /// Store the part `value` of a destructured value into `place`.
+    pub(in crate::lowering) fn store_destructured(
+        &mut self,
+        place: &AssignmentTarget<'_>,
+        value: smelt_hir::ExprId,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> Result<(), SmeltError> {
+        let store = if let Some(storage) = self.assignment_target_mutable_global(place) {
+            self.keep_missing_element(value, storage.ty(), body);
+            let ty = Self::expr_ty(body, value);
+            let span = self.span(place.span().start, place.span().end);
+            Stmt::Expr(self.static_target_store(storage, value, ty, span, body)?)
+        } else {
+            let target = self.assignment_target_expr(place, body)?;
+            self.keep_missing_element(value, Self::expr_ty(body, target), body);
+            self.store_statement(target, value, body)
+        };
+        body.push_stmt_to_block(block, store);
+        self.apply_assignment_observed_type(place, Self::expr_ty(body, value), body);
+        Ok(())
+    }
+
+    /// Type `read` as `T | undefined`, when it reads an element of a list and
+    /// `place_ty`, the place it goes to, holds `undefined`: `[head] = xs` with
+    /// `head: string | undefined` stores `undefined` for an empty `xs`.
+    fn keep_missing_element(
+        &mut self,
+        read: smelt_hir::ExprId,
+        place_ty: smelt_hir::TypeId,
+        body: &mut Body,
+    ) {
+        let types = &mut self.ctx.krate.types;
+        if !smelt_hir::type_normalize::peel_optional(types, place_ty).1 {
+            return;
+        }
+        let Some(&ExprKind::Index { receiver, .. }) = body.expr_at(read).map(|expr| &expr.kind)
+        else {
+            return;
+        };
+        if !matches!(
+            types.get(Self::expr_ty(body, receiver)),
+            Some(Type::List(_))
+        ) {
+            return;
+        }
+        if let Some(element) = body.expr_at_mut(read) {
+            element.ty = smelt_hir::type_normalize::admit_undefined(types, element.ty);
+        }
+    }
+
     /// Record the observed type produced by assigning into an unknown local.
     ///
     /// TypeScript flow analysis narrows a variable's observed type after direct
@@ -817,18 +924,10 @@ impl ModuleBuilder<'_> {
         observed_ty: smelt_hir::TypeId,
         body: &Body,
     ) {
-        if let AssignmentTarget::AssignmentTargetIdentifier(identifier) = target {
-            self.apply_name_observed_type(identifier.name.as_str(), observed_ty, body);
-        }
-    }
-
-    /// [`Self::apply_assignment_observed_type`] of the variable `name`.
-    pub(super) fn apply_name_observed_type(
-        &mut self,
-        name: &str,
-        observed_ty: smelt_hir::TypeId,
-        body: &Body,
-    ) {
+        let AssignmentTarget::AssignmentTargetIdentifier(identifier) = target else {
+            return;
+        };
+        let name = identifier.name.as_str();
         let Some(local) = self.scope.lookup(name) else {
             return;
         };
@@ -1189,9 +1288,15 @@ impl ModuleBuilder<'_> {
         let span = target_expr.span;
         // `record.key ??= v` reads the key as `record["key"] ??= v` does.
         if matches!(target_expr.kind, ExprKind::Field { .. }) {
-            let read = target_expr.clone();
-            let read = body.push_expr(read);
-            return self.record_lookup(read, body);
+            let copy = target_expr.clone();
+            let read = body.push_expr(copy);
+            let current = self.record_lookup(read, body);
+            // A property that is no lookup stays a property, and is the target
+            // itself, read once.
+            let is_lookup = body
+                .expr_at(current)
+                .is_some_and(|found| !matches!(found.kind, ExprKind::Field { .. }));
+            return if is_lookup { current } else { target };
         }
         let ExprKind::Index { receiver, index } = target_expr.kind else {
             return target;
@@ -1460,8 +1565,8 @@ impl ModuleBuilder<'_> {
         {
             return Ok(value);
         }
-        if let Some(value) = self.pattern_assignment_value(assign, body)? {
-            return Ok(value);
+        if let Some(pattern) = DestructuringPattern::assigned(&assign.left) {
+            return self.destructuring_assignment_value(pattern, assign, body);
         }
         let (target, value) = self.assignment_parts(assign, body)?;
         // The stored value expression is what the surrounding expression

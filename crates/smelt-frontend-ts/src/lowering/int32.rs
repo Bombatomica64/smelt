@@ -847,7 +847,7 @@ impl ModuleBuilder<'_> {
             self.ctx
                 .krate
                 .types
-                .intern(Type::Optional(float, smelt_hir::Absence::Undefined))
+                .intern(Type::Optional(float, Absence::Undefined))
         } else {
             float
         };
@@ -1972,7 +1972,7 @@ impl ModuleBuilder<'_> {
             self.ctx
                 .krate
                 .types
-                .intern(Type::Optional(int32, smelt_hir::Absence::Undefined))
+                .intern(Type::Optional(int32, Absence::Undefined))
         } else {
             int32
         };

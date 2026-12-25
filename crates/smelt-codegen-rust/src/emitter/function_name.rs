@@ -385,8 +385,7 @@ impl FunctionEmitter<'_> {
         };
         if let Some(&Type::Optional(present, _)) = self.mir.types.get(target) {
             let record = self.function_record_expr(value, source, present)?;
-            return Ok(record
-                .map(|value| RustExpr::atom(format!("Some({value})", value = value.delimited()))));
+            return Ok(record.map(|built| RustExpr::atom(format!("Some({})", built.delimited()))));
         }
         let Some(Type::Class { name: class, args }) = self.mir.types.get(target) else {
             return Ok(None);
@@ -443,7 +442,7 @@ impl FunctionEmitter<'_> {
                 None if matches!(field_ty, Some(Type::Optional(..))) => {
                     let default = self.default_value(field.ty)?;
                     if accessor {
-                        crate::accessor_prelude::constant_expr(&default)
+                        crate::accessor_prelude::stored_expr(self.mir, field.ty, &default)
                     } else {
                         default
                     }
@@ -475,13 +474,18 @@ impl FunctionEmitter<'_> {
         }
         let reads_bound = parts.iter().any(|part| part.contains("smelt_function)"));
         let record = self.finish_record_literal(*class, args.len(), target, parts)?;
-        Ok(Some(match value {
-            FunctionValue::Text(text) if reads_bound => RustExpr::atom(format!(
-                "{{ let smelt_function = {}; {} }}",
-                text.cloned_value().delimited(),
-                record.delimited()
-            )),
-            _ => record,
-        }))
+        Ok(Some(
+            if let FunctionValue::Text(text) = value
+                && reads_bound
+            {
+                RustExpr::atom(format!(
+                    "{{ let smelt_function = {}; {} }}",
+                    text.cloned_value().delimited(),
+                    record.delimited()
+                ))
+            } else {
+                record
+            },
+        ))
     }
 }

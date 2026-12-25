@@ -157,8 +157,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let params = crate::structural_views::record_type_params(self.mir, *name);
-        let mut bound =
-            crate::generic_bindings::CalleeTypeParamBindings::unbound(params.iter().copied());
+        let mut bound = CalleeTypeParamBindings::unbound(params.iter().copied());
         for (param, arg) in params.iter().zip(args) {
             bound.state(*param, *arg);
         }
@@ -176,7 +175,7 @@ impl FunctionEmitter<'_> {
             Some(get_mut) => format!("*{get_mut}(&mut *{fresh}.borrow_mut())"),
             None => format!("{fresh}.borrow_mut().{stored}"),
         };
-        Ok(crate::stray_storage::records::typed_read(
+        crate::stray_storage::records::typed_read(
             self.mir,
             self.context,
             &crate::stray_storage::records::Owner {
@@ -188,7 +187,7 @@ impl FunctionEmitter<'_> {
                 ),
             },
             (&field, self.rendered_type(ty)?.as_str()),
-        ))
+        )
     }
 
     /// `key in base` for a class instance `base` of type `base_ty` from which a view may

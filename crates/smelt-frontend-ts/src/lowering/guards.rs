@@ -1038,18 +1038,21 @@ impl ModuleBuilder<'_> {
             })));
         }
         // A missing entry of a record whose values are never `null` is
-        // `undefined`, which is never `=== null`; the storage's one absent case
-        // cannot tell the two apart. (A `T | null` value has two.)
+        // `undefined`, which is never `=== null`, and so is a member an
+        // asserted literal left out; the storage's one absent case cannot tell
+        // the two apart. (A `T | null` value has two, and a value of a type
+        // parameter or an erased one can itself be `null`.)
+        let (present, undefined, null) = smelt_hir::type_normalize::peel_optional(
+            &self.ctx.krate.types,
+            Self::expr_ty(body, value),
+        );
         if is_strict
             && !is_undefined_comparison
-            && matches!(
-                smelt_hir::type_normalize::peel_optional(
-                    &self.ctx.krate.types,
-                    Self::expr_ty(body, value)
-                ),
-                (_, true, false)
-            )
-            && self.record_read_may_miss(body, value)
+            && undefined
+            && !null
+            && !self.may_hold_null(present)
+            && (self.record_read_may_miss(body, value)
+                || self.lacks_a_declared_property(body, value))
         {
             return Ok(Some(body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::Bool(

@@ -343,10 +343,14 @@ impl ModuleBuilder<'_> {
         // `[[1, 'a'], [2, 'b']]` hinted `SmeltList<(f64, String)>` lowers each
         // inner literal as the `(f64, String)` tuple). Only the homogeneous list
         // element type is propagated; the per-index tuple path above still wins
-        // when the hint is itself a tuple.
-        let list_element_hint = type_hint.and_then(|hint| match self.ctx.krate.types.get(hint) {
-            Some(Type::List(item)) => Some(*item),
-            _ => None,
+        // when the hint is itself a tuple. A slot that can also be absent
+        // (`items?: Item[]`) says the same of the elements.
+        let list_element_hint = type_hint.and_then(|hint| {
+            let (list, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint);
+            match self.ctx.krate.types.get(list) {
+                Some(Type::List(item)) => Some(*item),
+                _ => None,
+            }
         });
         // Several list arms (`A[] | B[]`): TypeScript types each element
         // against the union of their elements, and the literal is a value of
@@ -566,6 +570,13 @@ impl ModuleBuilder<'_> {
             // instance at the element type's, as a declaration's slot would.
             ArrayExpressionElement::NewExpression(new_expr) => {
                 self.new_expression_with_hint(new_expr, body, type_hint)?
+            }
+            // `[Object.freeze({ .. })]`: see `object_integrity_call_with_hint`.
+            ArrayExpressionElement::CallExpression(call) => {
+                match self.object_integrity_call_with_hint(call, type_hint, body)? {
+                    Some(object) => object,
+                    None => self.array_element(element, body)?,
+                }
             }
             _ => self.array_element(element, body)?,
         };

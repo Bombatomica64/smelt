@@ -310,7 +310,7 @@ impl ModuleBuilder<'_> {
             object
                 .properties
                 .iter()
-                .any(|property| property.name == *key && !property.optional)
+                .any(|property| property.name == *key && !property.can_be_absent())
         };
         if !keys.is_empty() && keys.iter().all(required) {
             KeyPresence::Declared
@@ -603,7 +603,7 @@ impl ModuleBuilder<'_> {
     pub(in crate::lowering) fn present_at_slot(
         &mut self,
         value: smelt_hir::ExprId,
-        slot: Option<smelt_hir::TypeId>,
+        slot: Option<TypeId>,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
         let value = slot
@@ -643,7 +643,8 @@ impl ModuleBuilder<'_> {
                 .and_then(|index| body.locals.get(index))
                 .map(|decl| source_span(decl.span));
             if matches!(types.get(ty), Some(Type::Float))
-                && declaration.is_some_and(|span| self.ctx.record_reads.hole_locals.contains(&span))
+                && declaration
+                    .is_some_and(|declared| self.ctx.record_reads.hole_locals.contains(&declared))
             {
                 return body.push_expr(Expr {
                     kind: ExprKind::PresentValue {
@@ -709,6 +710,10 @@ impl ModuleBuilder<'_> {
     /// number hole), and one nothing asserts keeps the value its type gives a
     /// missing element, except where the type is a union: that value is one of
     /// the first member, which no test may take it for.
+    ///
+    /// A read that flow analysis alone narrowed stays marked as such
+    /// ([`Body::push_flow_narrowing`]): the check of the narrowed type belongs to
+    /// a use that needs the type, and this one may not.
     pub(in crate::lowering) fn absence_kept(
         &mut self,
         value: smelt_hir::ExprId,
@@ -774,6 +779,7 @@ impl ModuleBuilder<'_> {
         if present == ty {
             return optional;
         }
+        let by_flow = self.narrowed_by_flow_alone(value, optional, body);
         let ty = smelt_hir::type_normalize::rebuild_optional(
             &mut self.ctx.krate.types,
             ty,
@@ -781,11 +787,44 @@ impl ModuleBuilder<'_> {
             null,
         );
         let span = Self::body_expr_span(body, value);
+        if by_flow {
+            return body.push_flow_narrowing(optional, ty, span);
+        }
         body.push_expr(Expr {
             kind: ExprKind::TypeAssert { value: optional },
             ty,
             span,
         })
+    }
+
+    /// Whether flow analysis alone gives `value` another type than the read it
+    /// asserts a type of, ending at `read` or at the read `read` was made from. A
+    /// written assertion that only says the value is there (`xs[0]!`) asks for no
+    /// type.
+    fn narrowed_by_flow_alone(
+        &self,
+        value: smelt_hir::ExprId,
+        read: smelt_hir::ExprId,
+        body: &Body,
+    ) -> bool {
+        let present = |of| {
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, Self::expr_ty(body, of))
+                .0
+        };
+        let mut asserted = value;
+        let mut by_flow = false;
+        while asserted != read
+            && let Some(&ExprKind::TypeAssert { value: inner }) =
+                body.expr_at(asserted).map(|expr| &expr.kind)
+        {
+            if body.flow_narrowed(asserted).is_some() {
+                by_flow = true;
+            } else if present(asserted) != present(inner) {
+                return false;
+            }
+            asserted = inner;
+        }
+        by_flow
     }
 
     /// Make `asserted`, an assertion that unwraps an optional, the check of a
@@ -960,8 +999,13 @@ impl ModuleBuilder<'_> {
 
     /// Whether `value` reads a property the source's type says is there, out of
     /// a record that may lack it: the result of `pick(user, keys)`, whose keys
-    /// only the run knows, has the property as an optional one.
-    fn lacks_a_declared_property(&self, body: &Body, value: smelt_hir::ExprId) -> bool {
+    /// only the run knows, has the property as an optional one, and so has a
+    /// type a value was asserted to that lacks it (`{} as Options`).
+    pub(in crate::lowering) fn lacks_a_declared_property(
+        &self,
+        body: &Body,
+        value: smelt_hir::ExprId,
+    ) -> bool {
         let Some(expr) = body.expr_at(value) else {
             return false;
         };
@@ -978,8 +1022,16 @@ impl ModuleBuilder<'_> {
         let object = facts
             .type_id_at(&self.path, holder.start, holder.end)
             .and_then(|id| facts.types.get(id));
-        let Some(TsTypeKind::Object(object)) = object.map(|ty| &ty.kind) else {
-            return false;
+        let object = match object.map(|ty| &ty.kind) {
+            Some(TsTypeKind::Object(object)) => object,
+            // The members of a declared type are not listed; what the read
+            // itself holds says whether the source counts on it.
+            Some(TsTypeKind::Named { .. }) => {
+                return facts
+                    .type_id_at(&self.path, expr.span.start, expr.span.end)
+                    .is_some_and(|read| always_present(facts, read));
+            }
+            _ => return false,
         };
         object.properties.iter().any(|property| {
             property.name == name && !property.optional && always_present(facts, property.ty)
@@ -1025,6 +1077,10 @@ fn always_present(facts: &TsTypeFacts, id: TsTypeId) -> bool {
         Some(TsTypeKind::Union { members, .. }) => {
             members.iter().all(|member| always_present(facts, *member))
         }
+        // `T & {}`: one member that is never absent settles it.
+        Some(TsTypeKind::Intersection(members)) => {
+            members.iter().any(|member| always_present(facts, *member))
+        }
         Some(
             TsTypeKind::Any
             | TsTypeKind::Unknown
@@ -1032,7 +1088,8 @@ fn always_present(facts: &TsTypeFacts, id: TsTypeId) -> bool {
             | TsTypeKind::Void
             | TsTypeKind::Null
             | TsTypeKind::TypeParameter { .. }
-            | TsTypeKind::Deferred(_),
+            | TsTypeKind::Deferred(_)
+            | TsTypeKind::Truncated,
         )
         | None => false,
         Some(_) => true,

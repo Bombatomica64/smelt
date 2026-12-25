@@ -264,7 +264,7 @@ impl Records<'_, '_> {
 }
 
 /// The type parameters `ty` names.
-fn params_of(mir: &Mir, ty: TypeId) -> HashSet<Symbol> {
+pub(crate) fn params_of(mir: &Mir, ty: TypeId) -> HashSet<Symbol> {
     let mut found = HashSet::new();
     crate::generic_bindings::visit_type_params(mir, ty, &mut |name| {
         found.insert(name);

@@ -347,7 +347,7 @@ impl FunctionEmitter<'_> {
         {
             let read = self.reference_field_read_expr(receiver_text, receiver_ty, field)?;
             if accessor {
-                return Ok(crate::accessor_prelude::read_expr(&read));
+                return Ok(crate::accessor_prelude::read_shared_expr(&read));
             }
             return Ok(read.cloned_value());
         }

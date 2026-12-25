@@ -1276,7 +1276,7 @@ impl FunctionEmitter<'_> {
             && !self.is_erased_class_type(target)
         {
             if let Some(record) = self.function_record_expr(
-                crate::emitter::function_name::FunctionValue::Text(value_text),
+                function_name::FunctionValue::Text(value_text),
                 source,
                 target,
             )? {
@@ -1786,16 +1786,7 @@ impl FunctionEmitter<'_> {
         let Some(_guard) = self.enter_type_expansion(source, target) else {
             return Ok(None);
         };
-        // A callable interface that is a handle (one that holds itself) keeps
-        // the slot in its cell.
-        let slot_text = if self.is_reference_class_type(source) {
-            RustExpr::atom(format!(
-                "{{ let smelt_callable = {value}; let smelt_call = smelt_callable.0.borrow().{SMELT_CALL}.clone(); smelt_call }}",
-                value = value_text.cloned_value().delimited()
-            ))
-        } else {
-            value_text.postfix(format!(".{SMELT_CALL}")).cloned_value()
-        };
+        let slot_text = self.callable_slot(value_text, source);
         Ok(Some(
             self.rendered_at_type(&slot_text, call_ty, target, scope)?,
         ))

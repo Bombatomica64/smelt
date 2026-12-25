@@ -49,6 +49,7 @@
     reason = "crate-visible helpers are shared with the parent module and the emitter shards"
 )]
 
+use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 use smelt_hir::{FunctionType, Type, TypeId};
 use smelt_mir::{FuncId, HirOrigin, LocalId, Mir, MirClass, MirFunction};
@@ -58,7 +59,9 @@ use crate::emitter::{EmitContext, method_mutates_this};
 use crate::{
     EmitError,
     classes::effective_class_methods,
-    emitter::record_coercion::{record_field_unknown_expr, type_supports_from_unknown},
+    emitter::record_coercion::{
+        record_field_unknown_expr, type_round_trips_with, type_supports_from_unknown,
+    },
 };
 
 /// Name of the generated inherent method that lists a class's prototype members.
@@ -81,7 +84,7 @@ pub(crate) const METHOD_KEY_PREFIX: &str = "__smelt_method:";
 /// Prefix the frontends give a synthesized getter: `get x()` lowers to an
 /// ordinary method named `__smelt_get_x`. It is published under the property's
 /// own name as an accessor record, which a member read runs.
-const GETTER_PREFIX: &str = "__smelt_get_";
+pub(crate) const GETTER_PREFIX: &str = "__smelt_get_";
 
 /// Prefix of a synthesized setter, which a member READ never reaches.
 const SETTER_PREFIX: &str = "__smelt_set_";
@@ -120,11 +123,9 @@ fn return_type_is_erasable(mir: &Mir, ty: TypeId) -> bool {
 ///    promise and a generator method's iterator cross as their erased handles,
 ///    so either kind qualifies when what it settles with or yields does.
 /// 3. Every parameter can be rebuilt from the erased call's arguments
-///    ([`param_crosses_erased_call`]): a data parameter through
-///    `SmeltFromUnknown`, a callback whose own parameters and return cross the
-///    carrier by wrapping the erased function, a trailing rest list from the
-///    remaining arguments. A compiled-regex parameter has no inbound impl, so
-///    no adapter is emitted rather than one that would not compile.
+///    ([`param_crosses_erased_call`]): data as the value the caller holds, a
+///    callback whose own parameters and return cross the carrier by wrapping
+///    the erased function, a trailing rest list from the remaining arguments.
 /// 4. Its return type has a faithful erased rendering
 ///    ([`return_type_is_erasable`]).
 /// 5. Its receiver is `&self`. A by-value class whose method takes `&mut self`
@@ -156,10 +157,7 @@ pub(crate) fn method_is_proto_eligible(
     if method_mutates_this(function) && !context.is_reference_class(class) {
         return false;
     }
-    // A callback or rest parameter is spelled by the method's own emitter,
-    // which renders the DECLARING class's type parameters; an inherited copy
-    // in a subclass impl substitutes them, so only an own method takes it.
-    let own_method = class == owner;
+    let spelled = spells_own_parameters(mir, owner, function);
     function
         .params
         .iter()
@@ -167,7 +165,7 @@ pub(crate) fn method_is_proto_eligible(
         .skip(1)
         .all(|(index, param)| {
             local_decl(function, *param).is_some_and(|local| {
-                if own_method {
+                if spelled {
                     param_crosses_erased_call(mir, context, function, index, local.ty)
                 } else {
                     function.rest.is_none() && type_supports_from_unknown(mir, context, local.ty)
@@ -176,10 +174,30 @@ pub(crate) fn method_is_proto_eligible(
         })
 }
 
+/// Whether the adapter emitted into `owner`'s impl may spell the parameter types
+/// of `function` as the method's own emitter renders them.
+///
+/// That emitter renders the DECLARING class's type parameters. The copy of a
+/// generic class's method in a subclass's impl substitutes them, so it can only
+/// convert at a type the compiler infers (`SmeltFromUnknown`).
+fn spells_own_parameters(mir: &Mir, owner: smelt_hir::Symbol, function: &MirFunction) -> bool {
+    let HirOrigin::ClassMethod { class, .. } = function.origin else {
+        return true;
+    };
+    class == owner
+        || crate::classes::find_class(mir, class)
+            .is_some_and(|declaring| declaring.type_params.is_empty())
+}
+
 /// Whether the erased adapter can rebuild parameter `index` of `function`
-/// from the erased call's arguments: a data parameter through
-/// `SmeltFromUnknown`, a callback by wrapping the erased function, and a
-/// trailing rest list from the remaining arguments (`proto_argument`).
+/// from the erased call's arguments: data as the value the caller holds
+/// ([`type_round_trips_with`]), a callback by wrapping the erased function, and
+/// a trailing rest list from the remaining arguments (`proto_argument`).
+///
+/// A record, class instance or container enters as an argument of an ordinary
+/// function does when it comes from an erased value: the object the caller
+/// holds, not a copy of it, so the method may store it, compare it and write to
+/// it.
 fn param_crosses_erased_call(
     mir: &Mir,
     context: &EmitContext,
@@ -187,17 +205,39 @@ fn param_crosses_erased_call(
     index: usize,
     ty: TypeId,
 ) -> bool {
-    // A parameter the method mutates in place enters as `&mut`. An argument
-    // rebuilt from the erased call is a temporary the caller cannot see, so the
-    // write would be lost: such a method has no erased adapter.
+    // A container the method would write a copy of crosses by adoption alone,
+    // which a program that calls no erased value does without.
+    param_can_cross(mir, context, function, index, ty)
+        && (context.demand().has(Need::ArgumentAliases)
+            || adoption(mir, context, function, index, ty) != Some(Adoption::OrThrow))
+}
+
+/// [`param_crosses_erased_call`] in a program that adopts untyped containers.
+fn param_can_cross(
+    mir: &Mir,
+    context: &EmitContext,
+    function: &MirFunction,
+    index: usize,
+    ty: TypeId,
+) -> bool {
+    // A record stored by value that the method mutates in place enters as
+    // `&mut`. One rebuilt from the erased call is a temporary the caller cannot
+    // see, so the write would be lost: such a method has no erased adapter. A
+    // container is a handle, and the one recovered here is the caller's.
     if let Some(param) = function.params.get(index)
+        && !matches!(
+            mir.types.get(ty),
+            Some(Type::List(_) | Type::Set(_) | Type::Dict(_, _))
+        )
         && crate::emitter::parameter_is_mutable_reference(mir, context, function, *param)
     {
         return false;
     }
+    let crosses =
+        |data: TypeId| type_round_trips_with(mir, context, data, context.linked_functions());
     if function.rest == Some(index) {
         return matches!(mir.types.get(ty), Some(Type::List(item))
-            if type_supports_from_unknown(mir, context, *item)
+            if crosses(*item)
                 || matches!(mir.types.get(*item), Some(Type::Function(_))));
     }
     match callback_parameter(mir, ty) {
@@ -206,16 +246,170 @@ fn param_crosses_erased_call(
                 && callback
                     .params
                     .iter()
-                    .all(|param| type_supports_from_unknown(mir, context, *param))
+                    .all(|param| crosses(*param))
                 // A `void` callback answers nothing to convert, and a `never`
                 // one (it always throws) answers nothing at all: its
                 // rendering is the erased carrier itself.
                 && (matches!(
                     mir.types.get(callback.return_ty),
                     Some(Type::None(_) | Type::Never)
-                ) || type_supports_from_unknown(mir, context, callback.return_ty))
+                ) || crosses(callback.return_ty))
         }
-        None => type_supports_from_unknown(mir, context, ty),
+        None => crosses(ty),
+    }
+}
+
+/// How the erased adapter of `function` takes the untyped containers of the
+/// argument of parameter `index`.
+///
+/// An erased array, `Map`, `Set` or dictionary no typed code has seen yet has no
+/// typed store: converting it builds one. The method must get the caller's
+/// object, so while the adapter converts such an argument the untyped value
+/// becomes a view of the typed container (`smelt_adopt_containers`). A flat list
+/// the method only reads needs none of it, nor does a record or class
+/// instance, which is recovered as the object itself.
+fn adoption(
+    mir: &Mir,
+    context: &EmitContext,
+    function: &MirFunction,
+    index: usize,
+    ty: TypeId,
+) -> Option<Adoption> {
+    if callback_parameter(mir, ty).is_some() {
+        return None;
+    }
+    let rest = function.rest == Some(index);
+    let data = match mir.types.get(ty) {
+        Some(Type::List(item)) if rest => *item,
+        _ => ty,
+    };
+    if !holds_copied_container(mir, data, &mut HashSet::new()) {
+        return None;
+    }
+    let flat_list = matches!(mir.types.get(ty), Some(Type::List(item))
+        if !holds_copied_container(mir, *item, &mut HashSet::new()));
+    if !rest
+        && flat_list
+        && context.read_only_arguments(mir).argument_is_read_only(
+            function.id,
+            index,
+            function.params.len(),
+        )
+    {
+        return None;
+    }
+    let written = function.params.get(index).is_some_and(|param| {
+        crate::emitter::parameter_is_mutable_reference(mir, context, function, *param)
+    });
+    Some(
+        if !written && type_supports_from_unknown(mir, context, data) {
+            Adoption::OrCopy
+        } else {
+            Adoption::OrThrow
+        },
+    )
+}
+
+/// What happens to an untyped container that holds more than its typed form
+/// can say, so that it cannot become a view of it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Adoption {
+    /// The method gets a copy.
+    OrCopy,
+    /// The call throws a `TypeError`: the method would write to a copy.
+    OrThrow,
+}
+
+/// The types of the class methods' parameters that hold their data in a
+/// container ([`holds_copied_container`]), and of the fields that do in the
+/// interfaces inside them: such a record is converted with its containers.
+pub(crate) fn method_containers(mir: &Mir) -> HashSet<TypeId> {
+    let mut containers = HashSet::new();
+    let mut pending = mir
+        .functions
+        .iter()
+        .filter(|function| is_class_method(function))
+        .flat_map(|function| {
+            function
+                .params
+                .iter()
+                .filter_map(|param| local_decl(function, *param).map(|local| local.ty))
+        })
+        .collect::<Vec<_>>();
+    let mut seen = HashSet::new();
+    while let Some(ty) = pending.pop() {
+        if !seen.insert(ty) {
+            continue;
+        }
+        if holds_copied_container(mir, ty, &mut HashSet::new()) {
+            containers.insert(ty);
+        }
+        match mir.types.get(ty) {
+            Some(Type::Class { name, .. }) => {
+                if let Some(interface) = mir.interface_named(*name) {
+                    pending.extend(
+                        crate::classes::effective_interface_fields(mir, interface)
+                            .into_iter()
+                            .map(|field| field.ty),
+                    );
+                }
+            }
+            // What a callback takes and answers is converted by its adapter.
+            Some(Type::Function(_)) | None => {}
+            Some(other) => pending.extend(other.children()),
+        }
+    }
+    containers
+}
+
+/// Whether `function` is an instance or a static method of a class.
+const fn is_class_method(function: &MirFunction) -> bool {
+    matches!(
+        function.origin,
+        HirOrigin::ClassMethod { .. } | HirOrigin::ClassStaticMethod { .. }
+    )
+}
+
+/// Whether some class method's adapter adopts an argument's containers ([`adoption`]).
+///
+/// Only a call of an erased value runs an adapter with an argument.
+pub(crate) fn program_adopts_arguments(mir: &Mir, context: &EmitContext) -> bool {
+    context.demand().has(Need::Unknown)
+        && crate::emitter::live_view::hands_to_erased_calls(mir, |_| true)
+        && mir.functions.iter().any(|function| {
+            is_class_method(function)
+                && function.params.iter().enumerate().any(|(index, param)| {
+                    local_decl(function, *param).is_some_and(|local| {
+                        param_can_cross(mir, context, function, index, local.ty)
+                            && adoption(mir, context, function, index, local.ty).is_some()
+                    })
+                })
+        })
+}
+
+/// Whether a value of type `ty` holds a container an erased one is copied into.
+///
+/// A list or dictionary of erased values shares the erased store and is not
+/// one; nor is what a class instance holds, which is recovered whole.
+fn holds_copied_container(mir: &Mir, ty: TypeId, seen: &mut HashSet<TypeId>) -> bool {
+    if !seen.insert(ty) {
+        return false;
+    }
+    match mir.types.get(ty) {
+        Some(Type::List(item) | Type::Set(item) | Type::Dict(_, item)) => {
+            !matches!(mir.types.get(*item), Some(Type::Unknown))
+        }
+        Some(Type::JsMap(..)) => true,
+        Some(Type::Optional(item, _)) => holds_copied_container(mir, *item, seen),
+        Some(Type::Tuple(items) | Type::Union(items)) => items
+            .iter()
+            .any(|item| holds_copied_container(mir, *item, seen)),
+        Some(Type::Class { name, .. }) => mir.interface_named(*name).is_some_and(|interface| {
+            crate::classes::effective_interface_fields(mir, interface)
+                .into_iter()
+                .any(|field| holds_copied_container(mir, field.ty, seen))
+        }),
+        _ => false,
     }
 }
 
@@ -302,12 +496,14 @@ pub(crate) fn method_identity_expr(
 fn method_adapter(
     mir: &Mir,
     context: &EmitContext,
+    owner: smelt_hir::Symbol,
     function: &MirFunction,
     rust_method: &str,
 ) -> Result<RustExpr, EmitError> {
     erased_callable_adapter(
         mir,
         context,
+        owner,
         function,
         &MethodReceiver::Instance,
         rust_method,
@@ -330,10 +526,12 @@ enum MethodReceiver {
 }
 
 /// The erased adapter for one method: arguments in through
-/// `SmeltFromUnknown`, the typed call, the result erased back out.
+/// `SmeltFromUnknown`, the typed call, the result erased back out. `owner` is the
+/// class whose `impl` holds the adapter.
 fn erased_callable_adapter(
     mir: &Mir,
     context: &EmitContext,
+    owner: smelt_hir::Symbol,
     function: &MirFunction,
     receiver: &MethodReceiver,
     rust_method: &str,
@@ -347,12 +545,41 @@ fn erased_callable_adapter(
     // which only its emitter knows (`FunctionEmitter::erased_proto_argument`).
     let mut method_emitter = crate::emitter::FunctionEmitter::new(mir, context, function)?;
     let mut generics_erased = false;
+    // The method as the source spells it, for the errors its arguments raise.
+    let source_name = mir
+        .names
+        .get(function.name)
+        .or_else(|| mir.symbols.get(function.name))
+        .unwrap_or(rust_method);
     for (index, (position, param)) in function.params.iter().enumerate().skip(skipped).enumerate() {
         let local = local_decl(function, *param)
             .ok_or_else(|| EmitError::new("class method parameter has no local declaration"))?;
         let is_rest = function.rest == Some(position);
         let is_borrowed = method_emitter.takes_mutable_reference(*param)?;
-        if is_rest || is_borrowed || callback_parameter(mir, local.ty).is_some() {
+        // A reference record is the object the caller holds, which the method's
+        // emitter recovers as it does for an argument of a function.
+        let holds_reference = !type_supports_from_unknown(mir, context, local.ty);
+        let adopts = adoption(mir, context, function, position, local.ty)
+            .filter(|_| context.demand().has(Need::ArgumentAliases));
+        let adopting = |value: String| match adopts {
+            Some(adoption) => format!(
+                "{{ let _smelt_adopts = smelt_adopt_containers({source_name:?}, {number}, {copies}); {value} }}",
+                number = index.saturating_add(1),
+                copies = adoption == Adoption::OrCopy,
+            ),
+            None => value,
+        };
+        if is_borrowed && !spells_own_parameters(mir, owner, function) {
+            // The compiler infers the type the declaring class's parameter has here.
+            args.push(RustExpr::atom(format!(
+                "&mut ({})",
+                adopting(format!(
+                    "SmeltFromUnknown::smelt_from_unknown(smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined))"
+                ))
+            )));
+            continue;
+        }
+        if is_rest || is_borrowed || holds_reference {
             let erased = if is_rest {
                 // The remaining arguments, as the array JavaScript binds.
                 format!(
@@ -369,22 +596,25 @@ fn erased_callable_adapter(
                 generics_erased = true;
             }
             args.push(RustExpr::atom(
-                method_emitter.erased_proto_argument(*param, &erased)?,
+                method_emitter.erased_proto_argument(*param, &erased, adopting)?,
             ));
             continue;
         }
         // The parameter's TYPE decides how it is recovered: the blanket
         // `SmeltFromUnknown` does not compile for a parameter type that has no such
         // impl. See `record_field_from_unknown_expr`.
-        args.push(
-            crate::emitter::record_coercion::record_field_from_unknown_expr(
-                mir,
-                &RustExpr::chain(format!(
-                    "smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
-                )),
-                local.ty,
-            )?,
-        );
+        let value = crate::emitter::record_coercion::record_field_from_unknown_expr(
+            mir,
+            &RustExpr::chain(format!(
+                "smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
+            )),
+            local.ty,
+        )?;
+        args.push(if adopts.is_some() {
+            RustExpr::atom(adopting(value.into_string()))
+        } else {
+            value
+        });
     }
     // A throwing method returns `Result<_, Box<dyn Error>>`; the erased
     // callback's own return type is the same `Result`, so the `?` propagates
@@ -452,11 +682,18 @@ fn erased_callable_adapter(
     } else if matches!(
         mir.types.get(function.return_ty),
         Some(Type::Future(_) | Type::Generator { .. })
-    ) || matches!(
-        mir.types.get(function.return_ty),
-        Some(Type::Class { name: returned, args: returned_args }) if returned_args.is_empty()
-            && crate::classes::find_class(mir, *returned).is_some_and(|returned_class| returned_class.type_params.is_empty())
-    ) {
+    ) || (context.demand().has(Need::ArgumentAliases)
+        && spells_own_parameters(mir, owner, function)
+        && holds_copied_container(mir, function.return_ty, &mut HashSet::new()))
+        || matches!(
+            mir.types.get(function.return_ty),
+            Some(Type::Class { name: returned, args: returned_args }) if returned_args.is_empty()
+                && crate::classes::find_class(mir, *returned).is_some_and(|returned_class| returned_class.type_params.is_empty())
+        )
+    {
+        // A container a method answers may be its argument or its own field: it
+        // crosses as a view of itself, in a program that adopts containers.
+        //
         // A (non-generic) class instance crosses as an instance: with its
         // class marker and its prototype-carried methods, as every other
         // erasure of it does (`FunctionEmitter::erase`). The record
@@ -652,8 +889,14 @@ fn prototype_method_entries(
         } else {
             rust_method.as_str().to_owned()
         };
-        let adapter =
-            erased_callable_adapter(mir, context, function, &MethodReceiver::This, &callee)?;
+        let adapter = erased_callable_adapter(
+            mir,
+            context,
+            class.name,
+            function,
+            &MethodReceiver::This,
+            &callee,
+        )?;
         entries.push((format!("{METHOD_KEY_PREFIX}{source_name}"), adapter));
     }
     Ok(entries)
@@ -708,9 +951,7 @@ pub(crate) fn class_has_prototype_methods(
     context: &EmitContext,
     class: &MirClass,
 ) -> Result<bool, EmitError> {
-    Ok(context
-        .demand()
-        .has(crate::runtime_demand::Need::ClassPrototypeMethods)
+    Ok(context.demand().has(Need::ClassPrototypeMethods)
         && !prototype_method_entries(mir, context, class)?.is_empty())
 }
 
@@ -747,10 +988,7 @@ pub(crate) fn class_prototype_methods_fn(
     context: &EmitContext,
     class: &MirClass,
 ) -> Result<Option<String>, EmitError> {
-    if !context
-        .demand()
-        .has(crate::runtime_demand::Need::ClassPrototypeMethods)
-    {
+    if !context.demand().has(Need::ClassPrototypeMethods) {
         return Ok(None);
     }
     let entries = prototype_method_entries(mir, context, class)?;
@@ -820,7 +1058,7 @@ pub(crate) fn class_proto_entries_method(
             .ok_or_else(|| EmitError::new("class method has no planned Rust name"))?
             .as_str()
             .to_owned();
-        let adapter = method_adapter(mir, context, function, &rust_method)?;
+        let adapter = method_adapter(mir, context, class.name, function, &rust_method)?;
         let key = format!("{METHOD_KEY_PREFIX}{}", property.unwrap_or(&source_name));
         let member = if property.is_some() {
             format!(
@@ -980,7 +1218,7 @@ pub(crate) fn class_own_methods_method(
                 .ok_or_else(|| EmitError::new("class method has no planned Rust name"))?
                 .as_str()
                 .to_owned();
-            method_adapter(mir, context, function, &rust_method)?.into_string()
+            method_adapter(mir, context, class.name, function, &rust_method)?.into_string()
         } else {
             format!(
                 "smelt_unbridged_member({member:?})",
@@ -1175,6 +1413,7 @@ pub(crate) fn class_static_entries(
         let adapter = erased_callable_adapter(
             mir,
             context,
+            owner,
             function,
             &MethodReceiver::Static(owner_class, receiver),
             &rust_method,

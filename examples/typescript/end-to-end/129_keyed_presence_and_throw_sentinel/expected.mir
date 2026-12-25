@@ -169,7 +169,7 @@ fn #insert_path (FuncId(4)) -> None throws
     %9 temp: List<String>
     %10 temp: fn(String, Int, List<String>) -> Bool
     %11 temp: List<String>
-    %12 temp: Optional<None>
+    %12 temp: None
     %13 temp: Bool
     %14 temp: UnsupportedPathError
   bb0:
@@ -183,7 +183,7 @@ fn #insert_path (FuncId(4)) -> None throws
     return undefined
   bb3:
     %13 = copy %4 == symbol("Symbol()@237")
-    switch move %13 ? bb7 : bb8
+    switch move %13 ? bb8 : bb9
   bb4:
     %8 = move %3
     %9 = string_split copy %2, "/", _
@@ -192,20 +192,21 @@ fn #insert_path (FuncId(4)) -> None throws
   bb5:
     goto bb2
   bb6:
-    %12 = move %8?.method4(move %11)
-    goto bb5
+    %12 = call fn2(move %8, move %11) -> bb7 unwind bb3
   bb7:
-    %14 = call fn1(move %2) -> bb9
+    goto bb5
   bb8:
-    throw move %4
+    %14 = call fn1(move %2) -> bb10
   bb9:
+    throw move %4
+  bb10:
     throw move %14
 
 fn smelt_global_init__regexp__7 (FuncId(5)) -> RegExp
   locals
     %0 temp: RegExp
   bb0:
-    %0 = external_new35("\((?!\?:)", "")
+    %0 = external_new36("\((?!\?:)", "")
     return move %0
 
 fn add (FuncId(6)) -> None throws

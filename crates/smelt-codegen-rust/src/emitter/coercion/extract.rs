@@ -611,6 +611,20 @@ impl SharedItemConversion {
     }
 }
 
+/// What an untyped container becomes when a typed one is built from it while an
+/// argument of a method is converted (`smelt_adopt_containers`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::emitter) enum ContainerAdoption {
+    /// The program converts no such argument.
+    None,
+    /// A view of the typed container (`smelt_adopt_list`).
+    View,
+    /// Its elements do not convert both ways, so nothing can view them: the
+    /// typed container is a copy, which the runtime refuses where the method
+    /// would write it.
+    Refused,
+}
+
 /// Emits the ONE arm set that rebuilds a typed `SmeltList` from an erased value.
 ///
 /// Every element type funnels through here, so the set of sources a lowering
@@ -650,12 +664,16 @@ impl SharedItemConversion {
 /// so that arm still rebuilds — but it keeps `values.id`, exactly as before.
 /// Every non-array arm builds a list that did not exist in the source program,
 /// so it mints a fresh identity through `SmeltList::new`.
+///
+/// `adoption` says what the array becomes while the untyped container it is, or
+/// is in, is converted as the argument of a method.
 pub(super) fn erased_to_list_expr(
     text: &RustExpr,
     item_text: Option<&str>,
     char_text: &RustExpr,
+    adoption: ContainerAdoption,
 ) -> RustExpr {
-    erased_to_bounded_list_expr(text, item_text, char_text, None)
+    erased_to_bounded_list_expr(text, item_text, char_text, None, adoption)
 }
 
 /// [`erased_to_list_expr`] reading at most `limit` items of an iterator.
@@ -670,6 +688,7 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
     item_text: Option<&str>,
     char_text: &RustExpr,
     limit: Option<usize>,
+    adoption: ContainerAdoption,
 ) -> RustExpr {
     // `text` is usually already an owned temporary (an operand render clones the local
     // it reads), so take an owned copy rather than deep-copying it a second time.
@@ -690,9 +709,17 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
         None => "SmeltList::with_storage(smelt_values.id(), smelt_values.storage())".to_owned(),
         // A live view of a typed list of this element type is that list
         // itself (`SmeltLiveList`); anything else is converted element-wise.
-        Some(item) => format!(
-            "match smelt_values.live_list() {{ Some(smelt_live) => smelt_live, None => {{ let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| {item}).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); smelt_list }} }}"
-        ),
+        Some(item) => {
+            const SOURCE: &str = "let smelt_source = smelt_values.clone(); ";
+            let (source, built) = match adoption {
+                ContainerAdoption::None => ("", "smelt_list"),
+                ContainerAdoption::View => (SOURCE, "smelt_source.smelt_adopt_list(smelt_list)"),
+                ContainerAdoption::Refused => ("", "smelt_refuse_copied_argument(); smelt_list"),
+            };
+            format!(
+                "match smelt_values.live_list() {{ Some(smelt_live) => smelt_live, None => {{ {source}let smelt_list_id = smelt_values.id(); let smelt_list = SmeltList::with_id(smelt_list_id, smelt_values.into_iter().map(|smelt_value| {item}).collect::<Vec<_>>()); smelt_array_props_adopt(smelt_list_id, &smelt_list.storage()); {built} }} }}"
+            )
+        }
     };
     // A string iterates by code point; each `ch` is the `JsString` of one.
     let string_arm = format!(

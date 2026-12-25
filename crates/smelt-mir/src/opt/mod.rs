@@ -10,7 +10,7 @@ use shared_locals::SharedLocals;
 use smelt_hir::Type;
 
 mod append_in_place;
-pub(crate) mod captured_operands;
+mod captured_operands;
 mod checked_element;
 mod decided_branch;
 mod dict_default_insert_elision;

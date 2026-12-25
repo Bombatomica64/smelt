@@ -394,11 +394,17 @@ declare_needs! {
     /// `T[]` of a generic whose `T` stays erased), linked to it rather than
     /// copied (`smelt_list_sync`, `crate::list_links`).
     ListLinks,
+    /// The untyped containers handed to a method by an erased call become
+    /// views of the typed ones (`crate::class_proto::adoption`).
+    ArgumentAliases,
     /// A list converted to a slot whose elements are the same objects at
     /// another record type (a `{ a: number }[]` at `Record<string, number>[]`),
     /// linked to it rather than copied (`into_linked_list`,
     /// `crate::list_links::shares_elements`).
     RecordListLinks,
+    /// A list of a generic class's instance read through a handle at other type
+    /// arguments, linked to it (`into_viewed_list`, `crate::class_widening`).
+    ViewedLists,
     /// The link itself, whatever the two element types (`smelt_list_sync`).
     LinkedLists,
     /// Which absent value the `None` of a type argument is (`SmeltAbsence`,
@@ -641,6 +647,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PromiseAny, &[Need::Unknown]),
     (Need::PanicRaise, &[Need::PanicRoute]),
     (Need::AbsentRead, &[Need::PanicRaise]),
+    (Need::Accessors, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
     (Need::ListLength, &[Need::PanicRaise]),
@@ -651,8 +658,22 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::ListLinks,
         &[Need::LiveArrays, Need::Unknown, Need::LinkedLists],
     ),
+    // An untyped container becomes a live view of the typed one.
+    (
+        Need::ArgumentAliases,
+        &[
+            Need::Unknown,
+            Need::LiveArrays,
+            Need::LiveContainers,
+            Need::LiveDicts,
+        ],
+    ),
     // The two element types are a live record and its dictionary view.
     (Need::RecordListLinks, &[Need::Unknown, Need::LinkedLists]),
+    (
+        Need::ViewedLists,
+        &[Need::Unknown, Need::LiveArrays, Need::LinkedLists],
+    ),
     (Need::LinkedLists, &[Need::SmeltList, Need::PanicRaise]),
     (Need::StructuredClone, &[Need::Unknown]),
     (
@@ -1049,8 +1070,17 @@ impl RuntimeDemand {
         if unnamed || (generics == GenericsCarrier::Always && views.has_converted_fields()) {
             demand.add(Need::Unknown);
         }
-        if !crate::stray_storage::StrayPlan::of(mir, &views).is_empty() {
+        let strays = crate::stray_storage::StrayPlan::of(mir, &views);
+        if !strays.is_empty() {
             demand.add(Need::Strays);
+        }
+        // A dictionary kept beside an object is kept as the object it is.
+        if strays.kept_types(mir).into_iter().any(|kept| {
+            mir.types
+                .get(kept)
+                .is_some_and(|ty| type_holds(mir, ty, |part| matches!(part, Type::Dict(..))))
+        }) {
+            demand.add(Need::LiveDicts);
         }
         if converts_int32_values(mir, &views, &demand) {
             demand.add(Need::Int32Values);
@@ -1160,6 +1190,10 @@ impl RuntimeDemand {
             && !(flows.adopters.is_empty() && flows.read_as_dictionaries.is_empty())
         {
             demand.add(Need::Unknown);
+        }
+        // So is a list read through a view of a generic class's instance.
+        if crate::class_widening::program_views_lists(mir, reference_classes) {
+            demand.add(Need::ViewedLists);
         }
         // A list of one at a slot of the other is the same array there.
         if flows.links_lists {
@@ -1378,9 +1412,13 @@ impl RuntimeDemand {
     ) {
         let value = match operand {
             Operand::Copy(place) | Operand::Move(place) => {
-                if class_method_read_as_value(mir, locals, place)
-                    || class_read_with_a_runtime_key(mir, locals, place)
-                {
+                // The read is typed through the erased answer, wherever it
+                // stands: assigned, passed or returned (`return c.json`). A
+                // program with no other erased value has none otherwise.
+                if class_method_read_as_value(mir, locals, place) {
+                    self.add(Need::ErasedAnswer);
+                }
+                if class_read_with_a_runtime_key(mir, locals, place) {
                     self.add(Need::Unknown);
                 }
                 // An erased value may be a function, whose closure records its
@@ -1963,20 +2001,6 @@ impl RuntimeDemand {
         {
             self.add(Need::OptionalUnknownRead);
         }
-        // A class METHOD read as a value (`holder[KEY]` before a call) is the
-        // erased bound-method value the emitter renders it as, and its read is
-        // typed through the erased answer, which a program with no other
-        // erased value would otherwise not have.
-        if !self.has(Need::ErasedAnswer) {
-            value.reads(|operand| {
-                if let Operand::Copy(Place::Field { base, field })
-                | Operand::Move(Place::Field { base, field }) = operand
-                    && local_class_declares_method(mir, locals, *base, *field)
-                {
-                    self.add(Need::ErasedAnswer);
-                }
-            });
-        }
         // A read that can produce a prototype METHOD off an erased value (a
         // modeled method name, `call`/`apply`/`bind`, or a dynamic key) yields
         // a function that takes its receiver from the call, so the program
@@ -2183,41 +2207,6 @@ fn operand_is_class_local(mir: &Mir, locals: &[LocalDecl], operand: &Operand) ->
         .is_some_and(|decl| matches!(mir.types.get(decl.ty), Some(Type::Class { .. })))
 }
 
-/// Whether `base` is a local of a class type that declares a method named
-/// `field` (and no field of that name).
-fn local_class_declares_method(
-    mir: &Mir,
-    locals: &[LocalDecl],
-    base: LocalId,
-    field: smelt_hir::Symbol,
-) -> bool {
-    let Some(decl) = usize::try_from(base.0)
-        .ok()
-        .and_then(|index| locals.get(index))
-    else {
-        return false;
-    };
-    let Some(Type::Class { name, .. }) = mir.types.get(decl.ty) else {
-        return false;
-    };
-    let Some(class) = crate::classes::find_class(mir, *name) else {
-        return false;
-    };
-    !class
-        .fields
-        .iter()
-        .any(|class_field| class_field.name == field)
-        && class
-            .methods
-            .iter()
-            .filter_map(|id| {
-                usize::try_from(id.0)
-                    .ok()
-                    .and_then(|index| mir.functions.get(index))
-            })
-            .any(|function| function.name == field)
-}
-
 /// Whether `dest` is a type parameter and `source` that parameter's optional.
 fn reads_optional_at_type_param(
     mir: &Mir,
@@ -2338,7 +2327,11 @@ fn class_method_read_as_value(mir: &Mir, locals: &[LocalDecl], place: &Place) ->
                         smelt_mir::HirOrigin::ClassMethod { method: declared, .. } if declared == *field
                     )
                 })
-        }) {
+        }) || ancestor
+            .abstract_methods
+            .iter()
+            .any(|declared| declared.name == *field)
+        {
             return true;
         }
         current = ancestor

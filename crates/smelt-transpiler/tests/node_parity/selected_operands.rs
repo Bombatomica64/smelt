@@ -37,6 +37,39 @@ fn selected_copied_records() -> TestResult {
 /// `||` that answers its left side), where it uses only the type (`typeof`),
 /// in a loop's test, down a chain, and before what stands to its right.
 #[test]
-fn getter_runs() -> TestResult {
-    verified_program("getter_runs", &[]).map(drop)
+fn getter_runs_by_use() -> TestResult {
+    verified_program("getter_runs_by_use", &[]).map(drop)
+}
+
+/// Behaviour, against Node: the same behind an interface, a union and a bound, for
+/// an instance and an object literal, and in the order of the source whichever type
+/// each read goes through.
+#[test]
+fn getter_runs_in_order() -> TestResult {
+    verified_program("getter_runs_in_order", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a getter runs on no path that does not read it (`&&`,
+/// `||`, `??`, `?:`, their assignments, a default, an early return, a `switch`), and
+/// in a loop's test once for each turn.
+#[test]
+fn getter_runs_lazily() -> TestResult {
+    verified_program("getter_runs_lazily", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a getter held by a record of erased values, which no type
+/// tells of, runs once for each read written, and not for a `??` or a default whose
+/// value is there. The read reaches the fallback through a cast, an optional chain, a
+/// list and an object literal.
+#[test]
+fn record_getter_runs_by_use() -> TestResult {
+    verified_program("record_getter_runs_once", &[])?;
+    verified_program("record_getter_runs_lazily", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a call whose answer is tested and then used runs once inside
+/// a `try`, where each use of `run() || 100` called again.
+#[test]
+fn call_runs_once_in_a_try() -> TestResult {
+    verified_program("call_runs_once_in_a_try", &[]).map(drop)
 }

@@ -537,7 +537,7 @@ impl RuntimeDemand {
                 self.add(Need::ListCheck);
             }
             // Its receiver is erased, which the receiver's type asks for.
-            Rvalue::PropertyWriteCheck { .. } | Rvalue::PropertySet { .. } => {}
+            Rvalue::PropertyWriteCheck { .. } => {}
             // What keeps the other value is asked for by the stray plan.
             Rvalue::PropertyReadCheck { .. } => {}
             Rvalue::MethodCheck { .. } => self.add(Need::MethodCheck),
@@ -793,7 +793,9 @@ impl RuntimeDemand {
             | Rvalue::GlobalSet { .. }
             | Rvalue::GlobalTextPush { .. }
             | Rvalue::Await(..)
-            | Rvalue::MethodPlaceholder => {}
+            | Rvalue::MethodPlaceholder
+            | Rvalue::AccessorFunction { .. }
+            | Rvalue::AccessorSet { .. } => {}
         }
     }
 }

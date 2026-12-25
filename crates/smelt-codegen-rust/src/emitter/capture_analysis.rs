@@ -117,9 +117,9 @@ impl FunctionEmitter<'_> {
                 // The store goes through a class handle, which any binding of it
                 // reaches.
                 Statement::AssignPlace {
-                    value: Rvalue::StoreBack(_),
+                    value: Rvalue::StoreBack(changed),
                     ..
-                } => false,
+                } if self.is_handle(&function.locals, changed) => false,
                 Statement::AssignPlace {
                     place:
                         Place::Field {
@@ -977,9 +977,9 @@ impl FunctionEmitter<'_> {
                 // The store goes through a class handle, which any binding of it
                 // reaches.
                 Statement::AssignPlace {
-                    value: Rvalue::StoreBack(_),
+                    value: Rvalue::StoreBack(changed),
                     ..
-                } => false,
+                } if self.is_handle(&closure.locals, changed) => false,
                 Statement::AssignPlace {
                     place:
                         Place::Local(candidate)

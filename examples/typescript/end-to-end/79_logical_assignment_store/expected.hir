@@ -129,8 +129,8 @@ module examples/typescript/end-to-end/79_logical_assignment_store/input.ts (Modu
     #89: Float = #88.field
     #90: Float = #88.field
     #91: Float = 0.0
-    #92: Bool = NotEq #90, #91
-    #93: Bool = numeric_is_nan #90
+    #92: Bool = NotEq #89, #91
+    #93: Bool = numeric_is_nan #89
     #94: Bool = Not #93
     #95: Bool = And #92, #94
     #96: Bool = Not #95

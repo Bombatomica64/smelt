@@ -292,8 +292,19 @@ impl FunctionEmitter<'_> {
         } else {
             "smelt_global_value.clone()"
         };
+        // A closure becomes the slot's `Rc<dyn Fn>` only where that type is stated.
+        let stated = if matches!(
+            self.mir
+                .types
+                .get(crate::classify::strip_optionals(self.mir, ty)),
+            Some(Type::Function(_))
+        ) {
+            format!(": {}", self.rendered_type(ty)?)
+        } else {
+            String::new()
+        };
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_global_value = {value_text}; {name}.set({stored}); {result_text} }}",
+            "{{ let smelt_global_value{stated} = {value_text}; {name}.set({stored}); {result_text} }}",
             value_text = value_text.delimited(),
             result_text = result_text.delimited()
         )))

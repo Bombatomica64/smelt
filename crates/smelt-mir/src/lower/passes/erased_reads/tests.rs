@@ -161,7 +161,11 @@ fn a_variable_written_twice_is_not_the_calls_own() {
 #[test]
 fn only_an_undeclared_object_type_is_guarded() {
     for (ty, declaration, expected) in [
-        ("U", "type U = { a?: string } & ({ b: 1 } | { b?: 2 }) & Record<string, unknown>;", 1),
+        (
+            "U",
+            "type U = { a?: string } & ({ b: 1 } | { b?: 2 }) & Record<string, unknown>;",
+            1,
+        ),
         ("D", "interface D { a?: string }", 0),
     ] {
         let body = "try { return v.a; } catch { return 2; }";
@@ -190,40 +194,32 @@ fn a_typed_read_that_can_throw_is_guarded() {
     assert_eq!(guarded(&source("return o.v;")).len(), 0);
 }
 
-/// A property a class answers by a getter is read once, under the handler, and an
-/// assignment to it is an operation there. A property no getter of the program can
-/// answer is only a load.
+/// A property a class answers with a getter is guarded through an interface: a
+/// read is one, and a write runs the accessor first and then stores the value only
+/// where the property holds one. A property no getter answers is left alone.
 #[test]
-fn an_accessor_behind_an_interface_runs_under_the_handler() {
-    let source = |class: &str, body: &str| {
+fn an_accessor_behind_an_interface_is_guarded() {
+    let types = "interface Has { n: number }\ninterface Plain { m: number }\n\
+        class G { get n(): number { return 1; } }\n";
+    let source = |param: &str, body: &str| {
         lower_source(&format!(
-            "interface Seen {{ n: number; own: number }}\nclass Held {{ own = 1; {class} }}\n\
-             export function see(): Seen {{ return new Held(); }}\n\
-             function f(o: Seen) {{\n{body}\n}}\n"
+            "{types}function f(h: {param}): number {{\n{body}\n}}\n"
         ))
     };
-    let getter = "get n() { return 1; }";
-    let read = source(getter, "try { return o.n; } catch { return 0; }");
-    assert!(matches!(guarded(&read)[..], [value] if is_read(value)));
-    let whole = source(
-        getter,
-        "try { const n = o.n + 1; return n; } catch { return 0; }",
-    );
-    assert!(matches!(guarded(&whole)[..], [Rvalue::Binary { .. }]));
-    let set = source(getter, "try { o.n = 2; } catch { return 0; } return 1;");
-    assert!(matches!(guarded(&set)[..], [Rvalue::PropertySet { .. }]));
-    let updated = source(getter, "try { o.n += 2; } catch { return 0; } return 1;");
+    let read = source("Has", "try { return h.n; } catch { return 0; }");
+    assert!(matches!(guarded(&read)[..], [check] if is_read(check)));
+    let written = source("Has", "try { h.n = 2; } catch { return 0; } return 1;");
     assert!(matches!(
-        guarded(&updated)[..],
-        [Rvalue::Binary { .. }, Rvalue::PropertySet { .. }]
+        guarded(&written)[..],
+        [Rvalue::AccessorSet { .. }]
     ));
-    for body in [
-        "try { return o.own; } catch { return 0; }",
-        "try { o.own = 2; } catch { return 0; } return 1;",
-    ] {
-        assert_eq!(guarded(&source(getter, body)).len(), 0, "{body}");
-        assert_eq!(guarded(&source("n = 1;", body)).len(), 0, "{body}");
-    }
+    let stores = function(&written)
+        .blocks
+        .iter()
+        .filter(|block| matches!(block.statements[..], [Statement::AssignPlace { .. }]));
+    assert_eq!(stores.count(), 1);
+    let plain = source("Plain", "try { h.m = 2; return h.m; } catch { return 0; }");
+    assert_eq!(guarded(&plain).len(), 0);
 }
 
 /// A read whose value nothing takes still runs a getter that may answer it.

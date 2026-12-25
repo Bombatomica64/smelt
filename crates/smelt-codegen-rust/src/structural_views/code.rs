@@ -112,16 +112,6 @@ fn is_callable(mir: &Mir, ty: TypeId) -> bool {
     matches!(mir.types.get(present), Some(Type::Function(_)))
 }
 
-/// Whether every value of `ty` is a primitive or absent.
-fn is_primitive(mir: &Mir, ty: TypeId) -> bool {
-    match mir.types.get(ty) {
-        Some(Type::Optional(inner, _)) => is_primitive(mir, *inner),
-        Some(Type::Union(arms)) => arms.iter().all(|arm| is_primitive(mir, *arm)),
-        Some(Type::Bool | Type::Int | Type::Float | Type::FixedInt(_) | Type::String) => true,
-        _ => false,
-    }
-}
-
 /// Whether some property of `instance` is answered by a getter.
 pub(super) fn has_getter(instance: &ViewInstance) -> bool {
     instance
@@ -248,14 +238,14 @@ pub(super) struct Property<'text> {
 }
 
 impl Property<'_> {
-    /// The throw of an assignment to the property, which has no setter.
+    /// The throw of an assignment to the property, whose getter has no setter. It
+    /// names the class that declares the getter, as JavaScript does.
     fn refused_text(&self, mir: &Mir, context: &EmitContext) -> String {
         context.note_emitted_need(crate::runtime_demand::Need::AbsentRead);
         let name = mir.symbols.source(self.field.name).unwrap_or("property");
-        let owner = match self.code {
-            Code::Accessor => "Object",
-            Code::Getter | Code::Method => crate::class_proto::class_source_name(mir, self.class),
-        };
+        let declaring = crate::class_getter_slots::getter_owners(mir, self.class, self.field.name)
+            .map_or(self.class, |(declaring, _)| declaring);
+        let owner = crate::class_proto::class_source_name(mir, declaring);
         format!(
             "smelt_throw_absent({:?})",
             format!("Cannot set property {name} of #<{owner}> which has only a getter")
@@ -306,17 +296,16 @@ impl Property<'_> {
             get, get_mut, set, ..
         } = self.accessors;
         let answered = self.answered;
-        let assigned = if holds {
-            let assign = item.held_accessor_assignment(self.class, self.field)?;
-            Some(if is_primitive(mir, self.field.ty) {
-                format!("if !{assign} {{ {} }}", self.refused_text(mir, context))
+        let assignment = |back: bool| {
+            if holds {
+                item.held_accessor_assignment(self.class, self.field, back)
+                    .map(Some)
             } else {
-                format!("let _ = {assign};")
-            })
-        } else {
-            item.instance_assignment(self.class, self.field)?
+                item.instance_assignment(self.class, self.field)
+            }
         };
-        let kept = assigned.as_deref().unwrap_or("drop(smelt_value);");
+        let changed = assignment(true)?;
+        let kept = changed.as_deref().unwrap_or("drop(smelt_value);");
         let mut methods = Vec::from([
             format!(
                 "fn {get}(self: ::std::rc::Rc<Self>) -> SmeltFieldRead<'static, {answered}> {{ {} SmeltFieldRead::Owned({present}) }}",
@@ -337,27 +326,16 @@ impl Property<'_> {
             )?);
         }
         if self.accessors.assigned {
-            let body = match (&assigned, self.code) {
-                (Some(run), _) => run.clone(),
-                // MIR stores a record back after a write through it, so only an
-                // assignment of a value nothing is written through is the
-                // program's own.
-                (None, Code::Getter | Code::Accessor) if !is_primitive(mir, self.field.ty) => {
-                    "drop((smelt_struct_value, smelt_value));".to_owned()
-                }
-                (None, Code::Getter | Code::Accessor) => {
-                    format!(
-                        "drop((smelt_struct_value, smelt_value)); {}",
-                        self.refused_text(mir, context)
-                    )
-                }
-                (None, Code::Method) => {
-                    format!(
-                        "drop(smelt_struct_value); {}",
-                        super::unwritten_text(mir, self.field.name)
-                    )
+            let refused = || {
+                if self.code.is_getter() {
+                    let throw = self.refused_text(mir, context);
+                    format!("drop((smelt_struct_value, smelt_value)); {throw}")
+                } else {
+                    let throw = super::unwritten_text(mir, self.field.name);
+                    format!("drop(smelt_struct_value); {throw}")
                 }
             };
+            let body = assignment(false)?.unwrap_or_else(refused);
             let value = scoped_type_text(mir, context, self.field.ty, &HashSet::new())?;
             methods.push(format!(
                 "fn {set}(self: ::std::rc::Rc<Self>, smelt_value: {value}) {{ {} {body} }}",

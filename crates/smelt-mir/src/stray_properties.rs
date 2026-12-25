@@ -222,10 +222,6 @@ const fn changed_property(value: &Rvalue) -> Option<(LocalId, PropertyKey<'_>)> 
             dict: Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base)),
             key,
         } => Some((*base, PropertyKey::of_index(key))),
-        Rvalue::PropertySet {
-            property: Operand::Copy(Place::Field { base, field }),
-            ..
-        } => Some((*base, PropertyKey::Field(*field))),
         // The spread of an object literal fills a new object.
         Rvalue::DictAssign {
             merge: RecordMerge::Literal { .. },

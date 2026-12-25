@@ -1117,21 +1117,8 @@ impl ModuleBuilder<'_> {
                                         }
                                         MethodDefinitionKind::Set => {
                                             // The written type is the setter's own
-                                            // parameter type; a setter takes exactly one
-                                            // parameter, and an unannotated one is the
-                                            // erased boundary the same way an
-                                            // unannotated getter return is.
-                                            let write_ty =
-                                                match method.value.params.items.first().and_then(
-                                                    |param| param.type_annotation.as_ref(),
-                                                ) {
-                                                    Some(annotation) => this.ts_type_to_hir(
-                                                        &annotation.type_annotation,
-                                                    )?,
-                                                    None => {
-                                                        this.erase(ErasureReason::MissingAnnotation)
-                                                    }
-                                                };
+                                            // parameter type.
+                                            let write_ty = this.setter_value_type(method)?;
                                             if let Some(existing) = source_descriptors
                                                 .iter_mut()
                                                 .find(|descriptor| descriptor.name == name)

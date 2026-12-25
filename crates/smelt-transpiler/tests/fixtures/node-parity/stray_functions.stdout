@@ -1,0 +1,25 @@
+no cb
+8 true true true
+undefined false
+null
+8 true
+11 a,cb {"a":1}
+2 true
+text
+function
+{"a":1,"cb":"text"}
+true
+14
+function
+number
+14
+n7 true
+3 true
+true empty
+2 5 true true
+twice 8 true
+2 true 6,4 true
+2 5 true
+twice,next 5 true
+2 5
+1 10 true

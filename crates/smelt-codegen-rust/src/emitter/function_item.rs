@@ -445,7 +445,11 @@ impl FunctionEmitter<'_> {
                 continue;
             }
             let decl = self.local_decl(local)?;
-            if matches!(self.mir.types.get(decl.ty), Some(Type::Future(_))) {
+            // A promise written once is declared where it is made. One that
+            // both branches of a conditional make outlives either branch.
+            if matches!(self.mir.types.get(decl.ty), Some(Type::Future(_)))
+                && !self.local_written_beyond(local, 1)
+            {
                 continue;
             }
             if matches!(self.mir.types.get(decl.ty), Some(Type::Class { .. }))

@@ -421,8 +421,13 @@ impl ModuleBuilder<'_> {
                     // (`map.entries()`), is walked live by position: no
                     // iterator object, and entries added meanwhile are seen.
                     if let Some(walk) = this.collection_walk(iter, body) {
-                        let (pat, loop_body) =
-                            this.for_binding_and_body(&for_stmt.left, &for_stmt.body, walk, body)?;
+                        let (pat, loop_body) = this.for_binding_and_body(
+                            &for_stmt.left,
+                            for_stmt.r#await,
+                            &for_stmt.body,
+                            walk,
+                            body,
+                        )?;
                         return Ok(Some((pat, walk, loop_body)));
                     }
                     // A fresh iterator over an array (`xs.entries()`) is
@@ -433,18 +438,26 @@ impl ModuleBuilder<'_> {
                     // (`iteration_generator`).
                     let right_span =
                         this.span(for_stmt.right.span().start, for_stmt.right.span().end);
-                    iter = this.iterated_value(iter, right_span, body)?;
-                    // A synchronous generator receiver has no indexable Rust
+                    let async_iterator = if for_stmt.r#await {
+                        this.async_iterator_call(iter, right_span, body)
+                    } else {
+                        None
+                    };
+                    iter = match async_iterator {
+                        Some(iterator) => iterator,
+                        None => this.iterated_value(iter, right_span, body)?,
+                    };
+                    // A generator receiver has no indexable Rust
                     // representation, so it cannot flow through the index-based
                     // `Stmt::For` lowering. Drain it through the resume protocol
-                    // instead. Async generators keep the existing path (their
-                    // resume returns a future).
+                    // instead. An async one is iterated by `for await` alone.
                     if let Some(Type::Generator {
-                        is_async: false,
+                        is_async,
                         yield_ty,
                         return_ty,
                         ..
                     }) = this.ctx.krate.types.get(Self::expr_ty(body, iter)).cloned()
+                        && (!is_async || for_stmt.r#await)
                     {
                         this.lower_generator_for_of(
                             for_stmt, iter, yield_ty, return_ty, body, block,
@@ -452,8 +465,13 @@ impl ModuleBuilder<'_> {
                         return Ok(None);
                     }
                     let iter = this.for_of_iterable(iter, &for_stmt.right, body);
-                    let (pat, loop_body) =
-                        this.for_binding_and_body(&for_stmt.left, &for_stmt.body, iter, body)?;
+                    let (pat, loop_body) = this.for_binding_and_body(
+                        &for_stmt.left,
+                        for_stmt.r#await,
+                        &for_stmt.body,
+                        iter,
+                        body,
+                    )?;
                     Ok::<_, SmeltError>(Some((pat, iter, loop_body)))
                 })?;
                 let Some((pat, iter, loop_body)) = lowered else {
@@ -473,8 +491,13 @@ impl ModuleBuilder<'_> {
             Statement::ForInStatement(for_stmt) => {
                 let (pat, iter, loop_body) = self.with_lexical_scope(|this| {
                     let iter = this.for_in_iterable(&for_stmt.right, body)?;
-                    let (pat, loop_body) =
-                        this.for_binding_and_body(&for_stmt.left, &for_stmt.body, iter, body)?;
+                    let (pat, loop_body) = this.for_binding_and_body(
+                        &for_stmt.left,
+                        false,
+                        &for_stmt.body,
+                        iter,
+                        body,
+                    )?;
                     Ok::<_, SmeltError>((pat, iter, loop_body))
                 })?;
                 body.push_stmt_to_block(
@@ -498,6 +521,10 @@ impl ModuleBuilder<'_> {
                 // A label is compared with the value the place holds now.
                 let scrutinee = body.unnarrowed(scrutinee);
                 let scrutinee = self.asserted_read_or_absent(scrutinee, body);
+                // The cases share one scope, which ends with the switch.
+                let saved = self.scope.snapshot_bindings();
+                let statements = switch_stmt.cases.iter().flat_map(|case| &case.consequent);
+                self.predeclare_block_forward_reads(statements.clone(), body, block)?;
                 // The `Match` arms compare by literal label against a text,
                 // number or boolean scrutinee. A switch the labels cannot
                 // express that way (an erased or union discriminant, a label
@@ -516,6 +543,8 @@ impl ModuleBuilder<'_> {
                     let lowered =
                         self.switch_fallthrough_statement(switch_stmt, scrutinee, body, block);
                     self.switch_break_label = enclosing_switch;
+                    self.scope
+                        .close_lexical_block(&saved, &Self::lexically_declared_names(statements));
                     return lowered;
                 }
                 // A `break` below a case's top level (`case 1: if (c) break;
@@ -527,6 +556,8 @@ impl ModuleBuilder<'_> {
                 let enclosing_switch = std::mem::replace(&mut self.switch_break_label, break_label);
                 let lowered = self.match_switch_statement(switch_stmt, scrutinee, body, block);
                 self.switch_break_label = enclosing_switch;
+                self.scope
+                    .close_lexical_block(&saved, &Self::lexically_declared_names(statements));
                 lowered
             }
             Statement::BreakStatement(break_stmt) => {
@@ -686,6 +717,7 @@ impl ModuleBuilder<'_> {
     fn for_binding_and_body(
         &mut self,
         left: &oxc::ast::ast::ForStatementLeft<'_>,
+        awaits_items: bool,
         loop_statement: &Statement<'_>,
         iter: smelt_hir::ExprId,
         body: &mut Body,
@@ -696,14 +728,14 @@ impl ModuleBuilder<'_> {
         // `while` body gets the same scope.
         self.with_narrowing(Some(std::collections::HashMap::default()), |this| {
             let iter_ty = Self::expr_ty(body, iter);
-            let Some((pat, value, binding, annotated_ty, mutable)) =
-                this.for_left_destructuring(left, loop_statement, iter_ty, body)?
+            let Some((pat, value, head)) =
+                this.for_left_destructuring(left, awaits_items, loop_statement, iter_ty, body)?
             else {
                 let pat = this.for_left_pattern(left, iter_ty, body)?;
                 return Ok((pat, this.block_from_statement(loop_statement, body)?));
             };
             let loop_body = body.push_block(this.statement_span(loop_statement));
-            this.binding_declaration(binding, Some(value), annotated_ty, mutable, body, loop_body)?;
+            this.bind_loop_item(&head, value, body, loop_body)?;
             if let Statement::BlockStatement(block_stmt) = loop_statement {
                 this.predeclare_block_forward_reads(&block_stmt.body, body, loop_body)?;
                 for nested_statement in &block_stmt.body {
@@ -792,7 +824,7 @@ impl ModuleBuilder<'_> {
             }
             if self.try_lower_negative_bracket_write_statement(assign, body, block)?
                 || self.try_asserted_record_key_write(assign, body, block)?
-                || self.pattern_assignment_statement(assign, body, block)?
+                || self.destructuring_assignment_statement(assign, body, block)?
                 || self.try_collect_callable_local_prop(assign, body, block)?
             {
                 return Ok(());
@@ -1001,6 +1033,14 @@ impl ModuleBuilder<'_> {
     }
 }
 
+/// The identifiers an assignment to `target` writes: the target itself, or the
+/// leaves of a destructuring pattern.
+pub(in crate::lowering) fn assigned_names(target: &AssignmentTarget<'_>) -> Vec<String> {
+    let mut assigned = AssignedNames::default();
+    oxc::ast_visit::Visit::visit_assignment_target(&mut assigned, target);
+    assigned.names
+}
+
 /// Every identifier an AST subtree assigns or updates, at any depth.
 #[derive(Default)]
 struct AssignedNames {
@@ -1009,27 +1049,18 @@ struct AssignedNames {
 }
 
 impl<'a> oxc::ast_visit::Visit<'a> for AssignedNames {
-    /// Records the identifier an assignment writes.
-    fn visit_assignment_expression(&mut self, assign: &oxc::ast::ast::AssignmentExpression<'a>) {
-        if let AssignmentTarget::AssignmentTargetIdentifier(target) = &assign.left {
-            let name = target.name.to_string();
+    /// Records the identifier an assignment, an update (`x++`), an element of a
+    /// destructuring assignment or a loop head writes.
+    fn visit_simple_assignment_target(
+        &mut self,
+        target: &oxc::ast::ast::SimpleAssignmentTarget<'a>,
+    ) {
+        if let oxc::ast::ast::SimpleAssignmentTarget::AssignmentTargetIdentifier(written) = target {
+            let name = written.name.to_string();
             if !self.names.contains(&name) {
                 self.names.push(name);
             }
         }
-        oxc::ast_visit::walk::walk_assignment_expression(self, assign);
-    }
-
-    /// Records the identifier an update (`x++`) writes.
-    fn visit_update_expression(&mut self, update: &oxc::ast::ast::UpdateExpression<'a>) {
-        if let oxc::ast::ast::SimpleAssignmentTarget::AssignmentTargetIdentifier(target) =
-            &update.argument
-        {
-            let name = target.name.to_string();
-            if !self.names.contains(&name) {
-                self.names.push(name);
-            }
-        }
-        oxc::ast_visit::walk::walk_update_expression(self, update);
+        oxc::ast_visit::walk::walk_simple_assignment_target(self, target);
     }
 }

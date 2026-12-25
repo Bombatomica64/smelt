@@ -391,7 +391,7 @@ impl FunctionEmitter<'_> {
     /// The type a slot's function answers.
     fn slot_return_text(&self, slot: &smelt_hir::FunctionType) -> Result<String, EmitError> {
         let answered = self.rendered_type(slot.return_ty)?;
-        Ok(if slot.may_throw {
+        Ok(if self.function_value_call_is_fallible(slot) {
             format!("Result<{answered}, {ERROR_BOX}>")
         } else {
             answered.into_string()
@@ -496,7 +496,7 @@ impl FunctionEmitter<'_> {
                 &self.render_scope(),
             )?;
             let return_ty = self.slot_return_text(function_ty)?;
-            let wrapped_body = if function_ty.may_throw {
+            let wrapped_body = if self.function_value_call_is_fallible(function_ty) {
                 format!("Ok::<_, {ERROR_BOX}>({body})", body = body.delimited())
             } else {
                 body.into_string()
@@ -669,18 +669,20 @@ impl FunctionEmitter<'_> {
                 "smelt_method_receiver.{method_name}{turbofish}({args})"
             ))
         };
-        let source_can_throw = !dispatches_to_source_field
-            && source_function.can_throw
-            && !source_function.is_generator;
         let source_return_ty = if dispatches_to_source_field {
             function_ty.return_ty
         } else {
             self.source_method_return_ty(source, source_function)
         };
-        let adjusted_call = if source_can_throw && function_ty.may_throw {
+        let source_can_throw =
+            !dispatches_to_source_field && self.call_is_throwing(source_function);
+        let adjusted_call = if source_can_throw && self.function_value_call_is_fallible(function_ty)
+        {
             call
         } else if source_can_throw {
-            call.postfix(".unwrap_or_else(|_| Default::default())")
+            // A slot whose type does not throw reports a throw by panicking,
+            // and the `catch` around the call takes it from there.
+            call.postfix(".unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))")
         } else {
             call
         };
@@ -725,7 +727,8 @@ impl FunctionEmitter<'_> {
             )?
         };
         let return_ty = self.slot_return_text(function_ty)?;
-        let wrapped_body = if function_ty.may_throw && !source_can_throw {
+        let wrapped_body = if self.function_value_call_is_fallible(function_ty) && !source_can_throw
+        {
             format!("Ok::<_, {ERROR_BOX}>({body})", body = body.delimited())
         } else {
             body.into_string()

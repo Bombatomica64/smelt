@@ -80,9 +80,9 @@ impl FunctionEmitter<'_> {
         field: &MirField,
     ) -> Result<String, EmitError> {
         let stored = self.context.names().field_text(self.mir, field.name);
-        let read = RustExpr::atom(format!(
-            "{{ let smelt_accessor = ::std::cell::RefCell::borrow(&{INSTANCE}).{stored}.clone(); smelt_accessor.get() }}"
-        ));
+        let read = crate::accessor_prelude::read_shared_expr(&RustExpr::path(format!(
+            "::std::cell::RefCell::borrow(&{INSTANCE}).{stored}"
+        )));
         let scope = RenderScope::lexical(HashSet::new());
         let held = self.held_accessor_type(owner, field);
         Ok(self
@@ -91,21 +91,42 @@ impl FunctionEmitter<'_> {
             .to_owned())
     }
 
-    /// The assignment of `smelt_value`, of the type `field` declares, to that
-    /// accessor: `false` when it is a getter.
+    /// The statement writing `smelt_value`, of the type `field` declares, to that
+    /// accessor. With `back` it is what the program changed in place, which runs no
+    /// setter.
     pub(crate) fn held_accessor_assignment(
         &self,
         owner: Symbol,
         field: &MirField,
+        back: bool,
     ) -> Result<String, EmitError> {
         let stored = self.context.names().field_text(self.mir, field.name);
         let scope = RenderScope::lexical(HashSet::new());
         let held = self.held_accessor_type(owner, field);
         let value =
             self.rendered_at_type(&RustExpr::path("smelt_value"), field.ty, held, &scope)?;
+        let place = format!("::std::cell::RefCell::borrow_mut(&{INSTANCE}).{stored}");
+        Ok(if back {
+            crate::accessor_prelude::store_back_statement(&place, &value)
+        } else {
+            let name = self.symbol_source_name(field.name)?;
+            crate::accessor_prelude::write_statement(&place, name, &value)
+        })
+    }
+
+    /// The accessor that the object behind the view `base` of the record `owner`
+    /// holds for its property `field`: the object is a literal of that record, which
+    /// is being given the accessor.
+    pub(super) fn held_accessor_place(
+        &self,
+        base: &str,
+        owner: Symbol,
+        field: Symbol,
+    ) -> Result<String, EmitError> {
         Ok(format!(
-            "::std::cell::RefCell::borrow_mut(&{INSTANCE}).{stored}.assign({})",
-            value.delimited()
+            "::std::cell::RefCell::borrow_mut(&::std::rc::Rc::clone(&{base}.0).smelt_any().downcast::<::std::cell::RefCell<{}Inner>>().expect(\"a literal is an object of its own record\")).{}",
+            self.context.names().type_name(owner)?.as_str(),
+            self.context.names().field_text(self.mir, field)
         ))
     }
 
@@ -125,16 +146,25 @@ impl FunctionEmitter<'_> {
         field: &MirField,
     ) -> Result<Option<String>, EmitError> {
         let own = self.plain_record_type(class)?;
-        let settable = self
+        let Some((owner, descriptor)) = self
             .descriptor_for_field(own, field.name)
-            .is_some_and(|(_, descriptor)| descriptor.setter.is_some());
-        if !settable {
+            .filter(|(_, found)| found.setter.is_some())
+        else {
             return Ok(None);
-        }
-        let scope = RenderScope::lexical(HashSet::new());
-        let stored = |write_ty: TypeId| {
-            self.rendered_at_type(&RustExpr::path("smelt_value"), field.ty, write_ty, &scope)
         };
-        self.descriptor_write_on(&RustExpr::path(INSTANCE), (own, field.name), &stored, false)
+        let taken = descriptor.write_ty.unwrap_or(field.ty);
+        let value = self.rendered_at_type(
+            &RustExpr::path("smelt_value"),
+            field.ty,
+            taken,
+            &RenderScope::lexical(HashSet::new()),
+        )?;
+        self.descriptor_setter_on(
+            &RustExpr::path(INSTANCE),
+            (owner, descriptor),
+            &value,
+            false,
+        )
+        .map(Some)
     }
 }

@@ -26,7 +26,7 @@ use std::collections::{BTreeSet, HashSet};
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirField};
 
-use super::{ERASED, StrayPlan, absent_text, hierarchy, key_text, taken_text};
+use super::{Crossing, ERASED, StrayPlan, absent_text, hierarchy, key_text};
 use crate::EmitError;
 use crate::emitter::EmitContext;
 use crate::structural_views::{self, StructuralViews};
@@ -149,18 +149,25 @@ pub(crate) fn typed_read(
     context: &EmitContext,
     owner: &Owner<'_>,
     (field, text): (&MirField, &str),
-) -> Option<String> {
-    Held::of(mir, context, (field.ty, text))?;
-    let taken = taken_text(mir, context, (field.ty, text), "smelt_present");
+) -> Result<Option<String>, EmitError> {
+    if Held::of(mir, context, (field.ty, text)).is_none() {
+        return Ok(None);
+    }
+    let crossing = Crossing {
+        mir,
+        context,
+        scope: &structural_views::params_of(mir, field.ty),
+    };
+    let taken = crossing.taken((field.ty, text), "smelt_present")?;
     let value = super::presented(taken, owner.keyed);
-    Some(format!(
+    Ok(Some(format!(
         "smelt_typed_record(&{}, {}, {}, |smelt_present| {{ let smelt_fresh = <{}>::default(); {} = {value}; ::std::rc::Rc::clone(&smelt_fresh.0) }})",
         owner.cell,
         key_text(mir, field.name),
         !super::may_be_missing(mir, field.ty),
         owner.handle,
         (owner.place)("smelt_fresh.0"),
-    ))
+    )))
 }
 
 impl StrayPlan {

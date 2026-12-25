@@ -262,7 +262,7 @@ impl FunctionEmitter<'_> {
     /// `slot_callee` is the callee when it is a record slot, so a callable
     /// argument whose nested ABI the declaration fixes is bridged to it
     /// (`slot_argument_at_declared_abi`).
-    fn indirect_call_args_text_with_abi(
+    pub(super) fn indirect_call_args_text_with_abi(
         &self,
         function: &FunctionType,
         args: &[Operand],
@@ -379,6 +379,32 @@ impl FunctionEmitter<'_> {
         ))
     }
 
+    /// `call`, a call of `smelt_function`, on the function that the optional
+    /// `callee` (rendered as `callee_text`) holds, `None` when it holds none.
+    /// `method` is `map`, or `and_then` for a call that answers an `Option`.
+    ///
+    /// A callee read through a shared cell is taken out first: the function may
+    /// write the object it was read from.
+    pub(super) fn present_callee_call_expr(
+        &self,
+        callee: &Operand,
+        callee_text: &RustExpr,
+        method: &str,
+        call: &RustExpr,
+    ) -> RustExpr {
+        let run = call.delimited();
+        if self.operand_reads_through_ref_cell(callee) {
+            RustExpr::atom(format!(
+                "{{ let smelt_callee = {callee}; smelt_callee.{method}(|smelt_function| {run}) }}",
+                callee = callee_text.cloned_value().delimited()
+            ))
+        } else {
+            callee_text
+                .cloned_value()
+                .postfix(format!(".{method}(|smelt_function| {run})"))
+        }
+    }
+
     /// Emits an optional first-class function call as an optional return value.
     pub(super) fn optional_indirect_call_expr_for_dest(
         &self,
@@ -412,7 +438,7 @@ impl FunctionEmitter<'_> {
         } else {
             self.present_function_call(function, &rendered_args)?
         };
-        self.call_where_callable(&callee_text, &raw_call, answer_ty, dest_ty)
+        self.call_where_callable((callee, &callee_text), &raw_call, answer_ty, dest_ty)
             .map(Some)
     }
 
@@ -513,6 +539,12 @@ impl FunctionEmitter<'_> {
         // (`SmeltUnionN<SmeltUnknown>`): each parameter is bound `Erased`,
         // so `project_union_value` routes that arm's value by its runtime
         // tag instead of reading it as excluded.
+        // A method's receiver binds the parameters of its class.
+        if let Some(receiver) = args.first()
+            && let Some(bindings) = self.receiver_class_bindings(function, receiver)?
+        {
+            return Ok(Some(UnionReturn { declared, bindings }));
+        }
         let bindings = match self.call_monomorphization(call)? {
             Some(pinned) if [source_ty, returned].contains(&pinned.return_ty) => pinned.bindings,
             Some(_) => return Ok(None),

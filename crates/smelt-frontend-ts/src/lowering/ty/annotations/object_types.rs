@@ -301,7 +301,7 @@ impl ModuleBuilder<'_> {
                 && let Some(annotation) = &property.type_annotation
             {
                 let value_ty = self.ts_type_to_hir(&annotation.type_annotation)?;
-                member_tys.push(if property.optional {
+                member_tys.push(if self.member_is_optional(property) {
                     self.ctx
                         .krate
                         .types

@@ -56,6 +56,19 @@ impl FunctionEmitter<'_> {
                 if let Some(test) = self.stray_presence(&receiver, dict_ty, symbol)? {
                     return Ok(test);
                 }
+                // An accessor field tells an absent key from a computed
+                // `undefined`.
+                if crate::accessor_prelude::is_accessor_field_of_type(self.mir, dict_ty, symbol) {
+                    let slot = if self.is_reference_class_type(dict_ty) {
+                        self.reference_field_read_expr(&receiver, dict_ty, symbol)?
+                    } else {
+                        receiver.postfix(format!(
+                            ".{}",
+                            self.context.names().field_text(self.mir, symbol)
+                        ))
+                    };
+                    return Ok(Self::and_live(slot.postfix(".is_present()"), live));
+                }
                 // A field stored with its presence answers from the key, so
                 // `{ era: undefined }` has it and `{}` does not.
                 if crate::presence_storage::is_presence_field_of_type(self.mir, dict_ty, symbol) {
@@ -180,12 +193,21 @@ impl FunctionEmitter<'_> {
     ///
     /// A CLASS field is not one: its declaration defines the property on every
     /// instance (as `undefined` when nothing initializes it), so `"label" in
-    /// point` is `true` for `class Point { label?: string }`.
+    /// point` is `true` for `class Point { label?: string }`, unless the
+    /// program can delete it, when it is stored with its presence.
     fn optional_data_field_symbol(&self, ty: TypeId, key: &str) -> Option<Symbol> {
         let Some(Type::Class { name, .. }) = self.mir.types.get(ty) else {
             return None;
         };
-        // Only interface shapes are searched: a class is never one.
+        if let Some(class) = crate::classes::find_class(self.mir, *name) {
+            return crate::classes::effective_class_fields(self.mir, class)
+                .iter()
+                .map(|field| field.name)
+                .find(|field| {
+                    crate::presence_storage::is_presence_field(self.mir, *name, *field)
+                        && self.symbol_source_name(*field) == Ok(key)
+                });
+        }
         let fields = self
             .mir
             .interfaces
@@ -1470,7 +1492,7 @@ impl FunctionEmitter<'_> {
                 "array iterator destination must be an iterator",
             ));
         };
-        let source = self.operand_expr(list)?;
+        let list_expr = self.operand_expr(list)?;
         // The array an erased receiver holds is read through its own handle,
         // each element converted to the type the iterator yields.
         let erased = !matches!(
@@ -1498,11 +1520,11 @@ impl FunctionEmitter<'_> {
             }
             smelt_hir::ListProjectionOp::Values | smelt_hir::ListProjectionOp::Entries => {
                 let read = if erased { "get" } else { "get_index" };
-                let element = element.delimited();
+                let element_text = element.delimited();
                 let item = if op == smelt_hir::ListProjectionOp::Entries {
-                    format!("(smelt_at as i64, {element})")
+                    format!("(smelt_at as i64, {element_text})")
                 } else {
-                    element.to_owned()
+                    element_text.to_owned()
                 };
                 format!("smelt_source.{read}(smelt_at).map(|smelt_item| (smelt_at, {item}))")
             }
@@ -1512,11 +1534,11 @@ impl FunctionEmitter<'_> {
                 self.carrier()?,
                 format_args!(
                     "match {} {{ SmeltUnknown::Array(smelt_values) => smelt_values, _ => SmeltArray::new(Vec::new()) }}",
-                    source.cloned_value().delimited()
+                    list_expr.cloned_value().delimited()
                 ),
             )
         } else {
-            source.cloned_value().delimited().to_owned()
+            list_expr.cloned_value().delimited().to_owned()
         };
         Ok(RustExpr::chain(format!(
             "smelt_live_iterator({{ let smelt_source = {source}; move |smelt_at| {step} }})"

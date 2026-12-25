@@ -37,16 +37,18 @@ fn first (FuncId(1)) -> String
 fn paths (FuncId(2)) -> String
   locals
     %0 param req: Request
-    %1 temp: List<(String, String)>
-    %2 temp: fn((String, String), Int, List<(String, String)>) -> String
-    %3 temp: List<String>
-    %4 temp: String
+    %1 temp: (List<(String, String)>)
+    %2 temp: List<(String, String)>
+    %3 temp: fn((String, String), Int, List<(String, String)>) -> String
+    %4 temp: List<String>
+    %5 temp: String
   bb0:
-    %1 = tuple_index copy %0.field1, 0
-    %2 = closure ClosureId(0) []
-    %3 = list_map move %1, move %2
-    %4 = string_join move %3, ","
-    return move %4
+    %1 = copy %0.field1
+    %2 = tuple_index move %1, 0
+    %3 = closure ClosureId(0) []
+    %4 = list_map move %2, move %3
+    %5 = string_join move %4, ","
+    return move %5
 
 fn context_of (FuncId(3)) -> String
   locals

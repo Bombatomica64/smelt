@@ -279,12 +279,6 @@ pub(crate) enum ConstCollectionValue {
     Expr(ExprKind),
     /// A JavaScript `null` represented as erased unknown.
     UnknownNull,
-    /// A JavaScript array represented as erased unknown.
-    UnknownArray,
-    /// A JavaScript object-like value represented as erased unknown.
-    UnknownObject,
-    /// A JavaScript function represented as erased unknown.
-    UnknownFunction,
 }
 
 /// Literal collection value visible to nested function bodies in the same module.
@@ -1337,6 +1331,16 @@ enum Stage {
     ClassShell,
 }
 
+/// What an initializer is lowered for (see
+/// `ModuleBuilder::initializer_lowering`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InitializerLowering {
+    /// Its value.
+    Value,
+    /// Its type alone.
+    TypeOnly,
+}
+
 /// How an empty object type literal (`{}`) lowers (see
 /// `ModuleBuilder::empty_literal_lowering`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1372,7 +1376,7 @@ struct ModuleBuilder<'ctx> {
     checked_early_reads: HashSet<u32>,
     /// Which reads of this module's `var`s and uninitialized `let`s find them
     /// assigned (`absent_reads`).
-    assignment_proofs: absent_reads::AssignmentProofs,
+    assignment_proofs: AssignmentProofs,
     /// The reads of a module `var` or uninitialized `let` not proven assigned
     /// whose consumer has not yet handled the absent value
     /// (`Self::module_global_read`), by span start, span end and expression,
@@ -1455,6 +1459,10 @@ struct ModuleBuilder<'ctx> {
     /// ambient-global resolution path FIRST and only fall back to the declared
     /// type when the target profile models no such global.
     ambient_value_declarations: HashSet<String>,
+    /// `TypeOnly` while an initializer is lowered only for its type
+    /// (`unannotated_global_type`), before the module's bindings have their
+    /// slots: a binding it reads answers its recorded type.
+    initializer_lowering: InitializerLowering,
     /// Module-level `let`/`var` bindings lifted to mutable globals, mapped to
     /// their HIR item id. Reads of these names lower to `GlobalGet` and writes
     /// to `GlobalSet` instead of the const-inline or local-assignment paths.

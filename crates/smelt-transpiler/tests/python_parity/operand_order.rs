@@ -17,15 +17,17 @@ fn shared_receivers() -> TestResult {
     verify_python_parity("shared_receivers")
 }
 
-/// A property runs at its own place among the operands around it. An `int` a
-/// later operand reads cannot be changed by it, so its answer is not held.
+/// A property runs at its own place among the operands around it: before the
+/// `int` sum a later argument is.
 #[test]
 fn getter_order() -> TestResult {
     let program = verified_program("getter_order")?;
     let beside = generated_fn(&program, "beside")?;
     ensure(
-        !beside.contains("= m.__smelt_get_next()"),
-        format!("a property is held ahead of an `int`:\n{beside}"),
+        beside
+            .split_once("m.__smelt_get_next()")
+            .is_some_and(|(before, after)| !before.contains("(&n)") && after.contains("(&n)")),
+        format!("the property runs after the `int` sum beside it:\n{beside}"),
     )
 }
 
