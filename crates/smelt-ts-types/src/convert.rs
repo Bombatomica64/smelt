@@ -156,6 +156,11 @@ impl<'checker> Converter<'checker> {
         }
     }
 
+    /// Every type converted so far.
+    pub(crate) fn converted_types(&self) -> impl Iterator<Item = P<Type>> {
+        self.seen.keys().copied()
+    }
+
     /// Marks, in every converted object type, the properties one of `members`
     /// declares: a value can lack those. A property a mapped type takes over
     /// (`Pick<Options, "tags">`) keeps the declaration it is made from.
