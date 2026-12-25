@@ -750,9 +750,9 @@ impl SmeltInspect for SmeltBlob {
         let (size, kind, name, modified) = (self.size(), self.blob_type(), self.file_name(), self.last_modified());
         let mut entries: Vec<(&str, &dyn SmeltInspect)> = vec![("size", &size), ("type", &kind)];
         if self.is_file() { entries.push(("name", &name)); entries.push(("lastModified", &modified)); }
-        let indentation = ::std::mem::take(&mut ctx.indentation);
+        let (indentation, current) = (::std::mem::take(&mut ctx.indentation), ctx.current_depth);
         let listed = smelt_inspect_object(ctx, 0, None, "", &entries);
-        ctx.indentation = indentation;
+        (ctx.indentation, ctx.current_depth) = (indentation, current);
         format!("{class} {}", listed.replace('\n', &format!("\n{}", " ".repeat(indentation))))
     }
 }
