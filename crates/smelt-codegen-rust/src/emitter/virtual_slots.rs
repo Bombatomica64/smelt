@@ -400,7 +400,7 @@ impl FunctionEmitter<'_> {
                 function_ty.return_ty,
                 &self.render_scope(),
             )?;
-            let return_ty = if slot_is_fallible {
+            let return_ty = if self.function_value_call_is_fallible(&function_ty) {
                 format!(
                     "Result<{}, {ERROR_BOX}>",
                     self.rendered_type(function_ty.return_ty)?
@@ -636,7 +636,7 @@ impl FunctionEmitter<'_> {
                 &scope,
             )?
         };
-        let return_ty = if self.function_value_call_is_fallible(&function_ty) {
+        let return_ty = if slot_is_fallible {
             format!(
                 "Result<{}, {ERROR_BOX}>",
                 self.rendered_type(function_ty.return_ty)?
