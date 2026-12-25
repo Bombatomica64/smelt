@@ -212,7 +212,11 @@ impl FunctionEmitter<'_> {
             return Ok(FormatArg::of(self.format_value(held, ty, None)));
         }
         self.context.mark_console_inspect_used();
-        if !self.type_is_console_inspectable(ty) {
+        // An object of untyped values may hold a getter, which runs with the
+        // object as its `this`.
+        let holds_untyped = matches!(self.mir.types.get(ty), Some(Type::Dict(_, value))
+            if self.renders_erased(*value).unwrap_or(false));
+        if holds_untyped || !self.type_is_console_inspectable(ty) {
             let own = RustExpr::path(held.trim_start_matches('&')).cloned_value();
             return Ok(FormatArg {
                 made: Some(self.erase_rendered(&own, ty)?.into_string()),
@@ -359,11 +363,14 @@ impl FunctionEmitter<'_> {
         conversion: &OwnConversion<'_>,
     ) -> Result<String, EmitError> {
         let OwnConversion { name, function, .. } = conversion;
-        let method = match function.origin {
-            HirOrigin::ClassMethod { method, .. } => self.context.names().method(method),
-            _ => None,
-        }
-        .ok_or_else(|| EmitError::new("a class method has no planned name"))?;
+        let HirOrigin::ClassMethod { method, .. } = function.origin else {
+            return Err(EmitError::new("a conversion is a method of its class"));
+        };
+        let method = self
+            .context
+            .names()
+            .method(method)
+            .ok_or_else(|| EmitError::new("a class method has no planned name"))?;
         let key = if function.params.len() > 1 {
             "JsString::from(ctx.key.as_str())"
         } else {

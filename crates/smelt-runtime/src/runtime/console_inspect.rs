@@ -565,7 +565,7 @@ impl SmeltInspect for bool {
 // @smelt:if js_string
 impl SmeltInspect for String {
 // @smelt:if inspect_styles
-    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { match ctx.style { SmeltInspectStyle::Text | SmeltInspectStyle::Number => self.clone(), SmeltInspectStyle::Json => { let mut out = String::new(); smelt_json_quote(JsString::from(self.as_str()), &mut out); out }, _ => smelt_inspect_string(ctx.indentation, JsString::from(self.as_str())) } }
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { match ctx.style { SmeltInspectStyle::Text | SmeltInspectStyle::Number => self.clone(), SmeltInspectStyle::Json => { let mut out = Self::new(); smelt_json_quote(JsString::from(self.as_str()), &mut out); out }, _ => smelt_inspect_string(ctx.indentation, JsString::from(self.as_str())) } }
 // @smelt:else
 //=     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, _depth: usize) -> String { smelt_inspect_string(ctx.indentation, JsString::from(self.as_str())) }
 // @smelt:end
@@ -709,6 +709,28 @@ impl SmeltInspect for ::num_bigint::BigInt {
 }
 // @smelt:item-end
 
+// @smelt:item impl_SmeltInspect_for_SmeltDate when date
+
+/// A date prints as its ISO text.
+impl SmeltInspect for SmeltDate {
+// @smelt:if inspect_styles
+    //~ `Number(date)` is its time value. The text a date converts to reads as no
+    //~ number, which `%i` and `%f` ask of it, and nothing else asks for it here.
+    fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
+        match ctx.style {
+            SmeltInspectStyle::Json if self.get_time().is_nan() => "null".to_owned(),
+            SmeltInspectStyle::Json => format!("\"{}\"", self.to_iso_string()),
+            SmeltInspectStyle::Number if depth == 0 => smelt_number_to_string(self.get_time()),
+            SmeltInspectStyle::Text | SmeltInspectStyle::Number => "Invalid Date".to_owned(),
+            _ => self.to_iso_string(),
+        }
+    }
+// @smelt:else
+//=     fn smelt_inspect(&self, _ctx: &mut SmeltInspectContext, _depth: usize) -> String { self.to_iso_string() }
+// @smelt:end
+}
+// @smelt:item-end
+
 // @smelt:item impl_SmeltInspect_for_SmeltRecord when record
 
 impl<V: SmeltInspect + Clone> SmeltInspect for SmeltRecord<JsString, V> {
@@ -802,6 +824,9 @@ impl SmeltInspect for SmeltUnknown {
             //~ An accessor marker (an object literal's `get`/`set`) is only ever
             //~ stored as a property, which Node shows by kind without running it.
             Self::Object(object) if smelt_is_accessor(object) => match (object.contains_key("__smelt_get"), object.contains_key("__smelt_setter")) { (true, true) => "[Getter/Setter]", (true, false) => "[Getter]", _ => "[Setter]" }.to_owned(),
+// @smelt:if date
+            Self::Object(object) if object.contains_key("__smelt_date") => SmeltDate::smelt_from_unknown(self.clone()).to_iso_string(),
+// @smelt:end
             Self::Object(object) => {
                 /*@if live_containers*/smelt_live_container_refresh(object);/*@end*/
                 if let Some(Self::Array(members)) = object.get("__smelt_set") {
@@ -887,7 +912,8 @@ fn smelt_convert_erased(value: &SmeltUnknown, ctx: &mut SmeltInspectContext, dep
 
 /// The JSON of an erased value, empty for one without a JSON text.
 fn smelt_erased_json(value: &SmeltUnknown, ctx: &mut SmeltInspectContext) -> String {
-    let answer = if ctx.answered { value.clone() } else { smelt_json_property(&SmeltJsonReplacer::None, &SmeltUnknown::Undefined, SmeltJsonKey::Name(&ctx.key), value.clone()) };
+    let value = smelt_resolve_accessor(value.clone(), || SmeltUnknown::Undefined);
+    let answer = if ctx.answered { value } else { smelt_json_property(&SmeltJsonReplacer::None, &SmeltUnknown::Undefined, SmeltJsonKey::Name(&ctx.key), value) };
     match &answer {
         SmeltUnknown::Undefined | SmeltUnknown::Function(_) | SmeltUnknown::Symbol(_) => return String::new(),
         SmeltUnknown::Object(object) if object.contains_key("__smelt_call") => return String::new(),

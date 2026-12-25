@@ -204,6 +204,11 @@ impl FunctionEmitter<'_> {
             {
                 needs_unknown && self.context.demand().has(Need::DepRegress)
             }
+            Some(Type::Class { .. })
+                if crate::bound_traits::constraint_is_date(self.mir, Some(ty)) =>
+            {
+                self.context.demand().has(Need::Date)
+            }
             Some(Type::Class { name, .. }) => {
                 records
                     .get(name)

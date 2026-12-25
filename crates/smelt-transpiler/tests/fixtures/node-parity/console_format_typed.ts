@@ -6,19 +6,20 @@ class Priced { constructor(readonly cents: number) {} valueOf() { return this.ce
 class Tagged { constructor(readonly tag: string) {} toJSON() { return `<${this.tag}>`; } }
 class Wrapped { constructor(readonly tag: string) {} toJSON() { return { tag: this.tag, by: "json" }; } }
 class Special extends Plain { more = [1, 2]; }
-class Counted { reads = 0; get next() { this.reads += 1; return this.reads; } }
 interface Tree { label: string; note?: string; kids: Tree[]; }
 
 const given = (format: string) => format;
 const formats = ["%s", "%d", "%i", "%f", "%j", "%O", "%o"];
 const tree: Tree = { label: "a\"b", kids: [{ label: "c", note: "n", kids: [{ label: "d", kids: [{ label: "e", kids: [] }] }] }] };
-const lacking: { a: number | undefined; b: string | null; c?: boolean } = { a: undefined, b: null };
+class Lacking { a: number | undefined; b: string | null = null; }
+const lacking = new Lacking();
+const partial: { a: number; b?: string; c?: boolean } = { a: 1, c: false };
+const day = new Date(Date.UTC(2024, 1, 29, 12));
 const pair: [number, string] = [1, "two"];
 const grid = [[1, 2], [3, -0]];
 const numbers = [NaN, Infinity, 1e21, 0.1, -0];
 const optional: (string | undefined)[] = ["x", undefined];
 const lines = { text: "a\nb\t'\u0001é€", long: "x".repeat(20) };
-const counted = new Counted();
 
 for (const format of formats) {
   const spec = given(format);
@@ -41,6 +42,8 @@ for (const format of formats) {
   console.log(spec, [new Tagged("in"), new Tagged("list")]);
   console.log(spec, { held: new Wrapped("in"), named: new Named() });
   console.log(spec, [new Named(), new Named()]);
-  console.log(spec, counted);
+  console.log(spec, partial, partial);
+  console.log(spec, day, day);
+  console.log(spec, { day, days: [day], bad: new Date(NaN) });
 }
-console.log(counted.reads);
+console.log(day, { day }, [day]);

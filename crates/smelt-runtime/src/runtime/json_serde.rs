@@ -293,6 +293,14 @@ fn smelt_json_write(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, open: &m
     if id.is_some_and(|id| open.contains(&id)) { return Err(SMELT_JSON_CIRCULAR); }
     let around = open.len();
     open.extend(id);
+    let written = smelt_json_write_opened(value, replacer, open, out);
+    open.truncate(around);
+    written
+}
+
+/// [`smelt_json_write`] of a value that is no part of itself so far.
+#[allow(dead_code)]
+fn smelt_json_write_opened(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, open: &mut Vec<usize>, out: &mut String) -> Result<(), &'static str> {
     match value {
         SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Function(_) => out.push_str("null"),
         SmeltUnknown::Bool(flag) => out.push_str(if *flag { "true" } else { "false" }),
@@ -331,7 +339,6 @@ fn smelt_json_write(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, open: &m
                     smelt_json_write(element, replacer, open, out)?;
                 }
                 out.push('}');
-                open.truncate(around);
                 return Ok(());
             }
             let shape = smelt_for_in_object_shape(values);
@@ -365,7 +372,6 @@ fn smelt_json_write(value: &SmeltUnknown, replacer: &SmeltJsonReplacer, open: &m
             out.push('}');
         }
     }
-    open.truncate(around);
     Ok(())
 }
 // @smelt:item-end
