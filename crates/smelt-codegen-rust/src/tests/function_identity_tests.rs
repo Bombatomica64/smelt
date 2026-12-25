@@ -29,9 +29,9 @@ fn a_record_built_from_a_function_carries_its_identity() {
     );
 }
 
-/// Rule: a side that may be absent is compared by its key in an `Option`, and
+/// Rule: a side that may be absent is compared by the address of its object, and
 /// neither side is rebuilt as the other's type. `null` and `undefined` stay
-/// apart under `===`. A list search compares each element's key.
+/// apart under `===`. A list search looks for the instance's own cell.
 #[test]
 fn an_optional_instance_compares_by_key_with_its_interface() {
     let source = source_for(
@@ -42,7 +42,8 @@ fn an_optional_instance_compares_by_key_with_its_interface() {
          export function held(k: Knot, ls: (Loop | undefined)[]): number { return ls.indexOf(k); }\n",
     );
     let body = |name: &str| {
-        let start = source.find(&format!("fn {name}(")).unwrap_or_default();
+        // The runtime has a function of one of these names, and comes first.
+        let start = source.rfind(&format!("fn {name}(")).unwrap_or_default();
         let rest = source.get(start..).unwrap_or_default();
         rest.get(..rest.find("\n}").unwrap_or(rest.len()))
             .unwrap_or_default()
@@ -52,20 +53,16 @@ fn an_optional_instance_compares_by_key_with_its_interface() {
         assert!(!body(name).contains("KnotInner {"), "{}", body(name));
         assert!(!body(name).contains("LoopInner {"), "{}", body(name));
     }
+    for name in ["owned", "last"] {
+        assert!(
+            body(name).contains("Rc::as_ptr(&(smelt_left_value).0)"),
+            "{}",
+            body(name)
+        );
+    }
+    assert!(body("last").contains(".map(Some)"), "{}", body("last"));
     assert!(
-        body("owned").contains(
-            ".as_ref().map(|smelt_held| ::std::rc::Rc::as_ptr(&smelt_held.0) as *const () as usize)"
-        ),
-        "{}",
-        body("owned")
-    );
-    assert!(
-        body("last").contains(".map(Some) != Some("),
-        "{}",
-        body("last")
-    );
-    assert!(
-        body("held").contains("smelt_item.as_ref().map(|smelt_held|"),
+        body("held").contains("Some(Loop(k.0.clone()))"),
         "{}",
         body("held")
     );

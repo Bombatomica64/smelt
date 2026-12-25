@@ -2975,7 +2975,7 @@ impl FunctionEmitter<'_> {
             }
         });
         // An accessor field runs its getter on every read.
-        if crate::accessor_prelude::is_accessor_field_of_type(self.mir, member, field) {
+        if self.reads_accessor(member, field) {
             return Ok(if self.is_reference_class_type(member) {
                 crate::accessor_prelude::read_shared_expr(&place)
             } else {

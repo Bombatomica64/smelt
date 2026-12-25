@@ -247,11 +247,11 @@ impl FunctionEmitter<'_> {
         )
     }
 
-    /// The statement that gives the accessor field at `place` its getter or its
+    /// The statement that gives the accessor field at `target` its getter or its
     /// setter: `function` as its `half`, whose type is `slot`.
     fn accessor_definition(
         &self,
-        place: &Place,
+        target: &str,
         half: AccessorHalf,
         function: &Operand,
         slot: TypeId,
@@ -263,9 +263,51 @@ impl FunctionEmitter<'_> {
         };
         Ok(format!(
             "    {target}.{define}({stored});\n",
-            target = self.assignment_place_target(place)?.text().tight(),
             stored = stored.delimited()
         ))
+    }
+
+    /// The statement that writes `value` to the property `field` of the view `base`,
+    /// where that may run a setter of the object's class
+    /// (`crate::structural_views::Code`) or gives the object an accessor. `None`
+    /// for every other write, and for a value that goes back after a change in
+    /// place, which runs no setter.
+    fn view_write(
+        &self,
+        base: LocalId,
+        field: Symbol,
+        value: &Rvalue,
+    ) -> Result<Option<String>, EmitError> {
+        let base_ty = self.local_decl(base)?.ty;
+        let Some(owner) = self.view_target_name(base_ty) else {
+            return Ok(None);
+        };
+        if let Rvalue::AccessorFunction {
+            half,
+            slot,
+            function,
+        } = value
+        {
+            let target =
+                self.held_accessor_place(&self.local_value(base)?.tight(), owner, field)?;
+            return self
+                .accessor_definition(&target, *half, function, *slot)
+                .map(Some);
+        }
+        if matches!(value, Rvalue::StoreBack(_))
+            || !self.context.structural_views().assigns_field(owner, field)
+        {
+            return Ok(None);
+        }
+        let wanted = self.place_ty(&Place::Field { base, field })?;
+        let rendered_value = self.rvalue_expr_for_dest(value, wanted)?;
+        let assign = self
+            .view_accessors(owner, field)?
+            .assign_call(&self.local_value(base)?.tight(), "smelt_next_value");
+        Ok(Some(format!(
+            "    {{ let smelt_next_value = {}; {assign} }}\n",
+            rendered_value.delimited()
+        )))
     }
 
     /// `setter`, of the function type `slot`, as the accessor storage calls it:
@@ -303,10 +345,23 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("a property is written on a local"));
         };
         let base_ty = self.local_decl(base)?.ty;
-        if !crate::accessor_prelude::is_accessor_field_of_type(self.mir, base_ty, field) {
+        let place = Place::Field { base, field };
+        if let Some(owner) = self.view_target_name(base_ty)
+            && self.context.structural_views().assigns_field(owner, field)
+        {
+            // The view stores the value itself where no setter takes it.
+            let assign = self
+                .view_accessors(owner, field)?
+                .assign_call(&self.local_value(base)?.tight(), "smelt_next_value");
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_next_value = {}; {assign} false }}",
+                self.value_at_type(value, self.place_ty(&place)?)?
+                    .delimited()
+            )));
+        }
+        if !self.reads_accessor(base_ty, field) {
             return Ok(RustExpr::atom("true"));
         }
-        let place = Place::Field { base, field };
         Ok(crate::accessor_prelude::set_expr(
             self.assignment_place_target(&place)?.text(),
             self.symbol_source_name(field)?,
@@ -392,7 +447,11 @@ impl FunctionEmitter<'_> {
             out.push('\n');
             return Ok(true);
         }
-        if crate::accessor_prelude::is_accessor_field_of_type(self.mir, base_ty, field) {
+        if let Some(statement) = self.view_write(base, field, value)? {
+            out.push_str(&statement);
+            return Ok(true);
+        }
+        if self.reads_accessor(base_ty, field) {
             let place = Place::Field { base, field };
             let field_ty = self.place_ty(&place)?;
             if let Rvalue::AccessorFunction {
@@ -401,7 +460,9 @@ impl FunctionEmitter<'_> {
                 function,
             } = value
             {
-                out.push_str(&self.accessor_definition(&place, *half, function, *slot)?);
+                let target = self.assignment_place_target(&place)?;
+                let slot_text = target.text().tight();
+                out.push_str(&self.accessor_definition(&slot_text, *half, function, *slot)?);
                 return Ok(true);
             }
             let rendered_value = self.rvalue_expr_for_dest(value, field_ty)?;

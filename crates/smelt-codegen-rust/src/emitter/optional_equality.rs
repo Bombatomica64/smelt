@@ -525,14 +525,16 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether a value of type `needle` is one a list of the optional type
-    /// `item` can hold: an absence, a present value, or one arm of its union.
+    /// `item` can hold: an absence, a present value, one arm of its union, or an
+    /// object it holds as another record type.
     pub(super) fn is_optional_item_value(&self, item: TypeId, needle: TypeId) -> bool {
         let (base, absences) = self.peel_absences(item);
         let (needle_base, _) = self.peel_absences(needle);
         absences != PRESENT
             && (base == needle_base
                 || self.is_bare_absent(needle_base)
-                || self.union_has_member(base, needle_base))
+                || self.union_has_member(base, needle_base)
+                || self.keeps_identity_at(needle_base, base))
     }
 
     /// The type `ty` has when present, and the absences it may have.

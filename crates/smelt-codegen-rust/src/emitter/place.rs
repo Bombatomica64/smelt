@@ -1828,14 +1828,13 @@ impl FunctionEmitter<'_> {
             let base_text = self.local_value(base)?;
             let place = self.reference_field_read_place_at("_smelt_value", base, *inner, field)?;
             // An accessor field runs its getter (`crate::accessor_prelude`).
-            let read =
-                if crate::accessor_prelude::is_accessor_field_of_type(self.mir, *inner, field) {
-                    crate::accessor_prelude::read_shared_expr(&RustExpr::path(place))
-                        .tight()
-                        .to_string()
-                } else {
-                    format!("{place}.clone()")
-                };
+            let read = if self.reads_accessor(*inner, field) {
+                crate::accessor_prelude::read_shared_expr(&RustExpr::path(place))
+                    .tight()
+                    .to_string()
+            } else {
+                format!("{place}.clone()")
+            };
             return if matches!(self.mir.types.get(field_ty), Some(Type::Optional(..))) {
                 Ok(base_text.postfix(format!(".as_ref().and_then(|_smelt_value| {read})")))
             } else {
@@ -1851,21 +1850,18 @@ impl FunctionEmitter<'_> {
         {
             let base_text = self.local_value(base)?;
             let field_name = self.context.names().field_text(self.mir, field);
-            let read =
-                if crate::accessor_prelude::is_accessor_field_of_type(self.mir, *inner, field) {
-                    crate::accessor_prelude::read_expr(&RustExpr::path(format!(
-                        "_smelt_value.{field_name}"
-                    )))
-                } else if crate::presence_storage::is_presence_field_of_type(
-                    self.mir, *inner, field,
-                ) {
-                    crate::presence_storage::read_place(&RustExpr::path(format!(
-                        "_smelt_value.{field_name}"
-                    )))
-                    .cloned_value()
-                } else {
-                    RustExpr::path(format!("_smelt_value.{field_name}")).cloned_value()
-                };
+            let read = if self.reads_accessor(*inner, field) {
+                crate::accessor_prelude::read_expr(&RustExpr::path(format!(
+                    "_smelt_value.{field_name}"
+                )))
+            } else if crate::presence_storage::is_presence_field_of_type(self.mir, *inner, field) {
+                crate::presence_storage::read_place(&RustExpr::path(format!(
+                    "_smelt_value.{field_name}"
+                )))
+                .cloned_value()
+            } else {
+                RustExpr::path(format!("_smelt_value.{field_name}")).cloned_value()
+            };
             return if matches!(self.mir.types.get(field_ty), Some(Type::Optional(..))) {
                 Ok(base_text.postfix(format!(
                     ".as_ref().and_then(|_smelt_value| {read})",
@@ -1973,7 +1969,7 @@ impl FunctionEmitter<'_> {
                 ))
             };
             // An accessor field answers the function its getter returns.
-            if crate::accessor_prelude::is_accessor_field_of_type(self.mir, base_ty, field) {
+            if self.reads_accessor(base_ty, field) {
                 return Ok(if self.is_reference_class_type(base_ty) {
                     crate::accessor_prelude::read_shared_expr(&read)
                 } else {
@@ -2049,7 +2045,7 @@ impl FunctionEmitter<'_> {
             let read =
                 self.reference_field_read_expr_at(&self.local_value(base)?, base, base_ty, field)?;
             // An accessor field runs its getter (`crate::accessor_prelude`).
-            if crate::accessor_prelude::is_accessor_field_of_type(self.mir, base_ty, field) {
+            if self.reads_accessor(base_ty, field) {
                 return Ok(crate::accessor_prelude::read_shared_expr(&read));
             }
             return Ok(read.cloned_value());
@@ -2069,7 +2065,7 @@ impl FunctionEmitter<'_> {
         };
         // An accessor field runs its getter on every read; see
         // `crate::accessor_prelude`.
-        if crate::accessor_prelude::is_accessor_field_of_type(self.mir, base_ty, field) {
+        if self.reads_accessor(base_ty, field) {
             return Ok(crate::accessor_prelude::read_expr(&field_text));
         }
         Ok(field_text)

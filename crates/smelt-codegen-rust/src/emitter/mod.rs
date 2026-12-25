@@ -184,6 +184,7 @@ mod in_bounds;
 pub(crate) mod inherited_render;
 mod instance_absence;
 mod instance_of;
+mod instance_view;
 mod json_decode;
 mod list;
 mod list_link;

@@ -123,10 +123,13 @@ fn trait_text(mir: &Mir, context: &EmitContext, planned: &BoundTrait) -> Result<
             .flatten()
             .map(|shape| {
                 let fields = crate::classes::effective_interface_fields(mir, shape);
-                crate::structural_views::accessor_names(mir, context, &fields)
+                crate::structural_views::accessor_names(mir, context, implementor.name, &fields)
                     .into_iter()
                     .map(|(field, accessors)| {
-                        (context.names().field_text(mir, field), accessors.get)
+                        (
+                            context.names().field_text(mir, field),
+                            accessors.read_call("self"),
+                        )
                     })
                     .collect()
             });
@@ -249,9 +252,11 @@ fn member_body(
     view_getters: Option<&std::collections::HashMap<String, String>>,
 ) -> Result<String, EmitError> {
     let field_access = |name: &str| {
-        let slot = if let Some(getter) = view_getters.and_then(|getters| getters.get(name)) {
-            format!("(*self.0.{getter}())")
-        } else if reference {
+        // A view's accessor answers the value, and runs a getter itself.
+        if let Some(getter) = view_getters.and_then(|getters| getters.get(name)) {
+            return format!("(*{getter}).clone()");
+        }
+        let slot = if reference {
             format!("self.0.borrow().{name}")
         } else {
             format!("self.{name}")

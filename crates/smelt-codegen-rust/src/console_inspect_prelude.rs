@@ -327,9 +327,7 @@ pub(crate) fn struct_impl_text(
             ));
         }
         for (index, getter) in found.getters.iter().enumerate() {
-            text.push_str(&format!(
-                "        let smelt_lent_{index} = self.0.{getter}();\n"
-            ));
+            text.push_str(&format!("        let smelt_lent_{index} = {getter};\n"));
         }
     }
     if identity.is_some() && view.is_none() {
@@ -337,7 +335,9 @@ pub(crate) fn struct_impl_text(
     }
     // Where a field is read: the record's own, or lent by the view.
     let place_of = |index: usize, field: &InspectField| {
-        if view.is_some() {
+        if view.is_some() && field.accessor {
+            format!("smelt_lent_{index}")
+        } else if view.is_some() {
             format!("(*smelt_lent_{index})")
         } else {
             format!("{receiver}.{}", field.rust_name)

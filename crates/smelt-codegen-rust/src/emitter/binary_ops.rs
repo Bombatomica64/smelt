@@ -1948,8 +1948,9 @@ impl FunctionEmitter<'_> {
     ///
     /// A reference record compared with a dictionary (one that may be its
     /// adopted view, `SmeltRecord::smelt_adopt_typed`) is read by its erased
-    /// object id, which is the dictionary's space; any other pair by
-    /// [`Self::reference_identity_expr`].
+    /// object id, which is the dictionary's space. Two records one of which may
+    /// stand in for another object (`crate::stray_storage::records`) are read by the
+    /// object they are; any other pair by [`Self::reference_identity_expr`].
     pub(super) fn identity_against(
         &self,
         text: &RustExpr,
@@ -1973,7 +1974,35 @@ impl FunctionEmitter<'_> {
                 ),
             ));
         }
+        if self.is_plain_record(ty)
+            && self.is_plain_record(other)
+            && (self.may_stand_in(ty) || self.may_stand_in(other))
+        {
+            return Some(RustExpr::atom(format!(
+                "smelt_record_identity(&({}).0)",
+                text.delimited()
+            )));
+        }
         self.reference_identity_expr(text, ty)
+    }
+
+    /// Whether `ty` is a reference record whose handle holds its object's own cell.
+    fn is_plain_record(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(Type::Class { name, .. })
+                if self.context.is_reference_class(*name)
+                    && !self.context.is_widened_class(*name)
+                    && !self.context.structural_views().retargets(*name)
+        )
+    }
+
+    /// Whether an object of type `ty` may stand in for another one, or be stood in for.
+    fn may_stand_in(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(Type::Class { name, .. }) if self.context.strays().stands_in(*name)
+        )
     }
 
     /// Emits JavaScript SameValue checks for numeric and reference values.

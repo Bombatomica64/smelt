@@ -1043,7 +1043,7 @@ pub(crate) fn class_proto_entries_method(
         if !method_is_proto_eligible(mir, context, class.name, function) {
             let member = format!(
                 "{}.{}",
-                class_source_name(mir, class),
+                class_source_name(mir, class.name),
                 property.unwrap_or(&source_name)
             );
             let key = format!("{METHOD_KEY_PREFIX}{}", property.unwrap_or(&source_name));
@@ -1222,7 +1222,7 @@ pub(crate) fn class_own_methods_method(
         } else {
             format!(
                 "smelt_unbridged_member({member:?})",
-                member = format!("{}.{key}", class_source_name(mir, class))
+                member = format!("{}.{key}", class_source_name(mir, class.name))
             )
         };
         out.push_str(&format!(
@@ -1233,11 +1233,12 @@ pub(crate) fn class_own_methods_method(
     Ok(Some(out))
 }
 
-/// The source spelling of `class`'s name.
-fn class_source_name<'mir>(mir: &'mir Mir, class: &MirClass) -> &'mir str {
+/// The source spelling of the name of `class`, which differs from its Rust name
+/// when several modules declare a class of that name.
+pub(crate) fn class_source_name(mir: &Mir, class: smelt_hir::Symbol) -> &str {
     mir.names
-        .get(class.name)
-        .or_else(|| mir.symbols.get(class.name))
+        .get(class)
+        .or_else(|| mir.symbols.get(class))
         .unwrap_or("class")
 }
 

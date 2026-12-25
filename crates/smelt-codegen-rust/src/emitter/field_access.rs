@@ -341,8 +341,7 @@ impl FunctionEmitter<'_> {
         // optional-typed receiver stopped being rejected in MIR.
         // An accessor field runs its getter on every read
         // (`crate::accessor_prelude`).
-        let accessor =
-            crate::accessor_prelude::is_accessor_field_of_type(self.mir, receiver_ty, field);
+        let accessor = self.reads_accessor(receiver_ty, field);
         if self.is_reference_class_type(receiver_ty)
             && self.class_has_named_field(receiver_ty, field)
         {

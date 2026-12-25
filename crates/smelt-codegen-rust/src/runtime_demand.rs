@@ -846,7 +846,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
 ];
 
-/// Whether a program's generic items demand the erased carrier by themselves.
+/// Whether a program's generic items, and the views of its objects that convert a
+/// property, demand the erased carrier by themselves.
 ///
 /// A generated type parameter is bounded by the erasure traits
 /// (`IntoSmeltUnknown + SmeltFromUnknown`) so its bodies can convert a `T` at a
@@ -861,14 +862,20 @@ const REQUIRES: &[(Need, &[Need])] = &[
 /// and never a different program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GenericsCarrier {
-    /// Every generic item demands the carrier.
+    /// Every generic item and every converting view demands the carrier.
     Always,
-    /// Generic items demand nothing by themselves; the emitted text is checked.
+    /// Neither demands anything by itself; the emitted text is checked.
     Speculative,
 }
 
+/// Whether the program has an item that [`GenericsCarrier`] decides about.
+pub(crate) fn may_do_without_the_carrier(mir: &Mir) -> bool {
+    has_generic_items(mir)
+        || crate::structural_views::StructuralViews::plan(mir).has_converted_fields()
+}
+
 /// Whether the program declares a generic class, interface or function.
-pub(crate) fn has_generic_items(mir: &Mir) -> bool {
+fn has_generic_items(mir: &Mir) -> bool {
     mir.classes
         .iter()
         .any(|class| !class.type_params.is_empty())
@@ -1080,14 +1087,16 @@ impl RuntimeDemand {
         if mir.objects_convert_themselves {
             demand.add(Need::ObjectToPrimitive);
         }
-        // A structural view that converts a property stores a value the
-        // object's field cannot hold through the erased carrier's checked
-        // extraction (`smelt_view_store`).
+        // A structural view that converts a property may store a value the
+        // object's field cannot hold, which goes through the erased carrier's
+        // checked extraction (`smelt_view_store`). One that asks a getter, a method
+        // or a nested record does not, and which of them the program has shows in
+        // the emitted text: see `GenericsCarrier`.
         let views = crate::structural_views::StructuralViews::plan(mir);
         let unnamed = views
             .participants()
             .any(|name| views.holds_unnamed_cells(mir, name));
-        if views.has_converted_fields() || unnamed {
+        if unnamed || (generics == GenericsCarrier::Always && views.has_converted_fields()) {
             demand.add(Need::Unknown);
         }
         let strays = crate::stray_storage::StrayPlan::of(mir, &views);
