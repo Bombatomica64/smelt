@@ -6,7 +6,7 @@ P = 'crates/smelt-mir/src/opt/plain_text/definitions.rs'
 K = R + 'structural_views/cases.rs'
 DEFECTS = {
  # every view stays a trait object
- 'never-closed': (V, '        self.closed.contains(&name)', '        { let _ = name; false }'),
+ 'never-closed': (V, '        self.closed.contains(&name)', '        self.closed.contains(&name) && name.0 == u32::MAX'),
  # a loop copies the view it reads
  'loop-copies': (R + 'emitter/element_ref.rs', 'self.is_view_target_type(ty)\n                    || !self', '!self'),
  # two views of one object do not have one address
