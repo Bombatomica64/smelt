@@ -95,6 +95,8 @@ pub(super) struct VolatileLocals {
     getters: Getters,
     /// Whether the program writes a getter an erased record could hold.
     declares_getters: bool,
+    /// Whether the program writes a getter any record could hold.
+    writes_stored_getters: bool,
 }
 
 impl VolatileLocals {
@@ -189,12 +191,14 @@ impl VolatileLocals {
             erased,
             getters: getters.getters,
             declares_getters: crate::getters::declares_getters(krate),
+            writes_stored_getters: crate::getters::writes_stored_getters(krate),
         }
     }
 
     /// Whether a read off a value of type `receiver` can run a getter that the
-    /// type does not tell of: the value is erased or a record keyed by name, or
-    /// the key is `computed`, in a program that writes a getter.
+    /// type does not tell of: the value is erased or a record of erased values, or
+    /// the key is `computed`, in a program that writes a getter. A record of typed
+    /// values is no instance of a class, so only a stored getter can be in it.
     pub(super) fn may_run_untold_getter(
         &self,
         types: &TypeInterner,
@@ -209,6 +213,11 @@ impl VolatileLocals {
             return arms
                 .iter()
                 .any(|arm| self.may_run_untold_getter(types, *arm, computed));
+        }
+        if let Some(Type::Dict(_, value)) = types.get(present)
+            && !matches!(types.get(*value), Some(Type::Unknown))
+        {
+            return self.writes_stored_getters;
         }
         matches!(types.get(present), Some(Type::Unknown | Type::Dict(..)))
             || computed

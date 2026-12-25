@@ -390,7 +390,14 @@ pub(crate) fn declares_getters(krate: &smelt_hir::Crate) -> bool {
     krate.items.iter().any(|item| {
         matches!(item, smelt_hir::Item::Class(class)
             if class.descriptors.iter().any(|member| member.getter.is_some()))
-    }) || krate
+    }) || writes_stored_getters(krate)
+}
+
+/// Whether an object literal of `krate` declares a getter, or a property
+/// descriptor is installed: a record can then store one. A class's getters stay
+/// with its instances.
+pub(crate) fn writes_stored_getters(krate: &smelt_hir::Crate) -> bool {
+    krate
         .bodies
         .iter()
         .flat_map(|body| &body.exprs)
