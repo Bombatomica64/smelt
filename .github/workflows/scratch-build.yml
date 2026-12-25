@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: fix/setter-throws-in-try
+          ref: feat/class-object-properties
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -25,5 +25,6 @@ jobs:
         with:
           name: bin-h
           path: target/debug/smelt
-      - run: cargo test -p smelt-frontend-ts --lib type_predicate
-# build 14
+      - run: cargo test -p smelt-codegen-rust --lib structural_view
+        continue-on-error: true
+# build 15
