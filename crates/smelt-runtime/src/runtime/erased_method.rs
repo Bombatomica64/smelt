@@ -142,6 +142,11 @@ fn smelt_object_to_primitive(object: &SmeltObject, hint: &str) -> Option<SmeltUn
         match member(name) {
             Some(method) => if let Some(answer) = call(&method, Vec::new()) { return Some(answer); },
             None if name == "toString" => return None,
+// @smelt:end
+// @smelt:if object_to_primitive & boxed_primitives
+            None if let Some(primitive) = smelt_boxed_primitive(object) => return Some(primitive),
+// @smelt:end
+// @smelt:if object_to_primitive
             None => {}
         }
     }
@@ -162,6 +167,8 @@ fn smelt_erased_to_primitive(value: SmeltUnknown, hint: &str) -> SmeltUnknown {
 /// JavaScript `ToString` of an erased object: the string of the primitive it
 /// converts itself to, the text of an error (`name: message`, or the half that
 /// is not empty), or `[object Object]`.
+//~
+//~ A `String`, `Number` or `Boolean` object has the text of its primitive.
 //~
 //~ An error is a record carrying the `__smelt_error` class marker. Its own
 //~ `name` field wins over the marker's class name, so `new TypeError('m')` is
@@ -187,6 +194,9 @@ fn smelt_erased_object_to_string(object: &SmeltObject) -> String {
     }
 // @smelt:if date_timezone_context
     if let Some(text) = smelt_erased_zoned_date_to_string(object) { return text; }
+// @smelt:end
+// @smelt:if boxed_primitives
+    if let Some(primitive) = smelt_boxed_primitive(object) { return smelt_erased_to_js_string(&primitive).to_string(); }
 // @smelt:end
     "[object Object]".to_owned()
 }

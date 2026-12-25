@@ -73,8 +73,8 @@ IGNORED = (
 #: with `/`.
 PATH_RULES = {
     "examples/": ("smelt-transpiler", "smelt-codegen-rust"),
-    # The shared cases in proofs/cases, which the tests of the bounds, int32 and cycle provers answer too.
-    "proofs/": ("smelt-mir", "smelt-frontend-ts", "smelt-codegen-rust"),
+    # The shared cases in proofs/cases, which the tests of these crates' provers answer too.
+    "proofs/": ("smelt-mir", "smelt-frontend-ts", "smelt-codegen-rust", "smelt-ts-types"),
 }
 
 

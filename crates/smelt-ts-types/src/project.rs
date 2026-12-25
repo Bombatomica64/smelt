@@ -240,6 +240,9 @@ pub struct SourceInput {
     /// is not itself a path that keeps relative imports resolvable, such as a
     /// working-directory-relative `../src/lib.ts`. Absolute paths are best.
     pub location: Option<String>,
+    /// Whether a Python module of the project imports this file, so that Python
+    /// code reads the values it exports.
+    pub read_by_python: bool,
 }
 
 impl SourceInput {
@@ -250,7 +253,15 @@ impl SourceInput {
             path: path.into(),
             text: text.into(),
             location: None,
+            read_by_python: false,
         }
+    }
+
+    /// Says whether a Python module of the project imports the file.
+    #[must_use]
+    pub const fn read_by_python(mut self, read: bool) -> Self {
+        self.read_by_python = read;
+        self
     }
 
     /// Places the file at `location` in the program while keeping `path` as its key.

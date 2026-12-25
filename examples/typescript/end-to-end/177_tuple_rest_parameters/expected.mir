@@ -145,9 +145,9 @@ fn main (FuncId(6)) -> None
   bb4:
     %15 = call @console_log(move %10, move %11, move %12, move %14) -> bb5
   bb5:
-    %4 = move %3
     %16 = closure_call move %1("h", 4.0)
     %17 = closure_call move %2("f", 1.0)
+    %4 = move %3
     %18 = call fn0(copy %4[0], copy %4[1]) -> bb6
   bb6:
     %19 = call @console_log(move %16, move %17, move %18) -> bb7

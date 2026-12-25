@@ -123,10 +123,13 @@ fn trait_text(mir: &Mir, context: &EmitContext, planned: &BoundTrait) -> Result<
             .flatten()
             .map(|shape| {
                 let fields = crate::classes::effective_interface_fields(mir, shape);
-                crate::structural_views::accessor_names(mir, context, &fields)
+                crate::structural_views::accessor_names(mir, context, implementor.name, &fields)
                     .into_iter()
                     .map(|(field, accessors)| {
-                        (context.names().field_text(mir, field), accessors.get)
+                        (
+                            context.names().field_text(mir, field),
+                            accessors.read_call("self"),
+                        )
                     })
                     .collect()
             });
@@ -192,7 +195,8 @@ fn at_the_bound(
 }
 
 /// The trait method's arguments, as the implementor's own function takes them:
-/// a parameter that function only borrows is lent.
+/// a parameter that function only borrows is lent, whether the function is a
+/// method or a value stored in a field.
 fn member_arguments(
     mir: &Mir,
     context: &EmitContext,
@@ -204,7 +208,10 @@ fn member_arguments(
     };
     let own = match how {
         MemberImpl::Method { function, .. } => mir.function(*function),
-        MemberImpl::FunctionField { .. } | MemberImpl::Field => None,
+        MemberImpl::FunctionField { ty, .. } => {
+            return stored_function_arguments(mir, context, *ty);
+        }
+        MemberImpl::Field => None,
     };
     let Some(function) = own else {
         let names = (0..params.len()).map(|index| format!("smelt_arg_{index}"));
@@ -232,6 +239,30 @@ fn member_arguments(
     Ok(lent.join(", "))
 }
 
+/// The trait method's arguments as a stored function of type `ty` takes them.
+fn stored_function_arguments(
+    mir: &Mir,
+    context: &EmitContext,
+    ty: TypeId,
+) -> Result<String, EmitError> {
+    let (Some(Type::Function(function)), Some(host)) = (mir.types.get(ty), mir.functions.first())
+    else {
+        return Ok(String::new());
+    };
+    let emitter =
+        FunctionEmitter::for_generated_item(mir, context, host, std::collections::HashSet::new())?;
+    let lent = function.params.iter().enumerate().map(|(index, param)| {
+        if emitter.param_passed_by_mut_ref(function, index) {
+            format!("&mut {{ smelt_arg_{index} }}")
+        } else if emitter.callback_param_is_shared_reference(function, index, *param) {
+            format!("&smelt_arg_{index}")
+        } else {
+            format!("smelt_arg_{index}")
+        }
+    });
+    Ok(lent.collect::<Vec<_>>().join(", "))
+}
+
 /// The body of one member in one implementor's `impl`, given `args`
 /// ([`member_arguments`]).
 ///
@@ -249,9 +280,11 @@ fn member_body(
     view_getters: Option<&std::collections::HashMap<String, String>>,
 ) -> Result<String, EmitError> {
     let field_access = |name: &str| {
-        let slot = if let Some(getter) = view_getters.and_then(|getters| getters.get(name)) {
-            format!("(*self.0.{getter}())")
-        } else if reference {
+        // A view's accessor answers the value, and runs a getter itself.
+        if let Some(getter) = view_getters.and_then(|getters| getters.get(name)) {
+            return format!("(*{getter}).clone()");
+        }
+        let slot = if reference {
             format!("self.0.borrow().{name}")
         } else {
             format!("self.{name}")
@@ -273,12 +306,10 @@ fn member_body(
     };
     Ok(match how {
         MemberImpl::Field => field_access(&member.field_name),
-        MemberImpl::FunctionField { throws } => wrap(
-            format!(
-                "let smelt_callable = {}; (smelt_callable)({args})",
-                field_access(&member.field_name)
-            ),
-            *throws,
+        MemberImpl::FunctionField { throws, .. } => format!(
+            "let smelt_callable = {}; {}",
+            field_access(&member.field_name),
+            wrap(format!("(smelt_callable)({args})"), *throws)
         ),
         MemberImpl::Method { throws, .. } => {
             // The implementor's method of this symbol: instance methods are
@@ -325,7 +356,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         if let Some((call, ret)) = self.bound_trait_call(receiver, bound, method, args)? {
             let value = call.into_expression();
-            return self.rendered_at_type(&value, ret, dest_ty, &self.render_scope());
+            return self.answer_at_type(&value, ret, dest_ty);
         }
         // The parameter erased here: look the method up on the erased value,
         // as JavaScript does, and call it through the erased call ABI.

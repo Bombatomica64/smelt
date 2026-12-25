@@ -135,6 +135,11 @@ pub enum TsTypeKind {
         elements: Vec<TsTupleElement>,
         /// Whether this is a `readonly [...]` tuple.
         readonly: bool,
+        /// Whether the program can tell two names of one such tuple from two
+        /// tuples: it writes to it, compares it by identity or indexes it by a
+        /// computed number, at this type or where its values go
+        /// ([`crate::TsTypeFacts::tuple_is_shared`]).
+        shared: bool,
     },
     /// A class or interface type, with its type arguments (the implicit
     /// `this` argument is not included).
@@ -390,6 +395,22 @@ impl TsTypeTable {
         );
         if let Some(pending) = slot {
             *pending = Slot::Filled(ty);
+        }
+    }
+
+    /// Marks the tuple type `id` shared ([`TsTypeKind::Tuple`]).
+    ///
+    /// Builder API for the checker bridge (`smelt-ts-types`); consumers only read.
+    pub fn mark_shared(&mut self, id: TsTypeId) {
+        let slot = usize::try_from(id.0)
+            .ok()
+            .and_then(|index| self.types.get_mut(index));
+        if let Some(Slot::Filled(TsType {
+            kind: TsTypeKind::Tuple { shared, .. },
+            ..
+        })) = slot
+        {
+            *shared = true;
         }
     }
 

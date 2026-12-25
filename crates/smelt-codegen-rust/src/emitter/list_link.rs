@@ -63,6 +63,9 @@ pub(crate) fn emit_linked_function_impls(
             if !erased.insert(target.clone()) {
                 continue;
             }
+            if crate::runtime_demand::can_hold_a_container(mir, ty) {
+                context.note_emitted_need(Need::SharedContainers);
+            }
             let value = match container_erasure(mir, ty) {
                 Some(composed) => composed,
                 None => host_emitter.erase_rendered(&RustExpr::path("self"), ty)?,

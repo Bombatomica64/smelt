@@ -30,6 +30,10 @@
 //! stores a getter closure over the instance
 //! (`FunctionEmitter::class_getter_slot_expr`).
 //!
+//! That is for an interface value that is a record built from the instance. Most
+//! are a view of the instance itself (`crate::structural_views`), whose accessor
+//! runs the getter and where the interface keeps its plain field.
+//!
 //! # Requirements
 //!
 //! Behavior: a read of the property through the interface value runs the
@@ -154,13 +158,43 @@ pub(crate) fn for_each_instance_into_interface(mir: &Mir, mut visit: impl FnMut(
     });
 }
 
-/// The `(interface, property)` pairs some class getter answers: an instance
-/// of a class flows into the interface ([`for_each_instance_into_interface`]),
-/// and the class answers a member the interface declares with an instance
-/// getter; a declared method is such a member when the getter returns a
-/// function ([`instance_getter`]).
+/// The `(interface, property)` pairs to store as accessors: an instance of a class
+/// flows into the interface ([`for_each_instance_into_interface`]), the class
+/// answers a member the interface declares with an instance getter
+/// ([`instance_getter`]), and the interface value is a record built from the
+/// instance. A declared method is such a member when the getter returns a function.
+///
+/// Where the value is a view of the instance (`crate::structural_views`), the view's
+/// accessor runs the getter and the interface keeps its plain field. An accessor
+/// field takes its record out of the views, and with it the pairs that relied on it,
+/// so the pairs are asked again until none is left out.
 fn getter_answered_properties(mir: &Mir) -> Vec<(Symbol, Symbol)> {
+    let mut answered = answered_by_getters(mir);
     let mut found: Vec<(Symbol, Symbol)> = Vec::new();
+    let mut settled = Cow::Borrowed(mir);
+    while !answered.is_empty() {
+        let views = crate::structural_views::StructuralViews::plan(&settled);
+        let (viewed, copied): (Vec<_>, Vec<_>) = answered
+            .into_iter()
+            .partition(|(class, (record, _))| views.converts(*class, *record));
+        if copied.is_empty() {
+            break;
+        }
+        for (_, slot) in copied {
+            if !found.contains(&slot) {
+                found.push(slot);
+                settled.to_mut().accessor_fields.push(slot);
+            }
+        }
+        answered = viewed;
+    }
+    found
+}
+
+/// Each class an instance of which flows into an interface, with a property of that
+/// interface its getter answers.
+fn answered_by_getters(mir: &Mir) -> Vec<(Symbol, (Symbol, Symbol))> {
+    let mut found = Vec::new();
     for_each_instance_into_interface(mir, |class, record| {
         let Some(interface) = mir
             .interfaces
@@ -170,9 +204,9 @@ fn getter_answered_properties(mir: &Mir) -> Vec<(Symbol, Symbol)> {
             return;
         };
         for field in crate::classes::effective_interface_fields(mir, interface) {
-            let pair = (record, field.name);
+            let pair = (class, (record, field.name));
             if !found.contains(&pair)
-                && !mir.accessor_fields.contains(&pair)
+                && !mir.accessor_fields.contains(&pair.1)
                 && instance_getter(mir, class, field.name).is_some()
             {
                 found.push(pair);

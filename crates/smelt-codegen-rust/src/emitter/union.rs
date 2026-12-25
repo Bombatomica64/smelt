@@ -330,8 +330,7 @@ impl FunctionEmitter<'_> {
                 ""
             };
             let call = RustExpr::chain(format!("value.{method_name}({args_text}){thrown}"));
-            let converted =
-                self.rendered_at_type(&call, return_ty, dest_ty, &self.render_scope())?;
+            let converted = self.answer_at_type(&call, return_ty, dest_ty)?;
             arms.push(format!(
                 "{union}::M{index}(value) => {converted}",
                 converted = converted.delimited()
@@ -341,6 +340,31 @@ impl FunctionEmitter<'_> {
             "match {receiver_text} {{ {} }}",
             arms.join(", "),
             receiver_text = receiver_text.delimited()
+        )))
+    }
+
+    /// The answer of `call`, of type `returned`, stored at `dest_ty`. A method
+    /// that returns nothing still runs where its caller stores an `undefined`
+    /// (`sink?.close()`): only the value is converted, never the call.
+    pub(super) fn answer_at_type(
+        &self,
+        call: &RustExpr,
+        returned: TypeId,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        if returned == dest_ty || !matches!(self.mir.types.get(returned), Some(Type::None(_))) {
+            return self.rendered_at_type(call, returned, dest_ty, &self.render_scope());
+        }
+        let nothing = self.rendered_at_type(
+            &RustExpr::path("()"),
+            returned,
+            dest_ty,
+            &self.render_scope(),
+        )?;
+        Ok(RustExpr::atom(format!(
+            "{{ {}; {} }}",
+            call.tight(),
+            nothing.tight()
         )))
     }
 
@@ -1271,6 +1295,225 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// The conversion of the element at `smelt_index` of an untyped array to
+    /// `item`, the element type of the list type `list`, when the list stores a
+    /// tuple and two arms of its elements look alike at run time; `None` when
+    /// what an element is says its arm.
+    ///
+    /// `[]` is a `number[]` and a `string[]`, and `[1, 2]` a `number[]` and a
+    /// `[number, number]`: the place in the tuple says which of them it is read
+    /// as. A type the place has is a hint (`TypeInterner::note_tuple_list`), so
+    /// the element is asked whether it fits; `otherwise` converts one that does
+    /// not, and every one past the tuple's end.
+    pub(super) fn placed_items(
+        &self,
+        list: TypeId,
+        item: TypeId,
+        otherwise: &str,
+        scope: &RenderScope,
+    ) -> Result<Option<String>, EmitError> {
+        let mut placed = Vec::new();
+        for (index, arm) in self.placed_arms(list, item) {
+            let fits = self.erased_shape_test(arm, "smelt_value", 0);
+            let extracted = self.extract_rendered(&RustExpr::path("smelt_value"), arm, scope)?;
+            let stored = self.rendered_at_type(&extracted, arm, item, scope)?;
+            placed.push(format!(
+                "{index} if {fits} => {stored}",
+                stored = stored.delimited()
+            ));
+        }
+        Ok((!placed.is_empty()).then(|| {
+            format!(
+                "match smelt_index {{ {}, _ => {otherwise} }}",
+                placed.join(", ")
+            )
+        }))
+    }
+
+    /// Each arm of `item`, the element type of the list type `list`, that a place
+    /// of a tuple stored as the list has and that looks like another arm at run
+    /// time, with that place.
+    pub(super) fn placed_arms(&self, list: TypeId, item: TypeId) -> Vec<(usize, TypeId)> {
+        let types = &self.mir.types;
+        let (whole, ..) = peel_optional(types, item);
+        let Some(members) = self.concrete_union_members(whole) else {
+            return Vec::new();
+        };
+        let looks_like_another = |ty: TypeId| {
+            let pattern = self.union_member_unknown_pattern(ty);
+            members.contains(&ty)
+                && members.iter().any(|other| {
+                    *other != ty && self.union_member_unknown_pattern(*other) == pattern
+                })
+        };
+        let mut placed = Vec::new();
+        for (index, held) in types.tuple_list_positions(list).into_iter().enumerate() {
+            for ty in held {
+                let present = peel_optional(types, ty).0;
+                match types.get(present) {
+                    Some(Type::Union(arms)) => {
+                        placed.extend(arms.iter().map(|arm| (index, *arm)));
+                    }
+                    _ => placed.push((index, present)),
+                }
+            }
+        }
+        placed.retain(|(_, arm)| looks_like_another(*arm));
+        placed
+    }
+
+    /// The test whether the untyped value `binder` has the shape of `ty`, as far
+    /// as its type says one.
+    fn erased_shape_test(&self, ty: TypeId, binder: &str, depth: usize) -> String {
+        const DEEPEST: usize = 4;
+        let deeper = depth.saturating_add(1);
+        let array = |test: String| {
+            self.guard_format(format_args!(
+                "matches!(&{binder}, SmeltUnknown::Array(smelt_items) if {test})"
+            ))
+        };
+        match self.mir.types.get(ty) {
+            _ if depth > DEEPEST => "true".to_owned(),
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)) | None => {
+                "true".to_owned()
+            }
+            Some(Type::List(item)) => {
+                let element = self.erased_shape_test(*item, "smelt_element", deeper);
+                array(format!(
+                    "smelt_items.clone().into_vec().into_iter().all(|smelt_element| {element})"
+                ))
+            }
+            Some(Type::Tuple(items)) => {
+                let mut tests = vec![format!("smelt_items.len() == {}", items.len())];
+                for (index, item) in items.iter().enumerate() {
+                    let element = self.erased_shape_test(*item, "smelt_element", deeper);
+                    tests.push(format!(
+                        "smelt_items.get({index}).cloned().is_some_and(|smelt_element| {element})"
+                    ));
+                }
+                array(tests.join(" && "))
+            }
+            Some(Type::Dict(_, value)) => {
+                let element = self.erased_shape_test(*value, "smelt_element", deeper);
+                self.guard_format(format_args!(
+                    "matches!(&{binder}, SmeltUnknown::Object(smelt_fields) if smelt_fields.values().into_iter().all(|smelt_element| {element}))"
+                ))
+            }
+            Some(Type::Union(arms)) => {
+                let tests = arms
+                    .iter()
+                    .map(|arm| self.erased_shape_test(*arm, binder, deeper))
+                    .collect::<Vec<_>>();
+                format!("({})", tests.join(" || "))
+            }
+            Some(Type::Optional(present, _)) => {
+                let present_test = self.erased_shape_test(*present, binder, deeper);
+                self.guard_format(format_args!(
+                    "(matches!(&{binder}, SmeltUnknown::Null | SmeltUnknown::Undefined) || {present_test})"
+                ))
+            }
+            Some(Type::Class { name, .. })
+                if let Some(interface) = self.mir.interface_named(*name) =>
+            {
+                let mut tests = Vec::new();
+                for field in crate::classes::effective_interface_fields(self.mir, interface) {
+                    if !matches!(self.mir.types.get(field.ty), Some(Type::Optional(..)))
+                        && let Ok(key) = self.symbol_source_name(field.name)
+                    {
+                        tests.push(format!(" && smelt_map.contains_key({key:?})"));
+                    }
+                }
+                self.guard_format(format_args!(
+                    "matches!(&{binder}, SmeltUnknown::Object(smelt_map) if true{})",
+                    tests.concat()
+                ))
+            }
+            Some(_) => {
+                let pattern = self.union_member_unknown_pattern(ty);
+                format!("matches!(&{binder}, {pattern})")
+            }
+        }
+    }
+
+    /// `value`, held at the arm `member` of a union, as the array type `arm`
+    /// that can hold the same elements, with the test whether it does.
+    ///
+    /// A tuple read out of an untyped array can be in another arm than the one
+    /// its place names: the two say the same of the value. `None` when no array
+    /// is both.
+    fn array_as_another(
+        &self,
+        member: TypeId,
+        arm: TypeId,
+    ) -> Result<Option<(Option<String>, RustExpr)>, EmitError> {
+        let value = RustExpr::path("value");
+        let types = &self.mir.types;
+        let guard = match (types.get(member), types.get(arm)) {
+            (Some(Type::List(held)), Some(Type::Tuple(wanted)))
+                if wanted
+                    .iter()
+                    .all(|item| self.elements_may_agree(*held, *item)) =>
+            {
+                Some(format!("value.len() == {}", wanted.len()))
+            }
+            (Some(Type::Tuple(held)), Some(Type::List(wanted)))
+                if held
+                    .iter()
+                    .all(|item| self.elements_may_agree(*item, *wanted)) =>
+            {
+                None
+            }
+            (Some(Type::Tuple(held)), Some(Type::Tuple(wanted)))
+                if held.len() == wanted.len()
+                    && held
+                        .iter()
+                        .zip(wanted)
+                        .all(|(from, to)| self.elements_may_agree(*from, *to)) =>
+            {
+                None
+            }
+            (Some(Type::List(held)), Some(Type::List(wanted))) => {
+                if !self.elements_may_agree(*held, *wanted) {
+                    let item = self
+                        .rust_type(*wanted, false, &self.render_scope().substitution())?
+                        .into_string();
+                    return Ok(Some((
+                        Some("value.is_empty()".to_owned()),
+                        RustExpr::atom(format!(
+                            "SmeltList::with_id(value.id(), Vec::<{item}>::new())"
+                        )),
+                    )));
+                }
+                None
+            }
+            _ => return Ok(None),
+        };
+        let converted = self.rendered_at_type(&value, member, arm, &self.render_scope())?;
+        Ok(Some((guard, converted)))
+    }
+
+    /// Whether some value is of both element types: they are one type, or one of
+    /// them is a union with an arm that agrees, or two arrays whose elements do.
+    fn elements_may_agree(&self, held: TypeId, wanted: TypeId) -> bool {
+        let peel = |ty| peel_optional(&self.mir.types, ty).0;
+        let (from, to) = (peel(held), peel(wanted));
+        if from == to {
+            return true;
+        }
+        match (self.mir.types.get(from), self.mir.types.get(to)) {
+            (Some(Type::Union(arms)), _) => {
+                arms.iter().any(|arm| self.elements_may_agree(*arm, to))
+            }
+            (_, Some(Type::Union(arms))) => {
+                arms.iter().any(|arm| self.elements_may_agree(from, *arm))
+            }
+            (Some(Type::List(from_item)), Some(Type::List(to_item))) => {
+                self.elements_may_agree(*from_item, *to_item)
+            }
+            _ => false,
+        }
+    }
+
     /// Project a guarded union value into a concrete member or narrower union.
     pub(super) fn project_union_value(
         &self,
@@ -1341,6 +1584,8 @@ impl FunctionEmitter<'_> {
             // Arms another arm of the target takes, by their place in `arms`:
             // rendered once the whole projection is decided.
             let mut fitted = Vec::new();
+            // Arms of which only some values are taken.
+            let mut guarded = Vec::new();
             for (source_index, declared_member) in source_members.iter().enumerate() {
                 let member = &self.call_bound_member(*declared_member);
                 // One enum stores both unions, at two arguments: a variant stays
@@ -1447,6 +1692,24 @@ impl FunctionEmitter<'_> {
                 if !entered.is_empty() {
                     fitted.push((arms.len(), source_index, *member, entered));
                     arms.push(String::new());
+                    continue;
+                }
+                for (target_index, target_member) in target_members.iter().enumerate() {
+                    let Some((guard, converted)) =
+                        self.array_as_another(*member, *target_member)?
+                    else {
+                        continue;
+                    };
+                    let always = guard.is_none();
+                    let condition = guard.map_or_else(String::new, |test| format!(" if {test}"));
+                    arms.push(format!(
+                        "{source_name}::M{source_index}(value){condition} => {target_name}::M{target_index}({converted})",
+                        converted = converted.delimited()
+                    ));
+                    if always {
+                        break;
+                    }
+                    guarded.push(source_index);
                 }
             }
             // When every converted arm is a free type parameter read by its
@@ -1466,7 +1729,7 @@ impl FunctionEmitter<'_> {
             if settled == 0 && !all_enter {
                 return Ok(None);
             }
-            let mut open = Vec::new();
+            let mut open = guarded;
             for (slot, source_index, member, entered) in fitted {
                 if !every_value_enters(&entered) {
                     open.push(source_index);
@@ -1671,6 +1934,31 @@ impl FunctionEmitter<'_> {
                 ))
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
+        // An array the untyped value it was read from put in another arm.
+        let mut others = Vec::new();
+        let mut always_other = Vec::new();
+        for (index, member) in source_members.iter().enumerate() {
+            if matching.contains(&index)
+                || widened.contains(&index)
+                || is_upcast(index)
+                || is_fitted(index)
+                || erased.contains(&index)
+            {
+                continue;
+            }
+            if let Some((guard, converted)) =
+                self.array_as_another(self.call_bound_member(*member), target)?
+            {
+                if guard.is_none() {
+                    always_other.push(index);
+                }
+                others.push(format!(
+                    "{source_name}::M{index}(value){guard} => {converted}",
+                    guard = guard.map_or_else(String::new, |test| format!(" if {test}")),
+                    converted = converted.delimited()
+                ));
+            }
+        }
         let arms = matching
             .iter()
             .map(|index| format!("{source_name}::M{index}(value) => value"))
@@ -1684,6 +1972,7 @@ impl FunctionEmitter<'_> {
             }))
             .chain(fitted_arms)
             .chain(erased_arms)
+            .chain(others)
             .collect::<Vec<_>>()
             .join(", ");
         let fallback = self.excluded_union_arms(
@@ -1695,6 +1984,7 @@ impl FunctionEmitter<'_> {
                     || is_upcast(index)
                     || is_fitted(index)
                     || erased.contains(&index)
+                    || always_other.contains(&index)
             },
             target,
         )?;
@@ -2485,8 +2775,7 @@ impl FunctionEmitter<'_> {
                     "matches!(&{binder}, SmeltUnknown::Object(smelt_map) if smelt_map.contains_key({key:?}))"
                 )));
             }
-            if literal_disjoint && let Some(test) = Self::literal_field_test(key, literals, binder)
-            {
+            if literal_disjoint && let Some(test) = self.literal_field_test(key, literals, binder) {
                 tests.push(test);
             }
         }
@@ -2536,24 +2825,32 @@ impl FunctionEmitter<'_> {
         reason = "single-shape recogniser: only boolean, string and finite numeric literals have an erased spelling to compare against"
     )]
     fn literal_field_test(
+        &self,
         key: &str,
         literals: &[smelt_hir::Literal],
         binder: &str,
     ) -> Option<String> {
+        // A stored getter answers with its value, as any read of it.
+        let stores_getters = self.context.demand().has(Need::StoredGetters);
+        let read = if stores_getters {
+            format!("smelt_erased_member(smelt_map, {key:?})")
+        } else {
+            format!("smelt_map.get({key:?})")
+        };
         let arms = literals
             .iter()
             .map(|literal| match literal {
                 smelt_hir::Literal::Bool(value) => {
-                    Some(format!("matches!(smelt_map.get({key:?}), Some(SmeltUnknown::Bool({value})))"))
+                    Some(format!("matches!({read}, Some(SmeltUnknown::Bool({value})))"))
                 }
                 smelt_hir::Literal::String(text) => Some(format!(
-                    "matches!(smelt_map.get({key:?}), Some(SmeltUnknown::String(smelt_text)) if smelt_text.to_string() == {text:?})"
+                    "matches!({read}, Some(SmeltUnknown::String(smelt_text)) if smelt_text.to_string() == {text:?})"
                 )),
                 smelt_hir::Literal::Float(number) if number.is_finite() => Some(format!(
-                    "matches!(smelt_map.get({key:?}), Some(SmeltUnknown::Number(smelt_number)) if smelt_number == {number:?})"
+                    "matches!({read}, Some(SmeltUnknown::Number(smelt_number)) if smelt_number == {number:?})"
                 )),
                 smelt_hir::Literal::Int(number) => Some(format!(
-                    "matches!(smelt_map.get({key:?}), Some(SmeltUnknown::Number(smelt_number)) if smelt_number == {number}.0)"
+                    "matches!({read}, Some(SmeltUnknown::Number(smelt_number)) if smelt_number == {number}.0)"
                 )),
                 _ => None,
             })
@@ -2975,7 +3272,7 @@ impl FunctionEmitter<'_> {
             }
         });
         // An accessor field runs its getter on every read.
-        if crate::accessor_prelude::is_accessor_field_of_type(self.mir, member, field) {
+        if self.reads_accessor(member, field) {
             return Ok(if self.is_reference_class_type(member) {
                 crate::accessor_prelude::read_shared_expr(&place)
             } else {

@@ -449,6 +449,18 @@ impl ModuleBuilder<'_> {
             && (self.names_class_ahead(name) || self.types.alias_fields(name).is_some())
     }
 
+    /// Whether `name` is an interface of this module whose item does not exist
+    /// yet: the one whose members are being lowered, or one declared further down.
+    pub(in crate::lowering) fn interface_lowers_later(&self, name: smelt_hir::Symbol) -> bool {
+        self.find_interface(name).is_none()
+            && self
+                .ctx
+                .krate
+                .symbols
+                .get(name)
+                .is_some_and(|source_name| self.interfaces.resolves_locally(source_name, name))
+    }
+
     /// Return whether a type comes from an erased JavaScript surface.
     pub(in crate::lowering) fn erased_or_union_surface(&self, ty: smelt_hir::TypeId) -> bool {
         match self

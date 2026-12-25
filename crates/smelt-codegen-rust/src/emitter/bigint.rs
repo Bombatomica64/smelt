@@ -97,6 +97,26 @@ impl FunctionEmitter<'_> {
         arms
     }
 
+    /// The arm of a match over the erased carrier for a `String`, `Number` or
+    /// `Boolean` object, which reads as the primitive it holds; nothing in a
+    /// program without one. It stands before the arm of every other object.
+    /// (Such an object is truthy like any other.)
+    pub(super) fn boxed_primitive_arm(&self, reading: TagReading) -> String {
+        let read = match reading {
+            TagReading::Text => "smelt_erased_to_js_string(&smelt_primitive).to_string()",
+            TagReading::Number => "smelt_unknown_to_number(&smelt_primitive)",
+            TagReading::Integer => "smelt_unknown_to_number(&smelt_primitive) as i64",
+            TagReading::Truth => return String::new(),
+        };
+        if self.context.demand().has(Need::BoxedPrimitives) {
+            format!(
+                "SmeltUnknown::Object(smelt_object) if let Some(smelt_primitive) = smelt_boxed_primitive(&smelt_object) => {read}, "
+            )
+        } else {
+            String::new()
+        }
+    }
+
     /// Renders a BORROW of a bigint operand.
     ///
     /// A place is borrowed in place (`&value`), which is what lets an operator

@@ -41,7 +41,7 @@ use smelt_hir::{
     DictProjectionOp, OriginalNameTable, Span, Symbol, SymbolInterner, Type, TypeId, TypeInterner,
 };
 
-use crate::getters::Getters;
+use crate::getters::{Getters, is_untyped_record, makes_erased_getters};
 use crate::stray_properties::{PropertyKey, StrayProperties};
 use crate::{
     BasicBlock, BlockId, BodyOwner, Callee, Constant, ExceptionHandler, LocalDecl, LocalId, Mir,
@@ -69,6 +69,7 @@ pub(in crate::lower) fn guard_erased_reads(
     let erased = ErasedReceivers::of_mir(mir);
     let strays = StrayProperties::of(mir);
     let getters = Getters::of_mir(mir);
+    let records_compute = makes_erased_getters(mir);
     let property_types = property_types(mir);
     let Mir {
         functions,
@@ -106,6 +107,7 @@ pub(in crate::lower) fn guard_erased_reads(
             erased: &erased,
             strays: &strays,
             getters: &getters,
+            records_compute,
             property_types: &property_types,
             names: Names { names, symbols },
             types,
@@ -230,6 +232,8 @@ struct GuardedBody<'a> {
     strays: &'a StrayProperties,
     /// The properties an accessor may answer.
     getters: &'a Getters,
+    /// Whether a record of untyped values may hold a getter.
+    records_compute: bool,
     /// The declared type of each property, by its owner.
     property_types: &'a PropertyTypes,
     /// The source names of its members.
@@ -348,8 +352,25 @@ impl GuardedBody<'_> {
         })
     }
 
+    /// Whether `local` holds a record of untyped values that may have a getter
+    /// among them, whatever its key.
+    fn may_compute(&self, local: LocalId) -> bool {
+        self.records_compute
+            && self.locals.get(local.index()).is_some_and(|decl| {
+                let record = smelt_hir::type_normalize::peel_optional(self.types, decl.ty).0;
+                is_untyped_record(self.types, record)
+            })
+    }
+
     /// Whether the operation of `statement` runs an accessor.
     fn runs_accessor(&self, statement: &Statement) -> bool {
+        if operation_reads(statement.value())
+            .iter()
+            .filter_map(|(object, _)| object.local())
+            .any(|local| self.may_compute(local))
+        {
+            return true;
+        }
         match statement.value() {
             Some(Rvalue::OptionalField { receiver, field }) => receiver
                 .local()
@@ -398,17 +419,19 @@ impl GuardedBody<'_> {
     }
 
     /// Whether reading `operand` can throw: it reads a member of an erased value,
-    /// a typed property that may hold another value, or one an accessor answers,
-    /// or its index does.
+    /// a typed property that may hold another value, one an accessor answers, or one
+    /// of an untyped record that may have getters, or its index does.
     fn can_throw(&self, operand: &Operand) -> bool {
         operand.place().is_some_and(|place| {
             self.is_stray(place)
                 || match place {
                     Place::Field { base, field } => {
-                        self.is_erased(*base) || self.has_accessor(*base, *field)
+                        self.is_erased(*base)
+                            || self.may_compute(*base)
+                            || self.has_accessor(*base, *field)
                     }
                     Place::Index { base, index, .. } => {
-                        self.is_erased(*base) || self.can_throw(index)
+                        self.is_erased(*base) || self.may_compute(*base) || self.can_throw(index)
                     }
                     Place::Local(_) | Place::Global { .. } => false,
                 }
@@ -609,7 +632,7 @@ impl GuardedBody<'_> {
         let (Place::Field { base, .. } | Place::Index { base, .. }) = place else {
             return Ok(());
         };
-        let ty = if self.is_erased(*base) {
+        let ty = if self.is_erased(*base) || self.may_compute(*base) {
             self.types.intern(Type::Unknown)
         } else {
             let declared = match place {

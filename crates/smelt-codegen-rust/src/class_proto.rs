@@ -139,18 +139,27 @@ pub(crate) fn method_is_proto_eligible(
     owner: smelt_hir::Symbol,
     function: &MirFunction,
 ) -> bool {
-    let HirOrigin::ClassMethod { class, .. } = function.origin else {
-        return false;
-    };
     let HirOrigin::ClassMethod { method: name, .. } = function.origin else {
         return false;
     };
     let Some(spelling) = mir.symbols.get(name) else {
         return false;
     };
-    if spelling.starts_with(SETTER_PREFIX) {
+    !spelling.starts_with(SETTER_PREFIX) && call_crosses_erasure(mir, context, owner, function)
+}
+
+/// Whether an erased call can run the method `function` on an instance of
+/// `owner`: its result has an erased form and each of its parameters is
+/// rebuilt from the call's arguments.
+fn call_crosses_erasure(
+    mir: &Mir,
+    context: &EmitContext,
+    owner: smelt_hir::Symbol,
+    function: &MirFunction,
+) -> bool {
+    let HirOrigin::ClassMethod { class, .. } = function.origin else {
         return false;
-    }
+    };
     if !return_type_is_erasable(mir, function.return_ty) {
         return false;
     }
@@ -370,12 +379,24 @@ const fn is_class_method(function: &MirFunction) -> bool {
     )
 }
 
-/// Whether some class method's adapter adopts an argument's containers ([`adoption`]).
+/// Whether an untyped container may become the typed one built from it: an
+/// argument some class method's adapter adopts ([`adoption`]), or a value written
+/// through a live object's erased view into a property that holds containers.
 ///
 /// Only a call of an erased value runs an adapter with an argument.
 pub(crate) fn program_adopts_arguments(mir: &Mir, context: &EmitContext) -> bool {
-    context.demand().has(Need::Unknown)
-        && crate::emitter::live_view::hands_to_erased_calls(mir, |_| true)
+    if !context.demand().has(Need::Unknown) {
+        return false;
+    }
+    let calls = crate::emitter::live_view::hands_to_erased_calls(mir, |_| true);
+    if (calls || context.erased_view_write_through())
+        && crate::emitter::live_view::live_field_types(mir, context)
+            .into_iter()
+            .any(|held| holds_copied_container(mir, held, &mut HashSet::new()))
+    {
+        return true;
+    }
+    calls
         && mir.functions.iter().any(|function| {
             is_class_method(function)
                 && function.params.iter().enumerate().any(|(index, param)| {
@@ -1013,6 +1034,62 @@ pub(crate) fn class_prototype_methods_fn(
     Ok(Some(out))
 }
 
+/// The method of `class`, or of a base, spelled `prefix` and `property`.
+fn accessor_of<'mir>(
+    mir: &'mir Mir,
+    class: &MirClass,
+    prefix: &str,
+    property: &str,
+) -> Option<&'mir MirFunction> {
+    effective_class_methods(mir, class)
+        .into_iter()
+        .filter_map(|method| function_by_id(mir, method))
+        .find(|function| {
+            matches!(function.origin, HirOrigin::ClassMethod { method, .. }
+                if mir.names.get(method).or_else(|| mir.symbols.get(method))
+                    .and_then(|name| name.strip_prefix(prefix)) == Some(property))
+        })
+}
+
+/// The getter of `property` an instance of `class` has.
+fn getter_of<'mir>(mir: &'mir Mir, class: &MirClass, property: &str) -> Option<&'mir MirFunction> {
+    accessor_of(mir, class, GETTER_PREFIX, property)
+}
+
+/// The setter of `property` an instance of `class` has.
+fn setter_of<'mir>(mir: &'mir Mir, class: &MirClass, property: &str) -> Option<&'mir MirFunction> {
+    accessor_of(mir, class, SETTER_PREFIX, property)
+}
+
+/// The setter `function` of `class` as the erased function a write through an
+/// instance's erased view calls (`smelt_object_put` in the runtime).
+fn setter_adapter(
+    mir: &Mir,
+    context: &EmitContext,
+    class: smelt_hir::Symbol,
+    function: &MirFunction,
+) -> Result<RustExpr, EmitError> {
+    let HirOrigin::ClassMethod { method: name, .. } = function.origin else {
+        return Err(EmitError::new("a setter is a class method"));
+    };
+    if !call_crosses_erasure(mir, context, class, function) {
+        return Ok(RustExpr::chain(format!(
+            "smelt_unbridged_member({:?})",
+            mir.names
+                .get(name)
+                .or_else(|| mir.symbols.get(name))
+                .unwrap_or("setter")
+        )));
+    }
+    let rust_method = context
+        .names()
+        .method(name)
+        .ok_or_else(|| EmitError::new("class method has no planned Rust name"))?
+        .as_str()
+        .to_owned();
+    method_adapter(mir, context, class, function, &rust_method)
+}
+
 /// Emit the `__smelt_proto_entries` inherent method for a class.
 ///
 /// Returns `None` when the class exposes no eligible method, so a class that
@@ -1036,14 +1113,24 @@ pub(crate) fn class_proto_entries_method(
             .or_else(|| mir.symbols.get(name))
             .ok_or_else(|| EmitError::new("class method references an unknown symbol"))?
             .to_owned();
-        if source_name.starts_with(SETTER_PREFIX) {
+        let property = source_name.strip_prefix(GETTER_PREFIX);
+        // A setter crosses beside its getter, in one accessor entry.
+        let setter = setter_of(mir, class, property.unwrap_or(&source_name));
+        if let Some(written) = source_name.strip_prefix(SETTER_PREFIX) {
+            if getter_of(mir, class, written).is_none() {
+                let key = format!("{METHOD_KEY_PREFIX}{written}");
+                let adapter = setter_adapter(mir, context, class.name, function)?;
+                pushes.push(format!(
+                    "        smelt_proto_entries.push(({key:?}.to_owned(), SmeltUnknown::Object(SmeltObject::new(Vec::from([(\"__smelt_setter\".to_owned(), {adapter})])))));\n",
+                    adapter = adapter.delimited()
+                ));
+            }
             continue;
         }
-        let property = source_name.strip_prefix(GETTER_PREFIX);
         if !method_is_proto_eligible(mir, context, class.name, function) {
             let member = format!(
                 "{}.{}",
-                class_source_name(mir, class),
+                class_source_name(mir, class.name),
                 property.unwrap_or(&source_name)
             );
             let key = format!("{METHOD_KEY_PREFIX}{}", property.unwrap_or(&source_name));
@@ -1061,8 +1148,15 @@ pub(crate) fn class_proto_entries_method(
         let adapter = method_adapter(mir, context, class.name, function, &rust_method)?;
         let key = format!("{METHOD_KEY_PREFIX}{}", property.unwrap_or(&source_name));
         let member = if property.is_some() {
+            let setter_entry = match setter {
+                Some(written) => format!(
+                    ", (\"__smelt_setter\".to_owned(), {})",
+                    setter_adapter(mir, context, class.name, written)?.delimited()
+                ),
+                None => String::new(),
+            };
             format!(
-                "SmeltUnknown::Object(SmeltObject::new(Vec::from([(\"__smelt_get\".to_owned(), {adapter})])))",
+                "SmeltUnknown::Object(SmeltObject::new(Vec::from([(\"__smelt_get\".to_owned(), {adapter}){setter_entry}])))",
                 adapter = adapter.delimited()
             )
         } else {
@@ -1155,13 +1249,10 @@ pub(crate) fn class_own_methods_method(
     context: &EmitContext,
     class: &MirClass,
 ) -> Result<Option<String>, EmitError> {
-    let owned = own_methods_of(mir, class);
-    if owned.is_empty() {
+    let entries = own_method_entries(mir, context, class)?;
+    if entries.is_empty() {
         return Ok(None);
     }
-    // Every own field of an instance, its bases' first: the method of a base
-    // declared after the base's last field precedes the next level's first.
-    let effective_fields = crate::classes::effective_class_fields(mir, class);
     let mut out = String::new();
     out.push_str("    /// Own-property methods of this instance, bound to it, with the own field each precedes.\n");
     out.push_str("    #[allow(dead_code)]\n");
@@ -1169,6 +1260,36 @@ pub(crate) fn class_own_methods_method(
         "    fn {OWN_METHODS_METHOD}(&self) -> Vec<(Option<&'static str>, String, SmeltUnknown)> {{\n"
     ));
     out.push_str("        Vec::from([\n");
+    for OwnMethodEntry { anchor, key, value } in entries {
+        out.push_str(&format!(
+            "            ({anchor:?}, {key:?}.to_owned(), {value}),\n"
+        ));
+    }
+    out.push_str("        ])\n    }\n");
+    Ok(Some(out))
+}
+
+/// An own-property method of an instance, as its erased view lists it.
+pub(crate) struct OwnMethodEntry {
+    /// The own field it precedes, or `None` after every field.
+    pub(crate) anchor: Option<String>,
+    /// Its property name.
+    pub(crate) key: String,
+    /// The function bound to the instance `self`, rendered.
+    pub(crate) value: String,
+}
+
+/// The own-property methods of `class` (see [`class_own_methods_method`]).
+pub(crate) fn own_method_entries(
+    mir: &Mir,
+    context: &EmitContext,
+    class: &MirClass,
+) -> Result<Vec<OwnMethodEntry>, EmitError> {
+    let owned = own_methods_of(mir, class);
+    let mut entries = Vec::new();
+    // Every own field of an instance, its bases' first: the method of a base
+    // declared after the base's last field precedes the next level's first.
+    let effective_fields = crate::classes::effective_class_fields(mir, class);
     for (defining, own) in owned {
         let Some(function) = effective_class_methods(mir, class)
             .into_iter()
@@ -1222,22 +1343,24 @@ pub(crate) fn class_own_methods_method(
         } else {
             format!(
                 "smelt_unbridged_member({member:?})",
-                member = format!("{}.{key}", class_source_name(mir, class))
+                member = format!("{}.{key}", class_source_name(mir, class.name))
             )
         };
-        out.push_str(&format!(
-            "            ({anchor:?}, {key:?}.to_owned(), {value}),\n"
-        ));
+        entries.push(OwnMethodEntry {
+            anchor: anchor.map(str::to_owned),
+            key: key.to_owned(),
+            value,
+        });
     }
-    out.push_str("        ])\n    }\n");
-    Ok(Some(out))
+    Ok(entries)
 }
 
-/// The source spelling of `class`'s name.
-fn class_source_name<'mir>(mir: &'mir Mir, class: &MirClass) -> &'mir str {
+/// The source spelling of the name of `class`, which differs from its Rust name
+/// when several modules declare a class of that name.
+pub(crate) fn class_source_name(mir: &Mir, class: smelt_hir::Symbol) -> &str {
     mir.names
-        .get(class.name)
-        .or_else(|| mir.symbols.get(class.name))
+        .get(class)
+        .or_else(|| mir.symbols.get(class))
         .unwrap_or("class")
 }
 
@@ -1285,10 +1408,7 @@ pub(crate) fn class_has_proto_entries(mir: &Mir, context: &EmitContext, class: &
     effective_class_methods(mir, class)
         .into_iter()
         .filter_map(|method| function_by_id(mir, method))
-        .any(|function| {
-            matches!(function.origin, HirOrigin::ClassMethod { method, .. }
-                if mir.symbols.get(method).is_some_and(|name| !name.starts_with(SETTER_PREFIX)))
-        })
+        .any(|function| matches!(function.origin, HirOrigin::ClassMethod { .. }))
         || class
             .fields
             .iter()

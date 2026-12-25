@@ -189,8 +189,8 @@ fn sources(mir: &Mir, body: MirBody<'_>) -> Vec<(LocalId, Source)> {
     }
     for block in body.blocks {
         for statement in &block.statements {
-            if let Statement::Assign { dest, value } = statement {
-                found.push((*dest, assigned(*dest, value)));
+            if let (Some(dest), Some(value)) = (statement.assigned_local(), statement.value()) {
+                found.push((dest, assigned(dest, value)));
             } else {
                 found.extend(statement.defs().map(|local| (local, Source::Converted)));
             }

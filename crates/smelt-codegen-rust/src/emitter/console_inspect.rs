@@ -560,7 +560,8 @@ pub(crate) fn emit_console_inspect_support(
                     implementors.push(context.names().type_name(*implementor)?.as_str().to_owned());
                 }
             }
-            let accessors = crate::structural_views::accessor_names(mir, context, &record.fields);
+            let accessors =
+                crate::structural_views::accessor_names(mir, context, *symbol, &record.fields);
             let views = context.structural_views();
             let unnamed = views.holds_unnamed_cells(mir, *symbol)
                 || (views.retargets(*symbol) && context.strays().stores_any(*symbol));
@@ -571,7 +572,21 @@ pub(crate) fn emit_console_inspect_support(
                     .fields
                     .iter()
                     .filter(|field| field.visibility.is_own_property())
-                    .filter_map(|field| accessors.get(&field.name).map(|names| names.get.clone()))
+                    .filter_map(|field| {
+                        let read = accessors.get(&field.name)?.read_call("self");
+                        Some(
+                            if crate::accessor_prelude::is_accessor_field(mir, *symbol, field.name)
+                            {
+                                held_accessor_text(
+                                    &record.rust_name,
+                                    &context.names().field_text(mir, field.name),
+                                    &read,
+                                )
+                            } else {
+                                read
+                            },
+                        )
+                    })
                     .collect(),
             })
         } else {
@@ -584,6 +599,8 @@ pub(crate) fn emit_console_inspect_support(
             .map(|field| -> Result<InspectField, EmitError> {
                 let presence = crate::presence_storage::is_presence_field(mir, *symbol, field.name);
                 let accessor = crate::accessor_prelude::is_accessor_field(mir, *symbol, field.name);
+                let omitted =
+                    record.is_shape && crate::presence_storage::omits_empty(mir, *symbol, field);
                 Ok(InspectField {
                     presence,
                     accessor,
@@ -594,11 +611,10 @@ pub(crate) fn emit_console_inspect_support(
                         .unwrap_or("field")
                         .to_owned(),
                     rust_name: context.names().field(mir, field.name).into_string(),
-                    // Only an `undefined` layer (an optional property) makes a
-                    // field absent; a `T | null` field holds `null` when empty
+                    // Only an optional property makes a field absent; a `T | null` field holds `null` when empty
                     // and is printed.
                     skip_when_absent: !presence
-                        && record.is_shape
+                        && omitted
                         && matches!(
                             mir.types.get(field.ty),
                             Some(Type::Optional(_, smelt_hir::Absence::Undefined))
@@ -608,7 +624,7 @@ pub(crate) fn emit_console_inspect_support(
                         // value, whose own `null` layer (`x?: T | null`) is
                         // drawn as `null`.
                         Some(Type::Optional(inner, smelt_hir::Absence::Undefined))
-                            if record.is_shape && !presence && !accessor =>
+                            if omitted && !presence && !accessor =>
                         {
                             item.console_inspector_in(*inner, &record.params)?
                         }
@@ -628,7 +644,9 @@ pub(crate) fn emit_console_inspect_support(
                 .as_deref(),
             // A live record's views may have given the object properties and
             // a key order its fields do not describe (`emitter::live_view`).
-            context.is_live_record(*symbol) || context.strays().stores_any(*symbol),
+            context.is_live_record(*symbol)
+                || context.is_live_class(*symbol)
+                || context.strays().stores_any(*symbol),
             crate::json_extras::has_field(mir, context, *symbol),
             view.as_ref(),
             generics.as_ref(),
@@ -1164,4 +1182,12 @@ impl FunctionEmitter<'_> {
             erased = erased.delimited()
         )))
     }
+}
+
+/// The accessor the view handle `self` of the record `rust_name` holds for its property
+/// `stored`, or one of the value `read` when the object was built as another record.
+fn held_accessor_text(rust_name: &str, stored: &str, read: &str) -> String {
+    format!(
+        "::std::rc::Rc::clone(&self.0).smelt_any().downcast::<::std::cell::RefCell<{rust_name}Inner>>().map_or_else(|_| SmeltAccessor::constant({read}.clone()), |smelt_own| ::std::cell::RefCell::borrow(&smelt_own).{stored}.clone())"
+    )
 }

@@ -295,7 +295,10 @@ impl ModuleBuilder<'_> {
     /// The function type a value of type `ty` is called at: a function type
     /// itself, the one call signature of a callable object. `None` for overloads,
     /// which only the arguments of a call can tell apart.
-    fn function_type_of_callable(&mut self, ty: smelt_hir::TypeId) -> Option<smelt_hir::TypeId> {
+    pub(in crate::lowering) fn function_type_of_callable(
+        &mut self,
+        ty: smelt_hir::TypeId,
+    ) -> Option<smelt_hir::TypeId> {
         match self.ctx.krate.types.get(ty).cloned()? {
             Type::Function(_) => Some(ty),
             Type::Class { name, args } if self.interfaces.call_signatures(name)?.len() == 1 => {

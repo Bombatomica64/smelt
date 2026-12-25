@@ -821,7 +821,7 @@ impl FunctionEmitter<'_> {
             } else if matches!(self.mir.types.get(field.ty), Some(Type::Optional(..))) {
                 let default = self.default_value(field.ty)?;
                 if accessor {
-                    crate::accessor_prelude::stored_expr(self.mir, field.ty, &default)
+                    crate::accessor_prelude::stored_expr(self.mir, &field, &default)
                 } else if self
                     .record_slot_abi_adapter(&default, dest_ty, &field)?
                     .is_some()

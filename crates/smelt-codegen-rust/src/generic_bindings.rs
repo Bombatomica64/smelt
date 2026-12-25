@@ -416,6 +416,20 @@ pub(crate) fn bind_class_type_params(
     receiver_ty: TypeId,
     unions: &dyn UnionStorage,
 ) -> CalleeTypeParamBindings {
+    bind_class_type_params_in_scope(mir, class_type_params, receiver_ty, &HashSet::new(), unions)
+}
+
+/// [`bind_class_type_params`] at a call site inside a function whose own real
+/// Rust generics are `caller_generics`: a receiver `Box<T>` at one of those
+/// parameters instantiates the class at it, as an argument does
+/// ([`collect_bindings_from_types_in_scope`]).
+pub(crate) fn bind_class_type_params_in_scope(
+    mir: &Mir,
+    class_type_params: &[Symbol],
+    receiver_ty: TypeId,
+    caller_generics: &HashSet<Symbol>,
+    unions: &dyn UnionStorage,
+) -> CalleeTypeParamBindings {
     let mut bindings = unbound_bindings(class_type_params);
     let Some(Type::Class { args, .. }) = mir.types.get(receiver_ty) else {
         return unsupported_bindings(class_type_params, BindingUnsupportedReason::ShapeMismatch);
@@ -424,7 +438,9 @@ pub(crate) fn bind_class_type_params(
         return unsupported_bindings(class_type_params, BindingUnsupportedReason::ShapeMismatch);
     }
     for (name, arg) in class_type_params.iter().zip(args) {
-        let observation = if actual_type_is_erased(mir, *arg, unions) {
+        let caller_generic = matches!(mir.types.get(*arg),
+            Some(Type::TypeParam { name }) if caller_generics.contains(name));
+        let observation = if actual_type_is_erased(mir, *arg, unions) && !caller_generic {
             TypeParamBinding::Erased
         } else {
             TypeParamBinding::Concrete(*arg)

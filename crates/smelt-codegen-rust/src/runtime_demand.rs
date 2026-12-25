@@ -121,6 +121,9 @@ declare_needs! {
     /// `ToPrimitive` through an object's own members: the program declares a
     /// `toString`, a `valueOf` or a `[Symbol.toPrimitive]` somewhere.
     ObjectToPrimitive,
+    /// A `String`, `Number` or `Boolean` object, which converts to the
+    /// primitive it holds: the program constructs one, or boxes a value.
+    BoxedPrimitives,
     /// `Number.prototype.toLocaleString`.
     NumberLocale,
     /// `Promise.any` and its `AggregateError`.
@@ -385,11 +388,25 @@ declare_needs! {
     HostOrigins,
     /// Live erased views of typed `Map`s and `Set`s (`smelt_live_container`).
     LiveContainers,
+    /// A container whose live view the type that holds it asks for: one inside
+    /// another, or a `Set` a generic body erases
+    /// (`SmeltErasure`).
+    NestedContainers,
+    /// The erasure of a value that can hold such a container, recorded by the
+    /// emitter when it writes one ([`EMITTED_NEEDS`]): a program that only
+    /// stores nested containers carries nothing for them.
+    SharedContainers,
     /// Live erased views of typed arrays (`SmeltLiveList`).
     LiveArrays,
     /// Live erased views of typed JavaScript dictionaries (`SmeltLiveDict`):
     /// a `Record<string, V>` handed to an `any`/`unknown` slot is that object.
     LiveDicts,
+    /// An erased record that can store a getter as one of its properties
+    /// (`smelt_mir::getters::stores_getters`): a read of a property calls it.
+    StoredGetters,
+    /// Such a record read as a typed dictionary, which is a live view of it
+    /// (`SmeltAccessorObject`).
+    AccessorDicts,
     /// A typed list converted to an erased-element slot (`unknown[]`, or the
     /// `T[]` of a generic whose `T` stays erased), linked to it rather than
     /// copied (`smelt_list_sync`, `crate::list_links`).
@@ -535,6 +552,16 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // An adapter of a function takes the name with the identity.
     (Need::FunctionNames, &[Need::FunctionIdentity]),
     (Need::Strays, &[Need::Unknown, Need::JsString, Need::Record]),
+    (
+        Need::AccessorDicts,
+        &[
+            Need::Unknown,
+            Need::JsString,
+            Need::Record,
+            Need::LiveDicts,
+            Need::StoredGetters,
+        ],
+    ),
     // The carrier's own surface.
     (
         Need::Unknown,
@@ -731,6 +758,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::Unknown, Need::ByteArray, Need::DataView],
     ),
     (Need::BigInt, &[Need::Unknown]),
+    (Need::BoxedPrimitives, &[Need::Unknown]),
     // A symbol erases to the carrier's `Symbol` tag and its key form is the
     // reserved spelling the carrier's objects store it under.
     (Need::Symbol, &[Need::Unknown]),
@@ -821,7 +849,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
 ];
 
-/// Whether a program's generic items demand the erased carrier by themselves.
+/// Whether a program's generic items, and the views of its objects that convert a
+/// property, demand the erased carrier by themselves.
 ///
 /// A generated type parameter is bounded by the erasure traits
 /// (`IntoSmeltUnknown + SmeltFromUnknown`) so its bodies can convert a `T` at a
@@ -836,14 +865,20 @@ const REQUIRES: &[(Need, &[Need])] = &[
 /// and never a different program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GenericsCarrier {
-    /// Every generic item demands the carrier.
+    /// Every generic item and every converting view demands the carrier.
     Always,
-    /// Generic items demand nothing by themselves; the emitted text is checked.
+    /// Neither demands anything by itself; the emitted text is checked.
     Speculative,
 }
 
+/// Whether the program has an item that [`GenericsCarrier`] decides about.
+pub(crate) fn may_do_without_the_carrier(mir: &Mir) -> bool {
+    has_generic_items(mir)
+        || crate::structural_views::StructuralViews::plan(mir).has_converted_fields()
+}
+
 /// Whether the program declares a generic class, interface or function.
-pub(crate) fn has_generic_items(mir: &Mir) -> bool {
+fn has_generic_items(mir: &Mir) -> bool {
     mir.classes
         .iter()
         .any(|class| !class.type_params.is_empty())
@@ -932,7 +967,7 @@ fn assigned_values(blocks: &[BasicBlock]) -> impl Iterator<Item = &Rvalue> {
 }
 
 /// Whether `ty` is, or holds, a type `wanted` accepts.
-fn type_holds(mir: &Mir, ty: &Type, wanted: fn(&Type) -> bool) -> bool {
+pub(crate) fn type_holds(mir: &Mir, ty: &Type, wanted: impl Fn(&Type) -> bool + Copy) -> bool {
     wanted(ty)
         || ty.children().any(|child| {
             mir.types
@@ -974,6 +1009,7 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::PanicRaise,
     Need::PanicRoute,
     Need::ListWalks,
+    Need::SharedContainers,
     Need::PyListSort,
     Need::PyException,
     Need::PyRepr,
@@ -1056,14 +1092,16 @@ impl RuntimeDemand {
         if mir.objects_convert_themselves {
             demand.add(Need::ObjectToPrimitive);
         }
-        // A structural view that converts a property stores a value the
-        // object's field cannot hold through the erased carrier's checked
-        // extraction (`smelt_view_store`).
+        // A structural view that converts a property may store a value the
+        // object's field cannot hold, which goes through the erased carrier's
+        // checked extraction (`smelt_view_store`). One that asks a getter, a method
+        // or a nested record does not, and which of them the program has shows in
+        // the emitted text: see `GenericsCarrier`.
         let views = crate::structural_views::StructuralViews::plan(mir);
         let unnamed = views
             .participants()
             .any(|name| views.holds_unnamed_cells(mir, name));
-        if views.has_converted_fields() || unnamed {
+        if unnamed || (generics == GenericsCarrier::Always && views.has_converted_fields()) {
             demand.add(Need::Unknown);
         }
         let strays = crate::stray_storage::StrayPlan::of(mir, &views);
@@ -1096,6 +1134,15 @@ impl RuntimeDemand {
         // view of itself (`emitter::live_view::program_erases_dicts`).
         if crate::emitter::live_view::program_erases_dicts(mir) {
             demand.add(Need::LiveDicts);
+        }
+        if smelt_mir::getters::stores_getters(mir) {
+            demand.add(Need::StoredGetters);
+            if crate::emitter::live_view::program_reads_stored_getters_typed(mir) {
+                demand.add(Need::AccessorDicts);
+            }
+        }
+        if crate::emitter::live_view::program_lends_sets(mir) {
+            demand.add(Need::NestedContainers);
         }
         if smelt_mir::int_bools::int_holds_bool(mir) {
             demand.add(Need::IntBools);
@@ -1443,6 +1490,11 @@ impl RuntimeDemand {
             }
             Operand::Const(value) => value,
         };
+        if let Constant::String(key) = value
+            && smelt_stdlib::host_object::is_boxed_primitive_marker(key)
+        {
+            self.add(Need::BoxedPrimitives);
+        }
         match value {
             Constant::Symbol(_) => self.add(Need::Symbol),
             Constant::BigInt(_) => self.add(Need::BigInt),
@@ -1592,6 +1644,9 @@ impl RuntimeDemand {
                 && matches!(mir.types.get(*key), Some(Type::Optional(..)))
             {
                 self.add(Need::OptionalKeys);
+            }
+            if holds_nested_container(mir, ty) {
+                self.add(Need::NestedContainers);
             }
             match ty {
                 // Unions render as the carrier, and a dict literal can erase its
@@ -2627,4 +2682,49 @@ fn a_set_holds_both_absences(mir: &Mir, reachable: &ReachableTypes) -> bool {
         }
     }
     generic_set && both
+}
+
+/// Whether `ty` is a list, a `Set`, a `Map` or a dictionary.
+const fn is_container(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::List(_) | Type::Set(_) | Type::JsMap(..) | Type::Dict(..)
+    )
+}
+
+/// Whether `ty` is a container that holds another one, in a tuple or an
+/// optional too.
+fn holds_nested_container(mir: &Mir, ty: &Type) -> bool {
+    is_container(ty) && ty.children().any(|held| reaches(mir, held, is_container))
+}
+
+/// Whether `ty`, or what it holds in a tuple or an optional, is `wanted`.
+fn reaches(mir: &Mir, ty: smelt_hir::TypeId, wanted: impl Fn(&Type) -> bool) -> bool {
+    let mut held = vec![ty];
+    while let Some(next) = held.pop().and_then(|id| mir.types.get(id)) {
+        if wanted(next) {
+            return true;
+        }
+        if matches!(next, Type::Tuple(_) | Type::Optional(..)) {
+            held.extend(next.children());
+        }
+    }
+    false
+}
+
+/// Whether what a container holds at the type `element` can be a container.
+pub(crate) fn can_be_a_container(mir: &Mir, element: smelt_hir::TypeId) -> bool {
+    reaches(mir, element, |ty| {
+        is_container(ty) || matches!(ty, Type::TypeParam { .. })
+    })
+}
+
+/// Whether a value of type `ty` can hold a container: `ty` is a type parameter,
+/// or a container, a tuple or an optional of something that can be one.
+pub(crate) fn can_hold_a_container(mir: &Mir, ty: smelt_hir::TypeId) -> bool {
+    mir.types.get(ty).is_some_and(|value| {
+        let holds = is_container(value) || matches!(value, Type::Tuple(_) | Type::Optional(..));
+        matches!(value, Type::TypeParam { .. })
+            || holds && value.children().any(|held| can_be_a_container(mir, held))
+    })
 }

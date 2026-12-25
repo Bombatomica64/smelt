@@ -20,6 +20,7 @@ impl FunctionEmitter<'_> {
             || self.builtin_value_at_record(source, inner)
             || self.record_reads_as_dict(source, inner)
             || self.host_value_reads_erased(source, inner)
+            || self.callable_object_and_function(source, inner)
             || matches!(
                 (self.mir.types.get(source), self.mir.types.get(inner)),
                 (Some(Type::Int), Some(Type::Float))
@@ -227,6 +228,17 @@ impl FunctionEmitter<'_> {
     pub(super) fn can_render_dict_value_as(&self, source: TypeId, target: TypeId) -> bool {
         self.can_render_non_function_dict_value_as(source, target)
             || self.can_adapt_rendered_function_value(source, target)
+            || self.callable_object_and_function(source, target)
+    }
+
+    /// Whether one of the types is a callable object's and the other a
+    /// function's: the object is read as the function in its slot
+    /// (`callable_object_call_slot_expr`), and the function fills the slot of a
+    /// new object (`callable_interface_from_function_expr`).
+    fn callable_object_and_function(&self, source: TypeId, target: TypeId) -> bool {
+        let function = |ty| matches!(self.mir.types.get(ty), Some(Type::Function(_)));
+        let object = |ty| self.callable_interface_call_field_ty(ty).is_some();
+        function(target) && object(source) || function(source) && object(target)
     }
 
     /// Whether a record whose values are `source` can never hold a value of

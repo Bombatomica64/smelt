@@ -100,11 +100,11 @@ module examples/typescript/end-to-end/39_module_scope_reassignment/input.ts (Mod
     s6: let %3: Optional<fn(String) -> Float>
     s7: let %4: fn(String) -> Float = #13
     s8: #8 = #14
-    s9: if #11 then BlockId(1)
+    s9: if #11 then BlockId(2)
     s10: let %5: Optional<fn(String) -> Float>
     s11: let %6: fn(String) -> Float = #19
     s12: #15 = #20
-    s13: if #17 then BlockId(2)
+    s13: if #17 then BlockId(4)
     s14: let %7: fn(String) -> Float = #22
     s15: #31
     s16: #34

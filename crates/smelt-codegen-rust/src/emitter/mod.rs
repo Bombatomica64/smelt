@@ -182,6 +182,7 @@ mod in_bounds;
 pub(crate) mod inherited_render;
 mod instance_absence;
 mod instance_of;
+mod instance_view;
 mod json_decode;
 mod list;
 mod list_link;
@@ -449,6 +450,8 @@ pub(crate) struct EmitContext {
     live_records: HashSet<Symbol>,
     /// See [`live_view::map_viewed_classes`].
     map_viewed_classes: HashSet<Symbol>,
+    /// See [`live_view::live_classes`].
+    live_classes: HashSet<Symbol>,
     /// The reference records an erased object that contains itself may be
     /// converted to ([`crate::self_holding`]).
     self_holding_records: HashSet<Symbol>,
@@ -792,7 +795,7 @@ impl EmitContext {
             demand.has(Need::Unknown),
         );
 
-        Ok(Self {
+        let mut context = Self {
             none_ty,
             bound_traits,
             test_runtime_resets: TestRuntimeResets {
@@ -847,6 +850,7 @@ impl EmitContext {
             cycle_plan,
             live_records: live_view::live_records(mir, &reference_classes, &demand),
             map_viewed_classes,
+            live_classes: live_view::live_classes(mir, &reference_classes, &demand),
             self_holding_records: crate::self_holding::self_holding_records(mir)
                 .into_iter()
                 .filter(|record| reference_classes.contains(record))
@@ -868,7 +872,11 @@ impl EmitContext {
             bound_conversion_used: std::cell::Cell::new(false),
             minted: render_state::MintedItems::default(),
             startup: Vec::new(),
-        })
+        };
+        if live_view::holds_live_dicts(mir, &context) {
+            context.demand = context.demand.with_need(Need::LiveDicts);
+        }
+        Ok(context)
     }
 
     /// The module bodies `main` runs at start, in order (`crate::startup`).
@@ -1052,6 +1060,12 @@ impl EmitContext {
         self.map_viewed_classes.contains(&symbol)
     }
 
+    /// Whether an erased instance of the class `symbol` is a live view of it
+    /// (see [`live_view::live_classes`]).
+    pub(crate) fn is_live_class(&self, symbol: Symbol) -> bool {
+        self.live_classes.contains(&symbol)
+    }
+
     /// Whether an erased object that contains itself may be converted to the
     /// record `symbol` ([`crate::self_holding`]).
     pub(crate) fn is_self_holding_record(&self, symbol: Symbol) -> bool {
@@ -1073,7 +1087,9 @@ impl EmitContext {
     /// Whether the crate emits any live record, which is what the live-view
     /// runtime (`smelt-runtime/src/runtime/live_view.rs`) is emitted for.
     pub(crate) fn has_live_records(&self) -> bool {
-        !(self.live_records.is_empty() && self.map_viewed_classes.is_empty())
+        !(self.live_records.is_empty()
+            && self.map_viewed_classes.is_empty()
+            && self.live_classes.is_empty())
     }
 
     /// Which types sit on a possible reference cycle and are traced by the
