@@ -198,10 +198,10 @@ fn main (FuncId(4)) -> None
     %35 = global_get #0
     %4 = move %35
     %37 = {}
-    %4.field14 = move %37
-    %38 = copy %4.field14
+    %4.field12 = move %37
+    %38 = copy %4.field12
     %38["k"] = "v"
-    %39 = copy %4.field14?.["k"]
+    %39 = copy %4.field12?.["k"]
     %40 = call @console_log_format(copy %4.field2, copy %4.field3, move %39) -> bb19
   bb19:
     return undefined

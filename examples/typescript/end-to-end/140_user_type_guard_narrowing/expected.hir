@@ -151,11 +151,11 @@ interned types
   t6 = fn(Req | RawReq) -> String
   t7 = fn(Req | RawReq) -> Bool
   t8 = Dict<String, String>
-  t9 = List<String>
-  t10 = Float
-  t11 = Unknown
-  t12 = Dict<String, Unknown>
-  t13 = List<Unknown>
+  t9 = Unknown
+  t10 = Optional<Unknown>
+  t11 = List<Optional<Unknown>>
+  t12 = Float
+  t13 = Dict<String, Unknown>
   t14 = Checker
   t15 = String | Float
   t16 = fn(String | Float) -> Bool
