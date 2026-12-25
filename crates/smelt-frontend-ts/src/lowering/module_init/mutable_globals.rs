@@ -437,9 +437,10 @@ impl ModuleBuilder<'_> {
                 if decl.kind == oxc::ast::ast::VariableDeclarationKind::Const {
                     return None;
                 }
-                let checked = self.checker_binding_type(binding.span.start, binding.span.end);
-                checked
-                    .filter(|ty| !matches!(self.ctx.krate.types.get(*ty), Some(Type::Unknown)))
+                self.checker_binding_type(binding.span.start, binding.span.end)
+                    .filter(|checked| {
+                        !matches!(self.ctx.krate.types.get(*checked), Some(Type::Unknown))
+                    })
                     .or_else(|| {
                         source_erased.then(|| self.unknown_type(NotNewErasure::ErasedUpstream))
                     })

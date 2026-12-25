@@ -106,10 +106,6 @@ fn container_erasure(mir: &Mir, ty: TypeId) -> Option<RustExpr> {
 /// Whether `ty` is a container of functions of the set `linked`: like a function
 /// it has no `IntoSmeltUnknown`, and it converts from an erased value where they
 /// do. A record or a union has its own.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "only the containers the runtime converts by their parts are looked into"
-)]
 pub(in crate::emitter) fn is_container_of_functions(
     mir: &Mir,
     ty: TypeId,
