@@ -2,6 +2,7 @@
 //! value, and the prototype and object helpers that read the same tags.
 
 use super::*;
+use crate::structural_views::instance_of::{Tested, test_text};
 
 impl FunctionEmitter<'_> {
     /// Identity markers a class carries because its base chain reaches a modeled
@@ -160,6 +161,9 @@ impl FunctionEmitter<'_> {
             }
             return self.optional_tag_check(&text, inner, self.optional_absence(value_ty), kind);
         }
+        if let Some(check) = self.viewed_tag_check(&text, value_ty, kind)? {
+            return Ok(check);
+        }
         // Same rule without the `Option` wrapper: a value whose static type
         // answers the test needs no runtime match, and cannot be given one.
         if let Some(decided) = self.static_tag_check(value_ty, kind) {
@@ -189,7 +193,11 @@ impl FunctionEmitter<'_> {
         // `xs: string | undefined` it is `false` whether or not `xs` is
         // there. See `static_tag_check` for why a concrete payload cannot
         // take the erased path below.
-        if let Some(decided) = self.static_tag_check(inner, kind) {
+        let payload = RustExpr::path("smelt_value");
+        let viewed = self.viewed_tag_check(&payload, inner, kind)?;
+        if viewed.is_none()
+            && let Some(decided) = self.static_tag_check(inner, kind)
+        {
             return Ok(match (decided, absent_passes) {
                 (true, true) => "true".to_owned(),
                 (true, false) => format!("{text}.is_some()", text = text.tight()),
@@ -197,8 +205,9 @@ impl FunctionEmitter<'_> {
                 (false, false) => "false".to_owned(),
             });
         }
-        let payload = RustExpr::path("smelt_value");
-        let check = if let Some(&Type::Optional(nested, _)) = self.mir.types.get(inner) {
+        let check = if let Some(check) = viewed {
+            check
+        } else if let Some(&Type::Optional(nested, _)) = self.mir.types.get(inner) {
             self.optional_tag_check(&payload, nested, self.optional_absence(inner), kind)?
         } else if let Some(check) = self.concrete_union_tag_check(&payload, inner, kind)? {
             // A concrete-union payload is a tagged enum, so the present value
@@ -272,11 +281,15 @@ impl FunctionEmitter<'_> {
         if let Some(named) = self.union_typeof_expr(&reference, value_ty)? {
             return Ok(named);
         }
+        if let Some(named) = self.viewed_typeof_expr(&reference, value_ty)? {
+            return Ok(named);
+        }
         // `T | undefined` with a concrete `T` whose `typeof` is fixed is
         // decided by presence alone: `"undefined"` when absent, `T`'s spelling
         // otherwise. Only an inner type whose spelling depends on the value
         // (`classify::fixed_typeof`) goes through the erased helper.
         if let Some(&Type::Optional(inner, absence)) = self.mir.types.get(value_ty)
+            && self.viewed_class_test("", inner)?.is_none()
             && let Some(kind) = crate::classify::fixed_typeof(self.mir, inner)
         {
             // `typeof null` is `"object"`.
@@ -287,7 +300,7 @@ impl FunctionEmitter<'_> {
             )));
         }
         if let Some(&Type::Optional(inner, absence)) = self.mir.types.get(value_ty)
-            && let Some(named) = self.union_typeof_expr(&RustExpr::path("smelt_value"), inner)?
+            && let Some(named) = self.present_typeof_expr(inner)?
         {
             let absent = absence.unknown_kind().typeof_name();
             return Ok(RustExpr::atom(format!(
@@ -312,6 +325,67 @@ impl FunctionEmitter<'_> {
             "smelt_typeof({reference})",
             reference = reference.delimited()
         )))
+    }
+
+    /// The `typeof` spelling of the `smelt_value` an optional of `inner` holds, when
+    /// the union arm or the object behind the view it is says it.
+    fn present_typeof_expr(&self, inner: TypeId) -> Result<Option<RustExpr>, EmitError> {
+        let held = RustExpr::path("smelt_value");
+        match self.union_typeof_expr(&held, inner)? {
+            Some(named) => Ok(Some(named)),
+            None => self.viewed_typeof_expr(&held, inner),
+        }
+    }
+
+    /// The test of whether the handle `value` of type `ty` is a view with a class
+    /// behind it, which is a function; `None` where no class is seen as `ty`.
+    fn viewed_class_test(&self, value: &str, ty: TypeId) -> Result<Option<String>, EmitError> {
+        let Some(&Type::Class { name, .. }) = self.mir.types.get(ty) else {
+            return Ok(None);
+        };
+        if !self.context.structural_views().is_target(name) {
+            return Ok(None);
+        }
+        test_text(self.mir, self.context, (value, name), Tested::Function)
+    }
+
+    /// The `typeof` spelling of the object behind the view `value` of type `ty`:
+    /// a class is a function. `None` where no class is seen as `ty`.
+    fn viewed_typeof_expr(
+        &self,
+        value: &RustExpr,
+        ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let test = self.viewed_class_test(value.tight().as_ref(), ty)?;
+        Ok(test.map(|is_class| {
+            RustExpr::atom(format!(
+                "if {is_class} {{ \"function\" }} else {{ \"object\" }}"
+            ))
+        }))
+    }
+
+    /// [`Self::tag_check`] of the view `value` of type `ty`, for the two kinds the
+    /// object behind it tells apart. `None` where the type decides.
+    pub(in crate::emitter) fn viewed_tag_check(
+        &self,
+        value: &RustExpr,
+        ty: TypeId,
+        kind: smelt_hir::UnknownKind,
+    ) -> Result<Option<String>, EmitError> {
+        let test = self.viewed_class_test(value.tight().as_ref(), ty)?;
+        Ok(test.and_then(|is_class| match kind {
+            smelt_hir::UnknownKind::Function => Some(is_class),
+            smelt_hir::UnknownKind::Object => Some(format!("!{is_class}")),
+            smelt_hir::UnknownKind::Null
+            | smelt_hir::UnknownKind::Undefined
+            | smelt_hir::UnknownKind::Bool
+            | smelt_hir::UnknownKind::Number
+            | smelt_hir::UnknownKind::BigInt
+            | smelt_hir::UnknownKind::String
+            | smelt_hir::UnknownKind::Symbol
+            | smelt_hir::UnknownKind::Array
+            | smelt_hir::UnknownKind::Promise => None,
+        }))
     }
 
     /// The `typeof` spelling of what `reference`, a reference to a value of the
@@ -340,6 +414,13 @@ impl FunctionEmitter<'_> {
                         format_args!(
                             "{name}::M{index}(smelt_arm) => smelt_typeof(&smelt_arm.clone().into_smelt_unknown())"
                         ),
+                    ));
+                }
+                let held = RustExpr::path("smelt_arm");
+                if let Some(named) = self.viewed_typeof_expr(&held, *member)? {
+                    return Ok(format!(
+                        "{name}::M{index}(smelt_arm) => {named}",
+                        named = named.delimited()
                     ));
                 }
                 let kind = self.typeof_static_type_text(*member);
@@ -548,8 +629,8 @@ impl FunctionEmitter<'_> {
         let unknown_ty = self.type_id(Type::Unknown)?;
         let text = self.value_at_type(value, unknown_ty)?;
         Ok(RustExpr::chain(format!(
-            "smelt_structured_clone({text})",
-            text = text.delimited()
+            "smelt_structured_clone(&{text})",
+            text = text.tight()
         )))
     }
 

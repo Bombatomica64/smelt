@@ -6134,7 +6134,7 @@ fn class_value_shares_statics() -> TestResult {
         "the fields of `s`",
     )?;
     ensure(
-        program.contains("impl SmeltRecord") && program.contains(" for ConfigSmeltStaticSide {"),
+        program.contains("ConfigSmeltStaticSide(::std::rc::Rc<ConfigSmeltStaticSide>)"),
         "`o` views the statics of `Config`",
     )
 }
@@ -6185,4 +6185,90 @@ fn trial_type_param_free_carrier() -> TestResult {
         format!("`push_marker` lifted its `T`:\n{program}"),
     )?;
     Ok(())
+}
+
+/// `value instanceof C` on a view asks the object behind it: a subclass, a literal, a
+/// class read as an object, an absent value and a generic record's view. The branch
+/// then holds the instance itself, so a write through it reaches the object. The class
+/// is a case of the view's enum, or a name its trait answers, never an erased value.
+#[test]
+fn instance_of_a_view() -> TestResult {
+    let program = verified_program("instance_of_a_view", &[])?;
+    ensure(
+        program.contains("NamedSmeltView::Cat(_)"),
+        format!("the test of a closed view names its cases:\n{program}"),
+    )?;
+    ensure(
+        program.contains(".smelt_viewed_class(), \"Sub\")"),
+        format!("the test of an open view asks for the class:\n{program}"),
+    )
+}
+
+/// `structuredClone` of an instance seen as its base class or as an interface copies
+/// the fields of the class it was built as; one object seen twice is copied once.
+///
+/// In Node the copy has no class, so no output can show its methods. A typed copy
+/// keeps the class here, and then its method slots have to be its own.
+#[test]
+fn structured_clone_of_a_hierarchy() -> TestResult {
+    let program = verified_program("structured_clone_of_a_hierarchy", &[])?;
+    ensure(
+        program.contains("downgrade(&smelt_copy.0)"),
+        format!("the copy binds its own method slots:\n{program}"),
+    )
+}
+
+/// A function above the class it tests for, in the same module or in one of an import
+/// cycle, narrows to it as a function below the class does.
+#[test]
+fn instance_of_a_later_class() -> TestResult {
+    verified_program("instance_of_a_later_class", &["cat.ts"])?;
+    Ok(())
+}
+
+/// `structuredClone` of an untyped value answers plain objects: no class, method or
+/// symbol key stays, a getter's answer is stored, an error keeps its standard name, a
+/// shared object and a cycle stay one, a function or a symbol throws.
+#[test]
+fn structured_clone_of_untyped_values() -> TestResult {
+    verified_program("structured_clone_of_untyped_values", &[]).map(drop)
+}
+
+/// `String(value)` answers the tag of a host object and of an own
+/// `Symbol.toStringTag`; `Object.assign` onto an untyped value stores what the
+/// source's getters answer and runs the target's setters.
+#[test]
+fn tags_and_copies_of_untyped_values() -> TestResult {
+    verified_program("tags_and_copies_of_untyped_values", &[]).map(drop)
+}
+
+/// A setter that throws behind a record or an untyped value reaches the `catch`, as
+/// the refusal of a property with only a getter does.
+#[test]
+fn accessor_writes_in_a_try() -> TestResult {
+    verified_program("accessor_writes_in_a_try", &[]).map(drop)
+}
+
+/// The same through a prototype, a class's own statics and a set-only property.
+#[test]
+fn inherited_accessor_writes_in_a_try() -> TestResult {
+    verified_program("inherited_accessor_writes_in_a_try", &[]).map(drop)
+}
+
+/// A class seen as `any` reads and writes its static accessors, which are no keys of
+/// it, and an inherited one runs with the class as `this`.
+#[test]
+fn static_accessors_through_any() -> TestResult {
+    verified_program("static_accessors_through_any", &[]).map(drop)
+}
+
+/// `typeof` of a class seen through an interface is `"function"`, also inside an
+/// optional and a union, and neither branch of the test loses the interface.
+#[test]
+fn typeof_of_a_class_seen_through_an_interface() -> TestResult {
+    let program = verified_program("typeof_of_a_class_seen_through_an_interface", &[])?;
+    ensure(
+        program.contains("LabeledSmeltView::HolderSmeltStaticSide(_)"),
+        format!("`typeof` asks which case the view holds:\n{program}"),
+    )
 }

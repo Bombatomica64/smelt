@@ -39,6 +39,8 @@ pub(super) struct Held<'text> {
     name: Symbol,
     /// It as Rust.
     pub(super) text: &'text str,
+    /// The `Rc` of the object `smelt_record`.
+    cell: String,
 }
 
 impl<'text> Held<'text> {
@@ -62,6 +64,11 @@ impl<'text> Held<'text> {
                     ty,
                     name: *name,
                     text,
+                    cell: if context.structural_views().is_closed(*name) {
+                        "smelt_record.0.clone().smelt_any()".to_owned()
+                    } else {
+                        "::std::rc::Rc::clone(&smelt_record.0)".to_owned()
+                    },
                 })
             }
             _ => None,
@@ -71,8 +78,8 @@ impl<'text> Held<'text> {
     /// `value`, a kept object, as this record: itself when it is one, else a stand-in.
     pub(super) fn taken(&self, value: &str) -> String {
         format!(
-            "smelt_stand_in({value}, |smelt_record: &{}| &smelt_record.0)",
-            self.text
+            "smelt_stand_in({value}, |smelt_record: &{}| {})",
+            self.text, self.cell
         )
     }
 

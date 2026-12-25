@@ -55,14 +55,14 @@ fn an_optional_instance_compares_by_key_with_its_interface() {
     }
     for name in ["owned", "last"] {
         assert!(
-            body(name).contains("Rc::as_ptr(&(smelt_left_value).0)"),
+            body(name).contains("(smelt_left_value).0.smelt_address()"),
             "{}",
             body(name)
         );
     }
     assert!(body("last").contains(".map(Some)"), "{}", body("last"));
     assert!(
-        body("held").contains("Some(Loop(k.0.clone()))"),
+        body("held").contains("Some(Loop(LoopSmeltView::Knot(k.0.clone())))"),
         "{}",
         body("held")
     );

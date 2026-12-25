@@ -7,8 +7,8 @@ fn new (FuncId(0)) -> User
     %2 param scores: List<Float>
   bb0:
     %0 = struct0 {}
-    %0.field2 = move %1
-    %0.field3 = move %2
+    %0.field1 = move %1
+    %0.field2 = move %2
     return move %0
 
 fn label (FuncId(1)) -> String
@@ -43,11 +43,11 @@ fn main (FuncId(2)) -> None
   bb1:
     %0 = move %7
     %1 = none
-    %2 = copy %0?.field2
-    %3 = move %1?.field2
-    %11 = copy %0?.field3
+    %2 = copy %0?.field1
+    %3 = move %1?.field1
+    %11 = copy %0?.field2
     %4 = move %11?.[0.0]
-    %5 = move %0?.method1()
+    %5 = move %0?.method3()
     %14 = call @console_log(move %2) -> bb2
   bb2:
     %15 = call @console_log(move %3) -> bb3

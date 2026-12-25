@@ -72,7 +72,10 @@ use crate::{
     generic_lifting::holds_bare_function,
     presence_storage,
     rust::RustExpr,
-    structural_views::{self, FieldAccess, StructuralViews},
+    structural_views::{
+        self, FieldAccess, StructuralViews,
+        cases::{Method, ViewedCell},
+    },
 };
 
 /// Every property written or deleted through a record type, by record and name.
@@ -861,9 +864,8 @@ fn admits(mir: &Mir, ty: TypeId, absence: Absence) -> bool {
 pub(crate) struct StrayField<'text> {
     /// How its values cross.
     pub(crate) crossing: &'text Crossing<'text>,
-    /// The cell, borrowed, in the two accessors. The [`store_method`] has it as
-    /// `self`.
-    pub(crate) cell: &'text str,
+    /// The cell, in the two accessors.
+    pub(crate) cell: &'text ViewedCell,
     /// The property's name.
     pub(crate) name: Symbol,
     /// The type the record stores it at, and as Rust.
@@ -879,14 +881,15 @@ pub(crate) struct StrayField<'text> {
     pub(crate) always_owned: bool,
     /// Whether the view answers its presence.
     pub(crate) target_keyed: bool,
-    /// The view's trait, which names the method when a record has several views.
-    pub(crate) view_trait: &'text str,
 }
 
 impl StrayField<'_> {
     /// The statement before the field is lent as it is.
     pub(crate) fn before_lent(&self, write: bool) -> String {
-        let (own, key) = (address(self.cell), key_text(self.crossing.mir, self.name));
+        let (own, key) = (
+            address(self.cell.place),
+            key_text(self.crossing.mir, self.name),
+        );
         if write {
             format!("smelt_stray_clear({own}, {key});")
         } else {
@@ -904,7 +907,7 @@ impl StrayField<'_> {
         if records::Held::of(mir, context, self.wanted).is_none() {
             return Ok(None);
         }
-        let (own, key) = (address(self.cell), key_text(mir, self.name));
+        let (own, key) = (address(self.cell.place), key_text(mir, self.name));
         Ok(Some(format!(
             "if let Some(Some(smelt_present @ SmeltUnknown::Object(_))) = smelt_stray_get({own}, {key}) {{ return SmeltFieldRead::Owned({}); }} {} {read}",
             presented(
@@ -925,7 +928,7 @@ impl StrayField<'_> {
         };
         Ok(format!(
             "match smelt_stray_get({}, {}) {{ {replaced}Some(smelt_stray) => {}, None => {seen} }}",
-            address(self.cell),
+            address(self.cell.place),
             key_text(self.crossing.mir, self.name),
             seen_text(
                 self.crossing.mir,
@@ -938,12 +941,13 @@ impl StrayField<'_> {
     }
 
     /// The assignment of `value`, a value of the stored type, to the field of `cell`.
-    fn assign(&self, cell: &str, value: &str) -> String {
+    fn assign(&self, cell: &ViewedCell, value: &str) -> String {
         let present = presented(value.to_owned(), self.source_keyed);
         format!(
-            "smelt_stray_clear({}, {}); ::std::cell::RefCell::borrow_mut({cell}).{} = {present};",
-            address(cell),
+            "smelt_stray_clear({}, {}); {}.{} = {present};",
+            address(cell.place),
             key_text(self.crossing.mir, self.name),
+            cell.borrows.1,
             self.stored
         )
     }
@@ -952,17 +956,18 @@ impl StrayField<'_> {
     /// `fit` answers it as a `Result`, the stored type's value or the erased
     /// one its field cannot take as it is.
     pub(crate) fn written(&self, get_mut: &str, value: &str, fit: &str) -> String {
-        let cell = self.cell;
-        let store = format!("{}::{}", self.view_trait, store_method(get_mut));
+        let store = |kept: &str| self.cell.store_call(&store_method(get_mut), kept);
         let stored = format!(
-            "let smelt_fit: Result<{}, SmeltUnknown> = {fit}; match smelt_fit {{ Ok(smelt_stored) => {{ {} }}, Err(smelt_other) => {store}({cell}, smelt_cell, Some(smelt_other)) }}",
+            "let smelt_fit: Result<{}, SmeltUnknown> = {fit}; match smelt_fit {{ Ok(smelt_stored) => {{ {} }}, Err(smelt_other) => {} }}",
             self.held.1,
-            self.assign(cell, "smelt_stored")
+            self.assign(self.cell, "smelt_stored"),
+            store("Some(smelt_other)")
         );
         if self.target_keyed {
             format!(
-                "match smelt_value {{ {} => {store}({cell}, smelt_cell, None), {}::Present({value}) => {{ {stored} }} }}",
+                "match smelt_value {{ {} => {}, {}::Present({value}) => {{ {stored} }} }}",
                 presence_storage::ABSENT,
+                store("None"),
                 presence_storage::PRESENCE_TYPE
             )
         } else {
@@ -971,15 +976,21 @@ impl StrayField<'_> {
     }
 
     /// The [`store_method`] of the cell. `order` answers the object's own keys
-    /// from `smelt_cell`.
-    pub(crate) fn store_text(&self, get_mut: &str, order: &str) -> Result<String, EmitError> {
+    /// from `smelt_cell`, and `cell` is how the method names the cell.
+    pub(crate) fn store_method(
+        &self,
+        get_mut: &str,
+        order: &str,
+        cell: &ViewedCell,
+    ) -> Result<Method, EmitError> {
         let Crossing { mir, context, .. } = *self.crossing;
-        let (own, key) = (address("self"), key_text(mir, self.name));
+        let (own, key) = (address(cell.place), key_text(mir, self.name));
         let (held, held_text) = self.held;
         let kept = self.crossing.taken(self.held, ERASED)?;
         let removed = if self.source_keyed {
             format!(
-                "smelt_stray_clear({own}, {key}); ::std::cell::RefCell::borrow_mut(self).{} = {};",
+                "smelt_stray_clear({own}, {key}); {}.{} = {};",
+                cell.borrows.1,
                 self.stored,
                 presence_storage::ABSENT
             )
@@ -987,10 +998,10 @@ impl StrayField<'_> {
             // An instance has the key though its field is empty.
             format!(
                 "{} smelt_stray_remove(&smelt_cell, || {order}, {key});",
-                self.assign("self", "None")
+                self.assign(cell, "None")
             )
         } else if may_be_missing(mir, held) {
-            self.assign("self", "None")
+            self.assign(cell, "None")
         } else {
             format!("smelt_stray_remove(&smelt_cell, || {order}, {key});")
         };
@@ -1006,10 +1017,12 @@ impl StrayField<'_> {
                     _ => format!("smelt_stray_fits::<{held_text}>(&{ERASED})"),
                 },
             );
-        Ok(format!(
-            "{} {{ match smelt_value {{ Some({ERASED}) if {fits} => {{ let smelt_stored: {held_text} = {kept}; {} }}, Some({ERASED}) => smelt_stray_put(&smelt_cell, || {order}, {key}, {ERASED}), None => {{ {removed} }} }} }}",
+        Ok(Method::new(
             store_signature(get_mut),
-            self.assign("self", "smelt_stored")
+            format!(
+                "match smelt_value {{ Some({ERASED}) if {fits} => {{ let smelt_stored: {held_text} = {kept}; {} }}, Some({ERASED}) => smelt_stray_put(&smelt_cell, || {order}, {key}, {ERASED}), None => {{ {removed} }} }}",
+                self.assign(cell, "smelt_stored")
+            ),
         ))
     }
 }
@@ -1019,17 +1032,14 @@ impl StrayField<'_> {
 pub(crate) struct AbsentField<'text> {
     /// How its values cross.
     pub(crate) crossing: &'text Crossing<'text>,
-    /// The cell, borrowed, in the two accessors. The [`store_method`] has it as
-    /// `self`.
-    pub(crate) cell: &'text str,
+    /// The cell, in the two accessors.
+    pub(crate) cell: &'text ViewedCell,
     /// The property's name.
     pub(crate) name: Symbol,
     /// The type the view answers it at, and as Rust.
     pub(crate) wanted: (TypeId, &'text str),
     /// Whether the view answers its presence.
     pub(crate) keyed: bool,
-    /// The view's trait.
-    pub(crate) view_trait: &'text str,
 }
 
 impl AbsentField<'_> {
@@ -1052,7 +1062,7 @@ impl AbsentField<'_> {
         };
         Ok(format!(
             "match smelt_stray_get({}, {}) {{ {replaced}Some(smelt_stray) => {}, None => {absent} }}",
-            address(self.cell),
+            address(self.cell.place),
             key_text(self.crossing.mir, self.name),
             seen_text(
                 self.crossing.mir,
@@ -1073,27 +1083,30 @@ impl AbsentField<'_> {
                 key_text(self.crossing.mir, self.name)
             ));
         }
-        let store = format!("{}::{}", self.view_trait, store_method(get_mut));
-        let cell = self.cell;
+        let store = |kept: &str| self.cell.store_call(&store_method(get_mut), kept);
         let erased = self.crossing.erased(self.wanted.0, "smelt_value")?;
         Ok(if self.keyed {
             format!(
-                "match smelt_value {{ {} => {store}({cell}, smelt_cell, None), {}::Present(smelt_value) => {store}({cell}, smelt_cell, Some({erased})) }}",
+                "match smelt_value {{ {} => {}, {}::Present(smelt_value) => {} }}",
                 presence_storage::ABSENT,
-                presence_storage::PRESENCE_TYPE
+                store("None"),
+                presence_storage::PRESENCE_TYPE,
+                store(&format!("Some({erased})"))
             )
         } else {
-            format!("{store}({cell}, smelt_cell, Some({erased}));")
+            format!("{};", store(&format!("Some({erased})")))
         })
     }
 
     /// The [`store_method`] of the cell. `order` answers the object's own keys
     /// from `smelt_cell`.
-    pub(crate) fn store_text(&self, get_mut: &str, order: &str) -> String {
+    pub(crate) fn store_method(&self, get_mut: &str, order: &str) -> Method {
         let key = key_text(self.crossing.mir, self.name);
-        format!(
-            "{} {{ match smelt_value {{ Some({ERASED}) => smelt_stray_put(&smelt_cell, || {order}, {key}, {ERASED}), None => smelt_stray_remove(&smelt_cell, || {order}, {key}) }} }}",
-            store_signature(get_mut)
+        Method::new(
+            store_signature(get_mut),
+            format!(
+                "match smelt_value {{ Some({ERASED}) => smelt_stray_put(&smelt_cell, || {order}, {key}, {ERASED}), None => smelt_stray_remove(&smelt_cell, || {order}, {key}) }}"
+            ),
         )
     }
 }

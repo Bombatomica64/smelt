@@ -38,7 +38,7 @@ async fn run (FuncId(0)) -> None
   bb3:
     %5 = call @console_log(move %3, move %4) -> bb4
   bb4:
-    %6 = copy %0.field4
+    %6 = copy %0.field3
     %7 = call @console_log(move %6) -> bb5
   bb5:
     %8 = call fn8(move %0) -> bb6
@@ -301,10 +301,10 @@ fn bump (FuncId(6)) -> Float
     %1 temp: Float
     %2 temp: Float
   bb0:
-    %1 = call fn2(copy %0.field8, 2.0) -> bb1
+    %1 = call fn2(copy %0.field1, 2.0) -> bb1
   bb1:
-    %0.field8 = move %1
-    %2 = call fn2(copy %0.field8) -> bb2
+    %0.field1 = move %1
+    %2 = call fn2(copy %0.field1) -> bb2
   bb2:
     return move %2
 
@@ -317,7 +317,7 @@ fn __smelt_get_label (FuncId(7)) -> String
     %4 temp: List<String>
     %5 temp: String
   bb0:
-    %1 = primitive_cast_string copy %0.field8
+    %1 = primitive_cast_string copy %0.field1
     %2 = call fn3(4.0) -> bb1
   bb1:
     %3 = primitive_cast_string move %2
@@ -332,7 +332,7 @@ fn reply (FuncId(8)) -> Response | Future<Response>
     %1 temp: String
     %2 temp: Response
   bb0:
-    %1 = "ok:" + copy %0.field8
+    %1 = "ok:" + copy %0.field1
     %2 = call fn1(move %1, 201.0) -> bb1
   bb1:
     return move %2
@@ -342,7 +342,7 @@ fn new (FuncId(9)) -> Counter
     %0 user this: Counter
   bb0:
     %0 = struct0 {}
-    %0.field8 = 0.0
+    %0.field1 = 0.0
     return move %0
 
 async fn main (FuncId(10)) -> None throws

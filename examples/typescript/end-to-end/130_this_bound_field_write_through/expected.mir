@@ -19,14 +19,14 @@ fn describe (FuncId(0)) -> String
   bb0:
     %3 = this
     %4 = this
-    %5 = copy %4.field2 + 1.0
-    %3.field2 = move %5
+    %5 = copy %4.field1 + 1.0
+    %3.field1 = move %5
     %6 = this
-    %2 = unknown_cast copy %6.field1 as t0
+    %2 = unknown_cast copy %6.field0 as t0
     %8 = closure ClosureId(0) [copy %2]
     %1 = move %8
     %9 = this
-    %9.field3 = move %1
+    %9.field2 = move %1
     %10 = move %0 + " "
     %11 = move %10 + copy %2
     %12 = move %11 + " (built)"
@@ -38,11 +38,11 @@ fn new (FuncId(1)) -> Tally
     %1 param label: String
     %2 temp: fn(String) -> String
   bb0:
-    %0 = struct0 {}
-    %0.field2 = 0.0
+    %0 = struct4 {}
+    %0.field1 = 0.0
     %2 = closure ClosureId(1) []
-    %0.field3 = move %2
-    %0.field1 = move %1
+    %0.field2 = move %2
+    %0.field0 = move %1
     return move %0
 
 fn main (FuncId(2)) -> None throws
@@ -69,28 +69,28 @@ fn main (FuncId(2)) -> None throws
     %2 = call fn1("apples") -> bb1
   bb1:
     %0 = move %2
-    %3 = bind_this copy %0.field3, copy %0
+    %3 = bind_this copy %0.field2, copy %0
     %4 = closure_call move %3("first")
     %5 = call @console_log(move %4) -> bb2
   bb2:
-    %6 = bind_this copy %0.field3, copy %0
+    %6 = bind_this copy %0.field2, copy %0
     %7 = closure_call move %6("second")
     %8 = call @console_log(move %7) -> bb3
   bb3:
-    %9 = bind_this copy %0.field3, copy %0
+    %9 = bind_this copy %0.field2, copy %0
     %10 = closure_call move %9("third")
     %11 = call @console_log(move %10) -> bb4
   bb4:
-    %12 = call @console_log(copy %0.field2) -> bb5
+    %12 = call @console_log(copy %0.field1) -> bb5
   bb5:
     %13 = call fn1("pears") -> bb6
   bb6:
     %1 = move %13
-    %14 = bind_this copy %1.field3, copy %1
+    %14 = bind_this copy %1.field2, copy %1
     %15 = closure_call move %14("solo")
     %16 = call @console_log(move %15) -> bb7
   bb7:
-    %17 = call @console_log(copy %1.field2, copy %0.field2) -> bb8
+    %17 = call @console_log(copy %1.field1, copy %0.field1) -> bb8
   bb8:
     return undefined
 

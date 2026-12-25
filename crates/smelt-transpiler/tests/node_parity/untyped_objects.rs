@@ -22,9 +22,7 @@ fn an_untyped_object_seen_with_a_property_more_is_one_object() -> TestResult {
             format!("`Bare{use_}` stores what it declares"),
         )?;
         ensure(
-            program.contains(&format!(
-                "struct View{use_}(::std::rc::Rc<dyn View{use_}SmeltView>)"
-            )),
+            program.contains(&format!("struct View{use_}(View{use_}SmeltView)")),
             format!("`View{use_}` holds the object of `Bare{use_}`"),
         )?;
     }

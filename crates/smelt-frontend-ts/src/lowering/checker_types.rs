@@ -206,8 +206,10 @@ impl ModuleBuilder<'_> {
         let declared = Self::expr_ty(body, read);
         let (present, ..) =
             smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, declared);
-        let Some(Type::Union(arms)) = self.ctx.krate.types.get(present).cloned() else {
-            return read;
+        let arms = match self.ctx.krate.types.get(present) {
+            Some(Type::Union(arms)) => arms.clone(),
+            Some(Type::Class { .. }) => return self.checker_instance_read(span, read, body),
+            _ => return read,
         };
         let Some(facts) = self.ts_facts else {
             return read;
@@ -260,6 +262,43 @@ impl ModuleBuilder<'_> {
             narrowed
         };
         body.push_flow_narrowing(read, ty, self.span(span.start, span.end))
+    }
+
+    /// The read of a place declared as a class or an interface, at the class a
+    /// test left there: `pets[1].lives` after `pets[1] instanceof Cat`. The read
+    /// is the object the place holds, asked for as that class.
+    pub(in crate::lowering) fn checker_instance_read(
+        &mut self,
+        span: oxc::span::Span,
+        read: smelt_hir::ExprId,
+        body: &mut smelt_hir::Body,
+    ) -> smelt_hir::ExprId {
+        let Some(facts) = self.ts_facts else {
+            return read;
+        };
+        let Some(id) = facts.type_id_at(&self.path, span.start, span.end) else {
+            return read;
+        };
+        let is_instance = facts
+            .types
+            .get(id)
+            .is_some_and(|ty| matches!(ty.kind, TsTypeKind::Named { .. }));
+        if !is_instance {
+            return read;
+        }
+        let declared = Self::expr_ty(body, read);
+        let (present, ..) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, declared);
+        let records = self.ctx.krate.erasures.len();
+        let lowered = self.respell_and_lower(facts, id, span.start, span.end);
+        let is_clean = self.ctx.krate.erasures.len() == records;
+        self.ctx.krate.erasures.truncate(records);
+        match lowered {
+            Some(narrowed) if is_clean && self.is_narrower_class(present, narrowed) => {
+                body.push_flow_narrowing(read, narrowed, self.span(span.start, span.end))
+            }
+            _ => read,
+        }
     }
 
     /// Whether the type written at `span` is a tuple type, however it is stored.

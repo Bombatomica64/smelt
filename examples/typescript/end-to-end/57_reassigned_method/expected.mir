@@ -30,11 +30,11 @@ fn route (FuncId(1)) -> String throws
     %5 = closure ClosureId(0) []
     %0.field2 = move %5
     %3 = closure_call copy %0.field2(copy %1)
-    %7 = copy %0.field5
+    %7 = copy %0.field1
     %8 = call fn0(copy %0, move %1) -> bb1
   bb1:
-    %0.field5 = move %7
-    %0.field5 = copy %0.field5 + move %8
+    %0.field1 = move %7
+    %0.field1 = copy %0.field1 + move %8
     %10 = move %2 + ","
     %11 = move %10 + move %3
     return move %11
@@ -45,7 +45,7 @@ fn new (FuncId(2)) -> Router
     %1 temp: fn(String) -> String
   bb0:
     %0 = struct0 {}
-    %0.field5 = ""
+    %0.field1 = ""
     %1 = closure ClosureId(1) []
     %0.field2 = move %1
     return move %0
@@ -75,7 +75,7 @@ fn main (FuncId(3)) -> None throws
   bb4:
     %7 = call @console_log(move %2) -> bb5
   bb5:
-    %8 = call @console_log(copy %0.field5) -> bb6
+    %8 = call @console_log(copy %0.field1) -> bb6
   bb6:
     return undefined
 

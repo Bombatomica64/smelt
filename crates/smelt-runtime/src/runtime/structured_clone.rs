@@ -14,7 +14,7 @@
 // plain object without the prototype, whose methods are then gone), and a
 // `DataCloneError` message names the value as `function`, where Node prints
 // the function's source text.
-// @smelt:item SmeltStructuredClone when structured_clone_typed
+// @smelt:item SmeltCloneMemo when clone_memo
 /// The clones made so far by one `structuredClone` call, by the identity of
 /// the source object (the address of its shared storage).
 #[derive(Default)]
@@ -29,6 +29,9 @@ impl SmeltCloneMemo {
 /// A value the structured clone algorithm cannot copy (a function), named
 /// for the `DataCloneError` it throws.
 struct SmeltDataCloneError(String);
+// @smelt:item-end
+
+// @smelt:item SmeltStructuredClone when structured_clone_typed
 /// A deep copy of `self` per the structured clone algorithm.
 trait SmeltStructuredClone: Sized {
     fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError>;
@@ -63,10 +66,74 @@ smelt_clone_tuple!(A: 0, B: 1, C: 2, D: 3, E: 4, F: 5, G: 6, H: 7);
 fn smelt_data_clone_error(error: SmeltDataCloneError) -> Box<dyn ::std::error::Error> { smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("DataCloneError".into())), ("__smelt_domexception".to_owned(), SmeltUnknown::Bool(true)), ("message".to_owned(), SmeltUnknown::String(error.0.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))) }
 // @smelt:item-end
 
+// An erased value says at run time what it is. A plain object or an instance of a
+// class of the program answers a plain object: the class, its methods and
+// getters, and the prototype stay behind, and so do the symbol keys. A map, a
+// set, a date and a regular expression keep what they hold and lose any other
+// property. A host object (a Blob, a typed array) is copied with its markers.
+// @smelt:item smelt_structured_clone when structured_clone
+/// `structuredClone(value)` of an erased value, which throws a
+/// `DataCloneError` where it reaches one it cannot copy.
+fn smelt_structured_clone(value: &SmeltUnknown) -> SmeltUnknown { smelt_clone_erased(value, &mut SmeltCloneMemo::default()).unwrap_or_else(|error| smelt_panic_throw(smelt_data_clone_error(error))) }
+/// The clone of an erased value, one new object for each it reaches.
+fn smelt_clone_erased(value: &SmeltUnknown, memo: &mut SmeltCloneMemo) -> Result<SmeltUnknown, SmeltDataCloneError> {
+    let refused = |what: &str| Err(SmeltDataCloneError(format!("{what} could not be cloned.")));
+    match value {
+        SmeltUnknown::Function(_) => refused("function"),
+        SmeltUnknown::Promise(_) => refused("#<Promise>"),
+        SmeltUnknown::Symbol(symbol) => refused(&smelt_symbol_to_string(symbol)),
+        SmeltUnknown::Object(object) if object.contains_key("__smelt_call") => refused("function"),
+        SmeltUnknown::Object(object) if object.contains_key("__smelt_method:__smelt_generator") => refused("[object Generator]"),
+        SmeltUnknown::Object(object) => {
+            if let Some(copy) = memo.get(object.id) { return Ok(copy); }
+            let copy = SmeltObject::with_id(smelt_next_object_id(), Vec::<(JsString, SmeltUnknown)>::new());
+            memo.insert(object.id, &SmeltUnknown::Object(copy.clone()));
+            for (key, field) in smelt_cloned_entries(object) { copy.insert(key, smelt_clone_erased(&field, memo)?); }
+            Ok(SmeltUnknown::Object(copy))
+        }
+        SmeltUnknown::Array(array) => {
+            if let Some(copy) = memo.get(array.id()) { return Ok(copy); }
+            let copy = SmeltArray::new(Vec::new());
+            memo.insert(array.id(), &SmeltUnknown::Array(copy.clone()));
+            for item in array.iter() { let item = smelt_clone_erased(&item, memo)?; copy.values.borrow_mut().push(item); }
+            for (key, property) in smelt_array_named_properties(array.id()) { let property = smelt_clone_erased(&property, memo)?; smelt_array_store_named_property(&copy, key, property, false); }
+            Ok(SmeltUnknown::Array(copy))
+        }
+        other => Ok(other.clone()),
+    }
+}
+/// The entries of `object` its clone has, each read as a property read reads it.
+fn smelt_cloned_entries(object: &SmeltObject) -> Vec<(JsString, SmeltUnknown)> {
+    if object.contains_key("__smelt_error") && !object.contains_key("__smelt_domexception") { return smelt_cloned_error(object); }
+    let host = smelt_object_has_host_marker(object);
+    let regexp = object.contains_key("__smelt_regexp");
+    let slots_only = regexp || ["__smelt_date", "__smelt_map", "__smelt_set"].iter().any(|marker| object.contains_key(*marker));
+    let kept = |key: &str| {
+        if host { return key != "__smelt_method:__smelt_set_field"; }
+        if key.starts_with("__smelt") { return key != "__smelt_class" && !["__smelt_method:", "__smelt_proto:", "__smelt_symbol"].iter().any(|prefix| key.starts_with(prefix)); }
+        !slots_only || regexp && matches!(key, "source" | "flags" | "lastIndex")
+    };
+    object.iter().filter(|(key, _)| kept(&key.to_string_lossy())).map(|(key, field)| {
+        //~ A regular expression's clone starts its search anew.
+        let field = if regexp && key.eq_str("lastIndex") { SmeltUnknown::Number(0.0) } else { smelt_resolve_accessor(field, || SmeltUnknown::Object(object.clone())) };
+        (key, field)
+    }).collect()
+}
+/// The entries the clone of an error has: its message, stack and cause, and its
+/// name where that is one of the language's own errors, else `Error`.
+fn smelt_cloned_error(object: &SmeltObject) -> Vec<(JsString, SmeltUnknown)> {
+    let name = match smelt_get_object_field(object, "name") {
+        SmeltUnknown::String(name) if ["EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError", "URIError"].iter().any(|own| name.eq_str(own)) => name,
+        _ => "Error".into(),
+    };
+    let held = object.iter().filter(|(key, _)| ["message", "stack", "cause"].iter().any(|slot| key.eq_str(slot)));
+    ::std::iter::once(("__smelt_error".into(), SmeltUnknown::String(name))).chain(held).collect()
+}
+// @smelt:item-end
+
 // @smelt:item impl_SmeltStructuredClone_for_SmeltUnknown when structured_clone_typed & structured_clone
-//~ An erased value inside a typed graph is copied by the erased helper.
 impl SmeltStructuredClone for SmeltUnknown {
-    fn smelt_clone_in(&self, _memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { if matches!(self, Self::Function(_)) { return Err(SmeltDataCloneError("function could not be cloned.".to_owned())); } Ok(smelt_structured_clone(self.clone())) }
+    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> { smelt_clone_erased(self, memo) }
 }
 // @smelt:item-end
 

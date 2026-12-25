@@ -77,12 +77,13 @@ impl RuntimeDemand {
             Rvalue::StructuredClone {
                 typed, can_throw, ..
             } => {
-                if !*typed {
-                    self.add(Need::StructuredClone);
-                } else if *can_throw {
-                    self.add(Need::StructuredCloneThrows);
+                self.add(if *typed {
+                    Need::StructuredCloneTyped
                 } else {
-                    self.add(Need::StructuredCloneTyped);
+                    Need::StructuredClone
+                });
+                if *can_throw {
+                    self.add(Need::StructuredCloneThrows);
                 }
             }
             Rvalue::StringLocaleCompare { .. } => {
@@ -799,6 +800,7 @@ impl RuntimeDemand {
             | Rvalue::ConsoleText { .. }
             | Rvalue::AccessorFunction { .. }
             | Rvalue::AccessorSet { .. } => {}
+            Rvalue::KeyedAccessorSet { .. } => self.add(Need::GuardedWrite),
         }
     }
 }

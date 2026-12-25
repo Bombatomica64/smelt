@@ -1466,7 +1466,8 @@ pub(crate) fn static_receiver_path(
 }
 
 /// A class's static methods as `(property key, erased function)` entries of its
-/// class value.
+/// class value, and its static accessors as an instance's class value holds those of
+/// the instance: one entry `__smelt_method:<property>` with the getter and the setter.
 ///
 /// In JavaScript a static method is an own property of the class object, so
 /// `Counter[key]()` and `pattern[P.matcher]()` on a class read through a
@@ -1556,7 +1557,44 @@ pub(crate) fn class_static_entries(
         )?;
         entries.push((source_name, adapter));
     }
-    Ok(entries)
+    Ok(joined_accessors(entries))
+}
+
+/// `entries` with the getter and the setter of each property as one accessor entry, in
+/// the place of the first of the two.
+fn joined_accessors(entries: Vec<(String, RustExpr)>) -> Vec<(String, RustExpr)> {
+    let half = |name: &str| {
+        [
+            (GETTER_PREFIX, "__smelt_get"),
+            (SETTER_PREFIX, "__smelt_setter"),
+        ]
+        .into_iter()
+        .find_map(|(prefix, marker)| Some((name.strip_prefix(prefix)?.to_owned(), marker)))
+    };
+    let mut joined = Vec::new();
+    let mut accessors: Vec<(String, usize, Vec<String>)> = Vec::new();
+    for (name, adapter) in entries {
+        let Some((property, marker)) = half(&name) else {
+            joined.push((name, adapter));
+            continue;
+        };
+        let written = format!("({marker:?}.to_owned(), {})", adapter.delimited());
+        if let Some((.., halves)) = accessors.iter_mut().find(|(held, ..)| *held == property) {
+            halves.push(written);
+        } else {
+            accessors.push((property.clone(), joined.len(), vec![written]));
+            joined.push((format!("{METHOD_KEY_PREFIX}{property}"), adapter));
+        }
+    }
+    for (_, position, halves) in accessors {
+        if let Some((_, value)) = joined.get_mut(position) {
+            *value = RustExpr::chain(format!(
+                "SmeltUnknown::Object(SmeltObject::new(Vec::from([{}])))",
+                halves.join(", ")
+            ));
+        }
+    }
+    joined
 }
 
 /// Look up a MIR function by id.

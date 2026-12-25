@@ -75,17 +75,17 @@ fn main (FuncId(7)) -> None throws
     %10 = call fn6() -> bb1
   bb1:
     %5 = move %10
-    %11 = copy %5.field3
+    %11 = copy %5.field1
     %12 = call @console_log(move %11) -> bb2
   bb2:
     %13 = closure_call copy %5.field2(1.0)
     %14 = call @console_log(move %13) -> bb3
   bb3:
-    %15 = closure_call copy %5.field4()
+    %15 = closure_call copy %5.field7()
     %16 = call @console_log(move %15) -> bb4
   bb4:
-    %17 = closure_call copy %5.field5()
-    %18 = closure_call copy %5.field6()
+    %17 = closure_call copy %5.field3()
+    %18 = closure_call copy %5.field4()
     %19 = move %17 + move %18
     %20 = call @console_log(move %19) -> bb5
   bb5:

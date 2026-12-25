@@ -64,7 +64,7 @@ fn new (FuncId(3)) -> Ctx
   locals
     %0 user this: Ctx
   bb0:
-    %0 = struct0 {}
+    %0 = struct1 {}
     return move %0
 
 fn main (FuncId(4)) -> None
@@ -89,7 +89,7 @@ fn main (FuncId(4)) -> None
     %4 = call fn3() -> bb1
   bb1:
     %0 = move %4
-    %1 = copy %0.field6
+    %1 = copy %0.field3
     %6 = copy %1
     %7 = closure_call move %6("a", 301.0)
     %8 = move %1

@@ -867,7 +867,7 @@ mod reflection_family {
     fn structured_clone_is_deep_and_keeps_contents() {
         let inner = object(&[("n", SmeltUnknown::Number(1.0))]);
         let value = SmeltUnknown::Object(object(&[("inner", SmeltUnknown::Object(inner.clone()))]));
-        let clone = smelt_structured_clone(value.clone());
+        let clone = smelt_structured_clone(&value);
         assert!(structurally_equal(&value, &clone), "the clone has the same contents");
         assert!(!value.js_strict_eq(&clone), "the clone is another object");
         inner.insert("n".to_owned(), SmeltUnknown::Number(2.0));

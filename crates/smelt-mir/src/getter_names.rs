@@ -16,6 +16,10 @@
 //!
 //! A getter under a computed name or a symbol can answer any read. A number names
 //! only a getter whose name reads as one (`get 0() { … }`).
+//!
+//! A write runs a setter by the same names, or throws where there is only a getter,
+//! so it is asked about the names of both ([`GetterNames::accessors`]). There the
+//! getter that answers a field counts too: the write of its property throws.
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -28,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use smelt_hir::{
     Body, ExprId, ExprKind, Item, ItemId, Literal, Stmt, Symbol, Type, TypeId, TypeInterner,
 };
-use smelt_stdlib::runtime_symbols::markers::SMELT_GET;
+use smelt_stdlib::runtime_symbols::markers::{SMELT_GET, SMELT_SETTER};
 use smelt_stdlib::symbol_keys::is_symbol_storage_key;
 
 use crate::{Constant, LocalId, Operand, Place};
@@ -103,12 +107,27 @@ pub struct GetterNames {
 impl GetterNames {
     /// Those a record of `krate` can store.
     pub(crate) fn stored(krate: &smelt_hir::Crate) -> Self {
-        Spelled::stored(krate).resolve(krate)
+        Spelled::stored(krate, &GETTER).resolve(krate)
     }
 
-    /// Those a record of `krate` can store, or an instance of a class of it has.
+    /// The names of the getters and the setters a record of `krate` can store, or a
+    /// class of it declares.
+    pub(crate) fn accessors(krate: &smelt_hir::Crate) -> Self {
+        let mut found = Spelled::stored(krate, &ACCESSOR);
+        for item in &krate.items {
+            if let Item::Class(class) = item {
+                for member in &class.descriptors {
+                    found.add_symbol(krate, member.name);
+                }
+                found.add_static(krate, class, &[STATIC_GETTER, STATIC_SETTER]);
+            }
+        }
+        found.resolve(krate)
+    }
+
+    /// Those a record of `krate` can store, or a class of it or its instance has.
     pub(crate) fn declared(krate: &smelt_hir::Crate) -> Self {
-        let mut found = Spelled::stored(krate);
+        let mut found = Spelled::stored(krate, &GETTER);
         for item in &krate.items {
             if let Item::Class(class) = item {
                 for member in &class.descriptors {
@@ -116,12 +135,13 @@ impl GetterNames {
                         found.add_symbol(krate, member.name);
                     }
                 }
+                found.add_static(krate, class, &[STATIC_GETTER]);
             }
         }
         found.resolve(krate)
     }
 
-    /// Whether one of these getters can answer a read of `key`.
+    /// Whether one of these can answer a read of `key`, or a write of it.
     pub(crate) fn may_answer(&self, key: ReadKey) -> bool {
         self.has_computed
             || match key {
@@ -131,6 +151,22 @@ impl GetterNames {
             }
     }
 }
+
+/// A half of an accessor: its marker in a stored accessor, and its key in a property
+/// descriptor.
+type Half = (&'static str, &'static str);
+
+/// What makes a property one with a getter.
+const GETTER: [Half; 1] = [(SMELT_GET, "get")];
+
+/// What makes a property one with an accessor.
+const ACCESSOR: [Half; 2] = [(SMELT_GET, "get"), (SMELT_SETTER, "set")];
+
+/// What the name of a class's static getter starts with, before the property's.
+const STATIC_GETTER: &str = "__smelt_get_";
+
+/// What the name of a class's static setter starts with.
+const STATIC_SETTER: &str = "__smelt_set_";
 
 /// Getter names as the source spells them.
 #[derive(Debug, Default)]
@@ -142,18 +178,38 @@ struct Spelled {
 }
 
 impl Spelled {
-    /// Those a record of `krate` can store.
-    fn stored(krate: &smelt_hir::Crate) -> Self {
+    /// Those of the properties with one of `halves` a record of `krate` can store.
+    fn stored(krate: &smelt_hir::Crate, halves: &[Half]) -> Self {
         let mut found = Self::default();
         for body in &krate.bodies {
             for expr in &body.exprs {
-                found.add_stored(body, &expr.kind);
+                found.add_stored(body, &expr.kind, halves);
             }
         }
         for (_, field) in &krate.accessor_fields {
             found.add_symbol(krate, *field);
         }
         found
+    }
+
+    /// Adds the properties the static methods of `class` named with one of `halves`
+    /// answer or take: the class is an object too.
+    fn add_static(&mut self, krate: &smelt_hir::Crate, class: &smelt_hir::Class, halves: &[&str]) {
+        for item in &class.static_methods {
+            let method = usize::try_from(item.0)
+                .ok()
+                .and_then(|index| krate.items.get(index));
+            let Some(Item::Function(function)) = method else {
+                continue;
+            };
+            let name = function.name;
+            let spelled = krate.names.get(name).or_else(|| krate.symbols.source(name));
+            let property =
+                spelled.and_then(|text| halves.iter().find_map(|half| text.strip_prefix(half)));
+            if property.is_some() {
+                self.add(property);
+            }
+        }
     }
 
     /// Adds the name of `symbol`.
@@ -172,33 +228,32 @@ impl Spelled {
         }
     }
 
-    /// Adds the names under which the expression `kind` of `body` stores getters.
-    fn add_stored(&mut self, body: &Body, kind: &ExprKind) {
+    /// Adds the names under which the expression `kind` of `body` stores one of
+    /// `halves`.
+    fn add_stored(&mut self, body: &Body, kind: &ExprKind, halves: &[Half]) {
+        let is_stored = |id| halves.iter().any(|(marker, _)| has_key(body, id, marker));
         if let ExprKind::DefineProperties { descriptors, .. } = kind {
             let Some(entries) = literal_entries(body, *descriptors) else {
                 self.has_computed = true;
                 return;
             };
             for (key, descriptor) in entries {
-                if may_describe_getter(body, *descriptor) {
+                if may_describe(body, *descriptor, halves) {
                     self.add(literal_text(body, *key));
                 }
             }
         } else if let ExprKind::DictLit(entries) = kind {
             for (key, value) in entries {
-                if has_key(body, *value, SMELT_GET) {
+                if is_stored(*value) {
                     self.add(literal_text(body, *key));
                 }
             }
         } else if !matches!(
             kind,
             ExprKind::UnknownCast { .. } | ExprKind::TypeAssert { .. }
-        ) && kind
-            .child_exprs()
-            .into_iter()
-            .any(|child| has_key(body, child, SMELT_GET))
+        ) && kind.child_exprs().into_iter().any(is_stored)
         {
-            // The getter goes somewhere other than a property of a literal.
+            // It goes somewhere other than a property of a literal.
             self.has_computed = true;
         }
     }
@@ -293,12 +348,12 @@ fn has_key(body: &Body, id: ExprId, name: &str) -> bool {
     })
 }
 
-/// Whether the property descriptor `id` can have a `get`: every one can but a
-/// literal that spells its entries and has none of that name.
-fn may_describe_getter(body: &Body, id: ExprId) -> bool {
+/// Whether the property descriptor `id` can have one of `halves`: every one can but
+/// a literal that spells its entries and has none of their names.
+fn may_describe(body: &Body, id: ExprId, halves: &[Half]) -> bool {
     literal_entries(body, id).is_none_or(|entries| {
-        entries
-            .iter()
-            .any(|(key, _)| literal_text(body, *key).is_none_or(|text| text == "get"))
+        entries.iter().any(|(key, _)| {
+            literal_text(body, *key).is_none_or(|text| halves.iter().any(|(_, name)| *name == text))
+        })
     })
 }

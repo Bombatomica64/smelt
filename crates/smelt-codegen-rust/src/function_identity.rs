@@ -102,7 +102,10 @@ pub(crate) fn reference_object_id(context: &EmitContext, record: Symbol, handle:
             "{{ let smelt_cell = &{handle}.0; let smelt_id = smelt_cell.borrow().{FUNCTION_IDENTITY_FIELD}.object_id_or(smelt_cell); smelt_id }}"
         )
     } else {
-        format!("smelt_reference_object_identity(&{handle}.0)")
+        format!(
+            "smelt_reference_object_identity(&{})",
+            crate::structural_views::cases::shared_cell(context, record, handle)
+        )
     }
 }
 

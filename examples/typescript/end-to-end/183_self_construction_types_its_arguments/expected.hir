@@ -10,7 +10,7 @@ module examples/typescript/end-to-end/183_self_construction_types_its_arguments/
     %0 const a: App<String>
     %1 const b: App<String>
   exprs
-    #0: App<String> = new App<#17 = type 2>()
+    #0: App<String> = new App<#18 = type 2>()
     #1: App<String> = %0
     #2: fn() -> App<String> = #1.clone
     #3: App<String> = %0

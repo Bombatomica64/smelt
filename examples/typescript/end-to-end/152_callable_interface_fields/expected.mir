@@ -14,9 +14,9 @@ fn get (FuncId(0)) -> Float
     %4 temp: String
     %5 temp: Float
   bb0:
-    %2 = copy %0.field20 + 1.0
-    %0.field20 = move %2
-    %3 = dict_get copy %0.field12, move %1, _
+    %2 = copy %0.field8 + 1.0
+    %0.field8 = move %2
+    %3 = dict_get copy %0.field6, move %1, _
     %4 = move %3 ?? ""
     %5 = len move %4
     return move %5
@@ -30,7 +30,7 @@ fn set (FuncId(1)) -> None
     %4 temp: Map<String, String>
   bb0:
     %3 = primitive_cast_string move %2
-    %4 = dict_set copy %0.field12, move %1, move %3
+    %4 = dict_set copy %0.field6, move %1, move %3
     return undefined
 
 fn header (FuncId(2)) -> None
@@ -59,10 +59,10 @@ fn header (FuncId(2)) -> None
     %5 = copy %2 == undefined
     switch move %5 ? bb1 : bb2
   bb1:
-    %6 = dict_remove_key copy %0.field13, move %1
+    %6 = dict_remove_key copy %0.field7, move %1
     return undefined
   bb2:
-    %4 = dict_get copy %0.field13, copy %1, _
+    %4 = dict_get copy %0.field7, copy %1, _
     %8 = move %3?.field21
     %9 = primitive_cast_bool move %8
     switch move %9 ? bb3 : bb4
@@ -79,10 +79,10 @@ fn header (FuncId(2)) -> None
     %12 = move %4
     %13 = move %12 + ", "
     %15 = move %13 + move %19
-    %16 = dict_set copy %0.field13, move %1, move %15
+    %16 = dict_set copy %0.field7, move %1, move %15
     return undefined
   bb7:
-    %18 = dict_set copy %0.field13, move %1, move %19
+    %18 = dict_set copy %0.field7, move %1, move %19
     return undefined
 
 fn echo (FuncId(3)) -> String
@@ -113,12 +113,12 @@ fn new (FuncId(5)) -> Context
     %1 temp: Map<String, String>
     %2 temp: Map<String, String>
   bb0:
-    %0 = struct0 {}
+    %0 = struct5 {}
     %1 = {}
-    %0.field12 = move %1
+    %0.field6 = move %1
     %2 = {}
-    %0.field13 = move %2
-    %0.field20 = 0.0
+    %0.field7 = move %2
+    %0.field8 = 0.0
     return move %0
 
 fn main (FuncId(6)) -> None
@@ -183,20 +183,20 @@ fn main (FuncId(6)) -> None
   bb14:
     %17 = call fn2(copy %0, "x-two") -> bb15
   bb15:
-    %18 = dict_get copy %0.field13, "x-one", _
+    %18 = dict_get copy %0.field7, "x-one", _
     %19 = call @console_log(move %18) -> bb16
   bb16:
-    %20 = dict_contains_key copy %0.field13, "x-two", own
+    %20 = dict_contains_key copy %0.field7, "x-two", own
     %21 = call @console_log(move %20) -> bb17
   bb17:
-    %22 = dict_get copy %0.field13, "x-inner", _
+    %22 = dict_get copy %0.field7, "x-inner", _
     %23 = call @console_log(move %22) -> bb18
   bb18:
-    %1 = copy %0.field2
+    %1 = copy %0.field9
     %24 = closure_call move %1("a")
     %25 = call @console_log(move %24) -> bb19
   bb19:
-    %26 = call @console_log(copy %0.field20) -> bb20
+    %26 = call @console_log(copy %0.field8) -> bb20
   bb20:
     return undefined
 

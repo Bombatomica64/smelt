@@ -80,10 +80,10 @@ fn push (FuncId(7)) -> Float
     %3 temp: Float
     %4 temp: Float
   bb0:
-    %2 = copy %0.field11
+    %2 = copy %0.field8
     %3 = list_push copy %2, move %1
-    %0.field11 = store_back move %2
-    %4 = len copy %0.field11
+    %0.field8 = store_back move %2
+    %4 = len copy %0.field8
     return move %4
 
 fn new (FuncId(8)) -> Boxed<T>
@@ -93,7 +93,7 @@ fn new (FuncId(8)) -> Boxed<T>
   bb0:
     %0 = struct7 {}
     %1 = []
-    %0.field11 = move %1
+    %0.field8 = move %1
     return move %0
 
 fn main (FuncId(9)) -> None
@@ -154,7 +154,7 @@ fn main (FuncId(9)) -> None
     %12 = "declared subclass: " + move %11
     %13 = call @console_log(move %12) -> bb9
   bb9:
-    %14 = call fn8<#8 = type 5>() -> bb10
+    %14 = call fn8<#10 = type 5>() -> bb10
   bb10:
     %2 = move %14
     %15 = call fn7(copy %2, 7.0) -> bb11
@@ -162,7 +162,7 @@ fn main (FuncId(9)) -> None
     %16 = primitive_cast_string move %15
     %17 = "generic: " + move %16
     %18 = move %17 + " "
-    %19 = copy %2.field11
+    %19 = copy %2.field8
     %20 = primitive_cast_string copy %19[0.0]
     %21 = move %18 + move %20
     %22 = call @console_log(move %21) -> bb12

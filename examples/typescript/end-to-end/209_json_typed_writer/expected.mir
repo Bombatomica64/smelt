@@ -69,7 +69,7 @@ fn smelt_global_init__noted__1 (FuncId(3)) -> Todo
     %1 = 2.0
     %2 = "has a note"
     %3 = "lorenzo"
-    %5 = record_spread {Symbol(9): move %1, Symbol(10): copy %0.field10, Symbol(16): copy %0.field16, Symbol(11): move %3, Symbol(17): copy %0.field17, Symbol(18): copy %0.field18, Symbol(19): move %2} copies [] sources [copy %0]
+    %5 = record_spread {Symbol(3): move %1, Symbol(4): copy %0.field4, Symbol(5): copy %0.field5, Symbol(6): move %3, Symbol(7): copy %0.field7, Symbol(8): copy %0.field8, Symbol(20): move %2} copies [] sources [copy %0]
     return move %5
 
 fn smelt_global_init__cleared__2 (FuncId(4)) -> Todo
@@ -83,7 +83,7 @@ fn smelt_global_init__cleared__2 (FuncId(4)) -> Todo
     %0 = global_get #0
     %1 = 3.0
     %2 = undefined
-    %4 = record_spread {Symbol(9): move %1, Symbol(10): copy %0.field10, Symbol(16): copy %0.field16, Symbol(11): copy %0.field11, Symbol(17): copy %0.field17, Symbol(18): copy %0.field18, Symbol(19): move %2} copies [] sources [copy %0]
+    %4 = record_spread {Symbol(3): move %1, Symbol(4): copy %0.field4, Symbol(5): copy %0.field5, Symbol(6): copy %0.field6, Symbol(7): copy %0.field7, Symbol(8): copy %0.field8, Symbol(20): move %2} copies [] sources [copy %0]
     return move %4
 
 fn main (FuncId(5)) -> None
@@ -222,7 +222,7 @@ fn main (FuncId(5)) -> None
     %32 = {"name": "x\uDC00y", "weight": 2.0}
     %33 = {"name": "􏿿", "weight": 3.0}
     %3 = [move %31, move %32, move %33]
-    %4 = record_spread {Symbol(9): copy %0.field9, Symbol(10): move %1, Symbol(16): copy %0.field16, Symbol(11): move %2, Symbol(17): move %3, Symbol(18): copy %0.field18} copies [Symbol(19): copy %0] sources [copy %0]
+    %4 = record_spread {Symbol(3): copy %0.field3, Symbol(4): move %1, Symbol(5): copy %0.field5, Symbol(6): move %2, Symbol(7): move %3, Symbol(8): copy %0.field8} copies [Symbol(20): copy %0] sources [copy %0]
     %36 = json_stringify move %4
     %37 = call @console_log(move %36) -> bb4
   bb4:
@@ -316,25 +316,25 @@ fn main (FuncId(5)) -> None
     %96 = json_stringify copy %17
     %97 = call @console_log(move %96) -> bb24
   bb24:
-    %98 = call fn1<#7 = type 22>(move %17) -> bb25
+    %98 = call fn1<#16 = type 22>(move %17) -> bb25
   bb25:
     %99 = call @console_log(move %98) -> bb26
   bb26:
     %100 = global_get #0
-    %101 = call fn1<#7 = type 0>(move %100) -> bb27
+    %101 = call fn1<#16 = type 0>(move %100) -> bb27
   bb27:
     %102 = call @console_log(move %101) -> bb28
   bb28:
-    %103 = call fn1<#7 = type 19>(move %12) -> bb29
+    %103 = call fn1<#16 = type 19>(move %12) -> bb29
   bb29:
     %104 = call @console_log(move %103) -> bb30
   bb30:
     %105 = -0.0
-    %106 = call fn1<#7 = type 1>(move %105) -> bb31
+    %106 = call fn1<#16 = type 1>(move %105) -> bb31
   bb31:
     %107 = call @console_log(move %106) -> bb32
   bb32:
-    %108 = call fn1<#7 = type 2>("\uD83D") -> bb33
+    %108 = call fn1<#16 = type 2>("\uD83D") -> bb33
   bb33:
     %109 = call @console_log(move %108) -> bb34
   bb34:

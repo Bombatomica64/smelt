@@ -33,7 +33,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Union(items)) => {
                 let remaining = items
                     .into_iter()
-                    .filter(|item| !self.type_matches_typeof(*item, kind))
+                    .filter(|item| !self.type_always_answers_typeof(*item, kind))
                     .collect::<Vec<_>>();
                 match remaining.as_slice() {
                     [] => None,
@@ -55,7 +55,7 @@ impl ModuleBuilder<'_> {
                 ))
             }
             Some(Type::Optional(item, _)) if kind == "undefined" => Some(item),
-            Some(_) if self.type_matches_typeof(resolved_ty, kind) => None,
+            Some(_) if self.type_always_answers_typeof(resolved_ty, kind) => None,
             Some(_) => Some(resolved_ty),
             None => None,
         }
@@ -89,11 +89,64 @@ impl ModuleBuilder<'_> {
             Some(Type::None(smelt_hir::Absence::Undefined)) => kind == "undefined",
             Some(Type::None(smelt_hir::Absence::Null)) => kind == "object",
             Some(Type::Optional(..)) => matches!(kind, "undefined" | "object"),
-            Some(concrete) => concrete
-                .runtime_kind()
-                .is_some_and(|actual| actual.typeof_name() == kind),
+            Some(concrete) => {
+                concrete
+                    .runtime_kind()
+                    .is_some_and(|actual| actual.typeof_name() == kind)
+                    || (kind == "function" && self.may_be_a_class(resolved_ty))
+            }
             None => false,
         }
+    }
+
+    /// Whether the union arm `ty` can be left out where `typeof` is not `kind`:
+    /// it can answer `kind`, and is no interface a class can be seen through,
+    /// which answers `"object"` or `"function"`.
+    fn type_always_answers_typeof(&self, ty: smelt_hir::TypeId, kind: &str) -> bool {
+        self.type_matches_typeof(ty, kind) && !self.may_be_a_class(ty)
+    }
+
+    /// Whether a value of `ty` can be a class: `ty` is an interface, and a class of the
+    /// program has static properties ([`crate::has_static_properties`]).
+    pub(in crate::lowering) fn may_be_a_class(&self, ty: smelt_hir::TypeId) -> bool {
+        self.ctx.has_static_properties
+            && matches!(self.ctx.krate.types.get(ty), Some(&Type::Class { name, .. })
+                if self.find_class(name).is_none() && self.find_interface(name).is_some())
+    }
+
+    /// The type of the local `name` where `typeof` of it is `kind`, when one of its
+    /// arms can be a class. Such an arm answers `"object"` and `"function"`, so
+    /// neither test says more of it than its interface does.
+    fn typeof_arms_with_a_class(
+        &mut self,
+        name: &str,
+        kind: &str,
+        body: &Body,
+    ) -> Option<smelt_hir::TypeId> {
+        let local = self.scope.lookup(name)?;
+        let held = self
+            .narrowed_type(name)
+            .unwrap_or_else(|| Self::local_ty(body, local));
+        let (present, _, null) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, held);
+        let arms = match self.ctx.krate.types.get(present) {
+            Some(Type::Union(items)) => items.clone(),
+            _ => vec![present],
+        };
+        if !arms.iter().any(|arm| self.may_be_a_class(*arm)) {
+            return None;
+        }
+        let retained = arms
+            .into_iter()
+            .filter(|arm| self.typeof_any_kind(*arm) || self.type_matches_typeof(*arm, kind))
+            .collect();
+        let kept = self.intern_filtered_union(retained)?;
+        Some(smelt_hir::type_normalize::rebuild_optional(
+            &mut self.ctx.krate.types,
+            kept,
+            false,
+            null && kind == "object",
+        ))
     }
 
     /// Whether a value of `ty` may answer ANY `typeof` kind: an erased value,
@@ -184,6 +237,11 @@ impl ModuleBuilder<'_> {
         kind: &str,
         body: &Body,
     ) -> Option<(String, smelt_hir::TypeId)> {
+        if matches!(kind, "object" | "function")
+            && let Some(kept) = self.typeof_arms_with_a_class(name, kind, body)
+        {
+            return Some((name.to_owned(), kept));
+        }
         let ty = match kind {
             "boolean" => self.ctx.krate.types.intern(Type::Bool),
             "number" => self.ctx.krate.types.intern(Type::Float),

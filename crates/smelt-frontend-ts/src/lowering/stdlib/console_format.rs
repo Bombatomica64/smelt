@@ -13,7 +13,7 @@ use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::expr::array_literals::SpreadPiece;
 use crate::lowering::spread_arguments::CallArg;
-use crate::lowering::to_primitive::PrimitiveHint;
+use crate::lowering::to_primitive::{OwnConversion, PrimitiveHint};
 use smelt_hir::{
     BinOp, Body, ConsoleDirective, Expr, ExprId, ExprKind, Literal, PrimitiveCastOp, Span, Type,
     TypeId,
@@ -323,7 +323,12 @@ impl ModuleBuilder<'_> {
         let is_number = self.is_numeric_like_type(ty);
         match directive {
             ConsoleDirective::Text if is_text => value,
-            ConsoleDirective::Text if self.own_conversion(ty, PrimitiveHint::String).is_some() => {
+            // The text of an object that only names itself is its inspection.
+            ConsoleDirective::Text
+                if self
+                    .own_conversion(ty, PrimitiveHint::String)
+                    .is_some_and(|own| !matches!(own, OwnConversion::Tag { .. })) =>
+            {
                 let primitive = self.string_conversion_operand(value, span.start, span.end, body);
                 if Self::expr_ty(body, primitive) == string_ty {
                     primitive

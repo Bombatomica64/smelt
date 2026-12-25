@@ -4,6 +4,7 @@
 use super::call::RenderedCall;
 use super::*;
 use crate::rust::RustExpr;
+use crate::structural_views::instance_of::{Tested, test_text};
 use smelt_hir::UnknownKind;
 
 /// One union arm that can hold an instance of the class a test names.
@@ -70,7 +71,15 @@ impl FunctionEmitter<'_> {
         class: Symbol,
     ) -> Result<RustExpr, EmitError> {
         let mut value_ty = self.operand_ty(operand)?;
-        let mut value = self.operand_expr(operand)?;
+        let present = smelt_hir::type_normalize::peel_optional(&self.mir.types, value_ty).0;
+        let is_view = matches!(self.mir.types.get(present), Some(Type::Class { name, .. })
+            if self.context.structural_views().is_target(*name));
+        // The class of an object behind a view is asked without another handle on it.
+        let mut value = if is_view {
+            self.operand_borrow_expr(operand)?
+        } else {
+            self.operand_expr(operand)?
+        };
         while let Some(&Type::Optional(inner, _)) = self.mir.types.get(value_ty)
             && matches!(self.mir.types.get(inner), Some(Type::Optional(..)))
         {
@@ -89,6 +98,9 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let class_name = self.symbol_name(class)?;
         if let Some(check) = self.union_instance_of_expr(value, value_ty, class)? {
+            return Ok(check);
+        }
+        if let Some(check) = self.viewed_instance_of_expr(value, value_ty, class)? {
             return Ok(check);
         }
         if let Some(check) = self.root_instance_of_expr(value, value_ty, class)? {
@@ -187,6 +199,32 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::path("false"));
         }
         self.host_instance_of_expr(value, class, value_ty, class_name)
+    }
+
+    /// `value instanceof C` for a handle of a view, which the object behind it
+    /// answers ([`crate::structural_views::instance_of`]). `None` for any other
+    /// value, and where no object behind the view passes.
+    fn viewed_instance_of_expr(
+        &self,
+        value: &RustExpr,
+        value_ty: TypeId,
+        class: Symbol,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(&Type::Class { name, .. }) = self.mir.types.get(value_ty) else {
+            return Ok(None);
+        };
+        if !self.context.structural_views().is_target(name) {
+            return Ok(None);
+        }
+        let is_instance = |held| self.class_extends_or_equals(held, class);
+        let tested = if self.symbol_name(class)? == "Function" && !self.mir.has_class(class) {
+            Tested::Function
+        } else {
+            Tested::Instance(&is_instance)
+        };
+        let handle = value.tight();
+        let test = test_text(self.mir, self.context, (handle.as_ref(), name), tested)?;
+        Ok(test.map(RustExpr::atom))
     }
 
     /// `value instanceof Object` and `value instanceof Function`, the two classes

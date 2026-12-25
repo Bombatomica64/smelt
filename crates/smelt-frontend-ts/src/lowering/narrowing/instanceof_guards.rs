@@ -1,6 +1,7 @@
 //! Flow narrowing from `instanceof`: which union arms a class test keeps on each
 //! branch of the guard.
 
+use crate::context::DeclaredInterface;
 use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::Expression;
 use oxc::syntax::operator::BinaryOperator;
@@ -74,14 +75,12 @@ impl ModuleBuilder<'_> {
         // concrete thing is not made into something else by an `instanceof`
         // test: that is either a tautology or dead code, and rewriting its type
         // would discard what the source said it was.
-        // A class local tested against one of its SUBCLASSES narrows to the
-        // subclass: `s: Shape` with `s instanceof Rect` holds a `Rect` in the
-        // true branch, the downcast TypeScript itself performs. (A test
-        // against the class itself or an unrelated class still narrows
-        // nothing.)
-        if let Some(Type::Class { name: base, .. }) = self.ctx.krate.types.get(ty).cloned()
-            && let Some(narrowed) = self.subclass_instance_type(base, class_name)
-        {
+        // A local tested against a class below its type narrows to that class:
+        // `s: Shape` with `s instanceof Rect` holds a `Rect` in the true branch,
+        // the downcast TypeScript itself performs, whether `Shape` is a base
+        // class or an interface `Rect` has the members of. (A test against the
+        // class itself or an unrelated class still narrows nothing.)
+        if let Some(narrowed) = self.narrowed_instance_type(ty, class_name) {
             return Some((local_name.to_owned(), narrowed));
         }
         if !matches!(self.ctx.krate.types.get(ty), Some(Type::Unknown)) {
@@ -96,48 +95,152 @@ impl ModuleBuilder<'_> {
     }
 
     /// The instance type of the class named `class_name` when it is a
-    /// non-generic STRICT subclass of the class `base`, else `None`.
+    /// non-generic class [below](Self::is_narrower_class) the type `held`.
     ///
-    /// A generic subclass is left alone: its type arguments would have to be
-    /// recovered from the base's, which this guard does not attempt.
-    fn subclass_instance_type(
+    /// A generic class is left alone: its type arguments would have to be
+    /// recovered from the held type's, which this guard does not attempt.
+    fn narrowed_instance_type(
         &mut self,
-        base: smelt_hir::Symbol,
+        held: smelt_hir::TypeId,
         class_name: &str,
     ) -> Option<smelt_hir::TypeId> {
-        let item = self.classes.item(class_name)?;
-        let Some(smelt_hir::Item::Class(target)) =
-            self.ctx.krate.items.get(usize::try_from(item.0).ok()?)
-        else {
-            return None;
-        };
-        if !target.type_params.is_empty() || target.name == base {
-            return None;
-        }
-        let target_name = target.name;
-        let mut current = target.base;
-        let mut seen = std::collections::HashSet::new();
-        while let Some(symbol) = current {
-            if symbol == base {
-                return Some(self.ctx.krate.types.intern(Type::Class {
-                    name: target_name,
-                    args: Vec::new(),
-                }));
-            }
-            if !seen.insert(symbol) {
+        let name = self.tested_class(class_name)?;
+        let instance = self.ctx.krate.types.intern(Type::Class {
+            name,
+            args: Vec::new(),
+        });
+        self.is_narrower_class(held, instance).then_some(instance)
+    }
+
+    /// The non-generic class the name `class_name` stands for, whether it is
+    /// lowered already or declared further down or in a module that lowers later.
+    fn tested_class(&mut self, class_name: &str) -> Option<smelt_hir::Symbol> {
+        if let Some(item) = self.classes.item(class_name) {
+            let smelt_hir::Item::Class(target) =
+                self.ctx.krate.items.get(usize::try_from(item.0).ok()?)?
+            else {
                 return None;
-            }
-            current = self
-                .ctx
-                .krate
-                .items
-                .iter()
-                .find_map(|candidate| match candidate {
-                    smelt_hir::Item::Class(class) if class.name == symbol => Some(class.base),
-                    _ => None,
-                })?;
+            };
+            return target.type_params.is_empty().then_some(target.name);
         }
-        None
+        if self.scope.lookup(class_name).is_some() {
+            return None;
+        }
+        let name = self.resolve_type_reference_symbol(class_name);
+        let generic = self
+            .ctx
+            .class_type_params
+            .get(&name)
+            .is_some_and(|params| !params.is_empty());
+        (!generic && self.is_declared_class(name)).then_some(name)
+    }
+
+    /// Whether `name` is a class the program declares, lowered yet or not.
+    fn is_declared_class(&self, name: smelt_hir::Symbol) -> bool {
+        self.find_class(name).is_some() || self.ctx.declared_class_members.contains_key(&name)
+    }
+
+    /// Whether the class `class`, or one it extends, spells the instance member
+    /// `member`, whose type may not be known yet.
+    fn class_spells_member(&self, class: smelt_hir::Symbol, member: smelt_hir::Symbol) -> bool {
+        let mut next = Some(class);
+        // A chain is finite, but a malformed one must not loop.
+        for _ in 0..64_u32 {
+            let Some(name) = next else {
+                return false;
+            };
+            let spelled = self.ctx.declared_class_members.get(&name);
+            if spelled.is_some_and(|members| members.contains(&member)) {
+                return true;
+            }
+            next = self.declared_base(name).map(|(base, _)| base);
+        }
+        false
+    }
+
+    /// Whether `instance` is a class whose instances a value of the record type
+    /// `held` can be without `held` saying so: a strict subclass of the class
+    /// `held`, or a class with the members the interface `held` requires.
+    pub(in crate::lowering) fn is_narrower_class(
+        &mut self,
+        held: smelt_hir::TypeId,
+        instance: smelt_hir::TypeId,
+    ) -> bool {
+        let types = &self.ctx.krate.types;
+        let (Some(&Type::Class { name: wide, .. }), Some(&Type::Class { name: class, .. })) =
+            (types.get(held), types.get(instance))
+        else {
+            return false;
+        };
+        if wide == class || !self.is_declared_class(class) {
+            return false;
+        }
+        if self.is_declared_class(wide) {
+            return self.is_class_below(instance, wide);
+        }
+        self.has_required_members(instance, wide)
+    }
+
+    /// Whether the class type `instance` has every member the interface
+    /// `interface`, or one it extends, requires.
+    fn has_required_members(
+        &mut self,
+        instance: smelt_hir::TypeId,
+        interface: smelt_hir::Symbol,
+    ) -> bool {
+        let Some(&Type::Class { name: class, .. }) = self.ctx.krate.types.get(instance) else {
+            return false;
+        };
+        let mut seen = std::collections::HashSet::new();
+        let mut pending = vec![interface];
+        let mut required = Vec::new();
+        while let Some(name) = pending.pop() {
+            if !seen.insert(name) {
+                continue;
+            }
+            let Some(asked) = self.interface_asks(name) else {
+                return false;
+            };
+            if asked.asks_more {
+                return false;
+            }
+            required.extend(asked.required);
+            pending.extend(asked.parents);
+        }
+        let records = self.ctx.krate.erasures.len();
+        let has_all = required.into_iter().all(|member| {
+            self.class_spells_member(class, member)
+                || matches!(
+                    self.declared_class_member_type(instance, class, &[], member),
+                    Ok(Some(_))
+                )
+        });
+        self.ctx.krate.erasures.truncate(records);
+        has_all
+    }
+
+    /// What the interface `name` itself asks of a value, lowered or not. `None`
+    /// when the program declares no such interface.
+    fn interface_asks(&self, name: smelt_hir::Symbol) -> Option<DeclaredInterface> {
+        let Some(lowered) = self.find_interface(name) else {
+            return self.ctx.declared_interfaces.get(&name).cloned();
+        };
+        Some(DeclaredInterface {
+            required: lowered
+                .fields
+                .iter()
+                .filter(|field| !field.optional)
+                .map(|field| field.name)
+                .collect(),
+            parents: self
+                .interfaces
+                .extends(name)
+                .into_iter()
+                .flatten()
+                .map(|parent| parent.parent)
+                .collect(),
+            asks_more: self.interfaces.index_value(name).is_some(),
+        })
     }
 
     /// Whether every value of the union arm `member` is an instance of `class_name`:

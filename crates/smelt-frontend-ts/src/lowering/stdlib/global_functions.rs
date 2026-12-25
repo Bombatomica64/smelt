@@ -128,7 +128,8 @@ impl ModuleBuilder<'_> {
             return false;
         };
         match found {
-            Type::Function(_) => true,
+            // Only the running program knows what an erased value holds.
+            Type::Function(_) | Type::Unknown => true,
             Type::Class { .. } => {
                 let span = self.erasure_anchor;
                 let records_before = self.ctx.krate.erasures.len();

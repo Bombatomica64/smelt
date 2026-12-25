@@ -216,6 +216,11 @@ impl FunctionEmitter<'_> {
                 field,
                 value: written,
             } => self.accessor_set_expr(receiver, *field, written),
+            Rvalue::KeyedAccessorSet {
+                receiver,
+                key,
+                value: written,
+            } => self.keyed_accessor_set_expr(receiver, key, written),
             Rvalue::RequirePromiseReceiver { builtin } => Ok(RustExpr::chain(format!(
                 "smelt_require_promise_receiver(&{this}, {builtin:?})",
                 this = self.this_read_text()

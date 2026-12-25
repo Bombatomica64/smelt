@@ -196,6 +196,14 @@ impl FunctionEmitter<'_> {
             return Ok(Some(adapter));
         }
         let Some(adapted_fields) = self.structural_record_adapter_fields(source, target) else {
+            // The fields do not pair up (`Cat` has no `age`, which `Named` leaves
+            // optional), but the object behind the view can still be a `Cat`.
+            if let Some(downcast) = self.structural_view_downcast_expr(source, target)? {
+                return Ok(Some(RustExpr::atom(format!(
+                    "{{ let smelt_struct_value = {value_text}; {downcast}.expect(\"a narrowed value is an instance of its narrowed class\") }}",
+                    value_text = value_text.cloned_value().tight()
+                ))));
+            }
             return Ok(self.sibling_cast_expr(source, target));
         };
         let Some(Type::Class { name, args }) = self.mir.types.get(target) else {
@@ -435,8 +443,8 @@ impl FunctionEmitter<'_> {
                 *name,
                 &field_text,
             )?;
-            let mut copied =
-                format!("{target_name}(::std::rc::Rc::new(::std::cell::RefCell::new({inner})))");
+            let cell = crate::structural_views::cases::new_cell(self.context, *name, &inner)?;
+            let mut copied = format!("{target_name}({cell})");
             if let Some(carried) = extras.as_ref().filter(|_| {
                 crate::json_extras::storage(self.mir, self.context, *name)
                     == Some(crate::json_extras::ExtrasStorage::OpenShape)
@@ -960,9 +968,8 @@ impl FunctionEmitter<'_> {
                 *name,
                 &field_text,
             )?;
-            let rebuild = RustExpr::atom(target_name.clone()).postfix(format!(
-                "(::std::rc::Rc::new(::std::cell::RefCell::new({inner})))"
-            ));
+            let cell = crate::structural_views::cases::new_cell(self.context, *name, &inner)?;
+            let rebuild = RustExpr::atom(target_name.clone()).postfix(format!("({cell})"));
             // Only an erased-valued `SmeltRecord` view can share an erased
             // object's store; a concretely typed dictionary never carries one.
             let body = if source_is_erased && self.dict_uses_smelt_record(source_key) {
@@ -976,7 +983,7 @@ impl FunctionEmitter<'_> {
                         object: "smelt_record_map",
                         adopts: self.context.is_live_record(*name),
                     }
-                    .convert_expr(self.mir, &target_name, &inner)
+                    .convert_expr(self.mir, &target_name, &inner)?
                 } else {
                     crate::reference_origin::keeping_strays(
                         self.mir,

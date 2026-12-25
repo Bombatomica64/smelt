@@ -166,7 +166,7 @@ fn smelt_erased_to_primitive(value: SmeltUnknown, hint: &str) -> SmeltUnknown {
 // @smelt:end
 /// JavaScript `ToString` of an erased object: the string of the primitive it
 /// converts itself to, the text of an error (`name: message`, or the half that
-/// is not empty), or `[object Object]`.
+/// is not empty), or its tag (`[object Object]`).
 //~
 //~ A `String`, `Number` or `Boolean` object has the text of its primitive.
 //~
@@ -198,7 +198,7 @@ fn smelt_erased_object_to_string(object: &SmeltObject) -> String {
 // @smelt:if boxed_primitives
     if let Some(primitive) = smelt_boxed_primitive(object) { return smelt_erased_to_js_string(&primitive).to_string(); }
 // @smelt:end
-    "[object Object]".to_owned()
+    smelt_object_to_string_tag(&SmeltUnknown::Object(object.clone()))
 }
 
 /// The callable an erased value holds, if it is one.
