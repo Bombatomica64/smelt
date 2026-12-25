@@ -322,6 +322,29 @@ enum Adoption {
     OrThrow,
 }
 
+/// The types of the class methods' parameters that hold their data in a
+/// container ([`holds_copied_container`]).
+pub(crate) fn method_containers(mir: &Mir) -> impl Iterator<Item = TypeId> {
+    mir.functions
+        .iter()
+        .filter(|function| is_class_method(function))
+        .flat_map(|function| {
+            function
+                .params
+                .iter()
+                .filter_map(|param| local_decl(function, *param).map(|local| local.ty))
+        })
+        .filter(|ty| holds_copied_container(mir, *ty, &mut HashSet::new()))
+}
+
+/// Whether `function` is an instance or a static method of a class.
+const fn is_class_method(function: &MirFunction) -> bool {
+    matches!(
+        function.origin,
+        HirOrigin::ClassMethod { .. } | HirOrigin::ClassStaticMethod { .. }
+    )
+}
+
 /// Whether some class method's adapter adopts an argument's containers ([`adoption`]).
 ///
 /// Only a call of an erased value runs an adapter with an argument.
@@ -329,15 +352,13 @@ pub(crate) fn program_adopts_arguments(mir: &Mir, context: &EmitContext) -> bool
     context.demand().has(Need::Unknown)
         && crate::emitter::live_view::hands_to_erased_calls(mir, |_| true)
         && mir.functions.iter().any(|function| {
-            matches!(
-                function.origin,
-                HirOrigin::ClassMethod { .. } | HirOrigin::ClassStaticMethod { .. }
-            ) && function.params.iter().enumerate().any(|(index, param)| {
-                local_decl(function, *param).is_some_and(|local| {
-                    param_can_cross(mir, context, function, index, local.ty)
-                        && adoption(mir, context, function, index, local.ty).is_some()
+            is_class_method(function)
+                && function.params.iter().enumerate().any(|(index, param)| {
+                    local_decl(function, *param).is_some_and(|local| {
+                        param_can_cross(mir, context, function, index, local.ty)
+                            && adoption(mir, context, function, index, local.ty).is_some()
+                    })
                 })
-            })
         })
 }
 
