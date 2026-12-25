@@ -67,8 +67,14 @@ fn lower_checked(
 ) -> Result<Result<Vec<ModuleId>, Vec<SmeltError>>, String> {
     let inputs = files
         .iter()
-        .map(|(path, source)| smelt_ts_types::SourceInput::new(*path, *source))
-        .collect();
+        .map(|(path, source)| {
+            // The transpiler locates each file absolutely, which is how lowering
+            // recognizes a declaration of the module itself.
+            let location = std::path::absolute(path).map_err(|error| error.to_string())?;
+            Ok(smelt_ts_types::SourceInput::new(*path, *source)
+                .located_at(location.display().to_string()))
+        })
+        .collect::<Result<_, String>>()?;
     let facts = smelt_ts_types::analyze(inputs).map_err(|error| error.to_string())?;
     Ok(files
         .iter()

@@ -4,9 +4,10 @@
 use std::collections::HashSet;
 
 use super::super::ModuleBuilder;
+use crate::context::DeclaredInterface;
 use oxc::ast::ast::{
     BindingPattern, Class, ClassElement, Declaration, Expression, FormalParameter,
-    IdentifierReference, MethodDefinitionKind, Program, PropertyKey, Statement,
+    IdentifierReference, MethodDefinitionKind, Program, PropertyKey, Statement, TSSignature,
 };
 use oxc::ast_visit::Visit;
 use oxc::span::{GetSpan, Span};
@@ -19,6 +20,7 @@ impl ModuleBuilder<'_> {
     /// can type method calls before the class's runtime item is lowered.
     pub(in crate::lowering) fn predeclare_class_method_fields(&mut self, program: &Program<'_>) {
         for statement in &program.body {
+            self.record_declared_interface(statement);
             let class = match statement {
                 Statement::ClassDeclaration(class) => Some(class),
                 Statement::ExportDeclaration(export) => match &export.declaration {
@@ -195,6 +197,56 @@ impl ModuleBuilder<'_> {
         if fields.len() > known {
             self.types.set_alias_fields(name, fields);
         }
+    }
+
+    /// Record what the interface `statement` declares, if it does, asks of a value.
+    /// Declarations of one name merge.
+    fn record_declared_interface(&mut self, statement: &Statement<'_>) {
+        let declaration = match statement {
+            Statement::ExportDeclaration(export) => Some(&export.declaration),
+            other => other.as_declaration(),
+        };
+        let Some(Declaration::TSInterfaceDeclaration(interface)) = declaration else {
+            return;
+        };
+        let mut declared = DeclaredInterface::default();
+        for member in &interface.body.body {
+            let (key, optional) = match member {
+                TSSignature::TSPropertySignature(property) => (&property.key, property.optional),
+                TSSignature::TSMethodSignature(method) => (&method.key, method.optional),
+                _ => {
+                    declared.asks_more = true;
+                    continue;
+                }
+            };
+            if optional {
+                continue;
+            }
+            if self.is_resolvable_property_key(key)
+                && let Ok(member) = self.property_key_symbol(key)
+            {
+                declared.required.insert(member);
+            } else {
+                declared.asks_more = true;
+            }
+        }
+        for heritage in &interface.extends {
+            match heritage.type_name.get_identifier_reference() {
+                Some(parent) => {
+                    let parent = self.resolve_type_reference_symbol(parent.name.as_str());
+                    declared.parents.insert(parent);
+                }
+                None => declared.asks_more = true,
+            }
+        }
+        let name = interface.id.name.as_str();
+        let name = self
+            .module_qualified_type_name(name)
+            .unwrap_or_else(|| self.intern_type_name(name));
+        let known = self.ctx.declared_interfaces.entry(name).or_default();
+        known.required.extend(declared.required);
+        known.parents.extend(declared.parents);
+        known.asks_more |= declared.asks_more;
     }
 
     /// Record that `name` is a class, and the instance members it spells.

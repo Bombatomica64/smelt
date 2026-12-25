@@ -1,6 +1,7 @@
 //! Flow narrowing from `instanceof`: which union arms a class test keeps on each
 //! branch of the guard.
 
+use crate::context::DeclaredInterface;
 use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::Expression;
 use oxc::syntax::operator::BinaryOperator;
@@ -197,26 +198,14 @@ impl ModuleBuilder<'_> {
             if !seen.insert(name) {
                 continue;
             }
-            let Some(declared) = self.find_interface(name) else {
+            let Some(asked) = self.interface_asks(name) else {
                 return false;
             };
-            required.extend(
-                declared
-                    .fields
-                    .iter()
-                    .filter(|field| !field.optional)
-                    .map(|field| field.name),
-            );
-            if self.interfaces.index_value(name).is_some() {
+            if asked.asks_more {
                 return false;
             }
-            pending.extend(
-                self.interfaces
-                    .extends(name)
-                    .into_iter()
-                    .flatten()
-                    .map(|parent| parent.parent),
-            );
+            required.extend(asked.required);
+            pending.extend(asked.parents);
         }
         let records = self.ctx.krate.erasures.len();
         let has_all = required.into_iter().all(|member| {
@@ -228,6 +217,30 @@ impl ModuleBuilder<'_> {
         });
         self.ctx.krate.erasures.truncate(records);
         has_all
+    }
+
+    /// What the interface `name` itself asks of a value, lowered or not. `None`
+    /// when the program declares no such interface.
+    fn interface_asks(&self, name: smelt_hir::Symbol) -> Option<DeclaredInterface> {
+        let Some(lowered) = self.find_interface(name) else {
+            return self.ctx.declared_interfaces.get(&name).cloned();
+        };
+        Some(DeclaredInterface {
+            required: lowered
+                .fields
+                .iter()
+                .filter(|field| !field.optional)
+                .map(|field| field.name)
+                .collect(),
+            parents: self
+                .interfaces
+                .extends(name)
+                .into_iter()
+                .flatten()
+                .map(|parent| parent.parent)
+                .collect(),
+            asks_more: self.interfaces.index_value(name).is_some(),
+        })
     }
 
     /// Whether every value of the union arm `member` is an instance of `class_name`:

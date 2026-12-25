@@ -242,6 +242,18 @@ pub struct QualifiedExport {
     pub name: String,
 }
 
+/// What an interface asks of a value, by names alone.
+#[derive(Debug, Clone, Default)]
+pub struct DeclaredInterface {
+    /// The members it requires itself.
+    pub required: std::collections::HashSet<smelt_hir::Symbol>,
+    /// The interfaces it extends.
+    pub parents: std::collections::HashSet<smelt_hir::Symbol>,
+    /// Whether it asks for more than names tell: an index, call or construct
+    /// signature, or a parent that is no plain name.
+    pub asks_more: bool,
+}
+
 /// A crate-wide table of facts about exported names, keyed by [`QualifiedExport`].
 pub type ExportTable<V> = Published<HashMap<QualifiedExport, V>>;
 
@@ -600,6 +612,9 @@ pub struct HirCtx {
     /// yet (`lives = count()`), so this also tells which names are classes.
     pub(crate) declared_class_members:
         HashMap<smelt_hir::Symbol, std::collections::HashSet<smelt_hir::Symbol>>,
+    /// What each interface declaration asks of a value, recorded before any
+    /// interface lowers: a module of an import cycle may need it first.
+    pub(crate) declared_interfaces: HashMap<smelt_hir::Symbol, DeclaredInterface>,
     /// What a method's `this is T` or `asserts this is T` proves of its receiver:
     /// `T`, by class, method and whether it asserts.
     pub receiver_predicates: HashMap<(smelt_hir::Symbol, smelt_hir::Symbol, bool), TypeId>,
@@ -930,6 +945,7 @@ impl HirCtx {
             class_constructor_params: HashMap::new(),
             class_bases: HashMap::new(),
             declared_class_members: HashMap::new(),
+            declared_interfaces: HashMap::new(),
             receiver_predicates: HashMap::new(),
             this_members: HashMap::new(),
             derived_records: HashMap::new(),
