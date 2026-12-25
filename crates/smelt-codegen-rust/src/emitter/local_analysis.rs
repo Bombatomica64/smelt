@@ -796,16 +796,20 @@ impl FunctionEmitter<'_> {
                 .blocks
                 .iter()
                 .flat_map(|block| &block.statements)
-                .filter_map(|statement| match statement {
-                    Statement::Assign {
+                .filter_map(|statement| {
+                    if let Statement::Assign {
                         dest,
                         value:
                             Rvalue::AccessorFunction {
                                 half: smelt_hir::AccessorHalf::Get,
                                 ..
                             },
-                    } => Some(*dest),
-                    _ => None,
+                    } = statement
+                    {
+                        Some(*dest)
+                    } else {
+                        None
+                    }
                 })
                 .collect()
         });

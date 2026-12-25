@@ -207,7 +207,7 @@ fn an_accessor_behind_an_interface_is_guarded() {
         ))
     };
     let read = source("Has", "try { return h.n; } catch { return 0; }");
-    assert!(matches!(guarded(&read)[..], [read] if is_read(read)));
+    assert!(matches!(guarded(&read)[..], [check] if is_read(check)));
     let written = source("Has", "try { h.n = 2; } catch { return 0; } return 1;");
     assert!(matches!(
         guarded(&written)[..],

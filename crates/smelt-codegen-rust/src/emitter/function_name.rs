@@ -475,13 +475,18 @@ impl FunctionEmitter<'_> {
         }
         let reads_bound = parts.iter().any(|part| part.contains("smelt_function)"));
         let record = self.finish_record_literal(*class, args.len(), target, parts)?;
-        Ok(Some(match value {
-            FunctionValue::Text(text) if reads_bound => RustExpr::atom(format!(
-                "{{ let smelt_function = {}; {} }}",
-                text.cloned_value().delimited(),
-                record.delimited()
-            )),
-            _ => record,
-        }))
+        Ok(Some(
+            if let FunctionValue::Text(text) = value
+                && reads_bound
+            {
+                RustExpr::atom(format!(
+                    "{{ let smelt_function = {}; {} }}",
+                    text.cloned_value().delimited(),
+                    record.delimited()
+                ))
+            } else {
+                record
+            },
+        ))
     }
 }

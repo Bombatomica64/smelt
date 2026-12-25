@@ -315,7 +315,7 @@ impl GuardedBody<'_> {
         let span = split.span;
         let rest = split.statements.split_off(1);
         let write = std::mem::take(&mut split.statements);
-        let terminator = split.terminator.take();
+        let ending = split.terminator.take();
         let made = BlockId(join.0.saturating_add(1));
         split.terminator = Some(Terminator::Switch {
             cond: Operand::Copy(Place::Local(plain)),
@@ -323,7 +323,7 @@ impl GuardedBody<'_> {
             else_block: join,
         });
         for (id, statements, terminator) in [
-            (join, rest, terminator),
+            (join, rest, ending),
             (made, write, Some(Terminator::Goto(join))),
         ] {
             self.blocks.push(BasicBlock {
@@ -558,7 +558,7 @@ impl GuardedBody<'_> {
         let first_new = self.blocks.len();
         let tail = insert_checks(self.blocks, block, position, checks, Some(handler))?;
         self.marks.split(block, position, first_new, tail);
-        plain.map_or(Ok(()), |plain| self.write_if(tail, plain, handler))
+        plain.map_or(Ok(()), |test| self.write_if(tail, test, handler))
     }
 
     /// Adds to `checks` the one of a write of member `key` of `receiver`.
@@ -612,14 +612,15 @@ impl GuardedBody<'_> {
         let ty = if self.is_erased(*base) {
             self.types.intern(Type::Unknown)
         } else {
-            let known = match place {
+            let declared = match place {
                 Place::Index { index, .. } => return self.take_reads(index, span, reads),
-                Place::Field { base, field } if self.has_accessor(*base, *field) => {
-                    self.property_ty(*base, *field)
-                }
+                Place::Field {
+                    base: receiver,
+                    field,
+                } if self.has_accessor(*receiver, *field) => self.property_ty(*receiver, *field),
                 Place::Local(_) | Place::Field { .. } | Place::Global { .. } => None,
             };
-            let Some(known) = known else {
+            let Some(known) = declared else {
                 return Ok(());
             };
             known

@@ -643,7 +643,8 @@ impl ModuleBuilder<'_> {
                 .and_then(|index| body.locals.get(index))
                 .map(|decl| source_span(decl.span));
             if matches!(types.get(ty), Some(Type::Float))
-                && declaration.is_some_and(|span| self.ctx.record_reads.hole_locals.contains(&span))
+                && declaration
+                    .is_some_and(|declared| self.ctx.record_reads.hole_locals.contains(&declared))
             {
                 return body.push_expr(Expr {
                     kind: ExprKind::PresentValue {

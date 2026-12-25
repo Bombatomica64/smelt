@@ -308,11 +308,11 @@ impl ModuleBuilder<'_> {
         if read != expr {
             return read;
         }
-        let read = self.absence_kept(expr, body);
-        if read == expr {
+        let kept = self.absence_kept(expr, body);
+        if kept == expr {
             self.inspected_choice(body, expr)
         } else {
-            read
+            kept
         }
     }
 

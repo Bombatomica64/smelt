@@ -176,8 +176,8 @@ impl MissingMembers {
                 type_arguments(converter, own),
                 type_arguments(converter, expected),
             );
-            for (from, to) in from.into_iter().zip(to) {
-                self.relate(converter, from, to, depth + 1);
+            for (held, wanted) in from.into_iter().zip(to) {
+                self.relate(converter, held, wanted, depth.saturating_add(1));
             }
         }
         for kind in [SignatureKind::Call, SignatureKind::Construct] {
@@ -187,11 +187,11 @@ impl MissingMembers {
             let to = converter
                 .checker()
                 .get_signatures_of_type_exported(expected, kind);
-            if let (Some(&from), Some(&to)) = (from.first(), to.first()) {
+            if let (Some(&own_call), Some(&expected_call)) = (from.first(), to.first()) {
                 let checker = converter.checker();
-                let answered = checker.get_return_type_of_signature_exported(from);
-                let wanted = checker.get_return_type_of_signature_exported(to);
-                self.relate(converter, answered, wanted, depth + 1);
+                let answered = checker.get_return_type_of_signature_exported(own_call);
+                let wanted = checker.get_return_type_of_signature_exported(expected_call);
+                self.relate(converter, answered, wanted, depth.saturating_add(1));
             }
         }
         for &wanted in converter
@@ -217,7 +217,7 @@ impl MissingMembers {
             if declared_members(wanted).next().is_some() {
                 let from = converter.checker().get_type_of_symbol_exported(held);
                 let to = converter.checker().get_type_of_symbol_exported(wanted);
-                self.relate(converter, from, to, depth + 1);
+                self.relate(converter, from, to, depth.saturating_add(1));
             }
         }
     }
@@ -380,10 +380,10 @@ fn left_out(
                     if let Some((_, item)) =
                         written.iter().find(|(name, _)| name == property.name())
                     {
-                        if let Some(item) = item {
+                        if let Some(value) = item {
                             let expected =
                                 converter.checker().get_type_of_symbol_exported(property);
-                            work.push((*item, expected, false));
+                            work.push((*value, expected, false));
                         }
                     } else if !property.flags().intersects(SymbolFlags::Optional) {
                         found.extend(declared_members(property).map(|member| LeftOut {
@@ -558,14 +558,14 @@ fn completed_members(converter: &mut Converter<'_>, name: P<Node>) -> Option<Has
     let statement = list.parent()?;
     let block = statement.parent()?;
     let mut completed = HashSet::new();
-    let uses = |converter: &mut Converter<'_>, root: P<Node>| {
+    let uses = |checked: &mut Converter<'_>, root: P<Node>| {
         let mut used = false;
         for_each_node(root, &mut |node| {
             used |= node.kind() == Kind::Identifier
                 && node != name
                 && node.text() == name.text()
-                && names(converter, node, symbol)
-                && used_as_typed(converter, node);
+                && names(checked, node, symbol)
+                && used_as_typed(checked, node);
         });
         used
     };
@@ -629,11 +629,11 @@ fn assigned_member(
     if next.kind() != Kind::ExpressionStatement {
         return None;
     }
-    let assignment = tsrs_ast::skip_parentheses(next.expression()?);
-    if assignment.kind() != Kind::BinaryExpression {
+    let written = tsrs_ast::skip_parentheses(next.expression()?);
+    if written.kind() != Kind::BinaryExpression {
         return None;
     }
-    let assignment = assignment.as_binary_expression();
+    let assignment = written.as_binary_expression();
     let target = assignment.left();
     if assignment.operator_token().kind() != Kind::EqualsToken
         || target.kind() != Kind::PropertyAccessExpression

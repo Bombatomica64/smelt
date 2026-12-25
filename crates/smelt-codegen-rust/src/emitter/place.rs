@@ -131,8 +131,8 @@ impl<'mir> FunctionEmitter<'mir> {
         // undefined`) than the one the copied body reads the property at.
         let read_at = self.getter_read_ty(self.local_decl(base)?.ty, field);
         match (self.entered_getter_ty(base, base_ty, field), read_at) {
-            (Some(answered), Some(read_at)) if answered != read_at => self
-                .rendered_at_type(&read, answered, read_at, &self.render_scope())
+            (Some(answered), Some(wanted)) if answered != wanted => self
+                .rendered_at_type(&read, answered, wanted, &self.render_scope())
                 .map(Some),
             _ => Ok(Some(read)),
         }

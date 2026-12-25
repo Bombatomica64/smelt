@@ -1171,14 +1171,14 @@ impl FunctionEmitter<'_> {
                 // record: the record stays one object, and the dictionary's
                 // reads and writes are the record's. Any other object is its
                 // own store and is copied entry by entry, as before.
-                let copied = self.erased_object_entries_copy("(smelt_key, {item_text})")
+                let entries = self.erased_object_entries_copy("(smelt_key, {item_text})")
                     .replace("{item_text}", item_text);
                 // While the argument of an erased call is converted, the object
                 // becomes a view of the dictionary built from it.
                 let copied = if adopts {
-                    format!("{{ let smelt_source = smelt_values.clone(); smelt_source.smelt_adopt_dictionary({copied}) }}")
+                    format!("{{ let smelt_source = smelt_values.clone(); smelt_source.smelt_adopt_dictionary({entries}) }}")
                 } else {
-                    copied
+                    entries
                 };
                 // A class value is likewise read as a dictionary VIEW of the
                 // class (`SmeltClassStatics`): its statics stay the class's

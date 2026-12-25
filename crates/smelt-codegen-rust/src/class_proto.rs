@@ -181,14 +181,12 @@ pub(crate) fn method_is_proto_eligible(
 /// generic class's method in a subclass's impl substitutes them, so it can only
 /// convert at a type the compiler infers (`SmeltFromUnknown`).
 fn spells_own_parameters(mir: &Mir, owner: smelt_hir::Symbol, function: &MirFunction) -> bool {
-    match function.origin {
-        HirOrigin::ClassMethod { class, .. } => {
-            class == owner
-                || crate::classes::find_class(mir, class)
-                    .is_some_and(|declaring| declaring.type_params.is_empty())
-        }
-        _ => true,
-    }
+    let HirOrigin::ClassMethod { class, .. } = function.origin else {
+        return true;
+    };
+    class == owner
+        || crate::classes::find_class(mir, class)
+            .is_some_and(|declaring| declaring.type_params.is_empty())
 }
 
 /// Whether the erased adapter can rebuild parameter `index` of `function`
@@ -345,10 +343,6 @@ pub(crate) fn program_adopts_arguments(mir: &Mir, context: &EmitContext) -> bool
 ///
 /// A list or dictionary of erased values shares the erased store and is not
 /// one; nor is what a class instance holds, which is recovered whole.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "only the types that hold another value are looked into"
-)]
 fn holds_copied_container(mir: &Mir, ty: TypeId, seen: &mut HashSet<TypeId>) -> bool {
     if !seen.insert(ty) {
         return false;
