@@ -6134,7 +6134,7 @@ fn class_value_shares_statics() -> TestResult {
         "the fields of `s`",
     )?;
     ensure(
-        program.contains("impl SmeltRecord") && program.contains(" for ConfigSmeltStaticSide {"),
+        program.contains("ConfigSmeltStaticSide(::std::rc::Rc<ConfigSmeltStaticSide>)"),
         "`o` views the statics of `Config`",
     )
 }

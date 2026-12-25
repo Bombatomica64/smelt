@@ -39,18 +39,21 @@ for records (`crate::structural_views`) and class hierarchies (`crate::class_pol
 
 ```rust
 struct Pt(Rc<RefCell<PtInner>>);                 // the object, as built
-struct Labeled(Rc<dyn LabeledSmeltView>);        // any object used as a Labeled
-trait LabeledSmeltView {                         // one accessor pair per declared property
-    fn label(&self) -> Ref<'_, JsString>;
+struct Labeled(LabeledSmeltView);                // any object used as a Labeled
+enum LabeledSmeltView { Labeled(Rc<RefCell<LabeledInner>>), Pt(Rc<RefCell<PtInner>>) }
+impl LabeledSmeltView {                          // one accessor pair per declared property
+    fn label(&self) -> Ref<'_, JsString>;        // a `match` that lends &inner.label
     fn label_mut(&self) -> RefMut<'_, JsString>;
-    fn smelt_any(self: Rc<Self>) -> Rc<dyn Any>; // checked cast back
-    fn into_smelt_unknown_as_concrete(self: Rc<Self>) -> SmeltUnknown;
+    fn smelt_any(self) -> Rc<dyn Any>;           // checked cast back
+    fn into_smelt_unknown_as_concrete(self) -> SmeltUnknown;
 }
-impl LabeledSmeltView for RefCell<PtInner> { /* lends &inner.label */ }
 ```
 
-A conversion is an unsizing coercion of the same `Rc` (`Labeled(p.0.clone())`): one allocation, so identity
+A conversion keeps the same `Rc` (`Labeled(LabeledSmeltView::Pt(p.0.clone()))`): one allocation, so identity
 (the cell address), writes in both directions, and the erased form (the concrete record's own erasure) all hold.
+
+The enum needs a closed list of cell types. A generic record has one for each list of type arguments, so a view
+that a generic record takes part in is a trait with these methods, and its handle holds `Rc<dyn ..SmeltView>`.
 
 ## 2. Which values need a shared handle
 
@@ -62,8 +65,9 @@ The rule is the one `classify::reference_classes` already applies, extended to e
   common case and keeps its exact previous output.
 * **Reference record** (`Rc<RefCell<Inner>>`): one of the classification triggers holds (mutation, identity
   comparison, `this` escaping, erasure into a dynamic slot, structural view participation, ...).
-* **View target** (`Rc<dyn TargetSmeltView>`): a record type some OTHER record type converts to. Only these pay
-  dynamic dispatch on property access; their sources keep direct field access.
+* **View target** (an enum of the records behind it, or `Rc<dyn TargetSmeltView>` when one of them is generic): a
+  record type some OTHER record type converts to. Only these pay for asking which record they have on a property
+  access; their sources keep direct field access.
 * **Polymorphic class** (`Rc<dyn BaseSmeltCell>`): a reference class with subclasses.
 
 Erased values (`SmeltUnknown::Object`, `SmeltUnknown::Array`) are already handles; an erasure of a reference

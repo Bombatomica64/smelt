@@ -881,9 +881,8 @@ impl FunctionEmitter<'_> {
                 name,
                 &field_text,
             )?;
-            let built = RustExpr::atom(type_name).postfix(format!(
-                "(::std::rc::Rc::new(::std::cell::RefCell::new({inner})))"
-            ));
+            let cell = crate::structural_views::cases::new_cell(self.context, name, &inner)?;
+            let built = RustExpr::atom(type_name).postfix(format!("({cell})"));
             return Ok(match extras {
                 Some(carried)
                     if crate::json_extras::storage(self.mir, self.context, name)

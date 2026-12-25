@@ -210,7 +210,7 @@ impl FunctionEmitter<'_> {
         };
         if self.local_is_vec_list(*base)
             || self.element_borrow(*base) != Some(ElementBorrow::Hold)
-            || !self.copy_may_allocate(*item_ty)
+            || !self.copy_costs(*item_ty)
             || self.place_reads_through_shared_capture(place)
             || self.local_is_maybe_unbound(*base)?
         {
@@ -315,7 +315,7 @@ impl FunctionEmitter<'_> {
     /// use only looks at the value, and nothing writes, rebinds or moves the
     /// list while the local lives. The Rust binding adds its own:
     ///
-    /// - the copy is worth saving (`copy_may_allocate`), and the list is a
+    /// - the copy is worth saving (`copy_costs`), and the list is a
     ///   `SmeltList`, not a frame-owned `Vec<T>` (`vec_list_locals`);
     /// - neither binding lives in shared closure storage or a maybe-unbound
     ///   binding, which have read paths of their own;
@@ -374,7 +374,7 @@ impl FunctionEmitter<'_> {
         };
         if self.local_decl(local)?.ty != *item_ty
             || self.local_is_vec_list(list)
-            || !self.copy_may_allocate(*item_ty)
+            || !self.copy_costs(*item_ty)
             || self.local_uses_shared_capture_storage(local)
             || self.local_uses_shared_capture_storage(list)
             || self.local_is_maybe_unbound(local)?
@@ -441,24 +441,27 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// Whether copying a value of type `ty` may allocate, so a view that
-    /// replaces the copy saves work. A string, a collection, a function, an
+    /// Whether copying a value of type `ty` costs more than a count bump, so a view
+    /// that replaces the copy saves work. A string, a collection, a function, an
     /// erased value, a host class and a reference-class instance are
-    /// reference-counted handles whose copy is a count bump: a view saves
-    /// nothing there and only reads less directly. A type parameter may be
-    /// instantiated at a record, so it counts as allocating.
-    fn copy_may_allocate(&self, ty: TypeId) -> bool {
+    /// reference-counted handles: a view saves nothing there and only reads less
+    /// directly. A handle seen as another record (`crate::structural_views`) is
+    /// counted too, but its copy and its drop each ask which record it is. A type
+    /// parameter may be instantiated at a record, so its copy may allocate.
+    fn copy_costs(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(Type::TypeParam { .. }) => true,
             // A declared record (class or interface) held by value; a host class
             // (`RegExp`, a match) is a runtime handle.
             Some(Type::Class { .. }) => {
-                !self.is_reference_class_type(ty) && self.structural_record_fields(ty).is_some()
+                self.is_view_target_type(ty)
+                    || !self.is_reference_class_type(ty)
+                        && self.structural_record_fields(ty).is_some()
             }
             Some(Type::Tuple(items) | Type::Union(items)) => {
-                items.iter().any(|item| self.copy_may_allocate(*item))
+                items.iter().any(|item| self.copy_costs(*item))
             }
-            Some(Type::Optional(inner, _)) => self.copy_may_allocate(*inner),
+            Some(Type::Optional(inner, _)) => self.copy_costs(*inner),
             _ => false,
         }
     }

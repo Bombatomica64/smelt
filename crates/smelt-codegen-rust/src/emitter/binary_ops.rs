@@ -3,6 +3,7 @@
 use super::*;
 use crate::deep_equality::Scope;
 use crate::rust::RustExpr;
+use crate::structural_views::cases;
 
 /// Whether `op` is an equality operator, in either polarity.
 const fn is_equality_op(op: smelt_hir::BinOp) -> bool {
@@ -1935,8 +1936,8 @@ impl FunctionEmitter<'_> {
             }
             Type::Class { name, .. } if self.context.is_reference_class(*name) => {
                 Some(RustExpr::atom(format!(
-                    "(::std::rc::Rc::as_ptr(&({text}).0) as *const () as usize)",
-                    text = text.delimited()
+                    "({})",
+                    cases::address_text(self.context, *name, &format!("({})", text.delimited()))
                 )))
             }
             _ => None,
@@ -1974,13 +1975,14 @@ impl FunctionEmitter<'_> {
                 ),
             ));
         }
-        if self.is_plain_record(ty)
+        if let Some(name) = record
+            && self.is_plain_record(ty)
             && self.is_plain_record(other)
             && (self.may_stand_in(ty) || self.may_stand_in(other))
         {
             return Some(RustExpr::atom(format!(
-                "smelt_record_identity(&({}).0)",
-                text.delimited()
+                "smelt_record_identity(&{})",
+                cases::shared_cell(self.context, name, &format!("({})", text.delimited()))
             )));
         }
         self.reference_identity_expr(text, ty)

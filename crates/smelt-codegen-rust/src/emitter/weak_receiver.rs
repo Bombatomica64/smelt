@@ -70,6 +70,7 @@
 //! they keep leaking as before (`docs/design/memory.md` lists them).
 
 use crate::rust::RustExpr;
+use crate::structural_views::cases::Method;
 use smelt_stdlib::runtime_symbols::markers::SMELT_CALL;
 use std::collections::{HashMap, HashSet};
 
@@ -973,29 +974,30 @@ pub(crate) fn closure_check_declaration(
     mir: &Mir,
     context: &super::EmitContext,
     name: Symbol,
-) -> Option<String> {
-    holds_others_closures(mir, context, name)
-        .then(|| format!("fn {SHARED_CLOSURES}(&self) -> bool {{ false }}"))
+) -> Option<Method> {
+    holds_others_closures(mir, context, name).then(|| {
+        Method::new(
+            format!("fn {SHARED_CLOSURES}(&self) -> bool"),
+            "false".to_owned(),
+        )
+    })
 }
 
-/// [`SHARED_CLOSURES`] as the cell of `record` answers it in the trait of `owner`, when
-/// that one declares it.
+/// [`SHARED_CLOSURES`] as the cell of `record`, which `borrowed` tries to borrow, answers it in the trait of `owner`,
+/// when that one declares it.
 pub(crate) fn closure_check_impl(
     mir: &Mir,
     context: &super::EmitContext,
     (owner, record): (Symbol, Symbol),
-) -> Option<String> {
+    borrowed: &str,
+) -> Option<Method> {
     if !holds_others_closures(mir, context, owner) {
         return None;
     }
-    let shared = shared_closures_text(
-        mir,
-        context,
-        record,
-        "::std::cell::RefCell::try_borrow(self)",
-    )?;
-    Some(format!(
-        "fn {SHARED_CLOSURES}(&self) -> bool {{ {shared} }}"
+    let shared = shared_closures_text(mir, context, record, borrowed)?;
+    Some(Method::new(
+        format!("fn {SHARED_CLOSURES}(&self) -> bool"),
+        shared,
     ))
 }
 
@@ -1014,6 +1016,14 @@ pub(crate) fn drop_impl_text(
     (name, type_params, type_args): (&str, &str, &str),
     release: bool,
 ) -> Option<String> {
+    let (counted, another) = if context.structural_views().is_closed(declared) {
+        ("self.0.smelt_handles()", "self.0.clone()")
+    } else {
+        (
+            "::std::rc::Rc::strong_count(&self.0)",
+            "::std::rc::Rc::clone(&self.0)",
+        )
+    };
     let shared = if holds_others_closures(mir, context, declared) {
         format!("self.0.{SHARED_CLOSURES}()")
     } else {
@@ -1027,8 +1037,20 @@ pub(crate) fn drop_impl_text(
         String::new()
     };
     Some(format!(
-        "impl{type_params} Drop for {name}{type_args} {{ fn drop(&mut self) {{ if ::std::rc::Rc::strong_count(&self.0) == 1 {{ let smelt_shared = {shared}; if smelt_shared {{ ::std::mem::forget(::std::rc::Rc::clone(&self.0)); }} }}{release_text} }} }}"
+        "impl{type_params} Drop for {name}{type_args} {{ fn drop(&mut self) {{ if {counted} == 1 {{ let smelt_shared = {shared}; if smelt_shared {{ ::std::mem::forget({another}); }} }}{release_text} }} }}"
     ))
+}
+
+/// The `SmeltReferenceHandle` impl of the view target `name` whose handle holds an enum
+/// (`crate::structural_views::cases`). The closures are the methods of a literal bound to
+/// it ([`self_bound_record_methods`]), so the receiver is an object of the target itself.
+pub(crate) fn case_handle_impl_text(name: &str) -> String {
+    let own = |cell: &str| crate::structural_views::cases::case_text(name, name, cell);
+    format!(
+        "impl SmeltReferenceHandle for {name} {{ type Cell = ::std::cell::RefCell<{name}Inner>; #[allow(unreachable_patterns)] fn smelt_handle_cell(&self) -> &::std::rc::Rc<Self::Cell> {{ match &self.0 {{ {} => cell, _ => unreachable!(\"a bound method is of an object of its own record\") }} }} fn smelt_from_handle_cell(cell: ::std::rc::Rc<Self::Cell>) -> Self {{ Self({}) }} }}",
+        own("cell"),
+        own("cell")
+    )
 }
 
 /// The `SmeltReferenceHandle` impl of one reference class with weak fields;

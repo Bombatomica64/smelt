@@ -9,6 +9,7 @@ use smelt_mir::MirField;
 use super::render_scope::RenderScope;
 use super::{EmitError, FunctionEmitter};
 use crate::rust::RustExpr;
+use crate::structural_views::cases::Method;
 
 /// The instance, a handle of its class.
 const INSTANCE: &str = "smelt_struct_value";
@@ -56,18 +57,18 @@ impl FunctionEmitter<'_> {
     /// `name` of the view's trait. `None` when `class` does not answer it by a method.
     pub(crate) fn instance_call_text(
         &self,
-        (class, class_name): (Symbol, &str),
+        class: Symbol,
         target: Symbol,
         field: &MirField,
-        name: &str,
-    ) -> Result<Option<String>, EmitError> {
+        (name, receiver): (&str, &str),
+    ) -> Result<Option<Method>, EmitError> {
         self.virtual_method_direct(
             (
                 self.plain_record_type(class)?,
                 self.plain_record_type(target)?,
             ),
             field.name,
-            (name, &format!("{class_name}(self)")),
+            (name, receiver),
         )
     }
 

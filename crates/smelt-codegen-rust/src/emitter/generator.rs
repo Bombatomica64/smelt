@@ -602,6 +602,10 @@ impl FunctionEmitter<'_> {
             ))
         };
         let identity = match source {
+            Some(object) if self.is_view_target_type(self.operand_ty(object)?) => format!(
+                "Some({}.0.clone().smelt_any())",
+                self.operand_expr(object)?.tight()
+            ),
             Some(object) if self.is_reference_class_type(self.operand_ty(object)?) => format!(
                 "Some(::std::rc::Rc::clone(&({}).0) as ::std::rc::Rc<dyn ::std::any::Any>)",
                 self.operand_expr(object)?.delimited()

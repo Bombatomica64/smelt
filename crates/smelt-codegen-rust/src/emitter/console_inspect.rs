@@ -465,14 +465,14 @@ fn inspected_identity(context: &EmitContext, symbol: Symbol) -> String {
     } else if context.demand().has(Need::Unknown) {
         crate::function_identity::reference_object_id(context, symbol, "self")
     } else {
-        let address = "::std::rc::Rc::as_ptr(&self.0).cast::<()>() as usize";
+        let address = crate::structural_views::cases::address_text(context, symbol, "self");
         if context.carries_function_identity(symbol) {
             format!(
                 "self.0.borrow().{}.key().unwrap_or({address})",
                 crate::function_identity::FUNCTION_IDENTITY_FIELD
             )
         } else {
-            address.to_owned()
+            address
         }
     }
 }
@@ -585,7 +585,11 @@ pub(crate) fn emit_console_inspect_support(
                             emitter.inspectable_in(ty, None, &records, &mut HashSet::new())
                         });
                 if inspectable {
-                    implementors.push(context.names().type_name(*implementor)?.as_str().to_owned());
+                    implementors.push(crate::structural_views::cases::picked(
+                        context,
+                        (*symbol, *implementor),
+                        "self",
+                    )?);
                 }
             }
             let accessors =
@@ -672,9 +676,11 @@ pub(crate) fn emit_console_inspect_support(
                 .as_deref(),
             // A live record's views may have given the object properties and
             // a key order its fields do not describe (`emitter::live_view`).
-            context.is_live_record(*symbol)
+            (context.is_live_record(*symbol)
                 || context.is_live_class(*symbol)
-                || context.strays().stores_any(*symbol),
+                || context.strays().stores_any(*symbol))
+            .then(|| crate::structural_views::cases::shared_cell(context, *symbol, "self"))
+            .as_deref(),
             crate::json_extras::has_field(mir, context, *symbol),
             view.as_ref(),
             generics.as_ref(),
@@ -1206,6 +1212,6 @@ impl FunctionEmitter<'_> {
 /// `stored`, or one of the value `read` when the object was built as another record.
 fn held_accessor_text(rust_name: &str, stored: &str, read: &str) -> String {
     format!(
-        "::std::rc::Rc::clone(&self.0).smelt_any().downcast::<::std::cell::RefCell<{rust_name}Inner>>().map_or_else(|_| SmeltAccessor::constant({read}.clone()), |smelt_own| ::std::cell::RefCell::borrow(&smelt_own).{stored}.clone())"
+        "self.0.clone().smelt_any().downcast::<::std::cell::RefCell<{rust_name}Inner>>().map_or_else(|_| SmeltAccessor::constant({read}.clone()), |smelt_own| ::std::cell::RefCell::borrow(&smelt_own).{stored}.clone())"
     )
 }

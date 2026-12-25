@@ -63,6 +63,7 @@
 //!   share and stays a by-value struct; `classify` lifts it when one of its
 //!   values reaches a slot that could observe one.
 
+use crate::structural_views::cases;
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::int_bools::operand_ty;
 use smelt_mir::{Mir, MirBody, Operand, Place, Rvalue};
@@ -557,8 +558,8 @@ impl FunctionEmitter<'_> {
         }
         let receiver = self.operand_borrow_expr(operand)?;
         Ok(Some(RustExpr::chain(format!(
-            "smelt_live_has(&{receiver}.0, {field:?}, {declared})",
-            receiver = receiver.delimited()
+            "smelt_live_has(&{}, {field:?}, {declared})",
+            cases::shared_cell(self.context, *name, receiver.delimited())
         ))))
     }
 
@@ -819,6 +820,7 @@ impl FunctionEmitter<'_> {
             } else {
                 "self.0.clone()"
             };
+        let live_address = cases::address_text(self.context, name, "self");
         // The whole impl is the typed-to-erased crossing of this record, which
         // `smelt-unknown-report` classifies by the `impl SmeltLiveObject for`
         // marker.
@@ -850,7 +852,7 @@ impl FunctionEmitter<'_> {
                  \x20       smelt_object_entries\n\
                  \x20   }}\n\
                  \x20   fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> {{ {live_cell} }}\n\
-                 \x20   fn smelt_live_address(&self) -> usize {{ ::std::rc::Rc::as_ptr(&self.0) as *const () as usize }}\n\
+                 \x20   fn smelt_live_address(&self) -> usize {{ {live_address} }}\n\
                  \x20   fn smelt_live_handle(&self) -> &dyn ::std::any::Any {{ self }}\n\
                  {always_present_method}{remove_method}\
                  }}\n"

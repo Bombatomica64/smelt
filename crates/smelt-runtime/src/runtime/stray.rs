@@ -106,15 +106,15 @@ thread_local! { static SMELT_KEEPS_RECORDS: ::std::cell::Cell<bool> = const { ::
 /// `value`, a kept object, at the record type `T`: itself when it is a `T`, else a new
 /// one with its identity. `cell` answers a `T`'s cell.
 #[allow(dead_code)]
-fn smelt_stand_in<T: SmeltFromUnknown, C: ?Sized + 'static>(value: SmeltUnknown, cell: impl FnOnce(&T) -> &::std::rc::Rc<C>) -> T {
+fn smelt_stand_in<T: SmeltFromUnknown, C: ?Sized + 'static>(value: SmeltUnknown, cell: impl FnOnce(&T) -> ::std::rc::Rc<C>) -> T {
     let id = match &value { SmeltUnknown::Object(object) => Some(object.id), _ => None };
     let record = T::smelt_from_unknown(value);
     if let Some(id) = id {
         SMELT_KEEPS_RECORDS.with(|keeps| keeps.set(true));
         let cell = cell(&record);
         SMELT_REFERENCE_OBJECT_IDENTITIES.with(|identities| {
-            if identities.borrow().wants_sweep(cell) { smelt_sweep_address_table(identities); }
-            identities.borrow_mut().slot(cell, || id);
+            if identities.borrow().wants_sweep(&cell) { smelt_sweep_address_table(identities); }
+            identities.borrow_mut().slot(&cell, || id);
         });
     }
     record
