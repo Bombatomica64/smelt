@@ -98,7 +98,7 @@ fn define_captures(mir: &Mir, found: &mut Definitions) {
                 continue;
             };
             let inside = Slot::Local(BodyOwner::Closure(closure.id), inner);
-            let outside = match &site {
+            let around = match &site {
                 SiteLookup::One(made) => made
                     .captures
                     .get(position)
@@ -106,7 +106,7 @@ fn define_captures(mir: &Mir, found: &mut Definitions) {
                     .map(|local| Slot::Local(made.owner, local)),
                 SiteLookup::Unconstructed | SiteLookup::Many => None,
             };
-            let Some(outside) = outside else {
+            let Some(outside) = around else {
                 found.add(inside, Made::Anything);
                 continue;
             };
@@ -320,11 +320,8 @@ impl<'mir> Reader<'mir> {
         let held = self
             .body
             .local_decl(base)
-            .and_then(|decl| types.get(decl.ty))
-            .and_then(|ty| match ty {
-                Type::Optional(inner, _) => types.get(*inner),
-                other => Some(other),
-            });
+            .map(|decl| smelt_hir::type_normalize::peel_optional(types, decl.ty).0)
+            .and_then(|ty| types.get(ty));
         match held {
             Some(ty) if ty.is_text() => Made::Of(vec![self.slot(base)]),
             Some(Type::Class { name, .. })
@@ -437,30 +434,33 @@ impl<'mir> Reader<'mir> {
 
     /// Whether `value` is a text whose alphabet has no `%`, whatever it is made from.
     fn writes_plain_text(value: &Rvalue) -> bool {
-        match value {
-            Rvalue::NumericToStringRadix { .. }
-            | Rvalue::NumericFormat { .. }
-            | Rvalue::TypeofValue { .. }
-            | Rvalue::DateToIsoString { .. }
-            | Rvalue::DateToUtcString { .. }
-            | Rvalue::DateToString { .. }
-            | Rvalue::CryptoOp {
-                op: CryptoOp::RandomUuid,
-                ..
-            }
-            | Rvalue::Base64Transcode {
-                op: Base64Op::Encode,
-                ..
-            } => true,
-            Rvalue::HostModuleCall {
-                op: HostModuleOp::Hash(HashOp::DigestText),
-                args,
-            } => matches!(
+        if let Rvalue::HostModuleCall {
+            op: HostModuleOp::Hash(HashOp::DigestText),
+            args,
+        } = value
+        {
+            return matches!(
                 args.get(1),
                 Some(Operand::Const(Constant::String(encoding)))
                     if PLAIN_ENCODINGS.contains(&encoding.as_str())
-            ),
-            _ => false,
+            );
         }
+        matches!(
+            value,
+            Rvalue::NumericToStringRadix { .. }
+                | Rvalue::NumericFormat { .. }
+                | Rvalue::TypeofValue { .. }
+                | Rvalue::DateToIsoString { .. }
+                | Rvalue::DateToUtcString { .. }
+                | Rvalue::DateToString { .. }
+                | Rvalue::CryptoOp {
+                    op: CryptoOp::RandomUuid,
+                    ..
+                }
+                | Rvalue::Base64Transcode {
+                    op: Base64Op::Encode,
+                    ..
+                }
+        )
     }
 }

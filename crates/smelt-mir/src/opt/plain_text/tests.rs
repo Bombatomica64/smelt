@@ -112,69 +112,100 @@ fn a_function_another_module_can_call_is_given_any_text() {
     )));
 }
 
-/// The text of a case of `plain.json` in TypeScript.
-fn written(text: &serde_json::Value) -> String {
-    if text.is_null() {
-        return "given".to_owned();
-    }
-    if let Some(name) = text.as_str() {
-        return name.to_owned();
-    }
-    let part = |key: &str| text.get(key);
-    match (part("text"), part("both"), part("part")) {
-        (Some(literal), None, None) => literal.to_string(),
-        (None, Some(both), None) => match both.as_array().map(Vec::as_slice) {
-            Some([first, second]) => format!("({} + {})", written(first), written(second)),
-            _ => fail(format!("not two texts: {both}")),
-        },
-        (None, None, Some(whole)) => format!("{}.slice(n)", written(whole)),
-        _ => fail(format!("unknown text {text}")),
+/// A text of `plain.json`.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Text {
+    /// One written in the program.
+    Text(String),
+    /// One after the other.
+    Both(Box<(Source, Source)>),
+    /// Characters of it.
+    Part(Box<Source>),
+}
+
+/// Where a definition of `plain.json` takes its text from; `None` is elsewhere.
+type Source = Option<Named>;
+
+/// A variable, or a text made of some.
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum Named {
+    /// The variable of this name.
+    Variable(String),
+    /// A text.
+    Made(Text),
+}
+
+/// A case of `plain.json`.
+#[derive(serde::Deserialize)]
+struct Case {
+    /// Its name.
+    name: String,
+    /// The assignments of its program.
+    definitions: Vec<(String, Source)>,
+    /// The first argument of its call.
+    asked: String,
+    /// `printed` or `formatted`.
+    answer: String,
+}
+
+/// The file `plain.json`.
+#[derive(serde::Deserialize)]
+struct Cases {
+    /// Its cases.
+    cases: Vec<Case>,
+}
+
+/// `source` in TypeScript.
+fn written(source: &Source) -> String {
+    match source {
+        None => "given".to_owned(),
+        Some(Named::Variable(name)) => name.clone(),
+        Some(Named::Made(Text::Text(text))) => format!("{text:?}"),
+        Some(Named::Made(Text::Both(both))) => {
+            format!("({} + {})", written(&both.0), written(&both.1))
+        }
+        Some(Named::Made(Text::Part(whole))) => format!("{}.slice(n)", written(whole)),
     }
 }
 
+/// The program of `case`. Its assignments run in any order: each is under a test of
+/// its own in a loop.
+fn program(case: &Case) -> String {
+    let mut names: Vec<&str> = case.definitions.iter().map(|one| one.0.as_str()).collect();
+    names.push(&case.asked);
+    names.sort_unstable();
+    names.dedup();
+    let mut lines = vec![
+        "export function f(given: string, n: number, order: number[]): void {".to_owned(),
+        format!("  let {} = '';", names.join(" = '', ")),
+        "  for (const next of order) {".to_owned(),
+    ];
+    for (index, (name, source)) in case.definitions.iter().enumerate() {
+        let text = written(source);
+        lines.push(format!("    if (next === {index}) {name} = {text};"));
+    }
+    lines.push(format!("  }}\n  console.log({}, n);\n}}\n", case.asked));
+    lines.join("\n")
+}
+
 /// The shared cases of `proofs/cases/plain.json`, which `AnTT` runs on the model that
-/// `proofs/src/Plain.antt` proves. The assignments of a case run in any order: each is
-/// under a test of its own in a loop.
+/// `proofs/src/Plain.antt` proves.
 #[test]
 fn the_calls_that_print_are_those_of_the_shared_cases() {
-    let file: serde_json::Value = serde_json::from_str(include_str!(concat!(
+    let text = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../proofs/cases/plain.json"
-    )))
-    .unwrap_or_else(|error| fail(error.to_string()));
-    let list = |value: &serde_json::Value| -> Vec<serde_json::Value> {
-        match value.as_array() {
-            Some(items) => items.clone(),
-            None => fail(format!("not a list: {value}")),
-        }
-    };
-    for case in list(&file["cases"]) {
-        let definitions = list(&case["definitions"]);
-        let mut names: Vec<String> = definitions.iter().map(|one| written(&one[0])).collect();
-        names.push(written(&case["asked"]));
-        names.sort();
-        names.dedup();
-        let variables: String = names
-            .iter()
-            .map(|name| format!("  let {name} = '';\n"))
-            .collect();
-        let assignments: String = definitions
-            .iter()
-            .enumerate()
-            .map(|(index, one)| {
-                let (name, text) = (written(&one[0]), written(&one[1]));
-                format!("    if (order[i] === {index}) {name} = {text};\n")
-            })
-            .collect();
-        let asked = written(&case["asked"]);
-        let source = format!(
-            "export function f(given: string, n: number, order: number[]): void {{\n{variables}  for (let i = 0; i < order.length; i++) {{\n{assignments}  }}\n  console.log({asked}, n);\n}}\n"
-        );
+    ));
+    let file: Cases = serde_json::from_str(text).unwrap_or_else(|error| fail(error.to_string()));
+    for case in &file.cases {
+        let source = program(case);
         let answer = if is_printed(&source) {
             "printed"
         } else {
             "formatted"
         };
-        assert_eq!(case["answer"], answer, "{}:\n{source}", case["name"]);
+        assert_eq!(case.answer, answer, "{}:\n{source}", case.name);
     }
 }
