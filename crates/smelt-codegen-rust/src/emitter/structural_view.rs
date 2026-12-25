@@ -1014,8 +1014,7 @@ impl FunctionEmitter<'_> {
         if views.is_closed(from) {
             for cell in cells.iter().rev() {
                 let (found, _) = cases::picked(self.context, (from, *cell), handle)?;
-                let held =
-                    cases::held_text(self.context, *cell, to, "::std::rc::Rc::clone(smelt_cell)")?;
+                let held = cases::held_text(self.context, *cell, to, "smelt_cell.clone()")?;
                 text = format!("if {found} {{ Some({target_type}({held})) }} else {{ {text} }}");
             }
             return Ok(Some(format!("{{ {text} }}")));

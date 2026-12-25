@@ -239,7 +239,7 @@ impl ViewedCell {
             place: "&**smelt_viewed",
             borrows: ("smelt_viewed.borrow()", "smelt_viewed.borrow_mut()"),
             try_borrow: "smelt_viewed.try_borrow()",
-            path: format!("Self::{name}(::std::rc::Rc::clone(smelt_viewed))."),
+            path: format!("Self::{name}(smelt_viewed.clone())."),
             named: false,
         }
     }
@@ -285,7 +285,7 @@ impl Form<'_> {
     pub(crate) const fn object(self) -> (&'static str, &'static str, &'static str) {
         match self {
             Self::Trait(_) => ("self", SHARED_SELF, "'static"),
-            Self::Case(_) => ("::std::rc::Rc::clone(smelt_viewed)", "&self", "'_"),
+            Self::Case(_) => ("smelt_viewed.clone()", "&self", "'_"),
         }
     }
 }
@@ -338,10 +338,7 @@ pub(crate) fn picked(
             name,
             "smelt_cell",
         );
-        (
-            format!("let {case} = &{handle}.0"),
-            "::std::rc::Rc::clone(smelt_cell)",
-        )
+        (format!("let {case} = &{handle}.0"), "smelt_cell.clone()")
     } else {
         (
             format!(

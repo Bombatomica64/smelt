@@ -1436,9 +1436,8 @@ impl AccessorNames {
     /// assign the variable that held it.
     pub(crate) fn method_call(&self, base: &str, args: &str) -> Option<String> {
         let call = self.call.as_ref()?;
-        let handle = self.receiver(base);
         Some(format!(
-            "{{ let smelt_viewed = {handle}; smelt_viewed.{call}({args}) }}"
+            "{{ let smelt_viewed = {base}.0.clone(); smelt_viewed.{call}({args}) }}"
         ))
     }
 
@@ -1641,63 +1640,87 @@ pub(crate) fn view_text(
     (fields, field_types): (&[MirField], &[String]),
     erases: bool,
 ) -> Result<String, crate::EmitError> {
-    let view = view_trait_name(context.names().type_name(target)?.as_str());
-    let mut declared = declared_methods(mir, context, target, (fields, field_types), erases)?;
-    let views = context.structural_views();
-    let records = || std::iter::once(&target).chain(views.implementors(target));
-    let sides = views.static_sides_of(mir, target);
-    if !views.is_closed(target) {
-        let generics = own_generics_text(mir, context, target)?;
-        let methods: Vec<String> = declared.iter().map(Declared::item).collect();
-        let mut text = format!(
-            "#[allow(dead_code, non_snake_case)]\ntrait {view}{generics} {{ {} }}",
-            methods.join(" ")
-        );
-        for concrete in records() {
-            let methods = record_methods(
-                mir,
-                context,
-                (target, *concrete),
-                (fields, field_types),
-                (Form::Trait(&view), erases),
-            )?;
-            let name = context.names().type_name(*concrete)?;
-            text.push_str(&trait_impl_text(
-                &format!(
-                    "{} {view}{}",
-                    own_impl_generics_text(mir, context, *concrete)?,
-                    instance_args_text(mir, context, *concrete, target)?
-                ),
-                &format!(
-                    "::std::cell::RefCell<{}Inner{}>",
-                    name.as_str(),
-                    own_generics_text(mir, context, *concrete)?
-                ),
-                &methods,
-            ));
-        }
-        for side in sides {
-            let name = static_side_name(context.names().type_name(side.0)?.as_str());
-            let methods = static_side_methods(
-                mir,
-                context,
-                (side.0, target),
-                (fields, field_types),
-                (Form::Trait(&view), erases),
-            )?;
-            if side.1 {
-                text.push('\n');
-                text.push_str(&static_side_declaration(mir, side.0, &name));
-            }
-            text.push_str(&trait_impl_text(&format!(" {view}"), &name, &methods));
-        }
-        return Ok(text);
+    if context.structural_views().is_closed(target) {
+        cases_text(mir, context, target, (fields, field_types), erases)
+    } else {
+        view_trait_text(mir, context, target, (fields, field_types), erases)
     }
+}
+
+/// The trait of the view `target` and its impl for the cell of every record behind it.
+fn view_trait_text(
+    mir: &Mir,
+    context: &crate::emitter::EmitContext,
+    target: Symbol,
+    (fields, field_types): (&[MirField], &[String]),
+    erases: bool,
+) -> Result<String, crate::EmitError> {
+    let view = view_trait_name(context.names().type_name(target)?.as_str());
+    let views = context.structural_views();
+    let generics = own_generics_text(mir, context, target)?;
+    let declared = declared_methods(mir, context, target, (fields, field_types), erases)?;
+    let items: Vec<String> = declared.iter().map(Declared::item).collect();
+    let mut text = format!(
+        "#[allow(dead_code, non_snake_case)]\ntrait {view}{generics} {{ {} }}",
+        items.join(" ")
+    );
+    for concrete in std::iter::once(&target).chain(views.implementors(target)) {
+        let methods = record_methods(
+            mir,
+            context,
+            (target, *concrete),
+            (fields, field_types),
+            (Form::Trait(&view), erases),
+        )?;
+        let name = context.names().type_name(*concrete)?;
+        text.push_str(&trait_impl_text(
+            &format!(
+                "{} {view}{}",
+                own_impl_generics_text(mir, context, *concrete)?,
+                instance_args_text(mir, context, *concrete, target)?
+            ),
+            &format!(
+                "::std::cell::RefCell<{}Inner{}>",
+                name.as_str(),
+                own_generics_text(mir, context, *concrete)?
+            ),
+            &methods,
+        ));
+    }
+    for side in views.static_sides_of(mir, target) {
+        let name = static_side_name(context.names().type_name(side.0)?.as_str());
+        let methods = static_side_methods(
+            mir,
+            context,
+            (side.0, target),
+            (fields, field_types),
+            (Form::Trait(&view), erases),
+        )?;
+        if side.1 {
+            text.push('\n');
+            text.push_str(&static_side_declaration(mir, side.0, &name));
+        }
+        text.push_str(&trait_impl_text(&format!(" {view}"), &name, &methods));
+    }
+    Ok(text)
+}
+
+/// The enum of the view `target` with a case for every record behind it.
+fn cases_text(
+    mir: &Mir,
+    context: &crate::emitter::EmitContext,
+    target: Symbol,
+    (fields, field_types): (&[MirField], &[String]),
+    erases: bool,
+) -> Result<String, crate::EmitError> {
+    let view = view_trait_name(context.names().type_name(target)?.as_str());
+    let views = context.structural_views();
     let counts = crate::emitter::weak_receiver::holds_others_closures(mir, context, target);
+    let mut declared = declared_methods(mir, context, target, (fields, field_types), erases)?;
     declared.extend(cases::shared_methods(counts));
     let mut found = Vec::new();
     let mut sides_text = String::new();
-    for concrete in records() {
+    for concrete in std::iter::once(&target).chain(views.implementors(target)) {
         let name = context.names().type_name(*concrete)?.as_str().to_owned();
         let methods = record_methods(
             mir,
@@ -1712,7 +1735,7 @@ pub(crate) fn view_text(
             methods,
         });
     }
-    for side in sides {
+    for side in views.static_sides_of(mir, target) {
         let name = static_side_name(context.names().type_name(side.0)?.as_str());
         let methods = static_side_methods(
             mir,
