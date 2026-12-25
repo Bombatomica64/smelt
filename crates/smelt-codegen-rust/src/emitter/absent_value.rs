@@ -406,9 +406,9 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Vec<_>>()
             .join(", ");
-        if let Some(restores) = restores {
+        if let Some(read_back) = restores {
             return Ok(format!(
-                ".into_live_smelt_unknown_through({arguments}, {restores})"
+                ".into_live_smelt_unknown_through({arguments}, {read_back})"
             ));
         }
         let base = method.trim_end_matches("()");
@@ -423,7 +423,7 @@ impl FunctionEmitter<'_> {
         if crate::runtime_prelude::flag(self.context, "live_containers") != Some(true)
             || !elements
                 .last()
-                .is_some_and(|item| crate::emitter::is_generic_callback(self.mir, *item))
+                .is_some_and(|item| untyped_reads::is_generic_callback(self.mir, *item))
         {
             return Ok(None);
         }
@@ -466,7 +466,7 @@ impl FunctionEmitter<'_> {
                     .unwrap_or_else(|| "IntoSmeltUnknown::into_smelt_unknown".to_owned()))
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
-        let erasures = match erasures.as_slice() {
+        let erase = match erasures.as_slice() {
             [only] => only.clone(),
             several => format!("({})", several.join(", ")),
         };
@@ -477,7 +477,7 @@ impl FunctionEmitter<'_> {
             .join(", ");
         let restores = self.element_restores(elements, scope)?;
         Ok(RustExpr::chain(format!(
-            "{function}::<{types}>(({text}).into_smelt_unknown(), {erasures}, {restores})",
+            "{function}::<{types}>(({text}).into_smelt_unknown(), {erase}, {restores})",
             text = text.delimited()
         )))
     }

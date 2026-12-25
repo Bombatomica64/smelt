@@ -1115,7 +1115,7 @@ impl FunctionEmitter<'_> {
             // preserves the backing array id, so already-erased callers are
             // unaffected.
             Some(Type::List(_)) if self.list_items_render_as_unknown(target, scope) => {
-                Ok(erased_to_list_expr(text, None, &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)")), ContainerAdoption::None, None, self.context.iterator_methods()))
+                Ok(erased_to_list_expr(text, None, &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::String(smelt_ch)")), ContainerAdoption::None, None, self.context.untyped_reads().iterator_methods))
             }
             Some(Type::List(item)) if self.mir.types.get(*item) == Some(&Type::String) => {
                 Ok(erased_to_list_expr(
@@ -1125,7 +1125,7 @@ impl FunctionEmitter<'_> {
                     self.container_adoption(*item),
                     None,
 
-                    self.context.iterator_methods(),
+                    self.context.untyped_reads().iterator_methods,
                 ))
             }
             Some(Type::List(item)) if self.mir.types.get(*item).is_some_and(Type::is_text) => {
@@ -1138,7 +1138,7 @@ impl FunctionEmitter<'_> {
                     self.container_adoption(*item),
                     None,
 
-                    self.context.iterator_methods(),
+                    self.context.untyped_reads().iterator_methods,
                 ))
             }
             Some(Type::List(item)) => {
@@ -1161,7 +1161,7 @@ impl FunctionEmitter<'_> {
                     )?,
                 };
                 let placed = self.placed_items(target, *item, shared.use_text(), scope)?;
-                let list = shared.wrap(erased_to_list_expr(text, Some(shared.use_text()), &char_text, self.container_adoption(*item), placed.as_deref(), self.context.iterator_methods()));
+                let list = shared.wrap(erased_to_list_expr(text, Some(shared.use_text()), &char_text, self.container_adoption(*item), placed.as_deref(), self.context.untyped_reads().iterator_methods));
                 Ok(if holds_record {
                     RustExpr::atom(format!("{{ let _smelt_conv_list = smelt_conv_enter_list(); {list} }}", list = list.delimited()))
                 } else {
@@ -1286,11 +1286,12 @@ impl FunctionEmitter<'_> {
             // A container of functions over a type parameter converts each one
             // here, where the parameter has a name.
             Some(own @ (Type::Set(item) | Type::JsMap(_, item)))
-                if crate::emitter::holds_generic_callbacks(self.mir, own) =>
+                if untyped_reads::holds_generic_callbacks(self.mir, own) =>
             {
-                let (function, elements) = match own {
-                    Type::JsMap(key, _) => ("smelt_map_from_unknown_with", vec![*key, *item]),
-                    _ => ("smelt_set_from_unknown_with", vec![*item]),
+                let (function, elements) = if let Type::JsMap(key, _) = own {
+                    ("smelt_map_from_unknown_with", vec![*key, *item])
+                } else {
+                    ("smelt_set_from_unknown_with", vec![*item])
                 };
                 self.generic_callbacks_from_unknown(function, text, &elements, scope)
             }

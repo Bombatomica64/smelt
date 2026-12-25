@@ -179,7 +179,7 @@ impl<T: SmeltJsMember + Clone + 'static> SmeltJsSet<T> {
         smelt_live_stamp(snapshot, move |args: Vec<SmeltUnknown>| {
             let mut set = live.clone();
             let (op, first, _) = smelt_live_args(args);
-            let held = |set: &SmeltJsSet<T>| set.iter().find(|member| erase(member.clone()).same_js_key(&first));
+            let held = |set: &Self| set.iter().find(|member| erase(member.clone()).same_js_key(&first));
             Ok(match op.as_str() {
                 "has" => SmeltUnknown::Bool(held(&set).is_some()),
                 "add" => { if held(&set).is_none() { set.insert(restore(first)); } SmeltUnknown::Undefined }
