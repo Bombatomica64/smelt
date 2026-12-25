@@ -1323,6 +1323,7 @@ interface Cut { m_cut: number | undefined; m_uncut: number | undefined }
 interface Onward { m_cut: number | undefined }
 interface Unrelated { m_kept: number | undefined }
 interface Annotated { m_annotated: number | undefined }
+interface Held<T> { m_held: T; m_maybe: T | undefined }
 interface Looked { m_looked: number | undefined }
 interface Written { m_written: number | undefined }
 declare function read(value: Read): void
@@ -1332,6 +1333,7 @@ declare const text: string
 function parse<T>(): T { return JSON.parse(text) as T }
 function guards(value: unknown): value is Guarded { return value !== null }
 read(JSON.parse(text))
+const held: Held<number | undefined> = JSON.parse(text)
 const filled = parse<Filled>()
 const cast = ({ m_had: 1 } as { m_had: number }) as Cast
 const cut: Cut = { m_cut: 1, m_uncut: undefined }
@@ -1351,6 +1353,7 @@ const written: Written = { m_written: undefined }
             "m_cast",
             "m_cut",
             "m_annotated",
+            "m_maybe",
             "m_looked",
         ]
     );

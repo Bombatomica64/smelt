@@ -357,10 +357,20 @@ fn is_unchecked(ty: P<Type>) -> bool {
     ty.flags().intersects(TypeFlags::Any | TypeFlags::Unknown)
 }
 
-/// Whether the type of `property` admits `undefined`.
+/// Whether the type `property` is declared with admits `undefined`. That of a
+/// `value: T` does not, whatever `T` is at some use: its field is a `T`.
 pub(crate) fn admits_undefined(converter: &mut Converter<'_>, property: P<Symbol>) -> bool {
-    let ty = converter.checker().get_type_of_symbol_exported(property);
-    arms(ty)
-        .into_iter()
-        .any(|arm| arm.flags().intersects(TypeFlags::Undefined))
+    property
+        .declarations()
+        .iter()
+        .filter(|declaration| declaration.kind() == Kind::PropertySignature)
+        .filter_map(|declaration| declaration.type_node())
+        .any(|written| {
+            let declared = converter
+                .checker()
+                .get_type_from_type_node_exported(written);
+            arms(declared)
+                .into_iter()
+                .any(|arm| arm.flags().intersects(TypeFlags::Undefined))
+        })
 }

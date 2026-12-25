@@ -22,3 +22,4 @@ false [] true
 { c: undefined } [ 'c' ] true { c: undefined }
 { c: undefined } [ 'c' ]
 { own: undefined } false [ 'own' ] false
+1 true false [ 'value' ]

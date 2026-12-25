@@ -35,3 +35,5 @@ interface Left { cut: number | undefined; own: number | undefined }
 interface Right { cut: number | undefined }
 const left: Left = { cut: 1, own: undefined }; const right: Right = left; delete right.cut;
 console.log(left, "cut" in left, Object.keys(left), "cut" in right);
+interface Held<T> { value: T; maybe: T | undefined }
+const held = JSON.parse('{"value":1}') as Held<number | undefined>; console.log(held.value, "value" in held, "maybe" in held, Object.keys(held));
