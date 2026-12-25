@@ -3359,7 +3359,7 @@ impl ::std::iter::FromIterator<SmeltUnknown> for SmeltArray { fn from_iter<T: In
 impl IntoIterator for SmeltArray { type Item = SmeltUnknown; type IntoIter = ::std::vec::IntoIter<SmeltUnknown>; fn into_iter(self) -> Self::IntoIter { self.into_vec().into_iter() } }
 impl<'smelt_array> IntoIterator for &'smelt_array SmeltArray { type Item = SmeltUnknown; type IntoIter = ::std::vec::IntoIter<SmeltUnknown>; fn into_iter(self) -> Self::IntoIter { self.iter() } }
 
-impl From<SmeltList<SmeltUnknown>> for SmeltArray { fn from(list: SmeltList<SmeltUnknown>) -> Self { let id = list.id(); SmeltArray::with_storage(id, list.storage()) } }
+impl From<SmeltList<SmeltUnknown>> for SmeltArray { fn from(list: SmeltList<SmeltUnknown>) -> Self { let id = list.id(); Self::with_storage(id, list.storage()) } }
 impl From<&SmeltList<SmeltUnknown>> for SmeltArray { fn from(list: &SmeltList<SmeltUnknown>) -> Self { SmeltArray::with_storage(list.id(), list.storage()) } }
 impl<T: Clone> From<&SmeltList<T>> for Vec<T> { fn from(list: &SmeltList<T>) -> Self { list.to_vec() } }
 impl<T: serde::Serialize> serde::Serialize for SmeltList<T> { fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> { serde::Serialize::serialize(&*self.borrow(), serializer) } }
@@ -3623,6 +3623,12 @@ impl<T> SmeltFuture<T> {
         };
         promise.future.smelt_view(move |settled, view: &Self| match settled {
             Ok(SmeltUnknown::Promise(inner)) => { let target = view.smelt_detached(); smelt_spawn_promise_task(Box::pin(async move { let flattened = smelt_await_flatten(SmeltUnknown::Promise(inner)).await; target.smelt_settle_result(flattened.and_then(convert)); })); }
+            Ok(value) => view.smelt_settle_result(convert(value)),
+            Err(reason) => view.smelt_settle(Err(reason)),
+        })
+    }
+    fn smelt_seen_as<U: 'static>(&self, convert: impl FnOnce(T) -> Result<U, Box<dyn std::error::Error>> + 'static) -> SmeltFuture<U> where T: Clone + 'static {
+        self.smelt_view(move |settled, view| match settled {
             Ok(value) => view.smelt_settle_result(convert(value)),
             Err(reason) => view.smelt_settle(Err(reason)),
         })
@@ -5183,6 +5189,15 @@ fn smelt_unknown_is_nullish(value: &SmeltUnknown) -> bool { matches!(value, Smel
 fn smelt_unknown_is_undefined(value: &SmeltUnknown) -> bool { matches!(value, SmeltUnknown::Undefined) }
 #[allow(dead_code)]
 const fn smelt_unknown_is_null(value: &SmeltUnknown) -> bool { matches!(value, SmeltUnknown::Null) }
+/// An erased value as the `T | null | undefined` it is: `None` for `undefined`,
+/// `Some(None)` for `null`.
+#[allow(dead_code)]
+#[expect(clippy::option_option, reason = "the two layers are the two absent values of a `T | null | undefined`, `undefined` outside")]
+fn smelt_unknown_absences(value: SmeltUnknown) -> Option<Option<SmeltUnknown>> { match value { SmeltUnknown::Undefined => None, SmeltUnknown::Null => Some(None), present => Some(Some(present)) } }
+/// The erased value of a `T | null | undefined`: [`smelt_unknown_absences`] back.
+#[allow(dead_code)]
+#[expect(clippy::option_option, reason = "the two layers are the two absent values of a `T | null | undefined`, `undefined` outside")]
+fn smelt_absences_unknown(value: Option<Option<SmeltUnknown>>) -> SmeltUnknown { value.map_or(SmeltUnknown::Undefined, |held| held.unwrap_or(SmeltUnknown::Null)) }
 fn smelt_missing_property_value() -> SmeltUnknown { SmeltUnknown::Undefined }
 fn smelt_missing_index_value() -> SmeltUnknown { SmeltUnknown::Undefined }
 
@@ -7044,13 +7059,13 @@ fn smelt_inspect_map_with<K: SmeltInspect + SmeltJsKeyEq + Clone, V: SmeltInspec
     smelt_inspect_collection(ctx, depth, Some(map.id), "Map", &entries)
 }
 
-impl<T: SmeltInspect + Clone + IntoSmeltUnknown> SmeltInspect for SmeltJsSet<T> {
+impl<T: SmeltInspect + Clone> SmeltInspect for SmeltJsSet<T> {
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String { smelt_inspect_set_with(self, ctx, depth, &T::smelt_inspect) }
 }
 
 /// A `Set` of non-primitives, each member drawn by `inspect`.
-fn smelt_inspect_set_with<T: SmeltInspect + Clone + IntoSmeltUnknown>(set: &SmeltJsSet<T>, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, T>) -> String {
-    let members = set.iter().collect::<Vec<_>>();
+fn smelt_inspect_set_with<T: SmeltInspect + Clone>(set: &SmeltJsSet<T>, ctx: &mut SmeltInspectContext, depth: usize, inspect: SmeltInspector<'_, T>) -> String {
+    let members = set.into_iter().collect::<Vec<_>>();
     let drawn = members.iter().map(|value| SmeltInspectWith { value, inspect }).collect::<Vec<_>>();
     let entries = drawn.iter().map(|value| (value as &dyn SmeltInspect, None)).collect::<Vec<_>>();
     smelt_inspect_collection(ctx, depth, Some(set.id), "Set", &entries)
@@ -7072,6 +7087,7 @@ impl SmeltInspect for SmeltInspectKeyed<'_> {
 
 impl SmeltInspect for SmeltUnknown {
     fn smelt_inspect(&self, ctx: &mut SmeltInspectContext, depth: usize) -> String {
+        
         match self {
             Self::Null => "null".to_owned(),
             Self::Undefined => "undefined".to_owned(),
@@ -7101,7 +7117,9 @@ impl SmeltInspect for SmeltUnknown {
                 let constructor = match object.get("__smelt_class") { Some(Self::String(tag)) => tag.to_string(), _ => String::new() };
                 let pairs = object.iter().filter(|(key, _)| !key.eq_str("__smelt_call") && !(!constructor.is_empty() && (key.eq_str("__smelt_class") || key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:")))).collect::<Vec<_>>();
                 
-                if pairs.iter().any(|(key, value)| key.eq_str_prefix("__smelt") || matches!(value, Self::Function(_))) {
+                
+                
+                if pairs.iter().any(|pair| pair.0.eq_str_prefix("__smelt") || matches!(pair.1, Self::Function(_))) {
                     return self.to_string();
                 }
                 let key_texts = pairs.iter().map(|(key, _)| key.to_string_lossy()).collect::<Vec<_>>();

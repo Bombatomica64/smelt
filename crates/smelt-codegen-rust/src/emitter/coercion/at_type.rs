@@ -629,8 +629,13 @@ impl FunctionEmitter<'_> {
             if self.links_list_to_unknown(*source_item, target, scope) {
                 return Ok(self.linked_list(&op, *source_item, &value_text));
             }
-            if self.narrows_list_through_link(self.operand_ty(operand)?, *target_item) {
-                return Ok(crate::list_links::linked_typed_list_expr(&op, &value_text));
+            if let Some(linked) = self.narrowed_erased_list(
+                &op,
+                (self.operand_ty(operand)?, *target_item),
+                &value_text,
+                scope,
+            )? {
+                return Ok(linked);
             }
             if let Some(linked) =
                 self.linked_record_list(&op, (*source_item, *target_item), &value_text)?
@@ -1067,14 +1072,11 @@ impl FunctionEmitter<'_> {
                 *target_item,
                 scope,
             )?;
-            // Evaluate the source future expression BEFORE the `async move`
-            // block: `value_text` (e.g. `reduce_async(arr.clone(), ..)`) only
-            // borrows its outer captures, but an `async move` block would move
-            // every named binding it references into the returned task (E0382).
-            // Binding the source future outside moves just that handle in.
-            return Ok(RustExpr::atom(format!(
-                "{{ let smelt_source_future = {value_text}; SmeltFuture::from_future(Box::pin(async move {{ let smelt_future_value = smelt_source_future.await?; Ok::<_, {ERROR_BOX}>({awaited}) }})) }}",
-                value_text = value_text.delimited(),
+            // The same promise, seen at the other type: an adapter that awaited
+            // it would settle some turns later.
+            return Ok(RustExpr::chain(format!(
+                "{value_text}.smelt_seen_as(move |smelt_future_value| Ok::<_, {ERROR_BOX}>({awaited}))",
+                value_text = value_text.tight(),
                 awaited = awaited.delimited()
             )));
         }
@@ -1122,11 +1124,13 @@ impl FunctionEmitter<'_> {
             if self.links_list_to_unknown(source_item, target, scope) {
                 return Ok(self.linked_list(&smelt_owned_value, source_item, &element_text));
             }
-            if self.narrows_list_through_link(source, target_item) {
-                return Ok(crate::list_links::linked_typed_list_expr(
-                    &smelt_owned_value,
-                    &element_text,
-                ));
+            if let Some(linked) = self.narrowed_erased_list(
+                &smelt_owned_value,
+                (source, target_item),
+                &element_text,
+                scope,
+            )? {
+                return Ok(linked);
             }
             if let Some(linked) = self.linked_record_list(
                 &smelt_owned_value,

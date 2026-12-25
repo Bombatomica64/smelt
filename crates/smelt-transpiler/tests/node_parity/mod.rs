@@ -42,6 +42,7 @@ mod destination_instances;
 mod destructured_assignments;
 mod dictionary_copies;
 mod early_references;
+mod erased_arrays;
 mod erased_cycles;
 mod erased_methods;
 mod erased_reads;

@@ -511,6 +511,7 @@ impl FunctionEmitter<'_> {
             self.returned_callable_bridge(call_text, callee, args, (source_ty, dest_ty))?;
         let held = self.union_return(callee, args, (source_ty, dest_ty))?;
         let previous = self.context.union_return.replace(held);
+        let _elements = self.converts_for(dest_ty);
         let converted = self.rendered_at_type(&bridged, source_ty, dest_ty, &self.render_scope());
         self.context.union_return.replace(previous);
         converted

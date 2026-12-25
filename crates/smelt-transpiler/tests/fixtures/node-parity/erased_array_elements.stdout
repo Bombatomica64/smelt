@@ -1,0 +1,41 @@
+foreign [3]
+text-number [{"xs":["1",5]}]
+null-item [{"xs":[1,null,5]}]
+hole [3,5]
+nan [3,5]
+extra-key [{"xs":[{"xs":[1],"more":true},{"xs":[2]}]}]
+record-field [{"hs":[{"xs":[1,2]},{"xs":[3]}]},[{"xs":[1,2]},{"xs":[3]}]]
+record-list [{"h":{"xs":[1,2]}},{"xs":[1,2]}]
+generic [{"xs":[1,2,3]},[1,2,3]]
+generic-text [{"xs":["a","b","c"]},["a","b","c"]]
+functions 2 8
+dates [{"ds":["1970-01-01T00:00:00.000Z","1970-01-01T00:00:01.000Z"]}]
+patterns 2 true
+sets 2 true
+maps 2 2
+bigints 2 2
+symbols 2 true
+promises 2
+errors 2 b
+bytes 2 2
+classes [{"cs":[{"v":1},{"v":2}]}]
+dictionaries [{"ds":[{"a":1},{"b":2}]}]
+optional [{},true]
+optional-there [{"xs":[1,2]}]
+union-list [{"xs":[1,2]}]
+readonly [[1,2]]
+foreign-kept [{"xs":[3,"a",1,5]}]
+foreign-kept [{"xs":[9,"a",1,5]}]
+foreign-kept [{"xs":[9,"a",1]}]
+moved [true]
+moved [{"rows":[{"n":2},{"n":7}]}]
+unmoved [true]
+unmoved [true]
+unmoved [true]
+unmoved [{"rows":[{"n":4},{"n":7},{"n":5}]},[{"n":4},{"n":7},{"n":5}]]
+two-kinds [{"xs":[1,null,4]},[1,null,4],true]
+grid [[[1,5],[2,6]],{"rows":[[1,5],[2,6]]}]
+sorted [true,true,true]
+sorted [false,{"rows":[{"n":9,"s":"z"},{"n":2,"s":"b"},{"n":3,"s":"c"}]}]
+foreign-moved [{"xs":["a",1]}]
+foreign-moved [{"xs":[1,"a"]}]
