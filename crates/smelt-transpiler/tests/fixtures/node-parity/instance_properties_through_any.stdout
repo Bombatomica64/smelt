@@ -1,0 +1,18 @@
+{"p":9,"x":1,"list":[1],"k":"k"} p,x,y,z,list,k true false
+{"p":9,"x":3,"y":"y","z":3,"list":[4,5],"k":"k"} 6 p,x,y,z,list,k true
+3 50 50
+60 1 p,x,y,z,list,k,extra {"p":9,"x":60,"y":"y","z":3,"list":[4,5],"k":"k","extra":1}
+A { p: 9, x: 60, y: 'y', z: 3, list: [ 4, 5 ], k: 'k', extra: 1 }
+A { p: 9, x: 60, y: 'y', z: 3, list: [ 4, 5 ], k: 'k', extra: 1 }
+false A { p: 9, x: 60, y: 'y', z: 3, list: [ 4, 5 ], k: 'k' }
+p number
+x number
+y string
+z number
+list object
+k string
+70 8 8
+4,5,6 true 3
+4,5,6,7
+1 true
+-1 p,x,y,z,list,k,up

@@ -296,8 +296,16 @@ console.log(box.label);
 ",
     );
     assert!(source.contains("smelt_push_this_lazy("), "{source}");
+    // The erased `this` is a live view of the instance, whose impl assigns the
+    // field; the write goes to the view.
+    let written = source
+        .split("impl SmeltLiveObject for Box_ {")
+        .nth(1)
+        .and_then(|rest| rest.split("fn smelt_field_set(").nth(1))
+        .and_then(|rest| rest.split("fn smelt_field_entries(").next())
+        .unwrap_or_default();
     assert!(
-        source.contains("fn __smelt_set_field(&self, key: &str, value: SmeltUnknown)"),
+        written.contains("\"label\"") && written.contains("self.0.borrow_mut().label = "),
         "{source}"
     );
     assert!(

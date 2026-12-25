@@ -1,0 +1,8 @@
+read other arm text
+typeof other arm string
+use other arm true
+read gone true
+use gone true
+json ["text"]
+length 3
+read back 4

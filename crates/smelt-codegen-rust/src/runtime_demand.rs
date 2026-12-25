@@ -121,6 +121,9 @@ declare_needs! {
     /// `ToPrimitive` through an object's own members: the program declares a
     /// `toString`, a `valueOf` or a `[Symbol.toPrimitive]` somewhere.
     ObjectToPrimitive,
+    /// A `String`, `Number` or `Boolean` object, which converts to the
+    /// primitive it holds: the program constructs one, or boxes a value.
+    BoxedPrimitives,
     /// `Number.prototype.toLocaleString`.
     NumberLocale,
     /// `Promise.any` and its `AggregateError`.
@@ -390,6 +393,12 @@ declare_needs! {
     /// Live erased views of typed JavaScript dictionaries (`SmeltLiveDict`):
     /// a `Record<string, V>` handed to an `any`/`unknown` slot is that object.
     LiveDicts,
+    /// An erased record that can store a getter as one of its properties
+    /// (`smelt_mir::getters::stores_getters`): a read of a property calls it.
+    StoredGetters,
+    /// Such a record read as a typed dictionary, which is a live view of it
+    /// (`SmeltAccessorObject`).
+    AccessorDicts,
     /// A typed list converted to an erased-element slot (`unknown[]`, or the
     /// `T[]` of a generic whose `T` stays erased), linked to it rather than
     /// copied (`smelt_list_sync`, `crate::list_links`).
@@ -531,6 +540,16 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // An adapter of a function takes the name with the identity.
     (Need::FunctionNames, &[Need::FunctionIdentity]),
     (Need::Strays, &[Need::Unknown, Need::JsString, Need::Record]),
+    (
+        Need::AccessorDicts,
+        &[
+            Need::Unknown,
+            Need::JsString,
+            Need::Record,
+            Need::LiveDicts,
+            Need::StoredGetters,
+        ],
+    ),
     // The carrier's own surface.
     (
         Need::Unknown,
@@ -727,6 +746,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::Unknown, Need::ByteArray, Need::DataView],
     ),
     (Need::BigInt, &[Need::Unknown]),
+    (Need::BoxedPrimitives, &[Need::Unknown]),
     // A symbol erases to the carrier's `Symbol` tag and its key form is the
     // reserved spelling the carrier's objects store it under.
     (Need::Symbol, &[Need::Unknown]),
@@ -935,7 +955,7 @@ fn assigned_values(blocks: &[BasicBlock]) -> impl Iterator<Item = &Rvalue> {
 }
 
 /// Whether `ty` is, or holds, a type `wanted` accepts.
-fn type_holds(mir: &Mir, ty: &Type, wanted: fn(&Type) -> bool) -> bool {
+pub(crate) fn type_holds(mir: &Mir, ty: &Type, wanted: impl Fn(&Type) -> bool + Copy) -> bool {
     wanted(ty)
         || ty.children().any(|child| {
             mir.types
@@ -1100,6 +1120,12 @@ impl RuntimeDemand {
         // view of itself (`emitter::live_view::program_erases_dicts`).
         if crate::emitter::live_view::program_erases_dicts(mir) {
             demand.add(Need::LiveDicts);
+        }
+        if smelt_mir::getters::stores_getters(mir) {
+            demand.add(Need::StoredGetters);
+            if crate::emitter::live_view::program_reads_stored_getters_typed(mir) {
+                demand.add(Need::AccessorDicts);
+            }
         }
         if smelt_mir::int_bools::int_holds_bool(mir) {
             demand.add(Need::IntBools);
@@ -1447,6 +1473,11 @@ impl RuntimeDemand {
             }
             Operand::Const(value) => value,
         };
+        if let Constant::String(key) = value
+            && smelt_stdlib::host_object::is_boxed_primitive_marker(key)
+        {
+            self.add(Need::BoxedPrimitives);
+        }
         match value {
             Constant::Symbol(_) => self.add(Need::Symbol),
             Constant::BigInt(_) => self.add(Need::BigInt),

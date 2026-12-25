@@ -1,0 +1,15 @@
+erased 0
+1 2 2
+3 4 5 5
+value,label,note 5
+{"value":6,"label":"high","note":null} 8
+15 high null 12
+9 9 15
+10 10 10 18
+14 14 20
+true 22
+true 24
+10 14 26
+11 27
+{ value: [Getter], label: [Getter], note: [Getter] } { level: [Getter/Setter] }
+null 30

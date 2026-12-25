@@ -1,0 +1,19 @@
+{ k: 1, list: [ Keyed {} ] }
+[
+  Two { a: 1 },
+  Bare { n: 'x' },
+  Sub { a: 1, b: 2 },
+  Priv { q: 2 },
+  Gen { v: 3 },
+  Empty {}
+]
+Map(1) { 't' => Two { a: 1 } } Set(1) { Sub { a: 1, b: 2 } }
+[ Two { a: 1 }, Empty {} ]
+[ Two { a: 1 }, Two { a: 1 } ] [ Two { a: 1 }, Two { a: 1 } ]
+{ x: [ Sub { a: 1, b: 2 } ] }
+[ Two { a: 1 }, Bare { n: 'x' } ] { a: 1 }
+[ 'a' ] [] [{"a":1},{"n":"x"},{"a":1,"b":2},{"q":2},{"v":3},{}]
+true true false Sub
+true [ [ 'a', 1 ] ]
+true [ [ 'a', 1 ] ]
+{ t: Two { a: 1 } } [ [ Two { a: 1 }, Two { a: 1 } ] ] { d: [ Two { a: 1 }, Two { a: 1 } ] }

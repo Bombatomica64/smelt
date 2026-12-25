@@ -150,6 +150,32 @@ impl FunctionEmitter<'_> {
         )
     }
 
+    /// The view of the erased object `object` as a typed dictionary of `item`s,
+    /// when it stores a getter (`SmeltObject::smelt_accessor_view`): an `Option`,
+    /// `None` for an object that stores none. `item_text` converts one erased
+    /// `smelt_value`. Answers `None` in a program where no such object is read
+    /// as a typed dictionary.
+    pub(super) fn accessor_view_text(
+        &self,
+        object: &str,
+        item_text: &str,
+        item: TypeId,
+    ) -> Result<Option<String>, EmitError> {
+        if !self.context.demand().has(Need::AccessorDicts)
+            || self.mir.types.get(item) == Some(&Type::Unknown)
+        {
+            return Ok(None);
+        }
+        let erased = self.erase_rendered(&RustExpr::path("smelt_typed").cloned_value(), item)?;
+        Ok(Some(self.carrier_format(
+            self.carrier()?,
+            format_args!(
+                "{object}.smelt_accessor_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased})",
+                erased = erased.delimited()
+            ),
+        )))
+    }
+
     /// The explicit boundary adapter that erases a typed list or string-keyed
     /// record of `item`s, as a method suffix on the container: its own
     /// `.into_smelt_unknown()` when `item` erases by its storage type's
@@ -784,7 +810,7 @@ impl FunctionEmitter<'_> {
     /// Read from the interface's `FieldDecodeFacts`; a class records none, and
     /// its field says so through its type instead (a `T | null` type id,
     /// `TypeInterner::absent_is_null`).
-    fn field_absent_is_null(&self, owner: Symbol, field: Symbol) -> bool {
+    pub(in crate::emitter) fn field_absent_is_null(&self, owner: Symbol, field: Symbol) -> bool {
         self.mir
             .interfaces
             .iter()
@@ -943,33 +969,23 @@ impl FunctionEmitter<'_> {
                             field_value = field_value.delimited()
                         ));
                     }
-                    // An accessor erases the value its getter answers now.
-                    let accessor = self.reads_accessor(target, field.name);
-                    let accessor_read = || {
+                    if self.reads_accessor(target, field.name) {
                         let slot = RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight()));
-                        if self.is_reference_class_type(target) {
-                            crate::accessor_prelude::read_shared_expr(&slot)
-                        } else {
-                            crate::accessor_prelude::read_expr(&slot)
-                        }
-                    };
-                    let optional_read = if accessor {
-                        accessor_read()
+                        return self.accessor_property_statement(*name, field, &slot);
+                    }
+                    let stored = field_place(field.name, &field_name)?.cloned_value();
+                    // A callable field is erased at the ABI its class declares
+                    // (above). One a generic base stores is bridged to it.
+                    let optional_read = if matches!(self.mir.types.get(field.ty), Some(Type::Function(_))) {
+                        self.record_slot_read_at_substituted_abi(&stored, target, field)?
+                            .unwrap_or(stored)
                     } else {
-                        let stored = field_place(field.name, &field_name)?.cloned_value();
-                        // A callable field is erased at the ABI its class declares
-                        // (above). One a generic base stores is bridged to it.
-                        if matches!(self.mir.types.get(field.ty), Some(Type::Function(_))) {
-                            self.record_slot_read_at_substituted_abi(&stored, target, field)?
-                                .unwrap_or(stored)
-                        } else {
-                            self.slot_read_at_substituted_abi(stored, target, field.name)?
-                        }
+                        self.slot_read_at_substituted_abi(stored, target, field.name)?
                     };
                     // A field stored with its presence keeps exactly the keys
                     // the record carries: an absent one is omitted, a present
                     // `undefined` erases to `undefined`.
-                    if !accessor && crate::presence_storage::is_presence_field(self.mir, *name, field.name) {
+                    if crate::presence_storage::is_presence_field(self.mir, *name, field.name) {
                         let storage = if self.is_view_target_type(target) {
                             self.presence_storage_place(
                                 &RustExpr::path("smelt_object_value"),
@@ -980,33 +996,12 @@ impl FunctionEmitter<'_> {
                         } else {
                             field_place(field.name, &field_name)?
                         };
-                        let stored = crate::presence_storage::stored_value_type(self.mir, field.ty);
-                        let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), stored)?;
+                        let present_ty = crate::presence_storage::stored_value_type(self.mir, field.ty);
+                        let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), present_ty)?;
                         return Ok(format!(
                             "if {present} {{ smelt_object_entries.push(({source_name:?}.to_owned(), match {read} {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Undefined }})); }}",
                             present = crate::presence_storage::is_present_expr(&storage).delimited(),
                             read = crate::presence_storage::read_place(&storage).cloned_value().delimited(),
-                            field_value = field_value.delimited()
-                        ));
-                    }
-                    // So does an accessor; a getter answering `undefined` is a
-                    // key the object has.
-                    if accessor
-                        && crate::accessor_prelude::holds_undefined(self.mir, field.ty)
-                        && let Some(&Type::Optional(inner, _)) = self.mir.types.get(field.ty)
-                    {
-                        let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), inner)?;
-                        let read = field_base.postfix(format!(".{field_name}"));
-                        // The getter may write a shared record: its accessor is
-                        // taken out of the cell.
-                        let slot = if self.is_reference_class_type(target) {
-                            read.cloned_value()
-                        } else {
-                            RustExpr::atom(format!("&{}", read.tight()))
-                        };
-                        return Ok(format!(
-                            "{{ let smelt_accessor = {slot}; if smelt_accessor.is_present() {{ smelt_object_entries.push(({source_name:?}.to_owned(), match smelt_accessor.get() {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Undefined }})); }} }}",
-                            slot = slot.delimited(),
                             field_value = field_value.delimited()
                         ));
                     }
@@ -1022,15 +1017,7 @@ impl FunctionEmitter<'_> {
                                 "smelt_object_entries.push(({source_name:?}.to_owned(), match {optional_read} {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Null }}));", optional_read = optional_read.delimited(), field_value = field_value.delimited()
                             )));
                         }
-                        // A class instance owns the fields it declares, one no
-                        // value was written to as well. The `stack` and `cause`
-                        // of an error are its built-in base's, which lists
-                        // neither.
-                        let owned = crate::classes::find_class(self.mir, *name).is_some_and(|class| {
-                            !(matches!(source_name, "stack" | "cause")
-                                && smelt_mir::presence::has_built_in_base(self.mir, class))
-                        });
-                        if owned {
+                        if !crate::presence_storage::omits_empty(self.mir, *name, field) {
                             return Ok(self.carrier_format(self.carrier()?, format_args!(
                                 "smelt_object_entries.push(({source_name:?}.to_owned(), {optional_read}.map(|smelt_value| {field_value}).unwrap_or_default()));", optional_read = optional_read.tight(), field_value = field_value.delimited()
                             )));
@@ -1043,8 +1030,6 @@ impl FunctionEmitter<'_> {
                         self.virtual_method_storage_field_expr(target, target, field.name)?
                     {
                         self.erase_rendered(&value, field.ty)?
-                    } else if accessor {
-                        self.erase_rendered(&optional_read, field.ty)?
                     } else if self.is_reference_class_type(target) {
                         // Reading through `.0.borrow()` yields a `Ref` guard; the value
                         // must be cloned out rather than moved.
@@ -1140,6 +1125,21 @@ impl FunctionEmitter<'_> {
         let Some(Type::Class { name, .. }) = self.mir.types.get(target) else {
             return Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Null")));
         };
+        // A live class is erased by its own impl, as a live record is
+        // (`emitter::live_view::live_classes`).
+        if self.context.is_live_class(*name) {
+            return Ok(if self.context.is_polymorphic_class(*name) {
+                value_text.postfix(format!(
+                    ".{}()",
+                    crate::class_polymorphism::PROJECTED_ERASURE_METHOD
+                ))
+            } else {
+                RustExpr::chain(format!(
+                    "IntoSmeltUnknown::into_smelt_unknown({})",
+                    value_text.delimited()
+                ))
+            });
+        }
         let conversion_entry =
             helper_reservation::push_entry(&self.conversions.record_conversion_stack, target);
         let entries_result = self.record_view_field_statements(target, *name);
@@ -1158,6 +1158,13 @@ impl FunctionEmitter<'_> {
         }
         let entries = statements.join(" ");
 
+        let host_markers = self.identity_markers(target, *name)?;
+        self.unknown_object_with_markers(value_text, target, *name, &entries, &host_markers)
+    }
+
+    /// The statements that push what identifies an erased instance of `name`
+    /// beside its class: its host bases' markers and its statics frames.
+    fn identity_markers(&self, target: TypeId, name: Symbol) -> Result<String, EmitError> {
         // Inject a hidden provenance marker so an erased class instance is
         // distinguishable from a plain object of the same shape. The marker is
         // VISIBLE to structural equality (so a class instance is not `==` to an
@@ -1171,7 +1178,7 @@ impl FunctionEmitter<'_> {
         // host subclasses — including override classes assigned into a
         // `globalThis.<Name>` slot — without any globalThis special-casing.
         let mut host_markers = String::new();
-        for (marker, value_text) in self.host_base_markers(*name)? {
+        for (marker, value_text) in self.host_base_markers(name)? {
             use std::fmt::Write as _;
             // `marker` is a fixed `__smelt_*` identifier, so wrap it in explicit
             // quotes rather than Debug-formatting it into a Rust string literal.
@@ -1184,19 +1191,13 @@ impl FunctionEmitter<'_> {
         // and an instance of one carries the identity of its frame
         // (`emitter::statics_frame`).
         host_markers
-            .push_str(&self.statics_frame_markers(*name, self.is_reference_class_type(target))?);
-        self.unknown_object_with_markers(value_text, target, *name, &entries, &host_markers)
+            .push_str(&self.statics_frame_markers(name, self.is_reference_class_type(target))?);
+        Ok(host_markers)
     }
 
-    /// The erased object itself, once its field entries and host markers are rendered.
-    fn unknown_object_with_markers(
-        &self,
-        value_text: &RustExpr,
-        target: TypeId,
-        name: Symbol,
-        entries: &str,
-        host_markers: &str,
-    ) -> Result<RustExpr, EmitError> {
+    /// The statement that pushes the class marker of an erased instance of
+    /// `name`; empty for a record and a class value.
+    fn class_marker(&self, target: TypeId, name: Symbol) -> Result<String, EmitError> {
         // The marker VALUE is the class name, not a bare `true`. JavaScript exposes
         // `instance.constructor`, and es-toolkit `isEqualWith` gates instance
         // comparison on `areObjectsEqual(a.constructor, b.constructor)` — with no
@@ -1213,28 +1214,75 @@ impl FunctionEmitter<'_> {
         // `emit_record_into_smelt_unknown_impl`) already omits the marker; this
         // inline adapter must agree, or the same value erases two different ways
         // depending on which path the emitter took.
-        let class_marker = if self.is_interface_record_type(target)
-            || self.is_statics_frame_class(name)
-        {
-            String::new()
-        } else if self.context.carries_class_identity(name) {
-            // The instance names the class it was constructed as, which an
-            // upcast keeps (`crate::class_identity`).
-            let tag_base = if self.is_reference_class_type(target) {
-                "smelt_struct_value.0.borrow()"
-            } else {
-                "smelt_struct_value"
-            };
-            self.carrier_format(self.carrier()?, format_args!(
+        Ok(
+            if self.is_interface_record_type(target) || self.is_statics_frame_class(name) {
+                String::new()
+            } else if self.context.carries_class_identity(name) {
+                // The instance names the class it was constructed as, which an
+                // upcast keeps (`crate::class_identity`).
+                let tag_base = if self.is_reference_class_type(target) {
+                    "smelt_struct_value.0.borrow()"
+                } else {
+                    "smelt_struct_value"
+                };
+                self.carrier_format(self.carrier()?, format_args!(
                 "smelt_object_entries.push((\"{SMELT_CLASS}\".to_owned(), SmeltUnknown::String({tag_base}.{field}.into()))); ",
                 field = crate::class_identity::CLASS_IDENTITY_FIELD
             ))
-        } else {
-            let class_name = self.symbol_source_name(name)?;
-            self.carrier_format(self.carrier()?, format_args!(
+            } else {
+                let class_name = self.symbol_source_name(name)?;
+                self.carrier_format(self.carrier()?, format_args!(
                 "smelt_object_entries.push((\"{SMELT_CLASS}\".to_owned(), SmeltUnknown::String({class_name:?}.into()))); "
             ))
-        };
+            },
+        )
+    }
+
+    /// The statement that pushes the prototype members of an instance of
+    /// `name`; empty when it has none.
+    fn prototype_entries(&self, name: Symbol) -> String {
+        match crate::classes::find_class(self.mir, name) {
+            Some(class)
+                if crate::class_proto::class_has_proto_entries(self.mir, self.context, class) =>
+            {
+                format!(
+                    "smelt_object_entries.extend(smelt_struct_value.{method}()); ",
+                    method = crate::class_proto::PROTO_ENTRIES_METHOD,
+                )
+            }
+            _ => String::new(),
+        }
+    }
+
+    /// The erased view of `self`, an instance of the live class `name`
+    /// (`emitter::live_view::live_classes`): the data is read from the
+    /// instance, and the store fills on first use with what the runtime keeps
+    /// about the object.
+    pub(crate) fn live_class_erasure_text(&self, name: Symbol) -> Result<String, EmitError> {
+        let args = crate::structural_views::record_type_params(self.mir, name)
+            .into_iter()
+            .map(|param| self.type_id(Type::TypeParam { name: param }))
+            .collect::<Result<Vec<_>, _>>()?;
+        let target = self.mir.types.intern_late(Type::Class { name, args });
+        Ok(self.carrier_format(self.carrier()?, format_args!(
+            "SmeltUnknown::Object(SmeltObject::lazy_with_id({id}, {{ let smelt_struct_value = self.clone(); move || {{ let mut smelt_object_entries = Vec::<(String, SmeltUnknown)>::new(); {identity}{class}{proto}smelt_object_entries }} }}).smelt_with_live(self))",
+            id = crate::function_identity::reference_object_id(self.context, name, "self"),
+            identity = self.identity_markers(target, name)?,
+            class = self.class_marker(target, name)?,
+            proto = self.prototype_entries(name),
+        )))
+    }
+
+    /// The erased object itself, once its field entries and host markers are rendered.
+    fn unknown_object_with_markers(
+        &self,
+        value_text: &RustExpr,
+        target: TypeId,
+        name: Symbol,
+        entries: &str,
+        host_markers: &str,
+    ) -> Result<RustExpr, EmitError> {
+        let class_marker = self.class_marker(target, name)?;
         // A reference record's JS identity is its shared cell, so every erasure
         // of any handle on that cell must produce the same object id — otherwise
         // `const b = a; erase(a) === erase(b)` (and `expect(x).toBe(obj)` after a
@@ -1272,17 +1320,7 @@ impl FunctionEmitter<'_> {
         // erased call site substituted a fabricated default. Interfaces have no
         // method bodies to bind, so they contribute nothing here — which is why
         // this consults `mir.classes` rather than the record type.
-        let proto_entries = match crate::classes::find_class(self.mir, name) {
-            Some(class)
-                if crate::class_proto::class_has_proto_entries(self.mir, self.context, class) =>
-            {
-                format!(
-                    "smelt_object_entries.extend(smelt_struct_value.{method}()); ",
-                    method = crate::class_proto::PROTO_ENTRIES_METHOD,
-                )
-            }
-            _ => String::new(),
-        };
+        let proto_entries = self.prototype_entries(name);
         // Own-property methods take their field's place among the own keys
         // (`class_proto::class_own_methods_method`).
         let own_and_proto_entries = match crate::classes::find_class(self.mir, name) {

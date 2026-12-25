@@ -154,9 +154,9 @@ c"
     s14: let %3: Float = #84
     s15: let %4: Float = #85
     s16: #94 = #97
-    s17: if #93 then BlockId(2)
+    s17: if #93 then BlockId(14)
     s18: #98 = #101
-    s19: while #88 BlockId(1) update-block BlockId(3)
+    s19: while #88 BlockId(12) update-block BlockId(15)
     s20: #104
     s21: let %5: List<String> = #109
     s22: #116

@@ -1,0 +1,18 @@
+read 1
+text a
+use TypeError
+same true
+json [1,"a"]
+length 1
+gone undefined
+gone use TypeError
+gone test true
+list [ 'b' ]
+destructured undefined
+first b
+back 8
+empty undefined
+empty sum NaN
+empty join 
+other 6
+outside undefined

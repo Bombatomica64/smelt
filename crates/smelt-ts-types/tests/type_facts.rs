@@ -11,6 +11,8 @@
     reason = "tests assert on checker output and use `?` for setup failures"
 )]
 
+use std::fmt::Write as _;
+
 use oxc::allocator::Allocator;
 use oxc::ast::ast::Expression;
 use oxc::ast_visit::{Visit, walk};
@@ -486,6 +488,7 @@ fn const_tuple_keeps_literal_elements() -> Result<(), String> {
     let TsTypeKind::Tuple {
         elements,
         readonly: true,
+        shared: false,
     } = &ty.kind
     else {
         return Err(format!("expected a readonly tuple, got {:?}", ty.kind));
@@ -1304,5 +1307,240 @@ apart({ m_apart: 1 })
     assert!(at("function wrap", "m_shared")?);
     assert!(!at("interface Half", "m_half")?);
     assert!(!at("interface Apart", "m_apart")?);
+    Ok(())
+}
+
+/// A member that admits `undefined` can be missing from a value the checker did
+/// not check against its type: an unchecked one at any depth, one that fills a
+/// type parameter or passes a type predicate, one asserted from a type without
+/// the member, and one the program deletes it from.
+#[test]
+fn an_unchecked_value_can_lack_a_member_holding_undefined() -> Result<(), String> {
+    let source = r"
+interface Inner { m_inner: number | undefined }
+interface Read { m_read: string | undefined; m_text: string; m_nested: Inner[]; m_loose?: number }
+interface Filled { m_filled: number | undefined }
+interface Guarded { m_guarded: number | undefined }
+interface Cast { m_cast: number | undefined; m_had: number | undefined }
+interface Cut { m_cut: number | undefined; m_uncut: number | undefined }
+interface Onward { m_cut: number | undefined }
+interface Unrelated { m_kept: number | undefined }
+interface Annotated { m_annotated: number | undefined }
+interface Held<T> { m_held: T; m_maybe: T | undefined }
+interface Looked { m_looked: number | undefined }
+interface Written { m_written: number | undefined }
+declare function read(value: Read): void
+declare function onward(value: Onward): void
+declare function each(run: (value: any) => void): void
+declare const text: string
+function parse<T>(): T { return JSON.parse(text) as T }
+function guards(value: unknown): value is Guarded { return value !== null }
+read(JSON.parse(text))
+const held: Held<number | undefined> = JSON.parse(text)
+const filled = parse<Filled>()
+const cast = ({ m_had: 1 } as { m_had: number }) as Cast
+const cut: Cut = { m_cut: 1, m_uncut: undefined }
+delete cut.m_cut
+onward(cut)
+each((value: Annotated) => value)
+const looked = 'm_looked' in ({} as Looked)
+const written: Written = { m_written: undefined }
+";
+    assert_eq!(
+        missing(source)?,
+        [
+            "m_inner",
+            "m_read",
+            "m_filled",
+            "m_guarded",
+            "m_cast",
+            "m_cut",
+            "m_annotated",
+            "m_maybe",
+            "m_looked",
+        ]
+    );
+    Ok(())
+}
+
+/// A member is found however deep an assertion or a use at another type brings
+/// it, and where a generic type holds ever larger instances of itself, every
+/// member that admits `undefined` counts: what lies deeper was not looked at.
+#[test]
+fn a_member_can_be_lacked_at_any_depth() -> Result<(), String> {
+    let nested = |name: &str, levels: usize, member: &str| {
+        let open = "{ next: ".repeat(levels);
+        format!(
+            "type {name} = {open}{{ {member} }}{}\n",
+            " }".repeat(levels)
+        )
+    };
+    let asserted = [5, 23].map(|levels| {
+        [
+            nested("Own", levels, "a?: number"),
+            nested("Deep", levels, "a?: number; m_deep: number | undefined"),
+            "declare const own: Own\nexport const deep = own as Deep\n".to_owned(),
+        ]
+        .concat()
+    });
+    // The member asked about is the first one of its name.
+    let used = [
+        nested("Seen", 5, "m_same: number | undefined"),
+        nested("Cast", 5, "m_same: number | undefined"),
+        "interface Kept { m_kept: number | undefined }\ndeclare const text: string\n\
+         const cast = JSON.parse(text) as Cast\nexport const seen: Seen = cast\n"
+            .to_owned(),
+    ]
+    .concat();
+    let endless = "interface Grow<T> { m_value: T | undefined; more: Grow<Grow<T>> }\n\
+         interface Other { m_other: number | undefined; m_plain: number }\n\
+         declare const text: string\nexport const grown = JSON.parse(text) as Grow<number>\n";
+    for source in &asserted {
+        assert_eq!(missing(source)?, ["m_deep"], "{source}");
+    }
+    assert_eq!(missing(&used)?, ["m_same"]);
+    assert_eq!(missing(endless)?, ["m_value", "m_other"]);
+    Ok(())
+}
+
+/// How a test over a file of shared cases ends.
+type CaseResult = Result<(), Box<dyn std::error::Error>>;
+
+/// The shared cases of `proofs/cases/keys.json`, which `AnTT` runs on its model:
+/// each as a program whose types declare `tag`, use one another's values, take
+/// an unchecked one and delete the property.
+#[test]
+fn a_member_is_lacked_as_the_proof_says() -> CaseResult {
+    let cases: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../proofs/cases/keys.json"
+    )))?;
+    let texts = |list: &serde_json::Value| -> Vec<String> {
+        let items = list.as_array().into_iter().flatten();
+        items
+            .filter_map(|item| item.as_str().map(str::to_owned))
+            .collect()
+    };
+    let list = cases
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("no cases")?;
+    assert!(!list.is_empty(), "no cases");
+    for case in list {
+        let (members, plain) = (texts(&case["members"]), texts(&case["plain"]));
+        let mut source = String::new();
+        for name in &members {
+            let ty = if plain.contains(name) {
+                "number"
+            } else {
+                "number | undefined"
+            };
+            writeln!(
+                source,
+                "interface {name} {{ tag: {ty} }}\ndeclare const a{name}: {name}\ndeclare function to{name}(value: {name}): void"
+            )?;
+        }
+        for pair in case["uses"].as_array().into_iter().flatten() {
+            let names = texts(pair);
+            let [from, to] = names.as_slice() else {
+                return Err("a use is a pair".into());
+            };
+            writeln!(source, "to{to}(a{from} as {to})")?;
+        }
+        for name in texts(&case["unchecked"]) {
+            writeln!(source, "to{name}(JSON.parse(''))")?;
+        }
+        if case["deleted"] == true {
+            writeln!(
+                source,
+                "delete a{}.tag",
+                members.last().ok_or("no members")?
+            )?;
+        }
+        let facts = facts(&source)?;
+        let mut lacked = Vec::new();
+        for name in &members {
+            let declared = format!("interface {name} {{ ");
+            let start = source.find(&declared).ok_or("no such type")? + declared.len();
+            if facts.member_may_be_missing(FILE, u32::try_from(start)?) {
+                lacked.push(name.clone());
+            }
+        }
+        assert_eq!(lacked, texts(&case["lacked"]), "{}\n{source}", case["name"]);
+    }
+    Ok(())
+}
+
+/// The tuple types of `source`, each written once after a `/*name*/`, that have
+/// a shared value.
+fn shared(facts: &TsTypeFacts, source: &str) -> Vec<String> {
+    source
+        .match_indices("*/[")
+        .filter(|(end, _)| {
+            u32::try_from(end.saturating_add(2))
+                .is_ok_and(|start| facts.tuple_is_shared(FILE, start))
+        })
+        .filter_map(|(end, _)| Some(source[..end].rsplit_once("/*")?.1.to_owned()))
+        .collect()
+}
+
+/// A write, an identity test and a computed index share the tuple type they
+/// see, and every type its values come from; a value only read stays one.
+#[test]
+fn a_tuple_the_program_can_tell_from_a_copy_is_shared() -> Result<(), String> {
+    let source = r"
+const written: /*written*/[number, 1] = [1, 1]; written[0] = 2
+const compared: /*compared*/[number, 2] = [1, 2]; const same = compared === compared
+const chosen: /*switched*/[number, 3] = [1, 3]; switch (chosen) { case chosen: break }
+const key: /*key*/[number, 4] = [1, 4]; new Map([[key, 1]]).get(key)
+const at: /*indexed*/[number, 5] = [1, 5]; let i = 0; const item = at[1 - i]
+const patterned: /*patterned*/[number, 6] = [1, 6]; [patterned[0]] = [2]
+const loose: /*erased*/[number, 7] = [1, 7]; const any: any = loose; any[0] = 2
+const list: /*list*/[number, 8] = [1, 8]; const all: number[] = list; all.push(3)
+function change(items: number[]): void { items.sort() }
+const cut: /*cut*/[number, 11] = [1, 11]; cut.length = 2
+const passed: /*passed*/[number, 9] = [1, 9]; change(passed)
+const read: /*read*/[number, 10] = [1, 10]; const [a, b] = read; const sum = a + b + read[0]
+const numbers: number[] = read; const first = numbers[0]
+for (const [name, value] of Object.entries({ a: 1 })) console.log(name, value)
+";
+    assert_eq!(
+        shared(&facts(source)?, source),
+        [
+            "written",
+            "compared",
+            "switched",
+            "key",
+            "indexed",
+            "patterned",
+            "erased",
+            "list",
+            "cut",
+            "passed"
+        ]
+    );
+    Ok(())
+}
+
+/// A tuple of different elements one of which is a type parameter stays a
+/// value, and so does one a module exports to Python.
+#[test]
+fn a_tuple_no_list_holds_stays_a_value() -> Result<(), String> {
+    let generic = r"
+function tag<T>(item: T): void { const made: /*generic*/[T, number] = [item, 0]; made[1] = 5 }
+function both<T>(item: T): void { const made: /*one*/[T, T] = [item, item]; made[1] = item }
+";
+    assert_eq!(shared(&facts(generic)?, generic), ["one"]);
+    let exported = r"
+export function grown(): /*exported*/[number, 1] { const span: /*same*/[number, 1] = [1, 1]; span[0] = 2; return span }
+function own(): void { const span: /*own*/[number, 2] = [1, 2]; span[0] = 2 }
+";
+    assert_eq!(
+        shared(&facts(exported)?, exported),
+        ["exported", "same", "own"]
+    );
+    let read = analyze(vec![SourceInput::new(FILE, exported).read_by_python(true)])
+        .map_err(|error| error.to_string())?;
+    assert_eq!(shared(&read, exported), ["own"]);
     Ok(())
 }

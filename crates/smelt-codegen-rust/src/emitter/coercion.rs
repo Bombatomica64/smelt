@@ -1055,7 +1055,7 @@ impl FunctionEmitter<'_> {
                 "match {smelt_owned_text} {{ SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), {smelt_bigint_arm}SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true }}", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Truth), smelt_owned_text = smelt_owned_text.delimited()
             )))),
             Some(Type::Float) => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {smelt_owned_text} {{ SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }}, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Number), smelt_owned_text = smelt_owned_text.delimited()
+                "match {smelt_owned_text} {{ {smelt_boxed_arm}SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }}, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Number), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Number), smelt_owned_text = smelt_owned_text.delimited()
             )))),
             Some(Type::Int) => self.extract_int(&smelt_owned_text),
             // Throws for a value that is no `int32`: nothing is cut to fit.
@@ -1096,10 +1096,10 @@ impl FunctionEmitter<'_> {
             // A JavaScript string target takes the erased payload itself and
             // transcodes only the text a non-string value coerces to.
             Some(Type::String) => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {smelt_owned_text} {{ SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other {{ {smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"[object Object]\".to_owned(), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }}) }}", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Text), smelt_owned_text = smelt_owned_text.delimited()
+                "match {smelt_owned_text} {{ SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other {{ {smelt_boxed_arm}{smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"[object Object]\".to_owned(), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }}) }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Text), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Text), smelt_owned_text = smelt_owned_text.delimited()
             )))),
             Some(Type::PyStr) => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {smelt_owned_text} {{ {smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"[object Object]\".to_owned(), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }}", smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Text), smelt_owned_text = smelt_owned_text.delimited()
+                "match {smelt_owned_text} {{ {smelt_boxed_arm}{smelt_bigint_arm}SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => \"[object Object]\".to_owned(), SmeltUnknown::Function(_) => \"function () {{ [native code] }}\".to_owned(), SmeltUnknown::Promise(_) => \"[object Promise]\".to_owned() }}", smelt_boxed_arm = self.boxed_primitive_arm(bigint::TagReading::Text), smelt_bigint_arm = self.optional_tag_arms(bigint::TagReading::Text), smelt_owned_text = smelt_owned_text.delimited()
             )))),
             // Iterable-to-list extraction inspects the source through the
             // `SmeltUnknown` variant space (array/string/`Symbol.iterator`). The
@@ -1200,11 +1200,17 @@ impl FunctionEmitter<'_> {
                 let object_view = if crate::runtime_prelude::flag(self.context, "live_views") == Some(true)
                     && let Ok(erased_item) = self.erase_rendered(&RustExpr::path("smelt_typed").cloned_value(), *item)
                 {
-                    let typed_view = format!(
+                    let own_view = format!(
                         "match smelt_values.smelt_typed_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased_item}) {{ Some(smelt_view) => smelt_view{admitting}, None => {copied} }}",
                         erased_item = erased_item.delimited(),
                         admitting = crate::stray_storage::admitting_text(self.mir, self.context, *item)
                     );
+                    let typed_view = match self.accessor_view_text("smelt_values", item_text, *item)? {
+                        Some(view) => format!(
+                            "match {view} {{ Some(smelt_view) => smelt_view, None => {own_view} }}"
+                        ),
+                        None => own_view,
+                    };
                     if self.context.demand().has(Need::ClassValue) {
                         format!(
                             "match smelt_values.smelt_class_statics_view(move |smelt_value: SmeltUnknown| {item_text}, |smelt_typed| {erased_item}) {{ Some(smelt_view) => smelt_view, None => {typed_view} }}",
@@ -1244,6 +1250,12 @@ impl FunctionEmitter<'_> {
                     ))));
                 }
                 let item_text = self.extract_rendered(&RustExpr::path("smelt_value"), *item, scope)?;
+                if let Some(view) = self.accessor_view_text("smelt_values", item_text.as_str(), *item)? {
+                    return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+                        "{{ let smelt_source = {smelt_owned_text}; let smelt_view = if let SmeltUnknown::Object(smelt_values) = &smelt_source {{ {view} }} else {{ None }}; match smelt_view {{ Some(smelt_view) => SmeltPropKeyRecord::smelt_of_view(smelt_view), None => SmeltPropKeyRecord::from_unknown_with(smelt_source, |smelt_value| {item_text}) }} }}",
+                        smelt_owned_text = smelt_owned_text.delimited(), item_text = item_text.delimited()
+                    ))));
+                }
                 Ok(RustExpr::chain(self.carrier_format(self.carrier()?, format_args!(
                     "SmeltPropKeyRecord::from_unknown_with({smelt_owned_text}, |smelt_value| {item_text})",
                     smelt_owned_text = smelt_owned_text.delimited(), item_text = item_text.delimited()

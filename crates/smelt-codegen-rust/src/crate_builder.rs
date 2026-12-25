@@ -409,6 +409,7 @@ impl<'a> CrateBuilder<'a, FreeFunctionsWritten> {
                 out.push_str(&proto_entries);
             }
             if needs_unknown
+                && !context.is_live_class(class.name)
                 && let Some(own_methods) =
                     class_proto::class_own_methods_method(mir, context, class)?
             {

@@ -330,8 +330,7 @@ impl FunctionEmitter<'_> {
                 ""
             };
             let call = RustExpr::chain(format!("value.{method_name}({args_text}){thrown}"));
-            let converted =
-                self.rendered_at_type(&call, return_ty, dest_ty, &self.render_scope())?;
+            let converted = self.answer_at_type(&call, return_ty, dest_ty)?;
             arms.push(format!(
                 "{union}::M{index}(value) => {converted}",
                 converted = converted.delimited()
@@ -341,6 +340,31 @@ impl FunctionEmitter<'_> {
             "match {receiver_text} {{ {} }}",
             arms.join(", "),
             receiver_text = receiver_text.delimited()
+        )))
+    }
+
+    /// The answer of `call`, of type `returned`, stored at `dest_ty`. A method
+    /// that returns nothing still runs where its caller stores an `undefined`
+    /// (`sink?.close()`): only the value is converted, never the call.
+    pub(super) fn answer_at_type(
+        &self,
+        call: &RustExpr,
+        returned: TypeId,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        if returned == dest_ty || !matches!(self.mir.types.get(returned), Some(Type::None(_))) {
+            return self.rendered_at_type(call, returned, dest_ty, &self.render_scope());
+        }
+        let nothing = self.rendered_at_type(
+            &RustExpr::path("()"),
+            returned,
+            dest_ty,
+            &self.render_scope(),
+        )?;
+        Ok(RustExpr::atom(format!(
+            "{{ {}; {} }}",
+            call.tight(),
+            nothing.tight()
         )))
     }
 
@@ -2485,8 +2509,7 @@ impl FunctionEmitter<'_> {
                     "matches!(&{binder}, SmeltUnknown::Object(smelt_map) if smelt_map.contains_key({key:?}))"
                 )));
             }
-            if literal_disjoint && let Some(test) = Self::literal_field_test(key, literals, binder)
-            {
+            if literal_disjoint && let Some(test) = self.literal_field_test(key, literals, binder) {
                 tests.push(test);
             }
         }
@@ -2536,24 +2559,32 @@ impl FunctionEmitter<'_> {
         reason = "single-shape recogniser: only boolean, string and finite numeric literals have an erased spelling to compare against"
     )]
     fn literal_field_test(
+        &self,
         key: &str,
         literals: &[smelt_hir::Literal],
         binder: &str,
     ) -> Option<String> {
+        // A stored getter answers with its value, as any read of it.
+        let stores_getters = self.context.demand().has(Need::StoredGetters);
+        let read = if stores_getters {
+            format!("smelt_erased_member(smelt_map, {key:?})")
+        } else {
+            format!("smelt_map.get({key:?})")
+        };
         let arms = literals
             .iter()
             .map(|literal| match literal {
                 smelt_hir::Literal::Bool(value) => {
-                    Some(format!("matches!(smelt_map.get({key:?}), Some(SmeltUnknown::Bool({value})))"))
+                    Some(format!("matches!({read}, Some(SmeltUnknown::Bool({value})))"))
                 }
                 smelt_hir::Literal::String(text) => Some(format!(
-                    "matches!(smelt_map.get({key:?}), Some(SmeltUnknown::String(smelt_text)) if smelt_text.to_string() == {text:?})"
+                    "matches!({read}, Some(SmeltUnknown::String(smelt_text)) if smelt_text.to_string() == {text:?})"
                 )),
                 smelt_hir::Literal::Float(number) if number.is_finite() => Some(format!(
-                    "matches!(smelt_map.get({key:?}), Some(SmeltUnknown::Number(smelt_number)) if smelt_number == {number:?})"
+                    "matches!({read}, Some(SmeltUnknown::Number(smelt_number)) if smelt_number == {number:?})"
                 )),
                 smelt_hir::Literal::Int(number) => Some(format!(
-                    "matches!(smelt_map.get({key:?}), Some(SmeltUnknown::Number(smelt_number)) if smelt_number == {number}.0)"
+                    "matches!({read}, Some(SmeltUnknown::Number(smelt_number)) if smelt_number == {number}.0)"
                 )),
                 _ => None,
             })

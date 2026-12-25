@@ -921,9 +921,9 @@ fn main() {
     let _smelt_tmp_13: Box_ = Box_::new();
     let _smelt_tmp_14: JsString = _smelt_tmp_13.put(JsString::from("ab"), 2.0);
     let _ = { smelt_console_log(format_args!("{} {} {} {}", _smelt_tmp_10, _smelt_tmp_11, _smelt_tmp_12, _smelt_tmp_14)); };
-    __smelt_spread = values;
     _smelt_tmp_16 = (handler)(JsString::from("h"), 4.0);
     _smelt_tmp_17 = (forward)(JsString::from("f"), 1.0);
+    __smelt_spread = values;
     let _smelt_tmp_18: JsString = pair(__smelt_spread.0.clone(), Some(__smelt_spread.1));
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_16, _smelt_tmp_17, _smelt_tmp_18)); };
     let _smelt_tmp_20: Ctx = Ctx::new();

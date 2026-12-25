@@ -18,3 +18,13 @@ x
 3 5 { size: [Getter], n: 3 }
 10 20 10 true
 100 200
+1,1,2,9 3 7 3 0
+true true true
+4 0 2
+1,1,2,9 3 7 7 0
+true true true
+4 0 11
+9 3 3 4 0
+true true false
+4 3 1
+9,1,2,1 2 7 3 0

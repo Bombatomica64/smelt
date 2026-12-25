@@ -74,7 +74,7 @@ module examples/typescript/end-to-end/123_string_from_codes_and_search/input.ts 
     s2: let %2: Float = #7
     s3: #12 = #17
     s4: #18 = #20
-    s5: while #11 BlockId(1) update-block BlockId(2)
+    s5: while #11 BlockId(1) update-block BlockId(3)
     s6: #23
     s7: #31
     s8: #36

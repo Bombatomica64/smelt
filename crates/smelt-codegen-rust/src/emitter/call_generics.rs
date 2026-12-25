@@ -1492,7 +1492,13 @@ impl FunctionEmitter<'_> {
         else {
             return Ok(None);
         };
-        let bindings = bind_class_type_params(self.mir, &ordered, receiver_ty, self);
+        let bindings = crate::generic_bindings::bind_class_type_params_in_scope(
+            self.mir,
+            &ordered,
+            receiver_ty,
+            &self.current_function_type_params(),
+            self,
+        );
         Ok(bindings.all_concrete().then_some(bindings))
     }
 

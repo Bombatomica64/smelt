@@ -42,7 +42,7 @@ BUILD_PROFILE = {
 
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
-              "views", "seen")
+              "views", "handles", "keys", "seen")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -51,6 +51,7 @@ REFERENCES = {"early": "false", "late": "true"}
 CALL_ANSWERS = ("writes", "keeps")
 MEMBERS = ("string", "number", "boolean")
 VERDICTS = ("view", "kept", "copy")
+HANDLE_READS = {"record": "record_itself", "accessor": "accessor"}
 CAPTURE_ANSWERS = ("copied", "shared")
 SEEN_ANSWERS = ("viewed", "copied")
 CAPTURE_STEPS = ("assign", "start", "other")
@@ -486,6 +487,45 @@ def render_view(case):
     return f"judge {views} {records} {untyped} {numbers[left]} {numbers[right]} ≡ {case['answer']}"
 
 
+def render_handle(case):
+    """The AnTT type of one case of handles.json."""
+    only_keys(case, ("name", "places", "gets", "ask", "answer"))
+    if case["answer"] not in HANDLE_READS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    places = {name: number for number, name in enumerate(case["places"])}
+    kinds = {}
+    types = [str(kinds.setdefault(kind, len(kinds))) for kind in case["places"].values()]
+    gets = []
+    for place, source, *by in case["gets"]:
+        # A closure's assignment is one like any other.
+        if by not in ([], ["closure"]):
+            raise CaseError(f"{by} assigns nothing")
+        value = {"new": "Handles.made", "erased": "Handles.other"}.get(source) or f"Handles.copy {places[source]}"
+        gets.append(f"({places[place]}, {value})")
+    return (f"Handles.read {len(places)} (λ k. get_or [ {', '.join(types)} ] k 0) [ {', '.join(gets)} ] "
+            f"{places[case['ask']]} ≡ Handles.{HANDLE_READS[case['answer']]}")
+
+
+def render_keys(case):
+    """The AnTT type of one case of keys.json: the answer for each member that admits `undefined`."""
+    only_keys(case, ("name", "members", "plain", "uses", "unchecked", "deleted", "lacked"))
+    numbers = {member: number for number, member in enumerate(case["members"])}
+    plain = case.get("plain", [])
+    if set(case["lacked"]) - (set(numbers) - set(plain)):
+        raise CaseError("a member that is lacked is not one that admits `undefined`")
+
+    def many(items):
+        return f"[ {', '.join(items)} ]" if items else "[]"
+
+    uses = many([f"({numbers[left]}, {numbers[right]})" for left, right in case["uses"]])
+    unchecked = many([str(numbers[member]) for member in case["unchecked"]])
+    asked = [member for member in case["members"] if member not in plain]
+    given = f"{len(numbers)} {uses} {unchecked} {str(case['deleted']).lower()}"
+    answers = many([f"lacked {given} {numbers[member]}" for member in asked])
+    wanted = many([str(member in case["lacked"]).lower() for member in asked])
+    return f"{answers} ≡ {wanted}"
+
+
 HEADER = """\
 -- Written by scripts/check_proofs.py from proofs/cases/*.json. Not committed.
 -- Each case is an equation that AnTT checks by running the model.
@@ -501,36 +541,41 @@ from smelt.Default use field, storage
 use smelt.Default
 from smelt.Differ use apart, cuts, halves, shrinks, steps, walked
 use smelt.Differ
+use smelt.Handles
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
 use native.Bool as Bool
 use smelt.Int32
 use smelt.Integers
 from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
+from smelt.Keys use lacked
+use smelt.Keys
 use smelt.Seen
 from smelt.Point use assign, assume, havoc
 from smelt.Shrink use mask, quotient, remainder, shift
 from smelt.View use copy, judge, kept, members, view
 use smelt.View
 from native.Int use computes, neg_of_nat, of_nat
+from native.List use get_or
 from std.Bool use cond, false, true
 from std.List use [], ◌++◌, ◌∷◌
 from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Int32.runs Integers.runs Interval.runs Seen.runs View.runs
+  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Seen.runs View.runs
 """
 
 
-def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, seen_as):
+def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, keys, seen_as):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
     kinds = (("zone", zones, render_zone), ("interval", intervals, render_interval), ("calls", calls, render_calls),
              ("captures", captures, render_captures), ("int32", int32s, render_int32), ("integers", integers, render_integers),
              ("cycle", cycles, render_cycle), ("default", defaults, render_default),
-             ("view", views, render_view), ("seen", seen_as, render_seen))
+             ("view", views, render_view), ("handle", handles, render_handle),
+             ("keys", keys, render_keys), ("seen", seen_as, render_seen))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -559,6 +604,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(SEEN_ANSWERS) - {case["answer"] for case in seen_as}
     if missing:
         raise CaseError(f"no seen case expects {sorted(missing)}")
+    missing = set(HANDLE_READS) - {case["answer"] for case in handles}
+    if missing:
+        raise CaseError(f"no handle case expects {sorted(missing)}")
     return "\n".join(text)
 
 
