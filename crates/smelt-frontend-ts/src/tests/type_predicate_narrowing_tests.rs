@@ -318,8 +318,11 @@ export function unrelated(n: Named): string { return n instanceof Rock ? n.name 
 "#),
         &mut ctx,
     )?;
-    ensure_eq!(receiver_of(&ctx, "local", "lives")?, "Cat");
-    ensure_eq!(receiver_of(&ctx, "element", "lives")?, "Cat");
-    ensure_eq!(receiver_of(&ctx, "unrelated", "name")?, "Named");
+    let receivers = [
+        receiver_of(&ctx, "local", "lives")?,
+        receiver_of(&ctx, "element", "lives")?,
+        receiver_of(&ctx, "unrelated", "name")?,
+    ];
+    ensure_eq!(receivers, ["Cat", "Cat", "Named"]);
     Ok(())
 }
