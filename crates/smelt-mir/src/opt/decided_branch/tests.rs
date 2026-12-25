@@ -137,7 +137,11 @@ fn a_getter_in_a_settled_test_stays() {
     let source = "class Box { reads = 0; get items(): string[] { this.reads++; return []; } }\nexport function f(box: Box): number { if (box.items.length == null) { return 0; } return 1; }\n";
     assert_branches(source, 0);
     let dump = format_compact(&optimized(source));
-    assert!(dump.contains("= len copy %0."), "{dump}");
+    let read = dump.split("fn __smelt_get").next();
+    assert!(
+        read.is_some_and(|body| body.contains("copy %0.field")),
+        "{dump}"
+    );
 }
 
 /// Settling the outer tests of a short circuit leaves a chain of joins, one of
