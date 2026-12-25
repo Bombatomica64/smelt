@@ -6,7 +6,7 @@ const key = "x";
 console.log(d.x || 100, runs);
 console.log(d.x || 100, runs);
 console.log(u.x || 100, runs);
-console.log(u[key] || 100, d[key] || 100, runs);
+console.log(u[key] || 100, d[key], runs);
 console.log(d.x ? "yes" : "no", runs, d["x"] ?? 3, runs);
 console.log(typeof d.x === "number" ? d.x : "none", runs);
 console.log(runs, d.x, runs);
