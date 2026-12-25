@@ -60,3 +60,18 @@ fn inherited_methods_capture_this() -> TestResult {
 fn a_field_is_read_before_a_later_optional_call() -> TestResult {
     verified_program("optional_call_after_field_read", &[]).map(drop)
 }
+
+/// Callbacks handed to a generic store: `(state: S) => R`, whose `R` is the
+/// method's own, on a store of records and one of numbers.
+#[test]
+fn a_generic_store_takes_callbacks_of_its_state() -> TestResult {
+    verified_program("generic_store", &[]).map(drop)
+}
+
+/// The same with an inherited selector, two parameters of the method's own, a
+/// state that may be `null`, an optional answer and a store made by a generic
+/// function at its own parameter.
+#[test]
+fn a_generic_store_takes_selectors_of_any_answer() -> TestResult {
+    verified_program("generic_store_selectors", &[]).map(drop)
+}

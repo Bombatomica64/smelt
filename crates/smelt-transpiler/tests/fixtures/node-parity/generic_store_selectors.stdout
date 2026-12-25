@@ -1,0 +1,6 @@
+ada+bob [ '1->2' ] { name: 'ada', age: 8 } true false
+-1 [ 'none', 104 ]
+4 [ 'four', 4 ]
+undefined
+6
+3 ab { k: [ 1, 2 ] }
