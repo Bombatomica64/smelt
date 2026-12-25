@@ -6247,3 +6247,15 @@ fn inherited_accessor_writes_in_a_try() -> TestResult {
 fn static_accessors_through_any() -> TestResult {
     verified_program("static_accessors_through_any", &[]).map(drop)
 }
+
+/// `typeof` of a class seen through an interface is `"function"`, also inside an
+/// optional and a union, and neither branch of the test loses the interface.
+#[test]
+fn typeof_of_a_class_seen_through_an_interface() -> TestResult {
+    let program = verified_program("typeof_of_a_class_seen_through_an_interface", &[])?;
+    // Where no class can be behind the interface, its type answers.
+    ensure(
+        program.contains("JsString::from(\"object\"), true"),
+        "`typeof` of an interface no class fits is a literal",
+    )
+}

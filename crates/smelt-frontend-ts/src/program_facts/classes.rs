@@ -30,6 +30,8 @@ pub(super) struct ClassFacts {
     /// Every instance member name it declares (fields, methods, accessors,
     /// parameter properties).
     pub(super) members: Vec<String>,
+    /// The name of every static property it declares (fields and accessors).
+    pub(super) statics: Vec<String>,
     /// The instance properties among them, with how each is declared.
     pub(super) member_forms: Vec<MemberFacts>,
     /// Candidate fields: name and the start of the declaration, in `path`.
@@ -224,9 +226,33 @@ fn class_facts(class: &Class<'_>, path: &str, facts: &TsTypeFacts, top_level: bo
         base_unknown: matches!(base, Some(None)),
         base: base.flatten(),
         members,
+        statics: class
+            .body
+            .body
+            .iter()
+            .filter_map(static_property_name)
+            .collect(),
         member_forms,
         candidates,
         path: path.to_owned(),
+    }
+}
+
+/// The name of the static property `element` declares.
+fn static_property_name(element: &ClassElement<'_>) -> Option<String> {
+    match element {
+        ClassElement::PropertyDefinition(property) if property.r#static => {
+            property_name(&property.key)
+        }
+        ClassElement::AccessorProperty(accessor) if accessor.r#static => {
+            property_name(&accessor.key)
+        }
+        ClassElement::MethodDefinition(method)
+            if method.r#static && method.kind != MethodDefinitionKind::Method =>
+        {
+            property_name(&method.key)
+        }
+        _ => None,
     }
 }
 

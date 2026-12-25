@@ -13,7 +13,7 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Symbol, Type, TypeId, UnknownKind};
 use smelt_mir::{Mir, Rvalue, Statement};
 
 use super::cases::Method;
@@ -38,7 +38,7 @@ pub(crate) enum Tested<'test> {
     Function,
 }
 
-/// The views that a value some `instanceof` of the program tests may be.
+/// The views that a value some `instanceof` or `typeof` of the program tests may be.
 pub(super) fn tested_types(mir: &Mir) -> HashSet<Symbol> {
     let mut found = HashSet::new();
     let bodies = mir
@@ -53,7 +53,13 @@ pub(super) fn tested_types(mir: &Mir) -> HashSet<Symbol> {
     for (locals, blocks) in bodies {
         for statement in blocks.iter().flat_map(|block| &block.statements) {
             if let Statement::Assign {
-                value: Rvalue::InstanceOf { value, .. },
+                value:
+                    Rvalue::InstanceOf { value, .. }
+                    | Rvalue::TypeofValue { value }
+                    | Rvalue::UnknownIs {
+                        value,
+                        kind: UnknownKind::Function | UnknownKind::Object,
+                    },
                 ..
             } = statement
                 && let Some(ty) = crate::place_types::operand_ty(mir, locals, value)

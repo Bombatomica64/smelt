@@ -1348,7 +1348,9 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> bool {
         let operand_ty = Self::expr_ty(body, operand);
-        if self.typeof_type_name(operand_ty).is_none() || self.is_nullishable_type(operand_ty) {
+        let is_dynamic =
+            self.typeof_type_name(operand_ty).is_none() && !self.may_be_a_class(operand_ty);
+        if is_dynamic || self.is_nullishable_type(operand_ty) {
             return false;
         }
         let Some(ExprKind::Index { receiver, .. }) =
