@@ -379,6 +379,19 @@ macro_rules! op_group_transcribed {
             }
                 side_effect(true)
                 => (format!("accessor_set {receiver}.{field} = {value}"));
+            /// Run the accessor of a property about to be written by its key, of an
+            /// erased value or a record, whose type does not say that it has one.
+            /// Otherwise as [`Rvalue::AccessorSet`].
+            KeyedAccessorSet {
+                /// The object written to.
+                receiver: one,
+                /// The key of the property.
+                key: one,
+                /// The value written.
+                value: one,
+            }
+                side_effect(true)
+                => (format!("accessor_set {receiver}[{key}] = {value}"));
             /// Check the current receiver before a Promise static creates a
             /// capability. Primitive receivers, non-constructors and constructors
             /// that fail to provide the resolving functions throw a `TypeError`.

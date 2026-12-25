@@ -799,7 +799,8 @@ impl RuntimeDemand {
             // Its needs follow from the type of its value (`scan_value`).
             | Rvalue::ConsoleText { .. }
             | Rvalue::AccessorFunction { .. }
-            | Rvalue::AccessorSet { .. } => {}
+            | Rvalue::AccessorSet { .. }
+            | Rvalue::KeyedAccessorSet { .. } => {}
         }
     }
 }

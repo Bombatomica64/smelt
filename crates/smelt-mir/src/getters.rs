@@ -392,6 +392,11 @@ impl Getters {
         is_untold && self.declared.may_answer(key)
     }
 
+    /// Whether a record of the program can store a getter.
+    pub(crate) fn are_stored(&self) -> bool {
+        self.stored.may_answer(ReadKey::Computed)
+    }
+
     /// Whether a read of the declared property `member` of a value of type
     /// `receiver` can run a getter: of an instance, of a record, of a type
     /// parameter bounded by one, or of a union with one among its arms.

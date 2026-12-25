@@ -187,28 +187,58 @@ fn smelt_resolve_accessor(value: SmeltUnknown, receiver: impl FnOnce() -> SmeltU
     }
 }
 
-/// `object[key] = value` as JavaScript's [[Set]] does it on an object
-/// literal's own properties: a stored accessor runs its setter with `object`
-/// as `this` (an accessor without one ignores the write, as sloppy-mode
-/// JavaScript does), and so does an accessor of the object's class; any other
-/// key stores the value.
+/// The accessor a write of the property `key` of `object` meets: the object's own,
+/// else, where it has no such property, the one of its class or its prototype.
+fn smelt_written_accessor(object: &SmeltObject, key: &JsString) -> Option<SmeltObject> {
+    let accessor = |held: Option<SmeltUnknown>| match held { Some(SmeltUnknown::Object(found)) if smelt_is_accessor(&found) => Some(found), _ => None };
+    if let Some(own) = object.get(key) { return accessor(Some(own)); }
+    if !object.store.borrow().has_internal_keys() { return None; }
+    let name = key.to_string_lossy();
+    accessor(object.get(&format!("__smelt_method:{name}")).or_else(|| object.get(&format!("__smelt_proto:{name}"))))
+}
+
+/// `object[key] = value` as JavaScript's [[Set]] does it: an accessor of the
+/// property runs its setter with `object` as `this`, or throws where it has only
+/// a getter; any other key stores the value.
 #[allow(dead_code)]
 fn smelt_object_put(object: &SmeltObject, key: impl Into<JsString>, value: SmeltUnknown) {
     let key: JsString = key.into();
-    if let Some(SmeltUnknown::Object(accessor)) = object.get(&key) && smelt_is_accessor(&accessor) && !matches!(&value, SmeltUnknown::Object(new) if smelt_is_accessor(new)) {
-        if let Some(SmeltUnknown::Function(smelt_setter)) = accessor.get("__smelt_setter") {
+    let installs = matches!(&value, SmeltUnknown::Object(new) if smelt_is_accessor(new));
+    let Some(accessor) = (!installs).then(|| smelt_written_accessor(object, &key)).flatten() else {
+        object.insert(key, value);
+        return;
+    };
+    let Some(SmeltUnknown::Function(setter)) = accessor.get("__smelt_setter") else {
+        let class = match object.get("__smelt_class") { Some(SmeltUnknown::String(name)) => name.to_string_lossy(), _ => "Object".to_owned() };
+        smelt_throw_builtin_error("TypeError", format!("Cannot set property {} of #<{class}> which has only a getter", key.to_string_lossy()));
+    };
 // @smelt:if this_channel
-            let _smelt_this_guard = smelt_push_this(SmeltUnknown::Object(object.clone()));
+    let _smelt_this_guard = smelt_push_this(SmeltUnknown::Object(object.clone()));
 // @smelt:end
-            (smelt_setter)(Vec::from([value])).unwrap_or_else(|error| smelt_panic_throw(error));
-        }
-        return;
+    (setter)(Vec::from([value])).unwrap_or_else(|error| smelt_panic_throw(error));
+}
+
+/// Whether a write of the property `key` of `target` may run code of the program: a
+/// setter, or the storage of an instance or a class behind the value.
+#[allow(dead_code)]
+fn smelt_write_may_run_code(target: &SmeltUnknown, key: impl Into<JsString>) -> bool {
+    match target {
+        SmeltUnknown::Object(object) => SmeltRecord::<JsString, SmeltUnknown> { id: object.id, store: object.store.clone() }.smelt_is_view() || object.store.borrow().has_internal_keys() || smelt_written_accessor(object, &key.into()).is_some(),
+        SmeltUnknown::Function(_) => true,
+        _ => false,
     }
-    if object.store.borrow().has_internal_keys() && !object.contains_key(&key) && let Some(SmeltUnknown::Object(accessor)) = object.get(&format!("__smelt_method:{}", key.to_string_lossy())) && smelt_is_accessor(&accessor) {
-        if let Some(SmeltUnknown::Function(setter)) = accessor.get("__smelt_setter") { (setter)(Vec::from([value])).unwrap_or_else(|error| smelt_panic_throw(error)); }
-        return;
+}
+
+impl<K, V> SmeltRecord<K, V> {
+    /// Whether this record is a view of another object, which its writes reach.
+    #[allow(dead_code)]
+    fn smelt_is_view(&self) -> bool {
+// @smelt:if live_views
+        self.store.is_live()
+// @smelt:else
+//=         false
+// @smelt:end
     }
-    object.insert(key, value);
 }
 
 impl SmeltRecord<JsString, SmeltUnknown> {
