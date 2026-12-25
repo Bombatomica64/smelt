@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [ 5edab18364dd528e4678e8a9fbf6584a61e286d7, 8a7f23c0587dd7efd493a637c898b6c3d19874a2 ]
+        ref: [ 5edab18364dd528e4678e8a9fbf6584a61e286d7, c596857f13c31ad5250e4bd4949d772ed92ef5e8 ]
     steps:
       - uses: actions/checkout@v6
         with:
