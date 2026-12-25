@@ -518,6 +518,7 @@ impl<K, V> SmeltStoreCell<K, V> {
     //~ record (`live_get`) or refreshes first (`sync`).
     fn live_keys(&self) -> Option<Vec<K>> where K: Clone + SmeltPropertyKey {
         let (object, key) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.object), link.key))?;
+        self.materialize();
         let mut keys = smelt_live_keys(&object).into_iter().map(key).collect::<Vec<_>>();
         if let Ok(store) = self.cell.try_borrow() && store.has_internal_keys() { keys.extend(store.entries().filter(|entry| entry.key.smelt_is_internal_key() && !entry.key.smelt_live_key().is_some_and(|name| object.smelt_owns_internal_key(name))).map(|entry| entry.key.clone())); }
         Some(keys)
@@ -529,6 +530,7 @@ impl<K, V> SmeltStoreCell<K, V> {
     //~ only a refresh (`sync`) lists with the data.
     fn live_data(&self) -> Option<Vec<(K, V)>> {
         let (object, key, wrap) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.object), link.key, ::std::rc::Rc::clone(&link.wrap)))?;
+        self.materialize();
         if self.cell.try_borrow().map_or(true, |store| store.has_internal_keys()) { return None; }
         Some(smelt_live_entries(&object).into_iter().map(|(name, value)| (key(name), wrap(value))).collect())
     }

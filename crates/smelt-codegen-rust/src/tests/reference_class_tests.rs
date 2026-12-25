@@ -639,9 +639,9 @@ function read(e: FetcherError): number { return e.innerError; }
 
 #[test]
 fn erased_reference_instance_narrows_back_to_the_same_handle() {
-    // The erased view holds the live handle, and narrowing it back yields that
-    // handle before it would rebuild a copy from the field snapshot; `===` on
-    // two handles compares the shared cell.
+    // The erased view is a live view of the handle, and narrowing it back yields
+    // that handle before it would rebuild a copy from the fields; `===` on two
+    // handles compares the shared cell.
     let source = source_for(
         r"
 class Ctx {
@@ -661,7 +661,11 @@ function run(): boolean {
         source.contains("origin: Option<Box<dyn ::std::any::Any>>"),
         "{source}"
     );
-    assert!(source.contains(".smelt_with_origin("), "{source}");
+    assert!(
+        source.contains("impl SmeltLiveObject for Ctx {"),
+        "{source}"
+    );
+    assert!(source.contains(".smelt_with_live(self)"), "{source}");
     assert!(
         source.contains(
             "match smelt_record_map.smelt_origin() { Some(smelt_origin) => smelt_origin, None =>"

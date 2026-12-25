@@ -69,3 +69,24 @@ fn adopted_function_lists() -> TestResult {
         "the list of functions is not typed",
     )
 }
+
+/// A function asserted to a callable interface with members it requires, set on
+/// the object afterwards: the call slot was lost, and every call answered 0.
+#[test]
+fn callable_interface_asserted() -> TestResult {
+    verified_program("callable_interface_asserted", &[]).map(drop)
+}
+
+/// A callable object with members of its own where a function is wanted: an
+/// optional parameter, an optional or plain property, a list, a `Map`, a return.
+/// Main refuses the program or does not compile it.
+///
+/// Type preservation, on the same source: the parameter takes the function.
+#[test]
+fn callable_object_as_function() -> TestResult {
+    let program = verified_program("callable_object_as_function", &[])?;
+    ensure(
+        program.contains("fn maybe(g: Option<::std::rc::Rc<dyn Fn(f64) -> f64>>) -> f64"),
+        "the optional callback is not typed",
+    )
+}

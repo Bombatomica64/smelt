@@ -628,7 +628,9 @@ pub(crate) fn emit_console_inspect_support(
                 .as_deref(),
             // A live record's views may have given the object properties and
             // a key order its fields do not describe (`emitter::live_view`).
-            context.is_live_record(*symbol) || context.strays().stores_any(*symbol),
+            context.is_live_record(*symbol)
+                || context.is_live_class(*symbol)
+                || context.strays().stores_any(*symbol),
             crate::json_extras::has_field(mir, context, *symbol),
             view.as_ref(),
             generics.as_ref(),

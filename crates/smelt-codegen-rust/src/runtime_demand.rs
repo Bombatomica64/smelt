@@ -928,7 +928,7 @@ fn assigned_values(blocks: &[BasicBlock]) -> impl Iterator<Item = &Rvalue> {
 }
 
 /// Whether `ty` is, or holds, a type `wanted` accepts.
-fn type_holds(mir: &Mir, ty: &Type, wanted: fn(&Type) -> bool) -> bool {
+pub(crate) fn type_holds(mir: &Mir, ty: &Type, wanted: impl Fn(&Type) -> bool + Copy) -> bool {
     wanted(ty)
         || ty.children().any(|child| {
             mir.types

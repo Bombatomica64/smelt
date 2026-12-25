@@ -705,9 +705,9 @@ impl FunctionEmitter<'_> {
     /// inert default and did nothing.
     ///
     /// Declines (`None`) unless `source` is a function type and `target` is a
-    /// record carrying `__smelt_call` whose every OTHER field is optional (a
-    /// bare function has no value for a required data member; those records
-    /// keep the `Object.assign` construction path).
+    /// record carrying `__smelt_call`. A member the interface requires is one
+    /// the program assigns after the assertion (`const c = f as Chain; c.value
+    /// = 1`): until then it holds what a record without it does.
     ///
     /// With the `operand` at hand the slot takes it as any function-typed place
     /// does, so the adapter still knows the closure and its length. A `target`
@@ -741,13 +741,12 @@ impl FunctionEmitter<'_> {
         for field in &fields {
             if self.symbol_name(field.name)? == SMELT_CALL {
                 call_slot = Some(field.ty);
-            } else if !matches!(self.mir.types.get(field.ty), Some(Type::Optional(..))) {
-                return Ok(None);
             }
         }
         let Some(call_slot_ty) = call_slot else {
             return Ok(None);
         };
+        let type_params = self.current_function_type_params();
         let mut field_text = Vec::new();
         for field in &fields {
             let raw_name = self.symbol_name(field.name)?;
@@ -761,12 +760,18 @@ impl FunctionEmitter<'_> {
                     }
                 }
             } else {
-                self.default_value(field.ty)?
+                self.absent_member_value(
+                    field.name,
+                    field.ty,
+                    &TypeSubstitution::lexical(&type_params),
+                )?
             };
+            // A slot keeps the ABI its declaration gave it (`record_slot_abi`).
+            let stored = self.record_field_value_at_slot_abi(value.into_string(), target, field)?;
             field_text.push(format!(
-                "{}: {value}",
+                "{}: {stored}",
                 self.context.names().field_text(self.mir, field.name),
-                value = value.delimited()
+                stored = stored.delimited()
             ));
         }
         self.callable_record_literal(field_text, *name, args.len())
@@ -1786,9 +1791,15 @@ impl FunctionEmitter<'_> {
         let Some(_guard) = self.enter_type_expansion(source, target) else {
             return Ok(None);
         };
-        let slot_text = self.callable_slot(value_text, source);
-        Ok(Some(
-            self.rendered_at_type(&slot_text, call_ty, target, scope)?,
-        ))
+        let slot = self.callable_slot(value_text, source);
+        // The slot holds the function at the ABI its declaration gave it.
+        let call = self
+            .structural_record_fields(source)
+            .and_then(|fields| fields.into_iter().find(|field| field.ty == call_ty));
+        let read = match call {
+            Some(field) => self.slot_read_at_substituted_abi(slot, source, field.name)?,
+            None => slot,
+        };
+        Ok(Some(self.rendered_at_type(&read, call_ty, target, scope)?))
     }
 }

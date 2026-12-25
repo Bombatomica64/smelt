@@ -575,18 +575,24 @@ impl FunctionEmitter<'_> {
                 "smelt_method_receiver.{method_name}{turbofish}({args})"
             ))
         };
-        let source_can_throw = !dispatches_to_source_field
-            && source_function.can_throw
-            && !source_function.is_generator;
+        let source_can_throw = if dispatches_to_source_field {
+            self.storage_field_function(source, method)
+                .is_some_and(|stored| self.function_value_call_is_fallible(stored))
+        } else {
+            // An async method answers a throw as a rejected promise.
+            source_function.can_throw && !source_function.is_generator && !source_function.is_async
+        };
         let source_return_ty = if dispatches_to_source_field {
             function_ty.return_ty
         } else {
             self.source_method_return_ty(source, source_function)
         };
+        // An error leaves through the slot's `Result`, or as the panic a `try`
+        // around the slot's call catches.
         let adjusted_call = if source_can_throw && function_ty.may_throw {
-            call
+            call.postfix("?")
         } else if source_can_throw {
-            call.postfix(".unwrap_or_else(|_| Default::default())")
+            call.postfix(".unwrap_or_else(|error| smelt_panic_throw(error))")
         } else {
             call
         };
@@ -638,7 +644,7 @@ impl FunctionEmitter<'_> {
         } else {
             self.rendered_type(function_ty.return_ty)?.into_string()
         };
-        let wrapped_body = if function_ty.may_throw && !source_can_throw {
+        let wrapped_body = if function_ty.may_throw {
             format!("Ok::<_, {ERROR_BOX}>({body})", body = body.delimited())
         } else {
             body.into_string()

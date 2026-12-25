@@ -1300,6 +1300,7 @@ impl ModuleBuilder<'_> {
         if Self::expr_ty(body, value) == target {
             return Ok(value);
         }
+        let value = self.function_behind_unknown(value, target, body);
         if self.ctx.krate.types.get(Self::expr_ty(body, value)) == Some(&Type::Unknown)
             && target != Self::expr_ty(body, value)
         {
@@ -1401,6 +1402,41 @@ impl ModuleBuilder<'_> {
             self.require_asserted(assertion, body);
         }
         Ok(assertion)
+    }
+
+    /// The function `value` asserts to `unknown`, where it is asserted on to a
+    /// callable object (`((x) => x) as unknown as Tagged`); `value` itself
+    /// otherwise.
+    ///
+    /// Neither assertion exists at run time, so the function becomes the object
+    /// as it does under a single one: its members are assigned later.
+    fn function_behind_unknown(
+        &mut self,
+        value: smelt_hir::ExprId,
+        target: smelt_hir::TypeId,
+        body: &Body,
+    ) -> smelt_hir::ExprId {
+        let Some(&ExprKind::TypeAssert { value: held }) =
+            body.expr_at(value).map(|expr| &expr.kind)
+        else {
+            return value;
+        };
+        let is_function = matches!(
+            self.ctx.krate.types.get(Self::expr_ty(body, held)),
+            Some(Type::Function(_))
+        );
+        let through_unknown =
+            self.ctx.krate.types.get(Self::expr_ty(body, value)) == Some(&Type::Unknown);
+        let object = matches!(self.ctx.krate.types.get(target), Some(Type::Class { .. }));
+        if is_function
+            && through_unknown
+            && object
+            && self.function_type_of_callable(target).is_some()
+        {
+            held
+        } else {
+            value
+        }
     }
 
     /// Return whether a TypeScript assertion is the runtime-erased `as const` form.
