@@ -595,6 +595,13 @@ impl ModuleBuilder<'_> {
                 "array callback methods require exactly one callback argument",
             ));
         };
+        // An untyped value has the `forEach` of whatever it holds (a `Map`'s
+        // passes the value and the key): the method call asks it.
+        if op == ListCallbackOp::ForEach
+            && self.ctx.krate.types.get(Self::expr_ty(body, list)) == Some(&Type::Unknown)
+        {
+            return Ok(None);
+        }
         if op == ListCallbackOp::ForEach {
             let span = self.span(call.span.start, call.span.end);
             if let Some(walked) =

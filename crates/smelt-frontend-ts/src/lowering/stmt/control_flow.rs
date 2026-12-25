@@ -598,15 +598,7 @@ impl ModuleBuilder<'_> {
         // The body's flow facts stay inside the loop (see `for_binding_and_body`).
         self.with_narrowing(Some(std::collections::HashMap::default()), |this| {
             this.bind_loop_item(&head, value_expr, body, loop_body)?;
-            if let Statement::BlockStatement(block_stmt) = &for_stmt.body {
-                this.predeclare_block_forward_reads(&block_stmt.body, body, loop_body)?;
-                for nested_statement in &block_stmt.body {
-                    this.statement_in_block(nested_statement, body, loop_body)?;
-                }
-            } else {
-                this.statement_in_block(&for_stmt.body, body, loop_body)?;
-            }
-            Ok(())
+            this.statement_into_block(&for_stmt.body, body, loop_body)
         })?;
 
         // Condition: continue while the primed step has not completed.
@@ -845,6 +837,41 @@ impl ModuleBuilder<'_> {
             }
             _ => None,
         }
+    }
+
+    /// The live iterator over whichever member the union in `iter` holds, when one
+    /// has no index (`Set<T> | T[]`). `None` for any other iterable.
+    ///
+    /// The loop reads the member itself at each step, as the walks of a plain
+    /// array, `Map` or `Set` do, so it sees what its body adds and removes.
+    pub(in crate::lowering) fn union_iterator(
+        &mut self,
+        iter: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let iterated = body.expr_at(iter)?;
+        let (iter_ty, span) = (iterated.ty, iterated.span);
+        let Some(Type::Union(members)) = self.ctx.krate.types.get(iter_ty).cloned() else {
+            return None;
+        };
+        if !members.iter().any(|member| {
+            matches!(
+                self.ctx.krate.types.get(*member),
+                Some(Type::Set(_) | Type::JsMap(..))
+            )
+        }) {
+            return None;
+        }
+        let item_ty = self.union_iterated_items(&members)?;
+        let ty = self.collection_iterator_type(item_ty);
+        Some(body.push_expr(Expr {
+            kind: ExprKind::ListIterator {
+                op: smelt_hir::ListProjectionOp::Values,
+                list: iter,
+            },
+            ty,
+            span,
+        }))
     }
 
     /// `iter`, a fresh iterator over an array (`xs.values()`, `xs.entries()`),

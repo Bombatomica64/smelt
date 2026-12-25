@@ -264,10 +264,42 @@ impl ModuleBuilder<'_> {
         let value = self.absent_static_at_slot(value, type_hint, body)?;
         // A hand-written iterator for an `Iterator<T>` parameter, or an
         // iterable for an `Iterable<T>` one, as `expression_with_hint`.
-        let value = self.protocol_value_at_slot(value, type_hint, body)?;
+        let value = self.iterable_argument_at_slot(value, type_hint, body)?;
         let value = self.value_at_slot(value, type_hint, body);
         self.class_at_object_slot(value, type_hint, body);
         Ok(self.kept_map_literal_at_record(argument.span(), value, body))
+    }
+
+    /// An argument `value` as the iteration protocol hands it to a parameter
+    /// declared `slot`: an iterable for an `Iterable<T>`, and the list of what it
+    /// yields for an `Iterable<T> | readonly T[]`.
+    pub(in crate::lowering) fn iterable_argument_at_slot(
+        &mut self,
+        value: smelt_hir::ExprId,
+        slot: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(list) = self.iterated_list_at_slot(value, slot, body)? {
+            return Ok(list);
+        }
+        self.protocol_value_at_slot(value, slot, body)
+    }
+
+    /// The lowered arguments of a call, each at its parameter's slot of `slots`
+    /// ([`Self::iterable_argument_at_slot`]); the ones from `rest` on, which a rest
+    /// list takes, stay as they are.
+    pub(in crate::lowering) fn iterable_arguments_at_slots(
+        &mut self,
+        args: &mut [smelt_hir::ExprId],
+        slots: &[smelt_hir::TypeId],
+        rest: Option<usize>,
+        body: &mut Body,
+    ) -> Result<(), SmeltError> {
+        let fixed = rest.unwrap_or(slots.len());
+        for (arg, slot) in args.iter_mut().zip(slots.iter().take(fixed)) {
+            *arg = self.iterable_argument_at_slot(*arg, Some(*slot), body)?;
+        }
+        Ok(())
     }
 
     /// [`Self::argument_with_hint`] before an absent static read is converted

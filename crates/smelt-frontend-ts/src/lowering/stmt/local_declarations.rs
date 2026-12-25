@@ -142,6 +142,7 @@ impl ModuleBuilder<'_> {
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
         self.declare_body_classes_ahead(statements.clone());
+        self.reserve_block_functions(statements.clone(), body, block)?;
         self.predeclare_forward_referenced_locals_where(
             statements,
             body,
@@ -274,18 +275,7 @@ impl ModuleBuilder<'_> {
                 });
                 self.scope.bind(binding.name.as_str().to_owned(), local);
                 if let Some(block) = nested_block {
-                    // The block's binding exists from the block's entry, unassigned.
-                    let pat = body.push_pattern(Pattern::Binding(local));
-                    body.push_stmt_to_block(
-                        block,
-                        Stmt::Let {
-                            pat,
-                            ty,
-                            value: None,
-                        },
-                    );
-                    body.unassigned_lets.push(local);
-                    self.mark_block_entry_local(local);
+                    self.push_block_entry_let(local, ty, body, block);
                 }
                 if read_earlier {
                     // The declaration must write into THIS slot: a second local
@@ -465,58 +455,153 @@ impl ModuleBuilder<'_> {
                 self.synthesize_constructor_function_class(function, statements)?;
                 continue;
             }
-            self.push_closure_function_type_parameter_scope(
-                function.type_parameters.as_deref(),
-                crate::lowering::ty::element_params::FunctionSignature::of_function(function),
-            )?;
-            let result = (|| {
-                // The same ABI the declaration itself lowers to (see
-                // `local_function_declaration`), so a call lowered before the
-                // declaration statement already passes `Optional<T>` for a
-                // defaulted parameter.
-                let mut params = Vec::new();
-                for param in &function.params.items {
-                    params.push(self.function_parameter_abi(param)?.0);
-                }
-                let required_params = Self::required_parameter_count(&function.params);
-                let return_ty = function
-                    .return_type
-                    .as_ref()
-                    .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
-                    .transpose()?
-                    .unwrap_or_else(|| {
-                        // not a new erasure: provisional return, replaced by the
-                        // inferred one once the body lowers
-                        let unknown = self.unknown_type(NotNewErasure::ErasedUpstream);
-                        if function.r#async {
-                            self.ctx.krate.types.intern(Type::Future(unknown))
-                        } else {
-                            unknown
-                        }
-                    });
-                let fn_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-                    params,
-                    rest: None,
-                    required_params: Some(required_params),
-                    mutable_params: Vec::new(),
-                    return_ty,
-                    is_async: function.r#async,
-                    may_throw: false,
-                }));
-                let symbol = self.intern_source_name(id.name.as_str());
-                let local = body.push_local(LocalDecl {
-                    name: Some(symbol),
-                    ty: fn_ty,
-                    mutable: false,
-                    span: self.span(id.span.start, id.span.end),
-                });
-                self.scope.bind(id.name.as_str().to_owned(), local);
-                Ok(())
-            })();
-            self.pop_type_parameter_scope();
-            result?;
+            let fn_ty = self.provisional_local_function_type(function)?;
+            let symbol = self.intern_source_name(id.name.as_str());
+            let local = body.push_local(LocalDecl {
+                name: Some(symbol),
+                ty: fn_ty,
+                mutable: false,
+                span: self.span(id.span.start, id.span.end),
+            });
+            self.scope.bind(id.name.as_str().to_owned(), local);
         }
         Ok(())
+    }
+
+    /// The type a function declaration's local has until its body is lowered:
+    /// the declared parameters, and the declared return or an unknown one.
+    fn provisional_local_function_type(
+        &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        self.push_closure_function_type_parameter_scope(
+            function.type_parameters.as_deref(),
+            crate::lowering::ty::element_params::FunctionSignature::of_function(function),
+        )?;
+        let result = (|| {
+            // The same ABI the declaration itself lowers to (see
+            // `local_function_declaration`), so a call lowered before the
+            // declaration statement already passes `Optional<T>` for a
+            // defaulted parameter.
+            let mut params = Vec::new();
+            for param in &function.params.items {
+                params.push(self.function_parameter_abi(param)?.0);
+            }
+            let required_params = Self::required_parameter_count(&function.params);
+            let return_ty = function
+                .return_type
+                .as_ref()
+                .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
+                .transpose()?
+                .unwrap_or_else(|| {
+                    // not a new erasure: provisional return, replaced by the
+                    // inferred one once the body lowers
+                    let unknown = self.unknown_type(NotNewErasure::ErasedUpstream);
+                    if function.r#async {
+                        self.ctx.krate.types.intern(Type::Future(unknown))
+                    } else {
+                        unknown
+                    }
+                });
+            Ok(self.ctx.krate.types.intern(Type::Function(FunctionType {
+                params,
+                rest: None,
+                required_params: Some(required_params),
+                mutable_params: Vec::new(),
+                return_ty,
+                is_async: function.r#async,
+                may_throw: false,
+            })))
+        })();
+        self.pop_type_parameter_scope();
+        result
+    }
+
+    /// Bind the functions a nested block declares.
+    ///
+    /// They are the block's own: none reuses the local of an enclosing function
+    /// of its name, or of a sibling block's. A function that calls itself,
+    /// directly or through another of the block, captures its binding before the
+    /// declaration assigns it, so that binding exists from the block's entry.
+    fn reserve_block_functions<'s, 'src: 's>(
+        &mut self,
+        statements: impl IntoIterator<Item = &'s Statement<'src>> + Clone,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> Result<(), SmeltError> {
+        let functions: Vec<_> = statements
+            .into_iter()
+            .filter_map(|statement| match statement {
+                Statement::FunctionDeclaration(function) if function.body.is_some() => {
+                    let id = function.id.as_ref()?;
+                    Some((id, function, statement))
+                }
+                _ => None,
+            })
+            .collect();
+        // The capture walk reports names in scope, so each stands for a local
+        // while the functions are read.
+        for (id, ..) in &functions {
+            self.scope.unbind(id.name.as_str());
+            self.scope
+                .bind(id.name.to_string(), smelt_hir::LocalId(u32::MAX));
+        }
+        let calls: HashMap<&str, HashSet<String>> = functions
+            .iter()
+            .map(|(id, _, statement)| {
+                let mut captures = Vec::new();
+                self.collect_function_declaration_capture_names(statement, &mut captures);
+                (id.name.as_str(), captures.into_iter().collect())
+            })
+            .collect();
+        for (id, ..) in &functions {
+            self.scope.unbind(id.name.as_str());
+        }
+        for (id, function, _) in functions {
+            let name = id.name.as_str();
+            let mut reached = HashSet::new();
+            let mut open = vec![name];
+            while let Some(next) = open.pop() {
+                let captured = calls.get(next).into_iter().flatten().map(String::as_str);
+                open.extend(captured.filter(|called| reached.insert(*called)));
+            }
+            if !reached.contains(name) || self.classes.contains(name) {
+                continue;
+            }
+            let ty = self.provisional_local_function_type(function)?;
+            let symbol = self.intern_source_name(name);
+            let local = body.push_local(LocalDecl {
+                name: Some(symbol),
+                ty,
+                mutable: true,
+                span: self.span(id.span.start, id.span.end),
+            });
+            self.scope.bind(name.to_owned(), local);
+            self.push_block_entry_let(local, ty, body, block);
+        }
+        Ok(())
+    }
+
+    /// Declare `local` unassigned at the entry of `block`: its declaration
+    /// further down assigns it.
+    fn push_block_entry_let(
+        &mut self,
+        local: smelt_hir::LocalId,
+        ty: smelt_hir::TypeId,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) {
+        let pat = body.push_pattern(Pattern::Binding(local));
+        body.push_stmt_to_block(
+            block,
+            Stmt::Let {
+                pat,
+                ty,
+                value: None,
+            },
+        );
+        body.unassigned_lets.push(local);
+        self.mark_block_entry_local(local);
     }
 
     /// Lower a variable declaration statement.
@@ -771,7 +856,11 @@ impl ModuleBuilder<'_> {
                 declarator
                     .init
                     .as_ref()
-                    .map(|init| this.expression_with_hint(init, body, annotated_ty))
+                    .map(|init| {
+                        let value = this.expression_with_hint(init, body, annotated_ty)?;
+                        let list = this.iterated_list_at_slot(value, annotated_ty, body)?;
+                        Ok(list.unwrap_or(value))
+                    })
                     .transpose()
             };
             let (value_result, deferred_updates) = if declarator.init.as_ref().is_none_or(
@@ -1328,6 +1417,9 @@ impl ModuleBuilder<'_> {
         slot: Option<smelt_hir::TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.expression_with_hint(expression, body, slot)?;
+        let value = self
+            .iterated_list_at_slot(value, slot, body)?
+            .unwrap_or(value);
         Ok(self.present_at_slot(value, slot, body))
     }
 

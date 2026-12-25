@@ -738,9 +738,21 @@ fn erased_callable_adapter(
         // projection alone dropped them, so `K.build(1).describe()` through
         // an erased class value found no method. A generic class keeps the
         // projection: its inline erasure needs the caller's render scope.
-        method_emitter
-            .erased_value_text(&RustExpr::path("smelt_result"), function.return_ty)?
-            .into_string()
+        //
+        // In the `impl` of a subclass the type parameters of a generic base
+        // have no name: the result is of the type the subclass gives them.
+        let copy = (!spells_own_parameters(mir, owner, function))
+            .then(|| crate::classes::substituted_inherited_member(mir, function, owner))
+            .flatten();
+        match &copy {
+            Some(inherited) => {
+                crate::emitter::FunctionEmitter::inherited_copy(mir, context, inherited, owner)?
+                    .erased_value_text(&RustExpr::path("smelt_result"), inherited.return_ty)?
+            }
+            None => method_emitter
+                .erased_value_text(&RustExpr::path("smelt_result"), function.return_ty)?,
+        }
+        .into_string()
     } else {
         record_field_unknown_expr(mir, &RustExpr::path("smelt_result"), function.return_ty)?
             .into_string()

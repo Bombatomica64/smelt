@@ -86,3 +86,10 @@ fn copied_instances() -> TestResult {
 fn typed_handle_on_untyped_instance() -> TestResult {
     verified_program("typed_handle_on_untyped_instance", &[]).map(drop)
 }
+
+/// An instance held as `any` or as an `Iterable<unknown>` is iterated by the
+/// `[Symbol.iterator]()` of its class, its own or an inherited one.
+#[test]
+fn an_instance_held_as_any_is_iterated_by_its_class() -> TestResult {
+    verified_program("instances_iterated_as_any", &[]).map(drop)
+}

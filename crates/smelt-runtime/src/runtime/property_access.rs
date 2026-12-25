@@ -234,12 +234,34 @@ fn smelt_record_own_value(record: &SmeltRecord<JsString, SmeltUnknown>, value: S
     smelt_resolve_accessor(value, || SmeltUnknown::Object(record.shared_object()))
 }
 
+/// The properties a copy of `value` takes (`{ ...value }`, `Object.assign`, an
+/// object rest): its own enumerable ones, under string and symbol keys, each
+/// read as a property read reads it, so an accessor runs.
+//~
+//~ The prototype's members and the markers that say what kind of object it is
+//~ (its class, a `Map`'s entries, an error's `message`) are not among them, so
+//~ the copy is a plain object. An array gives its indices and named
+//~ properties, a string its code units, a function its members, a class value
+//~ its static fields.
+#[allow(dead_code)]
+fn smelt_copied_properties(value: &SmeltUnknown) -> Vec<(JsString, SmeltUnknown)> {
+    match value {
+        SmeltUnknown::Object(object) => smelt_copied_entries(object),
+        SmeltUnknown::Function(function) => smelt_function_members(function),
+        SmeltUnknown::Array(values) => values.own_keys().into_iter().map(|key| { let value = smelt_get_array_field(values, &key); (key.into(), value) }).collect(),
+        SmeltUnknown::String(text) => text.units().iter().enumerate().map(|(index, unit)| (JsString::from(index.to_string()), SmeltUnknown::String(JsString::from_units(&[*unit])))).collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// The properties of `object` as a copy of it (`{ ...object }`,
 /// `Object.assign`, an object rest) takes them: its own enumerable ones, each
 /// read, so an accessor runs. What its prototype holds stays behind, and so
 /// does the class of an instance: the copy is a plain object.
 #[allow(dead_code)]
 fn smelt_copied_entries(object: &SmeltObject) -> Vec<(JsString, SmeltUnknown)> {
+    if let Some(elements) = smelt_host_buffer_own_elements(&SmeltUnknown::Object(object.clone())) { return elements.into_iter().enumerate().map(|(index, element)| (JsString::from(index.to_string()), element)).collect(); }
+    /*@if construct*/smelt_proxy_sync(object);/*@end*/
     let shape = smelt_for_in_object_shape(object);
 // @smelt:if class_value
     //~ A class value's own statics are in their storage.

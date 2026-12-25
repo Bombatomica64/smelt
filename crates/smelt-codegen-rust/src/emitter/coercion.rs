@@ -832,15 +832,6 @@ impl FunctionEmitter<'_> {
             // erased view shares its settled result and keeps one identity
             // per source promise (`SmeltFuture::smelt_promise_with`).
             Some(Type::Future(item)) => self.promise_future_unknown_expr(&smelt_owned_text, *item),
-            // Genuine dynamic boundary: a generator crossing into source
-            // `unknown` is a live resumable state machine that no concrete
-            // type, generated union, or scoped generic can represent on the
-            // erased side. The runtime prelude's `IntoSmeltUnknown` adapter
-            // reproduces the JavaScript iterator protocol (`next` →
-            // `{ value, done }` steps) over the same shared state machine.
-            Some(Type::Generator { .. }) => Ok(smelt_owned_text.postfix(
-                self.carrier_format(self.carrier()?, format_args!(".into_smelt_unknown()")),
-            )),
             Some(Type::Never) | None => {
                 Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Null")))
             }
@@ -937,7 +928,12 @@ impl FunctionEmitter<'_> {
         // Wrap it into a `SmeltUnknown::Function` at the boundary first, then
         // extract from that erased value.
         // So is a container of functions, which has no impl either.
-        if self.holds_bare_function(source_ty) {
+        // An error instance erases to the properties it owns, in their order,
+        // which its impl does not know (`classes::place_error_name`).
+        if self.holds_bare_function(source_ty)
+            || matches!(self.mir.types.get(source_ty), Some(Type::Class { name, .. })
+                if self.error_base_name(*name).is_some())
+        {
             let erased = self.erase(value)?;
             return self.extract_rendered(&erased, target, scope);
         }
@@ -1278,6 +1274,18 @@ impl FunctionEmitter<'_> {
                 Ok(RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(
                     "if let SmeltUnknown::Object(smelt_values) = {smelt_owned_text} {{ smelt_values.into_iter().map(|(smelt_key, smelt_value)| ({key_text}, {item_text})).collect::<::indexmap::IndexMap<_, _>>() }} else {{ ::indexmap::IndexMap::new() }}", smelt_owned_text = smelt_owned_text.delimited(), key_text = key_text.delimited(), item_text = item_text.delimited()
                 ))))
+            }
+            // A container of functions over a type parameter converts each one
+            // here, where the parameter has a name.
+            Some(own @ (Type::Set(item) | Type::JsMap(_, item)))
+                if untyped_reads::holds_generic_callbacks(self.mir, own) =>
+            {
+                let (function, elements) = if let Type::JsMap(key, _) = own {
+                    ("smelt_map_from_unknown_with", vec![*key, *item])
+                } else {
+                    ("smelt_set_from_unknown_with", vec![*item])
+                };
+                self.generic_callbacks_from_unknown(function, text, &elements, scope)
             }
             // A source `Map` recovers through `SmeltJsMap`'s `SmeltFromUnknown`
             // impl, which round-trips the `__smelt_map` marker: an erased Map

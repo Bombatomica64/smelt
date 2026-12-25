@@ -420,19 +420,24 @@ impl LoweringCtx<'_> {
                 let lowered_value = self.lower_expr(*value)?;
                 // An assertion that drops a union arm throws on it; inside a
                 // `try` that throw needs the handler's unwind edge.
+                // So does one of an erased value to a list, which runs its
+                // iterator.
                 let drops_arm = self.union_drops_arm(source_ty, expr.ty);
-                let narrowed = if self.current_exception_handler().is_some() && drops_arm {
-                    self.place_source_call_op(
-                        expr.ty,
-                        expr.span,
-                        Rvalue::UnknownCast {
-                            value: lowered_value,
-                            target: expr.ty,
-                        },
-                    )?
-                } else {
-                    self.assign_temp(expr.ty, expr.span, Rvalue::Use(lowered_value))?
-                };
+                let iterates = self.krate.types.get(source_ty) == Some(&Type::Unknown)
+                    && matches!(self.krate.types.get(expr.ty), Some(Type::List(_)));
+                let narrowed =
+                    if self.current_exception_handler().is_some() && (drops_arm || iterates) {
+                        self.place_source_call_op(
+                            expr.ty,
+                            expr.span,
+                            Rvalue::UnknownCast {
+                                value: lowered_value,
+                                target: expr.ty,
+                            },
+                        )?
+                    } else {
+                        self.assign_temp(expr.ty, expr.span, Rvalue::Use(lowered_value))?
+                    };
                 if drops_arm
                     && self.body.flow_narrowed(expr_id).is_some()
                     && let Some(temp) = narrowed.local()
