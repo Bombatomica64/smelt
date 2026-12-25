@@ -181,6 +181,14 @@ pub(crate) fn has_dynamic_keys(mir: &Mir) -> bool {
     )
 }
 
+/// Whether a Python value of no static type may be hashed: as a key, or to be
+/// looked up in a set of typed ones.
+pub(crate) fn hashes_dynamic_values(mir: &Mir) -> bool {
+    let has = |wanted: fn(&Type) -> bool| mir.types.all().iter().any(wanted);
+    has_dynamic_keys(mir)
+        || has(|ty| matches!(ty, Type::Set(_))) && has(|ty| matches!(ty, Type::PyValue))
+}
+
 /// Whether a value of type `ty` holds a Python value of no static type.
 fn holds_dynamic_value(mir: &Mir, ty: TypeId) -> bool {
     mir.types.get(ty).is_some_and(|kind| {

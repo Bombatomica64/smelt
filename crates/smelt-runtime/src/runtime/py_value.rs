@@ -293,8 +293,12 @@ impl SmeltPyValue {
         }
     }
     // @smelt:end
-    //~ This value as a member of a set of `T`, when some `T` equals it.
+    //~ This value as a member of a set of `T`, when some `T` equals it. A set
+    //~ hashes what it looks up, so a value with no hash raises.
     fn as_key<T: SmeltPyTyped>(&self) -> Option<T> {
+        // @smelt:if py_object_hash
+        if matches!(self, Self::Object(_)) { ::std::hash::Hash::hash(self, &mut ::std::hash::DefaultHasher::new()); }
+        // @smelt:end
         T::from_py_key(self).filter(|key| key.clone().into_py_value() == *self)
     }
     //~ The value of type `T` held here as itself, when it is one.

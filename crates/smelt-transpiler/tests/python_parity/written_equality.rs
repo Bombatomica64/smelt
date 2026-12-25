@@ -110,6 +110,7 @@ fn hash_of_builtins() -> TestResult {
 #[test]
 fn hash_by_another_rule() -> TestResult {
     verified_program("hash_of_another_class")?;
+    verified_program("hash_of_a_builtin_class")?;
     verified_program("dataclass_field_hash").map(drop)
 }
 

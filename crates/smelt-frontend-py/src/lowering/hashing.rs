@@ -30,7 +30,12 @@ enum OwnHash {
     /// By which object it is: `__hash__ = object.__hash__`.
     Identity,
     /// As another class: `__hash__ = Base.__hash__`.
-    Of(String),
+    Of {
+        /// The name the module calls it by.
+        written: String,
+        /// The name its own module gives it.
+        class: String,
+    },
 }
 
 impl OwnHash {
@@ -52,11 +57,22 @@ impl OwnHash {
             Expr::NoneLiteral(_) => Some(Self::Unhashable),
             Expr::Attribute(attribute) if attribute.attr.as_str() == "__hash__" => match attribute.value.as_ref() {
                 Expr::Name(owner) if owner.id.as_str() == "object" => Some(Self::Identity),
-                Expr::Name(owner) => Some(Self::Of(owner.id.to_string())),
+                Expr::Name(owner) => Some(Self::Of { written: owner.id.to_string(), class: owner.id.to_string() }),
                 _ => None,
             },
             _ => None,
         }
+    }
+}
+
+/// How an instance of a class of the program hashes by the `__hash__` of
+/// `name`, which is no such class; `None` for a class that is unknown.
+fn builtin_hash_rule(name: &str) -> Option<HashRule> {
+    match name {
+        // Each takes its own instances only, and raises for any other.
+        "int" | "str" | "float" | "bool" | "complex" | "bytes" | "tuple" | "frozenset" | "range" => Some(HashRule::Written),
+        "list" | "dict" | "set" | "bytearray" => Some(HashRule::Unhashable),
+        exception => builtin_exception_chain(exception).map(|_| HashRule::Identity),
     }
 }
 
@@ -86,10 +102,12 @@ impl ProgramClasses {
                 OwnHash::Generated => HashRule::Written,
                 OwnHash::Unhashable => HashRule::Unhashable,
                 OwnHash::Identity => HashRule::Identity,
-                OwnHash::Of(other) => match self.hash_rule(other) {
+                OwnHash::Of { class: other, .. } if self.sketches.contains_key(other) => match self.hash_rule(other) {
                     HashRule::Fields => HashRule::Written,
                     same => same,
                 },
+                // A class that is unknown is refused where it is lowered.
+                OwnHash::Of { class: other, .. } => builtin_hash_rule(other).unwrap_or(HashRule::Unhashable),
             })
         });
         said.unwrap_or(HashRule::Identity)
@@ -104,9 +122,12 @@ impl ProgramClasses {
         };
         match self.sketches.get(class)?.hash.as_ref()? {
             OwnHash::Generated if self.hash_rule(class) == HashRule::Written => Some(by_fields(class)),
-            OwnHash::Of(other) => match self.hash_rule(other) {
+            OwnHash::Of { class: other, .. } if !self.sketches.contains_key(other) => (builtin_hash_rule(other) == Some(HashRule::Written)).then(|| {
+                format!("def __hash__(self) -> int:\n    raise TypeError(f\"descriptor '__hash__' requires a '{other}' object but received a '{{type(self).__name__}}'\")\n")
+            }),
+            OwnHash::Of { written, class: other } => match self.hash_rule(other) {
                 HashRule::Fields => Some(by_fields(other)),
-                HashRule::Written => Some(format!("def __hash__(self) -> int:\n    return {other}.__hash__(self)\n")),
+                HashRule::Written => Some(format!("def __hash__(self) -> int:\n    return {written}.__hash__(self)\n")),
                 HashRule::Unhashable | HashRule::Identity => None,
             },
             _ => None,
@@ -118,6 +139,12 @@ impl ModuleBuilder<'_> {
     /// `class` with its `__hash__` as a method, or `None` when it has the one it
     /// hashes by, or none.
     fn with_hash_method(&self, class: &StmtClassDef, class_name: &str) -> Result<Option<StmtClassDef>, SmeltError> {
+        if let Some(OwnHash::Of { written, class: owner }) = self.program_classes.sketches.get(class_name).and_then(|sketch| sketch.hash.as_ref())
+            && !self.program_classes.sketches.contains_key(owner)
+            && builtin_hash_rule(owner).is_none()
+        {
+            return Err(SmeltError::unsupported(self.span(class.name.range), format!("'__hash__ = {written}.__hash__': '{written}' is no class of the program")));
+        }
         let source = self.program_classes.hash_source(class_name);
         let is_assigned = |statement: &Stmt| assigned_hash(statement).is_some_and(|value| OwnHash::assigned(value).is_some());
         if source.is_none() && !class.body.iter().any(is_assigned) {

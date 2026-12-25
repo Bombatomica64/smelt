@@ -209,6 +209,9 @@ impl<'a> ruff_python_ast::visitor::Visitor<'a> for ClassAttributeStores {
                 self.class_bases.push((class.name.as_str().to_owned(), named_bases));
                 let mut sketch = ClassSketch::of(class);
                 sketch.bases = class.bases().iter().filter_map(|base| self.base_name(base)).collect();
+                if let Some(OwnHash::Of { class: owner, .. }) = &mut sketch.hash {
+                    *owner = self.original_name(owner);
+                }
                 self.classes.push(class.name.as_str().to_owned());
                 self.sketches.insert(self.classes.join("."), sketch);
                 ruff_python_ast::visitor::walk_stmt(self, stmt);

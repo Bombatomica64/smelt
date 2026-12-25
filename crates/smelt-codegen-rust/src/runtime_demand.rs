@@ -1331,7 +1331,7 @@ impl RuntimeDemand {
                 }
             }
         }
-        if crate::class_keys::has_dynamic_keys(mir) {
+        if crate::class_keys::hashes_dynamic_values(mir) {
             demand.add(Need::PyObjectHash);
         }
         if crate::class_keys::hashing_can_raise(mir) {
