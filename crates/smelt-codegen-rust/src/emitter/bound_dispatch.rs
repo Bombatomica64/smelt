@@ -338,9 +338,7 @@ impl FunctionEmitter<'_> {
         let Some(Type::TypeParam { name }) = self.mir.types.get(receiver_ty) else {
             return None;
         };
-        if !self.current_function_type_params().contains(name)
-            || self.is_class_type_param(*name)
-        {
+        if !self.current_function_type_params().contains(name) || self.is_class_type_param(*name) {
             return None;
         }
         self.context.bound_traits.trait_for(bound)?.member(member)

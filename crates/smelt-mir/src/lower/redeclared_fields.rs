@@ -25,7 +25,8 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
-    Body, Class, Crate, Expr, ExprId, ExprKind, Item, Symbol, Type, TypeId, TypeInterner, Visibility,
+    Body, Class, Crate, Expr, ExprId, ExprKind, Item, Symbol, Type, TypeId, TypeInterner,
+    Visibility,
     type_normalize::{peel_optional, rebuild_optional},
 };
 
@@ -165,7 +166,9 @@ fn first_declared(
             .iter()
             .take(depth)
             .rev()
-            .fold(declared, |ty, level| substitute_and_intern(types, ty, level)),
+            .fold(declared, |ty, level| {
+                substitute_and_intern(types, ty, level)
+            }),
     )
 }
 
@@ -334,7 +337,9 @@ fn read_through_storage(body: &mut Body, types: &mut TypeInterner, uses: &Uses<'
         if !callables.contains(&callee) {
             continue;
         }
-        let Some(ExprKind::TypeAssert { value }) = body.exprs.get(callee.0 as usize).map(|expr| &expr.kind) else {
+        let Some(ExprKind::TypeAssert { value }) =
+            body.exprs.get(callee.0 as usize).map(|expr| &expr.kind)
+        else {
             continue;
         };
         let value = *value;
