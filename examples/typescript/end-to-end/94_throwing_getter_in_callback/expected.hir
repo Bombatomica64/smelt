@@ -80,7 +80,7 @@ module examples/typescript/end-to-end/94_throwing_getter_in_callback/input.ts (M
     s10: #52
     s11: #53 = #54
     s12: #55 = #56
-    s13: try BlockId(1) catch BlockId(2)
+    s13: try BlockId(10) catch BlockId(12)
     s14: #59
 
 interned types

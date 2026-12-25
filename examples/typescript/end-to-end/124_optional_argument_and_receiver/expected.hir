@@ -94,7 +94,7 @@ module examples/typescript/end-to-end/124_optional_argument_and_receiver/input.t
     s3: #25
     s4: let %2: List<Optional<String>> = #28
     s5: #80
-    s6: for %3 in #29 BlockId(1)
+    s6: for %3 in #29 BlockId(3)
 
 interned types
   t0 = String
