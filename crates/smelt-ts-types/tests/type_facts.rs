@@ -1442,9 +1442,12 @@ function own(): void { const span: /*own*/[number, 2] = [1, 2]; span[0] = 2 }
     Ok(())
 }
 
-/// The kind (`tuple` or `list`) and the held types of a type of
-/// `proofs/cases/tuples.json` that is not a plain name.
-fn case_shape(ty: &serde_json::Value) -> Option<(&str, &[serde_json::Value])> {
+/// The kind (`tuple` or `list`) of a type of `proofs/cases/tuples.json`, and
+/// the types it holds.
+type CaseShape<'case> = (&'case str, &'case [serde_json::Value]);
+
+/// The shape of a type that is not a plain name.
+fn case_shape(ty: &serde_json::Value) -> Option<CaseShape<'_>> {
     let (kind, held) = ty.as_array()?.split_first()?;
     Some((kind.as_str()?, held))
 }
