@@ -79,7 +79,7 @@ impl ModuleBuilder<'_> {
     /// The lowered class item named by `class_sym`.
     fn class_item_named(&self, class_sym: Symbol) -> Option<&Class> {
         self.ctx.krate.items.iter().find_map(|item| match item {
-            Item::Class(class) if class.name == class_sym => Some(class),
+            Item::Class(class) if class.name == class_sym => Some(class.as_ref()),
             _ => None,
         })
     }

@@ -590,7 +590,7 @@ impl ModuleBuilder<'_> {
         let mut constructor_id: Option<ItemId> = None;
         let mut method_ids: Vec<ItemId> = Vec::new();
         let mut static_methods: Vec<ItemId> = Vec::new();
-        let class_item_id = self.ctx.krate.push_item(Item::Class(Class {
+        let class_item_id = self.ctx.krate.push_item(Item::Class(Box::new(Class {
             name: class_sym,
             span,
             kind: kind.clone(),
@@ -609,7 +609,7 @@ impl ModuleBuilder<'_> {
             extra_bases: extra_bases.clone(),
             statics_of: None,
             own_methods: Vec::new(),
-        }));
+        })));
         self.items.insert(class_name_str.to_owned(), class_item_id);
         let method_init = self.has_method_init(class_name_str);
         // Pre-register every method's `ItemId` so a body can call siblings
@@ -1096,7 +1096,7 @@ impl ModuleBuilder<'_> {
         }
         protocols.extend(self.exception_class_protocol(class_name_str, span)?);
         protocols.extend(self.enum_classes.contains_key(class_name_str).then_some(ClassProtocol::PyEnum));
-        let class_item = Item::Class(Class {
+        let class_item = Item::Class(Box::new(Class {
             name: class_sym,
             span,
             kind,
@@ -1115,7 +1115,7 @@ impl ModuleBuilder<'_> {
             extra_bases: std::mem::take(&mut lowered.extra_bases),
             statics_of: None,
             own_methods: Vec::new(),
-        });
+        }));
         let class_index = usize::try_from(class_item_id.0).map_err(|err| {
             SmeltError::unsupported(
                 span,

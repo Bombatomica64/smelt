@@ -13,7 +13,7 @@ pub enum Item {
     /// A function item.
     Function(Function),
     /// A class item.
-    Class(Class),
+    Class(Box<Class>),
     /// An interface item.
     Interface(Interface),
     /// A type alias item.

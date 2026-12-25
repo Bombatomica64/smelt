@@ -2454,7 +2454,7 @@ impl ModuleBuilder<'_> {
     /// The class item named `name`.
     fn class_item(&self, name: Symbol) -> Option<&smelt_hir::Class> {
         self.ctx.krate.items.iter().find_map(|item| match item {
-            Item::Class(class) if class.name == name => Some(class),
+            Item::Class(class) if class.name == name => Some(class.as_ref()),
             _ => None,
         })
     }

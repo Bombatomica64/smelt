@@ -1536,7 +1536,7 @@ impl ModuleBuilder<'_> {
             &[],
             span,
         )?;
-        let item = self.ctx.krate.push_item(Item::Class(smelt_hir::Class {
+        let item = self.ctx.krate.push_item(Item::Class(Box::new(smelt_hir::Class {
             name: evaluation.frame,
             span,
             kind: smelt_hir::ClassKind::Plain,
@@ -1555,7 +1555,7 @@ impl ModuleBuilder<'_> {
             extra_bases: Vec::new(),
             statics_of: Some(evaluation.owner),
             own_methods: Vec::new(),
-        }));
+        })));
         self.classes.register(evaluation.frame_text.clone(), item);
         Ok(item)
     }

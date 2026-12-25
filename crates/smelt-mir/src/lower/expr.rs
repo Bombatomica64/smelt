@@ -1262,7 +1262,7 @@ impl LoweringCtx<'_> {
             if let smelt_hir::Item::Class(found) = item
                 && found.name == name
             {
-                Some(found)
+                Some(found.as_ref())
             } else {
                 None
             }
