@@ -133,7 +133,7 @@ fn length_or (FuncId(5)) -> Float
     %11 = !move %10
     switch move %11 ? bb11 : bb12
   bb11:
-    %12 = unknown_cast move %0 as t10
+    %12 = unknown_cast move %0 as t12
     %13 = move %12 * 10.0
     return move %13
   bb12:
@@ -196,7 +196,7 @@ fn assert_raw (FuncId(8)) -> None throws
     switch move %1 ? bb1 : bb2
   bb1:
     %2 = {"__smelt_error": "Error", "message": "not raw", "stack": undefined, "cause": undefined}
-    %3 = unknown_cast move %2 as t11
+    %3 = unknown_cast move %2 as t9
     throw move %3
   bb2:
     return undefined

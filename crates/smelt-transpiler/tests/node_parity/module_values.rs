@@ -124,3 +124,19 @@ fn one_module_value() -> TestResult {
 fn last_index_across_calls() -> TestResult {
     verified_program("last_index_across_calls", &[]).map(drop)
 }
+
+/// Behaviour, against Node: an exported constant holds what its declared or
+/// asserted type does, not only what its literal shows. A string goes into an
+/// `unknown[]` of numbers, a property into an `any` object, by an importer,
+/// through a default or a namespace import, and the declaring module sees it.
+#[test]
+fn constants_that_change() -> TestResult {
+    verified_program("constants_that_change", &["annotated.ts", "asserted.ts"]).map(drop)
+}
+
+/// Behaviour, against Node: a `Map` made at module level is spread, walked and
+/// written like any other, and one of untyped values is spread.
+#[test]
+fn module_maps() -> TestResult {
+    verified_program("module_maps", &["maps.ts"]).map(drop)
+}

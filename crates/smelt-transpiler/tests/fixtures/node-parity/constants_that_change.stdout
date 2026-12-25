@@ -1,0 +1,13 @@
+[{"xs":[1,"x"],"extra":2},[1,2,"three"],{"a":1,"b":"two","c":[3]},[["a",1],["b","two"]],[1,"two"],[1,2,"three"],[1,null],[[1,"in"],[2],["new"]],{"items":[1,"late"],"tag":"t"}]
+{"xs":[1,"x"],"extra":2} 3 two 2 true three null new late t
+7 4
+[ 'zero', null, 2, 3, undefined, [ 4 ], 'kept' ] [ 'a', 'b', 3, 4.5 ] [ 1, 2 ] [ 'one', { two: 2 } ] [ 5, 'six', null ] true true
+string
+object
+number
+number
+undefined
+object
+string
+true number,number
+[ 1, 2, 'a' ] { xs: [ 1 ], extra: 'e' } [ 1, 'b' ]
