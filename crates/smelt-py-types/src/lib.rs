@@ -67,7 +67,8 @@ use anyhow::{Context, Result, anyhow};
 use ruff_db::files::system_path_to_file;
 use ruff_db::parsed::parsed_module;
 use ruff_db::system::{OsSystem, SystemPathBuf};
-use ruff_python_ast::{Stmt, StmtFunctionDef};
+use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
+use ruff_python_ast::{Expr, ExprContext, Stmt, StmtFunctionDef};
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::Type;
 use ty_python_semantic::{HasType, ProgramEnvironment, SemanticModel};
@@ -95,6 +96,9 @@ pub struct ResolvedModuleTypes {
     /// Module-level `NAME = value` statement start offset → resolved type
     /// spelling of `value`.
     module_bindings: HashMap<u32, String>,
+    /// Attribute target start offset (`self.name = value`) → resolved type
+    /// spelling of what it is given.
+    attribute_stores: HashMap<u32, String>,
 }
 
 impl ResolvedModuleTypes {
@@ -128,6 +132,16 @@ impl ResolvedModuleTypes {
     #[must_use]
     pub fn module_binding_type_at(&self, offset: u32) -> Option<&str> {
         self.module_bindings.get(&offset).map(String::as_str)
+    }
+
+    /// Return the resolved type spelling of what the attribute target that
+    /// starts at byte `offset` is given (`self.name = value`), if `ty`
+    /// resolved one.
+    ///
+    /// `offset` is a plain `u32` byte offset; see [`Self::return_type_at`].
+    #[must_use]
+    pub fn attribute_store_type_at(&self, offset: u32) -> Option<&str> {
+        self.attribute_stores.get(&offset).map(String::as_str)
     }
 }
 
@@ -191,6 +205,7 @@ pub fn resolve_module_types(source: &str, module_stem: &str) -> Result<ResolvedM
     };
     collector.collect_stmts(&parsed.syntax().body);
     collector.collect_module_bindings(&parsed.syntax().body);
+    collector.visit_body(&parsed.syntax().body);
 
     let resolved = collector.resolved;
     drop(guard);
@@ -320,6 +335,29 @@ impl TypeCollector<'_, '_> {
                 .return_types
                 .insert(func.start().to_u32(), spelling);
         }
+    }
+}
+
+/// Records what every attribute target of the module is given. An augmented
+/// assignment's target is read first, so its type is not that of a new value.
+impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if !matches!(stmt, Stmt::AugAssign(_)) {
+            walk_stmt(self, stmt);
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if let Expr::Attribute(attribute) = expr
+            && attribute.ctx == ExprContext::Store
+            && let Some(ty) = expr.inferred_type(self.model)
+            && let Some(spelling) = displayable_type(self.db, self.environment, ty)
+        {
+            self.resolved
+                .attribute_stores
+                .insert(expr.start().to_u32(), spelling);
+        }
+        walk_expr(self, expr);
     }
 }
 

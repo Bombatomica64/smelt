@@ -634,10 +634,11 @@ impl ModuleBuilder<'_> {
         let mut abstract_methods = Vec::new();
         let mut property_descriptors = Vec::new();
 
-        // Instance fields Python declares by assignment in `__init__` rather
-        // than by a class-level annotation. Seeded before the body walk so that
+        // Instance fields Python declares by assignment in a method rather
+        // than by a class-level annotation (`lowering/stored_attributes.rs`). Seeded before the body walk so that
         // every method lowered below sees them.
-        for declared in self.implicit_constructor_fields(class, class_name_str)? {
+        let initial = self.implicit_constructor_fields(class, class_name_str)?;
+        for declared in self.attributes_of_stores(class, class_name_str, initial) {
             let field = self.kept_field(class_name_str, &declared);
             self.class_fields
                 .entry(class_name_str.to_owned())

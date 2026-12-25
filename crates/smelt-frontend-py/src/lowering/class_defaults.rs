@@ -42,8 +42,8 @@ struct ClassSketch {
     valued: HashSet<String>,
     /// Those it declares without one: `side: float`.
     declared: HashSet<String>,
-    /// Those its `__init__` stores somewhere.
-    initialized: HashSet<String>,
+    /// Those its methods store somewhere on their instance.
+    stored: HashSet<String>,
     /// The attributes a dataclass annotates, and whether its constructor stores
     /// them: not a `ClassVar[T]`, nor `area: int = field(init=False)`.
     fields: HashMap<String, bool>,
@@ -103,17 +103,9 @@ impl ClassSketch {
                 _ => {}
             }
         }
-        let finisher = sketch.functions.iter().filter(|function| sketch.is_dataclass && function.name.as_str() == "__post_init__");
         sketch.hash = OwnHash::of(class, &sketch.generated);
-        sketch.initialized = sketch.initializer().into_iter().chain(finisher).flat_map(Self::initialized_by).collect();
+        sketch.stored = sketch.functions.iter().flat_map(AttributeStores::of).map(|store| store.name.to_owned()).collect();
         sketch
-    }
-
-    /// The attributes `initializer` stores somewhere on its instance.
-    fn initialized_by(initializer: &StmtFunctionDef) -> HashSet<String> {
-        let receiver = initializer.parameters.iter_non_variadic_params().next().map(|param| param.parameter.name.as_str());
-        let stores = ModuleBuilder::assigned_attribute_paths(&initializer.body);
-        stores.into_iter().filter(|(owner, _)| Some(owner.as_str()) == receiver).map(|(_, name)| name).collect()
     }
 
     /// Its own `__init__`.
@@ -128,7 +120,7 @@ impl ClassSketch {
 
     /// Whether its instances have an attribute `name` by what it says itself.
     fn has_attribute(&self, name: &str) -> bool {
-        self.declared.contains(name) || self.valued.contains(name) || self.initialized.contains(name)
+        self.declared.contains(name) || self.valued.contains(name) || self.stored.contains(name)
     }
 }
 

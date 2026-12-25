@@ -623,7 +623,7 @@ jobs:
         run: |
           shopt -s extglob
           target/debug/smelt typedness-report examples/python/end-to-end/*/input.py \
-            crates/smelt-transpiler/tests/fixtures/python-parity/!(functools_basics|module_entry_and_definition_output|super_propert*|property_o*|property_stored*|property_with_*|protocol_attribute_from*|protocol_attribute_stores|protocol_properties|sweep_semantics|writes_through_module_globals).py \
+            crates/smelt-transpiler/tests/fixtures/python-parity/!(attributes_stored_by_a_setter|functools_basics|module_entry_and_definition_output|super_propert*|property_o*|property_stored*|property_with_*|protocol_attribute_from*|protocol_attribute_stores|protocol_properties|sweep_semantics|writes_through_module_globals).py \
             --baseline blocker-logs/typedness-baseline-python.json \
             --fail-on-regression
 

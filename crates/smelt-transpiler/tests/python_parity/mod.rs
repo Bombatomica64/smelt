@@ -35,6 +35,7 @@ mod module_values;
 mod object_text;
 mod operand_order;
 mod printed_text;
+mod stored_attributes;
 mod stored_class_attributes;
 mod subclass_slots;
 mod super_members;

@@ -793,6 +793,8 @@ include!("lowering/module_variables.rs");
 include!("lowering/default_params.rs");
 // Host-runtime specialization manifest consumption.
 include!("lowering/specialization.rs");
+// Attributes a method stores: the fields a class has without declaring them.
+include!("lowering/stored_attributes.rs");
 include!("lowering/class.rs");
 include!("lowering/class_comparison.rs");
 // The methods that answer `==` for classes that write `__eq__`.

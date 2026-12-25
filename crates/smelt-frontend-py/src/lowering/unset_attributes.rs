@@ -134,6 +134,11 @@ impl ProgramClasses {
         self.sketches_above(class).any(|sketch| sketch.has_attribute(name))
     }
 
+    /// Whether a class above `class` gives its instances the attribute `name`.
+    fn is_inherited_attribute(&self, class: &str, name: &str) -> bool {
+        self.hierarchy().mro(class).iter().filter(|above| *above != class).filter_map(|above| self.sketches.get(above)).any(|sketch| sketch.has_attribute(name))
+    }
+
     /// Whether `class` has a function `name`, a property's among them. An
     /// instance then always finds something under that name, and what a property
     /// returns is no field of it.
