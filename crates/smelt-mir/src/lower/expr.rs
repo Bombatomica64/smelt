@@ -25,6 +25,7 @@ use super::{
 };
 use crate::AbsentSpelling;
 use crate::NegativeIndex;
+use crate::getter_names::ReadKey;
 
 /// A lookup in a record: the record read and the key.
 type RecordLookup = (ExprId, ExprId);
@@ -2097,21 +2098,27 @@ impl LoweringCtx<'_> {
     /// Whether the expression `kind` reads a property whose getter its
     /// receiver's type does not tell of.
     fn may_run_untold_getter(&self, kind: &ExprKind) -> Result<bool, LowerError> {
-        let (receiver, computed) = if let ExprKind::Field { receiver, .. }
-        | ExprKind::OptionalField { receiver, .. } = kind
+        let (receiver, key) = if let ExprKind::Field { receiver, field }
+        | ExprKind::OptionalField { receiver, field } = kind
         {
-            (*receiver, false)
-        } else if let ExprKind::Index { receiver, .. } | ExprKind::OptionalIndex { receiver, .. } =
-            kind
+            (*receiver, ReadKey::Named(*field))
+        } else if let ExprKind::Index { receiver, index }
+        | ExprKind::OptionalIndex {
+            receiver, index, ..
+        } = kind
         {
-            (*receiver, true)
+            let index_ty = self.hir_expr(*index)?.ty;
+            (
+                *receiver,
+                ReadKey::of_index(&self.krate.types, Some(index_ty)),
+            )
         } else {
             return Ok(false);
         };
         Ok(self.volatile_locals.may_run_untold_getter(
             &self.krate.types,
             self.hir_expr(receiver)?.ty,
-            computed,
+            key,
         ))
     }
 

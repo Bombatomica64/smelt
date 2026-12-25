@@ -97,3 +97,18 @@ fn keyed_record_getters_run() -> TestResult {
 fn erased_record_getters_run_by_read() -> TestResult {
     verified_program("erased_record_getters", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a getter runs where a read of its name is written,
+/// whether a literal, a descriptor or an interface stores it, also beside reads of
+/// names no getter has.
+#[test]
+fn getters_run_by_the_name_read() -> TestResult {
+    verified_program("named_getters", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a getter under a name the program computes runs where
+/// any read that can name it is written.
+#[test]
+fn getters_of_computed_names_run_in_order() -> TestResult {
+    verified_program("computed_getter_names", &[]).map(drop)
+}

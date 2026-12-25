@@ -77,6 +77,7 @@ use smelt_hir::{
 
 use super::erased_receivers::ErasedReceivers;
 use super::operand_order::{OperandGroups, Writes, expr_at, locals_read, operand_groups};
+use crate::getter_names::{GetterNames, ReadKey};
 use crate::getters::Getters;
 
 /// The volatile locals of every HIR body; see the module docs.
@@ -95,8 +96,10 @@ pub(super) struct VolatileLocals {
     erased: ErasedReceivers,
     /// The members a getter can answer.
     getters: Getters,
-    /// Whether the program writes a getter an erased record could hold.
-    declares_getters: bool,
+    /// The names of the getters a record of typed values could hold.
+    stored_getters: GetterNames,
+    /// Those of the getters an erased value could have.
+    declared_getters: GetterNames,
 }
 
 impl VolatileLocals {
@@ -190,34 +193,38 @@ impl VolatileLocals {
             branches,
             erased,
             getters: getters.getters,
-            declares_getters: crate::getters::declares_getters(krate),
+            stored_getters: GetterNames::stored(krate),
+            declared_getters: GetterNames::declared(krate),
         }
     }
 
-    /// Whether a read off a value of type `receiver` can run a getter that the
-    /// type does not tell of: the value is erased or a record keyed by name, or
-    /// the key is `computed`, in a program that writes a getter.
+    /// Whether a read of the property `key` of a value of type `receiver` can run
+    /// a getter that the type does not tell of: the value is erased or a record, or
+    /// the program computes the key, and a getter has that name. A record of typed
+    /// values is no instance of a class, so only a stored getter can be in it.
     pub(super) fn may_run_untold_getter(
         &self,
         types: &TypeInterner,
         receiver: TypeId,
-        computed: bool,
+        key: ReadKey,
     ) -> bool {
-        if !self.declares_getters {
-            return false;
-        }
         let present = smelt_hir::type_normalize::peel_optional(types, receiver).0;
         if let Some(Type::Union(arms)) = types.get(present) {
             return arms
                 .iter()
-                .any(|arm| self.may_run_untold_getter(types, *arm, computed));
+                .any(|arm| self.may_run_untold_getter(types, *arm, key));
         }
-        matches!(types.get(present), Some(Type::Unknown | Type::Dict(..)))
-            || computed
-                && matches!(
-                    types.get(present),
-                    Some(Type::Class { .. } | Type::TypeParam { .. })
-                )
+        if let Some(Type::Dict(_, value)) = types.get(present)
+            && !matches!(types.get(*value), Some(Type::Unknown))
+        {
+            return self.stored_getters.may_answer(key);
+        }
+        let is_untold = match types.get(present) {
+            Some(Type::Unknown | Type::Dict(..)) => true,
+            Some(Type::Class { .. } | Type::TypeParam { .. }) => key.name().is_none(),
+            _ => false,
+        };
+        is_untold && self.declared_getters.may_answer(key)
     }
 
     /// The members a getter can answer.
@@ -668,17 +675,17 @@ impl GetterReads<'_> {
 
     /// Whether the expression `kind` of `body` is a read that can run a getter.
     fn may_run(&self, body: &Body, kind: &ExprKind) -> bool {
-        let (receiver, member) = if let ExprKind::Field { receiver, field }
+        let (receiver, key) = if let ExprKind::Field { receiver, field }
         | ExprKind::OptionalField { receiver, field } = kind
         {
-            (*receiver, Some(*field))
-        } else if let ExprKind::Index { receiver, .. } = kind {
-            (*receiver, None)
+            (*receiver, ReadKey::Named(*field))
+        } else if let ExprKind::Index { receiver, index } = kind {
+            let key = ReadKey::of_index(self.types, expr_type(body, *index));
+            (*receiver, key)
         } else {
             return false;
         };
-        expr_type(body, receiver)
-            .is_some_and(|ty| self.getters.read_may_run(self.types, ty, member))
+        expr_type(body, receiver).is_some_and(|ty| self.getters.read_may_run(self.types, ty, key))
     }
 }
 

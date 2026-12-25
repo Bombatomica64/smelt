@@ -42,6 +42,8 @@ pub mod definite_assignment;
 pub mod flow_graph;
 /// Compact MIR formatting utilities.
 mod format;
+/// The property names a getter of the program answers.
+mod getter_names;
 /// Which member reads can run a getter.
 pub mod getters;
 pub mod index;
@@ -84,6 +86,7 @@ pub use closure_sites::{
 };
 pub use compile::{CompileError, compile, compile_observed};
 pub use format::format_compact;
+pub use getter_names::GetterNames;
 pub use list_escape::{
     BodyKey, BodyListEscape, EscapeReason, ListLocalClass, ListLocalFact, ReadOnlyArguments,
     analyze_list_escapes, rvalue_mints_fresh_list, rvalue_stored_operands,

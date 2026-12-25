@@ -1,0 +1,260 @@
+//! The property names a getter of the program answers.
+//!
+//! A read of an erased value, or of a record keyed by name, says nothing about
+//! the object behind it, but it names the property. A program has few getters and
+//! nearly always spells their names, so `result.nested` is only a read when no
+//! getter is called `nested`:
+//!
+//! * an object literal stores the getter of `{ get size() { … } }` under `size`;
+//! * `Object.defineProperty(o, "size", …)` stores one under `size`, unless the
+//!   descriptor is a literal without a `get`;
+//! * an interface member such a literal computes, and a getter of a class, have
+//!   the name of the member.
+//!
+//! A getter under a computed name or a symbol can answer any read. A number names
+//! only a getter whose name reads as one (`get 0() { … }`).
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+use smelt_hir::{Body, ExprId, ExprKind, Literal, Symbol, Type, TypeId, TypeInterner};
+use smelt_stdlib::runtime_symbols::markers::SMELT_GET;
+use smelt_stdlib::symbol_keys::is_symbol_storage_key;
+
+use crate::{Constant, LocalId, Operand, Place};
+
+/// The property a member read asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReadKey {
+    /// The one of this name.
+    Named(Symbol),
+    /// One a number names.
+    Number,
+    /// One the program computes.
+    Computed,
+}
+
+impl ReadKey {
+    /// The key of an indexed read whose index has type `index`.
+    pub(crate) fn of_index(types: &TypeInterner, index: Option<TypeId>) -> Self {
+        let is_number = index
+            .is_some_and(|ty| matches!(types.get(ty), Some(Type::Int | Type::PyInt | Type::Float)));
+        if is_number {
+            Self::Number
+        } else {
+            Self::Computed
+        }
+    }
+
+    /// The key of an indexed read by `index`, where `local_ty` answers the type of
+    /// a local.
+    pub(crate) fn of_operand(
+        types: &TypeInterner,
+        index: &Operand,
+        local_ty: impl Fn(LocalId) -> Option<TypeId>,
+    ) -> Self {
+        match index {
+            Operand::Const(Constant::Int(_) | Constant::Float(_) | Constant::PyInt(_)) => {
+                Self::Number
+            }
+            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
+                Self::of_index(types, local_ty(*local))
+            }
+            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => Self::Computed,
+        }
+    }
+
+    /// The name, when the program spells it.
+    pub(crate) const fn name(self) -> Option<Symbol> {
+        if let Self::Named(name) = self {
+            Some(name)
+        } else {
+            None
+        }
+    }
+}
+
+/// The names some getters of the program have; see the module docs.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GetterNames {
+    /// The names a property read of the program spells.
+    names: Vec<Symbol>,
+    /// Whether one of them reads as a number.
+    has_number: bool,
+    /// Whether a getter has a name the program does not spell.
+    has_computed: bool,
+    /// Whether there is a getter at all.
+    is_some: bool,
+}
+
+impl GetterNames {
+    /// Those a record of `krate` can store.
+    pub(crate) fn stored(krate: &smelt_hir::Crate) -> Self {
+        Spelled::stored(krate).resolve(krate)
+    }
+
+    /// Those a record of `krate` can store, or an instance of a class of it has.
+    pub(crate) fn declared(krate: &smelt_hir::Crate) -> Self {
+        let mut found = Spelled::stored(krate);
+        for item in &krate.items {
+            if let smelt_hir::Item::Class(class) = item {
+                for member in class.descriptors.iter().filter(|it| it.getter.is_some()) {
+                    found.add_symbol(krate, member.name);
+                }
+            }
+        }
+        found.resolve(krate)
+    }
+
+    /// Whether one of these getters can answer a read of `key`.
+    pub(crate) fn may_answer(&self, key: ReadKey) -> bool {
+        self.has_computed
+            || match key {
+                ReadKey::Named(name) => self.names.contains(&name),
+                ReadKey::Number => self.has_number,
+                ReadKey::Computed => self.is_some,
+            }
+    }
+}
+
+/// Getter names as the source spells them.
+#[derive(Debug, Default)]
+struct Spelled {
+    /// The spellings.
+    names: BTreeSet<String>,
+    /// Whether some name is not spelled.
+    has_computed: bool,
+}
+
+impl Spelled {
+    /// Those a record of `krate` can store.
+    fn stored(krate: &smelt_hir::Crate) -> Self {
+        let mut found = Self::default();
+        for body in &krate.bodies {
+            for expr in &body.exprs {
+                found.add_stored(body, &expr.kind);
+            }
+        }
+        for (_, field) in &krate.accessor_fields {
+            found.add_symbol(krate, *field);
+        }
+        found
+    }
+
+    /// Adds the name of `symbol`.
+    fn add_symbol(&mut self, krate: &smelt_hir::Crate, symbol: Symbol) {
+        let spelled = krate.names.get(symbol);
+        self.add(spelled.or_else(|| krate.symbols.source(symbol)));
+    }
+
+    /// Adds `name`; `None` is one the program computes.
+    fn add(&mut self, name: Option<&str>) {
+        match name {
+            Some(name) if !is_symbol_storage_key(name) => {
+                self.names.insert(name.to_owned());
+            }
+            _ => self.has_computed = true,
+        }
+    }
+
+    /// Adds the names under which the expression `kind` of `body` stores getters.
+    fn add_stored(&mut self, body: &Body, kind: &ExprKind) {
+        if let ExprKind::DefineProperties { descriptors, .. } = kind {
+            let Some(entries) = literal_entries(body, *descriptors) else {
+                self.has_computed = true;
+                return;
+            };
+            for (key, descriptor) in entries {
+                if may_describe_getter(body, *descriptor) {
+                    self.add(literal_text(body, *key));
+                }
+            }
+        } else if let ExprKind::DictLit(entries) = kind {
+            for (key, value) in entries {
+                if has_key(body, *value, SMELT_GET) {
+                    self.add(literal_text(body, *key));
+                }
+            }
+        } else if !matches!(
+            kind,
+            ExprKind::UnknownCast { .. } | ExprKind::TypeAssert { .. }
+        ) && kind
+            .child_exprs()
+            .into_iter()
+            .any(|child| has_key(body, child, SMELT_GET))
+        {
+            // The getter goes somewhere other than a property of a literal.
+            self.has_computed = true;
+        }
+    }
+
+    /// These as the symbols of `krate`.
+    fn resolve(&self, krate: &smelt_hir::Crate) -> GetterNames {
+        let is_number = |name: &String| name.parse::<f64>().is_ok();
+        let symbols = (0..).map(Symbol).map_while(|symbol| {
+            let source = krate.symbols.source(symbol)?;
+            Some((symbol, krate.names.get(symbol), source))
+        });
+        GetterNames {
+            names: symbols
+                .filter(|(_, name, source)| {
+                    self.names.contains(*source)
+                        || name.is_some_and(|name| self.names.contains(name))
+                })
+                .map(|(symbol, ..)| symbol)
+                .collect(),
+            has_number: self.names.iter().any(is_number),
+            has_computed: self.has_computed,
+            is_some: self.has_computed || !self.names.is_empty(),
+        }
+    }
+}
+
+/// The expression `id` of `body` behind its casts.
+fn uncast(body: &Body, mut id: ExprId) -> Option<&ExprKind> {
+    loop {
+        let kind = &body.exprs.get(usize::try_from(id.0).ok()?)?.kind;
+        if let ExprKind::UnknownCast { value, .. } | ExprKind::TypeAssert { value } = kind {
+            id = *value;
+        } else {
+            return Some(kind);
+        }
+    }
+}
+
+/// The entries of `id`, when it is a literal of them.
+fn literal_entries(body: &Body, id: ExprId) -> Option<&[(ExprId, ExprId)]> {
+    if let Some(ExprKind::DictLit(entries)) = uncast(body, id) {
+        Some(entries)
+    } else {
+        None
+    }
+}
+
+/// The text of `id`, when it is a string literal.
+fn literal_text(body: &Body, id: ExprId) -> Option<&str> {
+    if let Some(ExprKind::Literal(Literal::String(text))) = uncast(body, id) {
+        Some(text)
+    } else {
+        None
+    }
+}
+
+/// Whether `id` is a literal with an entry called `name`.
+fn has_key(body: &Body, id: ExprId, name: &str) -> bool {
+    literal_entries(body, id).is_some_and(|entries| {
+        entries
+            .iter()
+            .any(|(key, _)| literal_text(body, *key) == Some(name))
+    })
+}
+
+/// Whether the property descriptor `id` can have a `get`: every one can but a
+/// literal that spells its entries and has none of that name.
+fn may_describe_getter(body: &Body, id: ExprId) -> bool {
+    literal_entries(body, id).is_none_or(|entries| {
+        entries
+            .iter()
+            .any(|(key, _)| literal_text(body, *key).is_none_or(|text| text == "get"))
+    })
+}
