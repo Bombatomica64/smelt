@@ -402,6 +402,9 @@ declare_needs! {
     /// linked to it rather than copied (`into_linked_list`,
     /// `crate::list_links::shares_elements`).
     RecordListLinks,
+    /// A list of a generic class's instance read through a handle at other type
+    /// arguments, linked to it (`into_viewed_list`, `crate::class_widening`).
+    ViewedLists,
     /// The link itself, whatever the two element types (`smelt_list_sync`).
     LinkedLists,
     /// Which absent value the `None` of a type argument is (`SmeltAbsence`,
@@ -667,6 +670,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     // The two element types are a live record and its dictionary view.
     (Need::RecordListLinks, &[Need::Unknown, Need::LinkedLists]),
+    (
+        Need::ViewedLists,
+        &[Need::Unknown, Need::LiveArrays, Need::LinkedLists],
+    ),
     (Need::LinkedLists, &[Need::SmeltList, Need::PanicRaise]),
     (Need::StructuredClone, &[Need::Unknown]),
     (
@@ -1174,6 +1181,10 @@ impl RuntimeDemand {
             && !(flows.adopters.is_empty() && flows.read_as_dictionaries.is_empty())
         {
             demand.add(Need::Unknown);
+        }
+        // So is a list read through a view of a generic class's instance.
+        if crate::class_widening::program_views_lists(mir, reference_classes) {
+            demand.add(Need::ViewedLists);
         }
         // A list of one at a slot of the other is the same array there.
         if flows.links_lists {
