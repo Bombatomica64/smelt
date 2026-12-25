@@ -1,0 +1,9 @@
+set 5
+true { t: 1, hit: [Setter], first: 1, plain: 2, last: 3 } { value: 1, writable: true, enumerable: true, configurable: true }
+[ 1, 2 ] n { items: [ 1, 2 ], name: 'n' } x
+{ items: [ 1, 2 ], name: 'n' }
+false false false true true [ 'items', 'name' ]
+{ items: [ 1, 2 ], name: 'n' } false false 0 true r true
+[object Blob] [object File] [object Blob] [object Blob] [object File] [object File]
+[object Map] [object Set] a=1
+[object Mine] [object Tag] [object Tag]

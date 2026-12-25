@@ -1,0 +1,27 @@
+Rex! true false false false true
+Rex! true true false false true
+Rex! true true true false true
+rock! false false false true true
+lit! false false false false true
+own! false false false false true
+static? false false true
+tag? true false false
+plain? false false false
+true false false
+2 true false
+3 true true
+4 false false
+8 dog
+8 true
+false
+false function
+cat true
+8 0 0 8
+8
+lit! false
+3
+9 true
+3
+cat 3
+false none
+9 undefined

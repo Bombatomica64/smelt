@@ -1,0 +1,19 @@
+no 4
+no 5
+TypeError
+num 6
+num 7
+no 8
+no 9
+finally
+finally
+caught stored
+num 6
+Cannot set property g of #<Object> which has only a getter true
+Cannot set property only of #<Object> which has only a getter
+neg -1
+4
+Cannot set property only of #<C> which has only a getter
+no 3
+6
+neg -94

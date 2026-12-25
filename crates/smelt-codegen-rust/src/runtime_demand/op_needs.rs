@@ -77,11 +77,11 @@ impl RuntimeDemand {
             Rvalue::StructuredClone {
                 typed, can_throw, ..
             } => {
-                if !*typed {
-                    self.add(Need::StructuredClone);
+                self.add(if *typed {
+                    Need::StructuredCloneTyped
                 } else {
-                    self.add(Need::StructuredCloneTyped);
-                }
+                    Need::StructuredClone
+                });
                 if *can_throw {
                     self.add(Need::StructuredCloneThrows);
                 }

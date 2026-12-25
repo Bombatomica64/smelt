@@ -1,0 +1,16 @@
+Error bad false true false Error: bad
+RangeError false true false
+{ shown: 2, more: [ 1 ] } false false undefined shown,more
+{
+  a: { g: 5 },
+  u: undefined,
+  d: 1970-01-01T00:00:00.005Z,
+  m: Map(1) { { k: 1 } => Set(1) { 1 } }
+} 0
+DataCloneError
+DataCloneError
+DataCloneError
+DataCloneError Symbol(x) could not be cloned.
+true true
+true true
+{ b: Blob { size: 1, type: '' }, n: 1n, l: [ 1, 2, 3 ] }

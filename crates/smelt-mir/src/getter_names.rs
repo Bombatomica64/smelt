@@ -119,12 +119,13 @@ impl GetterNames {
                 for member in &class.descriptors {
                     found.add_symbol(krate, member.name);
                 }
+                found.add_static(krate, class, &[STATIC_GETTER, STATIC_SETTER]);
             }
         }
         found.resolve(krate)
     }
 
-    /// Those a record of `krate` can store, or an instance of a class of it has.
+    /// Those a record of `krate` can store, or a class of it or its instance has.
     pub(crate) fn declared(krate: &smelt_hir::Crate) -> Self {
         let mut found = Spelled::stored(krate, &GETTER);
         for item in &krate.items {
@@ -134,6 +135,7 @@ impl GetterNames {
                         found.add_symbol(krate, member.name);
                     }
                 }
+                found.add_static(krate, class, &[STATIC_GETTER]);
             }
         }
         found.resolve(krate)
@@ -160,6 +162,12 @@ const GETTER: [Half; 1] = [(SMELT_GET, "get")];
 /// What makes a property one with an accessor.
 const ACCESSOR: [Half; 2] = [(SMELT_GET, "get"), (SMELT_SETTER, "set")];
 
+/// What the name of a class's static getter starts with, before the property's.
+const STATIC_GETTER: &str = "__smelt_get_";
+
+/// What the name of a class's static setter starts with.
+const STATIC_SETTER: &str = "__smelt_set_";
+
 /// Getter names as the source spells them.
 #[derive(Debug, Default)]
 struct Spelled {
@@ -182,6 +190,26 @@ impl Spelled {
             found.add_symbol(krate, *field);
         }
         found
+    }
+
+    /// Adds the properties the static methods of `class` named with one of `halves`
+    /// answer or take: the class is an object too.
+    fn add_static(&mut self, krate: &smelt_hir::Crate, class: &smelt_hir::Class, halves: &[&str]) {
+        for item in &class.static_methods {
+            let method = usize::try_from(item.0)
+                .ok()
+                .and_then(|index| krate.items.get(index));
+            let Some(Item::Function(function)) = method else {
+                continue;
+            };
+            let name = function.name;
+            let spelled = krate.names.get(name).or_else(|| krate.symbols.source(name));
+            let property =
+                spelled.and_then(|text| halves.iter().find_map(|half| text.strip_prefix(half)));
+            if property.is_some() {
+                self.add(property);
+            }
+        }
     }
 
     /// Adds the name of `symbol`.
