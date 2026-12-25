@@ -17,7 +17,7 @@ DEFECTS = {
  # the separator of a join
  'separator': (P, 'self.items(items).with(self.operand(separator))', '{ let _ = separator; self.items(items) }'),
  # a list that others hold
- 'lists': (P, 'return self.items(items).with', 'return Made::PLAIN.with'),
+ 'lists': (P, '            _ => Made::Anything,\n        }\n    }\n\n    /// Where the text of `value`', '            _ => Made::PLAIN,\n        }\n    }\n\n    /// Where the text of `value`'),
  # a caught error
  'caught': (P, 'found.add(reader.slot(thrown), Made::Anything);', 'found.add(reader.slot(thrown), Made::PLAIN);'),
  # below a property a type is compared more strictly than at the top, as in main
