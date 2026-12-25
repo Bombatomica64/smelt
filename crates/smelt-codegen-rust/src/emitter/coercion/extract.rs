@@ -702,8 +702,6 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
             "SmeltList::new({elements}.into_iter().map(|smelt_value| {item}).collect::<Vec<_>>())"
         ),
     };
-    let byte_buffer_elements = smelt_stdlib::runtime_symbols::byte_buffer::ELEMENTS;
-    let arguments_elements = smelt_stdlib::runtime_symbols::host::ARGUMENTS_ELEMENTS;
     let array_arm = match item_text {
         // The aliasing re-wrap: same identity, same buffer, no copy.
         None => "SmeltList::with_storage(smelt_values.id(), smelt_values.storage())".to_owned(),
@@ -726,33 +724,18 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
         "SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| {char_text}).collect::<Vec<_>>())",
         char_text = char_text.delimited()
     );
-    let bytes_arm = convert("smelt_bytes");
-    let arguments_arm = convert("smelt_args");
-    let map_arm = convert("pairs.into_vec()");
-    let set_arm = convert("members.into_vec()");
-    let iterator_arm = match limit {
-        None => {
-            convert("smelt_unknown_iterator_items(iterator(vec![]).unwrap_or(SmeltUnknown::Null))")
-        }
-        Some(count) => convert(&format!(
-            "smelt_unknown_iterator_take(iterator(vec![]).unwrap_or(SmeltUnknown::Null), {count})"
-        )),
-    };
+    let object_arm = convert(&limit.map_or_else(
+        || "smelt_object_items(&smelt_value, usize::MAX)".to_owned(),
+        |count| format!("smelt_object_items(&smelt_value, {count})"),
+    ));
     RustExpr::atom(format!(
         "{{ let smelt_src = {smelt_owned_text}.into_smelt_unknown(); \
          match smelt_src {{ \
          SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), \
          SmeltUnknown::Array(smelt_values) => {array_arm}, \
          SmeltUnknown::String(smelt_value) => {string_arm}, \
-         SmeltUnknown::Object(smelt_value) => \
-         if let Some(smelt_bytes) = {byte_buffer_elements}(&SmeltUnknown::Object(smelt_value.clone())) {{ {bytes_arm} }} \
-         else if let Some(smelt_args) = {arguments_elements}(&smelt_value) {{ {arguments_arm} }} \
-         else if let Some(SmeltUnknown::Array(pairs)) = smelt_value.get(\"{SMELT_MAP}\") {{ {map_arm} }} \
-         else if let Some(SmeltUnknown::Array(members)) = smelt_value.get(\"{SMELT_SET}\") {{ {set_arm} }} \
-         else {{ match smelt_value.get(\"{SMELT_SYMBOL_ITERATOR}\") {{ \
-         Some(SmeltUnknown::Function(iterator)) => {iterator_arm}, \
-         _ => panic!(\"unknown is not iterable\") }} }}, \
-         _ => panic!(\"unknown is not iterable\") }} }}",
+         SmeltUnknown::Object(smelt_value) => {object_arm}, \
+         _ => smelt_throw_not_iterable(\"value\") }} }}",
         smelt_owned_text = smelt_owned_text.tight()
     ))
 }

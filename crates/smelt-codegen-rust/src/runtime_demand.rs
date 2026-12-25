@@ -1148,6 +1148,11 @@ impl RuntimeDemand {
                 closure.return_ty,
             );
         }
+        // `x.constructor` is the class value of the instance's class, which the
+        // runtime builds when the program does not name the class.
+        if !crate::class_observation::ObservedClasses::constructed_with_statics(mir).is_empty() {
+            demand.add(Need::ClassValue);
+        }
         // A class value converted to a typed dictionary is a live view of the
         // class (`SmeltClassStatics`), which the live-view runtime runs.
         if demand.has(Need::ClassValue)

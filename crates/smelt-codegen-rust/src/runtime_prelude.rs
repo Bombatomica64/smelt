@@ -129,10 +129,35 @@ fn emit_slot(
             }
             Ok(())
         }
+        "class_value_builders" => {
+            for line in class_value_builders(mir, context)? {
+                writer.line(line);
+            }
+            Ok(())
+        }
         _ => Err(EmitError::new(format!(
             "the runtime names an unknown slot `{slot}`"
         ))),
     }
+}
+
+/// The rows of the runtime's `SMELT_CLASS_VALUE_BUILDERS`: for each class
+/// `x.constructor` may answer that has statics, its tag and a closure building
+/// its class value.
+fn class_value_builders(mir: &Mir, context: &EmitContext) -> Result<Vec<String>, EmitError> {
+    let mut rows = Vec::new();
+    for class in crate::class_observation::ObservedClasses::constructed_with_statics(mir) {
+        let Some(tag) = mir
+            .names
+            .get(class.name)
+            .or_else(|| mir.symbols.get(class.name))
+        else {
+            continue;
+        };
+        let value = crate::emitter::FunctionEmitter::class_value_text(mir, context, class.name)?;
+        rows.push(format!("        ({tag:?}, || {value}),"));
+    }
+    Ok(rows)
 }
 
 /// The table rows of the runtime's `smelt_program_class`: one per class tag

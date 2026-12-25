@@ -174,6 +174,7 @@ impl LoweringCtx<'_> {
     ) -> Result<Operand, LowerError> {
         if !self.takes_function(&value)
             && !self.converts_to_record(&value)
+            && !self.iterates_erased(&value)
             && !matches!(
                 value,
                 Rvalue::PresentValue { .. }
@@ -235,6 +236,17 @@ impl LoweringCtx<'_> {
     /// handler's unwind edge like any op that can run source code.
     fn converts_to_record(&self, value: &Rvalue) -> bool {
         matches!(value, Rvalue::UnknownCast { target, .. } if self.type_holds_record(*target))
+    }
+
+    /// Whether `value` lists the items of a value whose type is only known at
+    /// run time (`[...x]`), which runs its iterator and throws when it has none.
+    fn iterates_erased(&self, value: &Rvalue) -> bool {
+        matches!(value, Rvalue::ListCopy { list } if list.local().is_some_and(|local| {
+            self.function
+                .locals
+                .get(usize::try_from(local.0).unwrap_or(usize::MAX))
+                .is_some_and(|decl| self.krate.types.get(decl.ty) == Some(&Type::Unknown))
+        }))
     }
 
     /// Whether `expr` casts a union value to a narrower type, which throws a
