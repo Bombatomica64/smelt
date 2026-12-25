@@ -140,9 +140,9 @@ impl Brought {
     /// Records that the value can be what `read` reads, when that is a parameter
     /// or variable.
     fn hold(&mut self, converter: &mut Converter<'_>, read: P<Node>) {
-        let binding = binding_read(converter, read);
-        self.holders
-            .extend(binding.map(|binding| Holder { binding, read }));
+        if let Some(binding) = binding_read(converter, read) {
+            self.holders.push(Holder { binding, read });
+        }
     }
 }
 

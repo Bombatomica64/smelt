@@ -78,10 +78,7 @@ fn smelt_array_from(value: SmeltUnknown) -> SmeltList<SmeltUnknown> {
     //~ `ToLength`: `NaN` and negative lengths are 0, and a fraction is cut.
     let length = smelt_unknown_to_number(&smelt_get_unknown_field(&value, "length")).max(0.0).trunc();
     if length > f64::from(u32::MAX) { smelt_throw_builtin_error("RangeError", "Invalid array length".to_owned()); }
-    let mut items = Vec::new();
-    let mut index = 0.0;
-    while index < length { items.push(smelt_get_unknown_field(&value, &smelt_number_to_string(index))); index += 1.0; }
-    SmeltList::new(items)
+    SmeltList::new((0..length as usize).map(|index| smelt_get_unknown_field(&value, &index.to_string())).collect())
 }
 
 /// Whether iterating an erased object gives items (see [`smelt_object_items`]).

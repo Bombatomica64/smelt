@@ -401,13 +401,13 @@ impl EmitContext {
             } else {
                 "SmeltFunctionIdentity::default()"
             };
-            let make = match item_names.get(key) {
+            let named = match item_names.get(key) {
                 Some(name) => format!("{fresh}.named({name:?})"),
                 None => fresh.to_owned(),
             };
             let make = item_kinds.get(key).map_or_else(
-                || make.clone(),
-                |kind| format!("{make}.of_kind({:?})", kind.constructor_name()),
+                || named.clone(),
+                |kind| format!("{named}.of_kind({:?})", kind.constructor_name()),
             );
             out.push_str(&format!(
                 "\nfn __smelt_fn_identity_{key}() -> SmeltFunctionIdentity {{\n    thread_local! {{ static SMELT_FN_IDENTITY: SmeltFunctionIdentity = {make}; }}\n    SMELT_FN_IDENTITY.with(Clone::clone)\n}}\n"

@@ -101,17 +101,19 @@ impl UncheckedUnions {
                 let held = self.given.entry(arms.clone()).or_default();
                 *held = held.union(named);
             }
+            let place = || Place {
+                arms: arms.clone(),
+                own,
+            };
             for from in brought.types.into_iter().filter_map(present_arms) {
                 if from != arms {
                     let uses = self.used_as.entry(from).or_default();
-                    let arms = arms.clone();
-                    uses.push(Place { arms, own });
+                    uses.push(place());
                 }
             }
             for holder in brought.holders {
                 if holds_what_it_was_given(converter, holder.read) {
-                    let arms = arms.clone();
-                    self.holders.push((holder.binding, Place { arms, own }));
+                    self.holders.push((holder.binding, place()));
                 }
             }
         });
@@ -121,8 +123,8 @@ impl UncheckedUnions {
     /// parameters and variables do.
     pub(crate) fn reached(mut self, parameters: &ParameterAbsences) -> HashMap<Arms, Absences> {
         for (holder, Place { arms, own }) in self.holders {
-            let absences = parameters.get(&holder).copied().unwrap_or_default();
-            let absences = absences.without(own);
+            let given = parameters.get(&holder).copied().unwrap_or_default();
+            let absences = given.without(own);
             if !absences.is_empty() {
                 let held = self.given.entry(arms).or_default();
                 *held = held.union(absences);

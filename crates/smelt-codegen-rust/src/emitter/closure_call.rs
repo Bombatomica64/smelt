@@ -337,29 +337,29 @@ impl FunctionEmitter<'_> {
     /// parameter, a list element or a reassigned field answers it at run time
     /// (`FunctionEmitter::function_name_expr`). An async function or a generator
     /// is registered as one too, since `console.log` says so. Anything else is
-    /// `value`.
+    /// `made`.
     fn register_typed_function_name(
         &self,
         id: smelt_mir::ClosureId,
         dest_ty: TypeId,
-        value: RustExpr,
+        made: RustExpr,
     ) -> Result<RustExpr, EmitError> {
         if !self.context.demand().has(Need::FunctionNames)
             || !self.is_shared_function_type(dest_ty)?
         {
-            return Ok(value);
+            return Ok(made);
         }
         let closure = self.mir_closure(id)?;
         if self.captures_borrowed_callback(closure)? {
-            return Ok(value);
+            return Ok(made);
         }
         let value = if closure.kind == FunctionKind::Plain {
-            value
+            made
         } else {
             RustExpr::atom(format!(
-                "smelt_function_of_kind({kind:?}, {value})",
+                "smelt_function_of_kind({kind:?}, {made})",
                 kind = closure.kind.constructor_name(),
-                value = value.delimited()
+                made = made.delimited()
             ))
         };
         let Some(name) = self.static_name_of(closure)? else {
