@@ -166,7 +166,9 @@ fn smelt_erased_to_primitive(value: SmeltUnknown, hint: &str) -> SmeltUnknown {
 // @smelt:end
 /// JavaScript `ToString` of an erased object: the string of the primitive it
 /// converts itself to, the text of an error (`name: message`, or the half that
-/// is not empty), the text of the primitive it boxes, or `[object Object]`.
+/// is not empty), or `[object Object]`.
+//~
+//~ A `String`, `Number` or `Boolean` object has the text of its primitive.
 //~
 //~ An error is a record carrying the `__smelt_error` class marker. Its own
 //~ `name` field wins over the marker's class name, so `new TypeError('m')` is

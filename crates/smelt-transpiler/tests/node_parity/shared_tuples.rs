@@ -27,7 +27,8 @@ fn writes_reach_every_name() -> TestResult {
 /// parameter tell two equal tuples apart and one tuple under two names not.
 #[test]
 fn a_tuple_is_itself() -> TestResult {
-    verify_node_parity("shared_tuple_identity")
+    verify_node_parity("shared_tuple_identity")?;
+    verify_node_parity("shared_tuple_triggers")
 }
 
 /// `const xs: number[] = pair` is the tuple itself, for a variable, a parameter,

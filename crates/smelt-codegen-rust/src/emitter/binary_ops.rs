@@ -2610,6 +2610,19 @@ impl FunctionEmitter<'_> {
         // Both operands are evaluated before either is converted. A primitive
         // is its own conversion.
         let converts = self.may_convert_itself(lhs_ty) || self.may_convert_itself(rhs_ty);
+        // A `Number` object adds as the number it holds.
+        let out_of_box = |value: RustExpr, ty| {
+            if !converts
+                && self.has_dynamic_shape(ty)
+                && self.context.demand().has(Need::BoxedPrimitives)
+            {
+                RustExpr::chain(format!("smelt_out_of_box({})", value.delimited()))
+            } else {
+                value
+            }
+        };
+        let lhs_text = out_of_box(lhs_text, lhs_ty);
+        let rhs_text = out_of_box(rhs_text, rhs_ty);
         let mut to_primitives = String::new();
         let mut bound_name = |ty, value: &'static str, primitive: &'static str| {
             let already_primitive = matches!(
@@ -2624,12 +2637,6 @@ impl FunctionEmitter<'_> {
                 )
             );
             if !converts || already_primitive {
-                // A `Number` object adds as the number it holds.
-                if !already_primitive && self.context.demand().has(Need::BoxedPrimitives) {
-                    to_primitives.push_str(&format!(
-                        "let {primitive} = match {primitive} {{ SmeltUnknown::Object(smelt_object) if let Some(smelt_primitive) = smelt_boxed_primitive(&smelt_object) => smelt_primitive, smelt_other => smelt_other }}; "
-                    ));
-                }
                 return primitive;
             }
             to_primitives.push_str(&format!(
