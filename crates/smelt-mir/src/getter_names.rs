@@ -11,6 +11,9 @@
 //! * an interface member such a literal computes, and a getter of a class, have
 //!   the name of the member.
 //!
+//! A class's getter that only answers a stored field (`get a() { return this.#a; }`)
+//! is read as that field, and nothing tells when it runs, so it is left out.
+//!
 //! A getter under a computed name or a symbol can answer any read. A number names
 //! only a getter whose name reads as one (`get 0() { … }`).
 
@@ -22,7 +25,9 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
-use smelt_hir::{Body, ExprId, ExprKind, Literal, Symbol, Type, TypeId, TypeInterner};
+use smelt_hir::{
+    Body, ExprId, ExprKind, Item, ItemId, Literal, Stmt, Symbol, Type, TypeId, TypeInterner,
+};
 use smelt_stdlib::runtime_symbols::markers::SMELT_GET;
 use smelt_stdlib::symbol_keys::is_symbol_storage_key;
 
@@ -102,9 +107,11 @@ impl GetterNames {
     pub(crate) fn declared(krate: &smelt_hir::Crate) -> Self {
         let mut found = Spelled::stored(krate);
         for item in &krate.items {
-            if let smelt_hir::Item::Class(class) = item {
-                for member in class.descriptors.iter().filter(|it| it.getter.is_some()) {
-                    found.add_symbol(krate, member.name);
+            if let Item::Class(class) = item {
+                for member in &class.descriptors {
+                    if member.getter.is_some_and(|it| !answers_field(krate, it)) {
+                        found.add_symbol(krate, member.name);
+                    }
                 }
             }
         }
@@ -213,6 +220,35 @@ impl Spelled {
             is_some: self.has_computed || !self.names.is_empty(),
         }
     }
+}
+
+/// Whether the getter `item` only answers a field its instance stores: its body is
+/// `return this.field;`, and no getter of `krate` answers `field`.
+fn answers_field(krate: &smelt_hir::Crate, item: ItemId) -> bool {
+    let function = usize::try_from(item.0)
+        .ok()
+        .and_then(|index| krate.items.get(index));
+    let Some(Item::Function(getter)) = function else {
+        return false;
+    };
+    let Some(body) = krate
+        .bodies
+        .iter()
+        .find(|body| Some(body.id) == getter.body)
+    else {
+        return false;
+    };
+    let [Stmt::Return(Some(answer))] = body.stmts.as_slice() else {
+        return false;
+    };
+    let Some(ExprKind::Field { receiver, field }) = uncast(body, *answer) else {
+        return false;
+    };
+    let is_stored = krate.items.iter().all(|other| {
+        !matches!(other, Item::Class(class)
+            if class.descriptors.iter().any(|member| member.name == *field && member.getter.is_some()))
+    });
+    is_stored && matches!(uncast(body, *receiver), Some(ExprKind::Local(_)))
 }
 
 /// The expression `id` of `body` behind its casts.

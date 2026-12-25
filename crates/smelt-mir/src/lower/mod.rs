@@ -400,7 +400,9 @@ pub fn lower_hir(krate: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         .collect();
     let global_ids = lower_globals(krate, &mut mir, &item_functions, &mut errors);
     let rebound_host_classes = rebound_host_classes(krate);
+    let element_absences = element_absences(krate, &mut mir.types);
     let tables = LoweringTables {
+        element_absences: &element_absences,
         objects_convert_themselves: mir.objects_convert_themselves,
         item_functions: &item_functions,
         volatile_locals: &volatile,
@@ -535,8 +537,45 @@ struct LoweringTables<'hir> {
     languages: &'hir HashMap<smelt_hir::FileId, smelt_hir::Language>,
     /// See [`Mir::objects_convert_themselves`].
     objects_convert_themselves: bool,
+    /// See [`element_absences`].
+    element_absences: &'hir HashMap<smelt_hir::TypeId, smelt_hir::TypeId>,
     /// Host classes the crate reassigns; see `LoweringCtx::rebound_host_classes`.
     rebound_host_classes: &'hir HashSet<smelt_hir::Symbol>,
+}
+
+/// The optional type of each element type that a `??` or a default of `krate`
+/// reads without an absence of its own, by that element type.
+///
+/// `counts[key] ?? next()` looks at a `number` that may not be there. The type of
+/// the read does not say so, and the test of it needs one that does.
+fn element_absences(
+    krate: &smelt_hir::Crate,
+    types: &mut smelt_hir::TypeInterner,
+) -> HashMap<smelt_hir::TypeId, smelt_hir::TypeId> {
+    let mut absences = HashMap::new();
+    for body in &krate.bodies {
+        for expr in &body.exprs {
+            let (smelt_hir::ExprKind::OptionalCoalesce { optional, .. }
+            | smelt_hir::ExprKind::OptionalDefault { optional, .. }) = expr.kind
+            else {
+                continue;
+            };
+            let Some(read) = usize::try_from(optional.0)
+                .ok()
+                .and_then(|index| body.exprs.get(index))
+            else {
+                continue;
+            };
+            if matches!(read.kind, smelt_hir::ExprKind::Index { .. })
+                && !matches!(types.get(read.ty), Some(Type::Optional(..) | Type::Unknown))
+            {
+                absences.entry(read.ty).or_insert_with(|| {
+                    types.intern(Type::Optional(read.ty, smelt_hir::Absence::Undefined))
+                });
+            }
+        }
+    }
+    absences
 }
 
 /// The host classes the crate reassigns through `globalThis.<Name> = ...`
@@ -884,6 +923,7 @@ fn lower_item_functions(
             languages: tables.languages,
             rebound_host_classes: tables.rebound_host_classes,
             objects_convert_themselves: tables.objects_convert_themselves,
+            element_absences: tables.element_absences,
             loop_index_ty: helpers.loop_index_ty,
             loop_usize_ty: helpers.loop_usize_ty,
             loop_bool_ty: helpers.loop_bool_ty,
@@ -989,6 +1029,7 @@ fn lower_module_bodies(
             languages: tables.languages,
             rebound_host_classes: tables.rebound_host_classes,
             objects_convert_themselves: tables.objects_convert_themselves,
+            element_absences: tables.element_absences,
             loop_index_ty: helpers.loop_index_ty,
             loop_usize_ty: helpers.loop_usize_ty,
             loop_bool_ty: helpers.loop_bool_ty,

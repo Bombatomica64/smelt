@@ -26,4 +26,15 @@ const { t: tt = n(), zz = n() } = typed;
 console.log(tt, zz, c);
 const [x0 = n(), x9 = n(), x10 = n()] = xs;
 console.log(x0, x9, x10, c);
+// Elements of a generic type, of a generator's results, and a field that is there.
+const first = <T>(items: T[], at: number, make: () => T): T => items[at] ?? make();
+console.log(first([1], 0, n), first([1], 3, n), first(["a"], 3, str), c);
+function* two(): Generator<number, void> { yield 1; yield 2; }
+const steps: IteratorResult<number, void>[] = [];
+const walk = two();
+for (let step = walk.next(); !step.done; step = walk.next()) steps.push(step);
+const stepAt = (j: number): IteratorResult<number, void> => steps[j] ?? steps.at(-1)!;
+console.log(stepAt(0).value, stepAt(9).value);
+const row = rows[0]!;
+console.log(row.v ?? n(), c);
 export {};
