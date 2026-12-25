@@ -550,11 +550,10 @@ pub(crate) fn emit_reference_record_storage(
         format!("impl{impl_generics} Clone for {name}{type_args}"),
         |impl_writer| {
             impl_writer.block("fn clone(&self) -> Self", |fn_writer| {
-                fn_writer.line(if closed_view {
-                    format!("{name}(self.0.clone())")
-                } else {
-                    format!("{name}(::std::rc::Rc::clone(&self.0))")
-                });
+                fn_writer.line(format!(
+                    "{name}({})",
+                    crate::structural_views::cases::cloned_handle(context, *declared_name)
+                ));
             });
         },
     );
@@ -744,7 +743,10 @@ pub(crate) fn emit_reference_record_storage(
             writer.block(
                 format!("impl{impl_generics} IntoSmeltUnknown for {name}{type_args}"),
                 |impl_writer| {
-                    impl_writer.line("fn into_smelt_unknown(self) -> SmeltUnknown { self.0.clone().into_smelt_unknown_as_concrete() }");
+                    impl_writer.line(format!(
+                        "fn into_smelt_unknown(self) -> SmeltUnknown {{ {}.into_smelt_unknown_as_concrete() }}",
+                        crate::structural_views::cases::cloned_handle(context, *declared_name)
+                    ));
                 },
             );
             writer.block(
@@ -1019,7 +1021,10 @@ fn emit_reference_class_into_smelt_unknown_impl(
         writer.block(
             format!("impl{impl_generics} IntoSmeltUnknown for {name}{type_args}"),
             |impl_writer| {
-                impl_writer.line("fn into_smelt_unknown(self) -> SmeltUnknown { self.0.clone().into_smelt_unknown_as_concrete() }");
+                impl_writer.line(format!(
+                        "fn into_smelt_unknown(self) -> SmeltUnknown {{ {}.into_smelt_unknown_as_concrete() }}",
+                        crate::structural_views::cases::cloned_handle(context, class)
+                    ));
             },
         );
         (
@@ -1109,7 +1114,8 @@ fn emit_reference_class_into_smelt_unknown_impl(
                 let own_fields = strays || keeps_getter;
                 if own_fields && view_accessors.is_some() {
                     fn_writer.line(format!(
-                        "let __smelt_own = self.0.clone().smelt_any().downcast::<::std::cell::RefCell<{name}Inner{type_args}>>().expect(\"a record erases its own cell\");"
+                        "let __smelt_own = {}.smelt_any().downcast::<::std::cell::RefCell<{name}Inner{type_args}>>().expect(\"a record erases its own cell\");",
+                        crate::structural_views::cases::cloned_handle(context, class)
                     ));
                 }
                 let cell_borrow = if own_fields && view_accessors.is_some() {

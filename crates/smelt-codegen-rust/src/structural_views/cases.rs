@@ -370,3 +370,12 @@ pub(crate) fn address_text(context: &EmitContext, record: Symbol, handle: &str) 
         format!("::std::rc::Rc::as_ptr(&{handle}.0) as *const () as usize")
     }
 }
+
+/// Another handle on what `self`, a handle of the record `record`, holds.
+pub(crate) fn cloned_handle(context: &EmitContext, record: Symbol) -> &'static str {
+    if context.structural_views().is_closed(record) {
+        "self.0.clone()"
+    } else {
+        "::std::rc::Rc::clone(&self.0)"
+    }
+}
