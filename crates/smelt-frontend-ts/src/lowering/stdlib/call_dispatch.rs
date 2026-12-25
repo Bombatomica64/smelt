@@ -956,6 +956,15 @@ impl<'builder> ModuleBuilder<'builder> {
                             matches!(self.ctx.krate.types.get(field_ty), Some(Type::Function(_)))
                         }))
             }
+            // A plain object has its own members and `Object.prototype`'s: no
+            // `String` or `Array` method is ever found on it.
+            Some(Type::Dict(..)) => self
+                .ctx
+                .krate
+                .names
+                .get(member)
+                .or_else(|| self.ctx.krate.symbols.get(member))
+                .is_some_and(|name| !smelt_stdlib::is_object_prototype_member(name)),
             _ => false,
         }
     }
