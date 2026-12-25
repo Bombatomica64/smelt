@@ -15,7 +15,7 @@ use crate::{
     RECORD_ADAPTER_HELPER_PREFIX, RECORD_CONVERSION_HELPER_PREFIX, VALUE_ERASURE_HELPER_PREFIX,
 };
 use smelt_hir::TypeId;
-use smelt_mir::Mir;
+use smelt_mir::{FunctionKind, Mir};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -384,6 +384,14 @@ impl EmitContext {
                 Some((closure.function_item_key?, name))
             })
             .collect();
+        let item_kinds: HashMap<usize, FunctionKind> = mir
+            .closures
+            .iter()
+            .filter_map(|closure| Some((closure.function_item_key?, closure.kind)))
+            .filter(|(_, kind)| {
+                *kind != FunctionKind::Plain && self.demand.has(Need::FunctionNames)
+            })
+            .collect();
         for key in &identity_keys {
             // A `function` declaration is a JavaScript constructor and owns a
             // `prototype`; an arrow or method item does not (see
@@ -397,6 +405,10 @@ impl EmitContext {
                 Some(name) => format!("{fresh}.named({name:?})"),
                 None => fresh.to_owned(),
             };
+            let make = item_kinds.get(key).map_or_else(
+                || make.clone(),
+                |kind| format!("{make}.of_kind({:?})", kind.constructor_name()),
+            );
             out.push_str(&format!(
                 "\nfn __smelt_fn_identity_{key}() -> SmeltFunctionIdentity {{\n    thread_local! {{ static SMELT_FN_IDENTITY: SmeltFunctionIdentity = {make}; }}\n    SMELT_FN_IDENTITY.with(Clone::clone)\n}}\n"
             ));

@@ -268,6 +268,10 @@ struct SmeltFunctionIdentityState {
     length: ::std::cell::Cell<Option<f64>>,
     //~ `Function.prototype.name`, once some representation recorded it.
     name: ::std::cell::RefCell<Option<String>>,
+// @smelt:if function_names
+    //~ What `console.log` calls it, when that is not `Function`.
+    kind: ::std::cell::Cell<Option<&'static str>>,
+// @smelt:end
 // @smelt:if unknown
     //~ Own JavaScript properties (`f.prototype`, `f.placeholder = ..`).
     properties: ::std::cell::RefCell<Option<SmeltObject>>,
@@ -297,6 +301,11 @@ impl SmeltFunctionIdentity {
     //~ This identity with its `Function.prototype.name` recorded.
     #[allow(dead_code)]
     fn named(self, name: &str) -> Self { *self.0.name.borrow_mut() = Some(name.to_owned()); self }
+// @smelt:if function_names
+    //~ This identity with what `console.log` calls its function recorded.
+    #[allow(dead_code)]
+    fn of_kind(self, kind: &'static str) -> Self { self.0.kind.set(Some(kind)); self }
+// @smelt:end
 }
 
 impl PartialEq for SmeltFunctionIdentity {
@@ -648,6 +657,13 @@ fn smelt_own_method_identity<T: ?Sized + 'static>(cell: &::std::rc::Rc<T>, key: 
 /// one already; answers `function`.
 fn smelt_named_function<F: ?Sized + 'static>(function: ::std::rc::Rc<F>, name: impl AsRef<str>) -> ::std::rc::Rc<F> {
     smelt_register_function_name_once(&function, name.as_ref());
+    function
+}
+
+/// Record that `console.log` prints `function` as a `kind` (`AsyncFunction`);
+/// answers `function`.
+fn smelt_function_of_kind<F: ?Sized + 'static>(kind: &'static str, function: ::std::rc::Rc<F>) -> ::std::rc::Rc<F> {
+    smelt_canonical_function_identity(&function).0.kind.set(Some(kind));
     function
 }
 

@@ -57,8 +57,8 @@ use std::convert::TryFrom;
 use smelt_hir::Type;
 
 use crate::{
-    BasicBlock, ClosureId, LocalDecl, LocalId, Mir, MirClosure, MirClosureCapture, Operand, Place,
-    Rvalue, Statement, Terminator,
+    BasicBlock, ClosureId, FunctionKind, LocalDecl, LocalId, Mir, MirClosure, MirClosureCapture,
+    Operand, Place, Rvalue, Statement, Terminator,
 };
 
 use super::context::{LoweringCtx, LoweringShared};
@@ -87,6 +87,17 @@ impl LoweringCtx<'_> {
             | smelt_hir::FunctionOwner::ClassStaticMethod { method, .. } => method,
             smelt_hir::FunctionOwner::Constructor { class } => class,
         })
+    }
+
+    /// Which kind of function a function item is.
+    fn function_item_kind(&self, item: smelt_hir::ItemId) -> Option<FunctionKind> {
+        let index = usize::try_from(item.0).ok()?;
+        let smelt_hir::Item::Function(function) = self.krate.items.get(index)? else {
+            return None;
+        };
+        let body = usize::try_from(function.body?.0).ok()?;
+        let is_generator = self.krate.bodies.get(body)?.is_generator();
+        Some(FunctionKind::of(function.is_async, is_generator))
     }
 
     /// The JavaScript `Function.length` a function item records
@@ -237,6 +248,10 @@ impl LoweringCtx<'_> {
             can_throw: function.can_throw || declared_throwing,
             is_generator: function.is_generator,
             is_async: function.is_async,
+            kind: closure
+                .function_item
+                .and_then(|item| self.function_item_kind(item))
+                .unwrap_or_else(|| FunctionKind::of(function.is_async, function.is_generator)),
             function_item_key,
             // A function item's value wrapper reports the item's own length.
             length: closure.length.or_else(|| {

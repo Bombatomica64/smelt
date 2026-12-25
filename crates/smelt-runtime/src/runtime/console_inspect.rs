@@ -846,10 +846,13 @@ fn smelt_inspect_record_with<V: SmeltInspect + Clone>(record: &SmeltRecord<JsStr
 // @smelt:item-end
 
 // @smelt:item impl_SmeltInspect_for_functions when function_names
-/// `[Function: name]`, by the name the creation of `function` registered.
+/// `[Function: name]`, or `[AsyncFunction: name]` and so on, by what the
+/// creation of `function` registered.
 fn smelt_function_text<F: ?Sized>(function: &F) -> String {
     let name = smelt_typed_function_name(function);
-    if name.is_empty() { "[Function (anonymous)]".to_owned() } else { format!("[Function: {name}]") }
+    let key = ::std::ptr::from_ref(function).cast::<()>() as usize;
+    let kind = SMELT_CALLABLES.with(|table| table.borrow().get(key).and_then(|meta| meta.identity.as_ref()).and_then(|identity| identity.0.kind.get())).unwrap_or("Function");
+    if name.is_empty() { format!("[{kind} (anonymous)]") } else { format!("[{kind}: {name}]") }
 }
 
 /// A function value, whatever its signature.
