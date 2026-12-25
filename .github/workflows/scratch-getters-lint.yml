@@ -9,10 +9,15 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [ 7d91f9614, d415a1427, scratch/erased-getters ]
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/record-getters
+          ref: ${{ matrix.ref }}
+          fetch-depth: 0
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-lint
@@ -27,5 +32,14 @@ jobs:
           cargo clippy --workspace --all-targets --keep-going --message-format=json -- -A clippy::type_complexity -A clippy::struct_excessive_bools -A clippy::needless_borrows_for_generic_args > clippy.json
           status=$?
           set -e
+          python3 -I - <<'E'
+          import json
+          for line in open('clippy.json'):
+              m = json.loads(line)
+              m = m.get('message') if m.get('reason') == 'compiler-message' else None
+              if m and m.get('code') and m['spans']:
+                  at = m['spans'][0]
+                  print('LINT', m['level'], m['code']['code'], at['file_name'], (at['text'] or [{'text': ''}])[0]['text'].strip()[:120])
+          E
           python3 scripts/check_clippy_ratchet.py --baseline blocker-logs/clippy-baseline.json --messages clippy.json --cargo-status "$status"
-# round 4
+# round 5
