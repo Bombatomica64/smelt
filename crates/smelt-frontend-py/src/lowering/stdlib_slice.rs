@@ -217,7 +217,7 @@ impl ModuleBuilder<'_> {
         expr: &Expr,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let bound = self.expression(expr, body)?;
+        let bound = self.number_operand(expr, body)?;
         if self.ctx.krate.types.get(Self::expr_ty(body, bound)) != Some(&Type::PyInt) {
             return Err(SmeltError::unsupported(
                 self.span(expr.range()),

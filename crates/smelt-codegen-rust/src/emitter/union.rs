@@ -4393,6 +4393,18 @@ pub(crate) fn emit_union_definitions(
             }
             output.push_str("}\n");
         }
+        // A Python union writes its live member's JSON.
+        if emitter.union_has_py_json(type_id) {
+            output.push_str(&format!(
+                "impl{impl_generics} SmeltPyJson for {target} {{\n    fn py_json(&self, out: &mut String) {{\n        match self {{\n"
+            ));
+            for member_index in 0..members.len() {
+                output.push_str(&format!(
+                    "            Self::M{member_index}(value) => value.py_json(out),\n"
+                ));
+            }
+            output.push_str("        }\n    }\n}\n");
+        }
         if context.demand().has(Need::PyValue) {
             let params_text = params
                 .iter()
@@ -4434,12 +4446,12 @@ pub(crate) fn emit_union_definitions(
         output.push_str(&format!(
             "impl{impl_generics} SmeltJsKeyEq for {target} {{\n"
         ));
-        output.push_str(
-            "    fn same_js_key(&self, other: &Self) -> bool { self.clone().into_smelt_unknown().same_js_key(&other.clone().into_smelt_unknown()) }\n",
-        );
-        output.push_str(
-            "    fn js_key_hash(&self) -> Option<u64> { self.clone().into_smelt_unknown().js_key_hash() }\n",
-        );
+        output.push_str(if context.demand().has(Need::PyDictOrder) {
+            // A Python union says which member another is, with no erased view.
+            "    fn same_js_key(&self, other: &Self) -> bool { self.smelt_same_member(other) }\n    fn js_key_hash(&self) -> Option<u64> { self.smelt_member_hash_key() }\n"
+        } else {
+            "    fn same_js_key(&self, other: &Self) -> bool { self.clone().into_smelt_unknown().same_js_key(&other.clone().into_smelt_unknown()) }\n    fn js_key_hash(&self) -> Option<u64> { self.clone().into_smelt_unknown().js_key_hash() }\n"
+        });
         output.push_str("}\n");
         if !key_params.is_empty()
             && members.iter().all(|member| match mir.types.get(*member) {

@@ -784,6 +784,23 @@ impl FunctionEmitter<'_> {
         }))
     }
 
+    /// The callable field that holds `method` in the representation of a
+    /// `receiver_ty`, and its type; `None` where the method is an inherent one.
+    pub(super) fn method_field(
+        &self,
+        receiver_ty: TypeId,
+        method: Symbol,
+    ) -> Option<(MirField, &smelt_hir::FunctionType)> {
+        let field = self
+            .structural_record_fields(receiver_ty)?
+            .into_iter()
+            .find(|field| field.name == method)?;
+        match self.mir.types.get(field.ty) {
+            Some(Type::Function(function)) => Some((field, function)),
+            _ => None,
+        }
+    }
+
     /// Render a method call through a stored callable field when the receiver's
     /// concrete Rust representation carries virtual method slots as fields.
     ///
@@ -799,15 +816,7 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
     ) -> Result<Option<RustExpr>, EmitError> {
         let receiver_ty = self.operand_ty(receiver)?;
-        let Some(field) = self
-            .structural_record_fields(receiver_ty)
-            .into_iter()
-            .flatten()
-            .find(|field| field.name == method)
-        else {
-            return Ok(None);
-        };
-        let Some(Type::Function(function)) = self.mir.types.get(field.ty) else {
+        let Some((field, function)) = self.method_field(receiver_ty, method) else {
             return Ok(None);
         };
 

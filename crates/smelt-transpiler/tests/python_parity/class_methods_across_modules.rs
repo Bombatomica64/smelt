@@ -1,0 +1,110 @@
+//! Class methods inherited by a class of another module.
+//!
+//! Each `fixtures/python-modules/<name>/` is a program of several modules:
+//! `main.py` is its entry and `stdout` what it prints.
+
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+use crate::common::{
+    PYTHON_ORACLE, TempProject, TestResult, cargo_run_manifest, ensure, ensure_eq, output_within,
+    program_run_limit, python_runs_corpus, smelt_in, workspace_root,
+};
+use smelt_specialize::prereq::missing_prerequisite;
+
+/// The manifest of a program whose entry is `src/main.py`.
+const MANIFEST: &str = r#"[project]
+name = "python-modules"
+version = "0.1.0"
+
+[sources]
+entries = ["src/main.py"]
+
+[output]
+target = "./dist"
+crate-name = "python_modules"
+build = false
+"#;
+
+/// Behaviour, against `CPython`: the names in an inherited class method are
+/// those of the module that wrote it (its functions, constants, imported
+/// aliases, exceptions, module state and default objects), whatever the module
+/// of the class it is called on calls the same.
+#[test]
+fn a_class_method_reads_the_names_of_the_module_that_wrote_it() -> TestResult {
+    for name in [
+        "names_of_the_writing_module",
+        "one_default_object",
+        "state_of_the_writing_module",
+    ] {
+        verified_modules(name)?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against `CPython`: `cls` is the class called on, for what the
+/// method constructs, returns as `Self`, calls and stores.
+#[test]
+fn cls_is_a_class_of_another_module() -> TestResult {
+    for name in [
+        "class_attributes_of_each_class",
+        "instances_of_the_class_called_on",
+        "overridden_in_a_third_class",
+        "self_of_the_class_called_on",
+    ] {
+        verified_modules(name)?;
+    }
+    Ok(())
+}
+
+/// Build the program `name`, and check that it prints its `stdout`, as
+/// `python3` does.
+fn verified_modules(name: &str) -> TestResult {
+    let fixture = workspace_root()?
+        .join("crates/smelt-transpiler/tests/fixtures/python-modules")
+        .join(name);
+    let expected = fs::read_to_string(fixture.join("stdout"))?;
+    ensure_python_prints(name, &fixture, &expected)?;
+    let project = TempProject::new()?;
+    let root = project.path();
+    fs::create_dir_all(root.join("src"))?;
+    for entry in fs::read_dir(&fixture)? {
+        let path = entry?.path();
+        if let Some(file) = path
+            .file_name()
+            .filter(|_| path.extension().is_some_and(|kind| kind == "py"))
+        {
+            fs::copy(&path, root.join("src").join(file))?;
+        }
+    }
+    fs::write(root.join("Smelt.toml"), MANIFEST)?;
+    smelt_in(root, &["build"])?;
+    let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
+    ensure_eq(
+        &stdout.as_str(),
+        &expected.as_str(),
+        format!("{name}: generated Rust stdout"),
+    )
+}
+
+/// Check that `python3` prints `expected` for the program in `fixture`.
+fn ensure_python_prints(name: &str, fixture: &Path, expected: &str) -> TestResult {
+    if !python_runs_corpus() {
+        return missing_prerequisite(name, PYTHON_ORACLE);
+    }
+    let output = output_within(
+        Command::new("python3")
+            .arg("-B")
+            .arg(fixture.join("main.py")),
+        program_run_limit(),
+        &format!("python3 on {name}"),
+    )?;
+    let printed = String::from_utf8(output.stdout)?;
+    ensure(
+        printed == expected,
+        format!(
+            "{name}: `stdout` is not what `python3` prints\n--- python3\n{printed}--- stdout\n{expected}"
+        ),
+    )
+}

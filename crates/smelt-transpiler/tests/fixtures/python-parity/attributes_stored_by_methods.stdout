@@ -1,0 +1,22 @@
+['a', 'b'] 2 ['A', 'B'] ['A', 'B']
+0
+'Split' object has no attribute 'parts'
+'Split' object has no attribute 'loud'
+'Door' object has no attribute 'state'
+open
+closed True
+open
+'Counter' object has no attribute 'n'
+1 2
+5 (1, '5')
+5 (1, '5')
+None
+'Base' object has no attribute 'state'
+new
+open
+shape
+circle
+'Sealed' object has no attribute 'mark'
+sealed sealed
+no mark None
+open

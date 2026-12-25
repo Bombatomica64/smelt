@@ -247,6 +247,15 @@ impl FunctionEmitter<'_> {
         call: StaticCall<'_>,
         dest_ty: TypeId,
     ) -> Result<TypeId, EmitError> {
+        // Which method a copied body enters follows from the receiver, which the
+        // plan's key does not hold.
+        if let Some(answered) = self.copied_call_answer(call.function, call.args)? {
+            return if call.function.is_async && !call.function.is_generator {
+                self.type_id(Type::Future(answered))
+            } else {
+                Ok(answered)
+            };
+        }
         let result = match self.planned_call(call)? {
             Some(decision) => decision.result.clone(),
             None => self

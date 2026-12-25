@@ -106,6 +106,18 @@ fn generates_equality(class: &StmtClassDef) -> bool {
     !class.decorator_list.iter().any(|decorator| matches!(&decorator.expression, Expr::Call(call) if last_name(&call.func) == Some("dataclass") && is_keyword_false(call, "eq")))
 }
 
+/// Whether `@dataclass` writes the `__hash__` of `class`: with `frozen=True`,
+/// which is not with `eq=False`, and with `unsafe_hash=True`.
+fn generates_hash(class: &StmtClassDef) -> bool {
+    let is_true = |call: &ruff_python_ast::ExprCall, name: &str| {
+        call.arguments.find_keyword(name).is_some_and(|keyword| matches!(&keyword.value, Expr::BooleanLiteral(literal) if literal.value))
+    };
+    class.decorator_list.iter().any(|decorator| {
+        matches!(&decorator.expression, Expr::Call(call) if last_name(&call.func) == Some("dataclass")
+            && (is_true(call, "unsafe_hash") || (is_true(call, "frozen") && !is_keyword_false(call, "eq"))))
+    })
+}
+
 /// The fields the generated `__eq__` of a dataclass of `members` compares.
 fn compared_members(members: &[DataclassMember]) -> Vec<Symbol> {
     members.iter().filter(|member| member.is_compared && !member.is_init_only).map(|member| member.name).collect()
@@ -165,7 +177,7 @@ impl ModuleBuilder<'_> {
             }
         };
         let span = self.span(call.range());
-        let unsupported = |what: &str| SmeltError::unsupported(span, format!("`dataclasses.field` is supported with `default`, `default_factory`, `init`, `repr`, `compare` and `kw_only`, not with {what}"));
+        let unsupported = |what: &str| SmeltError::unsupported(span, format!("`dataclasses.field` is supported with `default`, `default_factory`, `init`, `repr`, `compare`, `hash` and `kw_only`, not with {what}"));
         if !call.arguments.args.is_empty() {
             return Err(unsupported("a positional argument"));
         }
@@ -181,6 +193,9 @@ impl ModuleBuilder<'_> {
                 ("init", Some(takes_argument)) => options.takes_argument = takes_argument,
                 ("repr", Some(is_shown)) => options.is_shown = is_shown,
                 ("kw_only", Some(keyword_only)) => options.keyword_only = Some(keyword_only),
+                // Read by `declared_compared_fields`.
+                ("hash", Some(_)) => {}
+                ("hash", None) if matches!(keyword.value, Expr::NoneLiteral(_)) => {}
                 ("compare", Some(is_compared)) => options.is_compared = is_compared,
                 _ => return Err(unsupported(&format!("this `{name}`"))),
             }

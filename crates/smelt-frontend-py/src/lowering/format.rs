@@ -628,7 +628,7 @@ impl ModuleBuilder<'_> {
             if conversion == '*' || chars.peek() == Some(&'*') {
                 return Err(unsupported("`*` widths are not supported"));
             }
-            let value = if let Some(key) = mapping_key {
+            let supplied = if let Some(key) = mapping_key {
                 if positional_used {
                     return Err(unsupported("a `%(key)` conversion after a positional one (TypeError in CPython)"));
                 }
@@ -649,6 +649,7 @@ impl ModuleBuilder<'_> {
                 };
                 self.expression(value_ast, body)?
             };
+            let value = if matches!(conversion, 's' | 'r' | 'a') { supplied } else { self.member_number(supplied, body) };
             let value_ty = self.ctx.krate.types.get(Self::expr_ty(body, value)).cloned();
             let left = flags.contains('-');
             let precision_text = precision.as_ref().map_or_default(|digits| format!(".{digits}"));

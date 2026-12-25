@@ -1,0 +1,10 @@
+5
+none again
+[9, 2, 5]
+[9, 2, 5, 7]
+AttributeError 'NoneType' object has no attribute 'append'
+len object of type 'NoneType' has no len()
+d
+attr 'NoneType' object has no attribute 'name'
+6
+global TypeError

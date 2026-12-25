@@ -53,7 +53,9 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("a Python dict read needs a dict"));
         };
         let dict_text = self.operand_borrow_expr(dict)?;
-        let cloned = if self.map_op_uses_smelt_record(dict_ty, *key_ty) {
+        let cloned = if self.map_op_uses_smelt_record(dict_ty, *key_ty)
+            || self.map_op_uses_js_key_map(dict_ty, *key_ty)
+        {
             ""
         } else {
             ".cloned()"
@@ -70,6 +72,21 @@ impl FunctionEmitter<'_> {
             ));
         }
         let key_text = self.dict_key_reference_expr(key, *key_ty)?;
+        // A key converted to the dict's own type is made once, for the read
+        // and for the error. A function has no `repr` of its own to raise with.
+        if self.operand_ty(key)? != *key_ty
+            && !self.text_needs_type_argument(*key_ty)
+            && !matches!(self.mir.types.get(*key_ty), Some(Type::Function(_)))
+        {
+            return Ok((
+                RenderedCall::propagating(RustExpr::atom(format!(
+                    "{{ let smelt_key = {key_text}; {dict_text}.get(smelt_key){cloned}.ok_or_else(|| smelt_py_key_error(smelt_key)) }}",
+                    key_text = key_text.tight(),
+                    dict_text = dict_text.tight(),
+                ))),
+                *value_ty,
+            ));
+        }
         Ok((
             RenderedCall::propagating(RustExpr::atom(format!(
                 "{dict_text}.get({key_text}){cloned}.ok_or_else(|| smelt_py_key_error({raised}))",
@@ -176,10 +193,7 @@ impl FunctionEmitter<'_> {
 
     /// The mutable place a dict-mutating fallible op works on.
     fn dict_receiver_text(&self, dict: &Operand) -> Result<RustExpr, EmitError> {
-        let Some(local) = dict.local() else {
-            return Err(EmitError::new("a dict pop needs a local receiver"));
-        };
-        self.local_mut_value(local)
+        self.assignment_place_expr(Self::changed_dict_place(dict)?)
     }
 
     /// Renders Python's `d.pop(k)` with no default: the value, or a raised
@@ -224,10 +238,11 @@ impl FunctionEmitter<'_> {
         let Some(Type::Dict(key_ty, value_ty)) = self.mir.types.get(dict_ty) else {
             return Err(EmitError::new("dict popitem receiver must be a dict"));
         };
-        let pop = if self.dict_uses_smelt_record(*key_ty) {
-            "pop_last"
-        } else {
+        let pop = if smelt_mir::shared_storage::dict_renders_as_index_map(&self.mir.types, *key_ty)
+        {
             "pop"
+        } else {
+            "pop_last"
         };
         let dict_text = self.dict_receiver_text(dict)?;
         Ok((

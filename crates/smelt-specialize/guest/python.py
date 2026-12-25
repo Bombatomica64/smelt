@@ -297,9 +297,14 @@ def object_fields(value: object) -> dict[str, object] | None:
                 "smelt::specialization-required: "
                 f"cannot inspect dataclass '{qualified_type_name(type(value))}': {error}"
             ) from error
-        return {
-            field.name: object.__getattribute__(value, field.name) for field in fields
-        }
+        # An instance may be without a field its `__init__` does not set.
+        state: dict[str, object] = {}
+        for field in fields:
+            try:
+                state[field.name] = object.__getattribute__(value, field.name)
+            except AttributeError:
+                continue
+        return state
     try:
         namespace = object.__getattribute__(value, "__dict__")
     except (AttributeError, TypeError):
@@ -320,6 +325,15 @@ def object_fields(value: object) -> dict[str, object] | None:
     return None
 
 
+def is_frozen_guard(owner: type, hook: str) -> bool:
+    """Whether `hook` is what `@dataclass(frozen=True)` writes on `owner`.
+
+    The decorator refuses a class that has one of its own.
+    """
+    params = vars(owner).get("__dataclass_params__")
+    return hook in ("__setattr__", "__delattr__") and getattr(params, "frozen", False) is True
+
+
 def dynamic_attribute_override(value: object) -> None:
     """Reject runtime-dynamic attribute protocols before serializing a partial shell."""
     hooks = ("__getattr__", "__getattribute__", "__setattr__", "__delattr__")
@@ -328,7 +342,7 @@ def dynamic_attribute_override(value: object) -> None:
             continue
         namespace = vars(owner)
         for hook in hooks:
-            if hook not in namespace:
+            if hook not in namespace or is_frozen_guard(owner, hook):
                 continue
             implementation = namespace[hook]
             try:

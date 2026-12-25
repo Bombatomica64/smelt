@@ -77,13 +77,14 @@ impl ModuleBuilder<'_> {
         let Item::Class(class) = self.item_ref(class_item) else {
             return None;
         };
-        class.static_methods.iter().copied().find(|item| {
+        let own = class.static_methods.iter().copied().find(|item| {
             matches!(
                 self.item_ref(*item),
                 Item::Function(function)
                     if self.ctx.krate.symbols.get(function.name) == Some(method_name)
             )
-        })
+        });
+        own.or_else(|| self.inherited_class_function(class.name, method_name))
     }
 
     /// Lower supported class method calls into their HIR runtime operations.
@@ -111,55 +112,6 @@ impl ModuleBuilder<'_> {
         let owned_name = class_name.to_owned();
         let class = self.intern_name(&owned_name);
         self.class_owned_call(call, item_id, (class, type_hint), body)
-    }
-
-    /// Lower the narrow `int.__new__(cls, value)` pattern used by `IntEnum.__new__`.
-    fn int_new_call_expression(
-        &mut self,
-        call: &ruff_python_ast::ExprCall,
-        body: &mut Body,
-    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let Expr::Attribute(attr) = call.func.as_ref() else {
-            return Ok(None);
-        };
-        if attr.attr.as_str() != "__new__"
-            || !matches!(attr.value.as_ref(), Expr::Name(name) if name.id.as_str() == "int")
-        {
-            return Ok(None);
-        }
-        let [cls_expr, value_expr] = call.arguments.args.as_ref() else {
-            return Err(SmeltError::unsupported(
-                self.span(call.range()),
-                "int.__new__ currently supports cls and integer value arguments",
-            ));
-        };
-        let cls = self.expression(cls_expr, body)?;
-        let value = self.expression(value_expr, body)?;
-        if self.ctx.krate.types.get(Self::expr_ty(body, value)) != Some(&Type::PyInt) {
-            return Err(SmeltError::unsupported(
-                self.span(value_expr.range()),
-                "int.__new__ value must be an integer",
-            ));
-        }
-        let ty = Self::expr_ty(body, cls);
-        Ok(Some(body.push_expr(HirExpr {
-            kind: ExprKind::Call {
-                callee: cls,
-                args: vec![value],
-            },
-            ty,
-            span: self.span(call.range()),
-        })))
-    }
-
-    /// Resolve the `(class, member)` pair in an enum member access path.
-    fn enum_member_path<'a>(
-        &'a self,
-        attr: &'a ruff_python_ast::ExprAttribute,
-    ) -> Option<(&'a str, &'a str)> {
-        let member = attr.attr.as_str();
-        let (class_name, _) = self.class_member_path(attr)?;
-        Some((class_name, member))
     }
 
     /// Resolve the `(class, member)` pair in direct or module-qualified class access.

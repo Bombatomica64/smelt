@@ -7,8 +7,9 @@
 //! instances (`crate::classify::reference_classes`), whose cell address is the
 //! identity. A class nothing compares keeps its by-value struct.
 //!
-//! A dataclass compares its fields and a class with an `__eq__` calls it, so
-//! neither is lifted, nor is a class with one of them above or below it: a
+//! A class whose `==` runs a method (`MirClassProtocol::Eq`) is one too: `in`
+//! finds an object that is the item before it asks. A dataclass compares its
+//! fields, so it is not lifted, nor is a class with one above or below it: a
 //! value of the base type may be an instance of the other. No two members of an
 //! `Enum` are equal, so its by-value struct already tells them apart.
 //!
@@ -24,7 +25,7 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{BinOp, ClassKind, Language, Symbol, Type, TypeId};
+use smelt_hir::{BinOp, ClassKind, Language, PyNumericOp, Symbol, Type, TypeId};
 use smelt_mir::{BasicBlock, LocalDecl, Mir, MirClass, Rvalue};
 
 use crate::classify::class_chain_declares_method;
@@ -40,6 +41,8 @@ pub(crate) fn identity_equal_classes(mir: &Mir) -> HashSet<Symbol> {
             compared.collect_body(mir, locals, blocks);
         }
     }
+    // A key of no static type is compared with the others.
+    compared.any |= crate::class_keys::has_dynamic_keys(mir);
     if !compared.any && compared.classes.is_empty() {
         return HashSet::new();
     }
@@ -50,9 +53,12 @@ pub(crate) fn identity_equal_classes(mir: &Mir) -> HashSet<Symbol> {
         .map(|class| class.name)
         .filter(|name| !mir.class_named(*name).is_some_and(is_enum))
         .filter(|name| {
-            !mir.class_mro(*name)
-                .iter()
-                .any(|base| by_value.contains(base))
+            crate::dataclass_equality::equality_method(mir, *name).is_some()
+                || crate::dataclass_equality::asks_a_field(mir, *name)
+                || !mir
+                    .class_mro(*name)
+                    .iter()
+                    .any(|base| by_value.contains(base))
         })
         .collect()
 }
@@ -73,6 +79,14 @@ impl Compared {
     fn collect_body(&mut self, mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) {
         let absent = absent_only_locals(locals, blocks);
         for operation in blocks.iter().flat_map(block_operations) {
+            // An object with no `__hash__` of its own hashes by which one it is.
+            self.any |= matches!(
+                operation,
+                Rvalue::PyNumericCall {
+                    op: PyNumericOp::HashValue,
+                    ..
+                }
+            );
             if !asks_equality(operation) {
                 continue;
             }
@@ -170,7 +184,7 @@ fn is_enum(class: &MirClass) -> bool {
     class
         .protocols
         .iter()
-        .any(|protocol| matches!(protocol, smelt_mir::MirClassProtocol::PyEnum))
+        .any(|protocol| matches!(protocol, smelt_mir::MirClassProtocol::PyEnum { .. }))
 }
 
 /// Whether `class` compares its fields: a dataclass without `eq=False`.

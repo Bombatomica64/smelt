@@ -517,10 +517,12 @@ impl LoweringCtx<'_> {
                 None => self.lower_assigned_value(target, value)?,
             })
         };
-        self.block_mut()?.statements.push(Statement::AssignPlace {
-            place: place.clone(),
-            value: stored,
-        });
+        if !self.store_keyed_entry(&place, &stored, target_span)? {
+            self.block_mut()?.statements.push(Statement::AssignPlace {
+                place: place.clone(),
+                value: stored,
+            });
+        }
         // A projected receiver (`a.b[i] = v`) was copied into a
         // temporary to root the place; commit it back or the write is
         // lost for every value representation. See `PlaceWritebacks`.

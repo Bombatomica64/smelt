@@ -13,13 +13,6 @@ fn has_storage(ctx: &HirCtx, class_name: &str, name: &str) -> Result<bool, Strin
     Ok(field.storage.is_some())
 }
 
-/// The first diagnostic lowering `source` produces.
-fn refusal(source: &str) -> Result<String, String> {
-    let mut ctx = HirCtx::new();
-    let errors = lower_errors(source, &mut ctx)?;
-    Ok(first_error(&errors)?.message.clone())
-}
-
 /// The fields the constructor of `class_name` stores, in order, and its
 /// parameters.
 fn stored_by_constructor(
@@ -153,9 +146,11 @@ def main() -> None:
     )
 }
 
+/// `cls` is the class the method is called on: a subclass the program calls it
+/// on has its own copy, which stores its own value.
 #[test]
-fn store_through_cls_of_a_subclassed_class_is_refused() -> TestResult {
-    let message = refusal(py!(r"
+fn a_store_through_cls_is_of_the_class_called_on() -> TestResult {
+    let source = py!(r"
 class Base:
     count = 0
 
@@ -165,10 +160,22 @@ class Base:
 
 class Child(Base):
     pass
-"))?;
+
+class Other(Base):
+    pass
+
+def main() -> None:
+    Child.bump()
+");
+    let mut ctx = HirCtx::new();
+    lower_module(source, &mut ctx)?;
     ensure(
-        message.contains("`Base` has subclasses"),
-        format!("expected the subclassed-cls diagnostic, got {message}"),
+        has_storage(&ctx, "Base", "count")? && has_storage(&ctx, "Child", "count")?,
+        "a class the method stores through has no storage",
+    )?;
+    ensure(
+        !has_storage(&ctx, "Other", "count").unwrap_or(false),
+        "a class the method is never called on has storage",
     )
 }
 

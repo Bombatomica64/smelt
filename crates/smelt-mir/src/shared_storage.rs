@@ -100,25 +100,25 @@ pub fn dict_key_uses_js_key_map(types: &TypeInterner, key_ty: TypeId) -> bool {
             Type::Bool
             | Type::Int
             | Type::PyInt
-            | Type::PyValue
             | Type::FixedInt(_)
             | Type::BigInt
             | Type::String
             | Type::PyStr,
         ) => false,
-        Some(Type::Float) => true,
+        Some(Type::Float | Type::PyValue) => true,
         // A property-key record (`Record<K, V>` with a type-parameter key, or
         // one holding symbols) is a `SmeltPropKeyRecord<_>`, which answers the
         // `SmeltJsMap` method surface over `SmeltPropKey` keys (see
         // `is_prop_key_record_key`). A symbol key compares by identity like
         // any `SmeltJsKeyEq` key.
         Some(Type::PropKey | Type::Symbol) => true,
-        Some(Type::Optional(inner, _) | Type::Future(inner)) => {
-            dict_key_uses_js_key_map(types, *inner)
+        Some(Type::Optional(inner, _)) => {
+            is_python_scalar(types, *inner) || dict_key_uses_js_key_map(types, *inner)
         }
+        Some(Type::Future(inner)) => dict_key_uses_js_key_map(types, *inner),
         Some(Type::Union(items)) => items
             .iter()
-            .any(|item| dict_key_uses_js_key_map(types, *item)),
+            .any(|item| is_python_scalar(types, *item) || dict_key_uses_js_key_map(types, *item)),
         // A tuple of record keys is a record key (`dict_key_uses_smelt_record`).
         Some(Type::Tuple(_)) if dict_key_uses_smelt_record(types, key_ty) => false,
         Some(
@@ -139,6 +139,23 @@ pub fn dict_key_uses_js_key_map(types: &TypeInterner, key_ty: TypeId) -> bool {
         | None => true,
         Some(Type::None(_)) => false,
     }
+}
+
+/// Whether `ty` is an `int` or a `str` of a Python program, whose dicts are all
+/// shared by their aliases: one keyed by `int | str` or `str | None` too.
+fn is_python_scalar(types: &TypeInterner, ty: TypeId) -> bool {
+    matches!(types.get(ty), Some(Type::PyInt | Type::PyStr))
+}
+
+/// Whether a value of type `ty` is or holds one only a Python program has.
+#[must_use]
+pub fn holds_python_value(types: &TypeInterner, ty: TypeId) -> bool {
+    types.get(ty).is_some_and(|kind| {
+        matches!(kind, Type::PyInt | Type::PyStr | Type::PyValue)
+            || kind
+                .children()
+                .any(|child| holds_python_value(types, child))
+    })
 }
 
 /// Returns whether a `Type::Dict` keyed by `key_ty` renders as the

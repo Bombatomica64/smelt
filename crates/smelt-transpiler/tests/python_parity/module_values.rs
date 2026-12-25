@@ -1,12 +1,24 @@
 //! What a module body evaluates: a value nothing reads is not built, an effect
 //! always runs.
 
-use crate::common::TestResult;
-use crate::verify_python_parity;
+use crate::common::{TestResult, ensure};
+use crate::{verified_program, verify_python_parity};
 
 /// Behaviour, against `CPython`: the calls and the exceptions in assignments
 /// nothing reads run once each, in source order.
 #[test]
 fn unread_module_values() -> TestResult {
     verify_python_parity("unread_module_values")
+}
+
+/// Behaviour, against `CPython`: a module variable bound to another instance
+/// (in a loop, by a function's `global`, to a subclass, to `None`) is the new
+/// one from there on, and the first one stays what other names have.
+#[test]
+fn a_module_variable_takes_another_instance() -> TestResult {
+    let program = verified_program("instances_bound_again")?;
+    ensure(
+        !program.contains("Stack<SmeltUnknown>"),
+        "the declared `Stack[int]` lost its type",
+    )
 }

@@ -346,6 +346,12 @@ impl FunctionEmitter<'_> {
         items: &[Operand],
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(&Type::Optional(present, _)) = self.mir.types.get(dest_ty)
+            && matches!(self.mir.types.get(present), Some(Type::Set(_)))
+        {
+            let literal = self.set_literal_expr(items, present)?;
+            return Ok(RustExpr::chain(format!("Some({})", literal.delimited())));
+        }
         let item_ty = match self.mir.types.get(dest_ty) {
             Some(Type::Set(item_ty)) => Some(*item_ty),
             _ => None,
@@ -389,6 +395,15 @@ impl FunctionEmitter<'_> {
         entries: &[(Operand, Operand)],
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(&Type::Optional(present, _)) = self.mir.types.get(dest_ty)
+            && matches!(
+                self.mir.types.get(present),
+                Some(Type::Dict(..) | Type::JsMap(..))
+            )
+        {
+            let literal = self.dict_literal_expr(entries, present)?;
+            return Ok(RustExpr::chain(format!("Some({})", literal.delimited())));
+        }
         if let Some(record_text) = self.record_literal_expr_for_dest(entries, dest_ty)? {
             return Ok(record_text);
         }
@@ -508,6 +523,9 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         if let Some(Type::Tuple(target_items)) = self.mir.types.get(dest_ty) {
+            if target_items.is_empty() {
+                return Ok(RustExpr::atom(crate::stdlib::empty_tuple(self.mir)));
+            }
             let offset = items.len().saturating_sub(target_items.len());
             let items_text = RustExpr::from(
                 target_items

@@ -1263,6 +1263,17 @@ impl FunctionEmitter<'_> {
                     smelt_owned_text = smelt_owned_text.delimited(), item_text = item_text.delimited()
                 ))))
             }
+            // The keys of a Python dict are no property names, and the dict
+            // recovers through the impl of its own type.
+            Some(Type::Dict(key, _))
+                if self.dict_uses_js_key_map(*key)
+                    && smelt_mir::shared_storage::holds_python_value(&self.mir.types, *key) =>
+            {
+                let target_text = self.rendered_type(target)?;
+                Ok(RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(
+                    "<{target_text} as SmeltFromUnknown>::smelt_from_unknown({smelt_owned_text})", smelt_owned_text = smelt_owned_text.delimited()
+                ))))
+            }
             Some(Type::Dict(key, item)) if self.mir.types.get(*key).is_none_or(|candidate| !candidate.is_text()) => {
                 let key_text = self.rendered_at_type(&RustExpr::path("smelt_key"), self.type_id(Type::String)?, *key, scope)?;
                 let item_text = self.extract_rendered(&RustExpr::path("smelt_value"), *item, scope)?;

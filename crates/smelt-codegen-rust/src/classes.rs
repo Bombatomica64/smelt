@@ -900,6 +900,28 @@ pub(crate) fn substituted_inherited_member(
     Some(copy)
 }
 
+/// The type the copy of the method `function` in `owner`'s `impl` returns
+/// ([`substituted_inherited_member`]).
+pub(crate) fn copied_return_type(mir: &Mir, function: &MirFunction, owner: Symbol) -> TypeId {
+    if inherited_copy_answers_its_class(mir, function, owner)
+        && let Some(owner_ty) = class_self_type(mir, owner)
+    {
+        return owner_ty;
+    }
+    copied_member_type(mir, function, owner, function.return_ty)
+}
+
+/// `ty`, written in the method `function`, in its copy in `owner`'s `impl`.
+pub(crate) fn copied_member_type(
+    mir: &Mir,
+    function: &MirFunction,
+    owner: Symbol,
+    ty: TypeId,
+) -> TypeId {
+    let substitution = inherited_member_substitution(mir, function, owner);
+    generic_bindings::substitute_existing_type(mir, ty, &substitution)
+}
+
 /// Whether the method of `function` that `class` inherits answers `class`
 /// itself: the copy in `class`'s `impl` of a method that answers its receiver.
 pub(crate) fn inherited_copy_answers_its_class(

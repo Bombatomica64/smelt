@@ -113,4 +113,21 @@ impl ResolvedTypes {
             None
         }
     }
+
+    /// Return the `ty`-resolved type spelling of what the attribute target at
+    /// `offset` is given (`self.name = value`), if any.
+    #[must_use]
+    pub(crate) fn attribute_store_type_at(&self, offset: TextSize) -> Option<&str> {
+        #[cfg(feature = "ty")]
+        {
+            self.inner
+                .as_ref()?
+                .attribute_store_type_at(offset.to_u32())
+        }
+        #[cfg(not(feature = "ty"))]
+        {
+            let _ = (self, offset);
+            None
+        }
+    }
 }
