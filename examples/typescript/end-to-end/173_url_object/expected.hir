@@ -188,12 +188,12 @@ module examples/typescript/end-to-end/173_url_object/input.ts (ModuleId(0))
     s22: #128
     s23: #131
     s24: #138
-    s25: if #133 then BlockId(3)
-    s26: try BlockId(1) catch %2 BlockId(2)
+    s25: if #133 then BlockId(23)
+    s26: try BlockId(20) catch %2 BlockId(22)
     s27: #142
     s28: #145
     s29: #151
-    s30: try BlockId(4) catch %3 BlockId(5)
+    s30: try BlockId(25) catch %3 BlockId(27)
 
 interned types
   t0 = String

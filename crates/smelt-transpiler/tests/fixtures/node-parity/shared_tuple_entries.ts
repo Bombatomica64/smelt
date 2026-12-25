@@ -1,0 +1,15 @@
+const entries = Object.entries({ a: 1, b: 2 });
+for (const [k, v] of entries) console.log(k, v);
+const changed: [string, number] = ["w", 1];
+changed[1] = 5;
+const o = { c: 3, d: 4 };
+let total = 0;
+for (const [k, v] of Object.entries(o)) total += k.length + v;
+console.log(total, Object.entries(o).map(([k, v]) => k + v).join(), changed);
+const m = new Map<string, number>([["m", 1]]); m.set(changed[0], changed[1]);
+for (const [k, v] of m) console.log(k, v);
+console.log([...m.entries()].map((e) => e[0] + e[1]).join(), Object.fromEntries(m), Object.fromEntries([changed]));
+const kept = Object.entries(o);
+kept[0][1] = 30;
+const first = kept[0];
+console.log(first[1], kept);

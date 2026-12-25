@@ -266,7 +266,11 @@ impl<K: SmeltJsKeyEq + Clone, V: Eq + Clone> Eq for SmeltJsMap<K, V> {}
 //~ work on the erased value and `SmeltFromUnknown` can restore it losslessly.
 impl<K: IntoSmeltUnknown + Clone, V: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltJsMap<K, V> {
     // @smelt:if live_containers
-    fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<(fn(K) -> SmeltUnknown, fn(V) -> SmeltUnknown)>>() { *slot = Some((K::into_smelt_unknown, V::into_smelt_unknown)); } }
+    // @smelt:if nested_containers
+    fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<(SmeltErasure<K>, SmeltErasure<V>)>>() { *slot = Some((SmeltErasure::of(), SmeltErasure::of())); } }
+    // @smelt:else
+//=     fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<(fn(K) -> SmeltUnknown, fn(V) -> SmeltUnknown)>>() { *slot = Some((K::into_smelt_unknown, V::into_smelt_unknown)); } }
+    // @smelt:end
     // @smelt:end
     fn into_smelt_unknown(self) -> SmeltUnknown { self.into_smelt_unknown_with(&K::into_smelt_unknown, &V::into_smelt_unknown) }
 }

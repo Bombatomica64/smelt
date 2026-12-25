@@ -234,7 +234,8 @@ impl ModuleBuilder<'_> {
     /// itself is returned. Postfix `x++` must evaluate to the old value while
     /// still storing the incremented one; when `keep_old_value` is set (an
     /// expression-value position) the old value is captured in a temporary
-    /// before the store is emitted as a side statement. In statement/loop
+    /// before the store, both evaluated between the operands around them
+    /// ([`Self::evaluated_in_place`]). In statement/loop
     /// positions the result is discarded, so the `GlobalSet` is returned
     /// directly. Returns `Ok(None)` when the target is not a lifted global.
     pub(in crate::lowering) fn try_global_update_expression(
@@ -290,8 +291,7 @@ impl ModuleBuilder<'_> {
             return Ok(Some(set));
         }
         // Postfix in an expression-value position: capture the old value in a
-        // temporary, emit the store as a side statement, then evaluate to the
-        // captured old value.
+        // temporary, store, then evaluate to the captured old value.
         let current = self.updated_static_operand(update, target, body)?;
         let old = self.counted_value(current, update.span, body);
         let ty = Self::expr_ty(body, old);
@@ -308,20 +308,22 @@ impl ModuleBuilder<'_> {
         });
         let temp_pat = body.push_pattern(Pattern::Binding(temp_local));
         let set = build_set(self, body)?;
-        self.push_stmt_to_sink(
-            body,
-            Stmt::Let {
-                pat: temp_pat,
-                ty,
-                value: Some(old),
-            },
-        );
-        self.push_stmt_to_sink(body, Stmt::Expr(set));
-        Ok(Some(body.push_expr(Expr {
+        let answer = body.push_expr(Expr {
             kind: ExprKind::Local(temp_local),
             ty,
             span,
-        })))
+        });
+        let hold = Stmt::Let {
+            pat: temp_pat,
+            ty,
+            value: Some(old),
+        };
+        Ok(Some(self.evaluated_in_place(
+            body,
+            span,
+            [hold, Stmt::Expr(set)],
+            answer,
+        )))
     }
 
     /// Extract target and value from assignment expression.

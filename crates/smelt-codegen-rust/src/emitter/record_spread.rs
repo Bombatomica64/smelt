@@ -91,7 +91,7 @@ impl FunctionEmitter<'_> {
                 value = if written.is_some() {
                     crate::accessor_prelude::constant_expr(&value)
                 } else {
-                    crate::accessor_prelude::stored_expr(self.mir, field.ty, &value)
+                    crate::accessor_prelude::stored_expr(self.mir, &field, &value)
                 };
             }
             field_text.push(format!("{field_name}: {}", value.delimited()));

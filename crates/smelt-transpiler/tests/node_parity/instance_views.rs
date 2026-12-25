@@ -34,6 +34,7 @@ fn instance_view_writes() -> TestResult {
             "stand_ins.ts",
             "subclasses.ts",
             "accessors.ts",
+            "in_place.ts",
         ],
     )
 }

@@ -1,0 +1,18 @@
+type Entry = [string, number];
+const e: Entry = ["k", 1];
+const f = e;
+f[1] = 2;
+console.log(JSON.stringify(e), JSON.stringify({ e, list: [e] }), e, [e], { e });
+console.log([...e], [...e, true], `${e}`, String(e), e.join("-"), e.length);
+const back = JSON.parse(JSON.stringify(e)) as Entry;
+back[1] = 9;
+console.log(back[0], back[1], e[1], structuredClone(e)[1]);
+const [k, v] = e;
+console.log(k.length, v.toFixed(1), e[0].toUpperCase(), e[1] + 1);
+const zero = e[0], one = e[1], { length } = e;
+console.log(zero, one, length);
+console.log(Object.keys(e).join(), Object.entries(e).length, 1 in e, Array.isArray(e), typeof e);
+const mixed: [number, { n: number }, string[] | null] = [1, { n: 2 }, null];
+const m2 = mixed;
+mixed[1].n++; mixed[2] = ["z"];
+console.log(m2[1].n, m2[2]?.length, JSON.stringify(m2), m2);

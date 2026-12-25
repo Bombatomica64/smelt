@@ -2418,7 +2418,10 @@ fn own_keys_text(
     type_name: &str,
     generics: &str,
 ) -> String {
-    if context.is_live_record(concrete) || context.is_map_viewed_class(concrete) {
+    if context.is_live_record(concrete)
+        || context.is_live_class(concrete)
+        || context.is_map_viewed_class(concrete)
+    {
         format!(
             "::std::rc::Rc::clone(&smelt_cell).downcast::<::std::cell::RefCell<{type_name}Inner{generics}>>().map_or_else(|_| Vec::new(), |smelt_own| smelt_stray_order(&{type_name}(smelt_own)))"
         )

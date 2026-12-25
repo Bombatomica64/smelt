@@ -1,0 +1,10 @@
+1 old MyErr true MyErr: old
+2 new MyErr: new
+6 ro6 set5,set6 _v,log
+no throw
+20 set2 ro2
+only 3
+undefined 0
+2 2 3 count,inc,h
+200
+40

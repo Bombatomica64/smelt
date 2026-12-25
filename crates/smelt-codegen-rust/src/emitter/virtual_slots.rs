@@ -669,20 +669,24 @@ impl FunctionEmitter<'_> {
                 "smelt_method_receiver.{method_name}{turbofish}({args})"
             ))
         };
+        let source_can_throw = if dispatches_to_source_field {
+            self.storage_field_function(source, method)
+                .is_some_and(|stored| self.function_value_call_is_fallible(stored))
+        } else {
+            self.call_is_throwing(source_function)
+        };
+        let slot_is_fallible = self.function_value_call_is_fallible(function_ty);
         let source_return_ty = if dispatches_to_source_field {
             function_ty.return_ty
         } else {
             self.source_method_return_ty(source, source_function)
         };
-        let source_can_throw =
-            !dispatches_to_source_field && self.call_is_throwing(source_function);
-        let adjusted_call = if source_can_throw && self.function_value_call_is_fallible(function_ty)
-        {
-            call
+        // An error leaves through the slot's `Result`, or as the panic a `try`
+        // around the slot's call catches.
+        let adjusted_call = if source_can_throw && slot_is_fallible {
+            call.postfix("?")
         } else if source_can_throw {
-            // A slot whose type does not throw reports a throw by panicking,
-            // and the `catch` around the call takes it from there.
-            call.postfix(".unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))")
+            call.postfix(".unwrap_or_else(|error| smelt_panic_throw(error))")
         } else {
             call
         };
@@ -727,8 +731,7 @@ impl FunctionEmitter<'_> {
             )?
         };
         let return_ty = self.slot_return_text(function_ty)?;
-        let wrapped_body = if self.function_value_call_is_fallible(function_ty) && !source_can_throw
-        {
+        let wrapped_body = if slot_is_fallible {
             format!("Ok::<_, {ERROR_BOX}>({body})", body = body.delimited())
         } else {
             body.into_string()

@@ -57,6 +57,9 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Copies` | `integer_range/allocated.rs`: which locals hold the same number, and what `new Array(n)` says of `n` | `copy_sound`, `forget_sound`, `merge_sound_left`, `merge_sound_right`: locals known to be equal are. `allocated_length`: once the allocation has returned, `n` is a whole number up to 2^32 - 1. `sum_same`, `difference_same`: a sum of `n` and a constant other than 0 is that of its length, for `-0` too |
 | `Exact` | `integer_range/related.rs`: ranges from bounds between `number`s that are only integers if those bounds hold | `stays_exact`: if every step makes an exact integer wherever the bounds hold, then no step of a machine that computes in doubles makes anything else, and the bounds hold all along |
 | `View` | `absent_edges_refused` in `structural_views.rs`, `keep_undeclared` in `stray_storage.rs`, `read_kept_values` in `wide_reads.rs` | `answers_sound`: where a record is seen as one with a property the record does not declare, every object that gets there was built with a type that the property's type widens, if it had one, and whatever was written to it through a type since is of a type that fits: one of the two widens the other. Where code without a type may have written it, the view keeps the value. `loose_is_read`: a use that takes any value then reads the value the object holds, of whatever type. `narrow_reads_it`, `narrow_throws`: a use that needs the declared type gets such a value, or throws |
+| `Handles` | `viewed_handles` and `built_handles` in `viewed_handles.rs`: which handles of a generic class are read as the object itself | `viewed_sound`: a place whose type no conversion ends at never holds a view. `built_sound`: nor does one that only gets objects built here, or what another such place holds. `record_sound`: so where the answer is `record_itself`, no run leaves a view in the place, whatever the order of its assignments |
+| `Tuples` | `Path` and `SharedTuples::reached` in `shared_tuples.rs`: which tuple types may be Rust tuples, which are copied where a JavaScript one is handed on | `value_sound`: where the answer is `value`, no write goes to a value of the type, however often and in whatever order the program has handed it on. `after_covers`, `append_covers`: a path that names only its first steps stands for everything further inside, and loses no value |
+| `Keys` | `reached` in `missing_members.rs`, fed by `undefined_members.rs`: which required members that admit `undefined` a value can lack | `present_sound`: where the answer is no, every object seen at the member has the key, whatever types it was used at, asserted to or deleted through before. How the uses of a program are found is not in the model |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
@@ -107,6 +110,14 @@ The proofs do not show that the Rust is correct. Trusted are:
   integer at all, that a length variable is the `Vec`'s length;
 - **the kill rules**: that every statement that can change a value or a length forgets it, and that a store
   to an element changes no length;
+- for `Handles`: that `sources`, the types of elements and fields, and the flows of `classify.rs` name every
+  value that a place gets, a closure's assignments included; that a conversion between equal types makes no
+  view, and a constructor none; that a type with a type parameter stands for every type of its class. A
+  mistake there reads the placeholder of a view: a **wrong value**;
+- for `Tuples`: that `collect` finds every use that writes, compares or indexes and every flow, with one of its own
+  for each tuple inside a value that is handed on; that a value made on the spot has no other holder; and the
+  tuple types that stay Rust tuples although they are marked (`has_one_element_type`, `keep_exported`). A mistake
+  there loses a write: a **wrong value**. Two types too deep to compare whole share every tuple of the program;
 - for `Shrink`: that an operator between `FixedInt`s is Rust's own on integers that hold both operands, and that a
   dividend of `/` and a divisor are what `Integers.quotient_sound` asks for;
 - for `Calls`: which operation writes a list, which names are the same list, and that a call the
@@ -327,6 +338,53 @@ covers both operands: the model takes it, and the Rust has to find it.
 
 `structural_view_tests.rs` writes each case as a TypeScript program and asks the plan.
 
+### `handles.json`
+
+```json
+{"name": "replaced_in_a_closure", "places": {"p": "number"},
+ "gets": [["p", "new"], ["p", "erased", "closure"]], "ask": "p", "answer": "accessor"}
+```
+
+- `places` gives each variable's type argument.
+- `gets` are the assignments: `"new"`, an object built here; the name of another place, which converts what it
+  holds if that has another type; or `"erased"`, a value of type `unknown`. `"closure"` (optional) says that a
+  closure makes it.
+- `answer`: `"record"` if the place never holds a view of an object of another type, `"accessor"` if it may.
+  `"record"` where the file says `"accessor"` is a **wrong value**.
+
+`a_handle_is_read_as_its_proof_says` in `viewed_handle_tests.rs` writes each case as a TypeScript program.
+
+### `tuples.json`
+
+```json
+{"name": "inside_a_list",
+ "places": {"p": ["tuple", "number", "number"], "ps": ["list", ["tuple", "number", "number"]], "rows": "any", "one": "any"},
+ "flows": [["p", "ps[0]"], ["ps", "rows"], ["rows[0]", "one"]], "writes": ["one"], "ask": "p", "answer": "shared"}
+```
+
+- `places` gives each variable's type: a TypeScript type, `["list", item]` or `["tuple", item, ..]`.
+- `flows` are the assignments, from a place to a place. `ps[0]` on the right is the value in a new list.
+- `writes` are the places an element is written into (`one[0] = ..`).
+- `answer`: `"shared"` if a write may go to a value of the type of `ask`, else `"value"`. `"value"` where the file
+  says `"shared"` is a **wrong value**.
+
+`a_tuple_is_shared_as_its_proof_says` in `type_facts.rs` of `smelt-ts-types` writes each case as a TypeScript program.
+
+### `keys.json`
+
+```json
+{"name": "past_a_plain_member", "members": ["R", "P", "T"], "plain": ["P"],
+ "uses": [["R", "P"], ["P", "T"]], "unchecked": ["R"], "deleted": false, "lacked": ["R", "T"]}
+```
+
+- `members` are the declarations of one property name, each `tag: number | undefined`; those in `plain` (optional)
+  are `tag: number`.
+- `uses` are the types whose values are used at another, from and to; `unchecked` the ones an `any` value is used as;
+  `deleted` says whether the program deletes the property from some object.
+- `lacked` lists the members a value can be without. The model is asked about each that admits `undefined`.
+
+`type_facts.rs` of `smelt-ts-types` writes each case as a TypeScript program and asks the checker's facts.
+
 ## How to write one
 
 1. Run `scripts/check_proofs.py --prepare`. It puts AnTT's library in `proofs/.antt`, writes
@@ -345,7 +403,7 @@ AnTT has a [guide for agents](https://github.com/anthropics/rattle/blob/main/ski
 ## CI
 
 `.github/workflows/proofs.yml` runs the script when `proofs/`, the bounds prover, `integer_range.rs`,
-`int32.rs`, `structural_views.rs`, the script or the pin changes. The Rust tests on the shared cases run in `ci.yml`. It builds AnTT from the pinned source, never from a downloaded binary,
+`int32.rs`, `structural_views.rs`, `viewed_handles.rs`, `shared_tuples.rs`, the script or the pin changes. The Rust tests on the shared cases run in `ci.yml`. It builds AnTT from the pinned source, never from a downloaded binary,
 and caches it by commit. A run whose cache entry is missing takes the build's 6 minutes or so on top.
 
 Planted defects (2026-12-23, each restored after):
@@ -460,3 +518,29 @@ In `Integers` (2026-12-23). Each was refused by the theorem named and by at leas
 | `<<` by a count that is not taken modulo 32 | `shifted_left_sound` |
 | <code>\|</code> of a negative operand; with the top of the wider operand; up to 2^32 - 1 | `either_sound`, all three |
 | `>>` by an unknown count that keeps the ends | `shifted_right_sound` |
+
+In `Handles` (2026-12-25). Each was refused by the theorem named and by at least one shared case.
+
+| Planted | Refused at |
+| --- | --- |
+| a copy that always counts as built here | `built_sound` |
+| a copy between two types that converts nothing | `viewed_sound` |
+| an answer that is always `record_itself` | `record_sound` |
+
+And in the Rust, by the shared cases: a copy that always counts as built (6 cases), and an assignment in a closure
+of a closure that is not seen (2).
+
+In `Tuples` (2026-12-25). Each was refused by the theorem named; those marked `*` by a shared case too.
+
+| Planted | Refused at |
+| --- | --- |
+| a path that stops at its last named step instead of standing for everything further inside | `short_covers` |
+| a write further inside than a place names, taken for one that is not inside it | `after_covers` |
+| an element at a known position that no unknown position can be | `meets_at` |
+| holders found from the writes over the flows, without the check that no flow leads to another | `value_sound` |
+| `*` a write to a place that says nothing of the tuple stored there | `back_sound` |
+| `*` an answer that is always `value` | `value_sound` |
+
+And in the Rust: a fifth step that is dropped, and a value further inside than the path names that is not found
+(`inside_what_is_five_steps_inside` each); a type without an end that is not given up on
+(`a_type_without_an_end_shares_every_tuple`).
