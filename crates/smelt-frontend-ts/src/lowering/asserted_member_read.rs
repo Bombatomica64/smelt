@@ -43,6 +43,7 @@ use crate::lowering::assertion_views::{asserted_operand, is_plain_read};
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::peel::{Wrappers, peel};
+use crate::lowering::presence_tested_locals::PresenceTest;
 use oxc::ast::ast::{Expression, StaticMemberExpression};
 use oxc::span::GetSpan as _;
 use smelt_hir::{Body, Expr, ExprKind, Literal, LocalDecl, Pattern, Stmt, Type, UnknownKind};
@@ -100,14 +101,26 @@ impl ModuleBuilder<'_> {
                 span,
             })
         };
-        Ok(Some(body.push_expr(Expr {
+        let checked = body.push_expr(Expr {
             kind: ExprKind::UnknownCast {
                 value,
                 target: result_ty,
             },
             ty: result_ty,
             span,
-        })))
+        });
+        // A local the program tests holds a missing member as the absence it is.
+        let tested = self.presence_test_at(span).is_some_and(|test| {
+            !matches!(test, PresenceTest::Object | PresenceTest::HandedOver)
+                && self.test_needs_absence(result_ty, test)
+        });
+        Ok(Some(if tested {
+            let kept = self.asserted_read_or_absent(checked, body);
+            self.note_asserted_present(kept, body);
+            kept
+        } else {
+            checked
+        }))
     }
 
     /// Whether `ty` names a class nothing declares a layout for (the lib's
@@ -283,8 +296,8 @@ impl ModuleBuilder<'_> {
 
     /// `expr` as an operation that only looks at the value sees it: the erased
     /// member behind an asserted read that would throw when absent, the erased
-    /// value behind an assertion to an object type, any other expression as it
-    /// is. A choice between values (`a || b`, `a ?? b`, `c ? a : b`) is looked at
+    /// value behind an assertion to an object type, the optional behind a value
+    /// asserted present ([`Self::absence_kept`]), any other expression as it is. A choice between values (`a || b`, `a ?? b`, `c ? a : b`) is looked at
     /// where one of them is.
     pub(in crate::lowering) fn inspected_value(
         &mut self,
@@ -292,10 +305,14 @@ impl ModuleBuilder<'_> {
         expr: smelt_hir::ExprId,
     ) -> smelt_hir::ExprId {
         let read = self.asserted_value(body, expr);
-        if read == expr {
+        if read != expr {
+            return read;
+        }
+        let kept = self.absence_kept(expr, body);
+        if kept == expr {
             self.inspected_choice(body, expr)
         } else {
-            read
+            kept
         }
     }
 

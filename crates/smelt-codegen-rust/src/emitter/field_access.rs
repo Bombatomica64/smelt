@@ -348,7 +348,7 @@ impl FunctionEmitter<'_> {
         {
             let read = self.reference_field_read_expr(receiver_text, receiver_ty, field)?;
             if accessor {
-                return Ok(crate::accessor_prelude::read_expr(&read));
+                return Ok(crate::accessor_prelude::read_shared_expr(&read));
             }
             return Ok(read.cloned_value());
         }
@@ -542,7 +542,14 @@ impl FunctionEmitter<'_> {
             self.context.note_carrier_use();
             let args = carried_params
                 .iter()
-                .map(|_| "SmeltUnknown")
+                .map(|param| {
+                    record_absence::listed_placeholder(
+                        self.context,
+                        class,
+                        param.name,
+                        "SmeltUnknown",
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             class_name = format!("{class_name}::<{args}>");

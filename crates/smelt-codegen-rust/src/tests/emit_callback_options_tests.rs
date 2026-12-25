@@ -84,6 +84,7 @@ function anyPass(data: unknown, fns: Array<(value: unknown) => boolean>): boolea
     assert!(source.contains("(closure_arg_0)(&data)"), "{source}");
     assert!(!source.contains("let item = (*item).clone()"), "{source}");
     assert!(!source.contains("smelt_default_callback"), "{source}");
+    assert!(!source.contains("let smelt_not_callable:"), "{source}");
 }
 
 /// The array callback ABI: the array parameter is `&SmeltList<..>`, and the

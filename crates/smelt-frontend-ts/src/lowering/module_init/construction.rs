@@ -9,7 +9,7 @@ use super::super::state::interface_registry::InterfaceRegistry;
 use super::super::state::local_scope::LocalScope;
 use super::super::state::lowering_mode::UnknownIndexAccess;
 use super::super::state::type_scope::TypeScope;
-use super::super::{ModuleBuilder, SourceTrust, SpecializationData};
+use super::super::{InitializerLowering, ModuleBuilder, SourceTrust, SpecializationData};
 use crate::HirCtx;
 use oxc::ast::ast::Program;
 use smelt_hir::{FileId, Span};
@@ -50,6 +50,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             scope: LocalScope::default(),
             module_globals: HashMap::new(),
             ambient_value_declarations: HashSet::new(),
+            initializer_lowering: InitializerLowering::Value,
             mutable_global_items: HashMap::new(),
             items: HashMap::new(),
             imports: ImportScope::default(),
@@ -82,7 +83,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             claimed_optional_calls: Vec::new(),
             keep_enclosing_this: false,
             asymmetric_matchers_lowered: 0,
-            presence_widened_bindings: HashMap::new(),
+            presence_tests: super::super::presence_tested_locals::PresenceTests::default(),
             any_written_bindings: HashSet::new(),
             any_written_returns: HashSet::new(),
             hoisted_return_signatures: HashSet::new(),

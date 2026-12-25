@@ -1,0 +1,17 @@
+inner left
+-1 refused:-1:Error refused:-1:Error refused:-1:Error -1
+inner left
+2 true yes in 2
+inner left
+3 true yes in 3
+inner left
+7 true yes in 7
+inner left
+-1 false no out -2
+inner left
+2 false no out 4
+inner left
+3 range:odd has no limit range:odd has no limit range:odd has no limit 6
+inner left
+7 sentinel sentinel sentinel refused:7:Error
+true|false sentinel refused:-2:Error

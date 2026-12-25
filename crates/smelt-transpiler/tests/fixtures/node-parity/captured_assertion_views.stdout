@@ -1,0 +1,11 @@
+local nonekey
+captured nonekey
+nested nonekey
+parameter nonekey
+nested parameter nullishkey
+declared nullishundefinedkeystring
+tested theregone
+shape shape
+null member threw true Cannot read properties of null (reading 'a')
+undefined member threw true Cannot read properties of undefined (reading 'a')
+null shape threw true Cannot read properties of null (reading 'name')

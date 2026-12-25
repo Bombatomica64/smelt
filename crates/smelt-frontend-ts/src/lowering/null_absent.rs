@@ -172,6 +172,20 @@ impl ModuleBuilder<'_> {
         if self.record_read_may_miss(body, value) {
             return false;
         }
+        // A value whose own type holds both says which one it is: a member an
+        // asserted literal left out is `undefined`, whatever its type says.
+        let (present, undefined, null) = smelt_hir::type_normalize::peel_optional(
+            &self.ctx.krate.types,
+            Self::expr_ty(body, value),
+        );
+        let null = null
+            || matches!(
+                self.ctx.krate.types.get(present),
+                Some(Type::None(smelt_hir::Absence::Null))
+            );
+        if undefined && null {
+            return false;
+        }
         let Some(facts) = self.ts_facts else {
             return false;
         };

@@ -56,6 +56,19 @@ impl FunctionEmitter<'_> {
                 if let Some(test) = self.stray_presence(&receiver, dict_ty, symbol)? {
                     return Ok(test);
                 }
+                // An accessor field tells an absent key from a computed
+                // `undefined`.
+                if crate::accessor_prelude::is_accessor_field_of_type(self.mir, dict_ty, symbol) {
+                    let slot = if self.is_reference_class_type(dict_ty) {
+                        self.reference_field_read_expr(&receiver, dict_ty, symbol)?
+                    } else {
+                        receiver.postfix(format!(
+                            ".{}",
+                            self.context.names().field_text(self.mir, symbol)
+                        ))
+                    };
+                    return Ok(Self::and_live(slot.postfix(".is_present()"), live));
+                }
                 // A field stored with its presence answers from the key, so
                 // `{ era: undefined }` has it and `{}` does not.
                 if crate::presence_storage::is_presence_field_of_type(self.mir, dict_ty, symbol) {
@@ -176,12 +189,21 @@ impl FunctionEmitter<'_> {
     ///
     /// A CLASS field is not one: its declaration defines the property on every
     /// instance (as `undefined` when nothing initializes it), so `"label" in
-    /// point` is `true` for `class Point { label?: string }`.
+    /// point` is `true` for `class Point { label?: string }`, unless the
+    /// program can delete it, when it is stored with its presence.
     fn optional_data_field_symbol(&self, ty: TypeId, key: &str) -> Option<Symbol> {
         let Some(Type::Class { name, .. }) = self.mir.types.get(ty) else {
             return None;
         };
-        // Only interface shapes are searched: a class is never one.
+        if let Some(class) = crate::classes::find_class(self.mir, *name) {
+            return crate::classes::effective_class_fields(self.mir, class)
+                .iter()
+                .map(|field| field.name)
+                .find(|field| {
+                    crate::presence_storage::is_presence_field(self.mir, *name, *field)
+                        && self.symbol_source_name(*field) == Ok(key)
+                });
+        }
         let fields = self
             .mir
             .interfaces
@@ -1186,7 +1208,7 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
-        if !self.context.demand().has(Need::Strays)
+        if !self.context.strays().mistypes()
             || self.mir.types.get(key) != Some(&Type::String)
             || source == target
             || matches!(self.mir.types.get(source), Some(Type::Unknown))

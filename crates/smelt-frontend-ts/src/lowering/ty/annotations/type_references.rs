@@ -580,6 +580,10 @@ impl ModuleBuilder<'_> {
                     {
                         return Ok(function_ty);
                     }
+                    if let Some(function_ty) = self.interface_function_type(symbol, &substitutions)
+                    {
+                        return Ok(function_ty);
+                    }
                     let instantiated_args = interface
                         .type_params
                         .iter()
@@ -817,6 +821,122 @@ impl ModuleBuilder<'_> {
             is_async: false,
             may_throw: false,
         })))
+    }
+
+    /// The function type an interface names when a function has every member it
+    /// declares: one call signature, and beside it only `name` and `length`,
+    /// which `Function.prototype` gives each function.
+    ///
+    /// Any function is a value of such an interface as it stands, so the value
+    /// is the function itself: a record holding it would be another object, with
+    /// a `name` to fill and an identity of its own (`c === f`).
+    ///
+    /// `None` for an interface with a member of its own, a base, overloads, or a
+    /// signature with type parameters of its own, and for one whose signature
+    /// leads back to it (`interface Chain { (x: number): Chain }`): a function
+    /// type cannot contain itself, so that one needs a name.
+    pub(in crate::lowering) fn interface_function_type(
+        &mut self,
+        name: smelt_hir::Symbol,
+        substitutions: &HashMap<smelt_hir::Symbol, smelt_hir::TypeId>,
+    ) -> Option<smelt_hir::TypeId> {
+        let [signature] = self.interfaces.call_signatures(name)?.as_slice() else {
+            return None;
+        };
+        let signature = signature.clone();
+        let interface = self.find_interface(name)?;
+        let of_every_function = interface.extends.is_empty()
+            && interface.methods.is_empty()
+            && interface.fields.iter().all(|field| {
+                self.ctx
+                    .krate
+                    .names
+                    .get(field.name)
+                    .or_else(|| self.ctx.krate.symbols.get(field.name))
+                    .is_some_and(|text| matches!(text, "__smelt_call" | "name" | "length"))
+            })
+            && self.interfaces.index_value(name).is_none()
+            && self
+                .interfaces
+                .construct_signatures(name)
+                .is_none_or(Vec::is_empty);
+        let declared = interface
+            .type_params
+            .iter()
+            .map(|param| param.name)
+            .collect::<Vec<_>>();
+        let parts = || {
+            signature
+                .params
+                .iter()
+                .copied()
+                .chain([signature.return_ty])
+        };
+        if !of_every_function
+            || parts().any(|part| {
+                self.names_other_type_param(part, &declared)
+                    || self.call_signatures_lead_to(part, name, &mut Vec::new())
+            })
+        {
+            return None;
+        }
+        Some(self.instantiate_signature(&signature, substitutions))
+    }
+
+    /// Whether `ty` mentions a type parameter that is not one of `declared`.
+    fn names_other_type_param(
+        &self,
+        ty: smelt_hir::TypeId,
+        declared: &[smelt_hir::Symbol],
+    ) -> bool {
+        self.ctx.krate.types.get(ty).is_some_and(|kind| match kind {
+            Type::TypeParam { name } => !declared.contains(name),
+            _ => kind
+                .children()
+                .any(|child| self.names_other_type_param(child, declared)),
+        })
+    }
+
+    /// Whether `ty` mentions the interface `name`, itself or in the call
+    /// signature of an interface it mentions. `seen` holds the ones followed.
+    fn call_signatures_lead_to(
+        &self,
+        ty: smelt_hir::TypeId,
+        name: smelt_hir::Symbol,
+        seen: &mut Vec<smelt_hir::Symbol>,
+    ) -> bool {
+        let Some(kind) = self.ctx.krate.types.get(ty) else {
+            return false;
+        };
+        if let Type::Class {
+            name: mentioned, ..
+        } = kind
+        {
+            if *mentioned == name {
+                return true;
+            }
+            if !seen.contains(mentioned) {
+                seen.push(*mentioned);
+                let leads = self
+                    .interfaces
+                    .call_signatures(*mentioned)
+                    .into_iter()
+                    .flatten()
+                    .flat_map(|signature| {
+                        signature
+                            .params
+                            .iter()
+                            .copied()
+                            .chain([signature.return_ty])
+                    })
+                    .any(|part| self.call_signatures_lead_to(part, name, seen));
+                if leads {
+                    return true;
+                }
+            }
+        }
+        kind.children()
+            .any(|child| self.call_signatures_lead_to(child, name, seen))
     }
 
     /// Return the full source path for a qualified type name.

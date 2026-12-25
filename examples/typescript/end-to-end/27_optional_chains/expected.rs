@@ -732,6 +732,7 @@ impl<T: Clone> SmeltList<T> {
     fn fresh_copy(&self) -> Self { Self::new(self.values.borrow().clone()) }
     fn into_vec(self) -> Vec<T> { match ::std::rc::Rc::try_unwrap(self.values) { Ok(cell) => cell.into_inner(), Err(shared) => shared.borrow().clone() } }
     fn into_owned_vec(mut self) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { return ::std::mem::take(cell.get_mut()); } self.to_vec() }
+    fn into_own(mut self) -> Self { if ::std::rc::Rc::get_mut(&mut self.values).is_some() { self.id = smelt_next_object_id(); return self; } self.fresh_copy() }
     fn into_owned_vec_reserving(mut self, additional: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let mut values = ::std::mem::take(cell.get_mut()); values.reserve(additional); return values; } let source = self.values.borrow(); let mut values = Vec::with_capacity(source.len().saturating_add(additional)); values.extend(source.iter().cloned()); values }
     fn into_owned_range(mut self, start: usize, count: usize) -> Vec<T> { if let Some(cell) = ::std::rc::Rc::get_mut(&mut self.values) { let values = cell.get_mut(); values.truncate(start.saturating_add(count)); values.drain(..start.min(values.len())); return ::std::mem::take(values); } self.values.borrow().iter().skip(start).take(count).cloned().collect() }
     fn to_vec(&self) -> Vec<T> { self.values.borrow().clone() }
@@ -838,7 +839,7 @@ fn main() {
     name = present.clone().as_ref().map(|_smelt_value| _smelt_value.name.clone());
     absent_name = missing.as_ref().map(|_smelt_value| _smelt_value.name.clone());
     _smelt_tmp_11 = present.clone().as_ref().map(|_smelt_value| _smelt_value.scores.clone());
-    score = _smelt_tmp_11.as_ref().and_then(|_smelt_value| (usize::try_from(0_i64).ok()).and_then(|smelt_index| _smelt_value.borrow().get(smelt_index).cloned()));
+    score = _smelt_tmp_11.as_ref().and_then(|_smelt_value| (usize::try_from(0_i64).ok()).and_then(|smelt_index| _smelt_value.borrow().get(smelt_index).cloned().filter(|smelt_value| !smelt_is_number_hole(*smelt_value))));
     label = present.as_ref().map(|_smelt_value| _smelt_value.label());
     let _ = { smelt_console_log(format_args!("{}", match &name { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     let _ = { smelt_console_log(format_args!("{}", match &absent_name { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };

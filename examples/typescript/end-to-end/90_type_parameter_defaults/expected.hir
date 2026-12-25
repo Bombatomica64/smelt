@@ -66,7 +66,7 @@ module examples/typescript/end-to-end/90_type_parameter_defaults/input.ts (Modul
     #50: Bool = false
     #51: Bool = true
     #52: List<Bool> = [#50, #51]
-    #53: Pair<Bool, List<Bool>> = new Pair<#36 = type 7, #37 = type 22>(#49, #52)
+    #53: Pair<Bool, List<Bool>> = new Pair<#36 = type 7, #37 = type 21>(#49, #52)
     #54: Pair<Bool, List<Bool>> = %3
     #55: Bool = #54.head
     #56: Pair<Bool, List<Bool>> = %3
@@ -114,17 +114,16 @@ interned types
   t17 = fn() -> B
   t18 = Slot<Bool, String, Float>
   t19 = Holder
-  t20 = Unknown
-  t21 = Config<String, Float>
-  t22 = List<Bool>
-  t23 = Pair<Bool, List<Bool>>
-  t24 = fn(Slot<Bool, String, Float>, String) -> Slot<Bool, String, Float>
-  t25 = fn(Config<String, Float>) -> String
-  t26 = fn(Slot<Bool, String, Float>, String) -> Slot<Bool, String, Float>
-  t27 = Slot<T, U, V>
-  t28 = None
-  t29 = fn() -> Float
-  t30 = Config<A, B>
-  t31 = Pair<A, B>
-  t32 = fn(Config<String, Float>) -> String
-  t33 = fn() -> List<Bool>
+  t20 = Config<String, Float>
+  t21 = List<Bool>
+  t22 = Pair<Bool, List<Bool>>
+  t23 = fn(Slot<Bool, String, Float>, String) -> Slot<Bool, String, Float>
+  t24 = fn(Config<String, Float>) -> String
+  t25 = Slot<T, U, V>
+  t26 = None
+  t27 = fn() -> Float
+  t28 = Config<A, B>
+  t29 = Pair<A, B>
+  t30 = fn(Slot<Bool, String, Float>, String) -> Slot<Bool, String, Float>
+  t31 = fn(Config<String, Float>) -> String
+  t32 = fn() -> List<Bool>

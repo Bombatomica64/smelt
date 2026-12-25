@@ -29,8 +29,9 @@
 //!   every standard error subclass go through one rule.
 
 use crate::SmeltError;
+use crate::lowering::DeclaredParams;
 use crate::lowering::ModuleBuilder;
-use oxc::ast::ast::{Argument, Expression, Statement};
+use oxc::ast::ast::{Expression, Statement};
 use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Field, Literal, Span, Stmt, Type};
 
 /// The instance slots every JavaScript `Error` subclass inherits from its base,
@@ -159,17 +160,7 @@ impl ModuleBuilder<'_> {
         if !matches!(call.callee, Expression::Super(_)) {
             return Ok(());
         }
-        // A spread argument list needs the base constructor's arity resolved
-        // against a runtime-length list; leave it to the existing drop until the
-        // general spread-into-call lowering covers constructors too.
-        if call
-            .arguments
-            .iter()
-            .any(|argument| matches!(argument, Argument::SpreadElement(_)))
-        {
-            return Ok(());
-        }
-        let Some((base, _)) = self.classes.base(class_text).cloned() else {
+        let Some((base, base_args)) = self.classes.base(class_text).cloned() else {
             return Ok(());
         };
         let Some(base_name) = self.ctx.krate.symbols.get(base).map(ToOwned::to_owned) else {
@@ -187,21 +178,26 @@ impl ModuleBuilder<'_> {
             return Ok(());
         }
         let span = self.span(call.span.start, call.span.end);
-        let mut arguments = Vec::new();
-        for argument in &call.arguments {
-            let Some(expression) = argument.as_expression() else {
-                return Ok(());
-            };
-            arguments.push(self.expression(expression, body)?);
-        }
+        // A per-evaluation base takes its frame first: the one this class's own
+        // frame links to (`decls::evaluation_statics`).
+        let base_frame = if error_base {
+            None
+        } else {
+            self.base_frame_argument(base, body, span)
+        };
+        let params = if error_base {
+            DeclaredParams::default()
+        } else {
+            self.base_constructor_params(base, &base_args, usize::from(base_frame.is_some()))
+        };
+        let mut arguments =
+            self.declared_arguments(&params, &call.arguments, &[], call.span, body)?;
         if error_base {
             self.lower_error_base_super_call(
                 &base_name, &arguments, this_local, class_ty, class_text, span, body,
             );
         } else {
-            // A per-evaluation base takes its frame first: the one this
-            // class's own frame links to (`decls::evaluation_statics`).
-            if let Some(frame) = self.base_frame_argument(base, body, span) {
+            if let Some(frame) = base_frame {
                 arguments.insert(0, frame);
             }
             Self::lower_base_constructor_init(base, &arguments, this_local, class_ty, span, body);

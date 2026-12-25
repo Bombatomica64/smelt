@@ -49,8 +49,8 @@ impl ModuleBuilder<'_> {
     /// `let`/`const` declarators (not `var`, which is function-scoped) and a
     /// nested `for (let ..)` head's bindings are handled by the loop itself.
     /// Used to close the block's scope ([`LocalScope::close_lexical_block`]).
-    pub(in crate::lowering) fn lexically_declared_names(
-        statements: &[Statement<'_>],
+    pub(in crate::lowering) fn lexically_declared_names<'s, 'src: 's>(
+        statements: impl IntoIterator<Item = &'s Statement<'src>>,
     ) -> Vec<String> {
         let mut names = Vec::new();
         for statement in statements {
@@ -73,6 +73,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::BlockId, SmeltError> {
         let block = body.push_block(self.span(block_stmt.span.start, block_stmt.span.end));
         let saved = self.scope.snapshot_bindings();
+        self.predeclare_block_forward_reads(&block_stmt.body, body, block)?;
         for statement in crate::lowering::hoisting::hoisted_statements(&block_stmt.body) {
             self.statement_in_block(statement, body, block)?;
         }

@@ -20,9 +20,14 @@
 //! declares `p` wider than `S` does ([`property_widens`]). A type parameter
 //! counts at each type the program gives it.
 //!
+//! So is one that `S` does not declare and `W` has optional: `{ a: number }` seen
+//! as `{ a: number; b?: string }` may be given a `b`, and another view of the
+//! object may read it at another type.
+//!
 //! A property whose type is only an absence (`error?: undefined`) is one too, on
 //! every record of a program with a value of no static type: an object converted
-//! from such a value may hold anything there.
+//! from such a value may hold anything there. There, one that `S` does not declare
+//! and `W` has optional is stray-capable without any write.
 //!
 //! The question is about types only: no value has to be shown to flow from `S`
 //! to `W`. Codegen's plan does ask for that flow, so its properties are among
@@ -196,8 +201,25 @@ impl Seen {
         matches!(self, Self::Record(name, _) if *name == owner) || self.holds(types, stored)
     }
 
+    /// The properties an object with the properties `stored` may be given through
+    /// this: those it does not declare and this has optional.
+    fn added<'own>(
+        &'own self,
+        types: &'own TypeInterner,
+        stored: &'own [Property],
+    ) -> impl Iterator<Item = &'own Property> {
+        let declared = match self {
+            Self::Record(_, properties) => properties.as_slice(),
+            Self::Dictionary(_) => &[],
+        };
+        declared.iter().filter(|own| {
+            may_be_missing(types, own.ty) && stored.iter().all(|held| held.symbol != own.symbol)
+        })
+    }
+
     /// Whether an object with the properties `stored` can be seen as this: it has
-    /// every one this declares, at the same type or a narrower one.
+    /// every one this declares, at the same type or a narrower one, but for those
+    /// that may be missing.
     fn holds(&self, types: &TypeInterner, stored: &[Property]) -> bool {
         let mut bound = HashMap::new();
         match self {
@@ -207,7 +229,10 @@ impl Seen {
                         stored
                             .iter()
                             .find(|held| held.symbol == own.symbol)
-                            .is_some_and(|held| fits(types, held.ty, own.ty, &mut bound))
+                            .map_or_else(
+                                || may_be_missing(types, own.ty),
+                                |held| fits(types, held.ty, own.ty, &mut bound),
+                            )
                     })
             }
             Self::Dictionary(value) => {
@@ -218,6 +243,11 @@ impl Seen {
             }
         }
     }
+}
+
+/// Whether a property of type `ty` may be missing from an object.
+fn may_be_missing(types: &TypeInterner, ty: TypeId) -> bool {
+    matches!(types.get(ty), Some(Type::Optional(_, Absence::Undefined)))
 }
 
 /// Whether a property stored at `held` can be seen at `wanted`, a type parameter
@@ -316,22 +346,54 @@ impl StrayProperties {
                 found.see_write(&view, key, &records, &mut written);
             }
         }
-        found.keep_absences(&mut written);
+        found.keep_untyped(&mut written);
         found.store(&written, &records);
         found
     }
 
-    /// Adds to `written` the properties whose type is only an absence, when the
-    /// program has a value of no static type: an object it is converted from may
-    /// hold anything there.
-    fn keep_absences(&self, written: &mut WiderTypes<TypeId>) {
-        let Some(erased) = self.types.lookup(&Type::Unknown) else {
-            return;
-        };
-        for (source, seen) in &self.seen {
-            let Seen::Record(_, stored) = seen else {
+    /// Adds to `written` what an object without a static type may hold at any type
+    /// once it is read as a record: a property whose type is only an absence, and
+    /// one that only another view of the record declares.
+    fn keep_untyped(&mut self, written: &mut WiderTypes<TypeId>) {
+        // `JSON.parse` answers such an object in a program that names no `unknown`.
+        let erased = self.types.intern(Type::Unknown);
+        // The views with an optional property, by one that they require: a source
+        // without that one is not seen as them. `None` for those that require none.
+        let mut views = HashMap::<_, Vec<&Seen>>::new();
+        for view in self.seen.values() {
+            let Seen::Record(_, wanted) = view else {
                 continue;
             };
+            let missing = |own: &Property| may_be_missing(&self.types, own.ty);
+            if wanted.iter().any(missing) {
+                let required = wanted.iter().find(|own| !missing(own));
+                views
+                    .entry(required.map(|own| own.symbol))
+                    .or_default()
+                    .push(view);
+            }
+        }
+        for (source, seen) in &self.seen {
+            let Seen::Record(owner, stored) = seen else {
+                continue;
+            };
+            let required = stored.iter().map(|held| Some(held.symbol));
+            for view in required
+                .chain([None])
+                .filter_map(|symbol| views.get(&symbol))
+                .flatten()
+            {
+                let mut added = view.added(&self.types, stored).peekable();
+                if added.peek().is_none() || !view.shows(&self.types, *owner, stored) {
+                    continue;
+                }
+                for own in added {
+                    written
+                        .entry((*source, own.symbol))
+                        .or_default()
+                        .insert(erased);
+                }
+            }
             for held in stored {
                 if only_absence(&self.types, held.ty).is_some() {
                     written
@@ -404,6 +466,11 @@ impl StrayProperties {
                 .filter(|held| held.is(key))
                 .filter_map(|held| Some((held, view.property(held)?)))
                 .filter(|(held, wide)| leaves_stray(&self.types, held.ty, *wide))
+                .chain(
+                    view.added(&self.types, stored)
+                        .filter(|own| own.is(key))
+                        .map(|own| (own, own.ty)),
+                )
                 .peekable();
             if wider.peek().is_none() || !view.shows(&self.types, *name, stored) {
                 continue;
@@ -477,7 +544,19 @@ impl StrayProperties {
                         .any(|kept| !self.admits(read, *kept))
                 })
             });
-            throws && view.shows(&self.types, *owner, stored)
+            // One it does not declare, which another view gave it.
+            let added = || {
+                view.added(&self.types, stored)
+                    .filter(|read| read.is(key))
+                    .any(|read| {
+                        self.stored
+                            .get(&(*owner, read.symbol))
+                            .into_iter()
+                            .flatten()
+                            .any(|kept| !self.admits(read.ty, *kept))
+                    })
+            };
+            (throws || added()) && view.shows(&self.types, *owner, stored)
         })
     }
 

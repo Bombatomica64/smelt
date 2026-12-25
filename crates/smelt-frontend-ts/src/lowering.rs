@@ -11,6 +11,7 @@ mod body_arena;
 mod checker_types;
 mod compound_operators;
 mod conditional_base;
+mod declared_arguments;
 mod early_reads;
 mod erasure;
 mod function_consts;
@@ -278,12 +279,6 @@ pub(crate) enum ConstCollectionValue {
     Expr(ExprKind),
     /// A JavaScript `null` represented as erased unknown.
     UnknownNull,
-    /// A JavaScript array represented as erased unknown.
-    UnknownArray,
-    /// A JavaScript object-like value represented as erased unknown.
-    UnknownObject,
-    /// A JavaScript function represented as erased unknown.
-    UnknownFunction,
 }
 
 /// Literal collection value visible to nested function bodies in the same module.
@@ -400,6 +395,15 @@ pub struct RestParam {
     index: usize,
     /// Element type accepted by each extra source-language argument.
     item_ty: smelt_hir::TypeId,
+}
+
+/// The parameters of a constructor or method, as its callers see them.
+#[derive(Debug, Clone, Default)]
+pub struct DeclaredParams {
+    /// The parameter types; a rest parameter's is the type of its list.
+    pub types: Vec<smelt_hir::TypeId>,
+    /// The position of the rest parameter.
+    pub rest: Option<usize>,
 }
 
 /// A lowered `extends Parent<Args...>` edge kept for lazy interface field lookup.
@@ -1327,6 +1331,16 @@ enum Stage {
     ClassShell,
 }
 
+/// What an initializer is lowered for (see
+/// `ModuleBuilder::initializer_lowering`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InitializerLowering {
+    /// Its value.
+    Value,
+    /// Its type alone.
+    TypeOnly,
+}
+
 /// How an empty object type literal (`{}`) lowers (see
 /// `ModuleBuilder::empty_literal_lowering`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1362,7 +1376,7 @@ struct ModuleBuilder<'ctx> {
     checked_early_reads: HashSet<u32>,
     /// Which reads of this module's `var`s and uninitialized `let`s find them
     /// assigned (`absent_reads`).
-    assignment_proofs: absent_reads::AssignmentProofs,
+    assignment_proofs: AssignmentProofs,
     /// The reads of a module `var` or uninitialized `let` not proven assigned
     /// whose consumer has not yet handled the absent value
     /// (`Self::module_global_read`), by span start, span end and expression,
@@ -1445,6 +1459,10 @@ struct ModuleBuilder<'ctx> {
     /// ambient-global resolution path FIRST and only fall back to the declared
     /// type when the target profile models no such global.
     ambient_value_declarations: HashSet<String>,
+    /// `TypeOnly` while an initializer is lowered only for its type
+    /// (`unannotated_global_type`), before the module's bindings have their
+    /// slots: a binding it reads answers its recorded type.
+    initializer_lowering: InitializerLowering,
     /// Module-level `let`/`var` bindings lifted to mutable globals, mapped to
     /// their HIR item id. Reads of these names lower to `GlobalGet` and writes
     /// to `GlobalSet` instead of the const-inline or local-assignment paths.
@@ -1560,11 +1578,10 @@ struct ModuleBuilder<'ctx> {
     /// counter before and after lowering one operand answers that exactly,
     /// without re-walking the argument's syntax looking for the spelling.
     asymmetric_matchers_lowered: usize,
-    /// Binding span starts of locals widened to `T | undefined` because the
-    /// function assigns them a keyed read and tests their presence; see
-    /// `presence_tested_locals`. The value is the strongest presence test the
-    /// binding saw.
-    presence_widened_bindings: HashMap<u32, presence_tested_locals::PresenceTest>,
+    /// What the module tests for presence: the locals widened to
+    /// `T | undefined` for it, and the reads that keep their absent case; see
+    /// `presence_tested_locals`.
+    presence_tests: presence_tested_locals::PresenceTests,
     /// Binding span starts of locals whose elements are written with an `any`
     /// value, which hold erased elements; see `any_written_locals`.
     any_written_bindings: HashSet<u32>,

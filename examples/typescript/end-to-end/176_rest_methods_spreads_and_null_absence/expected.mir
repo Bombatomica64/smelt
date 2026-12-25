@@ -15,7 +15,7 @@ fn show (FuncId(0)) -> String
     %8 temp: Bool
     %9 temp: String
   bb0:
-    %1 = "" + copy %0.field25
+    %1 = "" + copy %0.field15
     %2 = move %1 + "="
     %3 = copy %0.field13 ?? "null"
     %4 = move %2 + move %3
@@ -128,31 +128,34 @@ fn main (FuncId(7)) -> None
     %26 temp: None
     %27 temp: (String)
     %28 temp: List<String>
-    %29 temp: fn(String, Optional<String>) -> String
-    %30 temp: String
-    %31 temp: fn(String, Optional<String>) -> String
-    %32 temp: String
+    %29 temp: Label
+    %30 temp: fn(String, Optional<String>) -> String
+    %31 temp: String
+    %32 temp: Label
     %33 temp: fn(String, Optional<String>) -> String
     %34 temp: String
     %35 temp: fn(String, Optional<String>) -> String
     %36 temp: String
-    %37 temp: None
-    %38 temp: Entry
+    %37 temp: Label
+    %38 temp: fn(String, Optional<String>) -> String
     %39 temp: String
-    %40 temp: Entry
-    %41 temp: String
-    %42 temp: None
-    %43 temp: String
+    %40 temp: None
+    %41 temp: Entry
+    %42 temp: String
+    %43 temp: Entry
     %44 temp: String
-    %45 temp: String
-    %46 temp: Entry
+    %45 temp: None
+    %46 temp: String
     %47 temp: String
-    %48 temp: None
-    %49 temp: String
-    %50 temp: Headers
-    %51 temp: Nullable<String>
+    %48 temp: String
+    %49 temp: Entry
+    %50 temp: String
+    %51 temp: None
     %52 temp: String
-    %53 temp: None
+    %53 temp: Headers
+    %54 temp: Nullable<String>
+    %55 temp: String
+    %56 temp: None
   bb0:
     %8 = call fn6() -> bb1
   bb1:
@@ -189,40 +192,42 @@ fn main (FuncId(7)) -> None
     %4 = copy %0.field7
     %5 = copy %2
     %6 = move %2
-    %29 = copy %4
-    %30 = closure_call move %29(copy %5[0])
-    %31 = copy %0.field7
-    %32 = closure_call move %31(copy %6[0])
-    %33 = move %4
-    %34 = closure_call move %33(copy %3[0]!inb, copy %3[1])
-    %35 = copy %0.field7
+    %30 = copy %4
+    %31 = closure_call move %30(copy %5[0])
+    %32 = copy %0.field7
+    %33 = move %32
+    %34 = closure_call move %33(copy %6[0])
+    %35 = move %4
     %36 = closure_call move %35(copy %3[0]!inb, copy %3[1])
-    %37 = call @console_log(move %30, move %32, move %34, move %36) -> bb11
+    %37 = copy %0.field7
+    %38 = move %37
+    %39 = closure_call move %38(copy %3[0]!inb, copy %3[1])
+    %40 = call @console_log(move %31, move %34, move %36, move %39) -> bb11
   bb11:
     %7 = none
-    %38 = {"key": "a", "value": none}
-    %39 = call fn0(move %38) -> bb12
+    %41 = {"key": "a", "value": none}
+    %42 = call fn0(move %41) -> bb12
   bb12:
-    %40 = {"key": "b", "value": "x"}
-    %41 = call fn0(move %40) -> bb13
+    %43 = {"key": "b", "value": "x"}
+    %44 = call fn0(move %43) -> bb13
   bb13:
-    %42 = call @console_log(move %39, move %41) -> bb14
+    %45 = call @console_log(move %42, move %44) -> bb14
   bb14:
-    %43 = call fn1(none) -> bb15
+    %46 = call fn1(none) -> bb15
   bb15:
-    %44 = call fn1("y") -> bb16
+    %47 = call fn1("y") -> bb16
   bb16:
-    %45 = move %7 ?? "null"
-    %46 = {"key": "c", "value": none}
-    %47 = json_stringify move %46
-    %48 = call @console_log(move %43, move %44, move %45, move %47) -> bb17
+    %48 = move %7 ?? "null"
+    %49 = {"key": "c", "value": none}
+    %50 = json_stringify move %49
+    %51 = call @console_log(move %46, move %47, move %48, move %50) -> bb17
   bb17:
     %7 = "done"
-    %49 = move %7
-    %50 = headers_new
-    %51 = headers_get move %50, "missing"
-    %52 = move %51 ?? "null"
-    %53 = call @console_log(move %49, move %52) -> bb18
+    %52 = move %7
+    %53 = headers_new
+    %54 = headers_get move %53, "missing"
+    %55 = move %54 ?? "null"
+    %56 = call @console_log(move %52, move %55) -> bb18
   bb18:
     return undefined
 

@@ -80,7 +80,7 @@ impl LoweringCtx<'_> {
                             base: copy,
                             index: Box::new(index_operand),
                             negative: self.negative_index_policy(expr.span),
-                            bounds: crate::IndexBounds::Total,
+                            bounds: self.element_bounds(expr_id),
                         },
                         writebacks,
                     ));
@@ -108,7 +108,7 @@ impl LoweringCtx<'_> {
                         base,
                         index: Box::new(index_operand),
                         negative: self.negative_index_policy(expr.span),
-                        bounds: crate::IndexBounds::Total,
+                        bounds: self.element_bounds(expr_id),
                     },
                     writebacks,
                 ))
@@ -237,7 +237,7 @@ impl LoweringCtx<'_> {
                 base: copy,
                 index,
                 negative,
-                bounds: crate::IndexBounds::Total,
+                bounds: self.element_bounds(expr_id),
             },
         };
         Ok((rooted, writebacks))
@@ -327,13 +327,52 @@ impl LoweringCtx<'_> {
         if let Place::Local(local) = place {
             return Ok((local, writebacks));
         }
-        let local = self.push_temp(receiver_expr.ty, span);
-        self.block_mut()?.statements.push(crate::Statement::Assign {
-            dest: local,
-            value: crate::Rvalue::Use(Operand::Copy(place.clone())),
-        });
+        // `h.p.x += 1` reads and writes one object: the getter `p` runs once, for
+        // whichever half is lowered first.
+        let runs_once = self.may_run_accessor(&receiver_expr.kind)?;
+        let answered = self.exprs.get(&receiver).and_then(Operand::local);
+        if runs_once && let Some(local) = answered {
+            writebacks.push((WritebackTarget::Place(place), local));
+            return Ok((local, writebacks));
+        }
+        let local = self.read_place_into_temp(&place, receiver_expr.ty, span)?;
+        if runs_once {
+            let answer = Operand::Copy(Place::Local(local));
+            self.exprs.insert(receiver, answer);
+        }
         writebacks.push((WritebackTarget::Place(place), local));
         Ok((local, writebacks))
+    }
+
+    /// What the read of the element `expr_id` answers when there is none
+    /// ([`smelt_hir::Body::required_elements`]).
+    pub(super) fn element_bounds(&self, expr_id: ExprId) -> crate::IndexBounds {
+        self.body
+            .required_elements
+            .get(&expr_id.0)
+            .map_or(crate::IndexBounds::Total, |message| {
+                crate::IndexBounds::Required(message.clone())
+            })
+    }
+
+    /// A temporary holding the value at `place`. A read of an element that has
+    /// to be there can throw, so inside a `try` it reaches the handler.
+    pub(super) fn read_place_into_temp(
+        &mut self,
+        place: &Place,
+        ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+    ) -> Result<crate::LocalId, LowerError> {
+        let value = crate::Rvalue::Use(Operand::Copy(place.clone()));
+        if place.requires_element() {
+            let read = self.place_callback_op(ty, span, value)?;
+            return self.materialize_operand_local(read, ty, span);
+        }
+        let local = self.push_temp(ty, span);
+        self.block_mut()?
+            .statements
+            .push(crate::Statement::Assign { dest: local, value });
+        Ok(local)
     }
 
     /// Whether `assertion` is the present value of the optional `value`.

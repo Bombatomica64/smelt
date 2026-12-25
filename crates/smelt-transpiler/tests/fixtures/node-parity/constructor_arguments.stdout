@@ -1,0 +1,7 @@
+3 1 [ 1, 2, 1 ] [ 0, 1, 2, 5, 1 ] [ 1, 2 ]
+3 [ 1, 2, 1 ] 2
+Named { label: 'x-', tags: [] } Named { label: 'xy', tags: [ 'p', 'q' ] } Named { label: 'xs', tags: [ 't', 'u' ] }
+[ 1, 2, 1, 1 ] [ 1, 2, 1 ] [ 'first', 't' ] [ 'r' ] [ 'f' ]
+Pair { a: 3, b: 4 } Twin { a: 5, b: 6 }
+[ 1, 2 ] [ 'a' ] [ 1, null ] [ 'a', 'end' ]
+[ 1, 1, 2, 1 ]

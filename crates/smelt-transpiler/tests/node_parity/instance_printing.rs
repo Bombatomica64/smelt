@@ -52,6 +52,13 @@ fn getter_printing() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: a property with a getter, a setter or both prints
+/// as `[Getter]`, `[Setter]` or `[Getter/Setter]`.
+#[test]
+fn printed_accessors() -> TestResult {
+    verified_program("printed_accessors", &[]).map(drop)
+}
+
 /// Behaviour, against Node: a property an interface takes from a getter is read
 /// by running the getter when the value is held as `unknown`, whatever Rust
 /// calls the interface. Such a program did not compile.

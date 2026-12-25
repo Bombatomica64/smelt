@@ -1,5 +1,7 @@
 //! Body and statement representation for HIR.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::expr::{Expr, ExprKind, Literal};
@@ -39,6 +41,18 @@ pub struct Body {
     /// temporal dead zone) and first assigned by the declaration itself.
     #[serde(default)]
     pub unassigned_lets: Vec<LocalId>,
+    /// The `TypeAssert`s that no source wrote: a read of a place at the type
+    /// the source checker's flow analysis leaves there. See
+    /// [`Body::push_flow_narrowing`].
+    #[serde(default)]
+    flow_narrowings: BTreeSet<ExprId>,
+    /// The element reads (`xs[i]`) whose value the source uses as an object, by
+    /// expression index, each with the `TypeError` JavaScript throws when there
+    /// is no such element. Any other read of a missing element answers the
+    /// element type's missing value. So has each assertion (`m.get(k)!`) that
+    /// unwraps an optional nothing proves present.
+    #[serde(default)]
+    pub required_elements: std::collections::BTreeMap<u32, String>,
 }
 
 impl Body {
@@ -61,6 +75,8 @@ impl Body {
             kind: BodyKind::Sync,
             root: BlockId(0),
             unassigned_lets: Vec::new(),
+            flow_narrowings: BTreeSet::new(),
+            required_elements: std::collections::BTreeMap::new(),
         }
     }
 
@@ -76,6 +92,53 @@ impl Body {
         let id = ExprId(id_index(self.exprs.len()));
         self.exprs.push(expr);
         id
+    }
+
+    /// Adds the read `value` of a place, at the type `ty` that a test or an
+    /// assignment before it leaves.
+    ///
+    /// It is the same checked assertion as a written `value as T`, with a mark:
+    /// nobody asked for `ty`. The place can hold another member of its declared
+    /// type by now, stored through a second name, and a use that takes any
+    /// value of the declared type then reads that one.
+    pub fn push_flow_narrowing(&mut self, value: ExprId, ty: TypeId, span: Span) -> ExprId {
+        let id = self.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value },
+            ty,
+            span,
+        });
+        self.flow_narrowings.insert(id);
+        id
+    }
+
+    /// Forgets every expression after the first `count`, and what was noted of
+    /// them.
+    pub fn truncate_exprs(&mut self, count: usize) {
+        self.exprs.truncate(count);
+        self.flow_narrowings = std::mem::take(&mut self.flow_narrowings)
+            .into_iter()
+            .take_while(|id| (id.0 as usize) < count)
+            .collect();
+    }
+
+    /// The read that `expr` narrows, when flow analysis alone narrowed it
+    /// ([`Self::push_flow_narrowing`]).
+    #[must_use]
+    pub fn flow_narrowed(&self, expr: ExprId) -> Option<ExprId> {
+        if !self.flow_narrowings.contains(&expr) {
+            return None;
+        }
+        let ExprKind::TypeAssert { value } = self.exprs.get(expr.0 as usize)?.kind else {
+            return None;
+        };
+        Some(value)
+    }
+
+    /// `expr` as an operation reads it that takes any value of a place's
+    /// declared type: without the narrowing, when flow analysis alone narrowed it.
+    #[must_use]
+    pub fn unnarrowed(&self, expr: ExprId) -> ExprId {
+        self.flow_narrowed(expr).unwrap_or(expr)
     }
 
     /// Adds a statement to the root block and returns its ID.
@@ -186,6 +249,56 @@ impl Body {
         } else {
             BodyKind::Async(machine)
         };
+    }
+
+    /// Removes the exit drain a module body ends with, when it is the only
+    /// thing the body awaits: the body then runs to its end without
+    /// suspending. Answers whether it was removed.
+    pub(crate) fn remove_exit_drain(&mut self) -> bool {
+        let BodyKind::Async(machine) = &self.kind else {
+            return false;
+        };
+        let [only] = machine.suspensions.as_slice() else {
+            return false;
+        };
+        let (awaited, drain) = (only.await_expr, only.future);
+        let is_drain = usize::try_from(drain.0)
+            .ok()
+            .and_then(|index| self.exprs.get(index))
+            .is_some_and(|expr| {
+                matches!(
+                    expr.kind,
+                    ExprKind::AsyncOp {
+                        op: crate::AsyncOp::ExitDrain,
+                        ..
+                    }
+                )
+            });
+        if !is_drain {
+            return false;
+        }
+        for removed in [awaited, drain] {
+            if let Some(expr) = usize::try_from(removed.0)
+                .ok()
+                .and_then(|index| self.exprs.get_mut(index))
+            {
+                expr.kind = ExprKind::Literal(Literal::None);
+            }
+        }
+        let statements = &self.stmts;
+        if let Some(root) = usize::try_from(self.root.0)
+            .ok()
+            .and_then(|index| self.blocks.get_mut(index))
+        {
+            root.stmts.retain(|id| {
+                !usize::try_from(id.0)
+                    .ok()
+                    .and_then(|index| statements.get(index))
+                    .is_some_and(|stmt| matches!(stmt, Stmt::Expr(expr) if *expr == awaited))
+            });
+        }
+        self.kind = BodyKind::Sync;
+        true
     }
 }
 

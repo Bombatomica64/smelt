@@ -74,34 +74,35 @@ fn main (FuncId(4)) -> None
     %2 user one: List<String>
     %3 user two: List<String>
     %4 temp: Ctx
-    %5 temp: fn(String, String | Float) -> String
-    %6 temp: String
-    %7 temp: fn(String, String | Float) -> String
-    %8 temp: String
-    %9 temp: None
-    %10 temp: List<String>
+    %5 temp: Respond
+    %6 temp: fn(String, String | Float) -> String
+    %7 temp: String
+    %8 temp: fn(String, String | Float) -> String
+    %9 temp: String
+    %10 temp: None
     %11 temp: List<String>
-    %12 temp: String
+    %12 temp: List<String>
     %13 temp: String
-    %14 temp: None
+    %14 temp: String
+    %15 temp: None
   bb0:
     %4 = call fn3() -> bb1
   bb1:
     %0 = move %4
     %1 = copy %0.field6
-    %5 = copy %1
-    %6 = closure_call move %5("a", 301.0)
-    %7 = move %1
-    %8 = closure_call move %7("b", "gone")
-    %9 = call @console_log(move %6, move %8) -> bb2
+    %6 = copy %1
+    %7 = closure_call move %6("a", 301.0)
+    %8 = move %1
+    %9 = closure_call move %8("b", "gone")
+    %10 = call @console_log(move %7, move %9) -> bb2
   bb2:
     %2 = ["c"]
     %3 = ["d", "e"]
-    %12 = call fn1(copy %0, copy %2[0]!inb, copy %2[1]) -> bb3
+    %13 = call fn1(copy %0, copy %2[0]!inb, copy %2[1]) -> bb3
   bb3:
-    %13 = call fn1(move %0, copy %3[0]!inb, copy %3[1]!inb) -> bb4
+    %14 = call fn1(move %0, copy %3[0]!inb, copy %3[1]!inb) -> bb4
   bb4:
-    %14 = call @console_log(move %12, move %13) -> bb5
+    %15 = call @console_log(move %13, move %14) -> bb5
   bb5:
     return undefined
 

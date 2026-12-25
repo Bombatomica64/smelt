@@ -1,7 +1,7 @@
 module examples/typescript/end-to-end/40_computed_method_over_known_members/input.ts (ModuleId(0))
   body BodyId(9)
   items
-    class Body fields [] constructor Some(ItemId(5)) methods [ItemId(2), ItemId(3), ItemId(4)] implements []
+    class Body fields [] constructor Some(ItemId(6)) methods [ItemId(3), ItemId(4), ItemId(5)] implements []
     interface Reader fields [Public head: fn() -> Float, Public tail: fn() -> Float] methods [Public head() -> Float, Public tail() -> Float]
     class Counter fields [] constructor Some(ItemId(10)) methods [ItemId(8), ItemId(9)] implements [Reader]
     fn read owner Module
@@ -60,8 +60,8 @@ interned types
   t5 = Counter
   t6 = fn(Body, String) -> String
   t7 = fn(Counter, String) -> Float
-  t8 = None
-  t9 = fn() -> Float
+  t8 = fn() -> Float
+  t9 = None
   t10 = Bool
   t11 = fn(Body, String) -> String
   t12 = fn(Counter, String) -> Float

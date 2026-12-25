@@ -1,9 +1,9 @@
 class Context fields [Public store: Map<String, String>, Public headers: Map<String, String>, Public reads: Float] constructor Some(FuncId(5)) methods [FuncId(0), FuncId(1), FuncId(2), FuncId(3), FuncId(4)]
 interface Get
+interface Echo
 interface Set
 interface SetHeaderOptions
 interface SetHeader
-interface Echo
 
 fn get (FuncId(0)) -> Float
   locals
@@ -63,7 +63,7 @@ fn header (FuncId(2)) -> None
     return undefined
   bb2:
     %4 = dict_get copy %0.field13, copy %1, _
-    %8 = move %3?.field22
+    %8 = move %3?.field21
     %9 = primitive_cast_bool move %8
     switch move %9 ? bb3 : bb4
   bb3:

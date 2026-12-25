@@ -425,7 +425,9 @@ impl ModuleBuilder<'_> {
             let Statement::ExpressionStatement(expr_stmt) = statement else {
                 continue;
             };
-            let Expression::AssignmentExpression(assign) = &expr_stmt.expression else {
+            let Expression::AssignmentExpression(assign) =
+                expr_stmt.expression.without_parentheses()
+            else {
                 continue;
             };
             if assign.operator != oxc::syntax::operator::AssignmentOperator::Assign {
@@ -433,6 +435,13 @@ impl ModuleBuilder<'_> {
             }
             let oxc::ast::ast::AssignmentTarget::AssignmentTargetIdentifier(target) = &assign.left
             else {
+                // A destructuring assignment stores a part that may be absent.
+                if crate::lowering::stmt::statements::assigned_names(&assign.left)
+                    .iter()
+                    .any(|written| written == name)
+                {
+                    reassigned_nonnull = false;
+                }
                 continue;
             };
             if target.name != name {
@@ -461,16 +470,15 @@ impl ModuleBuilder<'_> {
             let Statement::ExpressionStatement(expr_stmt) = branch_statement else {
                 continue;
             };
-            let Expression::AssignmentExpression(assign) = &expr_stmt.expression else {
-                continue;
-            };
-            let oxc::ast::ast::AssignmentTarget::AssignmentTargetIdentifier(target) = &assign.left
+            let Expression::AssignmentExpression(assign) =
+                expr_stmt.expression.without_parentheses()
             else {
                 continue;
             };
-            let name = target.name.to_string();
-            if !names.contains(&name) {
-                names.push(name);
+            for name in crate::lowering::stmt::statements::assigned_names(&assign.left) {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
             }
         }
         names

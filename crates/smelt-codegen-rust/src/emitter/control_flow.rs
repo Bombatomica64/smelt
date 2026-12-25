@@ -896,11 +896,73 @@ impl FunctionEmitter<'_> {
             );
             return Ok(Some((RustExpr::chain(awaited), operand_ty)));
         }
-        let Some(&Type::Future(settled_ty)) = self.mir.types.get(operand_ty) else {
+        if let Some(&Type::Future(settled_ty)) = self.mir.types.get(operand_ty) {
+            let awaited = self.operand_expr(operand)?.postfix(".await?");
+            return Ok(Some((awaited, settled_ty)));
+        }
+        if !self.holds_promise(operand_ty) {
             return Ok(None);
+        }
+        let settled = self.settled_at(&self.operand_expr(operand)?, operand_ty, target)?;
+        Ok(Some((settled, target)))
+    }
+
+    /// Whether a value of `ty` is a promise on some ways and another value on
+    /// the others (`number | Promise<number>`, `Promise<number> | undefined`).
+    fn holds_promise(&self, ty: TypeId) -> bool {
+        let is_promise = |arm: TypeId| matches!(self.mir.types.get(arm), Some(Type::Future(_)));
+        match self.mir.types.get(ty) {
+            Some(Type::Optional(present, _)) => {
+                is_promise(*present) || self.holds_promise(*present)
+            }
+            _ => self
+                .concrete_union_members(ty)
+                .is_some_and(|members| members.iter().copied().any(is_promise)),
+        }
+    }
+
+    /// `value`, of type `ty`, as a `target` once it is settled: the promise it
+    /// may be is awaited, and any other value is the answer itself.
+    fn settled_at(
+        &self,
+        value: &RustExpr,
+        ty: TypeId,
+        target: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        if let Some(&Type::Future(settled_ty)) = self.mir.types.get(ty) {
+            let awaited = value.clone().postfix(".await?");
+            return self.rendered_at_type(&awaited, settled_ty, target, &self.render_scope());
+        }
+        if !self.holds_promise(ty) {
+            return self.rendered_at_type(value, ty, target, &self.render_scope());
+        }
+        let held = RustExpr::atom("smelt_settled");
+        let arms = if let Some(&Type::Optional(present, absence)) = self.mir.types.get(ty) {
+            format!(
+                "Some(smelt_settled) => {}, None => {}",
+                self.settled_at(&held, present, target)?.delimited(),
+                self.absent_value_at(target, absence)?.delimited()
+            )
+        } else {
+            let name = self.union_name(ty);
+            self.concrete_union_members(ty)
+                .unwrap_or_default()
+                .iter()
+                .enumerate()
+                .map(|(index, member)| {
+                    let settled = self.settled_at(&held, *member, target)?;
+                    Ok(format!(
+                        "{name}::M{index}(smelt_settled) => {}",
+                        settled.delimited()
+                    ))
+                })
+                .collect::<Result<Vec<_>, EmitError>>()?
+                .join(", ")
         };
-        let awaited = self.operand_expr(operand)?.postfix(".await?");
-        Ok(Some((awaited, settled_ty)))
+        Ok(RustExpr::atom(format!(
+            "match {} {{ {arms} }}",
+            value.delimited()
+        )))
     }
 
     /// A `return`, with the adoption and wrapping the function kind asks of it.

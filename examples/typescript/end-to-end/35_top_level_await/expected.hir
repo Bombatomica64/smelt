@@ -48,15 +48,14 @@ module examples/typescript/end-to-end/35_top_level_await/input.ts (ModuleId(0))
     suspend #25 on #24 -> state26
 
 interned types
-  t0 = Unknown
-  t1 = String
+  t0 = String
+  t1 = Float
   t2 = Future<String>
   t3 = async fn(String) -> Future<String>
-  t4 = Float
-  t5 = List<Float>
-  t6 = Future<Float>
-  t7 = async fn(List<Float>) -> Future<Float>
-  t8 = async fn(String) -> Future<String>
+  t4 = List<Float>
+  t5 = Future<Float>
+  t6 = async fn(List<Float>) -> Future<Float>
+  t7 = async fn(String) -> Future<String>
+  t8 = None
   t9 = async fn(List<Float>) -> Future<Float>
-  t10 = None
-  t11 = Future<None>
+  t10 = Future<None>

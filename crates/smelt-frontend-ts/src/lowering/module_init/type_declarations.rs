@@ -3,7 +3,7 @@
 //! before any body is lowered.
 
 use super::super::ModuleBuilder;
-use oxc::ast::ast::{Declaration, Program, Statement};
+use oxc::ast::ast::{Declaration, Program, Statement, TSInterfaceDeclaration, TSSignature};
 use oxc::span::GetSpan;
 use std::collections::HashSet;
 use std::ops::Range;
@@ -145,6 +145,13 @@ impl ModuleBuilder<'_> {
     /// source order, each as many times as that takes
     /// (`crate::recursive_aliases`), and an alias twice at least.
     ///
+    /// An interface that says no more than how it is called stands for its
+    /// function type wherever it is named (`interface_function_type`), as an
+    /// alias would: a module binding `held: { call: Call }` whose type was
+    /// lowered before `Call` holds a record no function is. So those are
+    /// lowered ahead of the aliases, and once more when they name one, and the
+    /// aliases after them once more too.
+    ///
     /// `is_due` says of the place of a declaration whether to lower it at all.
     pub(in crate::lowering) fn predeclare_type_items(
         &mut self,
@@ -152,6 +159,7 @@ impl ModuleBuilder<'_> {
         is_due: impl Fn(Range<u32>) -> bool,
     ) {
         let mut due = Vec::new();
+        let mut functions = Vec::new();
         for statement in &program.body {
             let declaration = match statement {
                 Statement::ExportDeclaration(export) => Some(&export.declaration),
@@ -161,6 +169,14 @@ impl ModuleBuilder<'_> {
                 continue;
             };
             let place = declaration.span().start..declaration.span().end;
+            if let Declaration::TSInterfaceDeclaration(interface) = declaration
+                && Self::declares_only_a_function(program, interface)
+            {
+                if is_due(place) {
+                    functions.push((declaration, 2));
+                }
+                continue;
+            }
             let aliases = self.ctx.module_graph.recursive_aliases();
             let least = match declaration {
                 Declaration::TSTypeAliasDeclaration(_) | Declaration::TSNamespaceDeclaration(_) => {
@@ -178,6 +194,13 @@ impl ModuleBuilder<'_> {
                 due.push((declaration, needed.max(least)));
             }
         }
+        if !functions.is_empty() {
+            for (_, rounds) in &mut due {
+                *rounds = (*rounds).max(3);
+            }
+            functions.append(&mut due);
+            due = functions;
+        }
         let most = due.iter().map(|(_, rounds)| *rounds).max();
         for round in 0..most.unwrap_or_default() {
             for (declaration, rounds) in &due {
@@ -186,6 +209,45 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
+    }
+
+    /// Whether `interface`, the one declaration of its name in `program`, declares
+    /// one call signature and beside it only what every function has.
+    fn declares_only_a_function(
+        program: &Program<'_>,
+        interface: &TSInterfaceDeclaration<'_>,
+    ) -> bool {
+        let mut calls = 0_usize;
+        let of_a_function = interface.body.body.iter().all(|member| match member {
+            TSSignature::TSCallSignatureDeclaration(_) => {
+                calls = calls.saturating_add(1);
+                true
+            }
+            TSSignature::TSPropertySignature(property) => property
+                .key
+                .static_name()
+                .is_some_and(|key| matches!(key.as_str(), Some("name" | "length"))),
+            _ => false,
+        });
+        let name = interface.id.name.as_str();
+        let declared = program
+            .body
+            .iter()
+            .filter(|statement| {
+                let declaration = match statement {
+                    Statement::ExportDeclaration(export) => Some(&export.declaration),
+                    _ => statement.as_declaration(),
+                };
+                match declaration {
+                    Some(Declaration::TSInterfaceDeclaration(other)) => other.id.name == name,
+                    Some(Declaration::ClassDeclaration(class)) => {
+                        class.id.as_ref().is_some_and(|id| id.name == name)
+                    }
+                    _ => false,
+                }
+            })
+            .count();
+        of_a_function && calls == 1 && interface.extends.is_empty() && declared == 1
     }
 
     /// Lower the types `declaration` declares. What cannot be lowered yet is
@@ -203,5 +265,57 @@ impl ModuleBuilder<'_> {
             }
             _ => {}
         }
+    }
+
+    /// Lower the module's interfaces before any body that reads a member of one.
+    ///
+    /// A type has no place in the order a module runs in, but a forward-lifted
+    /// arrow (`forward_arrows`) lowers ahead of the statements around it, and a
+    /// function may stand above the interface it reads: `s.size += 1` had no
+    /// type there. An interface is lowered after the module's own ones it
+    /// extends, whose members it copies.
+    ///
+    /// The declaration lowers again at its own statement, with everything above
+    /// it known, and replaces this item (`push_lowered_interface`). That lowering
+    /// reports its errors and records its erasures.
+    pub(in crate::lowering) fn predeclare_interfaces(&mut self, program: &Program<'_>) {
+        let erasures = self.ctx.krate.erasures.len();
+        let mut pending = program
+            .body
+            .iter()
+            .filter_map(|statement| match statement {
+                Statement::TSInterfaceDeclaration(interface) => Some(interface),
+                Statement::ExportDeclaration(export) => match &export.declaration {
+                    Declaration::TSInterfaceDeclaration(interface) => Some(interface),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        while !pending.is_empty() {
+            let names = pending
+                .iter()
+                .map(|interface| interface.id.name.as_str())
+                .collect::<HashSet<_>>();
+            let (waiting, ready): (Vec<_>, Vec<_>) = pending.into_iter().partition(|interface| {
+                interface.extends.iter().any(|heritage| {
+                    let parent = heritage.type_name.get_identifier_reference();
+                    parent.is_some_and(|parent| {
+                        parent.name != interface.id.name && names.contains(parent.name.as_str())
+                    })
+                })
+            });
+            // Only a cycle, which TypeScript refuses, leaves none ready.
+            let (waiting, ready) = if ready.is_empty() {
+                (ready, waiting)
+            } else {
+                (waiting, ready)
+            };
+            for interface in ready {
+                drop(self.interface_declaration(interface));
+            }
+            pending = waiting;
+        }
+        self.ctx.krate.erasures.truncate(erasures);
     }
 }

@@ -1,0 +1,18 @@
+if 1 1
+or 4 1
+ternary Cell { held: 'full', empty: '' } 1
+typeof number 1
+typeof number 1
+coalesce full 1
+not false 1
+and true 2
+chain 4 3
+view if 1 1
+view or 4 1
+view ternary yes 1
+view typeof number 1
+generic or 4 1
+generic typeof string 1
+literal if 1 1
+literal or 5 1
+literal typeof number 1

@@ -138,24 +138,24 @@ fn main (FuncId(3)) -> None
     %52 temp: None
   bb0:
     %7 = [1.0, 2.0, 3.0, 4.0, 5.0]
-    %8 = call fn0<#2 = type 1>(move %7, 2) -> bb1
+    %8 = call fn0<#2 = type 0>(move %7, 2) -> bb1
   bb1:
     %0 = move %8
     %9 = len copy %0
-    %10 = copy %0[2.0]
+    %10 = copy %0[2.0]!req
     %11 = copy %10[0.0] + 1.0
     %12 = call @console_log(move %9, move %11) -> bb2
   bb2:
     %13 = ["a", "b", "c"]
-    %14 = call fn0<#2 = type 2>(move %13, 2) -> bb3
+    %14 = call fn0<#2 = type 3>(move %13, 2) -> bb3
   bb3:
     %1 = move %14
-    %15 = string_join copy %1[0.0], "+"
-    %16 = string_join copy %1[1.0], "+"
+    %15 = string_join copy %1[0.0]!req, "+"
+    %16 = string_join copy %1[1.0]!req, "+"
     %17 = call @console_log(move %15, move %16) -> bb4
   bb4:
     %18 = (7.0, "seven")
-    %19 = call fn1<#4 = type 1, #5 = type 2>(move %18) -> bb5
+    %19 = call fn1<#4 = type 0, #5 = type 3>(move %18) -> bb5
   bb5:
     %2 = tuple_index copy %19, 0
     %3 = tuple_index move %19, 1
@@ -165,7 +165,7 @@ fn main (FuncId(3)) -> None
   bb6:
     %25 = [5.0, 12.0, 8.0, 20.0]
     %26 = closure ClosureId(0) []
-    %27 = call fn2<#7 = type 1>(move %25, move %26) -> bb7
+    %27 = call fn2<#7 = type 0>(move %25, move %26) -> bb7
   bb7:
     %28 = string_join move %27, ","
     %29 = call @console_log(move %28) -> bb8
@@ -219,12 +219,12 @@ closure ClosureId(1) -> Float | String
     %1 = unknown_is Number copy %0
     switch move %1 ? bb1 : bb2
   bb1:
-    %3 = unknown_cast move %0 as t1
+    %3 = unknown_cast move %0 as t0
     %4 = move %3 + 1.0
     %2 = move %4
     goto bb3
   bb2:
-    %5 = unknown_cast move %0 as t2
+    %5 = unknown_cast move %0 as t3
     %6 = move %5 + "!"
     %2 = move %6
     goto bb3

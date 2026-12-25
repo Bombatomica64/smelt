@@ -250,7 +250,7 @@ impl FunctionEmitter<'_> {
         if !self.is_erased_unknown_rest_function(target_function) || target_function.may_throw {
             return Ok(None);
         }
-        let function_text = self.operand_expr(operand)?;
+        let function_text = self.callable_at_substituted_abi(operand)?;
         let is_borrowed_param = match operand {
             Operand::Copy(place) | Operand::Move(place) => {
                 self.is_function_parameter_place(place)?
@@ -484,6 +484,17 @@ impl FunctionEmitter<'_> {
                 && !self.is_erased_unknown_rest_function(function)
             {
                 let owned = self.extract(operand, target, &self.render_scope())?;
+                return Ok(RustExpr::loose(format!(
+                    "&*({owned})",
+                    owned = owned.delimited()
+                )));
+            }
+            // A callable object is called through its slot.
+            if self
+                .callable_interface_call_field_ty(self.operand_ty(operand)?)
+                .is_some()
+            {
+                let owned = self.value_at_type_in(operand, target, &self.render_scope())?;
                 return Ok(RustExpr::loose(format!(
                     "&*({owned})",
                     owned = owned.delimited()

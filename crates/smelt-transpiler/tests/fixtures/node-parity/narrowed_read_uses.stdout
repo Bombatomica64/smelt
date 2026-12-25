@@ -1,0 +1,57 @@
+function value
+string string string string
+number number number number
+rest
+string,string,string,string
+number,number,number,number
+optional parameter
+string string string string
+number number number number
+type argument
+s s s s
+1 1 1 1
+method
+s s s s
+1 1 1 1
+record
+{ v: 's' } { v: 's' } { a: 's', b: 's' }
+{ v: 1 } { v: 1 } { a: 1, b: 1 }
+list
+[ 's', 's', 's', 's' ]
+[ 1, 1, 1, 1 ]
+map and set
+[ 's', 's' ] [ 's' ]
+[ 1, 1 ] [ 1 ]
+variable
+s s s
+1 1 1
+either
+s s s s
+1 1 1 1
+test
+t false t false
+f true f true
+choice
+s 7 false s
+other
+1 7 true 1
+one
+whole object
+{"v":"s"} {"v":"s"} ["s"] {"k":"s"}
+{"v":1} {"v":1} [1] {"k":1}
+try
+s string string s
+1 number number 1
+callback
+string text
+number number
+entry
+{ v: 's' } { v: 's' } s s string
+{ v: 1 } { v: 1 } 1 1 number
+s 1 7
+string number number
+false true false
+string,string,string string string
+number,number,number number number
+async string
+async number

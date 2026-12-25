@@ -1,4 +1,5 @@
-//! Array literals contextually typed by a still-generic hint.
+//! Array literals, and the lists of rest arguments, contextually typed by a
+//! still-generic hint.
 //!
 //! A generic callee's declared parameter types carry its own type parameters
 //! (`function chunk<T>(arr: readonly T[], size: number): T[][]`). An array
@@ -29,14 +30,24 @@
 //! requirement: the literal keeps the type its elements prove, so argument
 //! inference binds the callee's parameter to the caller's concrete type.
 //!
-//! The rule is safe for a type parameter that is in scope too. A caller's own
-//! `T` only reaches an element when the element has type `T`, and then the
-//! fill is the identity. `tsc` rejects a concrete element against an in-scope
-//! `T` (`const xs: T[] = [1]`).
+//! An array literal that is an argument, and the list of a call's rest arguments,
+//! belong to one call. The type arguments the checker states for it come before
+//! the elements, where each element is of the resolved type as it is
+//! ([`ModuleBuilder::settle_list_arguments`]).
+//!
+//! A type parameter in scope where the literal is written fills a position as a
+//! concrete type does: `fill([a])` with `a: T` of the caller instantiates the
+//! callee at the caller's `T`, which is another parameter than its own. A hint
+//! that spells only the caller's `T` is closed and stays: `tsc` rejects an
+//! element of another type there (`const xs: T[] = [1]`).
 
-use smelt_hir::{Body, ExprId, Type, TypeId};
+use std::collections::HashMap;
+
+use smelt_hir::{Body, Expr, ExprId, ExprKind, Span, Type, TypeId};
 
 use super::ModuleBuilder;
+use super::body_arena::BodyArena;
+use super::support::source_spelling;
 
 /// Nesting depth beyond which the type walks below answer conservatively.
 const MAX_DEPTH: usize = 16;
@@ -56,7 +67,7 @@ impl ModuleBuilder<'_> {
         }
         match self.ctx.krate.types.get(hint).cloned() {
             Some(Type::List(hint_item)) => {
-                if !self.overload_constraint_contains_unresolved_type_param(hint_item) {
+                if !self.is_open_position(hint_item) {
                     return hint;
                 }
                 let Some(&first_item) = items.first() else {
@@ -92,9 +103,7 @@ impl ModuleBuilder<'_> {
                     .zip(items)
                     .map(|(&slot, &item)| {
                         let item_ty = Self::expr_ty(body, item);
-                        if self.overload_constraint_contains_unresolved_type_param(slot)
-                            && self.fills_open_slot(item_ty)
-                        {
+                        if self.is_open_position(slot) && self.fills_open_slot(item_ty) {
                             item_ty
                         } else {
                             slot
@@ -111,10 +120,173 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Whether `position` of a hint waits for a type: it spells a type parameter
+    /// that no scope around the literal declares.
+    fn is_open_position(&mut self, position: TypeId) -> bool {
+        let mut params = Vec::new();
+        self.collect_type_params(position, &mut params);
+        params.into_iter().any(|name| {
+            let param = self.ctx.krate.types.intern(Type::TypeParam { name });
+            self.type_param_is_out_of_scope(param)
+        })
+    }
+
+    /// The list a rest parameter of type `rest_ty` receives `items` as, in the
+    /// call at `span`: a literal at the parameter's type, whose open positions
+    /// the items fill, or the call does ([`Self::settle_list_arguments`]).
+    pub(in crate::lowering) fn rest_argument_list(
+        &mut self,
+        items: Vec<ExprId>,
+        rest_ty: TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> ExprId {
+        let ty = self.fill_open_array_hint(rest_ty, &items, body);
+        let list = body.push_expr(Expr {
+            kind: ExprKind::ListLit(items),
+            ty,
+            span,
+        });
+        self.settle_list_arguments(&[rest_ty], &[list], span, body);
+        list
+    }
+
+    /// Type each array literal among `args` as the call at `span` resolves its
+    /// parameter in `params`.
+    ///
+    /// `fill(s, [1, 2])` on a `Stack<number | null>` passes a `(number |
+    /// null)[]`: the elements alone say `number[]`, and an empty literal says
+    /// nothing. A literal is a new list, so its type is the call's to choose
+    /// wherever each element is of that type as it is.
+    pub(in crate::lowering) fn settle_list_arguments(
+        &mut self,
+        params: &[TypeId],
+        args: &[ExprId],
+        span: Span,
+        body: &mut Body,
+    ) {
+        for (param, arg) in params.iter().zip(args) {
+            if body
+                .expr_at(*arg)
+                .is_some_and(|value| matches!(value.kind, ExprKind::ListLit(_)))
+                && let Some(resolved) = self.resolved_at_call(*param, span)
+                && self.literal_enters(*arg, resolved, body)
+            {
+                self.retype_literal(*arg, resolved, body);
+            }
+        }
+    }
+
+    /// `declared`, a parameter type of the callee, with the callee's type
+    /// parameters replaced by the checker's type arguments of the call at
+    /// `span`. `None` where one is not known, or `declared` spells none.
+    pub(in crate::lowering) fn resolved_at_call(
+        &mut self,
+        declared: TypeId,
+        span: Span,
+    ) -> Option<TypeId> {
+        let mut open = Vec::new();
+        self.collect_type_params(declared, &mut open);
+        let instantiation = self
+            .ts_facts?
+            .instantiation(&self.path, span.start, span.end)
+            .filter(|found| !found.overload)?;
+        let mut resolved = HashMap::new();
+        for param in open {
+            let ty = self.ctx.krate.types.intern(Type::TypeParam { name: param });
+            if !self.type_param_is_out_of_scope(ty) {
+                continue;
+            }
+            let spelling = source_spelling(&self.ctx.krate, param)?;
+            let (_, argument) = instantiation
+                .arguments
+                .iter()
+                .find(|(name, _)| name == spelling)?;
+            let bound = self.checker_type_spelled(*argument)?;
+            if !self.fills_open_slot(bound) {
+                return None;
+            }
+            resolved.insert(param, bound);
+        }
+        if resolved.is_empty() {
+            return None;
+        }
+        // A union with a function in it (`((item: T) => unknown) | keyof T`) has
+        // no typed storage, which the elements' own type does.
+        let ty = self.substitute_type_params(declared, &resolved);
+        self.fills_open_slot(ty).then_some(ty)
+    }
+
+    /// Whether `expr` can be built at `target`: an array literal whose every
+    /// element can, or a value that is of that type as it is.
+    fn literal_enters(&self, expr: ExprId, target: TypeId, body: &Body) -> bool {
+        let Some(value) = body.expr_at(expr) else {
+            return false;
+        };
+        if let ExprKind::ListLit(items) = &value.kind
+            && let Some(Type::List(slot)) = self.ctx.krate.types.get(target)
+        {
+            return items
+                .iter()
+                .all(|item| self.literal_enters(*item, *slot, body));
+        }
+        self.enters_unchanged(value.ty, target)
+    }
+
+    /// Give the array literal `expr` the type `target`, and the literals in it
+    /// theirs ([`Self::literal_enters`]).
+    fn retype_literal(&self, expr: ExprId, target: TypeId, body: &mut Body) {
+        let Some(&Type::List(slot)) = self.ctx.krate.types.get(target) else {
+            return;
+        };
+        let Some(value) = body.expr_at_mut(expr) else {
+            return;
+        };
+        let ExprKind::ListLit(items) = &value.kind else {
+            return;
+        };
+        let elements = items.clone();
+        value.ty = target;
+        for element in elements {
+            self.retype_literal(element, slot, body);
+        }
+    }
+
+    /// Whether a value of type `source` is one of `target` as it is: they are
+    /// one type, or `target` is a union or an optional with `source` in it.
+    fn enters_unchanged(&self, source: TypeId, target: TypeId) -> bool {
+        if source == target {
+            return true;
+        }
+        match (
+            self.ctx.krate.types.get(source),
+            self.ctx.krate.types.get(target),
+        ) {
+            (Some(Type::None(absent)), Some(Type::Optional(present, absence))) => {
+                absent == absence || self.enters_unchanged(source, *present)
+            }
+            (Some(Type::Optional(held, absent)), Some(Type::Optional(present, absence))) => {
+                absent == absence && self.enters_unchanged(*held, *present)
+                    || self.enters_unchanged(source, *present)
+            }
+            (_, Some(Type::Optional(present, _))) => self.enters_unchanged(source, *present),
+            (Some(Type::Union(held)), Some(Type::Union(_))) => {
+                held.iter().all(|arm| self.enters_unchanged(*arm, target))
+            }
+            (_, Some(Type::Union(arms))) => {
+                arms.iter().any(|arm| self.enters_unchanged(source, *arm))
+            }
+            _ => false,
+        }
+    }
+
     /// Whether an element's lowered type is evidence for an open hint slot:
-    /// it mentions neither `unknown` nor a type parameter anywhere. A
-    /// type parameter in the element means the element was itself typed from
-    /// the open hint, so it proves nothing.
+    /// it mentions neither `unknown` nor a type parameter of another scope
+    /// anywhere. The callee's own parameter in the element means the element
+    /// was itself typed from the open hint, so it proves nothing. The caller's
+    /// (`fill([a])` in `make<T>(a: T)`) is what TypeScript infers. `never` is
+    /// what it infers from no evidence at all (`fill([])`), so it proves
+    /// nothing either.
     ///
     /// A function-typed element is not used either. A generic callee whose
     /// type parameter is reachable only through callbacks in a container
@@ -151,14 +323,16 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether `ty` is free of `Unknown` and `TypeParam` at every depth.
+    /// Whether `ty` is free, at every depth, of `Unknown`, `never` and of type
+    /// parameters no scope around the literal declares.
     fn type_is_closed(&self, ty: TypeId, depth: usize) -> bool {
         if depth > MAX_DEPTH {
             return false;
         }
         let next = depth.saturating_add(1);
         match self.ctx.krate.types.get(ty) {
-            None | Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)) => false,
+            None | Some(Type::Unknown | Type::Mapped(_) | Type::Never) => false,
+            Some(Type::TypeParam { .. }) => !self.type_param_is_out_of_scope(ty),
             Some(
                 Type::List(item) | Type::Set(item) | Type::Optional(item, _) | Type::Future(item),
             ) => self.type_is_closed(*item, next),

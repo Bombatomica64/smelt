@@ -10,7 +10,7 @@ use crate::lowering::{
     ModuleBuilder, ObjectPropertyKind, PropertyKey, PropertyKind, SmeltError, Type,
 };
 use oxc::span::GetSpan;
-use smelt_hir::{ErasureReason, RecordMerge};
+use smelt_hir::{AccessorHalf, ErasureReason, RecordMerge};
 use std::collections::HashMap;
 
 /// The key under which an accessor marker (`{ __smelt_get: getter }`, the
@@ -121,8 +121,42 @@ impl ModuleBuilder<'_> {
                     span: object_property.span,
                     field,
                     field_ty,
+                    half: None,
+                    unbound_ty: Some(field_ty),
                 });
                 entries.push((key, placeholder));
+                continue;
+            }
+            if object_property.kind != PropertyKind::Init
+                && let Some((function, field, field_ty)) = self.bound_accessor_field(
+                    object_property,
+                    type_hint,
+                    has_both_accessors(object, object_property),
+                )
+            {
+                let key = self.object_property_key_expr(object_property, body)?;
+                let placeholder = self.method_placeholder(field_ty, object_property.span, body);
+                let is_getter = object_property.kind == PropertyKind::Get;
+                bound_methods.push(super::bound_methods::DeferredMethod {
+                    placeholder,
+                    function,
+                    span: object_property.span,
+                    field,
+                    field_ty,
+                    half: Some(if is_getter {
+                        AccessorHalf::Get
+                    } else {
+                        AccessorHalf::Set
+                    }),
+                    unbound_ty: is_getter.then_some(field_ty),
+                });
+                let kind = if is_getter {
+                    ACCESSOR_GET
+                } else {
+                    ACCESSOR_SET
+                };
+                let marker = self.accessor_marker(body, kind, placeholder, object_property);
+                entries.push((key, marker));
                 continue;
             }
             entries.extend(self.object_property_entry(object_property, type_hint, body)?);
@@ -150,7 +184,10 @@ impl ModuleBuilder<'_> {
         let ty = self.accessor_literal_map_type(ty, type_hint, &entries, body);
         let mut entries = self.record_literal_accessor_entries(ty, entries, body);
         let bound_to_record = matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }))
-            && type_hint == Some(ty);
+            && type_hint.is_some_and(|hint| {
+                hint == ty
+                    || matches!(self.ctx.krate.types.get(hint), Some(Type::Union(arms)) if arms.contains(&ty))
+            });
         let bound_methods = if bound_to_record {
             bound_methods
         } else {
@@ -160,15 +197,29 @@ impl ModuleBuilder<'_> {
             for method in bound_methods {
                 let value = self.function_expression_value(
                     method.function,
-                    Some(method.field_ty),
+                    method.unbound_ty,
                     method.span,
                     body,
                 )?;
-                if let Some(entry) = entries
-                    .iter_mut()
-                    .find(|(_, entry_value)| *entry_value == method.placeholder)
-                {
-                    entry.1 = value;
+                for entry in &mut entries {
+                    if entry.1 == method.placeholder {
+                        entry.1 = value;
+                    } else if let Some(ExprKind::AccessorFunction { function, .. }) =
+                        body.expr_at_mut(entry.1).map(|expr| &mut expr.kind)
+                    {
+                        if *function == method.placeholder {
+                            *function = value;
+                        }
+                    } else if Self::is_accessor_marker(body, entry.1)
+                        && let Some(ExprKind::DictLit(pairs)) =
+                            body.expr_at_mut(entry.1).map(|expr| &mut expr.kind)
+                    {
+                        for (_, function) in pairs {
+                            if *function == method.placeholder {
+                                *function = value;
+                            }
+                        }
+                    }
                 }
             }
             Vec::new()
@@ -315,7 +366,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         ty: smelt_hir::TypeId,
         entries: Vec<(smelt_hir::ExprId, smelt_hir::ExprId)>,
-        body: &Body,
+        body: &mut Body,
     ) -> Vec<(smelt_hir::ExprId, smelt_hir::ExprId)> {
         let Some(Type::Class { name: owner, .. }) = self.ctx.krate.types.get(ty).cloned() else {
             return entries;
@@ -334,7 +385,11 @@ impl ModuleBuilder<'_> {
                         self.ctx.krate.accessor_fields.push((owner, field));
                     }
                 }
-                (key, getter)
+                let slot = Self::expr_ty(body, getter);
+                (
+                    key,
+                    self.accessor_function(AccessorHalf::Get, getter, slot, body),
+                )
             })
             .collect()
     }
@@ -420,6 +475,15 @@ impl ModuleBuilder<'_> {
             .iter()
             .find(|(key, _)| Self::accessor_key(body, *key) == Some(marker))
             .map(|(_, function)| *function)
+    }
+
+    /// Whether `function` is the placeholder of a function bound to its record
+    /// (`expr::bound_methods`).
+    fn is_method_placeholder(body: &Body, function: smelt_hir::ExprId) -> bool {
+        matches!(
+            body.expr_at(function).map(|expr| &expr.kind),
+            Some(ExprKind::MethodPlaceholder)
+        )
     }
 
     /// The accessor marker `{ <marker>: function }` of one `get` or `set`
@@ -534,10 +598,12 @@ impl ModuleBuilder<'_> {
         let mut sources = Vec::new();
         // Which of `sources` are the literal's own properties.
         let mut own = Vec::new();
+        // The type of each spread source, with the properties written after it.
+        let mut spread_types: Vec<(smelt_hir::TypeId, &[ObjectPropertyKind<'_>])> = Vec::new();
         let mut pending_entries = Vec::new();
         let mut erased_spread_requires_unknown_record = false;
 
-        for property in &object.properties {
+        for (position, property) in object.properties.iter().enumerate() {
             match property {
                 ObjectPropertyKind::ObjectProperty(object_property) => {
                     // An accessor is stored in a record of erased values, as
@@ -593,6 +659,10 @@ impl ModuleBuilder<'_> {
                         if hinted { record_ty } else { None },
                     )?;
                     let source_ty = Self::expr_ty(body, source);
+                    spread_types.push((
+                        source_ty,
+                        object.properties.get(position..).unwrap_or_default(),
+                    ));
                     // Unhinted: a record source whose value type differs from
                     // the pieces so far joins them into the erased record
                     // rather than being judged against the first piece.
@@ -661,6 +731,25 @@ impl ModuleBuilder<'_> {
         );
         if !hinted {
             self.note_spread_chunk_join(&sources, &mut chunks, record_ty, &mut heterogeneous, body);
+        }
+        // An object of a declared type joins with each property it stores.
+        if !hinted
+            && !heterogeneous
+            && let Some(&Type::Dict(_, value_ty)) =
+                record_ty.and_then(|record| self.ctx.krate.types.get(record))
+        {
+            heterogeneous = spread_types.iter().any(|(source_ty, later)| {
+                let replaced = later
+                    .iter()
+                    .filter_map(|property| match property {
+                        ObjectPropertyKind::ObjectProperty(written) => {
+                            Some(written.key.static_name()?.into_cow_str()?.into_owned())
+                        }
+                        ObjectPropertyKind::SpreadProperty(_) => None,
+                    })
+                    .collect::<Vec<_>>();
+                self.stores_other_than(*source_ty, value_ty, &replaced)
+            });
         }
         let key_ty = self.ctx.krate.types.intern(Type::String);
         if heterogeneous {
@@ -1506,11 +1595,17 @@ impl ModuleBuilder<'_> {
             let expected = self.class_field_type(candidate, field).ok()?;
             // A getter is stored as the field's accessor, so it fits when it
             // returns exactly the field's type.
-            // A setter cannot be a record field's accessor, which only reads.
-            if Self::accessor_marker_function(body, *value, ACCESSOR_SET).is_some() {
+            // A setter beside it is stored into the same accessor once the
+            // record exists (`expr::bound_methods`), which has to have
+            // deferred it. A setter alone reads as `undefined`, which the
+            // field's type does not have.
+            let getter = Self::accessor_marker_function(body, *value, ACCESSOR_GET);
+            if let Some(setter) = Self::accessor_marker_function(body, *value, ACCESSOR_SET)
+                && (getter.is_none() || !Self::is_method_placeholder(body, setter))
+            {
                 return None;
             }
-            if let Some(getter) = Self::accessor_marker_function(body, *value, ACCESSOR_GET) {
+            if let Some(getter) = getter {
                 let returns_field = matches!(
                     self.ctx.krate.types.get(Self::expr_ty(body, getter)),
                     Some(Type::Function(function)) if function.params.is_empty() && function.return_ty == expected
@@ -1665,4 +1760,21 @@ impl ModuleBuilder<'_> {
         }
         Some(fields)
     }
+}
+
+/// Whether `object` defines `property`, an accessor, with both a getter and a
+/// setter.
+fn has_both_accessors(
+    object: &oxc::ast::ast::ObjectExpression<'_>,
+    property: &oxc::ast::ast::ObjectProperty<'_>,
+) -> bool {
+    let name = property.key.static_name();
+    name.is_some()
+        && object.properties.iter().any(|other| {
+            matches!(other, ObjectPropertyKind::ObjectProperty(other)
+                if other.kind != PropertyKind::Init
+                    && other.kind != property.kind
+                    && !other.computed
+                    && other.key.static_name() == name)
+        })
 }

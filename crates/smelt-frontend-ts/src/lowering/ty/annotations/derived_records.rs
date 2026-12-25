@@ -281,7 +281,7 @@ impl ModuleBuilder<'_> {
         let properties: HashMap<&str, bool> = object
             .properties
             .iter()
-            .map(|property| (property.name.as_str(), property.optional))
+            .map(|property| (property.name.as_str(), property.can_be_absent()))
             .collect();
         let count = properties.len();
         // `Omit<T, K>` has no base-typed lowering while `T` is free, so its

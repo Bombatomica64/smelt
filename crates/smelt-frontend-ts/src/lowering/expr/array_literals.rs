@@ -1,5 +1,6 @@
 //! Array literals: element types, contextual hints and spreads.
 
+use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::js_text::js_str_literal;
 use crate::lowering::{
@@ -82,13 +83,25 @@ impl ModuleBuilder<'_> {
             }
             ArrayExpressionElement::UnaryExpression(unary) => self.unary_expression(unary, body),
             ArrayExpressionElement::TSAsExpression(as_expr) => {
-                self.expression(&as_expr.expression, body)
+                let asserted = self.type_assertion_expression(
+                    &as_expr.expression,
+                    &as_expr.type_annotation,
+                    as_expr.span,
+                    None,
+                    body,
+                )?;
+                // An `unknown` value is converted where the list takes it, and
+                // `null as any` is the `null` it is.
+                let erased =
+                    self.ctx.krate.types.get(Self::expr_ty(body, asserted)) == Some(&Type::Unknown);
+                Ok(match body.expr_at(asserted).map(|expr| &expr.kind) {
+                    Some(&ExprKind::UnknownCast { value, .. }) => value,
+                    Some(&ExprKind::TypeAssert { value }) if erased => value,
+                    _ => asserted,
+                })
             }
             ArrayExpressionElement::TSSatisfiesExpression(satisfies) => {
                 self.expression(&satisfies.expression, body)
-            }
-            ArrayExpressionElement::TSNonNullExpression(non_null) => {
-                self.expression(&non_null.expression, body)
             }
             ArrayExpressionElement::ArrayExpression(array) => {
                 if let [ArrayExpressionElement::SpreadElement(spread)] = array.elements.as_slice() {
@@ -167,7 +180,7 @@ impl ModuleBuilder<'_> {
                 self.new_expression_with_hint(new_expr, body, None)
             }
             ArrayExpressionElement::ComputedMemberExpression(member) => {
-                self.computed_member(member, body)
+                self.computed_member_value(member, None, body)
             }
             ArrayExpressionElement::StaticMemberExpression(member) => {
                 self.static_member(member, body)
@@ -330,10 +343,14 @@ impl ModuleBuilder<'_> {
         // `[[1, 'a'], [2, 'b']]` hinted `SmeltList<(f64, String)>` lowers each
         // inner literal as the `(f64, String)` tuple). Only the homogeneous list
         // element type is propagated; the per-index tuple path above still wins
-        // when the hint is itself a tuple.
-        let list_element_hint = type_hint.and_then(|hint| match self.ctx.krate.types.get(hint) {
-            Some(Type::List(item)) => Some(*item),
-            _ => None,
+        // when the hint is itself a tuple. A slot that can also be absent
+        // (`items?: Item[]`) says the same of the elements.
+        let list_element_hint = type_hint.and_then(|hint| {
+            let (list, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint);
+            match self.ctx.krate.types.get(list) {
+                Some(Type::List(item)) => Some(*item),
+                _ => None,
+            }
         });
         // Several list arms (`A[] | B[]`): TypeScript types each element
         // against the union of their elements, and the literal is a value of
@@ -388,7 +405,10 @@ impl ModuleBuilder<'_> {
                 })
             } else {
                 let item = self.array_element_with_hint(element, body, element_hint)?;
-                self.present_at_slot(item, element_hint, body)
+                // Without a declared element type the list holds what TypeScript
+                // infers, the type the element was asserted to have.
+                let slot = element_hint.unwrap_or_else(|| Self::expr_ty(body, item));
+                self.present_at_slot(item, Some(slot), body)
             };
             items.push(item);
         }
@@ -550,6 +570,13 @@ impl ModuleBuilder<'_> {
             // instance at the element type's, as a declaration's slot would.
             ArrayExpressionElement::NewExpression(new_expr) => {
                 self.new_expression_with_hint(new_expr, body, type_hint)?
+            }
+            // `[Object.freeze({ .. })]`: see `object_integrity_call_with_hint`.
+            ArrayExpressionElement::CallExpression(call) => {
+                match self.object_integrity_call_with_hint(call, type_hint, body)? {
+                    Some(object) => object,
+                    None => self.array_element(element, body)?,
+                }
             }
             _ => self.array_element(element, body)?,
         };

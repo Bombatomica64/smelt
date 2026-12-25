@@ -79,10 +79,10 @@ fn union_use_site_erases_a_parameter_its_item_does_not_declare() {
         "the evaluator declares no `T`, so its union return erases it: {signature}"
     );
     let pick = emitted_function_body(&source, "fn pick(");
-    let signature = pick.lines().next().unwrap_or_default();
+    let picked = pick.lines().next().unwrap_or_default();
     assert!(
-        signature.contains("<SmeltUnknown>") && !signature.contains("<T>"),
-        "a callable type's own `<T>` is bound by no Rust item: {signature}"
+        picked.contains("<SmeltUnknown>") && !picked.contains("<T>"),
+        "a callable type's own `<T>` is bound by no Rust item: {picked}"
     );
 }
 

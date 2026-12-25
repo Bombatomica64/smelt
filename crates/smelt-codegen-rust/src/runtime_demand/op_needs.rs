@@ -793,7 +793,9 @@ impl RuntimeDemand {
             | Rvalue::GlobalSet { .. }
             | Rvalue::GlobalTextPush { .. }
             | Rvalue::Await(..)
-            | Rvalue::MethodPlaceholder => {}
+            | Rvalue::MethodPlaceholder
+            | Rvalue::AccessorFunction { .. }
+            | Rvalue::AccessorSet { .. } => {}
         }
     }
 }

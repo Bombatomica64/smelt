@@ -312,6 +312,15 @@ pub struct RecordReadFacts {
     /// The values a type assertion (`x!`, `x as T`) types as present although
     /// `x` may be absent. An assertion does nothing at run time.
     pub asserted_present: HashSet<SourceSpan>,
+    /// The reads of a list element or a record entry a type assertion types as
+    /// present, by their own span.
+    pub asserted_reads: HashSet<SourceSpan>,
+    /// The declarations of the `number` locals given an asserted read: a missing
+    /// one is the number hole.
+    pub hole_locals: HashSet<SourceSpan>,
+    /// The declarations of the assertion views (`const view = erased as T`),
+    /// with the asserted type; see `lowering::assertion_views`.
+    pub assertion_views: HashMap<SourceSpan, TypeId>,
     /// The expressions used where JavaScript needs an object.
     pub object_positions: HashMap<SourceSpan, ObjectPosition>,
 }
@@ -330,6 +339,9 @@ pub enum ObjectUse {
     Destructure,
     /// `key in x`, with the key when the source spells it.
     Contains(Option<String>),
+    /// `f(x)`, `return x`, `{ name: x }`: `x`, asserted present, is handed on
+    /// where its type is required. Holds the source of `x`.
+    HandOver(String),
     /// Any other, whose message does not name the value.
     Other(String),
 }
@@ -354,6 +366,7 @@ impl ObjectUse {
                 format!("Cannot use 'in' operator to search for '{key}' in {value}")
             }
             Self::Contains(None) => format!("Cannot use 'in' operator to search in {value}"),
+            Self::HandOver(source) => format!("{source} is {value} where a value is required"),
             Self::Other(message) => message.clone(),
         }
     }
@@ -477,6 +490,9 @@ pub struct HirCtx {
     /// (`crate::program_facts`, decision F), decided once over every module before
     /// any is lowered ([`Self::decide_own_method_fields`]).
     own_method_fields: crate::OwnMethodFields,
+    /// The abstract members subclasses answer another way than they are
+    /// declared, decided with [`Self::own_method_fields`].
+    abstract_members: crate::AbstractMembers,
     /// The program-wide facts of decision G (type-only brands of a class
     /// intersection, `crate::program_facts`), decided once over every
     /// module before any is lowered ([`Self::decide_own_method_fields`]).
@@ -576,7 +592,7 @@ pub struct HirCtx {
     /// `class_type_params`. A `new C(..)` lowered while `C` is still pending
     /// (inside its own body, or earlier in an import cycle) types its
     /// arguments from these.
-    pub class_constructor_params: HashMap<smelt_hir::Symbol, Vec<TypeId>>,
+    pub class_constructor_params: HashMap<smelt_hir::Symbol, crate::lowering::DeclaredParams>,
     /// The class each class names in its `extends` clause, and the type arguments
     /// it gives it, recorded with its members before any class lowers.
     pub class_bases: HashMap<smelt_hir::Symbol, (smelt_hir::Symbol, Vec<TypeId>)>,
@@ -712,8 +728,8 @@ pub struct HirCtx {
     /// rejects as two classes of one name; ts-pattern's
     /// `class A` in a test callback and at the top of another test file).
     pub top_level_type_names: HashSet<String>,
-    /// Every member name a class, interface or object type of a lowered module
-    /// declares, the cheap first question of "does the receiver own this call".
+    /// Every member name a class, interface, object type or object literal of a
+    /// lowered module declares, the cheap first question of "does the receiver own this call".
     pub declared_member_names: HashSet<String>,
     /// The member names some module of the crate answers with a getter. Every
     /// module's are known before any is lowered, so a read through an interface
@@ -883,6 +899,7 @@ impl HirCtx {
             exported_literals: crate::lowering::ExportedLiterals::default(),
             record_reads: RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
+            abstract_members: crate::AbstractMembers::default(),
             type_only_brands: crate::TypeOnlyBrands::default(),
             absent_frame_fields: HashSet::new(),
             item_predicates: HashMap::new(),
@@ -993,11 +1010,13 @@ impl HirCtx {
         facts: Option<&smelt_ts_model::TsTypeFacts>,
     ) {
         self.own_method_fields = crate::analyze_own_method_fields(sources, facts);
+        self.abstract_members = crate::analyze_abstract_members(sources, facts);
         self.type_only_brands = crate::analyze_type_only_brands(sources, facts);
     }
 
     /// Rewrites the fields of `program` (declared in `path`) that lower as
-    /// methods into methods at the same spans, before lowering.
+    /// methods into methods at the same spans, and the abstract members a
+    /// subclass answers another way, before lowering.
     pub(crate) fn rewrite_own_method_fields<'a>(
         &self,
         program: &mut oxc::ast::ast::Program<'a>,
@@ -1005,6 +1024,7 @@ impl HirCtx {
         path: &str,
     ) {
         self.own_method_fields.rewrite(program, allocator, path);
+        self.abstract_members.rewrite(program, allocator, path);
     }
 
     /// Whether the member declared at `start` in `path` is an arrow field

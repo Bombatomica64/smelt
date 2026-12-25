@@ -916,10 +916,12 @@ impl ModuleBuilder<'_> {
         let tested = read(body);
         let cond = self.is_present_test(tested, span, body);
         let held = read(body);
+        // This assertion is not one the source wrote at `span`: looked behind
+        // like that one (`Self::absence_kept`), it would be optional again.
         let present = body.push_expr(Expr {
             kind: ExprKind::TypeAssert { value: held },
             ty: inner,
-            span,
+            span: smelt_hir::Span::new(span.file, span.start, span.start),
         });
         let converted = then(self, present, body);
         let then_expr = self.text_of(converted, span, body);
