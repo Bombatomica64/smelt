@@ -11,5 +11,11 @@ import difflib
 for path in found['changed'][:3]:
     a, b = (o[path].decode(errors='replace').splitlines() for o in out)
     print(path, *[line[:300] for line in list(difflib.unified_diff(a, b, lineterm='', n=0))[:60]], sep='\n')
+import json
+def erased(node):
+    if isinstance(node, dict): return (node.get('erased') if isinstance(node.get('erased'), int) else 0) + sum(erased(v) for v in node.values())
+    return sum(erased(v) for v in node) if isinstance(node, list) else 0
+print('ERASED', lib, [sum(erased(json.loads(t)) for p, t in o.items() if str(p).endswith('smelt-typedness.json')) for o in out])
+print('LINES', lib, [sum(t.count(b'\n') for t in o.values()) for o in out])
 print('RESULT', lib, len(out[0]), 'files', {k: len(v) for k, v in found.items()})
 sys.exit(any(found.values()))

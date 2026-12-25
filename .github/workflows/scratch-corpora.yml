@@ -20,12 +20,12 @@ jobs:
           path: tools
       - uses: actions/checkout@v6
         with:
-          ref: scratch/getter-reads
+          ref: scratch/record-getters
           path: code
       - run: |
           cp -a code/. . && rm -rf code
           . tools/scratch/corpora/runs
-          gh run download $BASE -R $GITHUB_REPOSITORY -n bin-base -D bins/base
+          gh run download $BASE -R $GITHUB_REPOSITORY -n ${BASE_NAME:-bin-base} -D bins/base
           gh run download $MINE -R $GITHUB_REPOSITORY -n bin-h -D bins/mine
         env:
           GH_TOKEN: ${{ github.token }}
