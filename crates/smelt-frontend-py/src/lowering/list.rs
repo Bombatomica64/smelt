@@ -965,6 +965,16 @@ impl ModuleBuilder<'_> {
             Some(received_tys) if !has_variadics && (required..function.params.len()).contains(&received_tys.len()) => received_tys.len(),
             _ => function.params.len(),
         };
+        let name = match self.item_ref(item) {
+            Item::Function(declared) => self.ctx.krate.symbols.get(declared.name).map(str::to_owned),
+            _ => None,
+        };
+        // A decorated function is the value its decorators answered.
+        if arity == function.params.len()
+            && let Some(decorated) = name.as_deref().map(|written| format!("{DECORATED_PREFIX}{written}")).filter(|decorated| self.items.contains_key(decorated))
+        {
+            return self.identifier_expression(&decorated, TextRange::default(), body);
+        }
         let param_tys: Vec<TypeId> = function.params.iter().map(|param| self.instantiate(*param, &instantiation)).collect();
         let return_ty = self.instantiate(function.return_ty, &instantiation);
         let (own_tys, defaulted_tys) = param_tys.split_at(arity);
@@ -998,6 +1008,7 @@ impl ModuleBuilder<'_> {
             is_async: false,
             may_throw: function.may_throw,
         }));
+        let name = name.map(|written| self.intern_name(written_function_name(&written)));
         Ok(body.push_expr(HirExpr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
                 params,
@@ -1006,7 +1017,7 @@ impl ModuleBuilder<'_> {
                 return_ty,
                 captures: Vec::new(),
                 body: body_id,
-                name: None,
+                name,
                 length: None,
                 function_item: Some(item),
                 this_binding: smelt_hir::ClosureThis::Own,

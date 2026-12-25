@@ -339,6 +339,7 @@ impl ModuleBuilder<'_> {
         closure_body.blocks[0].tail = Some(returned);
         let body_id = self.ctx.krate.push_body(closure_body);
         let expr = self.closure_expression(closure_params, captures, (body_id, return_ty, false), body);
+        self.name_closure(expr, "<lambda>", body);
         Ok(LoweredClosure { expr, return_ty })
     }
 
@@ -401,6 +402,15 @@ impl ModuleBuilder<'_> {
             ty,
             span,
         })
+    }
+
+    /// Give the closure `expr` its `__name__`.
+    fn name_closure(&mut self, expr: smelt_hir::ExprId, name: &str, body: &mut Body) {
+        let symbol = self.intern_name(name);
+        let index = usize::try_from(expr.0).unwrap_or(usize::MAX);
+        if let Some(ExprKind::Closure(closure)) = body.exprs.get_mut(index).map(|value| &mut value.kind) {
+            closure.name = Some(symbol);
+        }
     }
 
     /// How calls pack for the callables a closure captures. A default is a

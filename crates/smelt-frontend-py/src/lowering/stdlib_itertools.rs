@@ -913,7 +913,7 @@ impl ModuleBuilder<'_> {
         self.generator_template(&outer_source, &params, pair_ty, range, body, |this, adapter| {
             let grouper = this.generator_template_closure(&group_source, &group_specs, item_ty, range, adapter)?;
             let grouper_ty = Self::expr_ty(adapter, grouper);
-            let callback = LocalCallback { defaults: vec![None; group_specs.len()], vararg: None, kwarg: None };
+            let callback = LocalCallback { names: Vec::new(), defaults: vec![None; group_specs.len()], vararg: None, kwarg: None };
             let root = adapter.root;
             this.bind_callable_local("__smelt_grouper", grouper, grouper_ty, callback, (span, adapter, root));
             Ok(())

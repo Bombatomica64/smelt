@@ -16,7 +16,9 @@
 //   class of what it holds when it runs, and so does an exception an `except`
 //   clause of several classes caught.
 //
-// `C.__name__` of a class is its name.
+// `C.__name__` of a class is its name. `f.__name__` of a function is the name
+// of its `def`, `<lambda>`, or with `functools.wraps(g)` the name of `g`
+// (`ExprKind::FunctionName`).
 //
 // `x` is evaluated once (bound to a temporary unless it is a local). Any other
 // static type (a union, a callable) is refused.
@@ -51,7 +53,7 @@ impl ModuleBuilder<'_> {
                 subject
             }
             Expr::Attribute(class_attr) if class_attr.attr.as_str() == "__class__" => class_attr.value.as_ref(),
-            _ => return Ok(None),
+            other => return self.function_name_read(other, attr, body),
         };
         let span = self.span(attr.range);
         let str_ty = self.intern_type(Type::PyStr);
@@ -137,5 +139,19 @@ impl ModuleBuilder<'_> {
             chain = body.push_expr(HirExpr { kind: ExprKind::Conditional { cond, then_expr: named, else_expr: chain }, ty: str_ty, span });
         }
         chain
+    }
+
+    /// `f.__name__` of a function, or `None` when `subject` is not one.
+    fn function_name_read(&mut self, subject: &Expr, attr: &ruff_python_ast::ExprAttribute, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        // An import of a module is no value.
+        if matches!(subject, Expr::Name(name) if !self.scope.locals.contains_key(name.id.as_str()) && !self.items.contains_key(name.id.as_str())) {
+            return Ok(None);
+        }
+        let operand = self.function_named(subject, body)?;
+        if !matches!(self.ctx.krate.types.get(Self::expr_ty(body, operand)), Some(Type::Function(_))) {
+            return Ok(None);
+        }
+        let ty = self.intern_type(Type::PyStr);
+        Ok(Some(body.push_expr(HirExpr { kind: ExprKind::FunctionName { operand }, ty, span: self.span(attr.range) })))
     }
 }

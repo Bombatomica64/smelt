@@ -283,7 +283,7 @@ impl ModuleBuilder<'_> {
 
             // Nested functions become local closure values when their
             // signature and body can be represented by the closure IR.
-            Stmt::FunctionDef(f) => self.nested_function_closure(f, body, block),
+            Stmt::FunctionDef(f) => self.nested_function(f, body, block),
             Stmt::ClassDef(c) => Err(SmeltError::unsupported(
                 self.span(c.range),
                 "nested class definitions are not yet supported",
@@ -567,6 +567,7 @@ impl ModuleBuilder<'_> {
         let mut defaults = self.lambda_defaults(lambda, body)?;
         defaults.resize(function.params.len(), None);
         let callback = LocalCallback {
+            names: lambda.parameters.iter().flat_map(|parameters| parameters.iter()).map(|param| param.name().to_string()).collect(),
             defaults,
             vararg: Self::lambda_vararg_metadata(lambda, &function.params, &self.ctx.krate.types),
             kwarg: Self::lambda_kwarg_metadata(lambda, &function.params, &self.ctx.krate.types),

@@ -359,6 +359,9 @@ struct GeneratorScope {
 /// type alone cannot say about a lambda or nested `def` bound to that name.
 #[derive(Debug, Clone)]
 struct LocalCallback {
+    /// The name of each parameter, for calls that pass it by keyword; empty
+    /// where the source gives none.
+    names: Vec<String>,
     /// Default argument expressions in source order, in the defining body.
     defaults: Vec<Option<smelt_hir::ExprId>>,
     /// Positional vararg metadata when the source closure uses `*args`.

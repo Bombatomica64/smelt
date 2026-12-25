@@ -100,6 +100,34 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// Emit `function` with the name of `source` ([`Rvalue::FunctionNamedAs`]),
+    /// recorded for its allocation in a program that reads function names.
+    pub(super) fn function_named_as_expr(
+        &self,
+        function: &Operand,
+        source: &Operand,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let value = self.operand_expr(function)?;
+        if !self.context.demand().has(Need::FunctionNames)
+            || !self.is_shared_function_type(dest_ty)?
+        {
+            return Ok(value);
+        }
+        let name = match self.static_function_name(source)? {
+            Some(name) => RustExpr::string_literal(&name),
+            None => match self.dynamic_function_name_expr(source)? {
+                Some(read) => read,
+                None => return Ok(value),
+            },
+        };
+        Ok(RustExpr::atom(format!(
+            "smelt_named_function({value}, {name})",
+            value = value.delimited(),
+            name = name.delimited()
+        )))
+    }
+
     /// The run-time name of a typed function value whose closure is not
     /// statically known (a parameter, a list element, a reassigned field): the
     /// name its creation registered (`smelt_typed_function_name`, see

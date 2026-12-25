@@ -14,6 +14,9 @@
 // function's signature, so calls keep their keywords and defaults, and a call
 // in the body goes through the decorator, as in Python.
 //
+// A method is the same with a function of its instance, applied after the
+// class, that the method of the class calls.
+//
 // A decorator without types, or one the program does not write, is run when
 // the program is built (`lowering/specialization.rs`).
 
@@ -208,6 +211,49 @@ fn positional_parameter(name: &str, annotation: Expr) -> ruff_python_ast::Parame
     }
 }
 
+/// The functions of the module-level `stmt` whose decorators the program
+/// types: itself, or the methods of the class it is.
+fn typed_decorated<'a>(stmt: &'a Stmt, functions: &ModuleFunctions) -> Vec<&'a StmtFunctionDef> {
+    match stmt {
+        Stmt::FunctionDef(function) if has_typed_decorators(function, functions) => vec![function],
+        Stmt::ClassDef(class) => class
+            .body
+            .iter()
+            .filter_map(|member| match member {
+                Stmt::FunctionDef(method) if method_function(class, method).is_some_and(|function| has_typed_decorators(&function, functions)) => Some(method),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The method `method` of `class` as a function of its instance, which is what
+/// its decorators take. `None` for a class with type parameters, and for a
+/// method whose body depends on where it stands (`super()`, `self.__x`).
+fn method_function(class: &ruff_python_ast::StmtClassDef, method: &StmtFunctionDef) -> Option<StmtFunctionDef> {
+    let is_generic = class.type_params.is_some() || class.bases().iter().any(Expr::is_subscript_expr);
+    if method.decorator_list.is_empty() || is_generic || depends_on_its_class(method) {
+        return None;
+    }
+    let mut function = method.clone();
+    function.name.id = format!("{}{METHOD_OF}{}", method.name, class.name).into();
+    let parameters = function.parameters.as_mut();
+    let receiver = parameters.posonlyargs.first_mut().or_else(|| parameters.args.first_mut())?;
+    receiver.parameter.annotation = Some(Box::new(name_expr(class.name.as_str(), receiver.range)));
+    Some(function)
+}
+
+/// Whether the body of `method` means something else outside its class.
+fn depends_on_its_class(method: &StmtFunctionDef) -> bool {
+    let is_private = |name: &str| name.starts_with("__") && !name.ends_with("__");
+    ruff_python_ast::helpers::any_over_body(&method.body, |expr| match expr {
+        Expr::Name(name) => matches!(name.id.as_str(), "super" | "__class__") || is_private(name.id.as_str()),
+        Expr::Attribute(attribute) => is_private(attribute.attr.as_str()),
+        _ => false,
+    })
+}
+
 /// `source` without the decorators that lower as ordinary code, for the check
 /// of what has to run when the program is built. Every other character keeps
 /// its place.
@@ -219,18 +265,39 @@ pub fn without_typed_decorators(source: &str) -> String {
     let body = &parsed.syntax().body;
     let functions = undecorated_functions(body);
     let mut kept = source.to_owned();
-    for stmt in body {
-        if let Stmt::FunctionDef(function) = stmt
-            && has_typed_decorators(function, &functions)
-        {
-            for decorator in &function.decorator_list {
-                let range = std::ops::Range::<usize>::from(decorator.range);
-                let blank = source.get(range.clone()).unwrap_or_default().chars().map(|character| if character == '\n' { "\n".to_owned() } else { " ".repeat(character.len_utf8()) }).collect::<String>();
-                kept.replace_range(range, &blank);
-            }
-        }
+    let mut nested = NestedDecorators::default();
+    ruff_python_ast::visitor::Visitor::visit_body(&mut nested, body);
+    let typed = body.iter().flat_map(|stmt| typed_decorated(stmt, &functions)).flat_map(|function| &function.decorator_list).map(|decorator| decorator.range);
+    for decorator in typed.chain(nested.ranges) {
+        let range = std::ops::Range::<usize>::from(decorator);
+        let blank = source.get(range.clone()).unwrap_or_default().chars().map(|character| if character == '\n' { "\n".to_owned() } else { " ".repeat(character.len_utf8()) }).collect::<String>();
+        kept.replace_range(range, &blank);
     }
     kept
+}
+
+/// The decorators of functions declared inside functions. Each runs when the
+/// function around it does, never while the module is defined.
+#[derive(Default)]
+struct NestedDecorators {
+    /// Where each stands.
+    ranges: Vec<TextRange>,
+    /// Whether the walk is inside a function.
+    is_nested: bool,
+}
+
+impl<'a> ruff_python_ast::visitor::Visitor<'a> for NestedDecorators {
+    fn visit_stmt(&mut self, stmt: &'a Stmt) {
+        let outer = self.is_nested;
+        if let Stmt::FunctionDef(function) = stmt {
+            if outer {
+                self.ranges.extend(function.decorator_list.iter().map(|decorator| decorator.range));
+            }
+            self.is_nested = true;
+        }
+        ruff_python_ast::visitor::walk_stmt(self, stmt);
+        self.is_nested = outer;
+    }
 }
 
 /// The module-level functions among `body` that no decorator replaces.
@@ -243,27 +310,89 @@ fn undecorated_functions(body: &[Stmt]) -> ModuleFunctions {
         .collect()
 }
 
+/// The name the program gives the function that is lowered as `name`.
+fn written_function_name(name: &str) -> &str {
+    let own = name.strip_prefix(UNDECORATED_PREFIX).unwrap_or(name);
+    own.split_once(METHOD_OF).map_or(own, |(method, _)| method)
+}
+
+/// The expression `@a` and `@b` over the function `inner` are: `a(b(inner))`.
+fn decorators_applied(function: &StmtFunctionDef, inner: Expr) -> Expr {
+    function.decorator_list.iter().rev().fold(inner, |value, decorator| {
+        let mut call = synthesized_expression("f(x)", decorator.expression.range());
+        if let Some(Expr::Call(applied)) = call.as_mut() {
+            applied.func = Box::new(decorator.expression.clone());
+            applied.arguments.args = [value].into_iter().collect();
+        }
+        call.unwrap_or_else(|| decorator.expression.clone())
+    })
+}
+
+/// `function` without its decorators, under the name they take it by.
+fn undecorated_function(function: &StmtFunctionDef) -> StmtFunctionDef {
+    let mut undecorated = function.clone();
+    undecorated.decorator_list = Vec::new().into_iter().collect();
+    undecorated.name.id = format!("{UNDECORATED_PREFIX}{}", function.name).into();
+    undecorated
+}
+
+/// `f = d(f)` for a function whose decorated type only the call says.
+fn decorated_assignment(function: &StmtFunctionDef) -> Vec<Stmt> {
+    let undecorated = undecorated_function(function);
+    let mut stmts = synthesized_statements(&format!("{} = None", function.name), function.range);
+    if let [Stmt::Assign(assign)] = stmts.as_mut_slice() {
+        assign.value = Box::new(decorators_applied(function, name_expr(undecorated.name.as_str(), function.range)));
+    }
+    stmts.insert(0, Stmt::FunctionDef(undecorated));
+    stmts
+}
+
 impl ModuleBuilder<'_> {
     /// The module with each function whose decorators the program types
     /// rewritten, or `None` when there is none.
     fn decorated_module(&mut self, module: &ModModule) -> Option<ModModule> {
-        // What such a decorator prints, it prints when the program runs.
-        for stmt in &module.body {
-            if let (Stmt::FunctionDef(function), Some(specialization)) = (stmt, self.specialization.as_mut())
-                && has_typed_decorators(function, &self.generic_functions)
-            {
-                specialization.outputs.retain(|output| !output.offset.is_some_and(|offset| function.range.contains(offset.into())));
-            }
-        }
-        if !module.body.iter().any(|stmt| matches!(stmt, Stmt::FunctionDef(function) if has_typed_decorators(function, &self.generic_functions))) {
+        let decorated = module.body.iter().flat_map(|stmt| typed_decorated(stmt, &self.generic_functions)).map(|function| function.range).collect::<Vec<_>>();
+        if decorated.is_empty() {
             return None;
+        }
+        // What such a decorator prints, it prints when the program runs.
+        if let Some(specialization) = self.specialization.as_mut() {
+            specialization.outputs.retain(|output| !output.offset.is_some_and(|offset| decorated.iter().any(|range| range.contains(offset.into()))));
         }
         let mut rewritten = module.clone();
         rewritten.body = module.body.iter().flat_map(|stmt| match stmt {
             Stmt::FunctionDef(function) if has_typed_decorators(function, &self.generic_functions) => self.decorated_function(function),
+            Stmt::ClassDef(class) => self.decorated_methods(class),
             other => vec![other.clone()],
         }).collect();
         Some(rewritten)
+    }
+
+    /// The statements that `class` with its decorated methods is: the class,
+    /// whose methods call what the decorators answered, and after it each
+    /// method as a function with its decorators applied.
+    fn decorated_methods(&self, class: &ruff_python_ast::StmtClassDef) -> Vec<Stmt> {
+        let mut rewritten = class.clone();
+        let mut after = Vec::new();
+        for stmt in &mut rewritten.body {
+            let Stmt::FunctionDef(method) = stmt else {
+                continue;
+            };
+            let Some(function) = method_function(class, method).filter(|function| has_typed_decorators(function, &self.generic_functions)) else {
+                continue;
+            };
+            let mut stmts = self.decorated_function(&function);
+            if let Some(Stmt::FunctionDef(mut forward)) = stmts.pop() {
+                forward.name.id = method.name.id.clone();
+                if let Some(receiver) = forward.parameters.posonlyargs.first_mut().or_else(|| forward.parameters.args.first_mut()) {
+                    receiver.parameter.annotation = None;
+                }
+                *method = forward;
+            }
+            after.extend(stmts);
+        }
+        after.insert(0, Stmt::ClassDef(rewritten));
+        after
     }
 
     /// The statements that `function` with its decorators is.
@@ -273,20 +402,11 @@ impl ModuleBuilder<'_> {
         let Some(last) = steps.last() else {
             return vec![Stmt::FunctionDef(function.clone())];
         };
-        let mut undecorated = function.clone();
-        undecorated.decorator_list = Vec::new().into_iter().collect();
-        undecorated.name.id = format!("__smelt_undecorated_{name}").into();
+        let undecorated = undecorated_function(function);
         let range = function.decorator_list.first().map_or(function.range, |decorator| decorator.expression.range());
-        let value = function.decorator_list.iter().rev().fold(name_expr(undecorated.name.as_str(), range), |inner, decorator| {
-            let mut call = synthesized_expression("f(x)", decorator.expression.range());
-            if let Some(Expr::Call(applied)) = call.as_mut() {
-                applied.func = Box::new(decorator.expression.clone());
-                applied.arguments.args = [inner].into_iter().collect();
-            }
-            call.unwrap_or_else(|| decorator.expression.clone())
-        });
+        let value = decorators_applied(function, name_expr(undecorated.name.as_str(), range));
         let mut stmts = synthesized_statements(
-            &format!("__smelt_decorated_{name}: {SYNTHESIZED_CALLABLE}[[], None] = None\n{}def {name}(): return {}__smelt_decorated_{name}()", if last.is_async { "async " } else { "" }, if last.is_async { "await " } else { "" }),
+            &format!("{DECORATED_PREFIX}{name}: {SYNTHESIZED_CALLABLE}[[], None] = None\n{}def {name}(): return {}{DECORATED_PREFIX}{name}()", if last.is_async { "async " } else { "" }, if last.is_async { "await " } else { "" }),
             range,
         );
         if let [Stmt::AnnAssign(assign), Stmt::FunctionDef(forward)] = stmts.as_mut_slice() {
@@ -352,6 +472,13 @@ impl DecoratedSignature {
     }
 }
 
+/// What the name of a function before its decorators starts with.
+const UNDECORATED_PREFIX: &str = "__smelt_undecorated_";
+/// What the name of a function's value after its decorators starts with.
+const DECORATED_PREFIX: &str = "__smelt_decorated_";
+/// What separates a method's name from its class in the name of the function
+/// it is before its decorators.
+const METHOD_OF: &str = "__smelt_of_";
 /// `Callable`, whatever the module calls it, in an annotation Smelt writes.
 const SYNTHESIZED_CALLABLE: &str = "__smelt_callable";
 /// `Awaitable` in an annotation Smelt writes.

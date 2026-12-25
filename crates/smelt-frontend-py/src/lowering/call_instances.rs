@@ -362,8 +362,9 @@ impl ModuleBuilder<'_> {
         if let Some(&local) = self.scope.locals.get(name.id.as_str()) {
             let callback = self.scope.local_callbacks.get(name.id.as_str());
             let variadics = callback.map(|known| FunctionVariadics { vararg: known.vararg, kwarg: known.kwarg });
+            let names = callback.map_or(&[][..], |known| known.names.as_slice());
             let ty = Self::local_ty(body, local);
-            return Some((self.packed_of(ty, &[], variadics), ty));
+            return Some((self.packed_of(ty, names, variadics), ty));
         }
         let Item::Function(function) = self.item_ref(*self.items.get(name.id.as_str())?) else {
             return None;

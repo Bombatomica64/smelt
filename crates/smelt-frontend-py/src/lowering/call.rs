@@ -1105,13 +1105,14 @@ impl ModuleBuilder<'_> {
             .map_or_else(|| vec![None; function.params.len()], |callback| {
                 callback.defaults.clone()
             });
+        let names = callback_meta.as_ref().map(|callback| callback.names.as_slice()).filter(|names| names.len() == function.params.len());
         let callee = self.identifier_expression(name, call.func.range(), body)?;
         let args = self.callable_call_args(
             call,
             body,
             &CallableCallSignature {
                 params: &function.params,
-                param_names: None,
+                param_names: names,
                 vararg: callback_meta.as_ref().and_then(|callback| callback.vararg),
                 kwarg: callback_meta.as_ref().and_then(|callback| callback.kwarg),
                 defaults: &defaults,

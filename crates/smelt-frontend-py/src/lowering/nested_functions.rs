@@ -94,7 +94,8 @@ impl ModuleBuilder<'_> {
             let closure = PythonClosure { params: &signature.params, names: signature.names, packed_rest: None, body: value, expected_return: None, span };
             let lowered = self.python_closure(&closure, body)?;
             let ty = Self::expr_ty(body, lowered.expr);
-            self.bind_callable_local(func.name.as_str(), lowered.expr, ty, signature.callback, (span, body, block));
+            let value = self.named_function_value(lowered.expr, func, body)?;
+            self.bind_callable_local(func.name.as_str(), value, ty, signature.callback, (span, body, block));
             return Ok(());
         }
         let result = self.nested_result(func)?;
@@ -103,10 +104,75 @@ impl ModuleBuilder<'_> {
         let known = self.scope.locals.get(name).copied().filter(|local| Self::local_ty(body, *local) == ty);
         let local = known.unwrap_or_else(|| self.nested_local(name, ty, span, body));
         self.scope.local_callbacks.insert(name.to_owned(), signature.callback.clone());
-        let value = self.nested_statements_closure(func, &signature, &result, body)?;
+        let closure = self.nested_statements_closure(func, &signature, &result, body)?;
+        let value = self.named_function_value(closure, func, body)?;
         let pat = body.push_pattern(HirPattern::Binding(local));
         body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
         Ok(())
+    }
+
+    /// Lower a nested `def`: with decorators of the program, the statements
+    /// that `@d` over `def f` is, `f = d(f)`.
+    fn nested_function(&mut self, func: &StmtFunctionDef, body: &mut Body, block: smelt_hir::BlockId) -> Result<(), SmeltError> {
+        let mut applied = func.clone();
+        applied.decorator_list = func.decorator_list.iter().filter(|decorator| self.is_program_decorator(&decorator.expression)).cloned().collect();
+        if applied.decorator_list.is_empty() {
+            return self.nested_function_closure(func, body, block);
+        }
+        // `@wraps` names the undecorated function.
+        let kept = func.decorator_list.iter().filter(|decorator| self.wrapped_function(&decorator.expression).is_some()).cloned().collect::<Vec<_>>();
+        let mut stmts = if has_typed_decorators(&applied, &self.generic_functions) {
+            self.decorated_function(&applied)
+        } else {
+            decorated_assignment(&applied)
+        };
+        if let Some(Stmt::FunctionDef(undecorated)) = stmts.first_mut() {
+            undecorated.decorator_list = kept.into_iter().collect();
+        }
+        stmts.iter().try_for_each(|stmt| self.statement_in_block(stmt, body, block))
+    }
+
+    /// Whether the decorator `expr` is a function of the program, or a call of
+    /// one.
+    fn is_program_decorator(&self, expr: &Expr) -> bool {
+        match expr {
+            Expr::Call(call) => self.is_program_decorator(&call.func),
+            Expr::Name(name) => self.scope.locals.contains_key(name.id.as_str()) || self.items.contains_key(name.id.as_str()) || self.generic_functions.contains_key(name.id.as_str()),
+            _ => false,
+        }
+    }
+
+    /// `f` of the decorator `functools.wraps(f)`.
+    fn wrapped_function<'e>(&self, decorator: &'e Expr) -> Option<&'e Expr> {
+        match decorator {
+            Expr::Call(call) if self.qualified_callee(call).as_deref() == Some("functools.wraps") => call.arguments.args.first(),
+            _ => None,
+        }
+    }
+
+    /// The closure of the nested `func` with its `__name__`: its own, or with
+    /// `@functools.wraps(f)` that of `f`.
+    fn named_function_value(&mut self, closure: smelt_hir::ExprId, func: &StmtFunctionDef, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let Some(wrapped) = func.decorator_list.iter().find_map(|decorator| self.wrapped_function(&decorator.expression)).cloned() else {
+            self.name_closure(closure, written_function_name(func.name.as_str()), body);
+            return Ok(closure);
+        };
+        let source = self.function_named(&wrapped, body)?;
+        let (ty, span) = (Self::expr_ty(body, closure), Self::expr_span(body, closure));
+        Ok(body.push_expr(HirExpr { kind: ExprKind::FunctionNamedAs { function: closure, source }, ty, span }))
+    }
+
+    /// The function value that `expr` is, for a read of its name. A decorated
+    /// function is what its decorators answered.
+    fn function_named(&mut self, expr: &Expr, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Expr::Name(name) = expr {
+            let decorated = format!("{DECORATED_PREFIX}{}", name.id);
+            if self.scope.locals.contains_key(&decorated) || self.items.contains_key(&decorated) {
+                return self.identifier_expression(&decorated, name.range, body);
+            }
+        }
+        let value = self.expression(expr, body)?;
+        self.function_value(value, None, body)
     }
 
     /// Declare the local `name` that a nested `def` binds.
@@ -171,7 +237,7 @@ impl ModuleBuilder<'_> {
 
     /// The parameters of a nested `def`, without the values of its defaults.
     fn nested_signature<'f>(&mut self, func: &'f StmtFunctionDef) -> Result<NestedSignature<'f>, SmeltError> {
-        let mut signature = NestedSignature { params: Vec::new(), names: Vec::new(), callback: LocalCallback { defaults: Vec::new(), vararg: None, kwarg: None } };
+        let mut signature = NestedSignature { params: Vec::new(), names: Vec::new(), callback: LocalCallback { names: Vec::new(), defaults: Vec::new(), vararg: None, kwarg: None } };
         for param in func.parameters.iter_non_variadic_params() {
             let ty = self.nested_param_ty(&param.parameter)?;
             signature.params.push(ty);
@@ -191,6 +257,7 @@ impl ModuleBuilder<'_> {
             signature.names.push(Some(kwarg.name.as_str()));
         }
         signature.callback.defaults.resize(signature.params.len(), None);
+        signature.callback.names = signature.names.iter().map(|name| name.unwrap_or_default().to_owned()).collect();
         Ok(signature)
     }
 
