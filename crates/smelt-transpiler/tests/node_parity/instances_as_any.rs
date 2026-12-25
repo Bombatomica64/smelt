@@ -67,3 +67,23 @@ fn dictionary_through_any() -> TestResult {
 fn untyped_delete_reaches_instance() -> TestResult {
     verified_program("untyped_delete_reaches_instance", &[]).map(drop)
 }
+
+/// `Reflect.deleteProperty` of an untyped, typed, listed and proxied object,
+/// called and read as a value; the receiver of a `delete` is read once.
+#[test]
+fn reflect_delete_property() -> TestResult {
+    verified_program("reflect_delete_property", &[]).map(drop)
+}
+
+/// A `delete` answers `true` for a key that is not there, and one through `any`
+/// empties an array's slot and takes a named property of an array or a function.
+#[test]
+fn delete_answers() -> TestResult {
+    verified_program("delete_answers", &[]).map(drop)
+}
+
+/// A sealed or frozen object keeps the property `Reflect.deleteProperty` names.
+#[test]
+fn reflect_delete_sealed() -> TestResult {
+    verified_program("reflect_delete_sealed", &[]).map(drop)
+}

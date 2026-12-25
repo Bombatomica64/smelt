@@ -1067,8 +1067,19 @@ impl ModuleBuilder<'_> {
                 })
             }
         };
-        let ty = self.ctx.krate.types.intern(Type::Bool);
         let span = self.span(source_span.start, source_span.end);
+        Ok(self.delete_key_of(dict, key, span, body))
+    }
+
+    /// Remove `key` from `dict`, both evaluated.
+    pub(in crate::lowering) fn delete_key_of(
+        &mut self,
+        dict: smelt_hir::ExprId,
+        key: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = self.ctx.krate.types.intern(Type::Bool);
         let kind = if matches!(
             self.ctx.krate.types.get(Self::expr_ty(body, dict)),
             Some(Type::List(_))
@@ -1080,7 +1091,7 @@ impl ModuleBuilder<'_> {
         } else {
             ExprKind::DictRemoveKey { dict, key }
         };
-        Ok(body.push_expr(Expr { kind, ty, span }))
+        body.push_expr(Expr { kind, ty, span })
     }
 
     /// Lower a static member access expression.

@@ -1,0 +1,15 @@
+true [ 'a' ] false
+true 1 undefined [ 'n' ]
+true true {}
+true [ 'a', 'b' ]
+false true
+true [ 'b' ]
+true true { b: 2 }
+true undefined false DeletableInner { n: 1 }
+true undefined [ 'b' ]
+true 3 false
+true { z: 2 }
+true { r: 2 } deleteProperty 2
+[ [ true ] ] {}
+true tk
+true 3 undefined true undefined 3

@@ -203,6 +203,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Blank("unknown"),
     Entry::Item("smelt_blob_parts_bytes"),
     Entry::Item("smelt_index_assign"),
+    Entry::Item("smelt_delete_item"),
     Entry::Item("smelt_set_non_object_property"),
     Entry::Item("smelt_check_method"),
     Entry::Item("smelt_symbol_key_escape"),
