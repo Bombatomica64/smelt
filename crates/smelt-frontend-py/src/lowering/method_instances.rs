@@ -38,10 +38,18 @@ impl ModuleBuilder<'_> {
         if name.starts_with("__") || !method.decorator_list.is_empty() || depends_on_its_class(method) {
             return None;
         }
+        let mut function = self.with_receiver(method, class)?;
+        function.name.id = format!("{name}{METHOD_OF}{class_name}").into();
+        Some(function)
+    }
+
+    /// `method` of `class` with the type of its instance written, generic over
+    /// the parameters of both.
+    fn with_receiver(&self, method: &StmtFunctionDef, class: &StmtClassDef) -> Option<StmtFunctionDef> {
+        let class_name = class.name.as_str();
         let params = self.class_type_param_names(class);
         let annotation = if params.is_empty() { class_name.to_owned() } else { format!("{class_name}[{}]", params.join(", ")) };
         let mut function = method.clone();
-        function.name.id = format!("{name}{METHOD_OF}{class_name}").into();
         let parameters = function.parameters.as_mut();
         let receiver = parameters.posonlyargs.first_mut().or_else(|| parameters.args.first_mut())?;
         receiver.parameter.annotation = Some(Box::new(synthesized_expression(&annotation, receiver.range)?));
@@ -58,7 +66,7 @@ impl ModuleBuilder<'_> {
     /// ask for a copy of it.
     fn is_open_method(&self, function: &StmtFunctionDef) -> bool {
         let given = function.parameters.iter().skip(1).filter_map(|param| param.annotation());
-        !self.fixed_type_params(function).is_empty() || given.into_iter().any(|annotation| self.is_open_annotation(annotation) || is_class_annotation(annotation))
+        self.overloads.contains_key(function.name.as_str()) || !self.fixed_type_params(function).is_empty() || given.into_iter().any(|annotation| self.is_open_annotation(annotation) || is_class_annotation(annotation))
     }
 
     /// The method that `call` runs, as a function of its instance, and the call

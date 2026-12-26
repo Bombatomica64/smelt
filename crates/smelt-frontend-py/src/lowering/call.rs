@@ -1580,6 +1580,11 @@ impl ModuleBuilder<'_> {
         match self.ctx.krate.types.get(ty)? {
             Type::Function(function) => Some(function),
             Type::Optional(inner, _) => self.callable_type(*inner),
+            // The one callable of a union.
+            Type::Union(members) => {
+                let mut callables = members.iter().filter_map(|member| self.callable_type(*member));
+                callables.next().filter(|_| callables.next().is_none())
+            }
             _ => None,
         }
     }

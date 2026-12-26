@@ -75,6 +75,29 @@ fn is_class_annotation(annotation: &Expr) -> bool {
     matches!(annotation, Expr::Subscript(subscript) if matches!(expr_type_name(&subscript.value), Some("type" | "Type")))
 }
 
+/// Whether `annotation` is a union of a callable and something beside `None`:
+/// such a value holds a function of the very types it is called with.
+fn is_callable_or_other(annotation: &Expr) -> bool {
+    /// Collects the members of `annotation`.
+    fn members<'a>(annotation: &'a Expr, found: &mut Vec<&'a Expr>) {
+        match annotation {
+            Expr::BinOp(union) => {
+                members(&union.left, found);
+                members(&union.right, found);
+            }
+            Expr::Subscript(subscript) if matches!(expr_type_name(&subscript.value), Some("Union" | "Optional")) => match subscript.slice.as_ref() {
+                Expr::Tuple(tuple) => tuple.elts.iter().for_each(|member| members(member, found)),
+                only => members(only, found),
+            },
+            Expr::NoneLiteral(_) => {}
+            other => found.push(other),
+        }
+    }
+    let mut found = Vec::new();
+    members(annotation, &mut found);
+    found.len() > 1 && found.iter().any(|member| callable_parts(member).is_some())
+}
+
 /// The arguments of `call` beside the parameters of `function` that take them.
 /// `None` when an unpacked argument hides which takes what.
 fn given_arguments(function: &StmtFunctionDef, call: &ruff_python_ast::ExprCall) -> Option<Vec<GivenArgument>> {
@@ -234,6 +257,9 @@ impl ModuleBuilder<'_> {
                 }
                 _ => None,
             };
+            if taken.is_none() {
+                self.settle_conditionals(&mut stmt, known);
+            }
             match taken {
                 Some(body) => settled.extend(body),
                 None => settled.push(stmt),
@@ -276,16 +302,52 @@ impl ModuleBuilder<'_> {
         None
     }
 
+    /// Take out of the conditional expressions of `stmt` the side a value of a
+    /// known type never takes.
+    fn settle_conditionals(&self, stmt: &mut Stmt, known: &HashMap<String, TypeId>) {
+        /// Replaces each by the side it takes.
+        struct Settled<'s, 'm>(&'s ModuleBuilder<'m>, &'s HashMap<String, TypeId>);
+        impl ruff_python_ast::visitor::transformer::Transformer for Settled<'_, '_> {
+            fn visit_expr(&self, expr: &mut Expr) {
+                if let Expr::If(conditional) = expr
+                    && let Some(answer) = self.0.settled_test(&conditional.test, self.1)
+                {
+                    let side = if answer { &conditional.body } else { &conditional.orelse };
+                    *expr = Expr::clone(side);
+                    self.visit_expr(expr);
+                    return;
+                }
+                ruff_python_ast::visitor::transformer::walk_expr(self, expr);
+            }
+        }
+        ruff_python_ast::visitor::transformer::Transformer::visit_stmt(&Settled(self, known), stmt);
+    }
+
     /// What `test` answers for locals of the types `known`, when they decide.
     fn settled_test(&self, test: &Expr, known: &HashMap<String, TypeId>) -> Option<bool> {
         match test {
             Expr::UnaryOp(unary) if unary.op == ruff_python_ast::UnaryOp::Not => self.settled_test(&unary.operand, known).map(|answer| !answer),
+            Expr::Compare(compare) => {
+                let ([op @ (CmpOp::Is | CmpOp::IsNot)], [Expr::Name(value), Expr::NoneLiteral(_)]) = (compare.ops.as_ref(), compare.operands.as_ref()) else {
+                    return None;
+                };
+                self.is_always_none(*known.get(value.id.as_str())?).map(|is_none| is_none == (*op == CmpOp::Is))
+            }
             Expr::Call(call) if expr_simple_name(&call.func) == Some("isinstance") && !self.program_binds_name("isinstance") => {
                 let [Expr::Name(value), class] = call.arguments.args.as_ref() else {
                     return None;
                 };
                 self.is_always_instance(*known.get(value.id.as_str())?, class)
             }
+            _ => None,
+        }
+    }
+
+    /// Whether every value of type `ty` is `None`, or none is.
+    fn is_always_none(&self, ty: TypeId) -> Option<bool> {
+        match self.ctx.krate.types.get(ty)? {
+            Type::PyInt | Type::Bool | Type::Float | Type::PyStr | Type::List(_) | Type::Dict(..) | Type::Set(_) | Type::Tuple(_) | Type::Class { .. } | Type::Function(_) => Some(false),
+            known if *known == Type::UNDEFINED => Some(true),
             _ => None,
         }
     }
@@ -314,6 +376,7 @@ impl ModuleBuilder<'_> {
             Type::Dict(..) => &["dict"],
             Type::Set(_) => &["set"],
             Type::Tuple(_) => &["tuple"],
+            Type::Function(_) => &[],
             _ => return None,
         };
         Some(own.contains(&name))
@@ -343,11 +406,12 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type parameters of `function` that are always the type of the call:
-    /// those with a bound or constraints, and those a `type[T]` names.
+    /// those with a bound or constraints, and those a `type[T]` or a
+    /// `str | Callable[[T], bool]` names.
     fn fixed_type_params(&self, function: &StmtFunctionDef) -> Vec<(String, TypeParamFacts)> {
         let names = self.function_type_param_names(function);
         let facts = self.type_param_facts(&names, function.type_params.as_deref());
-        let classes = function.parameters.iter().filter_map(|param| param.annotation()).filter(|annotation| is_class_annotation(annotation)).collect::<Vec<_>>();
+        let classes = function.parameters.iter().filter_map(|param| param.annotation()).filter(|annotation| is_class_annotation(annotation) || is_callable_or_other(annotation)).collect::<Vec<_>>();
         names
             .into_iter()
             .zip(facts)
@@ -632,7 +696,7 @@ impl ModuleBuilder<'_> {
     fn may_be_copied(&self, key: &str) -> bool {
         match key.split_once(METHOD_OF) {
             Some((method, class)) => self.function_of_method(class, method).is_some_and(|function| self.is_open_method(&function)),
-            None => self.generic_functions.get(key).is_some_and(|function| self.is_open_function(function)),
+            None => self.overloads.contains_key(key) || self.generic_functions.get(key).is_some_and(|function| self.is_open_function(function)),
         }
     }
 
