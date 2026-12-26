@@ -115,3 +115,21 @@ fn nested_views_two_types_between() -> TestResult {
     verify_node_parity("nested_views_two_types_between")?;
     verify_node_parity("nested_views_declared_in_reverse")
 }
+
+/// A generic record built from an instance calls the function the instance has
+/// at the call, with the instance as `this`.
+///
+/// Planted: the function the instance had when the record was built.
+#[test]
+fn instance_functions_in_generic_records() -> TestResult {
+    verify_node_parity("instance_functions_in_generic_records")
+}
+
+/// A getter goes on with the object: a generic record built from another runs
+/// it at each read, on the object it was written for.
+///
+/// Planted: the value the getter had when the record was built.
+#[test]
+fn getters_shared_by_generic_records() -> TestResult {
+    verify_node_parity("getters_shared_by_generic_records")
+}

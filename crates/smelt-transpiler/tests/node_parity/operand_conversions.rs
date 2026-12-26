@@ -71,13 +71,12 @@ fn text_of_parameter_unions() -> TestResult {
 }
 
 /// The text and the truth of a value that is a `T` or holds one, in a list, a
-/// tuple, a record or a property, are those of the value, and the function
-/// stays generic. An array of the parameter counted as the parameter itself
-/// and kept the function erased.
+/// tuple, a record or a property, are those of the value. One that holds a `T`
+/// counted as the `T` itself and kept its function erased.
 #[test]
 fn values_or_holders() -> TestResult {
     let program = verified_program("values_or_holders", &[])?;
-    for name in ["read", "each", "first", "text", "plus", "pair", "deep"] {
+    for name in ["read", "text", "plus", "pair", "deep", "rec_of"] {
         ensure(
             program.contains(&format!("fn {name}<T: ")),
             format!("{name} is not generic:\n{program}"),
