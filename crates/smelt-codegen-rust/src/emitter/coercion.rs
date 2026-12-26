@@ -331,6 +331,12 @@ impl FunctionEmitter<'_> {
         {
             return Ok(read);
         }
+        // The extraction erases a union where it reads it.
+        if conversion == Conversion::ThroughErased
+            && self.concrete_union_members(source_ty).is_some()
+        {
+            return self.extract(operand, target, scope);
+        }
         self.rendered_at_type(&operand_expr, source_ty, target, scope)
     }
 
@@ -497,7 +503,9 @@ impl FunctionEmitter<'_> {
             // Both erasures take their value whole, and erasing is looking: the
             // place keeps it. A future is a handle, so the erased one is the
             // same promise.
-            Some(Type::Union(_) | Type::Future(_)) => {
+            Some(kind @ (Type::Union(_) | Type::Future(_)))
+                if matches!(kind, Type::Future(_)) || self.concrete_union_members(ty).is_some() =>
+            {
                 self.erase_value(&RenderedValue::new(text.cloned_value(), ty))
             }
             _ => self.erase_value(&RenderedValue::new(text, ty)),

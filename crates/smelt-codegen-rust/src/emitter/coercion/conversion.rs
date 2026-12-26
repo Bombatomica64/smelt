@@ -327,16 +327,23 @@ impl FunctionEmitter<'_> {
         }
         // A `never` is a value all the same when the program is wrong about it,
         // and is stored as the erased one.
-        if self.is_erased_slot_type(source)
-            || matches!(
-                types.get(source),
-                Some(Type::TypeParam { .. } | Type::Never)
-            )
+        let is_generic = matches!(types.get(source), Some(Type::TypeParam { name })
+            if self.current_function_has_type_param(*name));
+        let is_optional = matches!(types.get(target), Some(Type::Optional(..)));
+        if (self.is_erased_slot_type(source) || types.get(source) == Some(&Type::Never))
+            && !(is_generic && is_optional)
         {
             return Ok(Conversion::Recover);
         }
         if self.concrete_union_members(source).is_some() {
-            return Ok(Conversion::ThroughErased);
+            // One union at an optional of another: each arm goes to the other's.
+            let (wanted, ..) = smelt_hir::type_normalize::peel_optional(types, target);
+            let widens = wanted != target && self.concrete_union_members(wanted).is_some();
+            return Ok(if widens {
+                Conversion::Optional(OptionalStep::PresentConverted)
+            } else {
+                Conversion::ThroughErased
+            });
         }
         if let Some(absence) = types.get(source).and_then(Type::bare_absence) {
             return Ok(Conversion::Absent(absence));
@@ -409,6 +416,9 @@ impl FunctionEmitter<'_> {
     /// scope, so that erasing it is nothing. A `Date` is not, whose identity
     /// the erasure keeps.
     fn is_the_erased_value(&self, ty: TypeId) -> bool {
+        if matches!(self.mir.types.get(ty), Some(Type::IndexedAccess { .. })) {
+            return true;
+        }
         !self.keeps_python_kind(ty)
             && !matches!(
                 self.mir.types.get(ty),

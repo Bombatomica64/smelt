@@ -83,7 +83,8 @@ impl FunctionEmitter<'_> {
                 let is_present = matches!(
                     conversion,
                     Conversion::Optional(OptionalStep::Present | OptionalStep::PresentConverted)
-                );
+                ) || *conversion == Conversion::Recover
+                    && self.is_present_erased_operand(operand, source, *inner);
                 is_present
                     .then(|| {
                         let present = self.value_at_type_in(operand, *inner, scope)?;
@@ -106,6 +107,32 @@ impl FunctionEmitter<'_> {
             }
             _ => Ok(None),
         }
+    }
+
+    /// Whether `operand`, an erased value of type `source`, is present in an
+    /// optional slot of `payload`s that can hold its tag: a type parameter or a
+    /// union is a value of the slot, whichever it is. An `unknown` and a
+    /// property read may be absent, which only the tag says.
+    fn is_present_erased_operand(
+        &self,
+        operand: &Operand,
+        source: TypeId,
+        payload: TypeId,
+    ) -> bool {
+        let is_absence = |arm: &TypeId| matches!(self.mir.types.get(*arm), Some(Type::None(_)));
+        let may_be_absent = match self.mir.types.get(source) {
+            Some(Type::Unknown) => true,
+            Some(Type::Union(arms)) => arms.iter().any(is_absence),
+            _ => false,
+        };
+        let is_field = operand
+            .place()
+            .is_some_and(|place| matches!(place, Place::Field { .. }));
+        !may_be_absent
+            && !is_field
+            && (source == payload
+                || self.has_dynamic_shape(payload)
+                || matches!(self.mir.types.get(payload), Some(Type::Optional(..))))
     }
 
     /// A function operand at the function type `target`.
