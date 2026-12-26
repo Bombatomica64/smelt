@@ -13,7 +13,7 @@ enum PackedArguments {
 
 /// How many of `parameters` a positional argument may be for, `*args` apart.
 fn positional_parameters(parameters: &ruff_python_ast::Parameters) -> usize {
-    parameters.posonlyargs.len() + parameters.args.len()
+    parameters.posonlyargs.len().saturating_add(parameters.args.len())
 }
 
 impl ModuleBuilder<'_> {

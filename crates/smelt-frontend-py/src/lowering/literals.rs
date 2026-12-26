@@ -518,17 +518,17 @@ impl ModuleBuilder<'_> {
             // --- Collection literals ---
             Expr::List(l) if l.elts.iter().any(Expr::is_starred_expr) => self.starred_list(l, type_hint, body),
             Expr::List(l) => {
-                let type_hint = self.container_hint(type_hint, |kind| matches!(kind, Type::List(_)));
-                let slot = self.display_slot(type_hint, 0);
+                let slot_hint = self.container_hint(type_hint, |kind| matches!(kind, Type::List(_)));
+                let slot = self.display_slot(slot_hint, 0);
                 let elts: Vec<_> = l
                     .elts
                     .iter()
                     .map(|e| self.display_item(e, slot, body))
                     .collect::<Result<_, _>>()?;
-                let ty = if let Some(hint) = self.display_hint(type_hint) {
+                let ty = if let Some(hint) = self.display_hint(slot_hint) {
                     hint
                 } else {
-                    let elem_ty = self.display_elements_type(body, &elts, l.range, type_hint)?;
+                    let elem_ty = self.display_elements_type(body, &elts, l.range, slot_hint)?;
                     self.intern_type(Type::List(elem_ty))
                 };
                 Ok(body.push_expr(HirExpr {
@@ -556,17 +556,17 @@ impl ModuleBuilder<'_> {
             }
 
             Expr::Set(s) => {
-                let type_hint = self.container_hint(type_hint, |kind| matches!(kind, Type::Set(_)));
-                let slot = self.display_slot(type_hint, 0);
+                let slot_hint = self.container_hint(type_hint, |kind| matches!(kind, Type::Set(_)));
+                let slot = self.display_slot(slot_hint, 0);
                 let elts: Vec<_> = s
                     .elts
                     .iter()
                     .map(|e| self.display_item(e, slot, body))
                     .collect::<Result<_, _>>()?;
-                let ty = if let Some(hint) = self.display_hint(type_hint) {
+                let ty = if let Some(hint) = self.display_hint(slot_hint) {
                     hint
                 } else {
-                    let elem_ty = self.display_elements_type(body, &elts, s.range, type_hint)?;
+                    let elem_ty = self.display_elements_type(body, &elts, s.range, slot_hint)?;
                     self.intern_type(Type::Set(elem_ty))
                 };
                 if let Some(&Type::Set(elem_ty)) = self.ctx.krate.types.get(ty) {
@@ -580,7 +580,7 @@ impl ModuleBuilder<'_> {
             }
 
             Expr::Dict(d) => {
-                let type_hint = self.container_hint(type_hint, |kind| matches!(kind, Type::Dict(..)));
+                let slot_hint = self.container_hint(type_hint, |kind| matches!(kind, Type::Dict(..)));
                 let mut entries: Vec<(smelt_hir::ExprId, smelt_hir::ExprId)> = Vec::new();
                 for item in &d.items {
                     let key_expr = item.key.as_ref().ok_or_else(|| {
@@ -589,17 +589,17 @@ impl ModuleBuilder<'_> {
                             "dictionary unpacking (**dict) is not supported",
                         )
                     })?;
-                    let key = self.display_item(key_expr, self.display_slot(type_hint, 0), body)?;
-                    let val = self.display_item(&item.value, self.display_slot(type_hint, 1), body)?;
+                    let key = self.display_item(key_expr, self.display_slot(slot_hint, 0), body)?;
+                    let val = self.display_item(&item.value, self.display_slot(slot_hint, 1), body)?;
                     entries.push((key, val));
                 }
-                let ty = if let Some(hint) = self.display_hint(type_hint) {
+                let ty = if let Some(hint) = self.display_hint(slot_hint) {
                     hint
                 } else {
                     let keys: Vec<_> = entries.iter().map(|&(key, _)| key).collect();
                     let values: Vec<_> = entries.iter().map(|&(_, value)| value).collect();
-                    let k_ty = self.display_elements_type(body, &keys, d.range, type_hint)?;
-                    let v_ty = self.display_elements_type(body, &values, d.range, type_hint)?;
+                    let k_ty = self.display_elements_type(body, &keys, d.range, slot_hint)?;
+                    let v_ty = self.display_elements_type(body, &values, d.range, slot_hint)?;
                     self.intern_type(Type::Dict(k_ty, v_ty))
                 };
                 if let Some(&Type::Dict(k_ty, _)) = self.ctx.krate.types.get(ty) {

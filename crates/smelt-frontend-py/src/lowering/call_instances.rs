@@ -244,8 +244,8 @@ fn callable_parts(annotation: &Expr) -> Option<(&Expr, &Expr)> {
 
 /// Whether `annotation` names one of `names`.
 fn mentions_one_of<'a>(annotation: &Expr, names: impl IntoIterator<Item = &'a str>) -> bool {
-    let names = names.into_iter().collect::<HashSet<_>>();
-    ruff_python_ast::helpers::any_over_expr(annotation, |part| matches!(part, Expr::Name(name) if names.contains(name.id.as_str())))
+    let wanted = names.into_iter().collect::<HashSet<_>>();
+    ruff_python_ast::helpers::any_over_expr(annotation, |part| matches!(part, Expr::Name(name) if wanted.contains(name.id.as_str())))
 }
 
 impl ModuleBuilder<'_> {
@@ -428,10 +428,10 @@ impl ModuleBuilder<'_> {
             let ty = Self::local_ty(body, local);
             return Some((self.packed_of(ty, names, variadics), ty));
         }
-        let Item::Function(function) = self.item_ref(*self.items.get(name.id.as_str())?) else {
+        let Item::Function(found) = self.item_ref(*self.items.get(name.id.as_str())?) else {
             return None;
         };
-        let function = function.clone();
+        let function = found.clone();
         let ty = self.function_item_type(&function);
         let names = function.params.iter().map(|param| self.ctx.krate.symbols.get(param.name).unwrap_or_default().to_owned()).collect::<Vec<_>>();
         let variadics = self.function_variadics.get(name.id.as_str()).copied();
@@ -470,11 +470,11 @@ impl ModuleBuilder<'_> {
         }
         let (Some((takes, answers)), Some(callable)) = (callable_parts(annotation), self.callable_type(ty)) else {
             if let (Expr::Subscript(subscript), Some(Type::Future(inner))) = (annotation, self.ctx.krate.types.get(ty)) {
-                let answered = match subscript.slice.as_ref() {
+                let awaited = match subscript.slice.as_ref() {
                     Expr::Tuple(tuple) => tuple.elts.last(),
                     single => Some(single),
                 };
-                if let Some(answered) = answered {
+                if let Some(answered) = awaited {
                     self.unify_annotation(answered, (*inner, Vec::new()), (spec, open), solution);
                 }
             }

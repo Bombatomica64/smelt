@@ -111,11 +111,11 @@ impl DecoratedSignature {
         let (given, _) = callable_parts(takes)?;
         let (listed, result) = callable_parts(answers)?;
         let types = self.types_for(takes, given)?;
-        let mut returns = result.clone();
-        types.visit_expr(&mut returns);
-        let awaited = awaited_annotation(&returns).cloned();
+        let mut answered = result.clone();
+        types.visit_expr(&mut answered);
+        let awaited = awaited_annotation(&answered).cloned();
         let is_async = awaited.is_some();
-        let returns = awaited.unwrap_or(returns);
+        let returns = awaited.unwrap_or(answered);
         let parameters = match listed {
             Expr::List(list) => {
                 let named = list.elts.iter().enumerate().map(|(index, ty)| {
@@ -423,8 +423,8 @@ impl ModuleBuilder<'_> {
                     Some(Expr::Await(awaited)) => Some(awaited.value.as_mut()),
                     other => other,
                 };
-                if let Some(Expr::Call(call)) = call {
-                    call.arguments.args = last.parameters.iter().map(|param| name_expr(param.name().as_str(), range)).collect();
+                if let Some(Expr::Call(forwarded)) = call {
+                    forwarded.arguments.args = last.parameters.iter().map(|param| name_expr(param.name().as_str(), range)).collect();
                 }
             }
         }

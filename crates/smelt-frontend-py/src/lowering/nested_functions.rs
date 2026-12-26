@@ -94,8 +94,8 @@ impl ModuleBuilder<'_> {
             let closure = PythonClosure { params: &signature.params, names: signature.names, packed_rest: None, body: value, expected_return: None, span };
             let lowered = self.python_closure(&closure, body)?;
             let ty = Self::expr_ty(body, lowered.expr);
-            let value = self.named_function_value(lowered.expr, func, body)?;
-            self.bind_callable_local(func.name.as_str(), value, ty, signature.callback, (span, body, block));
+            let named = self.named_function_value(lowered.expr, func, body)?;
+            self.bind_callable_local(func.name.as_str(), named, ty, signature.callback, (span, body, block));
             return Ok(());
         }
         let result = self.nested_result(func)?;
