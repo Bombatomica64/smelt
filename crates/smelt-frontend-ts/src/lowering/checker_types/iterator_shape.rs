@@ -192,15 +192,10 @@ impl ModuleBuilder<'_> {
                 ..
             }) = facts.types.get(returned).map(|ty| &ty.kind)
         {
-            let text = Respeller {
-                builder: self,
-                facts,
-                annotation: (start, end),
-                records: false,
-            }
-            .respell(*class, 0)?;
             return self
-                .lower_respelled_annotation(&text, start, end)
+                .lower_spelled(facts, (start, end), false, |respeller| {
+                    respeller.respell(*class, 0)
+                })
                 .filter(|ty| {
                     matches!(
                         self.ctx.krate.types.get(*ty),
@@ -208,15 +203,10 @@ impl ModuleBuilder<'_> {
                     )
                 });
         }
-        let text = Respeller {
-            builder: self,
-            facts,
-            annotation: (start, end),
-            records: false,
-        }
-        .protocol_spelling(returned, shape)?;
         let records_before = self.ctx.krate.erasures.len();
-        let lowered = self.lower_respelled_annotation(&text, start, end);
+        let lowered = self.lower_spelled(facts, (start, end), false, |respeller| {
+            respeller.protocol_spelling(returned, shape)
+        });
         if lowered.is_none_or(|ty| self.type_mentions_unknown(ty)) {
             self.ctx.krate.erasures.truncate(records_before);
             return None;
@@ -289,30 +279,24 @@ impl ModuleBuilder<'_> {
             })
         };
         let span = annotation.span();
-        let respeller = Respeller {
-            builder: self,
-            facts,
-            annotation: (span.start, span.end),
-            records: false,
-        };
-        let mut spelled: Vec<String> = Vec::new();
-        for ty in completions.iter().filter(|ty| !is_undefined(ty)).flatten() {
-            let Some(text) = respeller.respell(*ty, 0) else {
-                return annotated;
-            };
-            if !spelled.contains(&text) {
-                spelled.push(text);
-            }
-        }
-        if spelled.is_empty() {
+        if completions.iter().all(is_undefined) {
             return annotated;
-        }
-        if completions.iter().any(is_undefined) {
-            spelled.push("undefined".to_owned());
         }
         let records_before = self.ctx.krate.erasures.len();
         let Some(completion) = self
-            .lower_respelled_annotation(&spelled.join(" | "), span.start, span.end)
+            .lower_spelled(facts, (span.start, span.end), false, |respeller| {
+                let mut spelled: Vec<String> = Vec::new();
+                for ty in completions.iter().filter(|ty| !is_undefined(ty)).flatten() {
+                    let text = respeller.respell(*ty, 0)?;
+                    if !spelled.contains(&text) {
+                        spelled.push(text);
+                    }
+                }
+                if completions.iter().any(is_undefined) {
+                    spelled.push("undefined".to_owned());
+                }
+                Some(spelled.join(" | "))
+            })
             .filter(|ty| !self.type_mentions_unknown(*ty))
         else {
             self.ctx.krate.erasures.truncate(records_before);
@@ -482,7 +466,7 @@ impl Respeller<'_, '_> {
             return None;
         };
         if symbol.name != "Generator"
-            || !self.builder.type_name_visible(symbol)
+            || !super::is_of_lib(symbol)
             || !matches!(
                 self.facts.types.get(*sent).map(|ty| &ty.kind),
                 Some(TsTypeKind::Unknown)
@@ -491,7 +475,8 @@ impl Respeller<'_, '_> {
             return None;
         }
         Some(format!(
-            "Generator<{}, {}, undefined>",
+            "{}<{}, {}, undefined>",
+            self.spelled_name(symbol)?,
             self.respell(*yielded, 0)?,
             self.respell(*completed, 0)?
         ))

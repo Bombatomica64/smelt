@@ -964,18 +964,6 @@ impl HirCtx {
         self.module_keys.of_path(path).clone()
     }
 
-    /// The first lowered module whose key `matches` accepts.
-    pub(crate) fn lowered_module(
-        &mut self,
-        matches: impl Fn(&ModuleKey) -> bool,
-    ) -> Option<&smelt_hir::Module> {
-        let keys = &mut self.module_keys;
-        self.krate
-            .modules
-            .iter()
-            .find(|module| matches(keys.of_path(&module.source.path)))
-    }
-
     /// The item of the declaration `declared`, once its module published it.
     pub(crate) fn declared_item(&self, declared: &QualifiedExport) -> Option<ItemId> {
         self.module_bindings

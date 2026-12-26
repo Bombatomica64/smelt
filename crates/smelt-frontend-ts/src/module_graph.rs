@@ -42,8 +42,10 @@ use oxc::ast::builder::AstBuilder;
 use oxc::span::{GetSpan, Span};
 use oxc::syntax::operator::AssignmentOperator;
 use oxc::syntax::scope::ScopeFlags;
+use smelt_ts_model::model::TsLocation;
 
 use crate::context::{ModuleKey, QualifiedExport};
+use crate::declared_types::{DeclaredTypes, module_program_relative, program_relative};
 use crate::lowering::{js_str_text, module_export_name};
 use crate::module_references::ModuleReferences;
 use crate::module_shapes::{ModuleShapes, aliased_name, split_declarations};
@@ -137,6 +139,8 @@ pub struct ModuleRecord {
     shapes: ModuleShapes,
     /// The type aliases and interfaces it declares, at any depth.
     type_declarations: Vec<TypeDeclaration>,
+    /// The types it declares, by where they are declared.
+    declared_types: DeclaredTypes,
 }
 
 /// The declaration, or module, an import names.
@@ -242,6 +246,9 @@ pub struct ModuleGraph {
     /// The recursive type aliases among `modules`, found when first asked for
     /// and again after a module with other aliases is recorded.
     recursive_aliases: OnceCell<RecursiveAliases>,
+    /// `modules` by the file the checker knows each as, found when first asked
+    /// for and again after another module is recorded.
+    files: OnceCell<HashMap<String, ModuleKey>>,
 }
 
 impl ModuleGraph {
@@ -293,7 +300,28 @@ impl ModuleGraph {
         }) {
             self.recursive_aliases.take();
         }
+        if !self.modules.contains_key(&key) {
+            self.files.take();
+        }
         self.modules.insert(key, record);
+    }
+
+    /// The type of the crate declared at `place`; `None` when the crate declares
+    /// none there: a type of the lib or of a package it does not have, or one
+    /// declared in a function.
+    pub(crate) fn declared_type(&self, place: &TsLocation) -> Option<QualifiedExport> {
+        let files = self.files.get_or_init(|| {
+            self.modules
+                .keys()
+                .map(|key| (module_program_relative(key), key.clone()))
+                .collect()
+        });
+        let module = files.get(&program_relative(&place.file))?;
+        let name = self.modules.get(module)?.declared_types.at(place)?;
+        Some(QualifiedExport {
+            module: module.clone(),
+            name: name.to_owned(),
+        })
     }
 
     /// The recursive type aliases of the crate.
@@ -1196,6 +1224,7 @@ impl ModuleRecord {
         record.ambient = declaration_file && !module_syntax;
         record.collect_shapes(shapes, &mut declared);
         record.type_declarations = TypeDeclaration::collect(program);
+        record.declared_types = DeclaredTypes::collect(program);
         // `export default process` names no binding of the module, and
         // `export default count` of a `let` or `var` names one that can change
         // after: each exports the value, as any other expression does.
@@ -1470,7 +1499,7 @@ impl ModuleRecord {
 
     /// Whether the module declares a type named `name` at top level.
     pub(crate) fn declares_type(&self, name: &str) -> bool {
-        self.types.contains(name)
+        self.types.contains(name) || self.declared_types.declares(name)
     }
 
     /// Whether the module's declarations are globals of the program.

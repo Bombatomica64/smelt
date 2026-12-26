@@ -135,9 +135,9 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Lower the module's type aliases early, so that hoisted function
-    /// signatures can use them, and the interfaces an intersection repeats the
-    /// members of.
+    /// Lower the module's type aliases and interfaces early, so that hoisted
+    /// function signatures can use them, and so can the modules that lower before
+    /// it: a value of an interface reaches a module that never names it.
     ///
     /// TypeScript hoists types: each may name one declared further down, and an
     /// intersection is the right type only once the records it names are
@@ -182,11 +182,7 @@ impl ModuleBuilder<'_> {
                 Declaration::TSTypeAliasDeclaration(_) | Declaration::TSNamespaceDeclaration(_) => {
                     2
                 }
-                Declaration::TSInterfaceDeclaration(_)
-                    if aliases.is_repeated(&self.module_key, place.clone()) =>
-                {
-                    1
-                }
+                Declaration::TSInterfaceDeclaration(_) => 1,
                 _ => continue,
             };
             if is_due(place.clone()) {

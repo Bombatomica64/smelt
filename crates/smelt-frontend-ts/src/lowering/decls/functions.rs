@@ -5,7 +5,7 @@
 //! modules of `decls`.
 
 use crate::SmeltError;
-use crate::lowering::checker_types::is_lib_file;
+use crate::declared_types::is_lib_file;
 use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;

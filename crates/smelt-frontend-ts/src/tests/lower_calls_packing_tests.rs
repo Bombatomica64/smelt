@@ -4621,7 +4621,7 @@ function read(options?: DefaultOptions): number {
     ensure_signature(
         &ctx,
         "read",
-        "read(options: Optional<SmeltRecord621df44a80db27f9>) -> Float",
+        "read(options: Optional<SmeltRecordd4ad1679b375b529>) -> Float",
     )?;
     ensure_exprs!(&ctx, OptionalField);
     Ok(())

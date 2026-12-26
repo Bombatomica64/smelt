@@ -626,10 +626,10 @@ impl ModuleBuilder<'_> {
                     }
                     _ => None,
                 };
-            let Some((name, Some(params))) = declared else {
+            let Some((name, params)) = declared else {
                 continue;
             };
-            let Ok(lowered) = self.push_type_parameter_scope(Some(params)) else {
+            let Ok(lowered) = self.push_type_parameter_scope(params) else {
                 self.pop_type_parameter_scope();
                 continue;
             };

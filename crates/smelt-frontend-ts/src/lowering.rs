@@ -1437,6 +1437,9 @@ struct ModuleBuilder<'ctx> {
     recursive_literals: HashMap<(u32, u32), crate::recursive_aliases::RecursiveLiteral>,
     /// Where the type being lowered is written.
     type_origin: TypeOrigin,
+    /// The types of the crate that text being lowered names, where it spells a
+    /// checker type.
+    spelled_declarations: checker_types::SpelledDeclarations,
     /// The intersections of records being combined, outermost first
     /// (`lowering::ty::annotations::record_intersections`).
     open_intersections: Vec<ty::OpenIntersection>,

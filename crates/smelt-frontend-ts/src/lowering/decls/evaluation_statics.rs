@@ -45,8 +45,8 @@
 use std::collections::HashSet;
 
 use crate::SmeltError;
+use crate::declared_types::same_file;
 use crate::lowering::ModuleBuilder;
-use crate::lowering::checker_types::same_file;
 use crate::lowering::support::visibility;
 use oxc::ast::ast::{ClassElement, Expression, MethodDefinitionKind, PropertyKey};
 use oxc::span::GetSpan;

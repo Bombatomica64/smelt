@@ -53,11 +53,13 @@
 
 mod asserted_targets;
 mod context;
+mod declared_types;
 mod error;
 mod ident;
 mod lowering;
 mod module_graph;
 mod module_references;
+mod module_requests;
 mod module_shapes;
 mod program_facts;
 mod recursive_aliases;
@@ -86,6 +88,7 @@ pub use lowering::{
     to_hir_with_options, to_hir_with_path,
 };
 pub use module_graph::{ModuleGraph, ModuleRecord};
+pub use module_requests::{ModuleRequest, ReExport, scan_module_requests, scan_re_exports};
 
 #[cfg(test)]
 mod tests;

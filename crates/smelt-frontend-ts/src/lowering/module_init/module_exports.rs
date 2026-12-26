@@ -50,8 +50,12 @@ impl ModuleBuilder<'_> {
     }
 
     /// The declaration the imported name `path` names, if it is in the crate;
-    /// see [`ModuleGraph::imported_declaration`](crate::ModuleGraph).
+    /// see [`ModuleGraph::imported_declaration`](crate::ModuleGraph). Text that
+    /// spells a checker type imports what it names.
     pub(in crate::lowering) fn imported_declaration(&self, path: &str) -> Option<QualifiedExport> {
+        if let Some(declared) = self.spelled_declarations.declaration(path) {
+            return Some(declared.clone());
+        }
         self.ctx
             .module_graph
             .imported_declaration(&self.module_key, path)
