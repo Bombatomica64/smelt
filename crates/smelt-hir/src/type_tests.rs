@@ -199,8 +199,63 @@ impl Tests<'_> {
                     .collect::<Option<Vec<_>>>()?;
                 self.call(item, &args, depth)?
             }
+            ExprKind::Conditional {
+                cond,
+                then_expr,
+                else_expr,
+            } => self.conditional((body, *cond), [*then_expr, *else_expr], locals, depth)?,
+            ExprKind::Block(block) => self.sequence(body, *block, locals, depth)?,
             _ => return None,
         })
+    }
+
+    /// `cond ? taken : other`. Where the condition is the truth of a local and a
+    /// branch is that local, the branch is as the condition says: so is `value`
+    /// in `value ? value.call : value`.
+    fn conditional(
+        &self,
+        (body, cond): (&Body, ExprId),
+        branches: [ExprId; 2],
+        locals: &HashMap<LocalId, Known>,
+        depth: usize,
+    ) -> Option<Known> {
+        let [taken, other] = branches;
+        if let Some(truth) = self.truth(self.expr(body, cond, locals, depth)?) {
+            return self.expr(body, if truth { taken } else { other }, locals, depth);
+        }
+        let tested = truth_tested(body, cond);
+        let way = |branch: ExprId, truth: bool| {
+            let known = self.expr(body, branch, locals, depth)?;
+            let is_tested = tested.is_some() && local_of(body, branch) == tested;
+            Some(if is_tested {
+                Some(truth)
+            } else {
+                self.truth(known)
+            })
+        };
+        let (taken, other) = (way(taken, true)?, way(other, false)?);
+        Some(match taken {
+            Some(truth) if taken == other => Known::Truth(truth),
+            _ => Known::Any,
+        })
+    }
+
+    /// The value of a block that only names values before its last one.
+    fn sequence(
+        &self,
+        body: &Body,
+        block: BlockId,
+        locals: &HashMap<LocalId, Known>,
+        depth: usize,
+    ) -> Option<Known> {
+        let block = body.blocks.get(block.0 as usize)?;
+        let mut locals = locals.clone();
+        for stmt in &block.stmts {
+            let (local, value) = binding(body, body.stmts.get(stmt.0 as usize)?)?;
+            let value = self.expr(body, value, &locals, depth)?;
+            locals.insert(local, value);
+        }
+        self.expr(body, block.tail?, &locals, depth)
     }
 
     /// `lhs || rhs`, or `lhs && rhs`: one of the two, by the truth of the first.
@@ -267,16 +322,10 @@ impl Tests<'_> {
                 break;
             }
             let next = match body.stmts.get(stmt.0 as usize)? {
-                Stmt::Let {
-                    pat,
-                    value: Some(value),
-                    ..
-                } => {
-                    let Pattern::Binding(local) = body.patterns.get(pat.0 as usize)? else {
-                        return None;
-                    };
-                    let value = self.expr(body, *value, locals, depth)?;
-                    locals.insert(*local, value);
+                stmt @ Stmt::Let { .. } => {
+                    let (local, value) = binding(body, stmt)?;
+                    let value = self.expr(body, value, locals, depth)?;
+                    locals.insert(local, value);
                     continue;
                 }
                 Stmt::Return(value) => {
@@ -406,6 +455,41 @@ impl Tests<'_> {
             },
         };
         Some(found == kind)
+    }
+}
+
+/// The local `stmt` declares, and the value it takes.
+fn binding(body: &Body, stmt: &Stmt) -> Option<(LocalId, ExprId)> {
+    let Stmt::Let {
+        pat,
+        value: Some(value),
+        ..
+    } = stmt
+    else {
+        return None;
+    };
+    match body.patterns.get(pat.0 as usize)? {
+        Pattern::Binding(local) => Some((*local, *value)),
+        _ => None,
+    }
+}
+
+/// The local `expr` reads.
+fn local_of(body: &Body, expr: ExprId) -> Option<LocalId> {
+    match body.exprs.get(expr.0 as usize)?.kind {
+        ExprKind::Local(local) => Some(local),
+        _ => None,
+    }
+}
+
+/// The local whose truth the condition `cond` is.
+fn truth_tested(body: &Body, cond: ExprId) -> Option<LocalId> {
+    match body.exprs.get(cond.0 as usize)?.kind {
+        ExprKind::PrimitiveCast {
+            op: PrimitiveCastOp::ToBool,
+            operand,
+        } => local_of(body, operand),
+        _ => local_of(body, cond),
     }
 }
 

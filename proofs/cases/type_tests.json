@@ -1,0 +1,31 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "a_function_is_truthy", "of": "function", "test": "it", "answer": true},
+    {"name": "a_number_may_be_zero", "of": "number", "test": "it", "answer": null},
+    {"name": "undefined_is_falsy", "of": "undefined", "test": "it", "answer": false},
+    {"name": "a_list_is_truthy", "of": "list", "test": {"not": "it"}, "answer": false},
+    {"name": "a_number_has_no_then", "of": "number", "test": {"member": ["it", "then"]}, "answer": false},
+    {"name": "a_string_has_no_then", "of": "string", "test": {"member": ["it", "then"]}, "answer": false},
+    {"name": "a_promise_has_one", "of": "promise", "test": {"kind": {"member": ["it", "then"]}}, "answer": true},
+    {"name": "a_function_may_have_one", "of": "function", "test": {"member": ["it", "then"]}, "answer": null},
+    {"name": "an_object_may_have_one", "of": "object", "test": {"member": ["it", "then"]}, "answer": null},
+    {"name": "both_ways_say_no", "of": "number",
+     "test": {"choose": [{"not": "it"}, false, {"choose": [{"not": {"member": ["it", "then"]}}, false, true]}]}, "answer": false},
+    {"name": "the_ways_differ", "of": "number", "test": {"choose": [{"not": "it"}, false, true]}, "answer": null},
+    {"name": "one_way_is_open", "of": "number", "test": {"choose": [{"not": "it"}, "it", false]}, "answer": null},
+    {"name": "the_other_way_is_open", "of": "number", "test": {"choose": [{"not": "it"}, false, "it"]}, "answer": null},
+    {"name": "both_ways_say_yes", "of": "boolean", "test": {"choose": ["it", true, {"not": false}]}, "answer": true},
+    {"name": "and_with_one_that_fails", "of": "number", "test": {"and": ["it", {"member": ["it", "call"]}]}, "answer": false},
+    {"name": "and_with_one_that_holds", "of": "number", "test": {"and": ["it", {"member": ["it", "constructor"]}]}, "answer": null},
+    {"name": "and_of_two_that_hold", "of": "function",
+     "test": {"and": [{"member": ["it", "call"]}, {"member": ["it", "apply"]}]}, "answer": true},
+    {"name": "or_with_one_that_holds", "of": "number", "test": {"or": ["it", {"member": ["it", "constructor"]}]}, "answer": true},
+    {"name": "or_with_one_that_fails", "of": "number", "test": {"or": ["it", {"member": ["it", "then"]}]}, "answer": null},
+    {"name": "the_first_of_an_or", "of": "undefined", "test": {"or": ["it", false]}, "answer": false},
+    {"name": "a_call", "of": "promise",
+     "test": {"within": [{"member": ["it", "then"]}, {"and": [{"member": ["it", "call"]}, {"kind": "it"}]}]}, "answer": true},
+    {"name": "a_call_of_the_value", "of": "number", "test": {"not": {"within": ["it", {"kind": "it"}]}}, "answer": true},
+    {"name": "a_call_that_is_open", "of": "number", "test": {"within": ["it", {"not": "it"}]}, "answer": null}
+  ]
+}

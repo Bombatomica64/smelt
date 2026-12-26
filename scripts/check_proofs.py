@@ -42,7 +42,7 @@ BUILD_PROFILE = {
 
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
-              "views", "handles", "tuples", "keys", "seen", "plain", "generics")
+              "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -58,6 +58,19 @@ NAMED_STEPS = 4
 CAPTURE_ANSWERS = ("copied", "shared")
 SEEN_ANSWERS = ("viewed", "copied")
 PLAIN_ANSWERS = ("printed", "formatted")
+# What each type of type_tests.json says: whether its values are truthy, whether they are functions, and what
+# each of `TESTED_MEMBERS` holds. `None` is not known, and a member holds the type named.
+TESTED_MEMBERS = ("then", "constructor", "call", "apply")
+TESTED_TYPES = {
+    "number": (None, False, ("undefined", "function", "undefined", "undefined")),
+    "string": (None, False, ("undefined", "function", "undefined", "undefined")),
+    "boolean": (None, False, ("undefined", "function", "undefined", "undefined")),
+    "function": (True, True, (None, "function", "function", "function")),
+    "promise": (True, None, ("function", "function", "undefined", "undefined")),
+    "list": (True, None, (None, None, None, None)),
+    "object": (None, None, (None, None, None, None)),
+    "undefined": (False, False, (None, None, None, None)),
+}
 GENERIC_ANSWERS = ("generic", "erased")
 GENERIC_STEPS = ("read", "push", "inspect", "keep")
 CAPTURE_STEPS = ("assign", "start", "other")
@@ -348,6 +361,58 @@ def render_seen(case):
                       for held, wanted, value in case["table"])
     # Each read that arrives at a new pair takes an entry of the table.
     return f"Seen.plan {len(case['table'])} [ {table} ] {first} {second} ≡ Seen.{case['answer']}"
+
+
+def option(value):
+    """An AnTT `Option Bool`."""
+    return "none" if value is None else f"(some {str(value).lower()})"
+
+
+def type_facts():
+    """What the types of type_tests.json say, as the model's `Facts`."""
+    numbers = {name: number for number, name in enumerate(TESTED_TYPES)}
+
+    def held(member):
+        return "TypeTests.any" if member is None else f"(TypeTests.typed {numbers[member]})"
+
+    said = TESTED_TYPES.values()
+    truths = ", ".join(option(truth) for truth, _, _ in said)
+    kinds = ", ".join(option(kind) for _, kind, _ in said)
+    members = ", ".join(f"[ {', '.join(map(held, holds))} ]" for _, _, holds in said)
+    return (f"(TypeTests.facts (λ t. get_or [ {truths} ] t none)"
+            f" (λ t x. get_or (get_or [ {members} ] t []) x TypeTests.any)"
+            f" (λ t x. get_or [ {kinds} ] t none))")
+
+
+def render_type_test(case):
+    """The AnTT type of one case of type_tests.json."""
+    only_keys(case, ("name", "of", "test", "answer"))
+
+    def test(value):
+        if value == "it":
+            return "TypeTests.itself"
+        if isinstance(value, bool):
+            return f"(TypeTests.literal {str(value).lower()})"
+        (kind, inner), = value.items()
+        if kind == "member":
+            return f"(TypeTests.member {test(inner[0])} {TESTED_MEMBERS.index(inner[1])})"
+        if kind == "not":
+            return f"(TypeTests.negated {test(inner)})"
+        if kind == "kind":
+            return f"(TypeTests.kind {test(inner)} 0)"
+        if kind in ("and", "or"):
+            first, second = inner
+            return f"(TypeTests.either {str(kind == 'or').lower()} {test(first)} {test(second)})"
+        if kind == "choose":
+            condition, taken, other = inner
+            return f"(TypeTests.choose {test(condition)} {test(taken)} {test(other)})"
+        if kind == "within":
+            given, asked = inner
+            return f"(TypeTests.within {test(given)} {test(asked)})"
+        raise CaseError(f"unknown test `{kind}`")
+
+    of = list(TESTED_TYPES).index(case["of"])
+    return f"TypeTests.decide {type_facts()} {test(case['test'])} {of} ≡ {option(case['answer'])}"
 
 
 def render_plain(case):
@@ -696,6 +761,7 @@ from smelt.View use copy, judge, kept, members, view
 use smelt.View
 from smelt.Tuples use any, at, place, short, tuple
 use smelt.Tuples
+use smelt.TypeTests
 from native.Int use computes, neg_of_nat, of_nat
 from native.List use get_or
 from std.Bool use cond, false, true
@@ -704,11 +770,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Seen.runs Tuples.runs View.runs
+  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Seen.runs Tuples.runs TypeTests.runs View.runs
 """
 
 
-def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics):
+def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
+           type_tests):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -717,7 +784,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("cycle", cycles, render_cycle), ("default", defaults, render_default),
              ("view", views, render_view), ("handle", handles, render_handle), ("tuple", tuples, render_tuple),
              ("keys", keys, render_keys), ("seen", seen_as, render_seen), ("plain", texts, render_plain),
-             ("generic", generics, render_generic))
+             ("generic", generics, render_generic), ("type_test", type_tests, render_type_test))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -758,6 +825,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(GENERIC_ANSWERS) - {case["answer"] for case in generics}
     if missing:
         raise CaseError(f"no generic case expects {sorted(missing)}")
+    missing = {None, False, True} - {case["answer"] for case in type_tests}
+    if missing:
+        raise CaseError(f"no type test case expects {missing}")
     return "\n".join(text)
 
 

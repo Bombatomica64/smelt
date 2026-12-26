@@ -920,8 +920,9 @@ export function use(): boolean {
         rust_items(&source, &["sig pick"]),
         r"fn pick<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(SmeltUnion2<T>) -> bool + ?Sized>(cb: &F0) -> bool"
     );
+    // Without the checker's facts the call names `unknown`.
     assert!(
-        rust_fn(&source, "use_").contains("pick::<f64, "),
+        rust_fn(&source, "use_").contains("pick::<SmeltUnknown, _>("),
         "{source}"
     );
 }

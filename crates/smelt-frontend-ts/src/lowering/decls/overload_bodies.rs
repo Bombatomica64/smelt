@@ -770,23 +770,26 @@ impl ModuleBuilder<'_> {
     /// `last: S | undefined` assigned an item of `T` nothing narrowed to `S`
     /// holds a `T` the instance at `S = string` would convert as if erased.
     fn stores_only_accepted(&mut self, body: BodyId) -> bool {
-        let Some(lowered) = self
-            .ctx
-            .krate
-            .bodies
-            .get(usize::try_from(body.0).unwrap_or(usize::MAX))
-        else {
-            return false;
+        self.stored_types(body)
+            .into_iter()
+            .all(|(slot, ty)| self.type_accepts_all_of(slot, ty))
+    }
+
+    /// The type of each local `body` stores a value into, and of the value.
+    fn stored_types(&mut self, body: BodyId) -> Vec<(TypeId, TypeId)> {
+        let index = usize::try_from(body.0).unwrap_or(usize::MAX);
+        let Some(lowered) = self.ctx.krate.bodies.get(index) else {
+            return Vec::new();
         };
         let stored = static_calls::stored_values(lowered);
         let slots: Vec<TypeId> = lowered.locals.iter().map(|local| local.ty).collect();
-        stored.into_iter().all(|(local, value)| {
-            let Some(&slot) = slots.get(usize::try_from(local.0).unwrap_or(usize::MAX)) else {
-                return true;
-            };
-            self.value_type(body, value)
-                .is_none_or(|ty| self.type_accepts_all_of(slot, ty))
-        })
+        stored
+            .into_iter()
+            .filter_map(|(local, value)| {
+                let slot = *slots.get(usize::try_from(local.0).ok()?)?;
+                Some((slot, self.value_type(body, value)?))
+            })
+            .collect()
     }
 
     /// Whether every type assertion in `body` relates its operand's type and
@@ -795,45 +798,68 @@ impl ModuleBuilder<'_> {
     /// an instance at `K = number` would hold them as numbers. The definition
     /// erases `K`, so only the instance can assert disjoint types.
     fn asserts_only_related(&self, body: BodyId) -> bool {
-        let Some(lowered) = self
-            .ctx
-            .krate
-            .bodies
-            .get(usize::try_from(body.0).unwrap_or(usize::MAX))
-        else {
-            return false;
-        };
-        lowered.exprs.iter().all(|expr| {
-            let ExprKind::TypeAssert { value } = expr.kind else {
-                return true;
-            };
-            let Some(operand) = usize::try_from(value.0)
-                .ok()
-                .and_then(|index| lowered.exprs.get(index))
-                .map(|operand| operand.ty)
-            else {
-                return false;
-            };
-            self.type_accepts_all_of(expr.ty, operand) || self.type_accepts_all_of(operand, expr.ty)
-        })
+        static_calls::assertions_of(&self.ctx.krate, body)
+            .into_iter()
+            .all(|(operand, asserted)| {
+                self.type_accepts_all_of(asserted, operand)
+                    || self.type_accepts_all_of(operand, asserted)
+            })
     }
 
     /// Whether the generic `function` as lowered has the types its source
-    /// states: nothing in its signature is erased, and it returns and stores
-    /// what its types say.
+    /// states: nothing in its signature is erased, and it returns and stores no
+    /// value of another type where it says a type parameter.
     ///
     /// `tryit<Return>(func: () => Return): Return extends Promise<any> ? ... :
-    /// ...` does not, as its return is a type only at a binding.
+    /// ...` does not, as its return is a type only at a binding, and neither
+    /// does a `range<T = number>(..): T[]` that fills the list with numbers.
     fn holds_its_types(&mut self, function: &Function) -> bool {
         let slots = function.params.iter().map(|param| param.ty);
-        !slots.chain([function.return_ty]).any(|ty| {
+        let is_erased = slots.chain([function.return_ty]).any(|ty| {
             self.type_holds_erased_part(ty) || self.names_foreign_type_param(ty, function)
-        }) && function.body.is_none_or(|body| {
-            self.produced_types(function.return_ty, body)
+        });
+        let Some(body) = function.body else {
+            return !is_erased;
+        };
+        !is_erased
+            && !self
+                .produced_types(function.return_ty, body)
                 .into_iter()
-                .all(|ty| self.type_accepts_all_of(function.return_ty, ty))
-                && self.stores_only_accepted(body)
-        })
+                .any(|ty| self.puts_another_type_in_a_param(function.return_ty, ty))
+            && !self
+                .stored_types(body)
+                .into_iter()
+                .any(|(slot, ty)| self.puts_another_type_in_a_param(slot, ty))
+    }
+
+    /// Whether a value of type `held` in a place of type `slot` is of another
+    /// type where the place says a type parameter: a `number` in a `T`. An
+    /// absent value is not, which a narrowed local still has in its type.
+    fn puts_another_type_in_a_param(&self, slot: TypeId, held: TypeId) -> bool {
+        if slot == held {
+            return false;
+        }
+        let types = &self.ctx.krate.types;
+        match (types.get(slot), types.get(held)) {
+            (_, Some(Type::None(_))) | (None, _) | (_, None) => false,
+            (_, Some(Type::Optional(held, _))) => self.puts_another_type_in_a_param(slot, *held),
+            (Some(Type::Optional(slot, _)), _) => self.puts_another_type_in_a_param(*slot, held),
+            (_, Some(Type::Union(arms))) => arms
+                .iter()
+                .any(|arm| self.puts_another_type_in_a_param(slot, *arm)),
+            (Some(Type::Union(arms)), _) => arms
+                .iter()
+                .all(|arm| self.puts_another_type_in_a_param(*arm, held)),
+            (Some(Type::TypeParam { .. }), _) => true,
+            (Some(place), Some(value)) => {
+                std::mem::discriminant(place) == std::mem::discriminant(value)
+                    && place.children().count() == value.children().count()
+                    && place
+                        .children()
+                        .zip(value.children())
+                        .any(|(slot, held)| self.puts_another_type_in_a_param(slot, held))
+            }
+        }
     }
 
     /// Whether `instance` is kept: it holds no erased value, and it returns

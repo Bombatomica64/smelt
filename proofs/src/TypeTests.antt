@@ -1,0 +1,290 @@
+-- What a test of a value answers for every value of the value's type (`type_tests.rs`).
+--
+-- `known` runs a function of one value on what a type says of the value: whether it is truthy, what its
+-- properties are, of which runtime kind it is. Where a type does not say, both ways are followed, and an answer
+-- counts only if they agree. The theorem is that the function then gives that answer for the value itself.
+--
+-- What each type says is a table here (`Facts`), and `Sound` is what is trusted of it: that a value of the type is as
+-- the table says. An object type says nothing of a property that it does not declare.
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, cond, false, not, true
+from std.Option use Option, none, some
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- a value: whether it is truthy, and for an object of which kinds it is and what its properties hold
+pub data Value : Type 0 where
+  flag : Bool → Value
+  object : Bool → (ℕ → Bool) → (ℕ → Value) → Value
+
+unfoldable pub truthy : Value → Bool
+truthy (flag b) = b
+truthy (object b k m) = b
+
+unfoldable pub is : Value → ℕ → Bool
+is (flag b) x = false
+is (object b k m) x = k x
+
+unfoldable pub get : Value → ℕ → Value
+get (flag b) x = flag false
+get (object b k m) x = m x
+
+pub data Known : Type 0 where
+  any : Known
+  truth : Bool → Known
+  typed : ℕ → Known
+
+-- a function of one value
+pub data Test : Type 0 where
+  itself : Test
+  literal : Bool → Test
+  member : Test → ℕ → Test
+  negated : Test → Test
+  kind : Test → ℕ → Test
+  either : Bool → Test → Test → Test  -- `||`, or `&&`
+  choose : Test → Test → Test → Test  -- `if (c) return a; return b;`
+  within : Test → Test → Test         -- a call: the second, of what the first gives
+
+unfoldable pub agree : Bool → Bool → Bool
+agree true b = b
+agree false b = not b
+
+unfoldable pub run : Test → Value → Value
+run itself v = v
+run (literal b) v = flag b
+run (member t x) v = get (run t v) x
+run (negated t) v = flag (not (truthy (run t v)))
+run (kind t x) v = flag (is (run t v) x)
+run (either o a b) v = cond (agree (truthy (run a v)) o) (run a v) (run b v)
+run (choose c a b) v = cond (truthy (run c v)) (run a v) (run b v)
+run (within t b) v = run b (run t v)
+
+-- what the types say: truthiness, properties, kinds
+pub data Facts : Type 0 where
+  facts : (ℕ → Option Bool) → (ℕ → ℕ → Known) → (ℕ → ℕ → Option Bool) → Facts
+
+unfoldable pub truth_of : Facts → Known → Option Bool
+truth_of f any = none
+truth_of f (truth b) = some b
+truth_of (facts t m k) (typed ty) = t ty
+
+unfoldable pub member_of : Facts → Known → ℕ → Known
+member_of f any x = any
+member_of f (truth b) x = any
+member_of (facts t m k) (typed ty) x = m ty x
+
+unfoldable pub kind_of : Facts → Known → ℕ → Option Bool
+kind_of f any x = none
+kind_of f (truth b) x = none
+kind_of (facts t m k) (typed ty) x = k ty x
+
+unfoldable pub told : Option Bool → Known
+told none = any
+told (some b) = truth b
+
+unfoldable pub opposite : Option Bool → Known
+opposite none = any
+opposite (some b) = truth (not b)
+
+-- both ways, where they agree
+unfoldable pub join : Option Bool → Option Bool → Known
+join none b = any
+join (some a) none = any
+join (some a) (some b) = cond (agree a b) (truth a) any
+
+-- `a || b` where the truth of a is not known: truthy if b is
+unfoldable pub second : Bool → Option Bool → Known
+second o none = any
+second o (some b) = cond (agree b o) (truth o) any
+
+unfoldable pub pick_either : Bool → Option Bool → Known → Known → Option Bool → Known
+pick_either o none a b tb = second o tb
+pick_either o (some t) a b tb = cond (agree t o) a b
+
+unfoldable pub pick : Option Bool → Known → Known → Option Bool → Option Bool → Known
+pick none a b ta tb = join ta tb
+pick (some t) a b ta tb = cond t a b
+
+unfoldable pub known : Facts → Test → Known → Known
+known f itself k = k
+known f (literal b) k = truth b
+known f (member t x) k = member_of f (known f t k) x
+known f (negated t) k = opposite (truth_of f (known f t k))
+known f (kind t x) k = told (kind_of f (known f t k) x)
+known f (either o a b) k =
+    pick_either o (truth_of f (known f a k)) (known f a k) (known f b k) (truth_of f (known f b k))
+known f (choose c a b) k =
+    pick (truth_of f (known f c k)) (known f a k) (known f b k)
+      (truth_of f (known f a k)) (truth_of f (known f b k))
+known f (within t b) k = known f b (known f t k)
+
+-- the answer, `none` where it is not the same for every value
+unfoldable pub decide : Facts → Test → ℕ → Option Bool
+decide f t ty = truth_of f (known f t (typed ty))
+
+-- `Has ty v`: v is a value of the type ty
+unfoldable pub Holds : (ℕ → Value → Type 0) → Known → Value → Type 0
+Holds Has any v = Unit
+Holds Has (truth b) v = truthy v ≡ b
+Holds Has (typed ty) v = Has ty v
+
+pub data Sound (Has : ℕ → Value → Type 0) : Facts → Type 0 where
+  sound : {t : ℕ → Option Bool} {m : ℕ → ℕ → Known} {k : ℕ → ℕ → Option Bool}
+    → ((ty : ℕ) (v : Value) (b : Bool) → Has ty v → t ty ≡ some b → truthy v ≡ b)
+    → ((ty : ℕ) (v : Value) (x : ℕ) → Has ty v → Holds Has (m ty x) (get v x))
+    → ((ty : ℕ) (v : Value) (x : ℕ) (b : Bool) → Has ty v → k ty x ≡ some b → is v x ≡ b)
+    → Sound Has (facts t m k)
+
+same_some : (a b : Bool) → some a ≡ some b → a ≡ b
+same_some a b e = grind_qf e
+
+agree_true : (a b : Bool) → agree a b ≡ true → a ≡ b
+unfolding agree
+agree_true true b e = sym e
+agree_true false true e = absurd (grind_qf e)
+agree_true false false e = refl
+
+truth_sound : (Has : ℕ → Value → Type 0) (f : Facts) → Sound Has f
+    → (k : Known) (v : Value) (b : Bool) → Holds Has k v → truth_of f k ≡ some b → truthy v ≡ b
+unfolding truth_of Holds
+truth_sound Has f s any v b h e = absurd (grind_qf e)
+truth_sound Has f s (truth a) v b h e = h ∙ same_some a b e
+truth_sound Has (facts t m k) (sound p q r) (typed ty) v b h e = p ty v b h e
+
+member_sound : (Has : ℕ → Value → Type 0) (f : Facts) → Sound Has f
+    → (k : Known) (v : Value) (x : ℕ) → Holds Has k v → Holds Has (member_of f k x) (get v x)
+unfolding member_of Holds
+member_sound Has f s any v x h = tt
+member_sound Has f s (truth a) v x h = tt
+member_sound Has (facts t m k) (sound p q r) (typed ty) v x h = q ty v x h
+
+kind_sound : (Has : ℕ → Value → Type 0) (f : Facts) → Sound Has f
+    → (k : Known) (v : Value) (x : ℕ) (b : Bool) → Holds Has k v → kind_of f k x ≡ some b → is v x ≡ b
+unfolding kind_of Holds
+kind_sound Has f s any v x b h e = absurd (grind_qf e)
+kind_sound Has f s (truth a) v x b h e = absurd (grind_qf e)
+kind_sound Has (facts t m k) (sound p q r) (typed ty) v x b h e = r ty v x b h e
+
+told_sound : (Has : ℕ → Value → Type 0) (o : Option Bool) (b : Bool)
+    → ((c : Bool) → o ≡ some c → b ≡ c) → Holds Has (told o) (flag b)
+unfolding told Holds truthy
+told_sound Has none b h = tt
+told_sound Has (some c) b h = h c refl
+
+opposite_sound : (Has : ℕ → Value → Type 0) (o : Option Bool) (b : Bool)
+    → ((c : Bool) → o ≡ some c → b ≡ c) → Holds Has (opposite o) (flag (not b))
+unfolding opposite Holds truthy
+opposite_sound Has none b h = tt
+opposite_sound Has (some c) b h = subst (λ z. not b ≡ not z) (h c refl) refl
+
+second_sound : (Has : ℕ → Value → Type 0) (o : Bool) (tb : Option Bool) (a b : Value)
+    → ((c : Bool) → tb ≡ some c → truthy b ≡ c)
+    → Holds Has (second o tb) (cond (agree (truthy a) o) a b)
+unfolding second Holds
+second_sound Has o none a b h = tt
+second_sound Has o (some c) a b h = outer (agree c o) refl
+  where
+    inner : (y : Bool) → agree (truthy a) o ≡ y → c ≡ o → truthy (cond y a b) ≡ o
+    inner true e q = agree_true (truthy a) o e
+    inner false e q = h c refl ∙ q
+    outer : (z : Bool) → agree c o ≡ z
+        → Holds Has (cond z (truth o) any) (cond (agree (truthy a) o) a b)
+    outer false e = tt
+    outer true e = inner (agree (truthy a) o) refl (agree_true c o e)
+
+either_sound : (Has : ℕ → Value → Type 0) (o : Bool) (ta tb : Option Bool) (ka kb : Known) (a b : Value)
+    → ((c : Bool) → ta ≡ some c → truthy a ≡ c)
+    → ((c : Bool) → tb ≡ some c → truthy b ≡ c)
+    → Holds Has ka a → Holds Has kb b
+    → Holds Has (pick_either o ta ka kb tb) (cond (agree (truthy a) o) a b)
+unfolding pick_either
+either_sound Has o none tb ka kb a b p q ha hb = second_sound Has o tb a b q
+either_sound Has o (some t) tb ka kb a b p q ha hb =
+    subst (λ z. Holds Has (cond (agree t o) ka kb) (cond (agree z o) a b)) (sym (p t refl)) (go (agree t o))
+  where
+    go : (z : Bool) → Holds Has (cond z ka kb) (cond z a b)
+    go true = ha
+    go false = hb
+
+join_sound : (Has : ℕ → Value → Type 0) (ta tb : Option Bool) (z : Bool) (a b : Value)
+    → ((c : Bool) → ta ≡ some c → truthy a ≡ c)
+    → ((c : Bool) → tb ≡ some c → truthy b ≡ c)
+    → Holds Has (join ta tb) (cond z a b)
+unfolding join Holds
+join_sound Has none tb z a b p q = tt
+join_sound Has (some c) none z a b p q = tt
+join_sound Has (some c) (some d) z a b p q = go (agree c d) refl
+  where
+    way : (y : Bool) → c ≡ d → truthy (cond y a b) ≡ c
+    way true e = p c refl
+    way false e = q d refl ∙ sym e
+    go : (y : Bool) → agree c d ≡ y → Holds Has (cond y (truth c) any) (cond z a b)
+    go false e = tt
+    go true e = way z (agree_true c d e)
+
+choose_sound : (Has : ℕ → Value → Type 0) (tc ta tb : Option Bool) (ka kb : Known) (c a b : Value)
+    → ((d : Bool) → tc ≡ some d → truthy c ≡ d)
+    → ((d : Bool) → ta ≡ some d → truthy a ≡ d)
+    → ((d : Bool) → tb ≡ some d → truthy b ≡ d)
+    → Holds Has ka a → Holds Has kb b
+    → Holds Has (pick tc ka kb ta tb) (cond (truthy c) a b)
+unfolding pick
+choose_sound Has none ta tb ka kb c a b r p q ha hb = join_sound Has ta tb (truthy c) a b p q
+choose_sound Has (some t) ta tb ka kb c a b r p q ha hb =
+    subst (λ z. Holds Has (cond t ka kb) (cond z a b)) (sym (r t refl)) (go t)
+  where
+    go : (z : Bool) → Holds Has (cond z ka kb) (cond z a b)
+    go true = ha
+    go false = hb
+
+-- what is known of a value a test gives is true of it
+pub known_sound : (Has : ℕ → Value → Type 0) (f : Facts) → Sound Has f
+    → (t : Test) (k : Known) (v : Value) → Holds Has k v → Holds Has (known f t k) (run t v)
+unfolding known run Holds truthy
+known_sound Has f s itself k v h = h
+known_sound Has f s (literal b) k v h = literally b
+  where
+    literally : (b : Bool) → Holds Has (truth b) (flag b)
+    literally b = refl
+known_sound Has f s (member t x) k v h =
+    member_sound Has f s (known f t k) (run t v) x (known_sound Has f s t k v h)
+known_sound Has f s (negated t) k v h =
+    opposite_sound Has (truth_of f (known f t k)) (truthy (run t v))
+      (λ c. truth_sound Has f s (known f t k) (run t v) c (known_sound Has f s t k v h))
+known_sound Has f s (kind t x) k v h =
+    told_sound Has (kind_of f (known f t k) x) (is (run t v) x)
+      (λ c. kind_sound Has f s (known f t k) (run t v) x c (known_sound Has f s t k v h))
+known_sound Has f s (either o a b) k v h =
+    let p = known_sound Has f s a k v h in
+    let q = known_sound Has f s b k v h in
+    either_sound Has o (truth_of f (known f a k)) (truth_of f (known f b k)) (known f a k) (known f b k)
+      (run a v) (run b v)
+      (λ c. truth_sound Has f s (known f a k) (run a v) c p)
+      (λ c. truth_sound Has f s (known f b k) (run b v) c q) p q
+known_sound Has f s (choose c a b) k v h =
+    let r = known_sound Has f s c k v h in
+    let p = known_sound Has f s a k v h in
+    let q = known_sound Has f s b k v h in
+    choose_sound Has (truth_of f (known f c k)) (truth_of f (known f a k)) (truth_of f (known f b k))
+      (known f a k) (known f b k) (run c v) (run a v) (run b v)
+      (λ d. truth_sound Has f s (known f c k) (run c v) d r)
+      (λ d. truth_sound Has f s (known f a k) (run a v) d p)
+      (λ d. truth_sound Has f s (known f b k) (run b v) d q) p q
+known_sound Has f s (within t b) k v h =
+    known_sound Has f s b (known f t k) (run t v) (known_sound Has f s t k v h)
+
+-- a decided test gives that answer for every value of the type
+pub decide_sound : (Has : ℕ → Value → Type 0) (f : Facts) → Sound Has f
+    → (t : Test) (ty : ℕ) (b : Bool) → decide f t ty ≡ some b
+    → (v : Value) → Has ty v → truthy (run t v) ≡ b
+unfolding decide Holds
+decide_sound Has f s t ty b e v h =
+    truth_sound Has f s (known f t (typed ty)) (run t v) b
+      (known_sound Has f s t (typed ty) v (holds h)) e
+  where
+    holds : Has ty v → Holds Has (typed ty) v
+    holds h = h
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding agree truth_of member_of kind_of told opposite join second pick_either pick known decide
+runs = tt

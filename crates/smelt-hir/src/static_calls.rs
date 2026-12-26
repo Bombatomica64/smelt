@@ -309,6 +309,29 @@ pub fn body_mentions_erased(krate: &Crate, body: BodyId, admitted: Option<TypeId
     })
 }
 
+/// The type assertions `body` and the closures it makes run: the type of what
+/// each is about, and the type it asserts.
+#[must_use]
+pub fn assertions_of(krate: &Crate, body: BodyId) -> Vec<(TypeId, TypeId)> {
+    let mut found = Vec::new();
+    let mut pending = vec![body];
+    while let Some(id) = pending.pop() {
+        pending.extend(closures_of(krate, id));
+        let Some(body) = krate.bodies.get(id.0 as usize) else {
+            continue;
+        };
+        let reached = Reached::of(body).map_or_else(Vec::new, |reached| reached.exprs);
+        found.extend(reached.into_iter().filter_map(|expr| {
+            let node = body.exprs.get(expr.0 as usize)?;
+            let ExprKind::TypeAssert { value } = node.kind else {
+                return None;
+            };
+            Some((body.exprs.get(value.0 as usize)?.ty, node.ty))
+        }));
+    }
+    found
+}
+
 /// Those of `exprs` that name a function declared elsewhere, where another
 /// calls it.
 fn declared_callees(body: &Body, exprs: &[ExprId]) -> Vec<ExprId> {
