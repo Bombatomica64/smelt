@@ -245,7 +245,6 @@ mod text_codec;
 mod this_frame;
 mod throw;
 mod throwing_join;
-mod truthiness;
 mod tuple;
 mod type_facts;
 mod type_param_seams;

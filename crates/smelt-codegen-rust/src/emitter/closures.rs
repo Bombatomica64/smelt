@@ -1323,11 +1323,12 @@ impl FunctionEmitter<'_> {
             _ => self.function.return_ty,
         };
         // A predicate may return any value (`rows.filter((row) => row.ok)`): its
-        // caller tests what it returned, so an absent value is a `false`.
+        // caller tests what it returned, so an absent value is a `false`, and a
+        // union is tested at the arm it holds.
         if matches!(self.mir.types.get(declared), Some(Type::Bool))
             && matches!(
                 self.mir.types.get(self.operand_ty(operand)?),
-                Some(Type::Optional(..))
+                Some(Type::Optional(..) | Type::Union(_))
             )
         {
             return Ok((self.truthy_operand_expr(operand)?, declared));

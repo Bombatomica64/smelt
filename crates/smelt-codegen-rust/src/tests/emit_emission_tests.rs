@@ -455,7 +455,7 @@ function truthy(): boolean {
     assert_eq!(
         rust_items(&source, &["fn truthy"]),
         r"fn truthy() -> bool {
-let _smelt_tmp_0: bool = { let smelt_number = f64::NAN; smelt_number != 0.0 && !smelt_number.is_nan() };
+let _smelt_tmp_0: bool = false;
 return _smelt_tmp_0;
 }"
     );
@@ -1347,7 +1347,7 @@ _smelt_tmp_4 = parts.len();
 _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
 if !(_smelt_tmp_5) { break; }
 part = parts.borrow()[_smelt_tmp_3].clone();
-_smelt_tmp_6 = part.as_ref().is_some_and(|value| !value.is_empty());
+_smelt_tmp_6 = part.as_ref().is_some_and(|smelt_value| !smelt_value.is_empty());
 if _smelt_tmp_6 {
 _smelt_tmp_7 = part.expect("optional value was absent after narrowing");
 out = out + &_smelt_tmp_7;

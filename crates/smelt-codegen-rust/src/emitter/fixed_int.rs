@@ -135,57 +135,6 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// Renders a primitive conversion into or out of a `FixedInt`, if this is one.
-    ///
-    /// Every `FixedInt` value is exactly representable as an `f64`, so the
-    /// `ToFloat`/`ToJsNumber` conversion is the plain `as f64` cast (mapped
-    /// over an `Option` for an optional int32 slot). `ToInt32` stores a value
-    /// the frontend proved to be a whole number in the `i32` range, so its
-    /// `as i32` is exact as well. From another `FixedInt` it takes the low 32
-    /// bits, or widens an `i32`.
-    pub(super) fn fixed_int_cast_expr(
-        &self,
-        op: smelt_hir::PrimitiveCastOp,
-        dest: &Type,
-        operand: &Type,
-        operand_expr: &RustExpr,
-    ) -> Option<RustExpr> {
-        let is_fixed = |ty: &TypeId| matches!(self.mir.types.get(*ty), Some(Type::FixedInt(_)));
-        let is_float = |ty: &TypeId| matches!(self.mir.types.get(*ty), Some(Type::Float));
-        match (op, dest, operand) {
-            (
-                smelt_hir::PrimitiveCastOp::ToFloat | smelt_hir::PrimitiveCastOp::ToJsNumber,
-                Type::Float,
-                Type::FixedInt(_),
-            ) => Some(RustExpr::cast(format!(
-                "{operand_expr} as f64",
-                operand_expr = operand_expr.as_cast_operand()
-            ))),
-            (
-                smelt_hir::PrimitiveCastOp::ToFloat,
-                Type::Optional(to, _),
-                Type::Optional(from, _),
-            ) if is_float(to) && is_fixed(from) => Some(operand_expr.postfix(".map(f64::from)")),
-            (
-                smelt_hir::PrimitiveCastOp::ToInt32,
-                Type::FixedInt(width),
-                Type::Float | Type::FixedInt(_),
-            ) => Some(RustExpr::cast(format!(
-                "{operand_expr} as {}",
-                width.rust_name(),
-                operand_expr = operand_expr.as_cast_operand()
-            ))),
-            (
-                smelt_hir::PrimitiveCastOp::ToInt32,
-                Type::Optional(to, _),
-                Type::Optional(from, _),
-            ) if is_fixed(to) && is_float(from) => {
-                Some(operand_expr.postfix(".map(|value| value as i32)"))
-            }
-            _ => None,
-        }
-    }
-
     /// The Rust cast suffix for a `.length` read stored in a `FixedInt` of `width`.
     ///
     /// A collection's `len()` is already a `usize`, so a `usize` destination

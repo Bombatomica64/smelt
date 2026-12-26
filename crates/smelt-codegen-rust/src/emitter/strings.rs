@@ -1296,7 +1296,7 @@ impl FunctionEmitter<'_> {
     /// The string form of the object `value` of type `ty`, as JavaScript's
     /// `ToString` gives it; `None` when `ty` is not one of the modelled object
     /// types. A Rust `String`.
-    fn object_string_text(
+    pub(super) fn object_string_text(
         &self,
         value: &RustExpr,
         ty: TypeId,

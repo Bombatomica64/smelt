@@ -34,12 +34,14 @@ use crate::rust::RustExpr;
 mod addition;
 mod arithmetic;
 mod bits;
+mod cast;
 mod contents;
 mod equality;
 mod function_keys;
 mod identity;
 mod loose;
 mod optional_pair;
+mod truth;
 mod unary;
 
 pub(in crate::emitter) use addition::Concatenation;
