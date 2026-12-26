@@ -351,7 +351,7 @@ pub(crate) fn is_scalar_inspection(
     if let Rvalue::Binary { op, lhs, rhs } = rvalue {
         let is_text = |operand: &Operand| operand_is_text(mir, locals, operand);
         if *op == BinOp::Add {
-            let part = |operand: &Operand| is_text(operand) || bare(operand);
+            let part = |operand: &Operand| is_text(operand) || bare(operand) || arm(operand);
             return (is_text(lhs) || is_text(rhs))
                 && part(lhs)
                 && part(rhs)

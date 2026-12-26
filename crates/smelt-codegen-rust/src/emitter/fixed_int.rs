@@ -143,9 +143,9 @@ impl FunctionEmitter<'_> {
     pub(super) fn fixed_int_len_expr(
         len_expr: String,
         is_float_literal: bool,
-        width: smelt_hir::IntWidth,
+        width: IntWidth,
     ) -> RustExpr {
-        if width == smelt_hir::IntWidth::Usize && !is_float_literal {
+        if width == IntWidth::Usize && !is_float_literal {
             return RustExpr::from(len_expr);
         }
         RustExpr::cast(format!("{len_expr} as {}", width.rust_name()))
@@ -184,19 +184,19 @@ impl FunctionEmitter<'_> {
         reason = "sub-dispatch: the only caller passes `Shl`, `Shr` or `IMul`, so the catch-all is `Shr`"
     )]
     pub(super) fn js_int32_binary_expr(
-        op: smelt_hir::BinOp,
+        op: BinOp,
         lhs_text: &RustExpr,
         rhs_text: &RustExpr,
         result_cast: &str,
     ) -> RustExpr {
         let lhs = Self::js_to_int32_expr(lhs_text);
         let int32 = match op {
-            smelt_hir::BinOp::IMul => format!(
+            BinOp::IMul => format!(
                 "({lhs}).wrapping_mul({})",
                 Self::js_to_int32_expr(rhs_text).delimited(),
                 lhs = lhs.delimited()
             ),
-            smelt_hir::BinOp::Shl => {
+            BinOp::Shl => {
                 format!(
                     "({lhs}).wrapping_shl({} & 31)",
                     Self::js_to_uint32_expr(rhs_text).as_binary_operand(),
@@ -223,7 +223,7 @@ impl FunctionEmitter<'_> {
         usize_conversion: &str,
     ) -> Result<Option<RustExpr>, EmitError> {
         match self.mir.types.get(self.operand_ty(index)?) {
-            Some(Type::FixedInt(smelt_hir::IntWidth::Usize)) => Ok(Some(self.operand_expr(index)?)),
+            Some(Type::FixedInt(IntWidth::Usize)) => Ok(Some(self.operand_expr(index)?)),
             // `usize::try_from` accepts any signed width directly, so the
             // integer is bound as it is.
             Some(Type::FixedInt(_)) => Ok(Some(RustExpr::atom(format!(

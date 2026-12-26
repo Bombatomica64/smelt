@@ -9,3 +9,5 @@ console.log(shown(undefined, true), shown("s", 1), shown<string, null>(undefined
 console.log(chosen(0, 1), chosen(undefined, 1), chosen("", 1), chosen(undefined, ""), chosen([], 0), chosen<number, null>(undefined, null));
 console.log(mixed(undefined), mixed(""), mixed([1, 2]), mixed(0));
 console.log(listed(undefined, [1, 2]), listed("q", []));
+function joined<T>(x: T | undefined, xs: T[]): string { const v = x ?? xs; return String(v); }
+console.log(joined(undefined, [1, 2]), joined("q", []));

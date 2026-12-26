@@ -23,3 +23,4 @@ console.log(Number(new Map([[1, 2]])), Number(new Set([1])), Number(/a/));
 console.log(Number(Promise.resolve(1)));
 class P { x = 1; }
 console.log(Number(new P()), Number({ a: 1 }));
+console.log(+f, +list, +union(0), +listUnion(1), +new P(), +maybeDate(8)!, +"0x10", +[]);

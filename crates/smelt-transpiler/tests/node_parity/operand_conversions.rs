@@ -8,7 +8,7 @@ use crate::{verified_program, verify_node_parity};
 /// All of them were `0`, or `NaN` for the arm.
 ///
 /// Planted, each alone: an absent value that is `0` for both absences, an
-/// optional object that is its absence, a union read by its tag.
+/// optional object that is its absence, an object arm that is `NaN`.
 #[test]
 fn numbers_of_every_type() -> TestResult {
     verify_node_parity("numbers_of_every_type")
@@ -16,9 +16,11 @@ fn numbers_of_every_type() -> TestResult {
 
 /// The truth of a value of each type, in a condition, a predicate and `!`. A
 /// union is tested at its arm: one with a generator did not compile (E0599), and
-/// a predicate that answered one threw. A property key was always falsy.
+/// a predicate that answered one threw. A property key was always falsy. A
+/// named predicate that may answer `undefined` kept a `0`, and `Boolean` of a
+/// function was refused.
 ///
-/// Planted, each alone: an object arm that is falsy, a symbol that is tested, a
+/// Planted, each alone: an object arm that is falsy, a falsy symbol, a
 /// predicate's union read as a `boolean`.
 #[test]
 fn truth_of_every_type() -> TestResult {
@@ -31,9 +33,11 @@ fn truth_of_every_type() -> TestResult {
 }
 
 /// `*`, `-`, `<` and unary minus read an `any` as `Number` does: `null` is `0`,
-/// `[5]` is `5`. Both were `NaN`.
+/// `[5]` is `5`. Both were `NaN`. Two objects are ordered by their texts, which
+/// had `[10] < [9]` and `{} <= {}` false.
 ///
-/// Planted: an operand read at the type `number` instead.
+/// Planted, each alone: an operand read at the type `number`, two objects
+/// ordered as numbers.
 #[test]
 fn arithmetic_of_erased_values() -> TestResult {
     verify_node_parity("arithmetic_of_erased_values")
@@ -53,8 +57,7 @@ fn number_tests_and_arguments() -> TestResult {
 /// The text and the truth of a `T | D` are those of the arm it holds, and the
 /// function stays generic: it was erased for them.
 ///
-/// Planted, each alone: an arm `T[]` that counts as one that answers (E0277), an
-/// arm `T` read as a string.
+/// Planted: an arm `T` whose text is empty.
 #[test]
 fn text_of_parameter_unions() -> TestResult {
     let program = verified_program("text_of_parameter_unions", &[])?;

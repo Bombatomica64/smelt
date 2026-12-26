@@ -27,3 +27,11 @@ const next = (): number[] => { calls += 1; return []; };
 console.log([1, 2].every(() => next()), calls);
 const ro: Readonly<{ a: number }> = { a: 0 };
 console.log(ro ? 1 : 0, NaN ? 1 : 2);
+function called(): void {}
+function sym(): symbol { return Symbol("s"); }
+console.log(Boolean(called), Boolean(sym()), sym() ? 1 : 2, Boolean([1].map), Boolean(new Set()), Boolean({ a: 1 }));
+function zeroIsFalsy(n: number): number | undefined { return n === 9 ? undefined : n; }
+function count(n: number): number { return n; }
+function listOf(n: number): number[] { return [n]; }
+function size(n: number): bigint { return BigInt(n); }
+console.log([0, 1, 9].filter(zeroIsFalsy), [0, 1, 2, 3].filter(union), [0, 2].filter(count), [0, 1].filter(listOf), [0, 1].some(count), [0, 1].filter(size));

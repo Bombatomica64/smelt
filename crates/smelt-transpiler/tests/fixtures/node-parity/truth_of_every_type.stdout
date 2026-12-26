@@ -10,3 +10,5 @@ F T T F F F T
 [ 0, 2 ] [ 1n ]
 true 2
 1 2
+true true 1 true true true
+[ 1 ] [ 2 ] [ 2 ] [ 0, 1 ] true [ 1 ]

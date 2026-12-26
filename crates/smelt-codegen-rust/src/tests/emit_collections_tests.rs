@@ -390,7 +390,7 @@ function keep<T>(items: T[]): T[] {
   return items;
 }
 function grow<T>(items: T[], extra: T): void {
-  void `${extra ?? 'none'}`;
+  void `${items[0]}`;
   items.push(extra);
 }
 export function main(): number {

@@ -501,18 +501,19 @@ impl FunctionEmitter<'_> {
         negated: bool,
     ) -> Result<RustExpr, EmitError> {
         let mut scrutinees = Vec::new();
-        // The reference each present value is read through.
+        // The place of each present value, and the reference it is read through.
         let mut reference = |(operand, held): (&Operand, Absences), name: &str| {
-            let place = format!("&{}", self.operand_value_place_expr(operand)?.tight());
+            let place = self.operand_value_place_expr(operand)?.tight().into_owned();
+            let borrowed = format!("&{place}");
             Ok::<_, EmitError>(if held == PRESENT {
-                place
+                (place, borrowed)
             } else {
-                scrutinees.push(place);
-                name.to_owned()
+                scrutinees.push(borrowed);
+                (name.to_owned(), name.to_owned())
             })
         };
-        let (left, right) = (reference(lhs, LEFT)?, reference(rhs, RIGHT)?);
-        let receiver = left.strip_prefix('&').unwrap_or(&left);
+        let (receiver, left) = reference(lhs, LEFT)?;
+        let (_, right) = reference(rhs, RIGHT)?;
         let mut arms = Vec::new();
         let mut never = false;
         for (left_pattern, left_absence) in absence_patterns(lhs.1) {
@@ -745,9 +746,11 @@ impl FunctionEmitter<'_> {
                 .collect::<Option<_>>()?;
             return Some(PresentEquality::Arms { union: ty, tests });
         }
-        Some(match test(ty)? {
-            ValueTest::Native => PresentEquality::Native,
-            own => PresentEquality::Tested(own),
+        let own = test(ty)?;
+        Some(if matches!(own, ValueTest::Native) {
+            PresentEquality::Native
+        } else {
+            PresentEquality::Tested(own)
         })
     }
 

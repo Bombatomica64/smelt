@@ -235,4 +235,50 @@ impl FunctionEmitter<'_> {
     fn is_text_type(&self, ty: TypeId) -> bool {
         matches!(self.mir.types.get(ty), Some(Type::String | Type::PyStr))
     }
+
+    /// How each operator, cast and test of this function is applied,
+    /// in the order of its statements, for the unit tests.
+    #[cfg(test)]
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "single-shape recogniser: only these statements apply an operator"
+    )]
+    pub(crate) fn operator_decisions(
+        &self,
+        function: &smelt_mir::MirFunction,
+    ) -> Result<Vec<String>, EmitError> {
+        let mut found = Vec::new();
+        for block in &function.blocks {
+            for statement in &block.statements {
+                let smelt_mir::Statement::Assign { dest, value } = statement else {
+                    continue;
+                };
+                let dest_ty = self.place_ty(&smelt_mir::Place::Local(*dest))?;
+                found.push(match value {
+                    smelt_mir::Rvalue::Binary { op, lhs, rhs } => {
+                        format!("{:?}", self.operation(*op, lhs, rhs, dest_ty)?)
+                    }
+                    smelt_mir::Rvalue::Unary { op, operand } => {
+                        format!(
+                            "{:?}",
+                            self.unary_rule(*op, self.operand_ty(operand)?, dest_ty)
+                        )
+                    }
+                    smelt_mir::Rvalue::PrimitiveCast { op, operand } => {
+                        match self.cast(*op, operand, dest_ty)? {
+                            cast::Cast::Truth => {
+                                format!("Truth({:?})", self.truth(self.operand_ty(operand)?)?)
+                            }
+                            other => format!("{other:?}"),
+                        }
+                    }
+                    smelt_mir::Rvalue::NumericPredicate { operand, .. } => {
+                        format!("{:?}", self.number_test(operand)?)
+                    }
+                    _ => continue,
+                });
+            }
+        }
+        Ok(found)
+    }
 }

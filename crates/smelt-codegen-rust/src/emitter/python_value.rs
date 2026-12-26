@@ -56,11 +56,11 @@ pub(in crate::emitter) enum PythonStep {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::emitter) enum PythonValueEquality {
     /// `==` of two values of a type parameter, by the type argument.
-    ByArgument,
+    Argument,
     /// `==`, by the types the values have at run time.
-    ByContents,
+    Contents,
     /// `is`.
-    ByIdentity,
+    Identity,
 }
 
 /// Why the text being rendered may move a value between the two.
@@ -404,12 +404,12 @@ impl FunctionEmitter<'_> {
                     Operand::Const(Constant::None | Constant::Undefined)
                 )
         };
-        let of_argument = !is_absent(lhs, left)
-            && !is_absent(rhs, right)
+        let has_absent = is_absent(lhs, left) || is_absent(rhs, right);
+        let of_argument = !has_absent
             && (self.asks_argument_equality(left) || self.asks_argument_equality(right));
         let is_contents = matches!(op, BinOp::Eq | BinOp::NotEq);
         if of_argument && left == right && is_contents {
-            return Ok(Some(PythonValueEquality::ByArgument));
+            return Ok(Some(PythonValueEquality::Argument));
         }
         let is_python = matches!(self.mir.types.get(left), Some(Type::PyValue));
         let is_mixed = left != right
@@ -420,9 +420,9 @@ impl FunctionEmitter<'_> {
         Ok(if !is_python && !is_mixed && !of_argument {
             None
         } else if is_contents {
-            Some(PythonValueEquality::ByContents)
+            Some(PythonValueEquality::Contents)
         } else if matches!(op, BinOp::JsStrictEq | BinOp::JsStrictNotEq) {
-            Some(PythonValueEquality::ByIdentity)
+            Some(PythonValueEquality::Identity)
         } else {
             None
         })
@@ -437,17 +437,17 @@ impl FunctionEmitter<'_> {
         negated: bool,
     ) -> Result<RustExpr, EmitError> {
         let (method, left, right) = match rule {
-            PythonValueEquality::ByArgument => (
+            PythonValueEquality::Argument => (
                 "smelt_eq",
                 self.operand_borrow_expr(lhs)?,
                 self.operand_borrow_expr(rhs)?,
             ),
-            PythonValueEquality::ByContents => (
+            PythonValueEquality::Contents => (
                 "py_eq",
                 self.python_operand(lhs)?,
                 self.python_operand(rhs)?,
             ),
-            PythonValueEquality::ByIdentity => (
+            PythonValueEquality::Identity => (
                 "is_same",
                 self.python_operand(lhs)?,
                 self.python_operand(rhs)?,

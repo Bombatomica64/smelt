@@ -139,7 +139,7 @@ impl ModuleBuilder<'_> {
         let tail = if return_ty == callback.ty {
             answer
         } else {
-            self.forwarded_truthiness(answer, callback.ty, return_ty, &mut closure_body, span)?
+            Self::forwarded_truthiness(answer, return_ty, &mut closure_body, span)
         };
         if let Some(root) = closure_body.blocks.first_mut() {
             root.tail = Some(tail);
@@ -300,58 +300,21 @@ impl ModuleBuilder<'_> {
         }))
     }
 
-    /// JavaScript truthiness of a forwarded answer of type `answer_ty`.
+    /// JavaScript truthiness of a forwarded answer.
     fn forwarded_truthiness(
-        &mut self,
         answer: smelt_hir::ExprId,
-        answer_ty: smelt_hir::TypeId,
         bool_ty: smelt_hir::TypeId,
         closure_body: &mut Body,
         span: Span,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let answer_type = self.ctx.krate.types.get(answer_ty).cloned();
-        if matches!(
-            answer_type,
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
-        ) {
-            return Ok(closure_body.push_expr(Expr {
-                kind: ExprKind::PrimitiveCast {
-                    op: PrimitiveCastOp::ToBool,
-                    operand: answer,
-                },
-                ty: bool_ty,
-                span,
-            }));
-        }
-        let (literal, literal_ty) = if answer_type == Some(Type::String) {
-            (
-                Literal::String(String::new()),
-                self.ctx.krate.types.intern(Type::String),
-            )
-        } else if self.is_nullishable_type(answer_ty)
-            || self.type_is_truthy_condition_surface(answer_ty)
-        {
-            (Literal::None, self.ctx.krate.types.intern(Type::UNDEFINED))
-        } else {
-            return Err(SmeltError::unsupported(
-                span,
-                "array predicate callback return cannot be coerced to boolean",
-            ));
-        };
-        let rhs = closure_body.push_expr(Expr {
-            kind: ExprKind::Literal(literal),
-            ty: literal_ty,
-            span,
-        });
-        Ok(closure_body.push_expr(Expr {
-            kind: ExprKind::BinOp {
-                op: BinOp::NotEq,
-                lhs: answer,
-                rhs,
+    ) -> smelt_hir::ExprId {
+        closure_body.push_expr(Expr {
+            kind: ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToBool,
+                operand: answer,
             },
             ty: bool_ty,
             span,
-        }))
+        })
     }
 
     /// Resolve a callback function symbol back to its normal HIR item.

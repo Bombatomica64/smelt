@@ -348,7 +348,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         // A literal has no type of its own to call `is_nan` on.
         if let Operand::Const(Constant::Float(number)) = operand {
-            let is_truthy = *number != 0.0 && !number.is_nan();
+            let is_truthy = *number != 0.0_f64 && !number.is_nan();
             return Ok(RustExpr::path(is_truthy.to_string()));
         }
         // A `T` is tested by the tag of its erased copy.

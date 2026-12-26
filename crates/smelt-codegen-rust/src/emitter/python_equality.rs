@@ -203,9 +203,11 @@ impl FunctionEmitter<'_> {
         if self.is_bare_absent(other) {
             return Some(ContainerEquality::IsNone(side));
         }
-        Some(match self.python_equality(held, other)? {
-            ContainerEquality::Never => ContainerEquality::Never,
-            present => ContainerEquality::Present(side, Box::new(present)),
+        let present = self.python_equality(held, other)?;
+        Some(if matches!(present, ContainerEquality::Never) {
+            present
+        } else {
+            ContainerEquality::Present(side, Box::new(present))
         })
     }
 

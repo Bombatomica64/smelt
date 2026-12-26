@@ -19,3 +19,7 @@ let total: any = 1;
 total *= "3" as any;
 total -= null as any;
 console.log(total, (null as any) + 1, (undefined as any) + 1, ("a" as any) + 1);
+function less(a: any, b: any): string { return `${a < b} ${a <= b} ${a > b} ${a >= b}`; }
+const plain: any = {};
+console.log(less([10], [9]), less([1, 2], [1, 3]), less("10", [9]), less([10], 9), less(plain, plain), less(plain, "a"), less(plain, 1));
+console.log(less(new Date(1), new Date(2)), less(new Date(1), 1), less(new Error("a"), new Error("b")), less(null, undefined));

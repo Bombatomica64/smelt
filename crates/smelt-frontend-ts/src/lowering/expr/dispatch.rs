@@ -8,7 +8,7 @@ use crate::lowering::js_text::js_str_literal;
 use crate::lowering::peel::{Wrappers, peel};
 use oxc::ast::ast::Expression;
 use oxc::syntax::operator::{BinaryOperator, LogicalOperator, UnaryOperator};
-use smelt_hir::{BinOp, Body, Expr, ExprKind, Literal, PrimitiveCastOp, Type, UnaryOp};
+use smelt_hir::{BinOp, Body, Expr, ExprKind, Literal, Type, UnaryOp};
 
 impl ModuleBuilder<'_> {
     /// Lower an expression while preserving a caller-supplied type hint when possible.
@@ -447,35 +447,7 @@ impl ModuleBuilder<'_> {
                 let op = match unary.operator {
                     UnaryOperator::LogicalNot => UnaryOp::Not,
                     UnaryOperator::UnaryNegation => UnaryOp::Neg,
-                    UnaryOperator::UnaryPlus => {
-                        let operand = self.expression(&unary.argument, body)?;
-                        let span = self.span(unary.span.start, unary.span.end);
-                        let operand = self.numeric_primitive_operand(operand, span, body);
-                        let operand_ty = Self::expr_ty(body, operand);
-                        if matches!(
-                            self.ctx.krate.types.get(operand_ty),
-                            Some(Type::Int | Type::Float)
-                        ) {
-                            return Ok(operand);
-                        }
-                        if matches!(self.ctx.krate.types.get(operand_ty), Some(Type::Bool))
-                            || self.is_date_constructor_arg_type(operand_ty)
-                        {
-                            let ty = self.ctx.krate.types.intern(Type::Float);
-                            return Ok(body.push_expr(Expr {
-                                kind: ExprKind::PrimitiveCast {
-                                    op: PrimitiveCastOp::ToJsNumber,
-                                    operand,
-                                },
-                                ty,
-                                span: self.span(unary.span.start, unary.span.end),
-                            }));
-                        }
-                        return Err(SmeltError::unsupported(
-                            self.span(unary.span.start, unary.span.end),
-                            "unary plus requires a numeric or DateArg-compatible operand",
-                        ));
-                    }
+                    UnaryOperator::UnaryPlus => return self.unary_plus(unary, body),
                     UnaryOperator::BitwiseNot => return self.bitwise_not_expression(unary, body),
                     _ => {
                         return Err(SmeltError::unsupported(

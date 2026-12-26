@@ -5,6 +5,7 @@ use super::*;
 use crate::SettledProgram;
 use crate::emitter::FunctionEmitter;
 use crate::emitter::plan::PlannedContext;
+use smelt_mir::{Mir, MirFunction};
 
 /// Declarations the types below may name.
 const DECLARATIONS: &str = "interface Point { x: number }\n\
@@ -30,14 +31,39 @@ fn decided_beside(beside: &str, source: &str, target: &str) -> (String, String, 
     let Ok(mir) = smelt_mir::lower_hir(&ctx.krate) else {
         panic!("MIR lowering failed: {program}");
     };
-    let Ok(settled) = SettledProgram::of(&mir) else {
-        panic!("settling failed: {program}");
+    reading_f(&mir, |emitter, function| {
+        let ty = |index: usize| {
+            function
+                .params
+                .get(index)
+                .and_then(|param| function.locals.get(param.index()))
+                .map(|local| local.ty)
+        };
+        let (Some(from), Some(to)) = (ty(0), ty(1)) else {
+            panic!("no parameters: {program}");
+        };
+        match emitter.decisions_between(from, to) {
+            Ok(decisions) => decisions,
+            Err(error) => panic!("{source} at {target}: {error:?}"),
+        }
+    })
+}
+
+/// What `read` finds in the function `f` of `mir`, by the emitter that would
+/// write it.
+#[track_caller]
+pub(super) fn reading_f<R>(
+    mir: &Mir,
+    read: impl FnOnce(&FunctionEmitter<'_>, &MirFunction) -> R,
+) -> R {
+    let Ok(settled) = SettledProgram::of(mir) else {
+        panic!("settling failed");
     };
     let Ok(prepared) = settled.prepare() else {
-        panic!("planning failed: {program}");
+        panic!("planning failed");
     };
     let Ok(context) = PlannedContext::for_reading(&prepared) else {
-        panic!("no emit context: {program}");
+        panic!("no emit context");
     };
     let settled_mir = prepared.mir();
     let Some(function) = settled_mir
@@ -45,25 +71,12 @@ fn decided_beside(beside: &str, source: &str, target: &str) -> (String, String, 
         .iter()
         .find(|function| settled_mir.symbols.get(function.name) == Some("f"))
     else {
-        panic!("no function `f`: {program}");
+        panic!("no function `f`");
     };
     let Ok(emitter) = FunctionEmitter::new(settled_mir, &context, function) else {
-        panic!("no emitter: {program}");
+        panic!("no emitter");
     };
-    let ty = |index: usize| {
-        function
-            .params
-            .get(index)
-            .and_then(|param| function.locals.get(param.index()))
-            .map(|local| local.ty)
-    };
-    let (Some(from), Some(to)) = (ty(0), ty(1)) else {
-        panic!("no parameters: {program}");
-    };
-    match emitter.decisions_between(from, to) {
-        Ok(decisions) => decisions,
-        Err(error) => panic!("{source} at {target}: {error:?}"),
-    }
+    read(&emitter, function)
 }
 
 /// Each row is a source, a target and how the conversion between them starts.

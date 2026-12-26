@@ -9,7 +9,7 @@ use crate::{verified_program, verify_node_parity};
 /// itself only. An erased method lends a callback it only calls (E0614 before).
 ///
 /// Planted, each alone: only the closures of the body itself, only the calls of
-/// the body itself, `&*` of an erased callable (each does not compile).
+/// the body itself, `&*` of an erased callable.
 #[test]
 fn removed_listeners() -> TestResult {
     let program = verified_program("removed_listeners", &[])?;

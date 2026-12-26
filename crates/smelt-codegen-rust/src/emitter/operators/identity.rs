@@ -36,14 +36,18 @@ pub(in crate::emitter) enum Identity {
     /// The object a record stands in for, or itself.
     StandsFor,
     /// That of the container an instance of a class that extends one holds.
-    Held {
-        /// The type of the instance.
-        instance: TypeId,
-        /// The field with the container.
-        contents: Symbol,
-        /// Where the container's own is read.
-        identity: Box<Identity>,
-    },
+    Held(Box<HeldIdentity>),
+}
+
+/// The container an instance of a class that extends one holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::emitter) struct HeldIdentity {
+    /// The type of the instance.
+    instance: TypeId,
+    /// The field with the container.
+    contents: Symbol,
+    /// Where the container's own identity is read.
+    identity: Identity,
 }
 
 impl FunctionEmitter<'_> {
@@ -150,10 +154,12 @@ impl FunctionEmitter<'_> {
             )
             && let Some((contents, held)) = self.held_container_field(ty)
         {
-            return self.identity(held).map(|identity| Identity::Held {
-                instance: ty,
-                contents,
-                identity: Box::new(identity),
+            return self.identity(held).map(|identity| {
+                Identity::Held(Box::new(HeldIdentity {
+                    instance: ty,
+                    contents,
+                    identity,
+                }))
             });
         }
         if self.is_plain_handle(ty)
@@ -214,13 +220,10 @@ impl FunctionEmitter<'_> {
             Identity::StandsFor => {
                 RustExpr::atom(format!("smelt_record_identity(&({}).0)", value.delimited()))
             }
-            Identity::Held {
-                instance,
-                contents,
-                identity: held,
-            } => {
-                let container = self.reference_field_read_expr(value, *instance, *contents)?;
-                self.write_identity(held, &container.cloned_value())?
+            Identity::Held(held) => {
+                let container =
+                    self.reference_field_read_expr(value, held.instance, held.contents)?;
+                self.write_identity(&held.identity, &container.cloned_value())?
             }
         })
     }

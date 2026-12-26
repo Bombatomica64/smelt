@@ -975,6 +975,10 @@ impl FunctionEmitter<'_> {
     }
 
     /// Writes an equality of which a side may be absent.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "only the rules of an optional side reach it"
+    )]
     fn write_optional_side(
         &self,
         rule: &EqualityRule,
@@ -1081,6 +1085,10 @@ impl FunctionEmitter<'_> {
     }
 
     /// Writes an equality of two values that are there, or erased.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "the other rules are written before it is asked"
+    )]
     fn write_present_equality(
         &self,
         rule: &EqualityRule,
@@ -1221,7 +1229,7 @@ impl FunctionEmitter<'_> {
     /// The equality of `op` between two erased operands, before its negation.
     pub(super) fn write_erased_equality(
         &self,
-        op: smelt_hir::BinOp,
+        op: BinOp,
         lhs: &Operand,
         rhs: &Operand,
     ) -> Result<RustExpr, EmitError> {
