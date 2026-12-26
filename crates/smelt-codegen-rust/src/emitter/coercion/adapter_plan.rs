@@ -403,6 +403,13 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// Whether `param`, the rest of `abi`, is a type parameter that stands for
+    /// the whole argument list: the function takes the arguments as one tuple.
+    pub(super) fn is_argument_list_of(&self, abi: &FunctionType, param: TypeId) -> bool {
+        crate::generic_bindings::argument_list_slot(self.mir, abi).is_some()
+            && matches!(self.mir.types.get(param), Some(Type::TypeParam { .. }))
+    }
+
     /// Where the argument for the parameter `index` of `wrapped`, of type
     /// `param`, comes from.
     fn argument_source(
@@ -423,6 +430,8 @@ impl FunctionEmitter<'_> {
         let collected = if wrapped.abi.rest != Some(index) {
             None
         } else if self.is_erased_unknown_rest_function(wrapped.abi) {
+            Some(self.type_id(Type::Unknown)?)
+        } else if self.is_argument_list_of(wrapped.abi, param) {
             Some(self.type_id(Type::Unknown)?)
         } else {
             item_of(param)

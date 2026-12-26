@@ -591,12 +591,16 @@ impl FunctionEmitter<'_> {
                 };
                 let spread =
                     self.spread_at(&taken, (item, element), argument.is_inferred, scope)?;
-                RustExpr::chain(format!("{spread}.collect::<{list_type}<_>>()"))
+                let list = RustExpr::chain(format!("{spread}.collect::<{list_type}<_>>()"));
+                self.list_at_param(argument, list, element, scope)?
             }
             ArgumentSource::Collected {
                 from,
                 wanted: element,
-            } => self.collected_arguments(argument, wanted, (from, element), scope)?,
+            } => {
+                let list = self.collected_arguments(argument, wanted, (from, element), scope)?;
+                self.list_at_param(argument, list, element, scope)?
+            }
             ArgumentSource::Missing => self.default_value(param)?,
         };
         // A borrowed temporary lives to the end of the call it is an argument of.
@@ -605,6 +609,25 @@ impl FunctionEmitter<'_> {
             Passing::Shared => format!("&({})", value.delimited()),
             Passing::Mutable => format!("&mut ({})", value.delimited()),
         })
+    }
+
+    /// `list`, of items of type `item`, as the parameter `argument` is for takes
+    /// it: a type parameter that stands for the argument list is their tuple.
+    fn list_at_param(
+        &self,
+        argument: &Argument,
+        list: RustExpr,
+        item: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        if !matches!(
+            self.mir.types.get(argument.param),
+            Some(Type::TypeParam { .. })
+        ) {
+            return Ok(list);
+        }
+        let erased = self.erase_rendered(&list, self.mir.types.intern_late(Type::List(item)))?;
+        self.argument_converted(argument, &erased, self.type_id(Type::Unknown)?, scope)
     }
 
     /// `value`, of type `given`, at the parameter `argument` is for.

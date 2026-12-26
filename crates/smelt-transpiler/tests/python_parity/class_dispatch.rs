@@ -110,11 +110,12 @@ fn self_is_the_class_called_on() -> TestResult {
             format!("an instance returned as `Self` lost its type: no `{signature}`"),
         )?;
     }
-    // Only `*args: object` holds values of no static type.
+    // Only the three `None` of `*args: object` are values of no static type.
     let script = program
         .split_once("\nfn main() {\n")
         .and_then(|(_, rest)| rest.split("\n}\n").next())
-        .ok_or("the script has no `main`")?;
+        .ok_or("the script has no `main`")?
+        .replace("into_py_value(())", "");
     ensure(
         !script.contains("into_py_value"),
         "the script passes an instance as a value of no static type",

@@ -75,6 +75,7 @@ fn a_record_keeps_the_argument_list_of_its_members() -> TestResult {
             "nested.ts",
             "forwarders.ts",
             "open_lists.ts",
+            "erased_views.ts",
         ],
     )?;
     for signature in [

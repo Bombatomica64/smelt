@@ -215,7 +215,7 @@ pub(crate) fn same_value(mir: &Mir, context: &EmitContext, class: &MirClass) -> 
         .iter()
         .map(|field| {
             let name = context.names().field_text(mir, field.name);
-            let (left, right) = (format!("left.{name}"), format!("right.{name}"));
+            let (left, right) = (format!("smelt_left.{name}"), format!("smelt_right.{name}"));
             if is_comparable(field) {
                 format!("{left} == {right}")
             } else {
@@ -223,13 +223,13 @@ pub(crate) fn same_value(mir: &Mir, context: &EmitContext, class: &MirClass) -> 
             }
         })
         .collect::<Vec<_>>();
-    format!("|left, right| {}", compared.join(" && "))
+    format!("|smelt_left, smelt_right| {}", compared.join(" && "))
 }
 
 /// Whether the places `left` and `right` of type `ty`, which has no `==`, hold
 /// the same functions, `depth` bindings deep.
 fn same_functions(mir: &Mir, ty: TypeId, (left, right): (&str, &str), depth: usize) -> String {
-    let (one, other) = (format!("one_{depth}"), format!("other_{depth}"));
+    let (one, other) = (format!("smelt_one_{depth}"), format!("smelt_other_{depth}"));
     let next = depth.saturating_add(1);
     match mir.types.get(ty) {
         Some(smelt_hir::Type::Function(_)) => format!(
