@@ -467,9 +467,7 @@ impl FunctionEmitter<'_> {
         }
         let mut aliases = HashMap::new();
         for (source_local, source_name) in sources {
-            if !own_names.contains(&source_name)
-                && !shared_source_names.contains(&source_name)
-            {
+            if !own_names.contains(&source_name) && !shared_source_names.contains(&source_name) {
                 continue;
             }
             let mut alias = format!("smelt_captured_{source_name}");
@@ -678,7 +676,11 @@ impl FunctionEmitter<'_> {
             .zip(&closure.locals)
             .filter(|(id, local)| matches!(local.kind, LocalKind::Temp) && !targets.contains(id))
             .map(|(id, _)| format!("_smelt_tmp_{}", id.0));
-        let own_names = closure_param_names.iter().cloned().chain(own_temps).collect();
+        let own_names = closure_param_names
+            .iter()
+            .cloned()
+            .chain(own_temps)
+            .collect();
         let capture_aliases = self.capture_aliases(closure, &own_names)?;
         let body = {
             let function = Self::closure_function(self.mir, closure, return_override)?;

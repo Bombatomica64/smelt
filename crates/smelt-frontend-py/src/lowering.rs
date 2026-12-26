@@ -859,7 +859,11 @@ impl ModuleBuilder<'_> {
     ) -> bool {
         match stmt {
             // Lowered at each parameter list it is called with.
-            Stmt::FunctionDef(func) if self.param_spec_of(func).is_some() || self.declare_tuple_function(func) => true,
+            Stmt::FunctionDef(func)
+                if self.param_spec_of(func).is_some() || self.declare_tuple_function(func) =>
+            {
+                true
+            }
             Stmt::FunctionDef(func) => {
                 if !self.is_materialized_decorator_factory(func, module) {
                     match self.specialized_function_defs(func, module) {
