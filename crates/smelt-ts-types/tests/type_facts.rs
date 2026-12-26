@@ -1603,6 +1603,42 @@ const written = [n = 6];
     Ok(())
 }
 
+/// A tuple with an optional element is shared where something counts its
+/// elements: in the function that declares it, or in a generic one that a call
+/// takes at it, directly or through another generic function. One only spread
+/// into fixed parameters stays a tuple, as does one without optional elements.
+#[test]
+fn a_tuple_whose_elements_are_counted_is_shared() -> Result<(), String> {
+    let source = r"
+function own(...args: /*own*/[a: number, b?: string]): number { return args.length; }
+function read(...args: /*read*/[a: number, b?: boolean]): number { return args[0]; }
+function full(...args: /*full*/[a: number, b: string]): number { return args.length; }
+declare function fixed(a: number, b?: bigint): void;
+function hand(...args: /*hand*/[a: number, b?: bigint]): void { fixed(...args); }
+
+function count<A extends unknown[]>(...args: A): number { return args.length; }
+function pass<B extends unknown[]>(...args: B): number { return count<B>(...args); }
+function skip<C extends unknown[]>(...args: C): void {}
+type Direct = /*direct*/[a: string, b?: number];
+type Through = /*through*/[a: string, b?: boolean];
+type Uncounted = /*uncounted*/[a: string, b?: string];
+count<Direct>('a');
+pass<Through>('a');
+skip<Uncounted>('a');
+
+function wrap<D extends unknown[]>(f: (...args: D) => void): (...args: D) => void { return (...args) => f(...args); }
+type Given = /*given*/[a: symbol, b?: number];
+type Named = /*named*/[a: symbol, b?: string];
+wrap<Given>(function () { arguments.length; });
+wrap<Named>((a, b) => {});
+";
+    assert_eq!(
+        shared(&facts(source)?, source),
+        ["own", "direct", "through", "given"]
+    );
+    Ok(())
+}
+
 /// A write, an identity test and a computed index share the tuple type they
 /// see, and every type its values come from; a value only read stays one.
 #[test]
