@@ -6,6 +6,11 @@
 //! another one, exported again, declared by two modules, or not imported at all
 //! where a value of the type is used.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "the module graph and lowering read it; `pub` here would be an unreachable_pub"
+)]
+
 use std::collections::BTreeMap;
 
 use oxc::ast::ast::{

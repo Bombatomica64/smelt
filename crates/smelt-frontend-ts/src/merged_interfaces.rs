@@ -6,6 +6,11 @@
 //! here, which is the declaration the checker names the type by, so nothing
 //! after this has to know.
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "the crate's entry points call it; `pub` here would be an unreachable_pub"
+)]
+
 use std::collections::HashMap;
 
 use oxc::allocator::{Allocator, Vec as ArenaVec};
@@ -41,11 +46,11 @@ fn merge_statements<'a>(statements: &mut ArenaVec<'a, Statement<'a>>, allocator:
     for mut statement in body {
         if let Some(interface) = interface_of(&mut statement) {
             let name = interface.id.name.to_string();
-            let earlier = first
+            let known = first
                 .get(&name)
                 .and_then(|place| statements.get_mut(*place))
                 .and_then(interface_of);
-            if let Some(earlier) = earlier {
+            if let Some(earlier) = known {
                 add(earlier, interface, allocator);
                 continue;
             }

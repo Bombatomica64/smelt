@@ -27,6 +27,10 @@ mod literal_record_uses;
     reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
 )]
 pub(crate) use decls::types_iface::InterfaceAddition;
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
+)]
 pub(crate) use literal_record_uses::ExportedLiterals;
 mod module_vars;
 mod namespace_value;

@@ -155,6 +155,7 @@ impl SymbolInterner {
     }
 
     /// The source symbol already interned as `key` rendered `rendered`, if any.
+    #[must_use]
     pub fn lookup_rendered(&self, key: &str, rendered: &str) -> Option<Symbol> {
         if self.index.len() == self.symbols.len() {
             return self

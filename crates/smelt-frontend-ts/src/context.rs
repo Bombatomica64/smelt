@@ -651,10 +651,8 @@ pub struct HirCtx {
     pub class_index_values: Published<HashMap<smelt_hir::Symbol, TypeId>>,
     /// What the `declare module` blocks of the crate add to each interface, by
     /// the block's module and where the addition stands.
-    pub(crate) interface_additions: HashMap<
-        smelt_hir::Symbol,
-        std::collections::BTreeMap<(ModuleKey, u32), crate::lowering::InterfaceAddition>,
-    >,
+    pub(crate) interface_additions:
+        HashMap<smelt_hir::Symbol, BTreeMap<(ModuleKey, u32), crate::lowering::InterfaceAddition>>,
     /// Interface call signatures visible to later modules.
     pub interface_call_signatures: Published<HashMap<smelt_hir::Symbol, Vec<FunctionType>>>,
     /// Interface construct signatures (`new (): T`) visible to later modules.

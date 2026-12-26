@@ -2934,13 +2934,14 @@ impl Respeller<'_, '_> {
             return None;
         }
         let place = alias.symbol.declaration.as_ref()?;
-        let is_record = match self.builder.ctx.module_graph.declared_type(place) {
-            Some(declared) => self.builder.declared_record(&declared),
-            None => {
+        let declared = self.builder.ctx.module_graph.declared_type(place);
+        let is_record = declared.map_or_else(
+            || {
                 let name = self.builder.types.qualify(&alias.symbol.name);
                 self.builder.interfaces.contains(&name)
-            }
-        };
+            },
+            |found| self.builder.declared_record(&found),
+        );
         is_record.then(|| self.named(&alias.symbol, &alias.type_arguments, depth))?
     }
 
