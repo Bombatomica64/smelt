@@ -92,15 +92,14 @@ class Emptying:
         return 3
 
 
-def asked(holder: Holder, things: list[Sized]) -> None:
-    for thing in things:
-        holder.word = "abc"
-        if holder.word is not None:
-            found = len(thing)
-            try:
-                print(found, holder.word.upper())
-            except AttributeError as error:
-                print(found, error)
+def asked(holder: Holder, thing: Sized) -> None:
+    holder.word = "abc"
+    if holder.word is not None:
+        found = len(thing)
+        try:
+            print(found, holder.word.upper())
+        except AttributeError as error:
+            print(found, error)
 
 
 def asked_class(holder: Holder, thing: Emptying) -> None:
@@ -114,5 +113,7 @@ def asked_class(holder: Holder, thing: Emptying) -> None:
 
 
 holder = Holder()
-asked(holder, ["four", [1, 2], Emptying(holder)])
+answering: list[Sized] = ["four", [1, 2], Emptying(holder)]
+for thing in answering:
+    asked(holder, thing)
 asked_class(holder, Emptying(holder))
