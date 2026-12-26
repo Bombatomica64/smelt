@@ -52,6 +52,17 @@ pub(in crate::emitter) enum PythonStep {
     Store,
 }
 
+/// How Python compares two values of which one has no static type of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::emitter) enum PythonValueEquality {
+    /// `==` of two values of a type parameter, by the type argument.
+    Argument,
+    /// `==`, by the types the values have at run time.
+    Contents,
+    /// `is`.
+    Identity,
+}
+
 /// Why the text being rendered may move a value between the two.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in crate::emitter) enum PythonCrossingState {
@@ -377,63 +388,76 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// `==`, `!=` and `is` where an operand is a Python value of no static
-    /// type, or a container of them beside an operand of another type
-    /// (`[a] == [3]`): both are compared as the Python values they are. `None`
-    /// for any other operator or operands.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "only the equality operators compare without raising"
-    )]
-    pub(in crate::emitter) fn python_value_equality(
+    /// How Python compares two values of which one has no static type, or of
+    /// which one is or holds a type parameter; `None` for any other pair.
+    pub(in crate::emitter) fn python_value_rule(
         &self,
         op: BinOp,
         lhs: &Operand,
         rhs: &Operand,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        let (lhs_ty, rhs_ty) = (self.operand_ty(lhs)?, self.operand_ty(rhs)?);
-        let is_python = |ty: TypeId| matches!(self.mir.types.get(ty), Some(Type::PyValue));
-        let is_absent = |ty: TypeId| self.mir.types.get(ty).is_some_and(Type::is_bare_absent);
-        let of_argument = !is_absent(lhs_ty)
-            && !is_absent(rhs_ty)
-            && !matches!(lhs, Operand::Const(Constant::None | Constant::Undefined))
-            && !matches!(rhs, Operand::Const(Constant::None | Constant::Undefined))
-            && (self.asks_argument_equality(lhs_ty) || self.asks_argument_equality(rhs_ty));
-        if of_argument && lhs_ty == rhs_ty && matches!(op, BinOp::Eq | BinOp::NotEq) {
-            let (left, right) = (
+    ) -> Result<Option<PythonValueEquality>, EmitError> {
+        let (left, right) = (self.operand_ty(lhs)?, self.operand_ty(rhs)?);
+        let is_absent = |operand: &Operand, ty| {
+            self.is_bare_absent(ty)
+                || matches!(
+                    operand,
+                    Operand::Const(Constant::None | Constant::Undefined)
+                )
+        };
+        let has_absent = is_absent(lhs, left) || is_absent(rhs, right);
+        let of_argument = !has_absent
+            && (self.asks_argument_equality(left) || self.asks_argument_equality(right));
+        let is_contents = matches!(op, BinOp::Eq | BinOp::NotEq);
+        if of_argument && left == right && is_contents {
+            return Ok(Some(PythonValueEquality::Argument));
+        }
+        let is_python = matches!(self.mir.types.get(left), Some(Type::PyValue));
+        let is_mixed = left != right
+            && (self.holds_python_value(left)
+                || self.holds_python_value(right)
+                || (self.function.language == Language::Python
+                    && instantiates_one_class_twice(self.mir, left, right)));
+        Ok(if !is_python && !is_mixed && !of_argument {
+            None
+        } else if is_contents {
+            Some(PythonValueEquality::Contents)
+        } else if matches!(op, BinOp::JsStrictEq | BinOp::JsStrictNotEq) {
+            Some(PythonValueEquality::Identity)
+        } else {
+            None
+        })
+    }
+
+    /// Writes the equality `rule` decides, or its negation.
+    pub(in crate::emitter) fn write_python_value(
+        &self,
+        rule: PythonValueEquality,
+        lhs: &Operand,
+        rhs: &Operand,
+        negated: bool,
+    ) -> Result<RustExpr, EmitError> {
+        let (method, left, right) = match rule {
+            PythonValueEquality::Argument => (
+                "smelt_eq",
                 self.operand_borrow_expr(lhs)?,
                 self.operand_borrow_expr(rhs)?,
-            );
-            let equal = left.postfix(format!(".smelt_eq(&{})", right.tight()));
-            return Ok(Some(if op == BinOp::Eq {
-                equal
-            } else {
-                RustExpr::loose(format!("!{}", equal.tight()))
-            }));
-        }
-        let mixed = lhs_ty != rhs_ty
-            && (self.holds_python_value(lhs_ty)
-                || self.holds_python_value(rhs_ty)
-                || (self.function.language == Language::Python
-                    && instantiates_one_class_twice(self.mir, lhs_ty, rhs_ty)));
-        if !is_python(lhs_ty) && !mixed && !of_argument {
-            return Ok(None);
-        }
-        let (left, right) = (self.python_operand(lhs)?, self.python_operand(rhs)?);
-        Ok(match op {
-            BinOp::Eq => Some(left.postfix(format!(".py_eq(&{})", right.tight()))),
-            BinOp::NotEq => Some(RustExpr::loose(format!(
-                "!{}.py_eq(&{})",
-                left.tight(),
-                right.tight()
-            ))),
-            BinOp::JsStrictEq => Some(left.postfix(format!(".is_same(&{})", right.tight()))),
-            BinOp::JsStrictNotEq => Some(RustExpr::loose(format!(
-                "!{}.is_same(&{})",
-                left.tight(),
-                right.tight()
-            ))),
-            _ => None,
+            ),
+            PythonValueEquality::Contents => (
+                "py_eq",
+                self.python_operand(lhs)?,
+                self.python_operand(rhs)?,
+            ),
+            PythonValueEquality::Identity => (
+                "is_same",
+                self.python_operand(lhs)?,
+                self.python_operand(rhs)?,
+            ),
+        };
+        let equal = left.postfix(format!(".{method}(&{})", right.tight()));
+        Ok(if negated {
+            RustExpr::loose(format!("!{}", equal.tight()))
+        } else {
+            equal
         })
     }
 

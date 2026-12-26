@@ -27,8 +27,19 @@
 
 use super::call::RenderedCall;
 use super::*;
+use crate::emitter::operators::Side;
 use crate::py_int::PY_INT_TYPE;
 use crate::rust::RustExpr;
+
+/// How an operation with a Python `int` is computed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PyIntRule {
+    /// Between two, by the borrowed operators of `SmeltPyInt`.
+    Pair,
+    /// Between the one on this side and a `float`, by their exact values and
+    /// never through a cast that rounds.
+    BesideFloat(Side),
+}
 
 impl FunctionEmitter<'_> {
     /// Whether `ty` is the Python `int` type.
@@ -190,144 +201,95 @@ impl FunctionEmitter<'_> {
         self.py_numeric_text(op, args)
     }
 
-    /// Renders a binary operation with a Python `int` operand, if this is one.
+    /// The rule of an operation with a Python `int` operand; `None` for any other.
     ///
-    /// Two `int`s meet through `SmeltPyInt`'s borrowed operators (`+ - * & | ^`,
-    /// the comparisons); an `int` against a `float` compares by mathematical
-    /// value (`cmp_f64`), never through a lossy cast. `None` for any other
-    /// operand pair. Python's `/`, `//`, `%`, `**` and shifts never reach a
-    /// `BinOp`: the frontend lowers them to `PyNumericCall`s, which can raise.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "single-shape recogniser: only the arithmetic, bitwise and comparison operators have an `int` rendering; any other operator answers `None`"
-    )]
-    pub(super) fn py_int_binary_expr(
+    /// Python's `/`, `//`, `%`, `**` and shifts are no operators here: the
+    /// frontend lowers them to `PyNumericCall`s, which can raise.
+    pub(super) fn py_int_rule(
         &self,
         op: smelt_hir::BinOp,
-        lhs: &Operand,
-        rhs: &Operand,
-        dest_ty: TypeId,
-    ) -> Result<Option<RustExpr>, EmitError> {
+        left: TypeId,
+        right: TypeId,
+    ) -> Option<PyIntRule> {
         use smelt_hir::BinOp;
-        let lhs_ty = self.operand_ty(lhs)?;
-        let rhs_ty = self.operand_ty(rhs)?;
-        let (lhs_int, rhs_int) = (self.is_py_int_type(lhs_ty), self.is_py_int_type(rhs_ty));
-        if !lhs_int && !rhs_int {
-            return Ok(None);
-        }
-        let comparison = match op {
-            BinOp::Lt => Some("Less"),
-            BinOp::Gt => Some("Greater"),
-            BinOp::Eq | BinOp::StrictEq | BinOp::JsStrictEq | BinOp::JsLooseEq => Some("Equal"),
-            _ => None,
-        };
-        let is_float = |ty: TypeId| matches!(self.mir.types.get(ty), Some(Type::Float));
-        let (text, result) = if lhs_int && rhs_int {
-            let lhs_ref = self.py_int_ref_expr(lhs)?;
-            let rhs_ref = self.py_int_ref_expr(rhs)?;
-            match op {
-                BinOp::Add
-                | BinOp::Sub
-                | BinOp::Mul
-                | BinOp::BitAnd
-                | BinOp::BitOr
-                | BinOp::BitXor => (
-                    format!(
-                        "{} {} {}",
-                        lhs_ref.as_binary_operand(),
-                        smelt_hir::bin_op_text(op),
-                        rhs_ref.as_binary_operand()
-                    ),
-                    Type::PyInt,
-                ),
-                BinOp::Lt
-                | BinOp::Lte
-                | BinOp::Gt
-                | BinOp::Gte
-                | BinOp::Eq
-                | BinOp::NotEq
-                | BinOp::StrictEq
-                | BinOp::StrictNotEq
-                | BinOp::JsStrictEq
-                | BinOp::JsStrictNotEq
-                | BinOp::JsLooseEq
-                | BinOp::JsLooseNotEq => (
-                    format!(
-                        "{} {} {}",
-                        lhs_ref.as_binary_operand(),
-                        smelt_hir::bin_op_text(op),
-                        rhs_ref.as_binary_operand()
-                    ),
-                    Type::Bool,
-                ),
-                BinOp::Div
-                | BinOp::Rem
-                | BinOp::Shl
-                | BinOp::Shr
-                | BinOp::UShr
-                | BinOp::And
-                | BinOp::Or
-                | BinOp::IMul => return Ok(None),
+        let is_comparison = op.is_equality() || op.is_ordering();
+        let is_exact = is_comparison
+            || matches!(
+                op,
+                BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor
+            );
+        let is_float = |ty| matches!(self.mir.types.get(ty), Some(Type::Float));
+        match (self.is_py_int_type(left), self.is_py_int_type(right)) {
+            (true, true) if is_exact => Some(PyIntRule::Pair),
+            (true, false) if is_comparison && is_float(right) => {
+                Some(PyIntRule::BesideFloat(Side::Left))
             }
-        } else if (lhs_int && is_float(rhs_ty)) || (rhs_int && is_float(lhs_ty)) {
-            // `int` against `float`: compare as `cmp_f64` answers from the
-            // `int`'s side, flipping the operator when the `int` is on the
-            // right. `!=` and `>=`/`<=` are the negations of `==`, `<` and `>`;
-            // NaN answers `false` to all but `!=`, as in `CPython`.
-            let (int_side, float_side, flipped) = if lhs_int {
-                (lhs, rhs, false)
-            } else {
-                (rhs, lhs, true)
-            };
-            let int_ref = self.py_int_ref_expr(int_side)?;
-            let float_text = self.operand_expr(float_side)?;
-            let ordering = |name: &str| {
-                format!(
-                    "({}).cmp_f64({}) == Some(::std::cmp::Ordering::{name})",
-                    int_ref.delimited(),
-                    float_text.delimited()
-                )
-            };
-            let flip = |side: &'static str| match (side, flipped) {
-                ("Less", true) => "Greater",
-                ("Greater", true) => "Less",
-                (unflipped, _) => unflipped,
-            };
-            let text = match op {
-                BinOp::Lt
-                | BinOp::Gt
-                | BinOp::Eq
-                | BinOp::StrictEq
-                | BinOp::JsStrictEq
-                | BinOp::JsLooseEq => ordering(flip(comparison.unwrap_or("Equal"))),
-                BinOp::Lte => format!(
-                    "matches!(({}).cmp_f64({}), Some(::std::cmp::Ordering::{} | ::std::cmp::Ordering::Equal))",
-                    int_ref.delimited(),
-                    float_text.delimited(),
-                    flip("Less")
-                ),
-                BinOp::Gte => format!(
-                    "matches!(({}).cmp_f64({}), Some(::std::cmp::Ordering::{} | ::std::cmp::Ordering::Equal))",
-                    int_ref.delimited(),
-                    float_text.delimited(),
-                    flip("Greater")
-                ),
-                BinOp::NotEq | BinOp::StrictNotEq | BinOp::JsStrictNotEq | BinOp::JsLooseNotEq => {
-                    format!("!({})", ordering("Equal"))
-                }
-                _ => return Ok(None),
-            };
-            (text, Type::Bool)
-        } else {
-            return Ok(None);
-        };
-        let result_ty = self.type_id(result)?;
-        if result_ty != dest_ty && self.mir.types.get(dest_ty) == Some(&Type::Unknown) {
-            return Ok(Some(
-                self.erase_rendered(&RustExpr::opaque(text), result_ty)?,
-            ));
+            (false, true) if is_comparison && is_float(left) => {
+                Some(PyIntRule::BesideFloat(Side::Right))
+            }
+            _ => None,
         }
-        Ok(Some(RustExpr::loose(text)))
+    }
+
+    /// Writes `lhs op rhs` as `rule` says.
+    pub(super) fn write_py_int_operation(
+        &self,
+        rule: PyIntRule,
+        op: smelt_hir::BinOp,
+        (lhs, rhs): (&Operand, &Operand),
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let text = match rule {
+            PyIntRule::Pair => format!(
+                "{} {} {}",
+                self.py_int_ref_expr(lhs)?.as_binary_operand(),
+                smelt_hir::bin_op_text(op),
+                self.py_int_ref_expr(rhs)?.as_binary_operand()
+            ),
+            PyIntRule::BesideFloat(int_side) => {
+                let (int, float) = int_side.of(lhs, rhs);
+                let order = format!(
+                    "({}).cmp_f64({})",
+                    self.py_int_ref_expr(int)?.delimited(),
+                    self.operand_expr(float)?.delimited()
+                );
+                Self::py_order_test(op, &order, int_side)
+            }
+        };
+        let is_comparison = op.is_equality() || op.is_ordering();
+        let result = self.type_id(if is_comparison {
+            Type::Bool
+        } else {
+            Type::PyInt
+        })?;
+        if result != dest_ty && self.mir.types.get(dest_ty) == Some(&Type::Unknown) {
+            return self.erase_rendered(&RustExpr::opaque(text), result);
+        }
+        Ok(RustExpr::loose(text))
+    }
+
+    /// The test `op` makes of `order`, how the `int` on `int_side` compares with
+    /// a `float`: `None` for a NaN, which passes `!=` only, as in `CPython`.
+    fn py_order_test(op: smelt_hir::BinOp, order: &str, int_side: Side) -> String {
+        use smelt_hir::BinOp;
+        if op.is_equality() {
+            let equal = format!("{order} == Some(::std::cmp::Ordering::Equal)");
+            return if op.is_negated_equality() {
+                format!("!({equal})")
+            } else {
+                equal
+            };
+        }
+        // `float < int` reads the same order from the other side.
+        let is_less = matches!(op, BinOp::Lt | BinOp::Lte) == (int_side == Side::Left);
+        let strict = if is_less { "Less" } else { "Greater" };
+        if matches!(op, BinOp::Lte | BinOp::Gte) {
+            format!(
+                "matches!({order}, Some(::std::cmp::Ordering::{strict} | ::std::cmp::Ordering::Equal))"
+            )
+        } else {
+            format!("{order} == Some(::std::cmp::Ordering::{strict})")
+        }
     }
 
     /// Python's `min(a, b, ...)` / `max(a, b, ...)` over a mix of `int`s and

@@ -231,7 +231,13 @@ fn member_arguments(
         .map(|(index, param)| {
             Ok(match emitter.parameter_passing(*param)? {
                 ParameterPassing::MutableReference => format!("&mut {{ smelt_arg_{index} }}"),
-                ParameterPassing::BorrowedCallback => format!("&*smelt_arg_{index}"),
+                ParameterPassing::BorrowedCallback => emitter
+                    .lent_function(
+                        &RustExpr::path(format!("smelt_arg_{index}")),
+                        emitter.local_decl(*param)?.ty,
+                        &emitter.render_scope(),
+                    )?
+                    .into_string(),
                 ParameterPassing::Owned => format!("smelt_arg_{index}"),
             })
         })

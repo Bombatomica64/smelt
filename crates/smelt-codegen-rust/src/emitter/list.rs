@@ -1,7 +1,7 @@
 //! List emission helpers.
 
 use super::*;
-use crate::emitter::binary_ops::FunctionKeyForm;
+use crate::emitter::operators::FunctionKeyForm;
 use crate::rust::RustExpr;
 
 impl FunctionEmitter<'_> {

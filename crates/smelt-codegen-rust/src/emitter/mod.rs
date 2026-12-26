@@ -107,7 +107,6 @@ mod aggregate_literal;
 mod async_op;
 mod backend_erasure;
 mod bigint;
-mod binary_ops;
 mod binding_storage;
 mod body_analyses;
 mod borrowed_selector;
@@ -203,8 +202,8 @@ mod mut_list_call;
 mod numeric;
 mod object_integrity;
 mod operand;
+mod operators;
 mod optional_access;
-mod optional_equality;
 mod place;
 mod place_type;
 pub(crate) mod plan;
@@ -246,7 +245,6 @@ mod text_codec;
 mod this_frame;
 mod throw;
 mod throwing_join;
-mod truthiness;
 mod tuple;
 mod type_facts;
 mod type_param_seams;
@@ -1193,8 +1191,12 @@ fn compute_owned_callback_params(
             if function.is_generator
                 || forwards
                 || callback_param_escapes_locally(mir, function, *param)?
-                || callback_param_compared_by_identity(function, *param)
-                || callback_param_reads_own_property(function, *param)
+                || callback_holders(mir, function, *param)
+                    .iter()
+                    .any(|holder| {
+                        callback_is_compared_by_identity(holder)
+                            || callback_reads_own_property(holder)
+                    })
                 || bound_targets.contains(param)
                 || identified.contains(param)
             {
@@ -1203,59 +1205,81 @@ fn compute_owned_callback_params(
         }
     }
 
-    let closures_by_function: Vec<_> = mir.functions.iter().map(closure_definitions).collect();
+    let handed: Vec<_> = mir
+        .functions
+        .iter()
+        .flat_map(|function| {
+            function.params.iter().map(move |param| {
+                (
+                    (function.id, *param),
+                    parameters_handed(mir, function, *param),
+                )
+            })
+        })
+        .collect();
     let mut changed = true;
     while changed {
         changed = false;
-        for (function, closure_defs) in mir.functions.iter().zip(&closures_by_function) {
-            for block in &function.blocks {
-                let Some(Terminator::Call {
-                    callee: Callee::Static(callee_id, _),
-                    args,
-                    ..
-                }) = &block.terminator
-                else {
-                    continue;
-                };
-                let Some(callee) = mir
-                    .functions
-                    .get(id_index(callee_id.0, "function index does not fit usize")?)
-                else {
-                    continue;
-                };
-                for (arg, callee_param) in args.iter().zip(callee.params.iter()) {
-                    if !owned.contains(&(callee.id, *callee_param))
-                        && !callee_param_is_owned_callback_sink(mir, callee, *callee_param)
-                    {
-                        continue;
-                    }
-                    let Some(arg_local) = arg.local() else {
-                        continue;
-                    };
-                    if function.params.contains(&arg_local)
-                        && owned.insert((function.id, arg_local))
-                    {
-                        changed = true;
-                    }
-                    if let Some(closure_id) = closure_defs.get(&arg_local)
-                        && let Some(closure) = mir
-                            .closures
-                            .get(id_index(closure_id.0, "closure index does not fit usize")?)
-                    {
-                        for capture in &closure.captures {
-                            if function.params.contains(&capture.source_local)
-                                && owned.insert((function.id, capture.source_local))
-                            {
-                                changed = true;
-                            }
-                        }
-                    }
-                }
+        for (parameter, receivers) in &handed {
+            let is_kept = receivers.iter().any(|(callee, slot)| {
+                owned.contains(&(callee.id, *slot))
+                    || callee_param_is_owned_callback_sink(mir, callee, *slot)
+            });
+            if is_kept && owned.insert(*parameter) {
+                changed = true;
             }
         }
     }
 
     Ok(owned)
+}
+
+/// The parameters of other functions that `param` of `function` is passed to,
+/// itself or in a closure that captures it.
+fn parameters_handed<'a>(
+    mir: &'a Mir,
+    function: &'a MirFunction,
+    param: LocalId,
+) -> Vec<(&'a MirFunction, LocalId)> {
+    let mut found = Vec::new();
+    for holder in callback_holders(mir, function, param) {
+        let closures = closure_definitions_in(holder.blocks);
+        let carries = |local: LocalId| {
+            local == holder.local
+                || closures
+                    .get(&local)
+                    .and_then(|id| mir.closures.get(id.index()))
+                    .is_some_and(|closure| {
+                        closure
+                            .captures
+                            .iter()
+                            .any(|capture| capture.source_local == holder.local)
+                    })
+        };
+        for block in holder.blocks {
+            let Some(Terminator::Call {
+                callee: Callee::Static(callee_id, _),
+                args,
+                ..
+            }) = &block.terminator
+            else {
+                continue;
+            };
+            let Some(callee) = usize::try_from(callee_id.0)
+                .ok()
+                .and_then(|index| mir.functions.get(index))
+            else {
+                continue;
+            };
+            found.extend(
+                args.iter()
+                    .zip(&callee.params)
+                    .filter(|(arg, _)| arg.local().is_some_and(carries))
+                    .map(|(_, slot)| (callee, *slot)),
+            );
+        }
+    }
+    found
 }
 
 /// Whether the parameter `param` of `callee` holds an owned handle of a callback
@@ -1272,15 +1296,69 @@ fn callee_param_is_owned_callback_sink(mir: &Mir, callee: &MirFunction, param: L
         .is_some_and(|local| !matches!(mir.types.get(local.ty), Some(Type::Function(_))))
 }
 
-/// Whether the callback parameter `local` is an operand of an equality or of
+/// A body that holds a callback parameter, and the local that holds it there.
+struct CallbackHolder<'a> {
+    /// The blocks of the body.
+    blocks: &'a [BasicBlock],
+    /// The parameter, or a closure's capture of it.
+    local: LocalId,
+}
+
+/// The bodies that hold the callback parameter `param` of `function`: its own,
+/// and that of each closure in it that captures the parameter, at any depth.
+///
+/// What a closure does with the callback it captured, the function does with
+/// its parameter: `list.filter((x) => x !== listener)` compares `listener`.
+fn callback_holders<'a>(
+    mir: &'a Mir,
+    function: &'a MirFunction,
+    param: LocalId,
+) -> Vec<CallbackHolder<'a>> {
+    let mut found = Vec::new();
+    let mut pending = vec![CallbackHolder {
+        blocks: &function.blocks,
+        local: param,
+    }];
+    while let Some(holder) = pending.pop() {
+        let closures = holder
+            .blocks
+            .iter()
+            .flat_map(crate::function_identity::block_operations)
+            .filter_map(|value| {
+                if let Rvalue::Closure { id, .. } = value {
+                    mir.closures.get(id.index())
+                } else {
+                    None
+                }
+            });
+        for closure in closures {
+            let captures = closure
+                .captures
+                .iter()
+                .filter(|capture| capture.source_local == holder.local);
+            pending.extend(
+                captures
+                    .filter_map(|capture| capture.target_local)
+                    .map(|local| CallbackHolder {
+                        blocks: &closure.blocks,
+                        local,
+                    }),
+            );
+        }
+        found.push(holder);
+    }
+    found
+}
+
+/// Whether the callback `holder` holds is an operand of an equality or of
 /// a search by identity (`fs.includes(f)`, Python's `f in fs`, `names[f]`).
 ///
 /// `a === b` asks for the callers' function identities, which only an owned
 /// handle carries: a borrowed parameter is whatever adapter the call site
 /// built for it, so `same(f, f)` compared two fresh adapters and answered
 /// `false`. Owning the parameter makes each caller pass its shared `Rc`.
-fn callback_param_compared_by_identity(function: &MirFunction, local: LocalId) -> bool {
-    function
+fn callback_is_compared_by_identity(holder: &CallbackHolder<'_>) -> bool {
+    holder
         .blocks
         .iter()
         .flat_map(crate::function_identity::block_operations)
@@ -1290,10 +1368,10 @@ fn callback_param_compared_by_identity(function: &MirFunction, local: LocalId) -
                 .flatten()
                 .chain(crate::function_identity::looked_up_key(value))
         })
-        .any(|operand| operand.reads_local(local))
+        .any(|operand| operand.reads_local(holder.local))
 }
 
-/// Whether the callback parameter `local` has its `length` or `name` read.
+/// Whether the callback `holder` holds has its `length` or `name` read.
 ///
 /// Rule (ECMA-262 `FunctionLength`, set by `SetFunctionLength` when the
 /// function object is created): `f.length` is a property of the function
@@ -1310,8 +1388,8 @@ fn callback_param_compared_by_identity(function: &MirFunction, local: LocalId) -
 ///
 /// Type preservation: the parameter keeps its signature; only the borrowed
 /// handle becomes the owned one of the same callable type.
-fn callback_param_reads_own_property(function: &MirFunction, local: LocalId) -> bool {
-    function
+fn callback_reads_own_property(holder: &CallbackHolder<'_>) -> bool {
+    holder
         .blocks
         .iter()
         .flat_map(|block| &block.statements)
@@ -1321,7 +1399,7 @@ fn callback_param_reads_own_property(function: &MirFunction, local: LocalId) -> 
                 Statement::Assign {
                     value: Rvalue::Len { operand } | Rvalue::FunctionName { operand },
                     ..
-                } if operand.reads_local(local)
+                } if operand.reads_local(holder.local)
             )
         })
 }
@@ -2004,8 +2082,13 @@ fn type_erases_values(mir: &Mir, ty: TypeId) -> bool {
 pub(super) fn closure_definitions(
     function: &MirFunction,
 ) -> HashMap<LocalId, smelt_mir::ClosureId> {
+    closure_definitions_in(&function.blocks)
+}
+
+/// The closure each local of the body `blocks` holds.
+fn closure_definitions_in(blocks: &[BasicBlock]) -> HashMap<LocalId, smelt_mir::ClosureId> {
     let mut definitions = HashMap::new();
-    for block in &function.blocks {
+    for block in blocks {
         for statement in &block.statements {
             match statement {
                 Statement::Assign {

@@ -390,7 +390,7 @@ function keep<T>(items: T[]): T[] {
   return items;
 }
 function grow<T>(items: T[], extra: T): void {
-  void `${extra ?? 'none'}`;
+  void `${items[0]}`;
   items.push(extra);
 }
 export function main(): number {
@@ -650,7 +650,7 @@ let _smelt_tmp_7: SmeltList<Option<JsString>>;
 let _smelt_tmp_8: f64;
 let _smelt_tmp_2: SmeltRegExp = smelt_regex!("^(?:a()|b())$", "");
 let m: Option<SmeltMatch> = _smelt_tmp_2.match_string(&path);
-let _smelt_tmp_4: bool = !(m.clone().is_some());
+let _smelt_tmp_4: bool = !(m.is_some());
 if _smelt_tmp_4 {
 _smelt_tmp_5 = -1.0;
 return _smelt_tmp_5;

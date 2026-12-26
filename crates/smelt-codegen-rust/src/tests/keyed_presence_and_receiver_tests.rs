@@ -114,7 +114,7 @@ console.log(Object.keys(child(new TreeNode(), 'a').kids).length);
         source.contains("let mut next: Option<TreeNode>"),
         "{source}"
     );
-    assert!(source.contains("next.clone().is_some()"), "{source}");
+    assert!(source.contains("next.is_some()"), "{source}");
 }
 
 /// `class E extends Error {}` forwards its implicit constructor's message to

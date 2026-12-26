@@ -15,6 +15,9 @@
 //! - its text: `String(x)`, `` `${x}` ``, `"" + x`, and the primitive an
 //!   operator asks it for.
 //!
+//! The last two are asked of a union with such an arm (`T | D`) too: the arm it
+//! holds answers.
+//!
 //! Python's class tests (`isinstance(x, int)`, `type(x).__name__`, and the read
 //! of `x` as the class found) need no copy: they are methods of the
 //! `SmeltPyTyped` bound, answered by the type argument. So are the questions of
@@ -336,10 +339,19 @@ pub(crate) fn is_scalar_inspection(
             )
         })
     };
+    // The arm a union holds answers for it, a bare parameter by its own copy.
+    let arm = |operand: &Operand| {
+        union_arms(mir, locals, operand).is_some_and(|arms| {
+            arms.iter().all(|held| {
+                matches!(mir.types.get(*held), Some(Type::TypeParam { .. }))
+                    || !crate::generic_bindings::type_param_occurs(mir, *held, name)
+            })
+        })
+    };
     if let Rvalue::Binary { op, lhs, rhs } = rvalue {
         let is_text = |operand: &Operand| operand_is_text(mir, locals, operand);
         if *op == BinOp::Add {
-            let part = |operand: &Operand| is_text(operand) || bare(operand);
+            let part = |operand: &Operand| is_text(operand) || bare(operand) || arm(operand);
             return (is_text(lhs) || is_text(rhs))
                 && part(lhs)
                 && part(rhs)
@@ -371,7 +383,7 @@ pub(crate) fn is_scalar_inspection(
         operand,
     } = rvalue
     {
-        return bare(operand) && !(body.missing)().any;
+        return (bare(operand) || arm(operand)) && !(body.missing)().any;
     }
     if let Rvalue::PrimitiveCast {
         op: PrimitiveCastOp::ToBool,
@@ -382,7 +394,7 @@ pub(crate) fn is_scalar_inspection(
         operand,
     } = rvalue
     {
-        return bare(operand);
+        return bare(operand) || arm(operand);
     }
     false
 }

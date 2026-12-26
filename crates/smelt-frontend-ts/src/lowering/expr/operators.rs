@@ -860,6 +860,37 @@ impl ModuleBuilder<'_> {
         }))
     }
 
+    /// Lower `+value`: the number JavaScript converts `value` to, as
+    /// `Number(value)` does.
+    pub(in crate::lowering) fn unary_plus(
+        &mut self,
+        unary: &oxc::ast::ast::UnaryExpression<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let operand = self.expression(&unary.argument, body)?;
+        let span = self.span(unary.span.start, unary.span.end);
+        let operand = self.numeric_primitive_operand(operand, span, body);
+        let operand_ty = Self::expr_ty(body, operand);
+        if self.is_numeric_like_type(operand_ty) {
+            return Ok(operand);
+        }
+        if !self.primitive_cast_accepts_operand(PrimitiveCastOp::ToJsNumber, operand_ty) {
+            return Err(SmeltError::unsupported(
+                span,
+                "unary plus of a value that has no number",
+            ));
+        }
+        let ty = self.ctx.krate.types.intern(Type::Float);
+        Ok(body.push_expr(Expr {
+            kind: ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToJsNumber,
+                operand,
+            },
+            ty,
+            span,
+        }))
+    }
+
     /// Lower a unary expression.
     pub(in crate::lowering) fn unary_expression(
         &mut self,
@@ -897,32 +928,7 @@ impl ModuleBuilder<'_> {
         let op = match unary.operator {
             UnaryOperator::LogicalNot => UnaryOp::Not,
             UnaryOperator::UnaryNegation => UnaryOp::Neg,
-            UnaryOperator::UnaryPlus => {
-                let operand = self.expression(&unary.argument, body)?;
-                let span = self.span(unary.span.start, unary.span.end);
-                let operand = self.numeric_primitive_operand(operand, span, body);
-                let operand_ty = Self::expr_ty(body, operand);
-                if self.is_numeric_like_type(operand_ty) {
-                    return Ok(operand);
-                }
-                if matches!(self.ctx.krate.types.get(operand_ty), Some(Type::Bool))
-                    || self.is_date_constructor_arg_type(operand_ty)
-                {
-                    let ty = self.ctx.krate.types.intern(Type::Float);
-                    return Ok(body.push_expr(Expr {
-                        kind: ExprKind::PrimitiveCast {
-                            op: PrimitiveCastOp::ToJsNumber,
-                            operand,
-                        },
-                        ty,
-                        span: self.span(unary.span.start, unary.span.end),
-                    }));
-                }
-                return Err(SmeltError::unsupported(
-                    self.span(unary.span.start, unary.span.end),
-                    "unary plus requires a numeric or DateArg-compatible operand",
-                ));
-            }
+            UnaryOperator::UnaryPlus => return self.unary_plus(unary, body),
             UnaryOperator::BitwiseNot => return self.bitwise_not_expression(unary, body),
             _ => {
                 return Err(SmeltError::unsupported(

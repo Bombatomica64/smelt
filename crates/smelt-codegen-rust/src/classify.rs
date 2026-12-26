@@ -1945,7 +1945,7 @@ fn scan_value_flows(
 /// two values whose type is or holds a reference object shape of `references`.
 ///
 /// A reference record's own `PartialEq` is identity, so such a comparison is
-/// emitted over the records' views (`binary_ops::structural_leaf_equality_expr`,
+/// emitted over the records' views (`operators::contents`,
 /// `smelt_live_deep_eq`). Views exist only in a program that carries the
 /// erased runtime, so the runtime demand scan asks this to carry it.
 ///
