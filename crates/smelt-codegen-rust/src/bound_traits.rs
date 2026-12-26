@@ -771,21 +771,12 @@ fn bound_field_type(mir: &Mir, decl: &BoundDecl<'_>, field: Symbol) -> Option<Ty
     plain_member_type(mir, declared.ty).then_some(declared.ty)
 }
 
-/// `class` and its bases, nearest first.
-fn class_chain<'mir>(mir: &'mir Mir, class: &'mir MirClass) -> Vec<&'mir MirClass> {
-    let mut chain = vec![class];
-    let mut seen = HashSet::from([class.name]);
-    while let Some(base) = chain
-        .last()
-        .and_then(|last| last.base)
-        .and_then(|base| crate::classes::find_class(mir, base))
-    {
-        if !seen.insert(base.name) {
-            break;
-        }
-        chain.push(base);
-    }
-    chain
+/// `class` and the classes above it, in the order a member is looked up in.
+pub(crate) fn class_chain<'mir>(mir: &'mir Mir, class: &'mir MirClass) -> Vec<&'mir MirClass> {
+    mir.class_mro(class.name)
+        .into_iter()
+        .filter_map(|name| crate::classes::find_class(mir, name))
+        .collect()
 }
 
 /// The method `method` as `class` resolves it: its own, else the nearest

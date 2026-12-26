@@ -70,6 +70,19 @@ impl FunctionEmitter<'_> {
         Ok(receiver.postfix(format!(".{}()", name.as_str())))
     }
 
+    /// The field in which an instance of type `source` holds its container, and
+    /// that container's type; `None` for a class that extends no container.
+    pub(super) fn held_container_field(&self, source: TypeId) -> Option<(Symbol, TypeId)> {
+        let Some(Type::Class { name, .. }) = self.mir.types.get(source) else {
+            return None;
+        };
+        let contents = self.container_ancestor(*name)?.fields.first()?.name;
+        self.structural_record_fields(source)?
+            .into_iter()
+            .find(|field| field.name == contents)
+            .map(|field| (contents, field.ty))
+    }
+
     /// The container that `value`, an instance of type `source`, holds, and that
     /// container's type; `None` for a class that extends no container.
     pub(super) fn held_container(
@@ -77,26 +90,11 @@ impl FunctionEmitter<'_> {
         value: &RustExpr,
         source: TypeId,
     ) -> Result<Option<(RustExpr, TypeId)>, EmitError> {
-        let Some(Type::Class { name, .. }) = self.mir.types.get(source) else {
-            return Ok(None);
-        };
-        let Some(contents) = self
-            .container_ancestor(*name)
-            .and_then(|class| class.fields.first())
-            .map(|field| field.name)
-        else {
-            return Ok(None);
-        };
-        let Some(held) = self
-            .structural_record_fields(source)
-            .into_iter()
-            .flatten()
-            .find(|field| field.name == contents)
-        else {
+        let Some((contents, held)) = self.held_container_field(source) else {
             return Ok(None);
         };
         let read = self.reference_field_read_expr(value, source, contents)?;
-        Ok(Some((read.cloned_value(), held.ty)))
+        Ok(Some((read.cloned_value(), held)))
     }
 
     /// Whether an instance of the class `source` enters a slot of type `target`

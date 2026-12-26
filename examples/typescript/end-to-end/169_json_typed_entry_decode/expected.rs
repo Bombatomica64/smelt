@@ -5483,7 +5483,19 @@ fn smelt_unknown_rank(value: &SmeltUnknown) -> u8 {
 fn smelt_unknown_js_relational_ordering(left: &SmeltUnknown, right: &SmeltUnknown) -> Option<::std::cmp::Ordering> {
     match (left, right) {
         (SmeltUnknown::String(left), SmeltUnknown::String(right)) => Some(left.cmp(right)),
-        _ => smelt_unknown_to_number(left).partial_cmp(&smelt_unknown_to_number(right)),
+        _ => match (smelt_erased_operand_text(left), smelt_erased_operand_text(right)) {
+            (Some(left), Some(right)) => Some(left.cmp(&right)),
+            _ => smelt_unknown_to_number(left).partial_cmp(&smelt_unknown_to_number(right)),
+        },
+    }
+}
+
+fn smelt_erased_operand_text(value: &SmeltUnknown) -> Option<JsString> {
+    match value {
+        SmeltUnknown::String(text) => Some(text.clone()),
+        SmeltUnknown::Object(object) if object.contains_key("__smelt_date") => None,
+        SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => Some(smelt_erased_to_js_string(value)),
+        _ => None,
     }
 }
 
@@ -5494,7 +5506,8 @@ fn smelt_unknown_to_number(value: &SmeltUnknown) -> f64 {
         SmeltUnknown::String(value) => smelt_js_string_to_number(value),
         SmeltUnknown::Bool(value) => if *value { 1.0 } else { 0.0 },
         SmeltUnknown::Null => 0.0,
-        SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN,
+        SmeltUnknown::Array(_) => smelt_js_string_to_number(smelt_erased_to_js_string(value)),
+        SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN,
     }
 }
 
@@ -7560,7 +7573,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_12 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: Option<Option<SmeltUnion2>>| {
     let _smelt_tmp_1: f64 = area(closure_arg_0);
     _smelt_tmp_1
-    }); let smelt_array = order.shapes.clone(); let smelt_value = smelt_array.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot { Some(smelt_item) => { let smelt_item = &smelt_item; (smelt_callback)(match smelt_unknown_absences(smelt_item.clone().into_smelt_unknown()) { None => None, Some(None) => Some(None), Some(Some(smelt_optional_source)) => Some(Some(SmeltUnion2::from_smelt_unknown((smelt_optional_source).into_smelt_unknown()))) }) }, None => smelt_missing() }).collect::<Vec<_>>(); smelt_value });
+    }); let smelt_array = order.shapes.clone(); let smelt_value = smelt_array.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot { Some(smelt_item) => { let smelt_item = &smelt_item; (smelt_callback)(Some(Some(smelt_item.clone()))) }, None => smelt_missing() }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_13 = JsString::join(_smelt_tmp_12.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     _smelt_tmp_15 = Into::<SmeltList<_>>::into(order.totals.clone().keys().filter(|smelt_key| !smelt_key.starts_with("__smelt_symbol") && smelt_is_for_in_record_key(&order.totals.clone(), smelt_key)).collect::<Vec<_>>());
@@ -7637,12 +7650,12 @@ pub(crate) fn area(shape: Option<Option<SmeltUnion2>>) -> f64 {
     let _smelt_tmp_1: SmeltUnion2 = shape.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'kind')")).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of null (reading 'kind')"));
     let _smelt_tmp_2: bool = match &_smelt_tmp_1 { SmeltUnion2::M0(smelt_union_arm) => smelt_union_arm.kind.clone(), SmeltUnion2::M1(smelt_union_arm) => smelt_union_arm.kind.clone() } == "circle";
     if _smelt_tmp_2 {
-    _smelt_tmp_4 = 3.141592653589793 * match smelt_get_unknown_field(&_smelt_tmp_1.clone().into_smelt_unknown(), "radius").clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN };
-    _smelt_tmp_6 = _smelt_tmp_4 * match smelt_get_unknown_field(&_smelt_tmp_1.clone().into_smelt_unknown(), "radius").clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN };
+    _smelt_tmp_4 = 3.141592653589793 * smelt_unknown_to_number(&smelt_get_unknown_field(&_smelt_tmp_1.clone().into_smelt_unknown(), "radius"));
+    _smelt_tmp_6 = _smelt_tmp_4 * smelt_unknown_to_number(&smelt_get_unknown_field(&_smelt_tmp_1.clone().into_smelt_unknown(), "radius"));
     _smelt_tmp_7 = smelt_math_round(_smelt_tmp_6);
     return _smelt_tmp_7;
     } else {
-    _smelt_tmp_10 = match smelt_get_unknown_field(&_smelt_tmp_1.clone().into_smelt_unknown(), "side").clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN } * match smelt_get_unknown_field(&_smelt_tmp_1.clone().into_smelt_unknown(), "side").clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN };
+    _smelt_tmp_10 = smelt_unknown_to_number(&smelt_get_unknown_field(&_smelt_tmp_1.clone().into_smelt_unknown(), "side")) * smelt_unknown_to_number(&smelt_get_unknown_field(&_smelt_tmp_1.clone().into_smelt_unknown(), "side"));
     return _smelt_tmp_10;
     }
 }

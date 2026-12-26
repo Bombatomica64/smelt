@@ -281,7 +281,7 @@ fn a_demoted_generic_names_the_stage_that_demoted_it() {
     let (_, calls) = attributed(
         r#"
 function tag<T>(value: T): string {
-  return typeof value === "string" ? "text" : `${value ?? "none"}`;
+  return typeof value === "string" ? "text" : `${value ?? [value]}`;
 }
 function total<T extends { [key: string]: number }>(value: T): number {
   let sum = 0;

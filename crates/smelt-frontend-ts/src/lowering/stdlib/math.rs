@@ -10,11 +10,43 @@ use oxc::ast::ast::{Argument, Expression};
 use oxc::span::GetSpan;
 use smelt_hir::{
     BinOp, Body, CaptureMode, ClosureCapture, Expr, ExprKind, FunctionType, Literal, LocalDecl,
-    NumericExtremaOp, NumericRoundOp, Param, Span, Stmt, Type,
+    NumericExtremaOp, NumericRoundOp, Param, PrimitiveCastOp, Span, Stmt, Type,
 };
 use smelt_stdlib::{MathFunction, RuleId};
 
 impl ModuleBuilder<'_> {
+    /// Lower an argument of a `Math` function: `ToNumber` of a value whose type
+    /// is no `number`, as each of them applies it first.
+    fn math_argument(
+        &mut self,
+        argument: &Argument<'_>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let operand = self.argument(argument, body)?;
+        Ok(self.number_of(operand, argument.span(), body))
+    }
+
+    /// `ToNumber` of `operand`, where its type is no `number`.
+    fn number_of(
+        &mut self,
+        operand: smelt_hir::ExprId,
+        span: oxc::span::Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = self.ctx.krate.types.intern(Type::Float);
+        if Self::expr_ty(body, operand) == ty {
+            return operand;
+        }
+        body.push_expr(Expr {
+            kind: ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToJsNumber,
+                operand,
+            },
+            ty,
+            span: self.span(span.start, span.end),
+        })
+    }
+
     /// Lower a supported `Math.pow` call into a HIR numeric runtime call.
     pub(in crate::lowering) fn math_pow_call(
         &mut self,
@@ -42,17 +74,8 @@ impl ModuleBuilder<'_> {
                 "Math.pow requires exactly two arguments",
             ));
         };
-        let base = self.argument(base_argument, body)?;
-        let exponent = self.argument(exponent_argument, body)?;
-        if [base, exponent]
-            .iter()
-            .any(|arg| self.ctx.krate.types.get(Self::expr_ty(body, *arg)) != Some(&Type::Float))
-        {
-            return Err(SmeltError::unsupported(
-                self.span(call.span.start, call.span.end),
-                "Math.pow requires number arguments",
-            ));
-        }
+        let base = self.math_argument(base_argument, body)?;
+        let exponent = self.math_argument(exponent_argument, body)?;
         let ty = self.ctx.krate.types.intern(Type::Float);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::NumericPow { base, exponent },
@@ -82,17 +105,8 @@ impl ModuleBuilder<'_> {
                 "Math.imul requires exactly two arguments",
             ));
         };
-        let lhs = self.argument(lhs_argument, body)?;
-        let rhs = self.argument(rhs_argument, body)?;
-        if [lhs, rhs]
-            .iter()
-            .any(|arg| self.ctx.krate.types.get(Self::expr_ty(body, *arg)) != Some(&Type::Float))
-        {
-            return Err(SmeltError::unsupported(
-                self.span(call.span.start, call.span.end),
-                "Math.imul requires number arguments",
-            ));
-        }
+        let lhs = self.math_argument(lhs_argument, body)?;
+        let rhs = self.math_argument(rhs_argument, body)?;
         let ty = self.ctx.krate.types.intern(Type::Float);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::BinOp {
@@ -132,17 +146,8 @@ impl ModuleBuilder<'_> {
                 "Math.atan2 requires exactly two arguments",
             ));
         };
-        let y_coord = self.argument(y_argument, body)?;
-        let x_coord = self.argument(x_argument, body)?;
-        if [y_coord, x_coord]
-            .iter()
-            .any(|arg| self.ctx.krate.types.get(Self::expr_ty(body, *arg)) != Some(&Type::Float))
-        {
-            return Err(SmeltError::unsupported(
-                self.span(call.span.start, call.span.end),
-                "Math.atan2 requires number arguments",
-            ));
-        }
+        let y_coord = self.math_argument(y_argument, body)?;
+        let x_coord = self.math_argument(x_argument, body)?;
         let ty = self.ctx.krate.types.intern(Type::Float);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::NumericAtan2 {
@@ -181,14 +186,8 @@ impl ModuleBuilder<'_> {
                 "Math.abs requires exactly one argument",
             ));
         };
-        let operand = self.argument(argument, body)?;
+        let operand = self.math_argument(argument, body)?;
         let operand_ty = Self::expr_ty(body, operand);
-        if self.ctx.krate.types.get(operand_ty) != Some(&Type::Float) {
-            return Err(SmeltError::unsupported(
-                self.span(call.span.start, call.span.end),
-                "Math.abs requires a number argument",
-            ));
-        }
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::NumericAbs { operand },
             ty: operand_ty,
@@ -237,29 +236,11 @@ impl ModuleBuilder<'_> {
             ));
         };
         let mut operand = self.argument(argument, body)?;
-        let mut operand_ty = Self::expr_ty(body, operand);
-        if !self.is_numeric_like_type(operand_ty) {
-            if self.type_contains_unknown(operand_ty)
-                || matches!(self.ctx.krate.types.get(operand_ty), Some(Type::Bool))
-                || self.is_date_constructor_arg_type(operand_ty)
-            {
-                let target = self.ctx.krate.types.intern(Type::Float);
-                operand = body.push_expr(Expr {
-                    kind: ExprKind::UnknownCast {
-                        value: operand,
-                        target,
-                    },
-                    ty: target,
-                    span: self.span(argument.span().start, argument.span().end),
-                });
-                operand_ty = target;
-            } else {
-                return Err(SmeltError::unsupported(
-                    self.span(call.span.start, call.span.end),
-                    format!("Math.{} requires a number argument", member.property.name),
-                ));
-            }
+        // A `T extends number` keeps its type.
+        if !self.is_numeric_like_type(Self::expr_ty(body, operand)) {
+            operand = self.number_of(operand, argument.span(), body);
         }
+        let operand_ty = Self::expr_ty(body, operand);
         let result_ty = self.type_param_constraint_or_self(operand_ty);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::NumericRound { op, operand },
@@ -329,20 +310,7 @@ impl ModuleBuilder<'_> {
                 spread = Some(self.spread_list_argument(operand, erased_list, body)?);
                 continue;
             }
-            let lowered = self.argument(argument, body)?;
-            let arg = if matches!(
-                self.ctx.krate.types.get(Self::expr_ty(body, lowered)),
-                Some(&Type::Float)
-            ) {
-                lowered
-            } else {
-                body.push_expr(Expr {
-                    kind: ExprKind::TypeAssert { value: lowered },
-                    ty,
-                    span: self.span(call.span.start, call.span.end),
-                })
-            };
-            args.push(arg);
+            args.push(self.math_argument(argument, body)?);
         }
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::NumericExtrema { op, args, spread },
@@ -369,17 +337,8 @@ impl ModuleBuilder<'_> {
         let args = call
             .arguments
             .iter()
-            .map(|argument| self.argument(argument, body))
+            .map(|argument| self.math_argument(argument, body))
             .collect::<Result<Vec<_>, _>>()?;
-        if args
-            .iter()
-            .any(|arg| self.ctx.krate.types.get(Self::expr_ty(body, *arg)) != Some(&Type::Float))
-        {
-            return Err(SmeltError::unsupported(
-                self.span(call.span.start, call.span.end),
-                "Math.hypot requires number arguments",
-            ));
-        }
         let ty = self.ctx.krate.types.intern(Type::Float);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::NumericHypot { args },
@@ -426,13 +385,7 @@ impl ModuleBuilder<'_> {
                 ),
             ));
         };
-        let operand = self.argument(argument, body)?;
-        if self.ctx.krate.types.get(Self::expr_ty(body, operand)) != Some(&Type::Float) {
-            return Err(SmeltError::unsupported(
-                self.span(call.span.start, call.span.end),
-                format!("Math.{} requires a number argument", member.property.name),
-            ));
-        }
+        let operand = self.math_argument(argument, body)?;
         let ty = self.ctx.krate.types.intern(Type::Float);
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::NumericUnaryFunc { op, operand },

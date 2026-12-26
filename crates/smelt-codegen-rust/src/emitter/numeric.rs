@@ -332,7 +332,7 @@ impl FunctionEmitter<'_> {
         let operand_expr = if matches!(self.mir.types.get(operand_ty), Some(Type::Float)) {
             self.operand_expr(operand)?
         } else if self.has_dynamic_shape(operand_ty) {
-            self.value_at_type(operand, self.type_id(Type::Float)?)?
+            self.number_argument(operand, self.type_id(Type::Float)?)?
         } else {
             return Err(EmitError::new("numeric round operand must be numeric"));
         };
@@ -372,16 +372,8 @@ impl FunctionEmitter<'_> {
         {
             return Ok(extrema);
         }
-        for arg in args {
-            if self.operand_ty(arg)? != dest_ty
-                || !matches!(self.mir.types.get(dest_ty), Some(Type::Int | Type::Float))
-            {
-                return Ok(if dest_is_int {
-                    RustExpr::path("0_i64")
-                } else {
-                    RustExpr::path("0.0")
-                });
-            }
+        if !self.is_numeric_type(dest_ty) {
+            return Err(EmitError::new("numeric extrema answer a number"));
         }
         let identity = match op {
             smelt_hir::NumericExtremaOp::Min if dest_is_int => "i64::MAX",
@@ -407,7 +399,7 @@ impl FunctionEmitter<'_> {
             }
         };
         let render_arg = |arg: &Operand| -> Result<String, EmitError> {
-            let text = self.value_at_type(arg, dest_ty)?;
+            let text = self.number_argument(arg, dest_ty)?;
             if !dest_is_int && matches!(arg, Operand::Const(Constant::Float(_))) {
                 Ok(format!("({text} as f64)", text = text.as_cast_operand()))
             } else {
@@ -435,12 +427,8 @@ impl FunctionEmitter<'_> {
                 Some(Type::List(element_ty)) => *element_ty,
                 _ => return Err(EmitError::new("numeric extrema spread must be a list")),
             };
-            let element_text = self.rendered_at_type(
-                &RustExpr::path("smelt_element"),
-                element_ty,
-                dest_ty,
-                &self.render_scope(),
-            )?;
+            let element_text =
+                self.number_item(&RustExpr::path("smelt_element"), element_ty, dest_ty)?;
             let step = combine("smelt_acc".to_owned(), element_text.delimited().to_owned());
             rendered = list_text
                 .postfix(format!(
@@ -469,135 +457,6 @@ impl FunctionEmitter<'_> {
             ));
         }
         Ok(rendered)
-    }
-
-    /// Converts a numeric predicate operation to Rust text.
-    pub(super) fn numeric_predicate_expr(
-        &self,
-        op: smelt_hir::NumericPredicateOp,
-        operand: &Operand,
-    ) -> Result<RustExpr, EmitError> {
-        let operand_ty = self.operand_ty(operand)?;
-        let is_numeric_operand = matches!(
-            self.mir.types.get(operand_ty),
-            Some(Type::Int | Type::Float)
-        );
-        let is_erased_operand = self.has_dynamic_shape(operand_ty);
-        // An optional NUMBER reaches here only from a non-coercing
-        // `Number.*` predicate (the frontend asserts presence for the
-        // coercing global ones): absent is "not a number", so the predicate
-        // is `false` there and tested on the value where present.
-        // Every optional layer: a `number | null | undefined` is tested on its
-        // payload too (`flatten` first).
-        let (payload, undefined, null) =
-            smelt_hir::type_normalize::peel_optional(&self.mir.types, operand_ty);
-        if (undefined || null)
-            && matches!(self.mir.types.get(payload), Some(Type::Int | Type::Float))
-        {
-            let test = match op {
-                smelt_hir::NumericPredicateOp::IsFinite => "smelt_value.is_finite()",
-                smelt_hir::NumericPredicateOp::IsInteger => "smelt_value.fract() == 0.0",
-                smelt_hir::NumericPredicateOp::IsNaN => "smelt_value.is_nan()",
-                smelt_hir::NumericPredicateOp::IsSafeInteger => {
-                    "smelt_value.fract() == 0.0 && smelt_value.abs() <= 9007199254740991.0"
-                }
-            };
-            return Ok({
-                let mut receiver = self.operand_expr(operand)?;
-                if undefined && null {
-                    receiver = receiver.cloned_value().postfix(".flatten()");
-                }
-                receiver.postfix(format!(".map_or(false, |smelt_value| {{ let smelt_value = smelt_value as f64; {test} }})"))
-            });
-        }
-        // The `Number.*` predicates perform NO type coercion: ECMAScript answers
-        // `false` for every argument whose type is not Number, so `'5'` is not
-        // an integer even though `Number('5')` is. The coercing globals
-        // (`isNaN`, `isFinite`) reach here with an operand the frontend
-        // already converted to a number, so a non-number operand is always a
-        // non-coercing predicate: a concrete union is tested on its number
-        // arms, an erased value on its runtime tag, and any other type is not
-        // a Number at all.
-        if !is_numeric_operand {
-            let test = match op {
-                smelt_hir::NumericPredicateOp::IsFinite => "smelt_value.is_finite()",
-                smelt_hir::NumericPredicateOp::IsInteger => {
-                    "smelt_value.is_finite() && smelt_value.fract() == 0.0"
-                }
-                smelt_hir::NumericPredicateOp::IsNaN => "smelt_value.is_nan()",
-                smelt_hir::NumericPredicateOp::IsSafeInteger => {
-                    "smelt_value.fract() == 0.0 && smelt_value.abs() <= 9007199254740991.0"
-                }
-            };
-            if let Some(members) = self.concrete_union_members(operand_ty) {
-                let union_enum_name = self.union_name(operand_ty);
-                let number_arms = members
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, member)| {
-                        matches!(self.mir.types.get(**member), Some(Type::Int | Type::Float))
-                    })
-                    .map(|(index, _)| format!("{union_enum_name}::M{index}(smelt_value)"))
-                    .collect::<Vec<_>>();
-                if number_arms.is_empty() {
-                    return Ok(RustExpr::path("false"));
-                }
-                let value_text = self.operand_expr(operand)?;
-                return Ok(RustExpr::atom(format!(
-                    "(match &{value_text} {{ {arms} => {{ let smelt_value = *smelt_value as f64; {test} }}, _ => false }})",
-                    value_text = value_text.tight(),
-                    arms = number_arms.join(" | ")
-                )));
-            }
-            // An optional erased value (`value?: any`) carries a runtime tag
-            // too: absent is `undefined`, which is not a Number.
-            let optional_erased = matches!(
-                self.mir.types.get(operand_ty),
-                Some(Type::Optional(inner, _)) if self.has_dynamic_shape(*inner)
-            );
-            let typed_param = self.lifted_param_copy(operand)?.is_some();
-            if !is_erased_operand && !optional_erased && !typed_param {
-                return Ok(RustExpr::path("false"));
-            }
-            // Genuine dynamic boundary: the operand is a value whose static type
-            // is erased (a source `unknown`/`any`, an erased union or type
-            // parameter), and the predicate's answer IS the inspection of its
-            // runtime tag: `false` for every tag but Number. No concrete type
-            // can stand in, since the point is to tell a Number from everything
-            // else; a concretely typed operand never reaches here (it is
-            // tested as the `f64` it is, or answers `false` statically).
-            let value_text = self.value_at_type(operand, self.type_id(Type::Unknown)?)?;
-            return Ok(RustExpr::chain(format!(
-                "smelt_erased_number_is(&{value_text}, |smelt_value| {test})",
-                value_text = value_text.tight()
-            )));
-        }
-        let operand_expr = self.float_operand_expr(operand)?;
-        // A constant operand is an untyped float literal to rustc (`0.0`), whose
-        // methods cannot be resolved (E0689): it is called through `f64::`.
-        // Only constants take this spelling, so every other read keeps its
-        // method form.
-        let method = |name: &str| {
-            if matches!(operand, Operand::Const(_)) {
-                RustExpr::chain(format!("f64::{name}({})", operand_expr.delimited()))
-            } else {
-                operand_expr.postfix(format!(".{name}()"))
-            }
-        };
-        Ok(match op {
-            smelt_hir::NumericPredicateOp::IsFinite => method("is_finite"),
-            smelt_hir::NumericPredicateOp::IsInteger => {
-                RustExpr::loose(format!("{fract} == 0.0", fract = method("fract").tight()))
-            }
-            // `Number.isSafeInteger(x)` is `Number.isInteger(x)` narrowed to the
-            // range a double represents exactly. The operand is bound once so a
-            // side-effecting expression is not evaluated twice.
-            smelt_hir::NumericPredicateOp::IsSafeInteger => RustExpr::atom(format!(
-                "{{ let smelt_value: f64 = {operand_expr}; smelt_value.fract() == 0.0 && smelt_value.abs() <= 9007199254740991.0 }}",
-                operand_expr = operand_expr.delimited()
-            )),
-            smelt_hir::NumericPredicateOp::IsNaN => method("is_nan"),
-        })
     }
 
     /// Converts a direct unary numeric function to Rust text.

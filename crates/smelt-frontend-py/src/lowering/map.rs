@@ -120,6 +120,16 @@ impl ModuleBuilder<'_> {
         if matches!(self.ctx.krate.types.get(operand_ty), Some(Type::Union(_))) {
             return self.union_member_dispatch(operand, span, body, |this, member, inner| this.len_of(member, span, inner));
         }
+        if self.is_python_value(operand_ty) {
+            // What it holds when it runs answers, by a method the program may
+            // write, or raises Python's `TypeError`.
+            self.program_code_ran();
+            let ty = self.intern_type(Type::PyInt);
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::PyValueMeasured { measure: smelt_hir::PyValueMeasure::Len, value: operand }, ty, span }));
+        }
+        if self.class_method_dispatch(operand_ty, "__len__").is_some() {
+            return self.protocol_method_expr(ProtocolMethodCall { receiver: operand, method: "__len__".to_owned(), args: Vec::new() }, body);
+        }
         if !self.supports_stdlib_len(operand_ty) {
             return Err(SmeltError::unsupported(
                 span,

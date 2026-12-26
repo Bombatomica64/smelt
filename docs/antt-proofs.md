@@ -61,7 +61,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Handles` | `viewed_handles` and `built_handles` in `viewed_handles.rs`: which handles of a generic class are read as the object itself | `viewed_sound`: a place whose type no conversion ends at never holds a view. `built_sound`: nor does one that only gets objects built here, or what another such place holds. `record_sound`: so where the answer is `record_itself`, no run leaves a view in the place, whatever the order of its assignments |
 | `Tuples` | `Path` and `SharedTuples::reached` in `shared_tuples.rs`: which tuple types may be Rust tuples, which are copied where a JavaScript one is handed on | `value_sound`: where the answer is `value`, no write goes to a value of the type, however often and in whatever order the program has handed it on. `after_covers`, `append_covers`: a path that names only its first steps stands for everything further inside, and loses no value |
 | `Keys` | `reached` in `missing_members.rs`, fed by `undefined_members.rs`: which required members that admit `undefined` a value can lack | `present_sound`: where the answer is no, every object seen at the member has the key, whatever types it was used at, asserted to or deleted through before. How the uses of a program are found is not in the model |
-| `Generics` | `generic_decision.rs` with `type_param_seams.rs` and `argument_is_published` of `list_escape.rs`: which functions keep a type parameter as a Rust generic | `published_sound`: a function that keeps the list it is given, itself or through a call, is known to. `kept_sound`: where the last round found nothing, a list that is kept is never the copy a generic function handed on. `opaque`: no function left generic asks what an item holds. `plan_sound`: both, where the plan answers `generic`. `shrinks`, `loses`: a round only takes away, and takes one away unless it is the last |
+| `Generics` | `generic_decision.rs` with `type_param_seams.rs` and `argument_is_published` of `list_escape.rs`: which functions keep a type parameter as a Rust generic | `published_sound`: a function that keeps the list it is given, itself or through a call, is known to. `kept_sound`: where the last round found nothing, a container that is kept is never the copy a generic function handed on. `linked_needs`: a list, which is linked to the erased one and so never a copy, costs a function its parameter only where it asks what an item holds. `opaque`: no function left generic asks what an item holds. `plan_sound`: both, where the plan answers `generic`. `shrinks`, `loses`: a round only takes away, and takes one away unless it is the last |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
@@ -124,8 +124,8 @@ The proofs do not show that the Rust is correct. Trusted are:
 - for `Generics`: which operation reads into a value and which only moves it (`item_use.rs`), that an erased copy of a
   value answers a question about it as the value does (`generic_inspection.rs`), which places hold the erased value
   (`type_param_seams.rs`), and that a copy is written back when the call returns, so that only a
-  function that keeps it can tell. A mistake there loses a write: a **wrong value**. One list stands for every
-  container; the parameters of one function are decided one by one;
+  function that keeps it can tell; and that a list and the erased list linked to it are one list (`list_links.rs`,
+  `emitter/list_link.rs`). A mistake there loses a write: a **wrong value**. One container stands for all of a function's; the parameters of one function are decided one by one;
 - for `Shrink`: that an operator between `FixedInt`s is Rust's own on integers that hold both operands, and that a
   dividend of `/` and a divisor are what `Integers.quotient_sound` asks for;
 - for `Calls`: which operation writes a list, which names are the same list, and that a call the
@@ -416,11 +416,12 @@ covers both operands: the model takes it, and the Rust has to find it.
 
 ```json
 {"name": "stored_three_calls_on",
- "does": {"f": [["g"]], "g": [["h"]], "h": ["push", ["k"]], "k": ["keep"]}, "ask": "f", "answer": "erased"}
+ "does": {"f": [["g"]], "g": [["h"]], "h": ["push", ["k"]], "k": ["keep"]}, "ask": "f", "answer": "generic"}
 ```
 
-- `does` gives each function's steps with its list of `T`: `"read"` asks for the length, `"push"` adds an item it has,
-  `"inspect"` reads what an item holds, `"keep"` stores the list where its type is not known, and `["g"]` hands it to
+- `container` is `"list"` (the default), which is linked to the erased list it is kept as, or `"set"`, which is copied there.
+- `does` gives each function's steps with its container of `T`: `"read"` asks for the length, `"push"` adds an item it has,
+  `"inspect"` reads what an item holds, `"keep"` stores it where its type is not known, and `["g"]` hands it to
   `g`.
 - `answer`: `"generic"` if the type parameter of `ask` stays a Rust generic, else `"erased"`. `"generic"` where the file
   says `"erased"` is a **wrong value**.
@@ -606,4 +607,7 @@ In `Generics` (2026-12-26). Each was refused by the theorem named.
 | one that asks what an item holds stays generic | `opaque` | 2 |
 | a call that would copy the list is not looked at | `kept_sound` | 5 |
 | a call to a function that keeps the list, not counted as keeping it | `published_sound` | 4 |
+| a call that would copy a set is not looked at | `kept_sound` | 5 |
+| a set counts as linked where it is stored | `kept_sound` | 5 |
+| a function that stores a linked list is erased | `linked_needs` | 1 |
 | a call that counts only while its callee is generic | `kept_sound` | 0: the first round judges it all the same |

@@ -51,5 +51,9 @@ fn fallback_of_another_type_parameter() -> TestResult {
             format!("the fallback is erased on its way:\n{function}"),
         )?;
     }
-    Ok(())
+    // `String(found)` asks a copy of the arm for its text.
+    ensure(
+        program.contains("fn kept<T: "),
+        format!("the function with the text of a `T | D` is erased:\n{program}"),
+    )
 }

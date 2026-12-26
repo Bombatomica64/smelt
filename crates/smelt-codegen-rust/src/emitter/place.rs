@@ -1108,6 +1108,34 @@ impl<'mir> FunctionEmitter<'mir> {
         ))
     }
 
+    /// Whether `operand` reads an element that may be missing, of a kind
+    /// [`Self::optional_element_read_expr`] gives as an `Option` of `inner`.
+    pub(super) fn element_read_may_miss(
+        &self,
+        operand: &Operand,
+        inner: TypeId,
+    ) -> Result<bool, EmitError> {
+        let Some(Place::Index { base, .. }) = operand.place() else {
+            return Ok(false);
+        };
+        let base_ty = self.local_decl(*base)?.ty;
+        if self.is_typed_array_view_class_type(base_ty)? {
+            let element = if self.is_bigint_view_class_type(base_ty)? {
+                Type::BigInt
+            } else {
+                Type::Float
+            };
+            return Ok(self.mir.types.get(inner) == Some(&element));
+        }
+        Ok(match self.mir.types.get(base_ty) {
+            Some(Type::List(_) | Type::Dict(..)) => true,
+            Some(Type::String | Type::PyStr) => {
+                self.mir.types.get(inner).is_some_and(Type::is_text)
+            }
+            _ => false,
+        })
+    }
+
     /// A JS element read that flows into an optional slot keeps its fallibility.
     ///
     /// `arr[i]` has TypeScript type `T` (without `noUncheckedIndexedAccess`),

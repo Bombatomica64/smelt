@@ -1,7 +1,7 @@
 //! Which type parameters a function keeps, read from what its body does with
 //! them (`smelt-codegen-rust`'s `type_param_uses`).
 
-use crate::common::{TestResult, ensure};
+use crate::common::{TestResult, ensure, generated_fn};
 use crate::verified_program;
 
 /// Rule: a function whose body only hands its `value: T` to a callback stays
@@ -41,42 +41,48 @@ fn a_value_and_its_callback_share_a_type_parameter() -> TestResult {
     )
 }
 
-/// Rule: a type parameter is erased where a container of it would be copied and
-/// somebody could tell, and in every function that passes its container there.
+/// Rule: a list of a type parameter that is kept where any value goes is linked
+/// to the caller's, so the function and all that pass it stay generic. A
+/// function that is given lists of erased values as its arguments does not.
 /// The groups of functions that call each other around are decided together.
 ///
 /// Behaviour, against Node: a list both kept by an erased callee and written
 /// afterwards is one list to all of them, however many generic functions it
-/// went through, and a list that is only read keeps its functions generic.
-/// Before, the kept list was a copy that missed the writes. A function given
-/// any arguments gets all of them, and a value that a callback answered for a
-/// `T` keeps what it holds.
+/// went through. Before, the kept list was a copy that missed the writes, and
+/// then its functions were erased. A function given any arguments gets all of
+/// them, and a value that a callback answered for a `T` keeps what it holds.
 #[test]
-fn a_kept_list_erases_the_functions_that_pass_it() -> TestResult {
+fn a_kept_list_is_the_callers_through_every_function_that_passes_it() -> TestResult {
     let program = verified_program("type_parameter_seams", &[])?;
-    for name in ["counted", "even", "odd", "copied"] {
-        ensure(
-            program.contains(&format!("fn {name}<T: ")),
-            format!("`{name}` is not generic:\n{program}"),
-        )?;
-    }
     for name in [
+        "counted",
+        "even",
+        "odd",
+        "copied",
         "last",
         "middle",
         "start",
         "only",
         "even_kept",
         "odd_kept",
-        "relay",
-        "replaced",
         "shelve",
         "first",
         "last_of",
         "file",
     ] {
         ensure(
+            program.contains(&format!("fn {name}<T: ")),
+            format!("`{name}` is not generic:\n{program}"),
+        )?;
+    }
+    ensure(
+        generated_fn(&program, "last")?.contains("into_linked_unknown_list"),
+        format!("`last` hands a copy on:\n{program}"),
+    )?;
+    for name in ["relay", "replaced"] {
+        ensure(
             program.contains(&format!("pub(crate) fn {name}(")),
-            format!("`{name}` hands a copy on:\n{program}"),
+            format!("`{name}` is generic:\n{program}"),
         )?;
     }
     Ok(())

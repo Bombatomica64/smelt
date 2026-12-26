@@ -103,7 +103,8 @@ enum ExprFact {
     /// A binding that holds a frame-owned list as a plain `Vec<T>`, see
     /// [`RustExpr::plain_vec`].
     PlainVec,
-    /// A block that ends in a copy of its own, see [`RustExpr::owned_block`].
+    /// A block that ends in a copy of its own, or a call; see
+    /// [`RustExpr::owned_block`] and [`RustExpr::answered`].
     OwnedBlock,
     /// A value whose Rust type is `SmeltList<_>`, see
     /// [`RustExpr::smelt_list`].
@@ -184,6 +185,16 @@ impl RustExpr {
             fact: ExprFact::OwnedBlock,
             ..Self::loose(text)
         }
+    }
+
+    /// This call of a function, whose answer nothing else holds:
+    /// [`Self::cloned_value`] does not copy it.
+    #[must_use]
+    pub fn answered(mut self) -> Self {
+        if self.fact == ExprFact::Plain {
+            self.fact = ExprFact::OwnedBlock;
+        }
+        self
     }
 
     /// An expression whose producer does not state its form.

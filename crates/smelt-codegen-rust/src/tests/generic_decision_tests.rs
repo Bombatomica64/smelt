@@ -116,15 +116,15 @@ fn orders<'item>(items: &[&'item str]) -> Vec<Vec<&'item str>> {
 }
 
 /// Which functions are generic does not depend on where they are declared: a
-/// chain that loses its parameter at the end (`keep` stores its list), one that
+/// chain that loses its parameter at the end (`keep` stores its set), one that
 /// does not, and a group that calls itself around.
 #[test]
 fn the_order_of_the_functions_decides_nothing() {
     let erased_chain = [
-        "const kept: unknown[] = [];\nfunction keep(values: unknown[]): void { kept.push(values); }",
-        "function last<T>(items: T[]): number { keep(items); return items.push(items[0]); }",
-        "function middle<T>(items: T[]): number { return last(items) + items.length; }",
-        "export function start<T>(items: T[]): number { return middle(items) + items.length; }",
+        "const kept: unknown[] = [];\nfunction keep(values: Set<unknown>): void { kept.push(values); }",
+        "function last<T>(items: Set<T>): number { keep(items); items.clear(); return items.size; }",
+        "function middle<T>(items: Set<T>): number { return last(items) + items.size; }",
+        "export function start<T>(items: Set<T>): number { return middle(items) + items.size; }",
     ];
     let around = [
         "function even<T>(items: T[], n: number): T[] { return n === 0 ? items : odd(items, n - 1); }",
@@ -143,23 +143,24 @@ fn the_order_of_the_functions_decides_nothing() {
     }
 }
 
-/// One function of a group that calls itself around keeps the list: the whole
+/// One function of a group that calls itself around keeps the set: the whole
 /// group erases, however far from it a function is, and what only calls into
-/// the group with a list of its own does not.
+/// the group with a set of its own does not.
 #[test]
 fn a_group_that_calls_itself_around_is_decided_together() {
     let decided = Decided::of(
-        "const kept: unknown[] = [];\nfunction keep(values: unknown[]): void { kept.push(values); }\n\
-         function a<T>(items: T[], n: number): T[] { return n === 0 ? items : b(items, n - 1); }\n\
-         function b<T>(items: T[], n: number): T[] { return n === 0 ? items : c(items, n - 1); }\n\
-         function c<T>(items: T[], n: number): T[] { keep(items); return n === 0 ? items : a(items, n - 1); }\n\
-         export function outside<T>(item: T, n: number): number { return a([item], n).length; }\n",
+        "const kept: unknown[] = [];\nfunction keep(values: Set<unknown>): void { kept.push(values); }\n\
+         function a<T>(items: Set<T>, n: number): Set<T> { return n === 0 ? items : b(items, n - 1); }\n\
+         function b<T>(items: Set<T>, n: number): Set<T> { return n === 0 ? items : c(items, n - 1); }\n\
+         function c<T>(items: Set<T>, n: number): Set<T> { keep(items); return n === 0 ? items : a(items, n - 1); }\n\
+         export function outside<T>(item: T, n: number): number { return a(new Set([item]), n).size; }\n",
     );
     assert_eq!(decided.generics(), ["outside<T>"]);
 }
 
 /// A `yield` hands a value out whole, whatever the caller may send back. One
-/// that yields the caller's list as an erased list would hand out a copy.
+/// that yields the caller's list as an erased list hands out one linked to it;
+/// a set would be a copy.
 #[test]
 fn a_generator_that_yields_its_parameter_is_generic() {
     let decided = Decided::of(
@@ -168,9 +169,13 @@ fn a_generator_that_yields_its_parameter_is_generic() {
          \x20 return 0;\n}\n\
          export function* pairs<T>(items: T[]): Generator<T[]> { yield items.slice(0, 2); }\n\
          export function* both<T>(items: T[]): Generator<T> { yield* some(items, 1); yield* items; }\n\
-         export function* loose<T>(items: T[]): Generator<unknown[]> { yield items; }\n",
+         export function* loose<T>(items: T[]): Generator<unknown[]> { yield items; }\n\
+         export function* copied<T>(items: Set<T>): Generator<Set<unknown>> { yield items; }\n",
     );
-    assert_eq!(decided.generics(), ["both<T>", "pairs<T>", "some<T>"]);
+    assert_eq!(
+        decided.generics(),
+        ["both<T>", "loose<T>", "pairs<T>", "some<T>"]
+    );
 }
 
 /// Each use is recorded for the parameter it is of, in the body it is in, with
@@ -199,26 +204,66 @@ fn a_use_is_recorded_for_the_parameter_it_is_of() {
 #[test]
 fn a_seam_erases_only_where_somebody_can_tell() {
     let keep = "const kept: unknown[] = [];\nfunction keep(values: unknown[]): void { kept.push(values); }\n\
-                function count(values: unknown[]): number { return values.length; }\n";
+                function keepSet(values: Set<unknown>): void { kept.push(values); }\n\
+                function count(values: unknown[]): number { return values.length; }\n\
+                class Shelf<V> { held: Set<V>; constructor(held: Set<V>) { this.held = held; } }\n";
     for (body, reason) in [
         (
-            "f<T>(items: T[]): void { keep(items); }",
+            "f<T>(items: Set<T>): void { keepSet(items); }",
             Some(UseReason::CopiedIntoArgument),
         ),
-        ("f<T>(items: T[]): number { return count(items); }", None),
+        ("f<T>(items: T[]): void { keep(items); }", None),
+        ("f<T>(items: Set<T>): number { return count(items); }", None),
         ("f<T>(item: T): void { keep([item]); }", None),
         (
-            "f<T>(items: T[]): unknown { return items; }",
+            "f<T>(items: Set<T>): Set<unknown> { return items; }",
             Some(UseReason::CopiedIntoErased),
         ),
+        ("f<T>(items: T[]): unknown { return items; }", None),
+        ("f<T>(items: Set<T>): unknown { return items; }", None),
         ("f<T>(item: T): unknown { return item; }", None),
         (
-            "f<T>(items: T[], loose: unknown): T[] { items.pop(); return loose as T[]; }",
+            "f<T>(items: Set<T>, loose: unknown): Set<T> { items.clear(); return loose as Set<T>; }",
             Some(UseReason::RebuiltFromErased),
+        ),
+        (
+            "f<T>(items: T[], loose: unknown): T[] { items.pop(); return loose as T[]; }",
+            None,
         ),
         (
             "f<T>(item: T, loose: unknown): T { return loose === 1 ? item : (loose as T); }",
             None,
+        ),
+        // A string in a `SmeltList<T>` could not be read back.
+        (
+            "f<T>(items: T[]): number { const loose: unknown[] = items; loose.push('x'); return items.length; }",
+            Some(UseReason::FilledFromAnotherType),
+        ),
+        (
+            "f<T>(items: T[]): number { const loose: unknown[] = items; loose[0] = 1; return items.length; }",
+            Some(UseReason::FilledFromAnotherType),
+        ),
+        (
+            "f<T>(items: T[], more: T): number { const loose: unknown[] = items; loose.push(more); return items.length; }",
+            None,
+        ),
+        // A tuple that is only taken apart is no object anybody sees.
+        (
+            "f<T>(loose: unknown): T { const [item] = loose as [T, number]; return item; }",
+            None,
+        ),
+        (
+            "f<T>(loose: unknown): [T, number] { const pair = loose as [T, number]; return pair; }",
+            Some(UseReason::RebuiltFromErased),
+        ),
+        // The instance holds the set at its own type, or erased.
+        (
+            "f<T>(items: Set<T>): Shelf<T> { return new Shelf(items); }",
+            None,
+        ),
+        (
+            "f<T>(items: Set<T>): Shelf<unknown> { return new Shelf<unknown>(items); }",
+            Some(UseReason::CopiedIntoArgument),
         ),
         (
             "f<T>(item?: T): T { return item as T; }",
@@ -414,21 +459,37 @@ console.log(replaced({ a: 1 }, () => undefined), again(1, () => undefined), copi
     assert_eq!(claimed, ["replaced.T", "again.T"]);
 }
 
-/// The function `name` that does `steps` of a case with its list.
-fn case_function(name: &str, steps: &serde_json::Value) -> String {
+/// The function `name` that does `steps` of a case with its container: a list,
+/// which is linked where it is kept as `unknown[]`, or a set, which is copied.
+fn case_function(name: &str, steps: &serde_json::Value, is_set: bool) -> String {
+    let (container, read, push, inspect) = if is_set {
+        (
+            "Set",
+            "size += items.size;",
+            "for (const item of items) items.add(item);",
+            "for (const item of items) size += String(item).length;",
+        )
+    } else {
+        (
+            "Array",
+            "size += items.length;",
+            "items.push(items[0]);",
+            "size += items.join().length;",
+        )
+    };
     let body: String = steps
         .as_array()
         .into_iter()
         .flatten()
         .map(|step| match step.as_str() {
-            Some("read") => "    size += items.length;\n".to_owned(),
-            Some("push") => "    items.push(items[0]);\n".to_owned(),
-            Some("inspect") => "    size += items.join().length;\n".to_owned(),
+            Some("read") => format!("    {read}\n"),
+            Some("push") => format!("    {push}\n"),
+            Some("inspect") => format!("    {inspect}\n"),
             Some("keep") => "    kept.push(items);\n".to_owned(),
             _ => format!("    {}(items);\n", step[0].as_str().unwrap_or_default()),
         })
         .collect();
-    format!("export function {name}<T>(items: T[]): void {{\n{body}}}\n")
+    format!("export function {name}<T>(items: {container}<T>): void {{\n{body}}}\n")
 }
 
 /// The cases that the model of the decision answers too
@@ -447,9 +508,11 @@ fn a_function_is_generic_as_its_proof_says() {
         .flatten()
     {
         let field = |name: &str| case.get(name).unwrap_or(&serde_json::Value::Null);
-        let mut program = "let size = 0;\nconst kept: unknown[][] = [];\n".to_owned();
+        let is_set = field("container") == "set";
+        let kept = if is_set { "Set<unknown>" } else { "unknown[]" };
+        let mut program = format!("let size = 0;\nconst kept: {kept}[] = [];\n");
         for (name, steps) in field("does").as_object().into_iter().flatten() {
-            program.push_str(&case_function(name, steps));
+            program.push_str(&case_function(name, steps, is_set));
         }
         let asked = format!("{}<T>", field("ask").as_str().unwrap_or_default());
         let generic = Decided::of(&program).generics().contains(&asked);

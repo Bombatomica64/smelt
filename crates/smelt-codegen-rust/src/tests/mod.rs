@@ -354,6 +354,7 @@ mod name_rule_tests;
 mod nullish_and_identity_tests;
 mod number_format_tests;
 mod object_model_tests;
+mod operator_tests;
 mod optional_and_truthiness_tests;
 mod python_stdlib_spelling_tests;
 mod receiver_bound_slot_tests;

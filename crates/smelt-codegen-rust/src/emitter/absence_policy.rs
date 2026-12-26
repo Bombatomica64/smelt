@@ -492,7 +492,7 @@ impl FunctionEmitter<'_> {
         ty: TypeId,
         value: &RustExpr,
     ) -> Result<Option<RustExpr>, EmitError> {
-        if !self.own_reading_differs(ty, 0) && !self.is_enum_at_a_function(ty) {
+        if !self.is_misread_by_its_type(ty) {
             return Ok(None);
         }
         let scoped_text = self.rendered_type(ty)?.into_string();
@@ -523,6 +523,18 @@ impl FunctionEmitter<'_> {
             crate::VALUE_ERASURE_HELPER_PREFIX,
             value.delimited()
         ))))
+    }
+
+    /// Whether the conversion of the Rust type of `ty` reads a value it holds
+    /// as another one.
+    fn is_misread_by_its_type(&self, ty: TypeId) -> bool {
+        self.own_reading_differs(ty, 0) || self.is_enum_at_a_function(ty)
+    }
+
+    /// Whether the union `ty`, stored in an enum, is erased otherwise than by
+    /// the conversion of that enum ([`Self::erased_union`]).
+    pub(super) fn has_own_erasure(&self, ty: TypeId) -> bool {
+        self.mentions_absence_param(ty) || self.is_misread_by_its_type(ty)
     }
 
     /// The `<..>` entries this function declares for its policies.

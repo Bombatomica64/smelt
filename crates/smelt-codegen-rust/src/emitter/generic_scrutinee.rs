@@ -12,9 +12,28 @@
 //! same function gives, because the erased function receives exactly this
 //! conversion of the caller's argument.
 
+use super::operators::{NullishTest, Side};
 use super::*;
 use crate::generic_inspection::{Absent, absent_only_locals, is_equality, operand_absence};
 use crate::rust::RustExpr;
+
+/// Which side of an equality is a value of a type parameter that is tested for
+/// the absent value, the other side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ParameterAbsence {
+    /// One this scope spells as the erased value, tested for either absence.
+    Erased {
+        /// The side of the value.
+        value: Side,
+    },
+    /// One it spells as a Rust generic: its erased copy is tested.
+    Generic {
+        /// The side of the value.
+        value: Side,
+        /// The absent values asked for.
+        test: NullishTest,
+    },
+}
 
 impl FunctionEmitter<'_> {
     /// Whether `ty` is a type parameter this scope spells as a Rust generic.
@@ -71,68 +90,80 @@ impl FunctionEmitter<'_> {
         Ok(self.is_lifted_type_param(payload))
     }
 
-    /// `x == null`, `x === undefined` and their negations where `x` is a
-    /// lifted type parameter value ([`Self::lifted_param_copy`]) and the other
-    /// side is the absent value: a constant, or a temporary that only ever
-    /// holds one.
+    /// Whether `lhs op rhs` asks if a value of a type parameter is the absent
+    /// value, a constant or a temporary that only ever holds one; `None` when it
+    /// does not.
     ///
     /// A strict test matches the one absent value it names; a loose one
     /// matches both. A type parameter this scope erases takes the loose test too,
     /// where the absent side is a temporary typed as the parameter: compared as
     /// two erased values, `undefined == null` would be false.
-    pub(super) fn lifted_param_absence_expr(
+    pub(super) fn parameter_absence(
         &self,
         op: smelt_hir::BinOp,
         lhs: &Operand,
         rhs: &Operand,
-    ) -> Result<Option<RustExpr>, EmitError> {
+    ) -> Result<Option<ParameterAbsence>, EmitError> {
         if !is_equality(op) {
             return Ok(None);
         }
+        let is_loose = matches!(op, smelt_hir::BinOp::Eq | smelt_hir::BinOp::NotEq);
         // Cheap exit before the body scan below: no side is such a value.
-        let erased = matches!(op, smelt_hir::BinOp::Eq | smelt_hir::BinOp::NotEq)
+        let is_erased = is_loose
             && self.is_erased_type_param(self.operand_ty(lhs)?)
             && self.is_erased_type_param(self.operand_ty(rhs)?);
-        if !erased && !self.operand_is_lifted_value(lhs)? && !self.operand_is_lifted_value(rhs)? {
+        if !is_erased
+            && !self.operand_is_lifted_value(lhs)?
+            && !self.operand_is_lifted_value(rhs)?
+        {
             return Ok(None);
         }
         // Find the absent side first: its temporary is typed `T` too.
         let absent_locals = absent_only_locals(&self.function.locals, &self.function.blocks);
         let (absent, value) = if let Some(absent) = operand_absence(rhs, &absent_locals) {
-            (absent, lhs)
+            (absent, Side::Left)
         } else if let Some(absent) = operand_absence(lhs, &absent_locals) {
-            (absent, rhs)
+            (absent, Side::Right)
         } else {
             return Ok(None);
         };
-        let negated = matches!(
-            op,
-            smelt_hir::BinOp::NotEq
-                | smelt_hir::BinOp::StrictNotEq
-                | smelt_hir::BinOp::JsStrictNotEq
-        );
-        let bang = if negated { "!" } else { "" };
-        if erased {
-            let tested = self.erase(value)?.borrowed_value();
-            return Ok(Some(RustExpr::atom(format!(
-                "{bang}smelt_unknown_is_nullish({tested})",
-                tested = tested.delimited()
-            ))));
+        if is_erased {
+            return Ok(Some(ParameterAbsence::Erased { value }));
         }
-        let Some(copy) = self.lifted_param_copy(value)? else {
-            return Ok(None);
+        let test = match absent {
+            _ if is_loose => NullishTest::Either,
+            Absent::Null => NullishTest::Null,
+            Absent::Undefined => NullishTest::Undefined,
         };
-        let pattern = match (op, absent) {
-            (smelt_hir::BinOp::Eq | smelt_hir::BinOp::NotEq, _) => {
-                "SmeltUnknown::Null | SmeltUnknown::Undefined"
+        Ok(self
+            .operand_is_lifted_value(value.of(lhs, rhs).0)?
+            .then_some(ParameterAbsence::Generic { value, test }))
+    }
+
+    /// Writes the test `absence` of `lhs` and `rhs`, or its negation.
+    pub(super) fn write_parameter_absence(
+        &self,
+        absence: ParameterAbsence,
+        lhs: &Operand,
+        rhs: &Operand,
+        negated: bool,
+    ) -> Result<RustExpr, EmitError> {
+        let bang = if negated { "!" } else { "" };
+        Ok(RustExpr::atom(match absence {
+            ParameterAbsence::Erased { value } => format!(
+                "{bang}smelt_unknown_is_nullish({})",
+                self.erase(value.of(lhs, rhs).0)?
+                    .borrowed_value()
+                    .delimited()
+            ),
+            ParameterAbsence::Generic { value, test } => {
+                let copy = self.erase(value.of(lhs, rhs).0)?;
+                self.carrier_format(
+                    self.carrier()?,
+                    format_args!("{bang}matches!({}, {})", copy.delimited(), test.pattern()),
+                )
             }
-            (_, Absent::Null) => "SmeltUnknown::Null",
-            (_, Absent::Undefined) => "SmeltUnknown::Undefined",
-        };
-        Ok(Some(RustExpr::atom(self.carrier_format(
-            self.carrier()?,
-            format_args!("{bang}matches!({copy}, {pattern})", copy = copy.delimited()),
-        ))))
+        }))
     }
 
     /// Whether `dest` is a temporary that exists only to be the absent side

@@ -632,17 +632,23 @@ impl FunctionEmitter<'_> {
     /// Render an argument whose caller and callee renderings disagree.
     ///
     /// The caller holds a `SmeltList<T>` and the callee takes a
-    /// `SmeltList<SmeltUnknown>`, so the elements are erased one by one into a
-    /// new list. The generic decision admits that only where nobody can tell
-    /// the copy from the list (`super::type_param_seams`); elsewhere the caller
-    /// is erased too and this is not reached.
+    /// `SmeltList<SmeltUnknown>`: a list linked to the caller's
+    /// (`crate::list_links`), or, where its elements do not convert both ways,
+    /// a new list of the erased ones. The generic decision admits a copy only
+    /// where nobody can tell it from the list (`super::type_param_seams`);
+    /// elsewhere the caller is erased too and this is not reached.
     pub(super) fn erased_argument_expr(
         &self,
         place: &Place,
         place_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let place_expr = self.place_expr(place)?;
-        if matches!(self.mir.types.get(place_ty), Some(Type::List(_))) {
+        if let Some(Type::List(item)) = self.mir.types.get(place_ty) {
+            if self.links_list_to_unknown(*item, place_ty, &RenderScope::erased()) {
+                let unknown = self.type_id(Type::Unknown)?;
+                let element = self.list_element_at(*item, unknown, &self.render_scope())?;
+                return Ok(self.linked_list(&place_expr.cloned_value(), *item, &element));
+            }
             return Ok(RustExpr::atom_on(&place_expr, self.carrier_format(self.carrier()?, format_args!(
                 "{place_expr}.into_iter().map(IntoSmeltUnknown::into_smelt_unknown).collect::<SmeltList<_>>()", place_expr = place_expr.cloned_value().tight()
             ))));

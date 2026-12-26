@@ -297,6 +297,11 @@ impl FunctionEmitter<'_> {
         self.current_function_type_params().contains(&param)
     }
 
+    /// Whether the item being written declares a type parameter.
+    pub(crate) fn declares_type_params(&self) -> bool {
+        !self.current_function_type_params().is_empty()
+    }
+
     /// Return the type parameters in scope for the current emitted function.
     ///
     /// For a class member this is the owning class's generic parameters (the

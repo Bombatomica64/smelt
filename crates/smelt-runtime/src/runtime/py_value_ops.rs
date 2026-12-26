@@ -331,9 +331,13 @@ fn smelt_py_order(order: SmeltPyOrder, left: &SmeltPyValue, right: &SmeltPyValue
         }
         _ => {}
     }
-    //~ The left object's own method, then the right one's reflected method.
+    //~ The left object's own method, then the right one's reflected method; the
+    //~ right one first when its class is below that of the left one.
     let asked = |object: &SmeltPyValue, order: SmeltPyOrder, other: &SmeltPyValue| match object { SmeltPyValue::Object(object) => object.object_order(order, other), _ => None };
-    if let Some(answer) = asked(left, order, right).or_else(|| asked(right, order.reflected(), left)) {
+    let is_below = left.class_names().first().is_some_and(|class| right.class_names().iter().skip(1).any(|above| above == class));
+    let reflected = || asked(right, order.reflected(), left);
+    let answer = if is_below { reflected().or_else(|| asked(left, order, right)) } else { asked(left, order, right).or_else(reflected) };
+    if let Some(answer) = answer {
         return answer;
     }
     Err(smelt_py_type_error(&format!("'{}' not supported between instances of '{}' and '{}'", order.text(), smelt_py_operand_name(left), smelt_py_operand_name(right))))

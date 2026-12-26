@@ -8,6 +8,7 @@
 //! re-enters a coercion verb, so every adapter can ask them without depending
 //! on another adapter.
 
+use super::adapter_plan::ArgumentSource;
 use super::*;
 use crate::generic_bindings::substitute_existing_type;
 
@@ -210,9 +211,9 @@ impl FunctionEmitter<'_> {
             Some(Type::Class { name, .. })
                 if self.mir.has_class(*name) || self.mir.has_interface(*name)
         ) && !self.is_erased_class_type(ty)
-            && self.structural_record_fields(ty).is_some_and(|fields| {
-                super::record::builtin_member_keys(self.mir, &fields).is_some()
-            })
+            && self
+                .structural_record_fields(ty)
+                .is_some_and(|fields| record::builtin_member_keys(self.mir, &fields).is_some())
     }
 
     /// Whether a string-keyed dictionary's value type can populate a record field.
@@ -652,87 +653,63 @@ impl FunctionEmitter<'_> {
         if source_function.is_async != target_function.is_async {
             return false;
         }
-        // An erased-rest source is the `SmeltErasedFunction` callable ABI: the
-        // adapter does not forward the target's arguments *into* the source's
-        // declared rest-list parameter, it packs them into a
-        // `Vec<SmeltUnknown>` and calls `.call(..)` (see the `packed` branch in
-        // `rendered_function_shape_adapter`). So the per-parameter
-        // renderability test below asks the wrong question — `f64` is not
-        // renderable as `unknown[]` yet erases to `SmeltUnknown` perfectly
-        // well. What the packed call really needs is a return value that can
-        // come back out of `SmeltUnknown`, which every erased slot answers.
-        // Without this an overloaded callable interface whose overloads differ
-        // only by parameter *type* (`(v: string): string; (v: number): number;`)
-        // failed to adapt its erased `__smelt_call` slot to the overload the
-        // call site selected, emitting a raw field read and an E0308.
-        if self.is_erased_unknown_rest_function(source_function) {
+        // The values the adapter converts are the ones its plan names
+        // (`super::adapter_plan`), parameters contravariantly.
+        let is_erased = self.is_erased_unknown_rest_function(source_function);
+        let wrapped = Wrapped {
+            abi: source_function,
+            params: &source_function.params,
+            held: if is_erased {
+                Held::Erased
+            } else {
+                Held::Shared
+            },
+        };
+        let wanted = Wanted {
+            abi: target_function,
+            params: target_function.params.clone(),
+            result: target_function.return_ty,
+            lasts_one_call: false,
+            takes_vector: false,
+        };
+        let Ok(plan) = self.adapter_plan(wrapped, &wanted) else {
+            return false;
+        };
+        // Every value can be erased.
+        if is_erased {
             let unknown_ty = self.mir.types.intern_late(Type::Unknown);
             return self
                 .can_render_non_function_dict_value_as(unknown_ty, target_function.return_ty);
         }
-        // A trailing rest parameter in the SOURCE collects every target
-        // argument from its position on (`(...args) => ..` stored in a
-        // fixed-arity slot), so each of those must render as the list's
-        // element rather than as the list.
-        //
-        // A target with a rest list of its own hands that list's elements on
-        // too, each converted to the source's element; it must not start
-        // before the source's rest, whose fixed parameters a list could not
-        // fill.
-        if let Some((rest, element)) = self.trailing_rest_element(source_function) {
-            let target_list = self.trailing_rest_element(target_function);
-            if target_list.is_some_and(|(list_index, _)| list_index < rest) {
-                return false;
-            }
-            return self
-                .can_render_dict_value_as(source_function.return_ty, target_function.return_ty)
-                && target_function
-                    .params
-                    .iter()
-                    .enumerate()
-                    .all(|(index, target_param)| match target_list {
-                        Some((list_index, target_element)) if index == list_index => {
-                            self.can_render_dict_value_as(target_element, element)
-                        }
-                        _ => {
-                            let into = if index < rest {
-                                source_function.params[index]
-                            } else {
-                                element
-                            };
-                            self.can_render_dict_value_as(*target_param, into)
-                        }
-                    });
-        }
-        // A parameter or return that is itself a callable converts through
-        // this same adapter, parameters contravariantly: `ts-pattern`'s
-        // `otherwise: (handler: (value: i) => R) => R` read off a
-        // `Match<unknown>` and stored in a `Match<number[]>` wraps `handler`
-        // back into `(value: unknown) => R` before calling the stored slot.
-        let shared = source_function
-            .params
-            .len()
-            .min(target_function.params.len());
         self.can_render_dict_value_as(source_function.return_ty, target_function.return_ty)
-            && source_function
-                .params
-                .iter()
-                .take(shared)
-                .zip(target_function.params.iter().take(shared))
-                .all(|(source_param, target_param)| {
-                    self.can_render_dict_value_as(*target_param, *source_param)
-                })
+            && plan.arguments.iter().all(|argument| match argument.from {
+                ArgumentSource::Lent { .. } | ArgumentSource::Missing => true,
+                ArgumentSource::Own { declared, .. } => {
+                    self.can_render_dict_value_as(declared, argument.param)
+                }
+                ArgumentSource::Element { item, .. } => {
+                    self.can_render_dict_value_as(item, argument.param)
+                }
+                ArgumentSource::Tail { item, wanted, .. } => {
+                    self.can_render_dict_value_as(item, wanted)
+                }
+                ArgumentSource::Collected {
+                    from,
+                    wanted: element,
+                } => (from..target_function.params.len()).all(|index| {
+                    let given = self
+                        .rest_element(target_function, index)
+                        .or_else(|| target_function.params.get(index).copied());
+                    given.is_some_and(|ty| self.can_render_dict_value_as(ty, element))
+                }),
+            })
     }
 
-    /// The position and element type of a function's trailing rest parameter,
-    /// when it has one whose type is a list.
-    pub(super) fn trailing_rest_element(&self, function: &FunctionType) -> Option<(usize, TypeId)> {
-        let rest = function.rest?;
-        if rest + 1 != function.params.len() {
-            return None;
-        }
-        match self.mir.types.get(*function.params.get(rest)?) {
-            Some(Type::List(element)) => Some((rest, *element)),
+    /// The type of the elements of the rest list that the parameter `index` of
+    /// `function` is; `None` when it is none.
+    pub(super) fn rest_element(&self, function: &FunctionType, index: usize) -> Option<TypeId> {
+        match self.mir.types.get(*function.params.get(index)?) {
+            Some(Type::List(element)) if function.rest == Some(index) => Some(*element),
             _ => None,
         }
     }

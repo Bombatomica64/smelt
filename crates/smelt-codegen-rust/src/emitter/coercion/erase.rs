@@ -12,9 +12,10 @@ impl FunctionEmitter<'_> {
     /// (`smelt_live_container`) stamps a hook that answers erased reads and
     /// writes from the typed store. That hook rebuilds erased keys and values
     /// through `SmeltFromUnknown`, so it is chosen only when every element type
-    /// has that impl in this scope: a type the program generates, and no type
-    /// parameter (a generic body does not carry the bound, a record's live view
-    /// does: `recovers_type_params`). Anything else keeps the snapshot adapter,
+    /// has that impl in this scope: a type the program generates, and a type
+    /// parameter the item being written declares, whose bounds include it (as
+    /// a record's live view has them: `recovers_type_params`). Anything else
+    /// keeps the snapshot adapter,
     /// `.into_smelt_unknown()`.
     pub(super) fn container_erasure_method(
         &self,
@@ -36,15 +37,12 @@ impl FunctionEmitter<'_> {
     /// every element type rebuilds through `SmeltFromUnknown` in this scope
     /// (see [`Self::container_erasure_method`]).
     fn container_erases_live(&self, elements: &[TypeId]) -> bool {
+        let own = self.current_function_type_params();
+        let lacks_the_impl = |name| !self.recovers_type_params.get() && !own.contains(&name);
         elements.iter().all(|element| {
-            let mut params = HashSet::new();
-            crate::generic_bindings::collect_type_param_occurrences(
-                self.mir,
-                *element,
-                &mut params,
-            );
-            (params.is_empty() || self.recovers_type_params.get())
-                && record::type_round_trips_unknown(self.mir, self.context, *element)
+            !crate::generic_bindings::visit_type_params(self.mir, *element, &mut |name| {
+                lacks_the_impl(name)
+            }) && record::type_round_trips_unknown(self.mir, self.context, *element)
         })
     }
 
@@ -218,30 +216,36 @@ impl FunctionEmitter<'_> {
     /// that a `number[]` hole erases as the `undefined` it stands for (the
     /// `f64` impl), as the live list view already erases it.
     ///
-    /// The plain form is taken for the scalars whose impl is the element
-    /// erasure (`boolean`, `number` and `string`: `bool`, `f64`, `JsString`),
-    /// and wherever the element erasure the emitter chose is that impl call.
-    /// Anything else (a class record, a `null`-absent optional, a type
-    /// parameter, a nested container) is erased element by element by the
-    /// emitter, which may differ from its storage type's impl.
+    /// Anything whose erasure is not that impl ([`Self::erases_by_own_impl`]:
+    /// a class record, a `null`-absent optional, a type parameter) is erased
+    /// element by element by the emitter.
     pub(super) fn typed_container_adapter(&self, item: TypeId, value_wrap: &RustExpr) -> String {
-        let erases_by_own_impl = matches!(
-            self.mir.types.get(item),
-            Some(Type::Bool | Type::Float | Type::String)
-        );
-        // The element erasure the emitter chose may itself be the impl
-        // (a type parameter's bound, a symbol): the closure would only repeat it.
-        let wrap_is_the_impl = matches!(
-            value_wrap.delimited(),
-            "smelt_value.into_smelt_unknown()" | "(smelt_value).into_smelt_unknown()"
-        );
-        if erases_by_own_impl || wrap_is_the_impl {
+        if self.erases_by_own_impl(item) {
             ".into_smelt_unknown()".to_owned()
         } else {
             format!(
                 ".into_smelt_unknown_with(|smelt_value| {value_wrap})",
                 value_wrap = value_wrap.delimited()
             )
+        }
+    }
+
+    /// Whether the erasure of a value of type `item` is the `IntoSmeltUnknown`
+    /// of its storage type: a scalar's (`bool`, `f64`, `JsString`), that of a
+    /// union's enum, and a copied list's of such items.
+    fn erases_by_own_impl(&self, item: TypeId) -> bool {
+        match self.mir.types.get(item) {
+            Some(Type::Bool | Type::Float | Type::String) => true,
+            Some(Type::Union(_)) => {
+                self.concrete_union_members(item).is_some() && !self.has_own_erasure(item)
+            }
+            Some(Type::List(inner)) => {
+                !self.keeps_python_kind(item)
+                    && !self.list_items_render_as_unknown(item, &self.render_scope())
+                    && !self.list_erases_live(*inner)
+                    && self.erases_by_own_impl(*inner)
+            }
+            _ => false,
         }
     }
 
@@ -1460,109 +1464,14 @@ impl FunctionEmitter<'_> {
                 ),
             ));
         }
-        let args =
-            self.function_args_from_smelt_args_text(function, ErasedCallTargetAbi::Declared)?;
-        let call_text = RustExpr::atom(format!("(smelt_function_value)({args})"));
-        let return_text = if let Some(&Type::None(absence)) = self.mir.types.get(function.return_ty)
-        {
-            // A callback answering a bare absent value erased to a callable
-            // value returns that value's tag (`undefined` for `void`, not
-            // `null`), so `!== undefined` guards on the result behave as in JS.
-            let tag = Self::absent_tag(absence);
-            if function.may_throw {
-                self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "{{ {call_text}?; Ok::<SmeltUnknown, {ERROR_BOX}>({tag}) }}",
-                        call_text = call_text.tight()
-                    ),
-                )
-            } else {
-                self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "{{ {call_text}; Ok::<SmeltUnknown, {ERROR_BOX}>({tag}) }}",
-                        call_text = call_text.delimited()
-                    ),
-                )
-            }
-        } else if matches!(
-            self.mir.types.get(function.return_ty),
-            Some(Type::Future(_))
-        ) {
-            // A SYNC function that returns a promise and can throw
-            // before it does yields `Result<Future, _>`, so the fallible
-            // call is unwrapped with `?` to recover the bare future
-            // before it is erased into a promise; erasing the `Result`
-            // directly would double-wrap it (the promise task would then
-            // await a `Result<Future, _>`).
-            //
-            // An ASYNC function carries its throw INSIDE the future
-            // (`Future<Output = Result<..>>`) and its call yields the
-            // future itself, so there is nothing to unwrap: a `?` there
-            // is applied to a `SmeltFuture`, which does not implement
-            // `Try` (radash's `async_test.rs`, whose callback became
-            // future-typed once a block-bodied callback's return type
-            // came from its own returns). This is the same rule
-            // `throwing_call_suffix` applies to a direct call.
-            let future_call = if function.may_throw && !function.is_async {
-                RustExpr::atom(format!("{call_text}?", call_text = call_text.tight()))
-            } else {
-                call_text
-            };
-            let erased_return = self.erase_rendered(&future_call, function.return_ty)?;
-            self.carrier_format(
-                self.carrier()?,
-                format_args!(
-                    "Ok::<SmeltUnknown, {ERROR_BOX}>({erased_return})",
-                    erased_return = erased_return.delimited()
-                ),
-            )
-        // A returned value skips the erasure step only when its Rust
-        // representation ALREADY IS `SmeltUnknown`. That is what
-        // `is_erased_class_type` answers. `class_has_no_known_fields` is a
-        // different question: it is true of every MODELED host class too,
-        // because a modeled class is not in `mir.classes`, yet a `Request`
-        // or an `ArrayBuffer` is a concrete `SmeltRequest` /
-        // `SmeltArrayBuffer` that must not reach `Ok::<SmeltUnknown, _>(..)`.
-        // The general arms below know how each class erases — a fetch
-        // runtime class through `into_smelt_unknown`, a `Date` through its
-        // identity, any other through its fields — and an erased class's
-        // own arm returns the text unchanged.
-        } else if self.is_erased_class_type(function.return_ty) {
-            if function.may_throw {
-                call_text.into_string()
-            } else {
-                self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "Ok::<SmeltUnknown, {ERROR_BOX}>({call_text})",
-                        call_text = call_text.delimited()
-                    ),
-                )
-            }
-        } else if function.may_throw {
-            let erased_return = self.erase_rendered(
-                &RustExpr::atom(format!("{call_text}?", call_text = call_text.tight())),
-                function.return_ty,
-            )?;
-            self.carrier_format(
-                self.carrier()?,
-                format_args!(
-                    "Ok::<SmeltUnknown, {ERROR_BOX}>({erased_return})",
-                    erased_return = erased_return.delimited()
-                ),
-            )
-        } else {
-            let erased_return = self.erase_rendered(&call_text, function.return_ty)?;
-            self.carrier_format(
-                self.carrier()?,
-                format_args!(
-                    "Ok::<SmeltUnknown, {ERROR_BOX}>({erased_return})",
-                    erased_return = erased_return.delimited()
-                ),
-            )
+        let wrapped = Wrapped {
+            abi: function,
+            params: &function.params,
+            held: Held::Shared,
         };
+        let return_text = self
+            .erased_callable_body(wrapped, &RustExpr::path("smelt_function_value"), true)?
+            .into_string();
         // Erasing a function value builds a fresh forwarding closure, so
         // the allocation address JavaScript `===` would compare is a new
         // one every time. The adapter and the typed callable it wraps are

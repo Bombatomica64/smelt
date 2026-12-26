@@ -165,7 +165,7 @@ impl<'mir> Search<'mir> {
                 // A callee is instantiated at the optional type itself, and a
                 // record's field is judged at the record's own type arguments
                 // ([`Self::field_loses_absence`]).
-                let instantiated = owner == SlotOwner::Declaration
+                let instantiated = owner.is_declaration()
                     && matches!(self.mir.types.get(slot), Some(Type::TypeParam { .. }));
                 let proven = matches!(owner, SlotOwner::Local(_))
                     && self.proven_present(body, operand, slot);

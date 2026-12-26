@@ -329,7 +329,7 @@ fn looked_up_call(receiver: &str, method: &str, args: &str, propagate: &str) -> 
 /// `body`, a call that answers a `class` deriving from the type `ret` the bound
 /// declares, at `ret`: the same instance held as the base. The flag of `body` is
 /// whether the call returns a `Result`.
-fn at_the_bound(
+pub(super) fn at_the_bound(
     mir: &Mir,
     context: &EmitContext,
     class: Symbol,
@@ -395,7 +395,13 @@ fn member_arguments(
         .map(|(index, param)| {
             Ok(match emitter.parameter_passing(*param)? {
                 ParameterPassing::MutableReference => format!("&mut {{ smelt_arg_{index} }}"),
-                ParameterPassing::BorrowedCallback => format!("&*smelt_arg_{index}"),
+                ParameterPassing::BorrowedCallback => emitter
+                    .lent_function(
+                        &RustExpr::path(format!("smelt_arg_{index}")),
+                        emitter.local_decl(*param)?.ty,
+                        &emitter.render_scope(),
+                    )?
+                    .into_string(),
                 ParameterPassing::Owned => format!("smelt_arg_{index}"),
             })
         })

@@ -624,16 +624,22 @@ impl FunctionEmitter<'_> {
                 if let Some(own) = is_regrouped(index)
                     && let Some(param) = own.params.get(index)
                 {
-                    let argument = self.forwarded_adapter_argument(
-                        own,
-                        function_ty,
-                        index,
-                        *param,
-                        None,
-                        &field_substitution,
-                        &coercion::AdapterBody::stored(),
-                    )?;
-                    return Ok(RustExpr::opaque(argument));
+                    let wrapped = coercion::Wrapped {
+                        abi: own,
+                        params: &own.params,
+                        held: coercion::Held::Shared,
+                    };
+                    let slot = coercion::Wanted {
+                        abi: function_ty,
+                        params: function_ty.params.clone(),
+                        result: function_ty.return_ty,
+                        lasts_one_call: false,
+                        takes_vector: false,
+                    };
+                    let argument = self.adapter_argument(wrapped, &slot, index, *param)?;
+                    return self
+                        .write_adapter_argument(&argument, &slot, &self.render_scope())
+                        .map(RustExpr::opaque);
                 }
                 let Some(target_param) = function_ty.params.get(index) else {
                     return Err(EmitError::new("a virtual method slot lacks a parameter"));
@@ -682,7 +688,7 @@ impl FunctionEmitter<'_> {
                     && !self.function_parameter_requires_owned_in(source_function, source_local)?
                 {
                     // The method only borrows this callback.
-                    Ok(RustExpr::loose(format!("&*({})", arg_text.delimited())))
+                    self.lent_function(&arg_text, source_param, &self.render_scope())
                 } else {
                     Ok(arg_text)
                 }

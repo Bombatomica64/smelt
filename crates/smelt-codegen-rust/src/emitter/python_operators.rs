@@ -12,18 +12,20 @@
 //! `oldest` stays generic and asks its `T` (`SmeltPyTyped::smelt_order`). The
 //! class answers with its own methods, and Python's reflected ones.
 
-use smelt_hir::{Type, TypeId};
+use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirClass, MirFunction};
 
 use super::{EmitContext, EmitError, FunctionEmitter};
-use crate::bound_traits::method_named;
+use crate::bound_traits::{class_chain, method_named};
 
-/// Each order: its Rust name, its method, and the one Python reflects it to.
-const ORDERS: [(&str, &str, &str); 4] = [
-    ("Lt", "__lt__", "__gt__"),
-    ("Lte", "__le__", "__ge__"),
-    ("Gt", "__gt__", "__lt__"),
-    ("Gte", "__ge__", "__le__"),
+/// Each order: its Rust name, its method, the one Python reflects it to, and
+/// the one that chooses between the two by the classes of the operands, which
+/// the frontend gives a class where they decide.
+const ORDERS: [(&str, &str, &str, &str); 4] = [
+    ("Lt", "__lt__", "__gt__", "__smelt_lt"),
+    ("Lte", "__le__", "__ge__", "__smelt_le"),
+    ("Gt", "__gt__", "__lt__", "__smelt_gt"),
+    ("Gte", "__ge__", "__le__", "__smelt_ge"),
 ];
 
 /// Each measure: its Rust name, its method and the trait's.
@@ -70,14 +72,16 @@ impl ClassOperators {
                 matches!(mir.types.get(ret), Some(Type::Bool)).then_some((function, *param))
             })
         };
-        for (name, own, reflected) in ORDERS {
+        for (name, own, reflected, chosen) in ORDERS {
             if let Some((function, param)) = order(own) {
-                let method = rust_name(mir, context, function)?;
-                let other = argument(mir, class, param, "other");
-                let typed = as_result(function, &format!("self.{method}({other})"));
+                let (asked, operand) = order(chosen).unwrap_or((function, param));
+                let asked_name = rust_name(mir, context, asked)?;
+                let other = argument(mir, context, (class, operand), "other")?;
+                let typed = as_result(asked, &format!("self.{asked_name}({other})"));
                 found
                     .typed_orders
                     .push(format!("SmeltPyOrder::{name} => {typed}"));
+                let method = rust_name(mir, context, function)?;
                 let read = "SmeltPyTyped::from_py_value(smelt_other)?";
                 let dynamic = as_result(function, &format!("smelt_value.{method}({read})"));
                 found
@@ -85,7 +89,7 @@ impl ClassOperators {
                     .push(format!("SmeltPyOrder::{name} => Some({dynamic})"));
             } else if let Some((function, param)) = order(reflected) {
                 let method = rust_name(mir, context, function)?;
-                let operand = argument(mir, class, param, "self");
+                let operand = argument(mir, context, (class, param), "self")?;
                 let typed = as_result(function, &format!("other.{method}({operand})"));
                 found
                     .typed_orders
@@ -180,10 +184,60 @@ fn rust_name(
 }
 
 /// `value`, an instance of `class` held by reference, for a parameter of type
-/// `param`.
-fn argument(mir: &Mir, class: &MirClass, param: TypeId, value: &str) -> String {
+/// `param`: its class, one above it, or a type any value has.
+fn argument(
+    mir: &Mir,
+    context: &EmitContext,
+    (class, param): (&MirClass, TypeId),
+    value: &str,
+) -> Result<String, EmitError> {
+    let held = format!("{value}.clone()");
     match mir.types.get(param) {
-        Some(Type::Class { name, .. }) if *name == class.name => format!("{value}.clone()"),
-        _ => format!("smelt_py_value_read(&{value}.clone().into_py_value())?"),
+        Some(Type::Class { name, .. }) if *name == class.name => Ok(held),
+        Some(Type::Class { name, .. }) if is_above(mir, *name, class) => {
+            let at_param = super::bound_dispatch::at_the_bound(
+                mir,
+                context,
+                class.name,
+                param,
+                (&held, false),
+            )?;
+            Ok(format!("{{ {at_param} }}"))
+        }
+        _ => Ok(format!("smelt_py_value_read(&{held}.into_py_value())?")),
     }
+}
+
+/// Whether `above` is a base of `class`, itself not among them.
+fn is_above(mir: &Mir, above: Symbol, class: &MirClass) -> bool {
+    class_chain(mir, class)
+        .into_iter()
+        .any(|level| level.name == above && level.name != class.name)
+}
+
+/// The type of each class of `mir` that inherits an order with that of the
+/// operand the order takes, a class above it: comparing two instances where only
+/// `SmeltPyTyped` knows them hands one to it.
+pub(crate) fn operand_flows(mir: &Mir) -> Vec<(TypeId, TypeId)> {
+    let mut flows = Vec::new();
+    for class in &mir.classes {
+        let Some(held) = mir.types.lookup(&Type::Class {
+            name: class.name,
+            args: Vec::new(),
+        }) else {
+            continue;
+        };
+        for (_, own, _, chosen) in ORDERS {
+            for method in [own, chosen] {
+                if let Some((_, params, _)) = method_named(mir, class, method)
+                    && let [param] = params.as_slice()
+                    && let Some(Type::Class { name, .. }) = mir.types.get(*param)
+                    && is_above(mir, *name, class)
+                {
+                    flows.push((held, *param));
+                }
+            }
+        }
+    }
+    flows
 }

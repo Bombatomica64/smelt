@@ -415,35 +415,32 @@ impl FunctionEmitter<'_> {
         let substituted = crate::classes::substituted_inherited_member(self.mir, declared, class);
         let function = substituted.as_ref().unwrap_or(declared);
         let method_name = self.method_rust_name(method)?;
-        let unknown_ty = self.type_id(Type::Unknown)?;
-        let args = function
+        let params = function
             .params
             .iter()
             .skip(1)
-            .enumerate()
-            .map(|(index, param)| {
+            .map(|param| {
                 let declared_ty = self.function_local_decl(function, *param)?.ty;
-                let param_ty = self.substitute_type_params_late(declared_ty, &instance);
-                // `function.rest` counts the receiver, the argument list does not.
-                if function.rest == index.checked_add(1)
-                    && let Some(Type::List(item_ty)) = self.mir.types.get(param_ty)
-                {
-                    return self
-                        .erased_rest_list_text(index, *item_ty)
-                        .map(RustExpr::chain);
-                }
-                let item = RustExpr::chain(self.carrier_format(
-                    self.carrier()?,
-                    format_args!("smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Null)"),
-                ));
-                self.rendered_at_type(&item, unknown_ty, param_ty, &self.render_scope())
+                Ok(self.substitute_type_params_late(declared_ty, &instance))
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
+        let written = smelt_hir::FunctionType {
+            params,
+            // The method's own counts the receiver, the argument list does not.
+            rest: function.rest.and_then(|rest| rest.checked_sub(1)),
+            required_params: None,
+            mutable_params: Vec::new(),
+            return_ty: function.return_ty,
+            is_async: false,
+            may_throw: function.can_throw,
+        };
+        let args = self.erased_call_arguments(coercion::Wrapped {
+            abi: &written,
+            params: &written.params,
+            held: coercion::Held::Written,
+        })?;
         let turbofish = self.absence_turbofish(function, &[])?;
-        let call = RustExpr::chain(format!(
-            "smelt_receiver.{method_name}{turbofish}({})",
-            args.join(", ")
-        ));
+        let call = RustExpr::chain(format!("smelt_receiver.{method_name}{turbofish}({args})"));
         // Rule (as `class_proto::erased_callable_adapter`): an async method's
         // MIR return is what its promise settles with, while the Rust method
         // hands back the `SmeltFuture` of it, so the value crosses as an

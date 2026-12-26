@@ -2706,7 +2706,7 @@ console.log(iterate(2, handler, 0));
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = generated_rust_text(project.path())?;
     ensure(
-        generated.contains("move |smelt_arg0: &SmeltUnknown, smelt_arg1: f64"),
+        generated.contains("iterate(2, &*handler, SmeltUnknown::Number(0.0"),
         "the site instantiates at the unknown TypeScript infers",
     )?;
     let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;

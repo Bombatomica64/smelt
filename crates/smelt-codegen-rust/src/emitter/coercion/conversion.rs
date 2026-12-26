@@ -12,23 +12,26 @@
 //!
 //! # What is not decided here yet
 //!
-//! [`Undecided`] names the pairs whose rules still decide while they write. Each
-//! arm is one entry point of [`super`]; when its rules answer a `Conversion`
-//! instead, the arm goes. `Undecided::Union` is first of them: its rules may
-//! decline, and [`FunctionEmitter::convert_past_unions`] then decides.
+//! [`Undecided`] names the pairs whose rules still decide while they write:
+//! those of records. When its rules answer a `Conversion` instead, the arm goes.
+//! [`Undecided::Record`] may decline, and
+//! [`FunctionEmitter::convert_past_records`] then decides.
 
-use smelt_hir::{IntWidth, Type, TypeId};
+use smelt_hir::{Absence, IntWidth, Type, TypeId};
 
 use super::super::FunctionEmitter;
 use super::super::python_value::PythonStep;
 use super::super::render_scope::RenderScope;
+use super::super::union_step::UnionStep;
+use super::container_step::ContainerStep;
+use super::optional_step::OptionalStep;
 use crate::EmitError;
 use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 use crate::type_substitution::TypeSubstitution;
 
 /// How a value of one type becomes one of another.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(in crate::emitter) enum Conversion {
     /// It is one already.
     Same,
@@ -56,6 +59,26 @@ pub(in crate::emitter) enum Conversion {
     },
     /// Erased, then taken at the target.
     ThroughErased,
+    /// As the erased value.
+    Erase,
+    /// Out of the erased value.
+    Recover,
+    /// The absent value it always is, as the target holds it.
+    Absent(Absence),
+    /// Into a class of the runtime that has a constructor for it.
+    Host(HostStep),
+    /// Between two containers.
+    Container(ContainerStep),
+    /// Into, out of or between values that may be absent.
+    Optional(OptionalStep),
+    /// Into or out of a union with an enum.
+    Union(UnionStep),
+    /// An instance of a class that extends a built-in container, as the
+    /// container it holds.
+    HeldContainer,
+    /// Between a function and a function, a record that can be called, or the
+    /// record of its properties.
+    Callable(CallableStep),
     /// Decided while it is written; see the module documentation.
     Undecided(Undecided),
 }
@@ -107,25 +130,43 @@ pub(in crate::emitter) enum TextStep {
     OfException,
 }
 
+/// A value as an object of the runtime.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::emitter) enum HostStep {
+    /// Text as the regular expression with that source.
+    RegExpOfText,
+    /// A record, a list of pairs or another header list as `Headers`.
+    HeaderList,
+    /// A regular expression match as the list of its numbered groups.
+    MatchGroups,
+    /// A value of a runtime class through its own erasure, at a type read off
+    /// an erased object.
+    ErasedObject,
+}
+
+/// A function, or an object that can be called, as another value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::emitter) enum CallableStep {
+    /// The function itself, whose handle may be borrowed.
+    Handle,
+    /// A function at a record that can be called.
+    Interface,
+    /// A function at a type that is none: the record of its properties.
+    Properties,
+    /// The function an object is called through, at a function type.
+    Slot,
+    /// A function called through another function type.
+    Adapted,
+}
+
 /// The pairs whose rules decide while they write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::emitter) enum Undecided {
-    /// One side is a union with an enum, or the source is an instance of a
-    /// class that extends the container wanted. These rules may decline.
-    Union,
-    /// A function at a record that can be called.
-    CallableInterface,
-    /// A regular expression match at a list.
-    MatchView,
-    /// A value of a runtime class at a type read off an erased object.
-    HostValue,
     /// A record at a dictionary.
     RecordAsDict,
-    /// A function at its own type, whose handle may be borrowed.
-    OwnCallable,
-    /// Every other pair: two containers, callables, records or optionals, and
-    /// the erased value on either side.
-    Structure,
+    /// Two records, a record and a dictionary, or two dictionaries. These rules
+    /// may decline.
+    Record,
 }
 
 impl FunctionEmitter<'_> {
@@ -168,17 +209,21 @@ impl FunctionEmitter<'_> {
         {
             return Ok(Conversion::Truth);
         }
-        if self.concrete_union_members(source).is_some()
-            || self.concrete_union_members(target).is_some()
-            || self.enters_as_container(source, target)
-        {
-            return Ok(Conversion::Undecided(Undecided::Union));
+        // `number | T` and `T | number` are two spellings of one enum.
+        let arms = self.concrete_union_members(source);
+        if source != target && arms.is_some() && arms == self.concrete_union_members(target) {
+            return Ok(Conversion::Same);
         }
-        self.convert_past_unions(source, target)
+        if self.enters_as_container(source, target) {
+            return Ok(Conversion::HeldContainer);
+        }
+        if let Some(step) = self.union_step(source, target, scope)? {
+            return Ok(Conversion::Union(step));
+        }
+        self.convert_past_unions(source, target, scope)
     }
 
-    /// [`Self::convert`] of a pair that the rules of [`Undecided::Union`] are
-    /// not about, or decline.
+    /// [`Self::convert`] of a pair that no arm of a union decides.
     ///
     /// # Errors
     /// As [`Self::convert`].
@@ -186,31 +231,37 @@ impl FunctionEmitter<'_> {
         &self,
         source: TypeId,
         target: TypeId,
+        scope: &RenderScope,
     ) -> Result<Conversion, EmitError> {
         let types = &self.mir.types;
         // A typed function, or a union of them whose arms take different
         // arguments, at the variadic erased signature: its own erasure builds
         // the variadic callable.
-        let typed_function = matches!(
-            types.get(source),
-            Some(Type::Function(function)) if !self.is_erased_unknown_rest_function(function)
-        );
-        if (typed_function || self.concrete_union_members(source).is_some())
-            && let Some(Type::Function(function)) = types.get(target)
+        if let Some(Type::Function(function)) = types.get(target)
             && self.is_erased_unknown_rest_function(function)
         {
-            return Ok(Conversion::ThroughErased);
+            // One that takes the same arguments and fails answers a `Result`,
+            // which the erased handle does not.
+            let is_typed = matches!(types.get(source), Some(Type::Function(from))
+                if !self.is_erased_unknown_rest_function(from)
+                    || from.may_throw && !function.may_throw);
+            if is_typed || self.concrete_union_members(source).is_some() {
+                return Ok(Conversion::ThroughErased);
+            }
         }
         if matches!(types.get(source), Some(Type::Function(_)))
             && self.is_callable_interface(target)?
         {
-            return Ok(Conversion::Undecided(Undecided::CallableInterface));
+            return Ok(Conversion::Callable(CallableStep::Interface));
         }
         let is_function = matches!(types.get(target), Some(Type::Function(_)));
-        if source == target && !is_function && !self.call_rebinds(source) {
+        if source == target && !is_function && !self.call_rebinds(source, scope) {
             return Ok(Conversion::Same);
         }
-        if let Some(layers) = self.layers_over_parameter(source, target) {
+        if self.is_one_keyed_container(source, target, scope)? {
+            return Ok(Conversion::Same);
+        }
+        if let Some(layers) = self.layers_over_own_value(source, target) {
             return Ok(Conversion::Present { layers });
         }
         if let Some(step) = self.number_step(source, target) {
@@ -219,19 +270,230 @@ impl FunctionEmitter<'_> {
         if let Some(step) = self.text_step(source, target) {
             return Ok(Conversion::Text(step));
         }
-        Ok(Conversion::Undecided(
-            if self.is_seen_as_match_array(source, target)? {
-                Undecided::MatchView
-            } else if self.host_value_reads_erased(source, target) {
-                Undecided::HostValue
-            } else if self.record_reads_as_dict(source, target) {
-                Undecided::RecordAsDict
-            } else if source == target && is_function {
-                Undecided::OwnCallable
+        if self.is_seen_as_match_array(source, target)? {
+            return Ok(Conversion::Host(HostStep::MatchGroups));
+        }
+        if self.host_value_reads_erased(source, target) {
+            return Ok(Conversion::Host(HostStep::ErasedObject));
+        }
+        if self.record_reads_as_dict(source, target) {
+            return Ok(Conversion::Undecided(Undecided::RecordAsDict));
+        }
+        if source == target && is_function {
+            return Ok(Conversion::Callable(CallableStep::Handle));
+        }
+        // Two spellings of one Rust type, as a type that names itself and its
+        // expansion are, or a callee's erased `T` and an `unknown`. The value is
+        // written with this function's type parameters, the slot with those of
+        // its own signature.
+        let from_function = matches!(types.get(source), Some(Type::Function(_)));
+        let is_one_callable = is_function
+            && from_function
+            && self.without_erasure_records(|| {
+                Ok::<_, EmitError>(
+                    self.rendered_type(source)?
+                        == self.rust_type(target, false, &scope.substitution())?,
+                )
+            })?;
+        if is_function && from_function {
+            return Ok(Conversion::Callable(if is_one_callable {
+                CallableStep::Handle
             } else {
-                Undecided::Structure
-            },
-        ))
+                CallableStep::Adapted
+            }));
+        }
+        // An object whose call answers one like it (`interface Curried { (a: A):
+        // Curried }`) is converted inside its own conversion.
+        if is_function
+            && self.callable_interface_call_field_ty(source).is_some()
+            && !self.is_type_expanding(source, target)
+        {
+            return Ok(Conversion::Callable(CallableStep::Slot));
+        }
+        if let Some(step) = self.dict_view_step(source, target, scope) {
+            return Ok(Conversion::Container(step));
+        }
+        let is_record = |ty| matches!(types.get(ty), Some(Type::Class { .. }));
+        let is_dict = |ty| matches!(types.get(ty), Some(Type::Dict(..)));
+        if (is_record(source) || is_dict(source) && !self.is_erased_class_type(target))
+            && (is_record(target) || is_dict(target))
+        {
+            return Ok(Conversion::Undecided(Undecided::Record));
+        }
+        self.convert_past_records(source, target, scope)
+    }
+
+    /// [`Self::convert`] of a pair that the rules of [`Undecided::Record`] are
+    /// not about, or decline.
+    ///
+    /// # Errors
+    /// As [`Self::convert`].
+    fn convert_past_records(
+        &self,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Conversion, EmitError> {
+        let types = &self.mir.types;
+        if let Some(step) = self.same_container_step(source, target, scope)? {
+            return Ok(Conversion::Container(step));
+        }
+        // A type parameter is erased only where the slot cannot spell it, the
+        // same question every part of a container asks.
+        if matches!(types.get(target), Some(Type::TypeParam { name }) if scope.spells(*name)) {
+            return Ok(Conversion::Recover);
+        }
+        if self.is_erased_slot_type(target) {
+            return Ok(if self.is_the_erased_value(source) {
+                Conversion::Same
+            } else {
+                Conversion::Erase
+            });
+        }
+        // A `never` is a value all the same when the program is wrong about it,
+        // and is stored as the erased one.
+        let is_generic = matches!(types.get(source), Some(Type::TypeParam { name })
+            if self.current_function_has_type_param(*name));
+        let is_optional = matches!(types.get(target), Some(Type::Optional(..)));
+        if (self.is_erased_slot_type(source) || types.get(source) == Some(&Type::Never))
+            && !(is_generic && is_optional)
+        {
+            return Ok(Conversion::Recover);
+        }
+        // A Rust generic has no tag to test. A slot that can hold any `T` has it
+        // as present; one of another type takes what its erasure holds.
+        let (payload, ..) = smelt_hir::type_normalize::peel_optional(types, target);
+        if is_generic && is_optional && source != payload {
+            let holds_any =
+                self.has_dynamic_shape(payload) || self.concrete_union_members(payload).is_some();
+            return Ok(if holds_any {
+                Conversion::Optional(OptionalStep::PresentConverted)
+            } else {
+                Conversion::ThroughErased
+            });
+        }
+        if let Some(arms) = self.concrete_union_members(source) {
+            // A union with an absent arm has no enum: one that has is present
+            // in an optional, and only what the optional holds is converted.
+            // But the `T` of a `T | D` may be `null` where the two are given.
+            let may_be_absent = arms
+                .iter()
+                .any(|arm| matches!(types.get(*arm), Some(Type::TypeParam { .. })));
+            return Ok(if is_optional && !may_be_absent {
+                Conversion::Optional(OptionalStep::PresentConverted)
+            } else {
+                Conversion::ThroughErased
+            });
+        }
+        if let Some(absence) = types.get(source).and_then(Type::bare_absence) {
+            return Ok(Conversion::Absent(absence));
+        }
+        // What an optional slot holds decides: a function in a `(() => void) |
+        // null | undefined` slot is present in every layer.
+        if matches!(types.get(source), Some(Type::Function(_)))
+            && !matches!(
+                types.get(payload),
+                Some(Type::Function(_) | Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+            )
+            && !self.is_erased_class_type(payload)
+        {
+            return Ok(Conversion::Callable(CallableStep::Properties));
+        }
+        let is_text = |ty| types.get(ty).is_some_and(Type::is_text);
+        if is_text(source)
+            && matches!(types.get(target), Some(Type::Class { name, .. })
+                if self.is_regexp_class_symbol(*name)?)
+        {
+            return Ok(Conversion::Host(HostStep::RegExpOfText));
+        }
+        // What the spec calls a `HeadersInit`: the constructor and every init
+        // dictionary convert it the same way.
+        if self.is_headers_class_type(target)? && self.is_headers_init_type(source)? {
+            return Ok(Conversion::Host(HostStep::HeaderList));
+        }
+        if let Some(step) = self.optional_step(source, target, scope)? {
+            return Ok(if step == OptionalStep::Same {
+                Conversion::Same
+            } else {
+                Conversion::Optional(step)
+            });
+        }
+        if let Some(step) = self.cross_container_step(source, target, scope)? {
+            return Ok(Conversion::Container(step));
+        }
+        // A value asked for as text is its string conversion, as one at `bool`
+        // is its truthiness. TypeScript lets a `never` get here: the rest of a
+        // function that returned for every kind its parameter has.
+        let has_no_text = matches!(
+            types.get(source),
+            Some(
+                Type::Class { .. }
+                    | Type::List(_)
+                    | Type::Set(_)
+                    | Type::Dict(..)
+                    | Type::JsMap(..)
+                    | Type::Tuple(_)
+            )
+        );
+        if self.builtin_value_at_record(source, target) || is_text(target) && has_no_text {
+            return Ok(Conversion::ThroughErased);
+        }
+        Ok(Conversion::Same)
+    }
+
+    /// Whether `source` and `target` are two sets or two maps of one Rust type,
+    /// as those of an erased `T` and of `unknown` are: one is the other, and
+    /// building it again would make a second object.
+    fn is_one_keyed_container(
+        &self,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<bool, EmitError> {
+        let types = &self.mir.types;
+        let is_keyed = matches!(
+            (types.get(source), types.get(target)),
+            (Some(Type::Set(_)), Some(Type::Set(_)))
+                | (Some(Type::JsMap(..)), Some(Type::JsMap(..)))
+        );
+        if !is_keyed {
+            return Ok(false);
+        }
+        self.without_erasure_records(|| {
+            let from = self.rust_type(source, false, &self.render_scope().substitution())?;
+            let to = self.rust_type(target, false, &scope.substitution())?;
+            Ok(from == to)
+        })
+    }
+
+    /// Whether a value of type `ty` is erased wherever its name cannot be
+    /// spelled: `unknown`, a type parameter, a union without an enum, or a
+    /// class the runtime keeps erased.
+    fn is_erased_slot_type(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+        ) && self.concrete_union_members(ty).is_none()
+            || self.is_erased_class_type(ty)
+    }
+
+    /// Whether a value of type `ty` is stored as the erased value in every
+    /// scope, so that erasing it is nothing. A `Date` is not, whose identity
+    /// the erasure keeps.
+    fn is_the_erased_value(&self, ty: TypeId) -> bool {
+        let is_date = |name| {
+            matches!(
+                self.stdlib_class_of_symbol(name),
+                Ok(Some(smelt_stdlib::StdlibClass::Date))
+            )
+        };
+        !self.keeps_python_kind(ty)
+            && match self.mir.types.get(ty) {
+                Some(Type::IndexedAccess { .. }) => true,
+                Some(Type::TypeParam { .. }) => false,
+                Some(Type::Class { name, .. }) if is_date(*name) => false,
+                _ => self.is_erased_slot_type(ty),
+            }
     }
 
     /// How `source` and `target` are stored and how one becomes the other, in
@@ -305,23 +567,25 @@ impl FunctionEmitter<'_> {
     }
 
     /// The layers of `Option` that `target` puts around `source`, a type
-    /// parameter the function declares: a value of it is present in every one.
-    /// It is no erased value, so it has no tag to look at.
-    fn layers_over_parameter(&self, source: TypeId, target: TypeId) -> Option<u8> {
+    /// parameter the function declares or a union with an enum: a value of
+    /// either is present in every one. It is no erased value, so it has no tag
+    /// to look at.
+    fn layers_over_own_value(&self, source: TypeId, target: TypeId) -> Option<u8> {
         let types = &self.mir.types;
-        if !matches!(types.get(source), Some(Type::TypeParam { .. }))
-            || !matches!(types.get(target), Some(Type::Optional(..)))
-        {
-            return None;
-        }
-        // Asked without recording an erasure: only what is written is one.
-        let names = self.current_function_type_params();
-        let erased = self.erased_at(source, &TypeSubstitution::lexical(&names));
-        if !matches!(erased, Ok(None)) {
+        if !matches!(types.get(target), Some(Type::Optional(..))) {
             return None;
         }
         let (base, undefined, null) = smelt_hir::type_normalize::peel_optional(types, target);
-        (base == source).then_some(if undefined && null { 2 } else { 1 })
+        let is_own_value = if matches!(types.get(source), Some(Type::TypeParam { .. })) {
+            // Asked without recording an erasure: only what is written is one.
+            let names = self.current_function_type_params();
+            let erased = self.erased_at(source, &TypeSubstitution::lexical(&names));
+            base == source && matches!(erased, Ok(None))
+        } else {
+            let arms = self.concrete_union_members(source);
+            arms.is_some() && arms == self.concrete_union_members(base)
+        };
+        is_own_value.then_some(if undefined && null { 2 } else { 1 })
     }
 
     /// Write `conversion`, which is [`Self::convert`] of `ends`, of the value
@@ -363,10 +627,58 @@ impl FunctionEmitter<'_> {
                 ))
             }
             Conversion::ThroughErased => {
-                let erased = self.erase_rendered(value, source)?;
+                // A union is looked at, so the place it is in keeps it.
+                let erased = if self.concrete_union_members(source).is_some() {
+                    self.erase_concrete_union_expr(value, source)?
+                } else {
+                    self.erase_rendered(value, source)?
+                };
                 self.extract_rendered(&erased, target, scope)
             }
+            Conversion::Erase => self.erase_rendered(value, source),
+            Conversion::Recover => self.extract_rendered(value, target, scope),
+            Conversion::Absent(absence) => self.absent_value_at(target, absence),
+            Conversion::Host(step) => self.write_host_step(step, value, ends, scope),
+            Conversion::Container(step) => self.write_container_step(step, value, ends, scope),
+            Conversion::Optional(step) => self.write_optional_step(step, value, ends, scope),
+            Conversion::Union(step) => self.write_union_step(&step, value, ends, scope),
+            Conversion::HeldContainer => self
+                .container_from_instance(value, ends, scope)?
+                .ok_or_else(|| EmitError::new("internal: the instance holds no container")),
+            Conversion::Callable(step) => self.write_callable_step(step, value, ends, scope),
             Conversion::Undecided(rules) => self.write_undecided(rules, value, ends, scope),
+        }
+    }
+
+    /// Write a function, or an object that can be called, as another value.
+    fn write_callable_step(
+        &self,
+        step: CallableStep,
+        value: &RustExpr,
+        ends: (TypeId, TypeId),
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let (source, target) = ends;
+        let undecided = || EmitError::new(format!("internal: {step:?} is of another type"));
+        match step {
+            CallableStep::Handle if value.is_borrowed_callback() => {
+                self.borrowed_function_handle_expr(value, target)
+            }
+            CallableStep::Handle => Ok(value.cloned_value()),
+            CallableStep::Interface => self
+                .callable_interface_from_function_expr(None, value, ends, scope)?
+                .ok_or_else(undecided),
+            CallableStep::Properties => {
+                let function = super::function_name::FunctionValue::Text(value);
+                match self.function_record_expr(function, source, target)? {
+                    Some(record) => Ok(record),
+                    None => self.default_value(target),
+                }
+            }
+            CallableStep::Slot => self
+                .callable_object_call_slot_expr(value, source, target, scope)?
+                .ok_or_else(undecided),
+            CallableStep::Adapted => self.adapted_function(value, ends, scope),
         }
     }
 
@@ -380,34 +692,6 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let (source, target) = ends;
         let written = match rules {
-            Undecided::Union => {
-                if let Some(entered) = self.container_from_instance(value, ends, scope)? {
-                    return Ok(entered);
-                }
-                if let Some(injected) = self.inject_union_value(value, source, target, scope)? {
-                    return Ok(injected);
-                }
-                if let Some(projected) = self.project_union_value(value, source, target)? {
-                    return Ok(projected);
-                }
-                let rest = self.convert_past_unions(source, target)?;
-                return self.write_conversion(rest, value, ends, scope);
-            }
-            Undecided::CallableInterface => {
-                self.callable_interface_from_function_expr(None, value, ends, scope)?
-            }
-            Undecided::MatchView => self.match_array_view_expr(value, source, target, scope)?,
-            Undecided::HostValue => {
-                let erased = RustExpr::atom(self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "({}).into_smelt_unknown()",
-                        value.cloned_value().delimited()
-                    ),
-                ));
-                let unknown = self.type_id(Type::Unknown)?;
-                Some(self.rendered_at_type(&erased, unknown, target, scope)?)
-            }
             // The object of the record's fields, and the dictionary taken from
             // an erased object: the two conversions an erased value of this
             // shape takes.
@@ -419,13 +703,12 @@ impl FunctionEmitter<'_> {
                 let unknown = self.type_id(Type::Unknown)?;
                 Some(self.rendered_at_type(&erased, unknown, target, scope)?)
             }
-            Undecided::OwnCallable if value.is_borrowed_callback() => {
-                Some(self.borrowed_function_handle_expr(value, target)?)
-            }
-            Undecided::OwnCallable => Some(value.cloned_value()),
-            Undecided::Structure => {
-                let owned = value.cloned_value();
-                Some(self.rendered_at_same_container(value, source, target, scope, owned)?)
+            Undecided::Record => {
+                if let Some(record) = self.write_record(value, ends, scope)? {
+                    return Ok(record);
+                }
+                let rest = self.convert_past_records(source, target, scope)?;
+                return self.write_conversion(rest, value, ends, scope);
             }
         };
         written.ok_or_else(|| {
@@ -433,6 +716,61 @@ impl FunctionEmitter<'_> {
                 "internal: the rules of {rules:?} did not write what they were chosen for"
             ))
         })
+    }
+
+    /// The record or dictionary `value` at another record or dictionary type,
+    /// by the rules of [`Undecided::Record`]; `None` when they decline.
+    fn write_record(
+        &self,
+        value: &RustExpr,
+        (source, target): (TypeId, TypeId),
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let types = &self.mir.types;
+        match (types.get(source), types.get(target)) {
+            (Some(Type::Class { .. }), Some(Type::Class { .. })) => {
+                self.structural_record_adapter(value, source, target, scope)
+            }
+            (Some(Type::Class { .. }), Some(Type::Dict(key, item))) => {
+                self.structural_record_to_string_dict_adapter(value, source, *key, *item, scope)
+            }
+            (Some(Type::Dict(..)), Some(Type::Dict(..))) => {
+                self.record_view(value, source, target, scope)
+            }
+            (Some(Type::Dict(key, item)), Some(Type::Class { .. })) => {
+                self.string_dict_record_adapter(value, *key, *item, target, scope)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// Write a value as an object of the runtime.
+    fn write_host_step(
+        &self,
+        step: HostStep,
+        value: &RustExpr,
+        (source, target): (TypeId, TypeId),
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        match step {
+            HostStep::RegExpOfText => Ok(RustExpr::atom(format!(
+                "SmeltRegExp::new({}, String::new())",
+                value.delimited()
+            ))),
+            HostStep::HeaderList => self.headers_conversion_expr(value, source),
+            HostStep::MatchGroups => self.match_array_view_expr(value, target, scope),
+            HostStep::ErasedObject => {
+                let erased = RustExpr::atom(self.carrier_format(
+                    self.carrier()?,
+                    format_args!(
+                        "({}).into_smelt_unknown()",
+                        value.cloned_value().delimited()
+                    ),
+                ));
+                let unknown = self.type_id(Type::Unknown)?;
+                self.rendered_at_type(&erased, unknown, target, scope)
+            }
+        }
     }
 }
 

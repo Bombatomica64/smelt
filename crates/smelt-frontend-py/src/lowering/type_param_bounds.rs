@@ -363,10 +363,9 @@ impl ModuleBuilder<'_> {
         }
         let members = self.member_signatures(name);
         let answered = |operator: &str| members.iter().find(|(_, member)| self.ctx.krate.symbols.get(member.name) == Some(operator)).map(|(_, member)| (member.params.len(), self.ctx.krate.types.get(member.return_ty)));
-        // For `a < b`, a `b` of a subclass with a `__gt__` of its own is asked
-        // first.
-        let giver = |of: &str, operator: &str| program.function_giver(of, operator).map(str::to_owned);
-        let asks_left = |(own, reflected): &(&str, &str)| giver(class, own).is_none() || program.hierarchy().below(class).iter().all(|lower| giver(lower, reflected) == giver(class, reflected));
+        // Where the classes of the operands say which one is asked, a method
+        // chooses it.
+        let is_chosen = |order: &OrderMethods| program.function_giver(class, order.own).is_none() || program.right_asked_first(class, class, order.reflected).is_empty() || answered(order.chosen).is_some();
         let orders = operators.keys().any(|operator| ORDER_OPERATORS.contains(&operator.as_str()));
         operators.keys().all(|operator| match operator.as_str() {
             order if ORDER_OPERATORS.contains(&order) => answered(order) == Some((1, Some(&Type::Bool))),
@@ -375,7 +374,7 @@ impl ModuleBuilder<'_> {
             "__add__" => program.function_giver(class, "__add__").is_some(),
             "__sub__" | "__mul__" | "__truediv__" => false,
             _ => true,
-        }) && (!orders || [("__lt__", "__gt__"), ("__le__", "__ge__"), ("__gt__", "__lt__"), ("__ge__", "__le__")].iter().all(asks_left))
+        }) && (!orders || ORDERS.iter().all(is_chosen))
     }
 
     /// The constraint the declaration of the type parameter `name` carries.

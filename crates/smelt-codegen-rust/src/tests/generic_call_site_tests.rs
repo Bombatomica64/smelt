@@ -93,8 +93,8 @@ fn demoted_call_site_erases_its_bare_type_param_argument() {
         .find(|line| line.contains("iterate("))
         .unwrap_or_else(|| panic!("`erasedSum` calls iterate: {sum}"));
     assert!(
-        call.contains("move |smelt_arg0: &SmeltUnknown"),
-        "the callback adapter is built for the erased T: {call}"
+        call.contains("iterate(5.0, &*handler, "),
+        "the callback already takes the erased T: {call}"
     );
     assert!(
         call.trim_end()
