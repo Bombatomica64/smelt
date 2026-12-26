@@ -842,6 +842,8 @@ fn parse_module<'a>(
         .parse();
     if parsed.diagnostics.is_empty() {
         crate::asserted_targets::unwrap(&mut parsed.program, allocator);
+        crate::reflect_calls::rewrite(&mut parsed.program, allocator);
+        crate::generator_params::bind_at_call(&mut parsed.program, allocator);
         let shapes = module_shapes::normalize(&mut parsed.program, allocator);
         return Ok((parsed.program, shapes));
     }
