@@ -660,14 +660,20 @@ impl EmitContext {
 
     /// Builds crate-level name and signature indexes for Rust emission.
     pub(crate) fn new(mir: &Mir) -> Result<Self, EmitError> {
-        Self::new_with(mir, crate::runtime_demand::GenericsCarrier::Always)
+        Self::new_with(
+            mir,
+            crate::runtime_demand::GenericsCarrier::Always,
+            RuntimeDemand::default(),
+        )
     }
 
     /// [`Self::new`], with the runtime demand's generics policy `generics`
-    /// (see `runtime_demand::GenericsCarrier`).
+    /// (see `runtime_demand::GenericsCarrier`), and what a plan already `known`
+    /// needs: what a value is held as follows from the whole demand.
     pub(crate) fn new_with(
         mir: &Mir,
         generics: crate::runtime_demand::GenericsCarrier,
+        known: RuntimeDemand,
     ) -> Result<Self, EmitError> {
         let none_ty = mir
             .types
@@ -719,7 +725,7 @@ impl EmitContext {
                 function_param_type_priorities.insert(signature_key, priority);
             }
         }
-        let demand = RuntimeDemand::of_with(mir, &reference_classes, generics);
+        let demand = RuntimeDemand::of_with(mir, &reference_classes, generics, known);
         let owned_callback_params = compute_owned_callback_params(mir, &demand, &widened_classes)?;
         let structural_views = crate::structural_views::StructuralViews::plan(mir);
         let strays = crate::stray_storage::StrayPlan::of(mir, &structural_views);
