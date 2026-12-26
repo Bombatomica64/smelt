@@ -109,9 +109,7 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let value = self.operand_expr(function)?;
-        if !self.context.demand().has(Need::FunctionNames)
-            || !self.is_shared_function_type(dest_ty)?
-        {
+        if !self.context.demand().has(Need::FunctionNames) || !self.is_callable_handle(dest_ty)? {
             return Ok(value);
         }
         let name = match self.static_function_name(source)? {
