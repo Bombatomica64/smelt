@@ -87,3 +87,21 @@ fn anonymous_arguments() -> TestResult {
         format!("a value is erased:\n{main}"),
     )
 }
+
+/// Behaviour, against Node: a handler given to an overloaded callable property of
+/// a generic class, which reads and writes the class's own argument. The type of
+/// the handler's parameter is not imported, its argument is an object type without
+/// a name, and the default of the type parameter is `string`.
+///
+/// Type preservation, on the same source: the parameter is at the argument, not at
+/// the default.
+#[test]
+fn arguments_of_a_handler() -> TestResult {
+    let program = verified_program("arguments_of_a_handler", &["app.ts"])?;
+    let main = generated_fn(&program, "main")?;
+    let handlers = main.matches("|closure_arg_0: Context<SmeltRecord").count();
+    ensure(
+        handlers == 3 && !main.contains("Context<JsString>"),
+        format!("{handlers} handlers at the argument of `App`:\n{main}"),
+    )
+}

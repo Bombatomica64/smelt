@@ -2824,8 +2824,10 @@ struct Respeller<'builder, 'ctx> {
     /// type IS the literal's shape, while an object type the checker computes
     /// for an annotation (`ReturnType<..>` of a branded function) is the
     /// result of type-level operations Smelt's other lowering owns. A type
-    /// argument is spelled so as well: it is part of a type a declaration
-    /// names, whose layout it does not change.
+    /// argument of a type the program declares is spelled so as well, as it does
+    /// not change that type's layout. Those of a type of the lib
+    /// (`new Set([{ a: 1 }, { b: 2 }])`) are the elements of a value, whose own
+    /// lowering says what holds them.
     records: Cell<bool>,
     /// The types of the crate named so far, each by the name the text gives it
     /// ([`Respeller::spelled_name`]).
@@ -3157,7 +3159,8 @@ impl Respeller<'_, '_> {
         if arguments.is_empty() {
             return Some(name);
         }
-        let enclosing = self.records.replace(true);
+        let enclosing = self.records.get();
+        self.records.set(enclosing || !is_of_lib(symbol));
         let parts = arguments
             .iter()
             .map(|&argument| self.respell(argument, depth))
