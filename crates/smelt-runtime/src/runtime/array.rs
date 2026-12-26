@@ -326,7 +326,7 @@ impl<'smelt_array> IntoIterator for &'smelt_array SmeltArray { type Item = Smelt
 //~ Identity-registry keys are `Rc` addresses, so sharing relies on the
 //~ address-reuse guarantee in `callable_registry` (see
 //~ `callable_object_identity_runtime`).
-impl From<SmeltList<SmeltUnknown>> for SmeltArray { fn from(list: SmeltList<SmeltUnknown>) -> Self { let id = list.id(); SmeltArray::with_storage(id, list.storage())/*@if argument_aliases*/.with_empty_view()/*@end*/ } }
+impl From<SmeltList<SmeltUnknown>> for SmeltArray { fn from(list: SmeltList<SmeltUnknown>) -> Self { let id = list.id(); Self::with_storage(id, list.storage())/*@if argument_aliases*/.with_empty_view()/*@end*/ } }
 //~ A callback that declares a list parameter receives it by shared reference
 //~ (see `callback_param_is_shared_reference`), so the erasure adapters need to
 //~ build an erased array from `&SmeltList` as well as from an owned one. The

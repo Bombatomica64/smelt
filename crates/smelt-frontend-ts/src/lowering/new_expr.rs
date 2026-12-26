@@ -553,10 +553,18 @@ impl ModuleBuilder<'_> {
         // (`option: Some<number | string> | None`) types the arguments too:
         // `new Some(12)` passes `12` as the `number | string` its parameter is
         // at that instance (`class_instantiation_args` adopts the same one).
+        // Without a context, the instance TypeScript inferred does: `[["a", 1]]`
+        // for an `Iterable<[K, V]>` is a list of pairs only beside that type.
         let contextual = new_expr
             .type_arguments
             .is_none()
-            .then(|| type_hint.and_then(|hint| self.contextual_instance_args(hint, class_name)))
+            .then(|| {
+                type_hint
+                    .and_then(|hint| self.contextual_instance_args(hint, class_name))
+                    .or_else(|| {
+                        self.inferred_instance_args(new_expr, class_name, &class.type_params)
+                    })
+            })
             .flatten()
             .filter(|args| args.len() == class.type_params.len());
         let hints = match contextual {
@@ -757,6 +765,24 @@ impl ModuleBuilder<'_> {
                 .collect()
         };
         Ok(class_args)
+    }
+
+    /// The type arguments TypeScript inferred for the instance of `class_name`
+    /// that `new_expr` constructs, when it settled every one of `type_params`.
+    fn inferred_instance_args(
+        &mut self,
+        new_expr: &oxc::ast::ast::NewExpression<'_>,
+        class_name: smelt_hir::Symbol,
+        type_params: &[smelt_hir::TypeParamDef],
+    ) -> Option<Vec<smelt_hir::TypeId>> {
+        if type_params.is_empty() || new_expr.arguments.is_empty() {
+            return None;
+        }
+        let resolved = self.checker_call_type(new_expr.span.start, new_expr.span.end)?;
+        let args = self.contextual_instance_args(resolved, class_name)?;
+        args.iter()
+            .all(|arg| self.settles_open_type_param(*arg, type_params))
+            .then_some(args)
     }
 
     /// The type arguments a contextual type gives an instance of `class_name`:

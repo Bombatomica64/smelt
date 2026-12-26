@@ -597,6 +597,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             length: None,
+            kind: crate::FunctionKind::Plain,
             function_item_key: None,
             name: None,
             this_binding: smelt_hir::ClosureThis::Own,

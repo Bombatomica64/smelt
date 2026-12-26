@@ -19,7 +19,9 @@ use std::collections::{HashMap, HashSet};
 use smelt_hir::{Symbol, Type, TypeId, TypeInterner, TypeParamDef};
 
 use crate::getter_names::{GetterNames, ReadKey};
-use crate::{Body, Callee, Constant, HirOrigin, Mir, Operand, Place, Read, Rvalue, Terminator};
+use crate::{
+    BasicBlock, Body, Callee, Constant, HirOrigin, Mir, Operand, Place, Read, Rvalue, Terminator,
+};
 
 /// The getters of one program.
 #[derive(Debug, Default)]
@@ -486,33 +488,49 @@ pub(crate) fn makes_erased_getters(mir: &Mir) -> bool {
 /// keeps its class's getters apart from its properties.
 #[must_use]
 pub fn stores_getters(mir: &Mir) -> bool {
-    let marked = |operand: &Operand| {
-        matches!(operand, Operand::Const(Constant::String(text))
-            if text == smelt_stdlib::runtime_symbols::markers::SMELT_GET)
-    };
-    let functions = mir.functions.iter().map(|function| &function.blocks);
-    let closures = mir.closures.iter().map(|closure| &closure.blocks);
     !mir.accessor_fields.is_empty()
-        || functions.chain(closures).flatten().any(|block| {
-            let mut found = false;
-            for statement in &block.statements {
-                found |= matches!(statement.value(), Some(Rvalue::DefineProperties { .. }));
-                statement.reads(|read| {
-                    if let Read::Operand(operand) = read {
-                        found |= marked(operand);
-                    }
-                });
-            }
-            if let Some(end) = &block.terminator {
-                found |= matches!(
-                    end,
-                    Terminator::Call { callee: Callee::Op(value, _), .. }
+        || any_block(mir, |block| {
+            block
+                .statements
+                .iter()
+                .any(|statement| matches!(statement.value(), Some(Rvalue::DefineProperties { .. })))
+                || matches!(
+                    &block.terminator,
+                    Some(Terminator::Call { callee: Callee::Op(value, _), .. })
                         if matches!(**value, Rvalue::DefineProperties { .. })
-                );
-                end.reads(|operand| found |= marked(operand));
-            }
-            found
+                )
         })
+        || spells_marker(mir, smelt_stdlib::runtime_symbols::markers::SMELT_GET)
+}
+
+/// Whether the program creates a `Proxy`.
+#[must_use]
+pub fn makes_proxies(mir: &Mir) -> bool {
+    spells_marker(mir, smelt_stdlib::runtime_symbols::markers::SMELT_NEW_PROXY)
+}
+
+/// Whether a block of the program is one `found` looks for.
+fn any_block(mir: &Mir, found: impl Fn(&BasicBlock) -> bool) -> bool {
+    mir.bodies().any(|body| body.blocks.iter().any(&found))
+}
+
+/// Whether an operation of the program takes the text `marker`.
+fn spells_marker(mir: &Mir, marker: &str) -> bool {
+    let marked = |operand: &Operand| matches!(operand, Operand::Const(Constant::String(text)) if text == marker);
+    any_block(mir, |block| {
+        let mut found = false;
+        for statement in &block.statements {
+            statement.reads(|read| {
+                if let Read::Operand(operand) = read {
+                    found |= marked(operand);
+                }
+            });
+        }
+        if let Some(end) = &block.terminator {
+            end.reads(|operand| found |= marked(operand));
+        }
+        found
+    })
 }
 
 /// The class named `name` with what it inherits; its own members win.

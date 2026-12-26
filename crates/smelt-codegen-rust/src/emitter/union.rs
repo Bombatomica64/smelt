@@ -1399,6 +1399,11 @@ impl FunctionEmitter<'_> {
                     "matches!(&{binder}, SmeltUnknown::Object(smelt_fields) if smelt_fields.values().into_iter().all(|smelt_element| {element}))"
                 ))
             }
+            Some(Type::Set(_)) => self.erased_marker_test(binder, "__smelt_set"),
+            Some(Type::JsMap(..)) => self.erased_marker_test(binder, "__smelt_map"),
+            Some(Type::Generator { .. }) => {
+                self.erased_marker_test(binder, "__smelt_method:__smelt_generator")
+            }
             Some(Type::Union(arms)) => {
                 let tests = arms
                     .iter()
@@ -1435,13 +1440,21 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// `value`, held at the arm `member` of a union, as the array type `arm`
-    /// that can hold the same elements, with the test whether it does.
+    /// The test whether the untyped value `binder` is the built-in object whose
+    /// erased form carries `marker`.
+    fn erased_marker_test(&self, binder: &str, marker: &str) -> String {
+        self.guard_format(format_args!(
+            "matches!(&{binder}, SmeltUnknown::Object(smelt_object) if smelt_object.contains_key({marker:?}))"
+        ))
+    }
+
+    /// `value`, held at the arm `member` of a union, as the array type
+    /// `arm` that can hold the same elements, with the test whether it does.
     ///
     /// A tuple read out of an untyped array can be in another arm than the one
-    /// its place names: the two say the same of the value. `None` when no array
-    /// is both.
-    fn array_as_another(
+    /// its place names: the two say the same of the value. So can an empty
+    /// array. `None` when no value is both.
+    fn value_as_another(
         &self,
         member: TypeId,
         arm: TypeId,
@@ -1696,7 +1709,7 @@ impl FunctionEmitter<'_> {
                 }
                 for (target_index, target_member) in target_members.iter().enumerate() {
                     let Some((guard, converted)) =
-                        self.array_as_another(*member, *target_member)?
+                        self.value_as_another(*member, *target_member)?
                     else {
                         continue;
                     };
@@ -1934,7 +1947,8 @@ impl FunctionEmitter<'_> {
                 ))
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
-        // An array the untyped value it was read from put in another arm.
+        // An array or an empty record that the untyped value it was read from put in
+        // another arm.
         let mut others = Vec::new();
         let mut always_other = Vec::new();
         for (index, member) in source_members.iter().enumerate() {
@@ -1947,7 +1961,7 @@ impl FunctionEmitter<'_> {
                 continue;
             }
             if let Some((guard, converted)) =
-                self.array_as_another(self.call_bound_member(*member), target)?
+                self.value_as_another(self.call_bound_member(*member), target)?
             {
                 if guard.is_none() {
                     always_other.push(index);
@@ -2179,6 +2193,21 @@ impl FunctionEmitter<'_> {
         let payload_check = |payload: &RustExpr| -> Result<String, EmitError> {
             if arms.contains(&payload_ty) {
                 return Ok("true".to_owned());
+            }
+            // A union stored erased (an arm is a type parameter of the class) is
+            // told by the shape of the value.
+            if let Some(Type::Union(_)) = self.mir.types.get(payload_ty)
+                && self.concrete_union_members(payload_ty).is_none()
+            {
+                let tests = arms
+                    .iter()
+                    .map(|arm| self.erased_shape_test(*arm, "smelt_held", 0))
+                    .collect::<Vec<_>>();
+                return Ok(format!(
+                    "{{ let smelt_held = &{}; {} }}",
+                    payload.tight(),
+                    tests.join(" || ")
+                ));
             }
             let members = self.concrete_union_members(payload_ty).ok_or_else(|| {
                 EmitError::new("a union arm test needs a concrete union or an optional")

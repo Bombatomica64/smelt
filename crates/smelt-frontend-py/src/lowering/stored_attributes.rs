@@ -120,8 +120,8 @@ impl ModuleBuilder<'_> {
             if known.is_none() && !self.is_new_attribute(class, class_name, name) {
                 continue;
             }
-            let first = known.and_then(|index| fields.get(index)).map(|field| field.ty);
-            let joined = match (declared.get(name), first) {
+            let current = known.and_then(|index| fields.get(index)).map(|field| field.ty);
+            let joined = match (declared.get(name), current) {
                 (Some(_), Some(_)) => continue,
                 (Some(ty), None) => Some(*ty),
                 (None, Some(first)) => Some(types.into_iter().flatten().fold(first, |held, next| self.joined_store(held, next, range))),

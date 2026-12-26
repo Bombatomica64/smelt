@@ -8040,9 +8040,9 @@ function keysFromMap(input: Map<string, number>, opaque: unknown) {
     // `Array.from` drains where it is made is the projection itself
     // (`generator_items_expr`), so the drained list is a `DictProjection`.
     // `Array.from(opaque)` used to be an `UnknownCast` of the erased value,
-    // which aliased an erased array; it is now a copy of it (`ListCopy`), a
-    // NEW array as in JavaScript.
-    ensure_exprs!(&ctx, DictProjection, Len, ListCopy);
+    // which aliased an erased array; it is now a NEW array as in JavaScript,
+    // of what the value iterates or holds under its indices.
+    ensure_exprs!(&ctx, DictProjection, Len, ErasedArrayLike);
     Ok(())
 }
 

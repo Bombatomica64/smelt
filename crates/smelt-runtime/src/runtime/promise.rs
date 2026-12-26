@@ -481,6 +481,16 @@ impl<T> SmeltFuture<T> {
             Err(reason) => view.smelt_settle(Err(reason)),
         })
     }
+    //~ This promise at another type of value (`Promise<number>` where a
+    //~ `Promise<number | string>` is wanted): the same promise, its fulfilled
+    //~ value converted by `convert`, so its reactions run in the turn they
+    //~ would without the conversion.
+    fn smelt_seen_as<U: 'static>(&self, convert: impl FnOnce(T) -> Result<U, Box<dyn std::error::Error>> + 'static) -> SmeltFuture<U> where T: Clone + 'static {
+        self.smelt_view(move |settled, view| match settled {
+            Ok(value) => view.smelt_settle_result(convert(value)),
+            Err(reason) => view.smelt_settle(Err(reason)),
+        })
+    }
     //~ Another handle on this future without its erased view: what a job that
     //~ settles the future captures, so the future and its view do not hold
     //~ each other alive through the view cache.

@@ -1,0 +1,6 @@
+1,2 null string undefined
+1,2,1 null! x 3
+3 -1 -2 0
+<q> <null> number undefined
+true 2 undefined z
+null -1 <null>

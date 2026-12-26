@@ -50,13 +50,6 @@ impl FunctionEmitter<'_> {
                         }
                         bump_u32(&mut index.writes, *dest);
                         index.last_write_block.insert(*dest, block.id);
-                        if let Rvalue::Use(source) = value {
-                            index
-                                .use_sources
-                                .entry(*dest)
-                                .or_default()
-                                .push(source.clone());
-                        }
                         bump_usize(&mut index.assignments, *dest);
                         index.assign_blocks.entry(*dest).or_default().push(block.id);
                         // The rvalue's own mutation of a local is only judged
@@ -945,8 +938,6 @@ pub(super) struct LocalWriteIndex {
     /// The block of each local's last statement write, which for a local written
     /// once is its only one.
     last_write_block: HashMap<LocalId, smelt_mir::BlockId>,
-    /// Sources of each local's plain-copy `Assign`s, in statement order.
-    pub(super) use_sources: HashMap<LocalId, Vec<Operand>>,
     /// Direct assignments per local.
     assignments: HashMap<LocalId, usize>,
     /// Blocks holding an `Assign` to the local or a `DictEntryUpdate` binding

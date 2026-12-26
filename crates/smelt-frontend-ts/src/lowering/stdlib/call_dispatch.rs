@@ -633,10 +633,9 @@ impl<'builder> ModuleBuilder<'builder> {
             _ => None,
         };
         if Self::call_has_spread_arguments(call) {
-            return Err(SmeltError::unsupported(
-                span,
-                "a spread argument to a computed callee is not lowered yet",
-            ));
+            return self
+                .spread_call_of_a_value(callee, function.as_ref(), call, body)
+                .map(Some);
         }
         let mut args = Vec::with_capacity(call.arguments.len());
         for (index, argument) in call.arguments.iter().enumerate() {

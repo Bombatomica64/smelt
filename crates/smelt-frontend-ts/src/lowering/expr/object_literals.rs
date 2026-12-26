@@ -76,6 +76,14 @@ impl ModuleBuilder<'_> {
             !matches!(self.ctx.krate.types.get(*hint), Some(Type::List(_)))
                 || !self.declares_well_known_symbol_member(object)
         });
+        // An array-like in such a slot is the list of its elements.
+        let slot = type_hint
+            .map(|hint| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint).0);
+        if let Some(&Type::List(item)) = slot.and_then(|ty| self.ctx.krate.types.get(ty))
+            && Self::writes_a_length(object)
+        {
+            return self.array_like_literal(object, Some(item), body);
+        }
         // A member keyed by a well-known symbol (`[Symbol.iterator]() {..}`)
         // is no entry of a string-keyed map: a `Dict` would store it under a
         // string, and a `for...of` would iterate the map's entries instead of
@@ -1089,7 +1097,7 @@ impl ModuleBuilder<'_> {
     /// Whether `object` declares a member under a well-known symbol key
     /// (`[Symbol.iterator]`), a constant of the language naming one fixed
     /// member (`ty::computed_key_symbols`).
-    fn declares_well_known_symbol_member(
+    pub(in crate::lowering) fn declares_well_known_symbol_member(
         &self,
         object: &oxc::ast::ast::ObjectExpression<'_>,
     ) -> bool {

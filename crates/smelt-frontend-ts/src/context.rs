@@ -309,6 +309,9 @@ pub struct RecordReadFacts {
     /// captures a local under a new id with the same declaration span, so the
     /// span is what identifies the binding everywhere.
     pub absent_locals: HashSet<SourceSpan>,
+    /// The union types with an option for an absent value the program does not
+    /// name (`TsTypeTable::unchecked_absences`).
+    pub unchecked_unions: HashSet<TypeId>,
     /// The values a type assertion (`x!`, `x as T`) types as present although
     /// `x` may be absent. An assertion does nothing at run time.
     pub asserted_present: HashSet<SourceSpan>,

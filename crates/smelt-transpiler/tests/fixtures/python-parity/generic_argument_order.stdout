@@ -1,0 +1,36 @@
+7
+12 12
+15 15 15
+9
+9
+51
+15
+51
+[5, 1]
+39 39
+bound
+held
+show 1 2
+lost
+v
+kept
+show 3 4
+2 4
+[1, 2, 3]
+[1, 2, 3]
+a
+b
+x
+y
+[1, 2] {'x': 1, 'y': 2}
+[3, 1] None
+{'a': 1, 'b': 2} None
+first
+make box
+each
+box 1
+box 2
+make again
+second
+each
+again 3

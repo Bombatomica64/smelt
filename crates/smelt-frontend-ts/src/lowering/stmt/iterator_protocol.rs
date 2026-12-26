@@ -977,6 +977,15 @@ impl ModuleBuilder<'_> {
         if let Some(iterator) = self.iterable_thunk_call(value, span, body) {
             return Ok(Some(iterator));
         }
+        if let Some(Type::Union(arms)) = self
+            .ctx
+            .krate
+            .types
+            .get(Self::expr_ty(body, value))
+            .cloned()
+        {
+            return self.union_iterator(value, &arms, span, body);
+        }
         let Some((iterator, returned_ty)) = self.symbol_iterator_method(value, body) else {
             return Ok(None);
         };

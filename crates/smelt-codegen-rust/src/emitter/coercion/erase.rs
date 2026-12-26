@@ -145,17 +145,29 @@ impl FunctionEmitter<'_> {
     /// is opaque to it: `a.b = b; b.a = a` through two `any` literals would
     /// leak through the view's open shape).
     pub(in crate::emitter) fn dict_erases_live_at(&self, operand: &Operand, item: TypeId) -> bool {
-        let fresh = match operand {
-            Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) => {
-                self.function.is_single_use_temp(*local)
-                    && matches!(
-                        self.single_assigned_temp_value(*local),
-                        Some(Rvalue::Dict(_))
-                    )
-            }
-            Operand::Copy(_) | Operand::Move(_) | Operand::Const(_) => false,
+        self.fresh_dict_entries(operand).is_none() && self.dict_erases_live(item)
+    }
+
+    /// How many entries the dictionary literal `operand` is was written with,
+    /// when that literal is built for this one use; `None` for any other operand.
+    pub(super) fn fresh_dict_entries(&self, operand: &Operand) -> Option<usize> {
+        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = operand
+        else {
+            return None;
         };
-        !fresh && self.dict_erases_live(item)
+        match self.single_assigned_temp_value(*local) {
+            Some(Rvalue::Dict(entries)) if self.function.is_single_use_temp(*local) => {
+                Some(entries.len())
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether `operand` is an empty dictionary literal built for this one use
+    /// (`memoize({}, ..)`). It stores no getter and is no `Proxy`, so a typed
+    /// read of it has nothing to view.
+    pub(super) fn is_fresh_empty_dict(&self, operand: &Operand) -> bool {
+        self.fresh_dict_entries(operand) == Some(0)
     }
 
     /// The erase closure a live dictionary view takes (`Fn(&V) -> SmeltUnknown`),
@@ -343,6 +355,39 @@ impl FunctionEmitter<'_> {
             }
             _ => "SmeltUnknown::Undefined",
         }
+    }
+
+    /// The erased value of the owned `value`, a `T | null | undefined` of type
+    /// `ty`: each absence is the tag it stands for. `None` when `ty` holds
+    /// fewer.
+    pub(super) fn erased_absences(
+        &self,
+        value: &RustExpr,
+        ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(&Type::Optional(inner, smelt_hir::Absence::Undefined)) = self.mir.types.get(ty)
+        else {
+            return Ok(None);
+        };
+        let Some(&Type::Optional(base, smelt_hir::Absence::Null)) = self.mir.types.get(inner)
+        else {
+            return Ok(None);
+        };
+        let held = RustExpr::path("smelt_value").given_up();
+        let erased = self.erase_rendered(&held, base)?;
+        let layers = if erased.delimited() == held.delimited() {
+            value.clone()
+        } else {
+            value.postfix(format!(
+                ".map(|smelt_held| smelt_held.map(|smelt_value| {}))",
+                erased.delimited()
+            ))
+        };
+        let call = self.carrier_format(
+            self.carrier()?,
+            format_args!("smelt_absences_unknown({})", layers.delimited()),
+        );
+        Ok(Some(RustExpr::atom(call)))
     }
 
     /// Re-render a typed callback local from its erased callable source when it
@@ -628,6 +673,10 @@ impl FunctionEmitter<'_> {
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!("SmeltUnknown::Array(vec![{values}].into())"))))
             }
             Some(Type::Optional(inner, _)) => {
+                let owned = value.expr().cloned_value();
+                if let Some(erased) = self.erased_absences(&owned, ty)? {
+                    return Ok(erased);
+                }
                 let value_wrap =
                     self.erase_rendered(&RustExpr::path("smelt_value").given_up(), *inner)?;
                 let absent = self.optional_absent_value(ty, *inner);

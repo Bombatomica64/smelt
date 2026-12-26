@@ -967,22 +967,6 @@ impl ModuleBuilder<'_> {
         common
     }
 
-    /// The type of item iterating a value of one of the types `members` gives:
-    /// the union of each one's. `None` when one of them has no known items.
-    pub(in crate::lowering) fn union_iterated_items(
-        &mut self,
-        members: &[smelt_hir::TypeId],
-    ) -> Option<smelt_hir::TypeId> {
-        let items = members
-            .iter()
-            .map(|member| match self.ctx.krate.types.get(*member).cloned()? {
-                Type::Tuple(items) => Some(self.union_of_member_types(&items)),
-                _ => self.member_item(*member),
-            })
-            .collect::<Option<Vec<_>>>()?;
-        Some(self.union_of_member_types(&items))
-    }
-
     /// The type of item iterating an array, a set, a map or a string of type
     /// `member` gives. `None` for any other type.
     fn member_item(&mut self, member: smelt_hir::TypeId) -> Option<smelt_hir::TypeId> {

@@ -740,7 +740,7 @@ pub(crate) fn python_typed_class_impl_text(
     if context.demand().has(Need::PyIntEnum) {
         let number = crate::int_enums::number_text(mir, context, class, "smelt_value").map_or_else(
             || "|_| None".to_owned(),
-            |text| format!("|smelt_value| Some({text}.clone())"),
+            |found| format!("|smelt_value| Some({found}.clone())"),
         );
         fields.push_str(&format!(", number: {number}"));
     }

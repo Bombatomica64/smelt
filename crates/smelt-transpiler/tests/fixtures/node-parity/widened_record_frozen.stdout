@@ -1,0 +1,13 @@
+narrow write true
+narrow add true
+narrow delete true
+wide write true
+wide add true
+wide delete true
+{"a":"1","n":1} {"a":"1","n":1} true true
+sealed write done
+sealed delete true
+{"a":"2"} true
+closed write done
+closed delete done
+{} false

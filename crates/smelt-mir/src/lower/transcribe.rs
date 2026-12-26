@@ -242,6 +242,9 @@ impl LoweringCtx<'_> {
     /// Whether `value` lists the items of a value whose type is only known at
     /// run time (`[...x]`), which runs its iterator and throws when it has none.
     fn iterates_erased(&self, value: &Rvalue) -> bool {
+        if matches!(value, Rvalue::ErasedArrayLike { .. }) {
+            return true;
+        }
         matches!(value, Rvalue::ListCopy { list } if list.local().is_some_and(|local| {
             self.function
                 .locals

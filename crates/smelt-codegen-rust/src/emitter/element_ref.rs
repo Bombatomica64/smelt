@@ -160,6 +160,14 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// The local the statement being rendered defines, if it defines one.
+    pub(super) const fn defined_local(&self) -> Option<LocalId> {
+        match self.statement.get() {
+            RenderedStatement::Defining(dest) => dest,
+            RenderedStatement::None => None,
+        }
+    }
+
     /// Whether the statement being rendered may store into the object `place`
     /// reads a field of, through this name or another, so that the read must
     /// end its borrow of the object's cell before the statement goes on

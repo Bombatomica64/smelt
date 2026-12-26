@@ -1223,6 +1223,15 @@ impl FunctionEmitter<'_> {
                 format!("{number_to_string}(*smelt_union_arm as f64)")
             }
             Some(Type::Float) => format!("{number_to_string}(*smelt_union_arm)"),
+            Some(Type::Symbol) => "smelt_union_arm.to_js_string().to_string()".to_owned(),
+            Some(Type::List(item)) if self.is_plain_text_item(*item) => {
+                let Some(joined) =
+                    self.object_string_text(&RustExpr::path("smelt_union_arm"), member)?
+                else {
+                    return Ok(None);
+                };
+                joined.into_string()
+            }
             Some(Type::Class { name, .. }) => match self.stdlib_class_of_symbol(*name)? {
                 Some(smelt_stdlib::StdlibClass::Url) => "smelt_union_arm.href()".to_owned(),
                 Some(smelt_stdlib::StdlibClass::UrlSearchParams) => {
@@ -2159,6 +2168,60 @@ impl FunctionEmitter<'_> {
         Ok(text)
     }
 
+    /// Whether a list element of type `ty` is a primitive, or one of several,
+    /// whose text a joined list spells without the erased carrier.
+    fn is_plain_text_item(&self, ty: TypeId) -> bool {
+        let is_primitive = |arm: TypeId| {
+            matches!(
+                self.mir.types.get(arm),
+                Some(
+                    Type::String
+                        | Type::PyStr
+                        | Type::Bool
+                        | Type::Int
+                        | Type::FixedInt(_)
+                        | Type::Float
+                )
+            )
+        };
+        is_primitive(ty)
+            || self.concrete_union_members(ty).is_some_and(|members| {
+                members.iter().all(|member| {
+                    is_primitive(*member)
+                        || matches!(
+                            self.mir.types.get(*member),
+                            Some(Type::BigInt | Type::Symbol)
+                        )
+                })
+            })
+    }
+
+    /// Rust text stringifying one join element of a union of primitives, bound by
+    /// reference as `smelt_item`: a `match` over the enum. `None` for any other type.
+    fn join_union_item_text(
+        &self,
+        item_ty: TypeId,
+        depth: usize,
+    ) -> Result<Option<String>, EmitError> {
+        let Some(members) = self
+            .concrete_union_members(item_ty)
+            .filter(|_| self.is_plain_text_item(item_ty))
+        else {
+            return Ok(None);
+        };
+        let enum_name = self.union_name(item_ty);
+        let mut arms = Vec::new();
+        for (index, member) in members.iter().enumerate() {
+            let text = match self.mir.types.get(*member) {
+                Some(Type::BigInt) => "smelt_item.to_string()".to_owned(),
+                Some(Type::Symbol) => "smelt_item.to_js_string().to_string()".to_owned(),
+                _ => self.join_item_text(*member, depth.saturating_add(1))?,
+            };
+            arms.push(format!("{enum_name}::M{index}(smelt_item) => {text}"));
+        }
+        Ok(Some(format!("match smelt_item {{ {} }}", arms.join(", "))))
+    }
+
     /// Rust text stringifying one tagged, union or type-parameter join element, bound by reference
     /// as `smelt_item`: each runtime arm of `String(item)` for the element type.
     fn join_erased_item_text(&self, item_ty: TypeId) -> Result<String, EmitError> {
@@ -2211,7 +2274,12 @@ impl FunctionEmitter<'_> {
             ),
             Some(Type::Float) => format!("{number_to_string}(*smelt_item)"),
             Some(Type::None(_) | Type::Never) => "String::new()".to_owned(),
-            // A union element (`(number | string)[]`) stringifies each value at
+            Some(Type::Union(_))
+                if let Some(text) = self.join_union_item_text(item_ty, depth)? =>
+            {
+                text
+            }
+            // Any other union element (`(number | Item)[]`) stringifies each value at
             // its runtime arm: erase it to the tagged value and take the same
             // `String(item)` arms an `unknown` element does.
             Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. }) => {

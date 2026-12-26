@@ -583,7 +583,7 @@ fn a_union_field_is_stored_in_the_generic_enum() {
             "`{field}` at `{instance}`:\n{source}"
         );
         assert!(
-            !read.contains("from_smelt_unknown(") && !read.contains("smelt_narrow_linked_list("),
+            !read.contains("from_smelt_unknown(") && !read.contains("smelt_typed_array_list("),
             "`{field}` at `{instance}`:\n{read}"
         );
     }
@@ -609,7 +609,7 @@ fn an_erased_union_field_is_converted_only_where_it_stays_one_object() {
                 || source.contains("held: SmeltList<SmeltUnknown>,"),
             "{field}:\n{source}"
         );
-        read.contains("from_smelt_unknown(") || read.contains("smelt_narrow_linked_list(")
+        read.contains("from_smelt_unknown(") || read.contains("smelt_typed_array_list(")
     };
     for (field, instance) in [
         ("T | string", "number"),

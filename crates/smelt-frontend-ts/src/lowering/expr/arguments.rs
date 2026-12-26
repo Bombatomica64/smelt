@@ -255,7 +255,10 @@ impl ModuleBuilder<'_> {
         {
             return self.expression_with_hint(literal, body, type_hint);
         }
-        let shape_hint = type_hint.map(|hint| self.iterable_shape_hint(hint));
+        let shape_hint = match argument.as_expression() {
+            Some(expression) => self.literal_shape_hint(expression, type_hint),
+            None => type_hint.map(|hint| self.iterable_shape_hint(hint)),
+        };
         let mut value = self.argument_with_hint_unadjusted(argument, body, shape_hint)?;
         if handed {
             // Before an absent value gets the conversion of its type.

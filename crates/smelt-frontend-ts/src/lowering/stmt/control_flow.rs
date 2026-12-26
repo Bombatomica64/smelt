@@ -839,41 +839,6 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// The live iterator over whichever member the union in `iter` holds, when one
-    /// has no index (`Set<T> | T[]`). `None` for any other iterable.
-    ///
-    /// The loop reads the member itself at each step, as the walks of a plain
-    /// array, `Map` or `Set` do, so it sees what its body adds and removes.
-    pub(in crate::lowering) fn union_iterator(
-        &mut self,
-        iter: smelt_hir::ExprId,
-        body: &mut Body,
-    ) -> Option<smelt_hir::ExprId> {
-        let iterated = body.expr_at(iter)?;
-        let (iter_ty, span) = (iterated.ty, iterated.span);
-        let Some(Type::Union(members)) = self.ctx.krate.types.get(iter_ty).cloned() else {
-            return None;
-        };
-        if !members.iter().any(|member| {
-            matches!(
-                self.ctx.krate.types.get(*member),
-                Some(Type::Set(_) | Type::JsMap(..))
-            )
-        }) {
-            return None;
-        }
-        let item_ty = self.union_iterated_items(&members)?;
-        let ty = self.collection_iterator_type(item_ty);
-        Some(body.push_expr(Expr {
-            kind: ExprKind::ListIterator {
-                op: smelt_hir::ListProjectionOp::Values,
-                list: iter,
-            },
-            ty,
-            span,
-        }))
-    }
-
     /// `iter`, a fresh iterator over an array (`xs.values()`, `xs.entries()`),
     /// as the projection of the array a loop over it reads item by item, with
     /// no iterator object. `None` for any other iterable.
@@ -1235,6 +1200,25 @@ impl ModuleBuilder<'_> {
                     ErasureReason::ByName,
                     "for-of iterable",
                 );
+                let ty = self.ctx.krate.types.intern(Type::List(item_ty));
+                body.push_expr(Expr {
+                    kind: ExprKind::TypeAssert { value: iter },
+                    ty,
+                    span: self.expression_span(source),
+                })
+            }
+            // A union with an arm no typed iterator steps
+            // (`ModuleBuilder::union_iterator`) and one that has no index is
+            // read as an erased iterable, never position by position.
+            Some(Type::Union(arms))
+                if arms.iter().any(|arm| {
+                    !matches!(
+                        self.ctx.krate.types.get(*arm),
+                        Some(Type::List(_) | Type::Tuple(_) | Type::String)
+                    )
+                }) =>
+            {
+                let item_ty = self.erase_with(ErasureReason::ByName, "for-of iterable");
                 let ty = self.ctx.krate.types.intern(Type::List(item_ty));
                 body.push_expr(Expr {
                     kind: ExprKind::TypeAssert { value: iter },

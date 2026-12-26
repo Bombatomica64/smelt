@@ -81,7 +81,7 @@ impl ModuleBuilder<'_> {
         let anchor = self.expression_span(expression);
         // A value for an `Iterable<T>` slot is spelled as the array it most
         // often is (`[["a", 1]]` takes its tuples from `T`), then converted.
-        let shape_hint = type_hint.map(|hint| self.iterable_shape_hint(hint));
+        let shape_hint = self.literal_shape_hint(expression, type_hint);
         let lowered = self.with_erasure_anchor(anchor, |this| {
             this.expression_shape_with_hint(expression, body, shape_hint)
         })?;
@@ -614,7 +614,6 @@ impl ModuleBuilder<'_> {
                 self.expression_with_hint(&parenthesized.expression, body, type_hint)
             }
             Expression::NewExpression(new_expr) => {
-                self.reject_proxy_into_typed_record(new_expr, type_hint)?;
                 let value = self.new_expression_with_hint(new_expr, body, type_hint)?;
                 Ok(self.adopt_contextual_list_allocation_type(value, type_hint, body))
             }

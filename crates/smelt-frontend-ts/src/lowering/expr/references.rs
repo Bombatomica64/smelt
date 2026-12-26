@@ -556,21 +556,18 @@ impl ModuleBuilder<'_> {
         // unwrap the backend renders as `.expect(..)`, and an `UnknownCast` off
         // the payload is the arm projection.
         //
-        // Only a NOMINAL CLASS arm takes this path here. A class member is
-        // rendered as an INHERENT Rust method call on the raw receiver text
-        // (`blob_op_expr` is `format!("{receiver}.file_name()")`), so the value
-        // has to already BE the arm. Other arm shapes reach their members
-        // through a type-directed coercion (`value_at_type`) that unwraps the
-        // payload itself, and their extra temporary would just hold an erased
-        // value. A list method also takes its receiver as it
-        // stands, and asks for the arm itself ([`Self::narrowed_receiver`]).
+        // An operator, a predicate (`Number.isInteger(v)`) and an inherent
+        // method call (`v.trim()`) all read the arm's own type, so the value
+        // has to already BE the arm. A container arm is left to the operation
+        // that reads it: a list method takes its receiver as it stands, and
+        // asks for the arm itself ([`Self::narrowed_receiver`]).
         let (inner, _, _) =
             smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, base_ty);
         if inner != base_ty
             && ty != inner
             && ty != base_ty
             && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(_)))
-            && matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }))
+            && self.reads_as_projected_arm(ty, inner)
         {
             return Ok(Self::projected_optional_arm(
                 local,
@@ -580,7 +577,89 @@ impl ModuleBuilder<'_> {
                 body,
             ));
         }
+        // Fewer arms that may still be absent (`typeof v === "object"` on
+        // `string | number[] | null`): each absence stays, and the arms are
+        // projected out of the present value. What is left may be the absences
+        // alone, which the local itself is read for.
+        let (kept, _, _) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        if inner != base_ty
+            && kept != ty
+            && kept != inner
+            && !matches!(
+                self.ctx.krate.types.get(kept),
+                Some(Type::None(_) | Type::Never)
+            )
+            && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(_)))
+            && self.union_payload_is_concrete(inner)
+        {
+            body.narrow_from(local_expr, base_ty);
+        }
         Ok(local_expr)
+    }
+
+    /// The receiver of a read of `field`: `receiver`, or the local it narrows
+    /// where no arm the narrowing left out has that field. The read tells the
+    /// arms apart itself, so nothing is copied out of the union first
+    /// (`arg?.status` after `typeof arg === "number"` is excluded).
+    pub(in crate::lowering) fn unprojected_receiver(
+        &mut self,
+        receiver: smelt_hir::ExprId,
+        field: smelt_hir::Symbol,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some((local, held)) = body
+            .flow_narrowed(receiver)
+            .and_then(|place| body.expr_at(place))
+            .and_then(|place| match place.kind {
+                ExprKind::Local(local) => Some((local, place.ty)),
+                _ => None,
+            })
+        else {
+            return receiver;
+        };
+        let ty = Self::expr_ty(body, receiver);
+        let types = &self.ctx.krate.types;
+        let present = |optional| smelt_hir::type_normalize::peel_optional(types, optional).0;
+        let (held_present, kept_present) = (present(held), present(ty));
+        let kept = self.flatten_union_member_types(kept_present);
+        let excluded_has_it = self
+            .flatten_union_member_types(held_present)
+            .into_iter()
+            .filter(|arm| !kept.contains(arm))
+            .any(|arm| self.class_field_type(arm, field).is_ok());
+        if excluded_has_it {
+            return receiver;
+        }
+        let span = body
+            .expr_at(receiver)
+            .map_or_else(|| self.span(0, 0), |expr| expr.span);
+        body.push_expr(Expr {
+            kind: ExprKind::Local(local),
+            ty,
+            span,
+        })
+    }
+
+    /// Whether a read narrowed to `ty`, some arm or arms of the optional
+    /// `union`, is projected where it is read: a class, a primitive, a record
+    /// (whose handle is the object), or the union of the arms that are left. A
+    /// union stored erased is read as it stands, and converted where it is used.
+    fn reads_as_projected_arm(&self, ty: smelt_hir::TypeId, union: smelt_hir::TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Class { .. }) => true,
+            Some(
+                Type::Float
+                | Type::Int
+                | Type::String
+                | Type::Bool
+                | Type::BigInt
+                | Type::Symbol
+                | Type::PropKey
+                | Type::Dict(..)
+                | Type::Union(_),
+            ) => self.union_payload_is_concrete(union),
+            _ => false,
+        }
     }
 
     /// The place a [`FrameAlias`] names: the frame field, reached from its

@@ -33,6 +33,12 @@
 //! to `W`. Codegen's plan does ask for that flow, so its properties are among
 //! these, which a debug assertion there checks. A read this module names and
 //! that plan does not costs a `try` one check that never fails.
+//!
+//! # Which entries
+//!
+//! Dictionary types can be names of one object ([`crate::record_storage`]). An
+//! entry written at one of them may then have no value at another, so every
+//! entry of a dictionary is one when the object can hold more than its values.
 
 use std::collections::{HashMap, HashSet};
 
@@ -40,6 +46,7 @@ use smelt_hir::record_views::{nested_records, property_widens};
 use smelt_hir::type_normalize::peel_optional;
 use smelt_hir::{Absence, RecordMerge, Symbol, Type, TypeArgumentValue, TypeId, TypeInterner};
 
+use crate::record_storage::{is_named_key, shared_values};
 use crate::type_arguments::substitute_and_intern;
 use crate::{
     Callee, Constant, GlobalProjection, HirOrigin, LocalId, Mir, Operand, Place, Rvalue, Statement,
@@ -180,6 +187,27 @@ fn dictionaries(types: &TypeInterner) -> impl Iterator<Item = TypeId> {
         .zip(0_u32..)
         .filter(|(ty, _)| matches!(ty, Type::Dict(..)))
         .map(|(_, index)| TypeId(index))
+}
+
+/// The dictionaries of text keys that can be names of an object with a value
+/// theirs do not have. A missing `undefined` is none: the entry then reads as
+/// one that is not there.
+fn shared_dictionaries(types: &TypeInterner) -> HashSet<TypeId> {
+    let lacking = shared_values(types, &|_| true)
+        .into_iter()
+        .flat_map(|group| {
+            let all = group.all;
+            group.values.into_iter().filter_map(move |(value, arms)| {
+                (arms.null != all.null || arms.arms.len() < all.arms.len()).then_some(value)
+            })
+        })
+        .collect::<HashSet<_>>();
+    dictionaries(types)
+        .filter(|ty| {
+            matches!(types.get(*ty), Some(Type::Dict(key, value))
+                if is_named_key(types, *key) && lacking.contains(value))
+        })
+        .collect()
 }
 
 /// The property a write inside a global names.
@@ -451,6 +479,8 @@ pub struct StrayProperties {
     stored: WiderTypes<Symbol>,
     /// By class, the names its instances answer by a getter or a method.
     computed: HashMap<Symbol, HashSet<Symbol>>,
+    /// The dictionaries whose object may hold a value theirs do not have.
+    shared: HashSet<TypeId>,
 }
 
 impl StrayProperties {
@@ -463,6 +493,7 @@ impl StrayProperties {
             seen: HashMap::new(),
             stored: HashMap::new(),
             computed: HashMap::new(),
+            shared: shared_dictionaries(&mir.types),
         };
         let records = records(mir, &mut found.types);
         found.computed = records
@@ -669,12 +700,19 @@ impl StrayProperties {
     /// the program's own types, can find a value the type read at does not have.
     #[must_use]
     pub fn read_can_throw(&self, receiver: TypeId, key: PropertyKey<'_>) -> bool {
-        !self.is_empty()
-            && usize::try_from(receiver.0).is_ok_and(|index| index < self.known)
-            && receiver_types(&self.types, receiver)
-                .into_iter()
-                .filter_map(|ty| self.seen.get(&ty))
-                .any(|view| self.view_read_can_throw(view, key))
+        if (self.is_empty() && self.shared.is_empty())
+            || !usize::try_from(receiver.0).is_ok_and(|index| index < self.known)
+        {
+            return false;
+        }
+        receiver_types(&self.types, receiver).iter().any(|ty| {
+            self.shared.contains(ty)
+                || (!self.is_empty()
+                    && self
+                        .seen
+                        .get(ty)
+                        .is_some_and(|view| self.view_read_can_throw(view, key)))
+        })
     }
 
     /// [`Self::read_can_throw`] for one type the receiver may have.

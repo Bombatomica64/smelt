@@ -1,0 +1,41 @@
+-- When a list read out of an erased array may be a copy of its elements. The array and the list are the
+-- same JavaScript array, so a write to it between the conversion and the operation that reads the list
+-- must be seen. `lists_only_compared` answers yes where every statement between the two only builds a
+-- new value. A list is a cell here, and its state stands for all its elements.
+--
+-- That the statements `builds_only` allows write no list is what the tests check, not this model.
+from Prim.Native.Nat use ℕ
+from native.Int use ℤ
+from smelt.Closure use State
+from smelt.Forget use set, set_same
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+pub data Step : Type 0 where
+  builds : Step  -- a new value out of values at hand
+  acts : Step    -- anything else: it may write any list
+
+-- a statement that acts may write the array, whichever way; one that builds leaves it
+pub data Run : List Step → ℕ → State → State → Type 0 where
+  stop : {a : ℕ} {σ : State} → Run [] a σ σ
+  built : {rest : List Step} {a : ℕ} {σ τ : State} → Run rest a σ τ → Run (builds ∷ rest) a σ τ
+  acted : {rest : List Step} {a : ℕ} {σ τ : State} (v : ℤ) → Run rest a (set σ a v) τ → Run (acts ∷ rest) a σ τ
+
+-- the answer, for the statements between the conversion and the operation
+unfoldable pub only_builds : List Step → Bool
+only_builds [] = true
+only_builds (builds ∷ rest) = only_builds rest
+only_builds (acts ∷ rest) = false
+
+-- the operation reads what the array held at the conversion, which is what the copy holds
+pub compared_sound : (steps : List Step) (a : ℕ) (σ τ : State)
+    → only_builds steps ≡ true → Run steps a σ τ → τ a ≡ σ a
+unfolding only_builds
+compared_sound [] a σ τ e stop = refl
+compared_sound (builds ∷ rest) a σ τ e (built r) = compared_sound rest a σ τ e r
+compared_sound (acts ∷ rest) a σ τ e (acted v r) = absurd (grind_qf e)
+
+-- one statement that acts is enough for the two to differ, so the answer is no there
+pub acting_differs : (a : ℕ) (σ : State) (v : ℤ) → Run (acts ∷ []) a σ (set σ a v) × (set σ a v a ≡ v)
+acting_differs a σ v = (acted v stop, set_same σ a v a refl)

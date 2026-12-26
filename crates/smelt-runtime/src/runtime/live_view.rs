@@ -404,10 +404,23 @@ struct SmeltLiveDict<V> {
 
 impl<V> Clone for SmeltLiveDict<V> { fn clone(&self) -> Self { Self { record: self.record.clone(), erase: ::std::rc::Rc::clone(&self.erase) } } }
 
+// @smelt:if record_views
+impl<V> SmeltLiveDict<V> {
+    //~ The storage's object, once the dictionary is a view of a record of
+    //~ another value type (`SmeltRecord::smelt_stored`).
+    fn storage(&self) -> Option<::std::rc::Rc<dyn SmeltLiveObject>> { self.record.store.seen.get()?.seen_object()?.store.live.borrow().as_ref().map(|link| ::std::rc::Rc::clone(&link.object)) }
+    //~ That object to look at, also when it cannot be written through.
+    fn shown(&self) -> Option<SmeltObject> { self.record.store.seen.get()?.seen_shown() }
+}
+// @smelt:end
+
 impl<V: SmeltFromUnknown + Clone + 'static> SmeltLiveObject for SmeltLiveDict<V> {
     fn smelt_field_names(&self) -> &'static [&'static str] { &[] }
-    fn smelt_field_get(&self, key: JsStr<'_>) -> Option<SmeltUnknown> { self.record.get(key.units()).map(|value| (self.erase)(&value)) }
+    fn smelt_field_get(&self, key: JsStr<'_>) -> Option<SmeltUnknown> { /*@if record_views*/if let Some(object) = self.shown() { return object.get(&key.to_js_string()); } /*@end*/self.record.get(key.units()).map(|value| (self.erase)(&value)) }
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
+// @smelt:if record_views
+        if let Some(object) = self.storage() { return object.smelt_field_set(key, value); }
+// @smelt:end
         //~ The value fits when the dictionary's own erasure of its
         //~ conversion is of the written value's kind: a number stays a
         //~ number, an absent value stays absent.
@@ -417,13 +430,13 @@ impl<V: SmeltFromUnknown + Clone + 'static> SmeltLiveObject for SmeltLiveDict<V>
         Ok(())
     }
     fn smelt_field_entries(&self) -> Vec<(&'static str, SmeltUnknown)> { Vec::new() }
-    fn smelt_dynamic_entries(&self) -> Option<Vec<(JsString, SmeltUnknown)>> { Some(self.record.iter().filter(|(key, _)| !key.smelt_is_internal_key() || key.eq_str_prefix("__smelt_symbol")).map(|(key, value)| { let value = (self.erase)(&value); (key, value) }).collect()) }
+    fn smelt_dynamic_entries(&self) -> Option<Vec<(JsString, SmeltUnknown)>> { /*@if record_views*/if let Some(object) = self.shown() { return Some(object.iter().filter(|(key, _)| !key.smelt_is_internal_key() || key.eq_str_prefix("__smelt_symbol")).collect()); } /*@end*/Some(self.record.iter().filter(|(key, _)| !key.smelt_is_internal_key() || key.eq_str_prefix("__smelt_symbol")).map(|(key, value)| { let value = (self.erase)(&value); (key, value) }).collect()) }
     //~ A symbol key is stored under its `__smelt_symbol` spelling
     //~ (`smelt_symbol_property_key`); every other `__smelt` key is a marker.
     fn smelt_owns_internal_key(&self, key: JsStr<'_>) -> bool { key.eq_str_prefix("__smelt_symbol") }
     fn smelt_field_remove(&self, key: JsStr<'_>) -> bool { drop(self.record.remove(key.units())); true }
-    fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.record.store.clone() }
-    fn smelt_live_address(&self) -> usize { ::std::rc::Rc::as_ptr(&self.record.store).cast::<()>() as usize }
+    fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { /*@if record_views*/if let Some(object) = self.storage() { return object.smelt_live_cell(); } /*@end*/self.record.store.clone() }
+    fn smelt_live_address(&self) -> usize { /*@if record_views*/if let Some(object) = self.storage() { return object.smelt_live_address(); } /*@end*/::std::rc::Rc::as_ptr(&self.record.store).cast::<()>() as usize }
     fn smelt_live_handle(&self) -> &dyn ::std::any::Any { &self.record }
     fn smelt_live_become(&self, record: ::std::rc::Rc<dyn SmeltLiveObject>) -> bool {
         if !self.record.store.is_adoptable() { return false; }
@@ -441,6 +454,9 @@ impl<V: SmeltFromUnknown + Clone + 'static> SmeltRecord<JsString, V> {
     #[allow(dead_code)]
     fn smelt_live_object(self, erase: impl Fn(&V) -> SmeltUnknown + 'static) -> SmeltObject {
         let id = self.id;
+// @smelt:if record_views
+        if let Some(object) = self.store.seen.get().and_then(|seen| seen.seen_object()) { return object; }
+// @smelt:end
 // @smelt:if accessor_dicts
         if let Some(object) = self.store.live.borrow().as_ref().and_then(|link| link.object.smelt_accessors().map(|held| held.0.clone())) { return object; }
 // @smelt:end
@@ -467,35 +483,48 @@ impl<V: SmeltFromUnknown + Clone + 'static> SmeltRecord<JsString, V> {
 //~ of it (`live_view.rs`): a read of a key runs its getter and converts the
 //~ answer, a write runs the setter, an enumeration of the keys runs nothing,
 //~ and one of the values runs each getter once.
-/// An erased object with accessors as the object behind its typed dictionary
-/// views.
+//~ A `Proxy` seen as a typed dictionary is the same case: its traps answer.
+/// An erased object with accessors, or a proxy, as the object behind its typed
+/// dictionary views.
 pub struct SmeltAccessorObject(SmeltObject);
 
 impl SmeltLiveObject for SmeltAccessorObject {
     fn smelt_field_names(&self) -> &'static [&'static str] { &[] }
-    fn smelt_field_get(&self, key: JsStr<'_>) -> Option<SmeltUnknown> { self.0.get(&key).map(|value| smelt_resolve_accessor(value, || SmeltUnknown::Object(self.0.clone()))) }
-    fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> { smelt_object_put(&self.0, key.to_js_string(), value); Ok(()) }
+    fn smelt_field_get(&self, key: JsStr<'_>) -> Option<SmeltUnknown> { self.read(key).filter(|value| !matches!(value, SmeltUnknown::Undefined) || self.owns(key)) }
+    fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> { /*@if construct*/if smelt_proxy_set(&SmeltUnknown::Object(self.0.clone()), &key.to_js_string().to_string_lossy(), &value) { return Ok(()); } /*@end*/smelt_object_put(&self.0, key.to_js_string(), value); Ok(()) }
     fn smelt_field_entries(&self) -> Vec<(&'static str, SmeltUnknown)> { Vec::new() }
-    fn smelt_dynamic_entries(&self) -> Option<Vec<(JsString, SmeltUnknown)>> { Some(self.own_keys().into_iter().filter_map(|key| self.smelt_field_get(key.as_js_str()).map(|value| (key, value))).collect()) }
+    fn smelt_dynamic_entries(&self) -> Option<Vec<(JsString, SmeltUnknown)>> { Some(self.own_keys().into_iter().filter_map(|key| self.read(key.as_js_str()).map(|value| (key, value))).collect()) }
     fn smelt_accessors(&self) -> Option<&SmeltAccessorObject> { Some(self) }
     fn smelt_owns_internal_key(&self, key: JsStr<'_>) -> bool { key.eq_str_prefix("__smelt_symbol") }
-    fn smelt_field_remove(&self, key: JsStr<'_>) -> bool { drop(self.0.remove(&key)); true }
+    fn smelt_field_remove(&self, key: JsStr<'_>) -> bool { /*@if construct*/if smelt_proxy_delete(&SmeltUnknown::Object(self.0.clone()), &key.to_js_string()).is_some() { return true; } /*@end*/drop(self.0.remove(&key)); true }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.store.clone() }
     fn smelt_live_address(&self) -> usize { ::std::rc::Rc::as_ptr(&self.0.store).cast::<()>() as usize }
     fn smelt_live_handle(&self) -> &dyn ::std::any::Any { self }
 }
 
 impl SmeltAccessorObject {
+    //~ What a read of `key` answers: a proxy runs its `get` trap, another object
+    //~ the getter it stores there.
+    fn read(&self, key: JsStr<'_>) -> Option<SmeltUnknown> {
+        /*@if construct*/if let Some(answer) = smelt_proxy_get(&SmeltUnknown::Object(self.0.clone()), &key.to_js_string().to_string_lossy()) { return Some(answer); }/*@end*/
+        self.0.get(&key).map(|value| smelt_resolve_accessor(value, || SmeltUnknown::Object(self.0.clone())))
+    }
+    //~ Whether `key in object` holds, for a proxy as its `has` trap answers.
+    fn owns(&self, key: JsStr<'_>) -> bool {
+        /*@if construct*/if let Some(answer) = smelt_proxy_has(&SmeltUnknown::Object(self.0.clone()), &key.to_js_string().to_string_lossy()) { return answer; }/*@end*/
+        self.0.contains_key(&key)
+    }
     //~ Its own property keys, in own-key order.
-    fn own_keys(&self) -> Vec<JsString> { self.0.keys().into_iter().filter(|key| !key.smelt_is_internal_key() || key.eq_str_prefix("__smelt_symbol")).collect() }
+    fn own_keys(&self) -> Vec<JsString> { /*@if construct*/if let Some(keys) = smelt_proxy_own_keys(&self.0) { return keys.into_iter().map(|key| JsString::from(smelt_property_key(key))).collect(); } /*@end*/self.0.keys().into_iter().filter(|key| !key.smelt_is_internal_key() || key.eq_str_prefix("__smelt_symbol")).collect() }
 }
 
 impl SmeltObject {
-    //~ A typed dictionary view of this object when it stores an accessor (see
-    //~ `SmeltAccessorObject`), converting by `wrap`/`unwrap` at each access;
+    //~ A typed dictionary view of this object when it stores an accessor or is a
+    //~ proxy (see `SmeltAccessorObject`), converting by `wrap`/`unwrap` at each access;
     //~ `None` for any other object.
     fn smelt_accessor_view<V: 'static>(&self, wrap: impl Fn(SmeltUnknown) -> V + 'static, unwrap: impl Fn(&V) -> SmeltUnknown + 'static) -> Option<SmeltRecord<JsString, V>> {
-        if self.store.is_live() || !self.store.borrow().entries().any(|entry| matches!(&entry.value, SmeltUnknown::Object(value) if smelt_is_accessor(value))) { return None; }
+        let runs_code = |entry: &SmeltFieldEntry<JsString, SmeltUnknown>| matches!(&entry.value, SmeltUnknown::Object(value) if smelt_is_accessor(value))/*@if construct*/ || entry.key.eq_str_prefix("__smelt_method:__smelt_proxy_target")/*@end*/;
+        if self.store.is_live() || !self.store.borrow().entries().any(runs_code) { return None; }
         let object: ::std::rc::Rc<dyn SmeltLiveObject> = ::std::rc::Rc::new(SmeltAccessorObject(self.clone()));
         let record = SmeltRecord { id: self.id, store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) };
         *record.store.live.borrow_mut() = Some(SmeltLiveLink { object, key: |name| name, wrap: ::std::rc::Rc::new(wrap), unwrap: ::std::rc::Rc::new(unwrap), same: |_, _| false, apply: |store, entries, same| store.resync(entries, same), keeps: |_| false/*@if strays*/, fits: None/*@end*/ });

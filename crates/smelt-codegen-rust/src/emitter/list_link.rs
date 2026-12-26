@@ -90,6 +90,21 @@ pub(crate) fn emit_linked_function_impls(
     Ok(output)
 }
 
+/// Puts back how the list conversions being rendered treat their elements when
+/// dropped ([`FunctionEmitter::converts_for`]).
+pub(super) struct ConversionGuard<'a> {
+    /// The emitter's record of it.
+    cell: &'a std::cell::Cell<bool>,
+    /// What it held before.
+    previous: bool,
+}
+
+impl Drop for ConversionGuard<'_> {
+    fn drop(&mut self) {
+        self.cell.set(self.previous);
+    }
+}
+
 /// The erased form of `self`, a container of type `ty`: a live view of it that
 /// shows what it holds in that value's own erased form. `None` for a function
 /// and a tuple, which the emitter writes whole.
@@ -166,6 +181,29 @@ pub(in crate::emitter) fn is_container_of_functions(
 }
 
 impl FunctionEmitter<'_> {
+    /// Render, until the guard is dropped, the conversion of a value to the
+    /// type `ty` of the local the current statement defines. A list that is
+    /// only compared ([`smelt_mir::lists_only_compared`]) copies its elements,
+    /// at every depth: nothing can write it or the array it was read from
+    /// before the comparison, unless a value inside it outlives the list
+    /// (`crate::list_links::converts_in_place`).
+    pub(super) fn converts_for(&self, ty: TypeId) -> ConversionGuard<'_> {
+        let copies = self.context.demand().has(Need::ListLinks)
+            && self.list_body.is_some()
+            && self.defined_local().is_some_and(|dest| {
+                self.compared_lists
+                    .get_or_init(|| {
+                        smelt_mir::lists_only_compared(self.function.body(), &self.mir.types)
+                    })
+                    .contains(&dest)
+            })
+            && crate::list_links::converts_in_place(self.mir, ty);
+        ConversionGuard {
+            previous: self.copies_elements.replace(copies),
+            cell: &self.copies_elements,
+        }
+    }
+
     /// Whether a list of `source_item`s converted to the list type `target`,
     /// rendered in `scope`, is linked to it (`crate::list_links`): the program
     /// carries the link, `target`'s element renders as the erased carrier
@@ -184,17 +222,58 @@ impl FunctionEmitter<'_> {
             && self.list_erases_live(source_item)
     }
 
-    /// Whether a list of type `source`, rendered in the emitted item's own
-    /// scope, converted to a list of `target_item`s is narrowed back through
-    /// its link (`smelt_narrow_linked_list`): the program carries
-    /// links, `source`'s element renders erased, and the target element is one
-    /// a link carries. An erased list that no typed list is linked to converts
-    /// element by element, as it always did.
-    pub(super) fn narrows_list_through_link(&self, source: TypeId, target_item: TypeId) -> bool {
-        self.context.demand().has(Need::ListLinks)
-            && self.links_element(target_item)
-            && self.list_items_are_erased(source, &self.render_scope())
-            && self.list_erases_live(target_item)
+    /// How an erased array is read at the element type `item`, rendered in
+    /// `scope`, as the same array (`crate::list_links`, "Erased arrays read at
+    /// a type"). `None` copies: the program carries no link, or an `item`
+    /// cannot be erased.
+    pub(super) fn erased_array_link(
+        &self,
+        item: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<coercion::ErasedArrayLink>, EmitError> {
+        if self.copies_elements.get()
+            || !self.context.demand().has(Need::ListLinks)
+            || self.stores_erased_without_a_scope(item)
+        {
+            return Ok(None);
+        }
+        let unknown = self.type_id(Type::Unknown)?;
+        Ok(self
+            .list_element_at(item, unknown, scope)
+            .ok()
+            .map(|erase| coercion::ErasedArrayLink { erase }))
+    }
+
+    /// The erased-element list `list`, of type `source` in the emitted item's
+    /// own scope, at the element type `target_item`, whose items `item` (an
+    /// expression of `smelt_value`) converts. `None` when no link carries it.
+    pub(super) fn narrowed_erased_list(
+        &self,
+        list: &RustExpr,
+        (source, target_item): (TypeId, TypeId),
+        item: &RustExpr,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        if !self.list_items_are_erased(source, &self.render_scope()) {
+            return Ok(None);
+        }
+        // Erased at both types, in every scope or at this instantiation of a
+        // type parameter (its items convert to themselves): the list itself.
+        if self.stores_erased_without_a_scope(target_item) || item.as_str() == "smelt_value" {
+            return Ok(Some(list.clone()));
+        }
+        let Some(link) = self.erased_array_link(target_item, scope)? else {
+            return Ok(None);
+        };
+        let placed = match self.type_id(Type::List(target_item)) {
+            Ok(target) => self.placed_items(target, target_item, item.as_str(), scope)?,
+            Err(_) => None,
+        };
+        Ok(Some(RustExpr::atom(link.list_expr(
+            list.delimited(),
+            item.as_str(),
+            placed.as_deref(),
+        ))))
     }
 
     /// The list `list` of `source_item`s at a list slot of `target_item`s,
@@ -235,6 +314,16 @@ impl FunctionEmitter<'_> {
             || matches!(self.mir.types.get(list_ty), Some(Type::List(item))
                 if matches!(self.mir.types.get(*item), Some(Type::Union(_)))
                     && self.concrete_union_members(*item).is_none())
+    }
+
+    /// Whether `item` is stored as the erased carrier in every scope:
+    /// `unknown`, `never` (`args as []`), a union with no enum of its own, a
+    /// type with no Rust form. A type parameter depends on the scope.
+    pub(crate) fn stores_erased_without_a_scope(&self, item: TypeId) -> bool {
+        !matches!(self.mir.types.get(item), Some(Type::TypeParam { .. }))
+            && self
+                .without_erasure_records(|| self.renders_erased(item))
+                .unwrap_or(false)
     }
 
     /// [`Self::list_items_are_erased`] at the emitted item's own scope.

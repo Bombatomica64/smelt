@@ -82,6 +82,8 @@ impl<'mir> FunctionEmitter<'mir> {
                 .then_some(smelt_mir::BodyKey::Function(function.id)),
             statement: std::cell::Cell::default(),
             element_views: ::std::cell::OnceCell::new(),
+            compared_lists: ::std::cell::OnceCell::new(),
+            copies_elements: std::cell::Cell::new(false),
             union_projections: ::std::cell::OnceCell::new(),
             enumeration: ::std::cell::OnceCell::new(),
             folded_throw_payloads: HashSet::new(),

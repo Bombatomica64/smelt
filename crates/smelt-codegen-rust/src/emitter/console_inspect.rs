@@ -114,6 +114,7 @@ impl FunctionEmitter<'_> {
                 | Type::JsMap(_, _)
                 | Type::Tuple(_)
                 | Type::Class { .. }
+                | Type::Function(_)
                 | Type::Unknown
                 | Type::Union(_),
             ) => true,
@@ -234,6 +235,11 @@ impl FunctionEmitter<'_> {
             // (`FunctionEmitter::rust_type`) and is drawn by its impl.
             Some(Type::Union(_)) if self.concrete_union_members(ty).is_none() => needs_unknown,
             Some(Type::Union(_)) => self.union_is_inspectable(ty, params, records, judged),
+            // One impl draws every function handle, by its registered name.
+            Some(Type::Function(_)) => {
+                self.context.demand().has(Need::FunctionNames)
+                    && self.is_shared_function_type(ty).unwrap_or(false)
+            }
             _ => false,
         }
     }

@@ -4,6 +4,7 @@
 use super::*;
 use crate::rust::RustExpr;
 use smelt_hir::{FunctionType, Symbol};
+use smelt_mir::FunctionKind;
 
 impl FunctionEmitter<'_> {
     /// Statements that end in a callable object of type `ty` with the members of
@@ -334,22 +335,33 @@ impl FunctionEmitter<'_> {
     /// reads function names: its allocation is registered under its
     /// `Function.prototype.name` (`smelt_named_function`), so a read through a
     /// parameter, a list element or a reassigned field answers it at run time
-    /// (`FunctionEmitter::function_name_expr`). Anything else is `value`.
+    /// (`FunctionEmitter::function_name_expr`). An async function or a generator
+    /// is registered as one too, since `console.log` says so. Anything else is
+    /// `made`.
     fn register_typed_function_name(
         &self,
         id: smelt_mir::ClosureId,
         dest_ty: TypeId,
-        value: RustExpr,
+        made: RustExpr,
     ) -> Result<RustExpr, EmitError> {
         if !self.context.demand().has(Need::FunctionNames)
             || !self.is_shared_function_type(dest_ty)?
         {
-            return Ok(value);
+            return Ok(made);
         }
         let closure = self.mir_closure(id)?;
         if self.captures_borrowed_callback(closure)? {
-            return Ok(value);
+            return Ok(made);
         }
+        let value = if closure.kind == FunctionKind::Plain {
+            made
+        } else {
+            RustExpr::atom(format!(
+                "smelt_function_of_kind({kind:?}, {made})",
+                kind = closure.kind.constructor_name(),
+                made = made.delimited()
+            ))
+        };
         let Some(name) = self.static_name_of(closure)? else {
             // Read before the closure takes the target it is read off.
             return Ok(RustExpr::atom(format!(

@@ -1,0 +1,3 @@
+text true 0 true Symbol(s) true b,c true
+[ false, false, false, true ] [ false, false, false, true ]
+[ true, false, false, true ] [ false, false, false, true ] [ false, false, true, false ]
