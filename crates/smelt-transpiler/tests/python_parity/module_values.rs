@@ -22,3 +22,10 @@ fn a_module_variable_takes_another_instance() -> TestResult {
         "the declared `Stack[int]` lost its type",
     )
 }
+
+/// Behaviour, against `CPython`: a module variable whose first assignment
+/// stands in a loop or a branch is stored each time that block runs.
+#[test]
+fn a_module_variable_assigned_in_a_block_first() -> TestResult {
+    verify_python_parity("assigned_in_a_block_first")
+}

@@ -24,6 +24,10 @@ struct ModuleVariable {
     item: ItemId,
     /// Whether the module body has reached the binding's first assignment.
     reached: bool,
+    /// Whether a loop, a branch or another block binds the name before the
+    /// top-level statement that declares it does. No one statement computes
+    /// its first value then, so every assignment stores.
+    bound_in_a_block: bool,
 }
 
 /// The names a module's top-level code binds, functions and classes aside.
@@ -187,7 +191,8 @@ impl ModuleBuilder<'_> {
             }
         }
         for (name, ty, _, literal, range) in candidates {
-            let init = literal.map_or(smelt_hir::MutableGlobalInit::Pending, smelt_hir::MutableGlobalInit::Literal);
+            let bound_in_a_block = stores.plain.get(name).and_then(|bindings| bindings.first()).is_some_and(|first| first.range() != range);
+            let init = literal.filter(|_| !bound_in_a_block).map_or(smelt_hir::MutableGlobalInit::Pending, smelt_hir::MutableGlobalInit::Literal);
             let span = self.span(range);
             let name_sym = self.intern_name(name);
             let item = self.ctx.krate.push_item(Item::MutableGlobal(smelt_hir::MutableGlobalItem {
@@ -200,7 +205,7 @@ impl ModuleBuilder<'_> {
             self.items.insert(name.to_owned(), item);
             self.exports.insert(name.to_owned(), item);
             hir_module.items.push(item);
-            self.module_variables.insert(name.to_owned(), ModuleVariable { item, reached: false });
+            self.module_variables.insert(name.to_owned(), ModuleVariable { item, reached: false, bound_in_a_block });
         }
     }
 
@@ -472,7 +477,9 @@ impl ModuleBuilder<'_> {
     ///
     /// The module body's first assignment of a global with a pending
     /// initializer becomes that initializer, touched here so it runs in source
-    /// order; every other write stores with `GlobalSet`.
+    /// order; every other write stores with `GlobalSet`. The first one in a
+    /// block (`for n in ns: made = Made(n)`) may run again or not at all, so
+    /// it stores too, and the initializer is what reading the name unbound does.
     #[expect(clippy::too_many_arguments, reason = "the binding, its value and where the write goes")]
     fn module_variable_assign(
         &mut self,
@@ -493,11 +500,16 @@ impl ModuleBuilder<'_> {
             if let Some(variable) = self.module_variables.get_mut(name) {
                 variable.reached = true;
             }
-            if !pending {
+            if self.module_variables.get(name).is_some_and(|variable| variable.bound_in_a_block) {
+                if let Err(error) = self.unbound_initializer(name, item, ty, stmt_range) {
+                    return Some(Err(error));
+                }
+            } else if !pending {
                 // The literal initializer already is the value.
                 return Some(Ok(()));
+            } else {
+                return Some(self.module_variable_initializer(name, item, ty, value, span, body, block));
             }
-            return Some(self.module_variable_initializer(name, item, ty, value, span, body, block));
         }
         let stored = match self.expression_with_hint(value, body, Some(ty)) {
             Ok(stored) => stored,
@@ -524,6 +536,30 @@ impl ModuleBuilder<'_> {
         let mut init_body = Body::new(None, span);
         let lowered = self.with_fn_scope(FnKind::Sync, |this| this.expression_with_hint(value, &mut init_body, Some(ty)))?;
         init_body.push_stmt(HirStmt::Return(Some(lowered)));
+        self.set_initializer(name, item, ty, init_body);
+        let unit = self.intern_type(Type::UNDEFINED);
+        let touch = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty: unit, span });
+        body.push_stmt_to_block(block, HirStmt::Expr(touch));
+        Ok(())
+    }
+
+    /// Give a global no statement initializes the initializer that raises
+    /// `NameError`: it runs when the name is read before any store.
+    fn unbound_initializer(&mut self, name: &str, item: ItemId, ty: TypeId, range: TextRange) -> Result<(), SmeltError> {
+        let mut init_body = Body::new(None, self.span(range));
+        let raise = synthesized_statements(&format!("raise NameError(\"name '{name}' is not defined\")"), range);
+        self.with_fn_scope(FnKind::Sync, |this| raise.iter().try_for_each(|stmt| this.statement(stmt, &mut init_body)))?;
+        self.set_initializer(name, item, ty, init_body);
+        Ok(())
+    }
+
+    /// Make `init_body`, which returns a `ty`, the lazy initializer of the
+    /// global `item`.
+    fn set_initializer(&mut self, name: &str, item: ItemId, ty: TypeId, init_body: Body) {
+        let span = match self.item_ref(item) {
+            Item::MutableGlobal(global) => global.span,
+            _ => return,
+        };
         let body_id = self.ctx.krate.push_body(init_body);
         let init_name = self.intern_synthesized_name(&format!("smelt_global_init${name}${}", item.0));
         let init_item = self.ctx.krate.push_item(Item::Function(Function {
@@ -546,10 +582,6 @@ impl ModuleBuilder<'_> {
             global.init = smelt_hir::MutableGlobalInit::Initializer(init_item);
         }
         self.pending_module_items.push(init_item);
-        let unit = self.intern_type(Type::UNDEFINED);
-        let touch = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty: unit, span });
-        body.push_stmt_to_block(block, HirStmt::Expr(touch));
-        Ok(())
     }
 
     /// Lower `NAME op= value` on a module global written from here, or `None`.
