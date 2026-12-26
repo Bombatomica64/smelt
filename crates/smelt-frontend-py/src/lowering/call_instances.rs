@@ -285,8 +285,11 @@ impl ModuleBuilder<'_> {
         if let Some(answered) = self.unpacked_call(call, body, type_hint)? {
             return Ok(Some(answered));
         }
-        let named = if let Expr::Call(inner) = call.func.as_ref() { inner } else { call };
-        if self.called_generic(named).is_none() {
+        let is_generic = match call.func.as_ref() {
+            Expr::Call(inner) => self.answering_call(inner, body).is_some(),
+            _ => self.called_generic(call).is_some(),
+        };
+        if !is_generic {
             let Some(rewritten) = self.call_by_argument_types(call, body)? else {
                 return Ok(None);
             };
@@ -313,10 +316,11 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<Option<ruff_python_ast::ExprCall>, SmeltError> {
         let mut rewritten = call.clone();
-        if let Expr::Call(inner) = call.func.as_ref() {
-            let Some(function) = self.called_generic(inner) else {
+        if let Expr::Call(answering) = call.func.as_ref() {
+            let Some((function, answered)) = self.answering_call(answering, body) else {
                 return Ok(None);
             };
+            let inner = &answered;
             let (Some((takes, _)), [_, ..]) = (function.returns.as_deref().and_then(callable_parts), call.arguments.args.as_ref()) else {
                 return Ok(None);
             };
@@ -336,6 +340,10 @@ impl ModuleBuilder<'_> {
             }
             let mut solution = CallSolution::default();
             for (annotation, arg) in listed.elts.iter().zip(rewritten.arguments.args.iter_mut()) {
+                if let Some(ty) = self.passed_lambda_type(arg, annotation, (&function, inner), body) {
+                    self.unify_annotation(annotation, (ty, self.packed_of(ty, &[], None)), (None, &open), &mut solution);
+                    continue;
+                }
                 self.solve_from(annotation, arg, (&function, &open), &mut solution, (held, block, body))?;
             }
             let name = self.function_instance(&function, &solution)?;
@@ -456,6 +464,55 @@ impl ModuleBuilder<'_> {
     /// The generic function of this module that `call` names.
     fn called_generic(&self, call: &ruff_python_ast::ExprCall) -> Option<std::rc::Rc<StmtFunctionDef>> {
         self.called_function(call).filter(|function| !self.function_type_param_names(function).is_empty())
+    }
+
+    /// The type of the lambda `arg`, passed for a parameter annotated
+    /// `annotation` of what the call `inner` of `function` answers: that call
+    /// says what the lambda takes.
+    fn passed_lambda_type(&mut self, arg: &Expr, annotation: &Expr, (function, inner): (&StmtFunctionDef, &ruff_python_ast::ExprCall), body: &mut Body) -> Option<TypeId> {
+        let (Expr::Lambda(lambda), (Expr::List(listed), _)) = (arg, callable_parts(annotation)?) else {
+            return None;
+        };
+        let given = given_arguments(function, inner)?;
+        let params = self.function_type_param_names(function);
+        let mut evidence = Instantiation::new(params.iter().map(|name| self.intern_name(name)).collect());
+        for argument in &given {
+            let declared = self.with_type_params(params.clone(), |this| this.annotation_to_hir(&argument.annotation)).ok();
+            if let (Some(ty), Some(supplied)) = (declared, self.argument_type(argument, body)) {
+                self.collect_open_evidence((ty, supplied), self.span(inner.range()), &mut evidence);
+            }
+        }
+        self.solve_type_evidence(&mut evidence);
+        let mut takes = Vec::new();
+        for written in &listed.elts {
+            let declared = self.with_type_params(params.clone(), |this| this.annotation_to_hir(written)).ok()?;
+            takes.push(self.instantiate(declared, &evidence));
+        }
+        let enclosing = std::mem::replace(&mut self.purpose, LoweringPurpose::Type);
+        let closure = self.lambda_closure(lambda, &takes, None, body);
+        self.purpose = enclosing;
+        Some(Self::expr_ty(body, closure.ok()?.expr))
+    }
+
+    /// The generic function that `call`, itself called, runs, and the call of
+    /// it: of a method (`bus.tagged(7)(f)`) that answers a function of a type
+    /// parameter which only its own call gives, the method as a function.
+    fn answering_call(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Option<(std::rc::Rc<StmtFunctionDef>, ruff_python_ast::ExprCall)> {
+        if let Some(function) = self.called_generic(call) {
+            return Some((function, call.clone()));
+        }
+        let (method, direct) = self.called_method(call, body)?;
+        self.answers_open_callable(&method).then(|| (std::rc::Rc::new(method), direct))
+    }
+
+    /// Whether `function` answers a callable that takes a type parameter which
+    /// none of its own parameters mentions.
+    fn answers_open_callable(&self, function: &StmtFunctionDef) -> bool {
+        let Some((takes, _)) = function.returns.as_deref().and_then(callable_parts) else {
+            return false;
+        };
+        let is_given = |param: &str| function.parameters.iter().filter_map(|given| given.annotation()).any(|annotation| mentions_one_of(annotation, [param]));
+        self.function_type_param_names(function).iter().any(|param| mentions_one_of(takes, [param.as_str()]) && !is_given(param))
     }
 
     /// Add to `solution` what the argument `arg` of a parameter annotated

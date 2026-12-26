@@ -73,7 +73,7 @@ impl ModuleBuilder<'_> {
     /// ask for a copy of it.
     fn is_open_method(&self, function: &StmtFunctionDef) -> bool {
         let given = function.parameters.iter().skip(1).filter_map(|param| param.annotation());
-        self.has_overload_forms(function.name.as_str()) || !self.tuple_params_of(function).is_empty() || !self.fixed_type_params(function).is_empty() || given.into_iter().any(|annotation| self.is_open_annotation(annotation) || is_class_annotation(annotation))
+        self.has_overload_forms(function.name.as_str()) || self.answers_open_callable(function) || !self.tuple_params_of(function).is_empty() || !self.fixed_type_params(function).is_empty() || given.into_iter().any(|annotation| self.is_open_annotation(annotation) || is_class_annotation(annotation))
     }
 
     /// The method that `call` runs, as a function of its instance, and the call

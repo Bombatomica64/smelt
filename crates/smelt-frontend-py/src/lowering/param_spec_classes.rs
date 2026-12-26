@@ -214,6 +214,8 @@ impl ModuleBuilder<'_> {
         {
             return Ok(None);
         }
+        let given = self.by_position(call, position);
+        let call = given.as_ref().unwrap_or(call);
         let is_own = |keyword: &ruff_python_ast::Keyword| keyword.arg.as_ref().is_some_and(|name| names.iter().any(|own| own == name.as_str()));
         if let Some(other) = call.arguments.keywords.iter().find(|keyword| !is_own(keyword)) {
             return Err(SmeltError::unsupported(self.span(other.range), "a `ParamSpec`'s argument passed by keyword to a method is not supported yet; pass it by position"));
@@ -244,6 +246,58 @@ impl ModuleBuilder<'_> {
         }
         packed.arguments.args = args.into();
         Ok(Some(packed))
+    }
+
+    /// `call` of a member of a module's variable (`add(a=1, b=2)`) with the
+    /// arguments of the `ParamSpec` that it passes by name after the others, of
+    /// which `position` come first. `None` when it passes none, or their names
+    /// are not known.
+    fn by_position(&self, call: &ruff_python_ast::ExprCall, position: usize) -> Option<ruff_python_ast::ExprCall> {
+        let Expr::Attribute(attribute) = call.func.as_ref() else {
+            return None;
+        };
+        let receiver = dotted_name(&attribute.value)?;
+        let root = receiver.split('.').next().unwrap_or_default();
+        let names = self.packed_names.get(&receiver).filter(|_| !self.scope.locals.contains_key(root))?;
+        let mut ordered = call.clone();
+        let mut args = call.arguments.args.to_vec();
+        let first = args.len().checked_sub(position)?;
+        let mut keywords = call.arguments.keywords.to_vec();
+        if keywords.is_empty() {
+            return None;
+        }
+        for name in names.iter().skip(first) {
+            if keywords.is_empty() {
+                break;
+            }
+            let passed = keywords.iter().position(|keyword| keyword.arg.as_ref().is_some_and(|known| known.as_str() == name));
+            args.push(match passed {
+                Some(index) => keywords.remove(index).value,
+                // One left out has its default.
+                None => synthesized_expression("None", call.range())?,
+            });
+        }
+        ordered.arguments.args = args.into();
+        ordered.arguments.keywords = keywords.into();
+        Some(ordered)
+    }
+
+    /// Keep what `ty` says the parameters of each module variable's
+    /// `ParamSpec` are called.
+    fn collect_packed_names(&mut self, module: &ModModule) {
+        for stmt in &module.body {
+            let name = match stmt {
+                Stmt::Assign(assign) => match assign.targets.as_slice() {
+                    [Expr::Name(target)] => target.id.to_string(),
+                    _ => continue,
+                },
+                Stmt::FunctionDef(function) if !function.decorator_list.is_empty() => function.name.to_string(),
+                _ => continue,
+            };
+            if let Some(names) = self.resolved_types.module_binding_type_at(stmt.start()).and_then(spelled_parameter_names) {
+                self.packed_names.insert(name, names);
+            }
+        }
     }
 
     /// `call` of a member whose parameters are declared as `declared` and have

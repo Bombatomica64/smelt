@@ -145,6 +145,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// The classes generic over a `ParamSpec`, with its name
     /// (`lowering/param_spec_classes.rs`).
     spec_classes: std::collections::BTreeMap<String, String>,
+    /// What the parameters of a module variable's `ParamSpec` are called.
+    packed_names: HashMap<String, Vec<String>>,
     /// The names declared `P = ParamSpec("P")`.
     param_specs: std::collections::BTreeSet<String>,
     /// The `TypeVarTuple`s of the module (`lowering/tuple_parameters.rs`).
@@ -580,6 +582,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             callable_protocols: HashMap::new(),
             module_classes: HashMap::new(),
             spec_classes: std::collections::BTreeMap::new(),
+            packed_names: HashMap::new(),
             param_specs: std::collections::BTreeSet::new(),
             tuple_params: std::collections::BTreeSet::new(),
             tuple_classes: std::collections::BTreeMap::new(),
@@ -684,6 +687,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         let moved = with_nested_generics_moved(memoized.as_ref().unwrap_or(implemented));
         let undecorated = moved.as_ref().or(memoized.as_ref()).unwrap_or(implemented);
         self.collect_imported_definitions(parsed);
+        self.collect_packed_names(parsed);
         let unpacked = self.with_tuple_classes_written(undecorated);
         let itemized = unpacked.as_ref().unwrap_or(undecorated);
         let packed = self.with_spec_classes_packed(itemized);
