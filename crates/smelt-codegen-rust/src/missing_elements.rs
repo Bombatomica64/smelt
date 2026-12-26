@@ -43,6 +43,10 @@ use crate::{classify::SlotOwner, generic_bindings::visit_type_params, id_index};
 pub(crate) struct MissingElements {
     /// Each such function, directly or through one it calls.
     makers: HashSet<FuncId>,
+    /// The functions of them that leave an empty slot in a list by its length
+    /// (`items.length = n`, `new Array<T>(n)`, `delete items[i]`), directly or
+    /// through one they call.
+    gappers: HashSet<FuncId>,
     /// Each element type a list or dictionary may be read or left empty at,
     /// with the function that does.
     unfound: Vec<(FuncId, TypeId)>,
@@ -57,30 +61,23 @@ impl MissingElements {
             .iter()
             .map(|function| (function.id, Search::of(mir, &asserted, function)))
             .collect();
-        let mut found = Self {
-            makers: HashSet::new(),
+        Self {
+            makers: called_by(&searched, |search| search.makes),
+            gappers: called_by(&searched, |search| search.leaves_gap),
             unfound: searched
                 .iter()
                 .flat_map(|(id, search)| search.unfound.iter().map(|ty| (*id, *ty)))
                 .collect(),
-        };
-        loop {
-            let known = found.makers.len();
-            for (id, search) in &searched {
-                if found.reaches(search) {
-                    found.makers.insert(*id);
-                }
-            }
-            if found.makers.len() == known {
-                return found;
-            }
         }
     }
 
     /// Whether `function` may hold a missing value of a type parameter, any of
     /// them: a function that keeps one parameter for its text types the others.
-    pub(crate) fn held_by(&self, function: &MirFunction) -> bool {
-        self.makers.contains(&function.id)
+    pub(crate) fn held_by(&self, function: &MirFunction) -> HeldMissing {
+        HeldMissing {
+            any: self.makers.contains(&function.id),
+            gap: self.gappers.contains(&function.id),
+        }
     }
 
     /// The element types of which a missing value may be needed, each with the
@@ -88,14 +85,35 @@ impl MissingElements {
     pub(crate) fn unfound(&self) -> &[(FuncId, TypeId)] {
         &self.unfound
     }
+}
 
-    /// Whether the searched function makes a missing value or calls a maker.
-    fn reaches(&self, search: &Search<'_>) -> bool {
-        search.makes
-            || search
-                .calls
-                .iter()
-                .any(|callee| self.makers.contains(callee))
+/// The missing values of a type parameter a function may hold.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct HeldMissing {
+    /// Whether it may hold any.
+    pub(crate) any: bool,
+    /// Whether it may hold an empty slot of a list whose length was set, which
+    /// is there to be read as `undefined`.
+    pub(crate) gap: bool,
+}
+
+/// The searched functions that `does` holds of, and those that call one, to a
+/// fixpoint over the calls between functions.
+fn called_by(
+    searched: &[(FuncId, Search<'_>)],
+    does: impl Fn(&Search<'_>) -> bool,
+) -> HashSet<FuncId> {
+    let mut found: HashSet<FuncId> = HashSet::new();
+    loop {
+        let known = found.len();
+        for (id, search) in searched {
+            if does(search) || search.calls.iter().any(|callee| found.contains(callee)) {
+                found.insert(*id);
+            }
+        }
+        if found.len() == known {
+            return found;
+        }
     }
 }
 
@@ -108,6 +126,8 @@ struct Search<'mir> {
     asserted: &'mir AssertedOptionals,
     /// Whether it makes a missing value itself.
     makes: bool,
+    /// Whether it leaves an empty slot in a list by its length.
+    leaves_gap: bool,
     /// The functions whose missing value would reach it.
     calls: HashSet<FuncId>,
     /// The element types it needs a missing value of.
@@ -123,6 +143,7 @@ impl<'mir> Search<'mir> {
             mir,
             asserted,
             makes: false,
+            leaves_gap: false,
             calls: HashSet::new(),
             unfound: HashSet::new(),
             seen: HashSet::new(),
@@ -381,18 +402,22 @@ impl<'mir> Search<'mir> {
         self.makes |=
             self.stores_absence(body, value, dest) || self.literal_loses_absence(body, value, dest);
         // The list whose length is set, which may leave a gap at its end, or
-        // that a slot of is deleted.
+        // that a slot of is deleted: a local, or one inside a local.
         let sized = if let Rvalue::ListResize { list, .. } | Rvalue::ListVacate { list, .. } = value
         {
-            list.local()
+            if let Some(whole) = list.local() {
+                self.may_leave_unfound(body, whole);
+            }
+            crate::type_param_uses::base_local(list)
+        } else if let Rvalue::ListFromLength { .. } = value {
+            self.may_leave_unfound(body, dest);
+            Some(dest)
         } else {
-            matches!(value, Rvalue::ListFromLength { .. }).then_some(dest)
+            None
         };
-        if let Some(list) = sized {
-            self.may_leave_unfound(body, list);
-        }
-        self.makes |= sized.is_some_and(|list| self.local_mentions(body, list))
-            || (runs_unknown_code && self.local_mentions(body, dest));
+        let gap = sized.is_some_and(|list| self.local_mentions(body, list));
+        self.leaves_gap |= gap;
+        self.makes |= gap || (runs_unknown_code && self.local_mentions(body, dest));
     }
 
     /// The calls among the terminators.

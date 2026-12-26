@@ -660,3 +660,22 @@ fn a_callee_that_hands_back_its_parameter_does_not_return_a_fresh_list() {
     assert_eq!(class, ListLocalClass::Escaping);
     assert_eq!(reason, Some(EscapeReason::UnprovenDefinition));
 }
+
+#[test]
+fn a_callee_publishes_the_argument_it_keeps() {
+    // `count` reads the list and `grow` writes to it: both are done with it
+    // when they return. `keep` stores it, `pass` hands it to `keep`, and `give`
+    // returns it to its caller, who has it already.
+    let source = "const kept: number[][] = [];\n\
+                  export function count(values: number[]): number { return values.length; }\n\
+                  export function grow(values: number[]): void { values.push(1); }\n\
+                  export function keep(values: number[]): void { kept.push(values); }\n\
+                  export function pass(values: number[]): void { keep(values); }\n\
+                  export function give(values: number[]): number[] { return values; }\n";
+    let published = |name: &str| summary_of(source, name).argument_is_published(0, 1);
+    assert!(!published("count"));
+    assert!(!published("grow"));
+    assert!(published("keep"));
+    assert!(published("pass"));
+    assert!(!published("give"));
+}

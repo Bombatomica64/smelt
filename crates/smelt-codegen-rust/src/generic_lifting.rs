@@ -74,7 +74,12 @@ impl LiftingFacts {
     /// Whether `name` keys a map in `function` that the bounds of a lifted type
     /// parameter cannot support. One that keys a record carries its own bounds
     /// ([`crate::record_keys`]).
-    fn blocked_by_map_key(&self, mir: &Mir, function: &MirFunction, name: Symbol) -> bool {
+    pub(crate) fn blocked_by_map_key(
+        &self,
+        mir: &Mir,
+        function: &MirFunction,
+        name: Symbol,
+    ) -> bool {
         !self.record_keys.contains(name) && type_param_used_as_map_key(mir, function, name)
     }
 
@@ -82,513 +87,6 @@ impl LiftingFacts {
     pub(crate) fn missing(&self, mir: &Mir) -> &MissingElements {
         self.missing.get_or_init(|| MissingElements::of(mir))
     }
-}
-
-/// Return whether a free function's signature should emit real Rust generics.
-///
-/// This increment lowers a free function to real Rust generics
-/// (`fn identity<T>(x: T) -> T`) only when doing so is provably sound for Rust's
-/// type inference at every call site. Lifting is decided per type parameter
-/// (see [`liftable_type_params`]): a parameter that fails a per-parameter check
-/// erases alone while its siblings can still lift. Only the two function-wide
-/// gates — `called_with_erased_type_param_argument` and
-/// `callback_only_params_are_pinned_at_every_call_site` — erase every type
-/// parameter at once (all of them render as `SmeltUnknown`).
-///
-/// A type parameter is emitted as a real Rust generic only when EVERY condition
-/// below holds for it. A function emits real generics when at least one of its
-/// declared type parameters qualifies; any remaining type parameters stay erased:
-/// - **unconstrained** — a bounded parameter (`<D extends Date>`, `<O extends {
-///   ... }>`) still needs method/property dispatch through the erased boundary
-///   that this increment does not model;
-/// - **inferable from a plain value parameter** — the parameter must appear in a
-///   *direct* (non-callback) parameter position such as `T`, `T[]`, or
-///   `Option<T>`, so Rust can infer it from the argument. A type parameter used
-///   only in the return type (e.g. a type predicate `data is T`) or only inside
-///   a callback parameter cannot be inferred and would produce `E0283`.
-///
-/// A type parameter that appears inside a callback parameter can lift: both
-/// halves of a callback type render in the callee's own lexical scope, and
-/// call-site adapters render the callee's declared callback under the bindings
-/// that call site pinned.
-///
-/// Only a **direct, required, non-rest** `Type::Function` parameter, borrowed
-/// or owned, can carry a type parameter into the emitted signature and still
-/// have every call site render an argument that matches it. See
-/// [`callback_occurrences_are_liftable`] for the rule and for why each excluded
-/// shape is excluded.
-///
-/// `owned_callback_params` is the emitter's own ownership fixpoint
-/// (`emitter::compute_owned_callback_params`), threaded in rather than
-/// recomputed so the gate and the renderer cannot grow two different notions of
-/// "owned callback".
-pub(crate) fn function_emits_rust_generics(
-    mir: &Mir,
-    function: &MirFunction,
-    owned_callback_params: &HashSet<(FuncId, LocalId)>,
-    bounds: &BoundTraitPlan,
-    elision: &TypeParamElision,
-    facts: &LiftingFacts,
-) -> bool {
-    !liftable_type_params(mir, function, owned_callback_params, bounds, elision, facts).is_empty()
-}
-
-/// Whether every value whose type mentions `name` is only ever *moved* in this
-/// body — never inspected.
-///
-/// This asks MIR the question the body-cleanliness trial
-/// ([`FunctionEmitter::renders_real_generics`]) can only approximate. That trial
-/// records whether the render touched the erased carrier. That works while the
-/// decision is per-function, but it cannot say which type parameter a use came
-/// from, so under per-parameter lifting it cannot tell "erased because `K` did
-/// not lift" (correct) from "the lifted `T` leaked into an erased carrier"
-/// (broken). MIR gives that attribution for free:
-/// every operand names the local it reads, and that local carries a type.
-///
-/// The rule is inverted rather than enumerated. `Rvalue` has ~180 variants, and
-/// classifying each as parametric-or-not would be a large table that drifts as
-/// variants are added. But a value of an opaque type `T` supports exactly one
-/// operation — being moved — so it is enough to recognise the rvalues that
-/// relocate their operands and treat every other *read* of a `T`-typed operand
-/// as an inspection. Unlisted variants therefore fall through to "inspects",
-/// which is the safe direction: a new `Rvalue` cannot silently start erasing a
-/// lifted type parameter.
-pub(crate) fn type_param_only_moved(
-    mir: &Mir,
-    function: &MirFunction,
-    name: Symbol,
-    facts: &LiftingFacts,
-) -> bool {
-    let mut seen: HashSet<u32> = HashSet::new();
-    body_only_moves(
-        mir,
-        &function.locals,
-        &function.blocks,
-        name,
-        &mut seen,
-        &|| facts.missing(mir).held_by(function),
-    )
-}
-
-/// Walk one MIR body — a function's or a closure's — for inspections of `name`.
-///
-/// Split out of [`type_param_only_moved`] because a closure is a *separate* MIR
-/// body with its own locals and blocks, so walking `function.blocks` alone never
-/// sees inside one. es-toolkit's `flatten` is exactly that shape: the
-/// `Array.isArray(item)` that asks about a `T` lives in the inner recursive
-/// closure. (That particular question is now a scalar inspection answered on
-/// an erased copy, see [`crate::generic_inspection`]; a closure that compares
-/// or reads into a `T` still keeps the function erased.)
-///
-/// `seen` guards against a closure cycle; the ids are `ClosureId`'s inner value.
-/// `missing` answers whether the function may hold a missing value of a `T`
-/// ([`crate::missing_elements`]).
-fn body_only_moves(
-    mir: &Mir,
-    locals: &[LocalDecl],
-    blocks: &[BasicBlock],
-    name: Symbol,
-    seen: &mut HashSet<u32>,
-    missing: &dyn Fn() -> bool,
-) -> bool {
-    let local_mentions = |local: LocalId| -> bool {
-        let Ok(index) = id_index(local.0, "local index does not fit usize") else {
-            return false;
-        };
-        locals
-            .get(index)
-            .is_some_and(|decl| generic_bindings::type_param_occurs(mir, decl.ty, name))
-    };
-    let mentions = |operand: &Operand| -> bool {
-        let place = match operand {
-            Operand::Copy(place) | Operand::Move(place) => place,
-            Operand::Const(_) => return false,
-        };
-        // A projection is attributed to its base local's type, so reading
-        // `record[k]` out of a `SmeltRecord<String, SmeltList<T>>` counts as
-        // mentioning `T` even though the projected element may drop it. That
-        // over-approximates, which errs toward not lifting — the safe direction.
-        let base = match place {
-            Place::Local(local)
-            | Place::Field { base: local, .. }
-            | Place::Index { base: local, .. } => *local,
-            // A write into a mutable global's cell has no base local to
-            // attribute the mention to. The global's own type is fixed at its
-            // declaration and is not a lifting candidate, so this contributes
-            // no mention.
-            Place::Global { .. } => return false,
-        };
-        local_mentions(base)
-    };
-
-    // A place that projects a field or an index off a value whose type is the
-    // bare parameter itself (`obj[key]` with `obj: T`): the projection reads
-    // or writes INTO the `T`, which is a member lookup on the erased carrier
-    // and therefore an inspection wherever the place appears: an rvalue
-    // operand, an assignment target, or a terminator operand (`return
-    // obj[key]`, whose `Return` otherwise only moves). A projection off a
-    // container OF `T` (`items[i]` with `items: T[]`) reads the container and
-    // stays a move; see [`place_projects_into_type_param`].
-    let projects_into = |place: &Place| place_projects_into_type_param(mir, locals, place, name);
-    let operand_projects_into = |operand: &Operand| match operand {
-        Operand::Copy(place) | Operand::Move(place) => projects_into(place),
-        Operand::Const(_) => false,
-    };
-
-    let operand_is_erased = |operand: &Operand| -> bool {
-        // A projection reads out of its base local, whose type says whether
-        // the element is erased (an element of `unknown[]`).
-        let local = match operand.place() {
-            Some(
-                Place::Local(local)
-                | Place::Field { base: local, .. }
-                | Place::Index { base: local, .. },
-            ) => local,
-            // A global's cell is not a lifting candidate (see above), and a
-            // constant is no erased element.
-            Some(Place::Global { .. }) | None => return false,
-        };
-        id_index(local.0, "local index does not fit usize")
-            .ok()
-            .and_then(|index| locals.get(index))
-            .is_some_and(|decl| type_mentions_erasure(mir, decl.ty, name))
-    };
-    // Whether an operand is typed as an optional (`Option<..>`).
-    let operand_is_optional = |operand: &Operand| -> bool {
-        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = operand
-        else {
-            return false;
-        };
-        id_index(local.0, "local index does not fit usize")
-            .ok()
-            .and_then(|index| locals.get(index))
-            .is_some_and(|decl| matches!(mir.types.get(decl.ty), Some(Type::Optional(..))))
-    };
-    // Whether a compared operand's presence is all `== null` reads: an
-    // optional whose payload is not itself a bare type parameter (a bare `T`
-    // may hold `null`, which the comparison then inspects).
-    let payload_never_nullish = |operand: &Operand| -> bool {
-        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = operand
-        else {
-            return false;
-        };
-        let Some(decl) = id_index(local.0, "local index does not fit usize")
-            .ok()
-            .and_then(|index| locals.get(index))
-        else {
-            return false;
-        };
-        // Every optional layer (`T | null | undefined` is two).
-        let payload = smelt_hir::type_normalize::peel_optional(&mir.types, decl.ty).0;
-        !matches!(
-            mir.types.get(payload),
-            Some(Type::TypeParam { .. } | Type::Unknown | Type::Union(_)) | None
-        )
-    };
-    // Whether an operand's JavaScript truthiness is only its presence: an
-    // optional (or a plain value) of a payload that is always truthy (a list,
-    // set, map, record, class instance or function), so `!x` and a branch on
-    // `x` never read into a `T` it holds.
-    let truthiness_is_presence = |operand: &Operand| -> bool {
-        let (Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) = operand
-        else {
-            return false;
-        };
-        let Some(decl) = id_index(local.0, "local index does not fit usize")
-            .ok()
-            .and_then(|index| locals.get(index))
-        else {
-            return false;
-        };
-        // Every optional layer (`T | null | undefined` is two).
-        let payload = smelt_hir::type_normalize::peel_optional(&mir.types, decl.ty).0;
-        matches!(
-            mir.types.get(payload),
-            Some(
-                Type::List(_)
-                    | Type::Set(_)
-                    | Type::Dict(..)
-                    | Type::JsMap(..)
-                    | Type::Tuple(_)
-                    | Type::Class { .. }
-                    | Type::Function(_)
-            )
-        )
-    };
-    // A destination holding the erased carrier (`unknown`, `any[]`): storing
-    // a `T`-typed value there crosses `IntoSmeltUnknown`. Whether a container
-    // of `T` may cross without losing its shared storage is judged where the
-    // render is known (`FunctionEmitter::erased_seams_keep_identity`).
-    let destination_erased = |local: LocalId| -> bool {
-        id_index(local.0, "local index does not fit usize")
-            .ok()
-            .and_then(|index| locals.get(index))
-            .is_some_and(|decl| {
-                type_mentions_erasure(mir, decl.ty, name)
-                    && !generic_bindings::type_param_occurs(mir, decl.ty, name)
-            })
-    };
-    // Locals that only ever hold an absent value (`t = none`), the operand a
-    // lowered `x === undefined` compares against.
-    let mut absent_locals: HashSet<LocalId> = HashSet::new();
-    for block in blocks {
-        for statement in &block.statements {
-            if let Statement::Assign {
-                dest,
-                value: Rvalue::Use(operand),
-            } = statement
-                && is_absent_constant(operand)
-            {
-                absent_locals.insert(*dest);
-            }
-        }
-    }
-    let inspected = crate::generic_inspection::InspectedBody::of(locals, blocks, missing);
-    for block in blocks {
-        for statement in &block.statements {
-            let value = match statement {
-                Statement::Assign { value, .. } => value,
-                Statement::AssignPlace { place, value } => {
-                    // `obj[key] = v` with `obj: T` writes into the `T`.
-                    if projects_into(place) {
-                        return false;
-                    }
-                    value
-                }
-                // A fused entry update and a fresh per-iteration binding cell
-                // write no value a `T` projection could read.
-                Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => continue,
-            };
-            let mut projected = false;
-            value.reads(|operand| projected |= operand_projects_into(operand));
-            if projected {
-                return false;
-            }
-            // `x?.name` / `x?.[k]` with `x: T` or `x?: T` reads a member off
-            // the `T` as a projected place does; the optional chain only
-            // lowers to its own rvalue instead of a `Place::Field`.
-            if let Rvalue::OptionalField { receiver, .. } | Rvalue::OptionalIndex { receiver, .. } =
-                value
-                && crate::generic_inspection::operand_is_bare_type_param(
-                    mir, locals, receiver, name,
-                )
-            {
-                return false;
-            }
-            // Filling a slot with the absent value carries no `T` at all.
-            if let Rvalue::Use(operand) = value
-                && is_absent_constant(operand)
-            {
-                continue;
-            }
-            // A closure body is part of the enclosing body's dataflow: whatever
-            // it does to a captured `T` decides whether that `T` can stay
-            // opaque. Recurse before the opacity rules below, which treat
-            // `Rvalue::Closure` itself as a move of its captures.
-            if let Rvalue::Closure { id, .. } = value
-                && seen.insert(id.0)
-                && let Some(closure) = mir.closures.iter().find(|candidate| candidate.id == *id)
-                && !body_only_moves(mir, &closure.locals, &closure.blocks, name, seen, missing)
-            {
-                return false;
-            }
-            // `x ?? fallback` on a value that is not an optional asks whether
-            // the value ITSELF is nullish. A `T` answers through
-            // `IntoSmeltUnknown::smelt_is_nullish`, a method of the bound every
-            // lifted parameter carries, and moves whole; any other value that
-            // holds a `T` is read into. An optional's coalesce reads its
-            // presence and stays a move.
-            if let Rvalue::OptionalCoalesce { optional, .. } = value
-                && mentions(optional)
-                && !operand_is_optional(optional)
-                && !crate::place_types::operand_ty(mir, locals, optional)
-                    .is_some_and(|ty| matches!(mir.types.get(ty), Some(Type::TypeParam { .. })))
-            {
-                return false;
-            }
-            // `JSON.stringify(x)` with `x: T` hands the `T` to the JSON writer
-            // through `IntoSmeltUnknown::smelt_json_write` (`crate::json_typed`),
-            // a method of the bound every lifted parameter carries: it
-            // monomorphizes to the typed writer at a typed `T` and to the
-            // erased one at `SmeltUnknown`, and its text is the same either
-            // way. That is the erased-callee boundary, not an inspection of
-            // `T`. A replacer is written against erased values; one whose own
-            // type mentions `T` (a `(key, value: T) => ..` callback) is left
-            // to the general rule below.
-            if let Rvalue::JsonStringify { replacer, .. } = value
-                && !replacer.as_ref().is_some_and(mentions)
-            {
-                continue;
-            }
-            // A `T` handed to a callback that reads it as a container of
-            // `T` is reinterpreted, not moved.
-            if crate::generic_inspection::reinterprets_type_param(mir, locals, value, name) {
-                return false;
-            }
-            // A `T` narrowed to a function and taken into a callable slot is
-            // taken apart, not moved.
-            if let Statement::Assign { dest, .. } = statement
-                && crate::generic_inspection::recovers_callable(mir, locals, *dest, value, name)
-            {
-                return false;
-            }
-            // A question answered from an erased copy of one bare `T` value
-            // (`x == null`, `typeof x`, `!x`): the copy is only read, so `T`
-            // itself stays opaque (`crate::generic_inspection`).
-            if crate::generic_inspection::is_scalar_inspection(mir, locals, value, name, &inspected)
-            {
-                continue;
-            }
-            // An operation ON a bare `T` value reads into the `T`: `u.length`
-            // once `typeof u === "string"` narrowed it, `f.bind({})` once
-            // `typeof f === "function"` did. Only the erased carrier answers
-            // it; the whitelist's entries leave `T` opaque because their
-            // subject is a container or a callback holding `T`.
-            // Every op-table receiver counts (`value.entries()` once
-            // `Array.isArray(value)` narrowed it lowers to a list projection
-            // of the bare `T`); its erased result must not pass it off as a
-            // hand-off into an erased slot below.
-            let is_bare = |subject: &Operand| {
-                crate::generic_inspection::operand_is_bare_type_param(mir, locals, subject, name)
-            };
-            let operates_on_bare = operation_subject(value).is_some_and(is_bare)
-                || smelt_mir::list_escape::rvalue_receiver_operands(value)
-                    .into_iter()
-                    .any(is_bare);
-            // A literal built straight into a bare `T` slot (the `value: T` a
-            // union arm's `{ value: ["none"] }` was lowered against) is a
-            // concrete value claimed to be a `T`, not a container of `T`.
-            let builds_bare = matches!(value, Rvalue::List(_) | Rvalue::Tuple(_) | Rvalue::Dict(_))
-                && statement_destination_is_bare(mir, locals, statement, name);
-            // The primitive of a value holding a `T` leaves in an erased slot,
-            // which is no hand-off either: a missing `T` has none to give.
-            let converts = matches!(value, Rvalue::PrimitiveCast { op, operand }
-                if op.converts_objects() && mentions(operand));
-            if operates_on_bare || builds_bare || converts {
-                return false;
-            }
-            if rvalue_preserves_opacity(value)
-                || is_absence_test(value, &absent_locals, &payload_never_nullish)
-                || matches!(
-                    value,
-                    Rvalue::Unary { op: smelt_hir::UnaryOp::Not, operand }
-                        if truthiness_is_presence(operand)
-                )
-            {
-                continue;
-            }
-            // A member read or method call through the parameter's bound
-            // dispatches through its generated trait, which is an operation a
-            // lifted bounded `T` supports; only its arguments can inspect.
-            let through_bound = if let Rvalue::BoundMethod { receiver, .. }
-            | Rvalue::BoundField { receiver, .. } = value
-            {
-                Some(receiver)
-            } else {
-                None
-            };
-            let mut reads_t = false;
-            value.reads(|operand| {
-                if through_bound.is_some_and(|receiver| std::ptr::eq(receiver, operand)) {
-                    return;
-                }
-                if mentions(operand) {
-                    reads_t = true;
-                }
-            });
-            // A `T`-typed destination is evidence of relocation ONLY when the
-            // value being stored is itself `T`-typed: `item = arr[i]` moves a
-            // `T` out of a `SmeltList<T>`, and some operand carries it. When the
-            // destination is `T` but nothing read was, the slot is being filled
-            // from somewhere else — an erased helper, a defaulted constant — and
-            // that is a leak, not a move.
-            if statement_destination_mentions(statement, &local_mentions) {
-                if reads_t {
-                    continue;
-                }
-                // A `T` slot filled from an ERASED value is a checked recovery
-                // (`SmeltFromUnknown`, which every lifted parameter carries):
-                // `unknown_cast` of an erased element `as T[]`, or an erased
-                // callable adapted to a `T`-typed signature. Only a slot filled
-                // from a concrete value of another type, or from nothing, leaks.
-                let mut reads_erased = false;
-                value.reads(|operand| reads_erased |= operand_is_erased(operand));
-                if reads_erased {
-                    continue;
-                }
-                return false;
-            }
-            // A `T` value stored into an ERASED destination (an `unknown`
-            // slot, an `any[]` rest) crosses the `IntoSmeltUnknown` boundary
-            // every lifted parameter carries: an adapter at that statement,
-            // not an inspection of `T`.
-            if reads_t && !statement_destination_is_erased(statement, &destination_erased) {
-                return false;
-            }
-        }
-        // A terminator operand that projects into a `T` inspects it, whatever
-        // the terminator then does with the member: `return obj[key]` moves
-        // the MEMBER out, but reading it is a lookup on `obj`.
-        if let Some(terminator) = &block.terminator {
-            let mut projected = false;
-            terminator.reads(|operand| projected |= operand_projects_into(operand));
-            if projected {
-                return false;
-            }
-        }
-        // Branching on a `T` needs JavaScript truthiness or an equality an
-        // opaque `T` cannot answer. A `Return` of a whole local is a move and
-        // stays off this list.
-        if let Some(
-            Terminator::Switch { cond: probe, .. }
-            | Terminator::Match {
-                scrutinee: probe, ..
-            },
-        ) = &block.terminator
-            && mentions(probe)
-            && !truthiness_is_presence(probe)
-            // `if (x)` on a bare `T` branches on the truthiness of its erased
-            // copy (`crate::generic_inspection`).
-            && !crate::generic_inspection::operand_is_bare_type_param(mir, locals, probe, name)
-        {
-            return false;
-        }
-        // Calling a bare `T` value (`value()` once `typeof value ===
-        // "function"` narrowed it) takes the function out of it, and an
-        // operation on one inside a `try` is a call of its own.
-        if let Some(Terminator::Call { callee, .. }) = &block.terminator {
-            let subject = match callee {
-                smelt_mir::Callee::Indirect(operand) => Some(operand),
-                smelt_mir::Callee::Op(op, _) => operation_subject(op),
-                smelt_mir::Callee::Static(_, _)
-                | smelt_mir::Callee::Builtin(_)
-                | smelt_mir::Callee::BaseInit(_) => None,
-            };
-            if subject.is_some_and(|operand| {
-                crate::generic_inspection::operand_is_bare_type_param(mir, locals, operand, name)
-            }) {
-                return false;
-            }
-        }
-        // A call binds its result into `dest`. If that slot is `T`-typed, the
-        // callee has to be producing a `T`, and the only evidence available here
-        // is that some argument carried one in. Calls are terminators, so the
-        // statement walk above cannot see them.
-        if let Some(Terminator::Call {
-            callee, args, dest, ..
-        }) = &block.terminator
-            && local_mentions(*dest)
-        {
-            let mut mentioned = args.iter().any(&mentions);
-            if let smelt_mir::Callee::Op(op, _) = callee {
-                op.reads(|operand| mentioned |= mentions(operand));
-            }
-            if !mentioned {
-                return false;
-            }
-        }
-    }
-    true
 }
 
 /// Whether `place` projects a field or an index off a local whose type is the
@@ -600,7 +98,7 @@ fn body_only_moves(
 /// lift `name`. Type-preservation requirement: the rule looks at the BASE
 /// local's own type only, so `items[i]` with `items: T[]` (a container read
 /// that yields a `T`) is not affected and keeps its `T`.
-fn place_projects_into_type_param(
+pub(crate) fn place_projects_into_type_param(
     mir: &Mir,
     locals: &[LocalDecl],
     place: &Place,
@@ -623,44 +121,11 @@ fn place_projects_into_type_param(
 }
 
 /// Whether `operand` is the absent value (`none`, `undefined`).
-const fn is_absent_constant(operand: &Operand) -> bool {
+pub(crate) const fn is_absent_constant(operand: &Operand) -> bool {
     matches!(
         operand,
         Operand::Const(smelt_mir::Constant::None | smelt_mir::Constant::Undefined)
     )
-}
-
-/// Whether `rvalue` compares a value with `null`/`undefined` (`x == null`,
-/// `x === undefined`, directly or through a local holding only the absent
-/// value) whose other side is an optional of a payload that cannot itself be
-/// nullish: it reads only whether the optional is present, never into the
-/// `T` it may hold.
-fn is_absence_test(
-    rvalue: &Rvalue,
-    absent_locals: &HashSet<LocalId>,
-    payload_never_nullish: &impl Fn(&Operand) -> bool,
-) -> bool {
-    let Rvalue::Binary { op, lhs, rhs } = rvalue else {
-        return false;
-    };
-    let absent = |operand: &Operand| {
-        is_absent_constant(operand)
-            || matches!(
-                operand,
-                Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))
-                    if absent_locals.contains(local)
-            )
-    };
-    matches!(
-        op,
-        smelt_hir::BinOp::Eq
-            | smelt_hir::BinOp::NotEq
-            | smelt_hir::BinOp::StrictEq
-            | smelt_hir::BinOp::StrictNotEq
-            | smelt_hir::BinOp::JsStrictEq
-            | smelt_hir::BinOp::JsStrictNotEq
-    ) && ((absent(lhs) && payload_never_nullish(rhs))
-        || (absent(rhs) && payload_never_nullish(lhs)))
 }
 
 /// Whether `ty` is the erased carrier itself (`unknown`, `any`), possibly
@@ -690,11 +155,12 @@ pub(crate) fn type_mentions_unknown(mir: &Mir, ty: TypeId) -> bool {
     false
 }
 
-/// Whether `ty` holds the erased carrier anywhere inside it, or a type
+/// Whether `ty` holds the erased carrier anywhere inside it, a Python value of
+/// no static type (a `T` enters one through its bound too), or a type
 /// parameter other than `own` (another generic's parameter, as a generic
 /// function VALUE carries: it reaches this body through an adapter, never
 /// as `own`).
-fn type_mentions_erasure(mir: &Mir, ty: TypeId, own: Symbol) -> bool {
+pub(crate) fn type_mentions_erasure(mir: &Mir, ty: TypeId, own: Symbol) -> bool {
     let mut pending = vec![ty];
     let mut seen = HashSet::new();
     while let Some(current) = pending.pop() {
@@ -702,72 +168,13 @@ fn type_mentions_erasure(mir: &Mir, ty: TypeId, own: Symbol) -> bool {
             continue;
         }
         match mir.types.get(current) {
-            Some(Type::Unknown) => return true,
+            Some(Type::Unknown | Type::PyValue) => return true,
             Some(Type::TypeParam { name }) if *name != own => return true,
             Some(other) => pending.extend(other.children()),
             None => {}
         }
     }
     false
-}
-
-/// Whether a statement's destination local is erased (per `erased`), for
-/// [`body_only_moves`].
-fn statement_destination_is_erased(
-    statement: &Statement,
-    erased: &impl Fn(LocalId) -> bool,
-) -> bool {
-    let local = match statement {
-        Statement::Assign { dest, .. } => *dest,
-        Statement::AssignPlace { place, .. } => match place {
-            Place::Local(local)
-            | Place::Field { base: local, .. }
-            | Place::Index { base: local, .. } => *local,
-            Place::Global { .. } => return false,
-        },
-        Statement::DictEntryUpdate { base, .. } => *base,
-        Statement::StorageLive(_) => return false,
-    };
-    erased(local)
-}
-
-/// Whether a statement's destination local carries `name`, for
-/// [`body_only_moves`]. Takes the membership test as a closure so the same rule
-/// serves a function body and a closure body, which have different local tables.
-fn statement_destination_mentions(
-    statement: &Statement,
-    local_mentions: &impl Fn(LocalId) -> bool,
-) -> bool {
-    let local = match statement {
-        Statement::Assign { dest, .. } => *dest,
-        Statement::AssignPlace { place, .. } => match place {
-            Place::Local(local)
-            | Place::Field { base: local, .. }
-            | Place::Index { base: local, .. } => *local,
-            // No destination LOCAL: the destination is a `thread_local!` cell.
-            Place::Global { .. } => return false,
-        },
-        // The container the entry update writes through is its destination.
-        Statement::DictEntryUpdate { base, .. } => *base,
-        Statement::StorageLive(_) => return false,
-    };
-    local_mentions(local)
-}
-
-/// Whether a statement assigns a whole local typed as the bare type parameter
-/// `name`, or as an optional of it.
-fn statement_destination_is_bare(
-    mir: &Mir,
-    locals: &[LocalDecl],
-    statement: &Statement,
-    name: Symbol,
-) -> bool {
-    let place = match statement {
-        Statement::Assign { dest, .. } => Place::Local(*dest),
-        Statement::AssignPlace { place, .. } => place.clone(),
-        Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => return false,
-    };
-    crate::generic_inspection::operand_is_bare_type_param(mir, locals, &Operand::Copy(place), name)
 }
 
 /// The value a whitelisted operation ([`rvalue_preserves_opacity`]) acts ON,
@@ -777,7 +184,7 @@ fn statement_destination_is_bare(
     clippy::wildcard_enum_match_arm,
     reason = "only the operations rvalue_preserves_opacity lists have a subject"
 )]
-const fn operation_subject(rvalue: &Rvalue) -> Option<&Operand> {
+pub(crate) const fn operation_subject(rvalue: &Rvalue) -> Option<&Operand> {
     match rvalue {
         Rvalue::Len { operand }
         | Rvalue::IsEmpty { operand, .. }
@@ -796,7 +203,7 @@ const fn operation_subject(rvalue: &Rvalue) -> Option<&Operand> {
 
 /// Whether an rvalue only relocates its operands, leaving their types opaque.
 ///
-/// The whitelist for [`type_param_only_moved`]; see that function for why this
+/// The whitelist of [`crate::type_param_uses`]; see there for why this
 /// is a whitelist with a conservative default rather than a full classification
 /// of `Rvalue`. Every entry must be an operation that moves a value without
 /// reading into it: if the emitter renders it by calling a method on the value,
@@ -819,10 +226,15 @@ pub(crate) fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
         Rvalue::List(_)
             | Rvalue::Tuple(_)
             | Rvalue::ListPush { .. }
+            | Rvalue::ListInsert { .. }
             | Rvalue::DictEntryPush { .. }
             | Rvalue::ListExtend { .. }
             // Capturing into a closure environment.
             | Rvalue::Closure { .. }
+            // An allocation holds no `T` yet: a hole of it reads as the default
+            // of its element type, as a store past the end leaves one.
+            | Rvalue::ListFromLength { .. }
+            | Rvalue::ListWithCapacity { .. }
             // Container-level queries read the *container*, never an element, so
             // a `SmeltList<T>` operand leaves `T` opaque even though the result
             // (a length) drops it.
@@ -864,28 +276,31 @@ pub(crate) fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
         // off the list: its keys are hashed (a key of type `T` is read), and
         // its values reach the general destination rule.
         Rvalue::Dict(entries) if entries.is_empty()
-    )
+    ) || matches!(rvalue, Rvalue::Set(items) if items.is_empty())
 }
 
-/// The subset of a free function's source type parameters that can be emitted
-/// as real Rust generics, leaving the rest to erase.
+/// The type parameters of `function` that its signature and its call sites let
+/// be Rust generics. Whether the body keeps each one opaque is a separate
+/// question ([`crate::type_param_uses`]).
 ///
-/// The decision is per *parameter*: `groupBy<T, K extends PropertyKey>` keeps
-/// `T`, which is directly inferable from `arr`, even when `K` erases. 215 of
-/// es-toolkit's 800 generic exported functions carry a constrained parameter,
-/// so an all-or-nothing rule would erase a large amount of shape the signature
-/// can carry.
+/// A type parameter qualifies when EVERY condition below holds for it; the
+/// others erase alone and lower through the same path as those of an erased
+/// function. Two gates are function-wide and erase them all at once:
+/// `called_with_erased_type_param_argument` and
+/// `callback_only_params_are_pinned_at_every_call_site`.
+/// - **a bound that renders**: a constrained parameter needs a generated trait
+///   that every use and every call site can go through
+///   ([`bounded_type_param_liftable`]);
+/// - **an inference source**: it appears in a plain value parameter (`T`,
+///   `T[]`, `Option<T>`), in a callback emitted as `&F{n}`, or only in the
+///   return, where every call names it. A parameter nothing names is `E0283`;
+/// - **callbacks the renderer can express**
+///   ([`callback_occurrences_are_liftable`]).
 ///
-/// A constrained parameter is not liftable when the emitter has no rendering
-/// for its bound, and excludes only itself. Every parameter absent from this
-/// set lowers through the emitter's existing erasure path, which is the same
-/// path a fully-erased function takes, so a partially-lifted signature needs no
-/// new rendering.
-///
-/// The two function-level safety gates are unchanged and still all-or-nothing:
-/// if a call site passes an erased argument, or a callback-only parameter is
-/// unpinned at some call site, nothing lifts.
-pub(crate) fn liftable_type_params(
+/// `owned_callback_params` is the emitter's own ownership fixpoint
+/// (`emitter::compute_owned_callback_params`), threaded in so the gate and the
+/// renderer cannot grow two notions of "owned callback".
+pub(crate) fn signature_type_params(
     mir: &Mir,
     function: &MirFunction,
     owned_callback_params: &HashSet<(FuncId, LocalId)>,
@@ -922,7 +337,7 @@ pub(crate) fn liftable_type_params(
     let return_only = return_only_type_params(mir, function);
     let return_only_pinned = return_only.is_empty()
         || return_only_params_bound_at_every_call_site(mir, function, &return_only);
-    let base: HashSet<Symbol> = function
+    function
         .type_params
         .iter()
         .filter(|type_param| {
@@ -971,28 +386,6 @@ pub(crate) fn liftable_type_params(
                 && callback_occurrences_are_liftable(mir, function, owned_callback_params, name)
         })
         .map(|type_param| type_param.name)
-        .collect();
-
-    // The MIR opacity analysis governs PARTIAL lifts only.
-    //
-    // When every declared parameter clears the checks above, the function is one
-    // the pre-Increment-5 rule already lifted, and `renders_real_generics`'
-    // carrier trial decides it exactly as before — applying a second, stricter
-    // filter here could demote functions that are generic today, which is a
-    // regression this change has no business making.
-    //
-    // A partial lift is new ground: the trial cannot judge it (the parameters
-    // that did not lift put erased tokens in the body by design), so opacity is
-    // established per parameter from MIR instead. So is a lift with a parameter
-    // only an owned callback infers (see `lift_judged_by_mir_opacity`).
-    if !lift_judged_by_mir_opacity(mir, function, owned_callback_params, elision, &base) {
-        return base;
-    }
-    base.into_iter()
-        .filter(|name| {
-            type_param_only_moved(mir, function, *name, facts)
-                && !facts.blocked_by_map_key(mir, function, *name)
-        })
         .collect()
 }
 
@@ -1105,11 +498,10 @@ fn return_only_params_bound_at_every_call_site(
 }
 
 /// Why the type parameter `name` of `function` does not lift to a Rust
-/// generic: the first check of [`liftable_type_params`] it fails, as a stable
+/// generic: the first check of [`signature_type_params`] it fails, as a stable
 /// label for the `erased-generic` record's detail (the demotion-reason
-/// report). `None` when the gate itself lifts it, so a remaining demotion was
-/// decided by the body-cleanliness trial or a forwarding caller (the emitter
-/// names those). Mirrors [`liftable_type_params`] check for check; it never
+/// report). `None` when the gate itself lifts it, so a use in the body decided
+/// ([`crate::type_param_uses`]). Mirrors [`signature_type_params`] check for check; it never
 /// decides anything, so a drift between the two mislabels a record but cannot
 /// change emitted code.
 pub(crate) fn type_param_refusal(
@@ -1176,55 +568,7 @@ pub(crate) fn type_param_refusal(
     if !callback_occurrences_are_liftable(mir, function, owned_callback_params, name) {
         return Some("a callback position the renderer cannot express");
     }
-    // Every per-parameter check passed; a parameter still outside the lifted
-    // set fell to the partial-lift opacity filter.
-    let lifted = liftable_type_params(mir, function, owned_callback_params, bounds, elision, facts);
-    if !lifted.contains(&name) {
-        if facts.blocked_by_map_key(mir, function, name) {
-            return Some("partial lift: it keys a map");
-        }
-        return Some("partial lift: the body inspects a value of it");
-    }
     None
-}
-
-/// Whether every type parameter of `function` is only ever moved, copied or
-/// handed on in its body (closures included) and never keys a map: no
-/// operation reads into a `T` value, so the body renders with each `T` kept
-/// generic whatever else in it is erased.
-///
-/// The body-cleanliness trial ([`FunctionEmitter::renders_real_generics`])
-/// rejects a body that touches the erased carrier ANYWHERE, including a local
-/// whose type never mentions a type parameter (`result: any[]`, the erased
-/// answer of an erased callee). That erased every `T` of es-toolkit's
-/// `unzipWith` and `intersectionWith`, and with it every typed copy their
-/// `Array.from` calls make. This asks the attribution question the trial
-/// cannot: `T` stays opaque exactly when [`type_param_only_moved`] holds for
-/// it.
-///
-/// A parameter whose bound names no member (`T extends object`, `K extends
-/// PropertyKey`, see [`crate::bound_traits::constraint_names_no_member`])
-/// counts as unbounded here: a key-bounded value converts to a property key
-/// through its `SmeltToPropKey` bound. The record such a key indexes
-/// (`SmeltPropKeyRecord`) lives in the carrier's runtime tier, so the trial
-/// sees a carrier touch in every such body.
-///
-/// A parameter in `lifted` whose bound names members reads them through the
-/// bound's generated trait and nothing else (`bounded_type_param_liftable`), so
-/// a body that erases some other value (a caught error) says nothing about it.
-pub(crate) fn type_params_stay_opaque(
-    mir: &Mir,
-    function: &MirFunction,
-    lifted: &HashSet<Symbol>,
-    facts: &LiftingFacts,
-) -> bool {
-    !function.type_params.is_empty()
-        && function.type_params.iter().all(|type_param| {
-            (lifted.contains(&type_param.name)
-                || crate::bound_traits::constraint_names_no_member(mir, type_param.constraint))
-                && type_param_only_moved(mir, function, type_param.name, facts)
-                && !facts.blocked_by_map_key(mir, function, type_param.name)
-        })
 }
 
 /// Whether `name` is used as a map key anywhere in this function's locals.
@@ -1375,133 +719,6 @@ fn callback_only_params_are_pinned_at_every_call_site(
     true
 }
 
-/// Whether the type of a value parameter of `function` pins its type parameter
-/// `name`.
-fn spelled_by_a_parameter(
-    mir: &Mir,
-    function: &MirFunction,
-    elision: &TypeParamElision,
-    name: Symbol,
-) -> bool {
-    function.params.iter().any(|param| {
-        id_index(param.0, "local index does not fit usize")
-            .ok()
-            .and_then(|index| function.locals.get(index))
-            .is_some_and(|local| type_param_preserved_in_emitted_type(mir, elision, local.ty, name))
-    })
-}
-
-/// Whether `name`, a type parameter of `function`, is inferable ONLY through
-/// an owned callback (`Rc<dyn Fn(..)>`, [`type_param_inferable_through_callback`]):
-/// no value parameter spells it, and neither a borrowed `&F{n}` callback nor an
-/// argument-list callback infers it (`retry<T>(run: () => Promise<T>)`, the `R`
-/// of `mapAsync<T, R>(xs: T[], f: (x: T) => Promise<R>)`).
-///
-/// Such a parameter is judged like a partial lift, by MIR opacity, never by the
-/// carrier trial ([`lift_judged_by_mir_opacity`]): an owned callback that crosses
-/// an erased seam (`callback = limitAsync(callback, n)`, where `limitAsync` is
-/// erased) converts through `SmeltUnknown::Function` by design, which touches
-/// the carrier whatever the body does with the parameter's values. Before owned
-/// callbacks became an inference source that parameter did not lift, the lift
-/// was partial, and the trial never ran; judging the larger lift by the trial
-/// would demote the parameters that lifted before (`mapAsync`'s `T`).
-fn inferable_only_through_owned_callback(
-    mir: &Mir,
-    function: &MirFunction,
-    owned: &HashSet<(FuncId, LocalId)>,
-    elision: &TypeParamElision,
-    name: Symbol,
-) -> bool {
-    !spelled_by_a_parameter(mir, function, elision, name)
-        && callback_position_of(
-            mir,
-            function,
-            owned,
-            elision,
-            name,
-            CallbackShapes::Borrowed,
-        )
-        .is_none()
-        && !type_param_inferable_through_argument_list_callback(mir, function, owned, elision, name)
-        && callback_position_of(
-            mir,
-            function,
-            owned,
-            elision,
-            name,
-            CallbackShapes::BorrowedOrOwned,
-        )
-        .is_some()
-}
-
-/// Whether the only place `function` infers `name` from is a callback that takes
-/// the rest of its arguments as a list of a type parameter
-/// (`(...args: T[]) => R`).
-fn inferable_only_through_rest_callback(
-    mir: &Mir,
-    function: &MirFunction,
-    owned: &HashSet<(FuncId, LocalId)>,
-    elision: &TypeParamElision,
-    name: Symbol,
-) -> bool {
-    let ty_of = |param: &LocalId| {
-        let index = id_index(param.0, "local index does not fit usize").ok()?;
-        function.locals.get(index).map(|local| local.ty)
-    };
-    if spelled_by_a_parameter(mir, function, elision, name) {
-        return false;
-    }
-    let shapes = CallbackShapes::BorrowedOrOwned;
-    callback_position_of(mir, function, owned, elision, name, shapes)
-        .and_then(|index| function.params.get(index))
-        .and_then(ty_of)
-        .is_some_and(|ty| {
-            let Some(Type::Function(callback)) = mir.types.get(ty) else {
-                return false;
-            };
-            let rest = callback.rest.and_then(|slot| callback.params.get(slot));
-            matches!(
-                rest.and_then(|slot| mir.types.get(*slot)),
-                Some(Type::List(item))
-                    if matches!(mir.types.get(*item), Some(Type::TypeParam { .. }))
-            )
-        })
-}
-
-/// Whether the lift of `lifted`, the parameters of `function` the gate passed,
-/// is judged per parameter by MIR opacity rather than by the body-cleanliness
-/// trial: a partial lift (the parameters that did not lift put erased tokens in
-/// the body by design), one with a parameter only an owned callback infers
-/// ([`inferable_only_through_owned_callback`]) or one over a list of a type
-/// parameter ([`inferable_only_through_rest_callback`]: `R` of
-/// `(...args: T[]) => R`, which must not take `T` down with it when the body
-/// leaves holes in an `R[]`), or one with a parameter whose bound names no member (`T extends object`, `K extends PropertyKey`, see
-/// [`crate::bound_traits::constraint_names_no_member`]). That last one
-/// erased whole before such bounds lifted, so its OTHER parameters were
-/// already judged as a partial lift; the trial would now demote them all
-/// together whenever the bounded one is inspected (`obj[key]` on a
-/// `T extends object`). The gate
-/// ([`liftable_type_params`]) and the trial
-/// (`FunctionEmitter::renders_real_generics`) both ask this one predicate.
-pub(crate) fn lift_judged_by_mir_opacity(
-    mir: &Mir,
-    function: &MirFunction,
-    owned: &HashSet<(FuncId, LocalId)>,
-    elision: &TypeParamElision,
-    lifted: &HashSet<Symbol>,
-) -> bool {
-    lifted.len() < function.type_params.len()
-        || lifted.iter().any(|&name| {
-            inferable_only_through_owned_callback(mir, function, owned, elision, name)
-                || inferable_only_through_rest_callback(mir, function, owned, elision, name)
-        })
-        || function.type_params.iter().any(|param| {
-            param.constraint.is_some()
-                && lifted.contains(&param.name)
-                && crate::bound_traits::constraint_names_no_member(mir, param.constraint)
-        })
-}
-
 /// The type parameters of `function` that are argument lists: each types the
 /// rest slot of a function type in a parameter or the return of `function`.
 fn own_argument_lists(mir: &Mir, function: &MirFunction) -> Vec<Symbol> {
@@ -1580,7 +797,7 @@ fn constraint_admits_lift(
 ///    position, a type that implements the trait, the function's own `A`
 ///    (recursion), or a type parameter of the calling free function bounded
 ///    by the same bound. That last case lifts only if the caller's parameter
-///    lifts too, which `EmitContext::populate_generic_functions` enforces
+///    lifts too, which `EmitContext::decide_generics` enforces
 ///    crate-wide (see [`bound_forwarding_callers`]).
 ///
 /// Anything else keeps the erased fallback, so `D extends Date` (no class
@@ -1910,21 +1127,24 @@ fn body_uses_bound_only_through_trait(
 }
 
 /// The call sites that forward a calling free function's own type parameter
-/// into a bare bounded position of `function`: `(caller, caller's parameter)`
-/// pairs.
+/// into a bare bounded position of `function`: `(parameter, caller, caller's
+/// parameter)`.
 ///
 /// [`bounded_type_param_liftable`] accepts such an argument when the caller's
 /// parameter has the same bound, but the lifted signature is only callable
 /// with it while the CALLER's parameter is itself a real generic carrying the
-/// same trait. Whether it is depends on the caller's own trial, so
-/// `EmitContext::populate_generic_functions` demotes `function` whenever a
-/// caller listed here did not lift that parameter.
-pub(crate) fn bound_forwarding_callers(mir: &Mir, function: &MirFunction) -> Vec<(FuncId, Symbol)> {
+/// same trait. Whether it is depends on what the caller
+/// decides, so `EmitContext::decide_generics` erases the parameter whenever a
+/// caller listed here erases its own.
+pub(crate) fn bound_forwarding_callers(
+    mir: &Mir,
+    function: &MirFunction,
+) -> Vec<(Symbol, FuncId, Symbol)> {
     let bounded = crate::bound_traits::declared_bounds(mir, &function.type_params);
     if bounded.is_empty() {
         return Vec::new();
     }
-    let bare_positions: Vec<usize> = function
+    let bare_positions: Vec<(usize, Symbol)> = function
         .params
         .iter()
         .enumerate()
@@ -1933,8 +1153,12 @@ pub(crate) fn bound_forwarding_callers(mir: &Mir, function: &MirFunction) -> Vec
                 .locals
                 .get(id_index(param.0, "local index does not fit usize").ok()?)?
                 .ty;
-            matches!(mir.types.get(ty), Some(Type::TypeParam { name }) if bounded.contains_key(name))
-                .then_some(index)
+            match mir.types.get(ty) {
+                Some(Type::TypeParam { name }) if bounded.contains_key(name) => {
+                    Some((index, *name))
+                }
+                _ => None,
+            }
         })
         .collect();
     let mut found = Vec::new();
@@ -1954,7 +1178,7 @@ pub(crate) fn bound_forwarding_callers(mir: &Mir, function: &MirFunction) -> Vec
             if *target != function.id {
                 continue;
             }
-            for &position in &bare_positions {
+            for &(position, param) in &bare_positions {
                 if let Some(arg) = args.get(position)
                     && let Ok(arg_ty) = generic_bindings::operand_type(mir, caller, arg)
                     && let Some(Type::TypeParam { name }) = mir.types.get(arg_ty)
@@ -1963,7 +1187,7 @@ pub(crate) fn bound_forwarding_callers(mir: &Mir, function: &MirFunction) -> Vec
                         .iter()
                         .any(|declared| declared.name == *name)
                 {
-                    found.push((caller.id, *name));
+                    found.push((param, caller.id, *name));
                 }
             }
         }
@@ -2099,7 +1323,7 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
                 // A calling free function forwarding its OWN type parameter,
                 // bounded by the same class or interface as this position's,
                 // pins the parameter as long as the caller's parameter is a
-                // real generic too — which `populate_generic_functions`
+                // real generic too — which `decide_generics`
                 // enforces through `bound_forwarding_callers`.
                 if forwards_same_bound(mir, function, position, caller, arg) {
                     continue;
@@ -2840,12 +2064,10 @@ pub(crate) fn callback_generic_params(
     mir: &Mir,
     function: &MirFunction,
     owned: &HashSet<(FuncId, LocalId)>,
-    bounds: &BoundTraitPlan,
-    elision: &TypeParamElision,
-    facts: &LiftingFacts,
+    lifted: &HashSet<Symbol>,
     plan: &crate::names::RustNames,
 ) -> Result<Vec<(LocalId, String)>, EmitError> {
-    if !function_emits_rust_generics(mir, function, owned, bounds, elision, facts) {
+    if lifted.is_empty() {
         return Ok(Vec::new());
     }
     let mut taken: HashSet<String> = HashSet::new();
@@ -2893,16 +2115,13 @@ pub(crate) fn callback_generic_params(
 pub(crate) fn function_impl_generics_list(
     mir: &Mir,
     function: &MirFunction,
-    owned_callback_params: &HashSet<(FuncId, LocalId)>,
+    lifted: &HashSet<Symbol>,
     bounds: &BoundTraitPlan,
-    elision: &TypeParamElision,
     facts: &LiftingFacts,
     type_param_bounds: &str,
     key_bounds: &HashSet<(FuncId, Symbol)>,
 ) -> Result<Vec<String>, EmitError> {
-    let liftable =
-        liftable_type_params(mir, function, owned_callback_params, bounds, elision, facts);
-    if liftable.is_empty() {
+    if lifted.is_empty() {
         return Ok(Vec::new());
     }
     // Every lifted parameter carries the full bound set. Dropping halves of the
@@ -2918,10 +2137,10 @@ pub(crate) fn function_impl_generics_list(
     function
         .type_params
         .iter()
-        .filter(|param| liftable.contains(&param.name))
+        .filter(|param| lifted.contains(&param.name))
         .map(|param| {
             // A lifted bounded parameter also carries its bound's generated
-            // trait (`A: AnimalLike + ..`); `liftable_type_params` only lifts a
+            // trait (`A: AnimalLike + ..`); the gate only lifts a
             // constrained parameter whose bound has one.
             let bound_trait = if crate::bound_traits::constraint_is_date(mir, param.constraint) {
                 "DateLike + ".to_owned()

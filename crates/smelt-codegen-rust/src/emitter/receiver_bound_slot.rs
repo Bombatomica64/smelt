@@ -88,7 +88,6 @@ impl FunctionEmitter<'_> {
         // erasure calls it instead of inlining the class's whole erased view
         // into each slot (which multiplied a class with many callable fields
         // by its own erasure size, once per slot).
-        self.context.note_carrier_use();
         let erase = "::std::clone::Clone::clone(&smelt_bound_receiver).into_smelt_unknown()";
         let args = (0..slot_fn.params.len())
             .map(|index| format!("smelt_slot_arg_{index}"))

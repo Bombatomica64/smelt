@@ -141,8 +141,8 @@ impl FunctionEmitter<'_> {
         }
 
         // Whether this free function emits real Rust generics was decided once,
-        // crate-wide, by `EmitContext::populate_generic_functions` (signature
-        // safety + a body-cleanliness trial), and applied to this emitter's role
+        // crate-wide, by `EmitContext::decide_generics` (what the signature
+        // allows and the body's uses need), and applied to this emitter's role
         // by `emit` (`emit_role::crate_generic_decision`). Erasing the type
         // parameters when the function is NOT in that set makes the signature,
         // body, and every call site agree on the erased shape.
@@ -152,8 +152,8 @@ impl FunctionEmitter<'_> {
         let fn_params = self.param_decls_text(0)?;
         // A generic free function emits real Rust generics
         // (`fn identity<T: ..>(x: T) -> T`); the suffix is empty otherwise,
-        // including when the body-cleanliness trial forced a fall back to
-        // erasure (`OwnGenerics::Erased`). In that case the parameters and body
+        // including when the decision erases all of its type parameters
+        // (`OwnGenerics::Erased`). In that case the parameters and body
         // are already rendered as `SmeltUnknown`, so declaring `<T>` would leave
         // an unconstrained, uninferable type parameter on the signature.
         // Source type parameters first, then the generated
@@ -211,10 +211,6 @@ impl FunctionEmitter<'_> {
 
     /// Emit a free function's body (parameter preludes, block, and fallthrough
     /// return) without the signature or closing brace.
-    ///
-    /// Split out from [`FunctionEmitter::emit`] so a generic free function can
-    /// trial-render its body to decide whether real generics are safe (the body
-    /// must keep each type parameter opaque).
     pub(super) fn emit_body(&self, out: &mut String) -> Result<(), EmitError> {
         // A memoized function's store is an item of its own body
         // (`emitter/py_memo.rs`).
@@ -249,40 +245,6 @@ impl FunctionEmitter<'_> {
             self.emit_fallthrough_return(out)?;
         }
         Ok(())
-    }
-
-    /// Reset the per-emission scratch state so a function body can be rendered
-    /// again (the generic body-cleanliness trial renders the body once to decide
-    /// on generics, then the real emit renders it again).
-    ///
-    /// This is ALL the state a body render mutates; everything else on the
-    /// emitter is either fixed at construction (names, the local analyses, the
-    /// role) or a cache of a pure function of the MIR (termination, post
-    /// dominators, loop exits, the local write index) that stays valid.
-    ///
-    /// - the declared-locals set starts over with only the parameters
-    ///   pre-declared, matching [`FunctionEmitter::new`], or the re-rendered
-    ///   body would omit declarations;
-    /// - the deferred capture cells are re-recorded by the parameter preludes;
-    /// - the structural expansion stacks and the scope flags are empty/off
-    ///   between renders (their guards restore them; this also covers a render
-    ///   abandoned by an error);
-    /// - the control-flow state ([`flow_state::ControlFlowState`]) starts over.
-    pub(super) fn reset_body_emission_state(&self) {
-        {
-            let mut declared = self.declared_locals.borrow_mut();
-            declared.clear();
-            declared.extend(self.function.params.iter().copied());
-        }
-        self.deferred_capture_cells.borrow_mut().clear();
-        self.conversions
-            .record_conversion_stack
-            .borrow_mut()
-            .clear();
-        self.conversions.type_expansion_stack.borrow_mut().clear();
-        self.hoisted_module_item.set(false);
-        self.inherited_bound_suspended.set(false);
-        self.flow.reset();
     }
 
     /// Wraps a generator's rendered `body` in the `genawaiter` producer and the
@@ -743,7 +705,7 @@ impl FunctionEmitter<'_> {
     /// Same list a free function declares (its lifted type parameters, then
     /// the generated `F{n}: Fn(..) + ?Sized` callback bounds), under the same
     /// crate-wide decision: the method's own emission declares it when the
-    /// trial admitted the method, and so does every inherited copy of it.
+    /// crate admitted the method, and so does every inherited copy of it.
     pub(super) fn method_own_generics_text(&self) -> Result<String, EmitError> {
         if self.function.type_params.is_empty() {
             return Ok(String::new());

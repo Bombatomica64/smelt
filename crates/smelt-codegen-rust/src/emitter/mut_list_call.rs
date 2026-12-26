@@ -49,83 +49,23 @@ impl FunctionEmitter<'_> {
         ) {
             return self.member_mut_list_adapter(callee, call, dest_ty);
         }
-        if args.len() != function.params.len() {
-            return Ok(None);
-        }
         let rust_function_name = self.function_rust_name(function)?;
-        let emitted_params =
-            self.emitted_function_param_types(&self.emitted_signature_key(function)?)?;
-        // Resolve each argument's effective (emitted) target parameter type.
-        let target_tys = function
-            .params
-            .iter()
-            .enumerate()
-            .map(|(index, param)| {
-                let emitted = emitted_params
-                    .as_ref()
-                    .and_then(|params| params.get(index).copied());
-                match emitted {
-                    Some(ty) => Ok(ty),
-                    None => Ok(self.function_local_decl(function, *param)?.ty),
-                }
-            })
-            .collect::<Result<Vec<_>, EmitError>>()?;
-        // Detect which arguments need the convert-in-place mutable-list adapter.
-        // `callee_generics` is the set of type parameters the callee actually emits
-        // as real Rust generics; it is empty for an erased monomorphization, so
-        // the same set both renders the callee's parameter types and decides
-        // whether an argument monomorphizes them. It is an *emission scope*, not
-        // a call-site binding: `crate::generic_bindings` cannot express it, and
-        // the post-AST increment must not conflate the two.
-        let callee_generics = self.callee_free_function_type_params(function);
-        // This adapter renders callback arguments without a call-site binding map
-        // (see the `Type::Function` arm of the render loop below), so it can only
-        // handle callees whose callback parameters mention none of the type
-        // parameters the callee actually emits. When one does, decline the
-        // adapter and let the ordinary call path — which computes
-        // `decide_call_monomorphization` and threads those bindings into every
-        // callback renderer — emit the call instead.
-        if !callee_generics.is_empty()
-            && target_tys.iter().any(|&target_ty| {
-                matches!(self.mir.types.get(target_ty), Some(Type::Function(_)))
-                    && self.type_mentions_any(target_ty, &callee_generics)
-            })
-        {
+        let Some(WrittenLists {
+            target_tys,
+            generics: callee_generics,
+            pinned,
+            lists,
+        }) = self.written_lists(call)?
+        else {
             return Ok(None);
-        }
-        let caller_scope = self.current_function_type_params();
-        // The call's one instantiation. A call that pins none passes erased
-        // values, to a callee with Rust generics as to one without.
-        let pinned = self.call_monomorphization(call)?;
-        let nothing_spelled = HashSet::new();
-        let site = MutListSite {
-            function,
-            generics: &callee_generics,
-            emission: if pinned.is_some() {
-                &callee_generics
-            } else {
-                &nothing_spelled
-            },
-            pinned: pinned.as_ref(),
         };
-        let mut needs_adapter = false;
-        for (index, arg) in args.iter().enumerate() {
-            if self
-                .mut_list_adapter_arg(&site, index, arg, target_tys[index])?
-                .is_some()
-            {
-                needs_adapter = true;
-            }
-        }
-        if !needs_adapter {
-            return Ok(None);
-        }
-        let _boundary = self.context.carrier_boundary();
+        let caller_scope = self.current_function_type_params();
         let mut conversions = ListConversions::default();
         let mut rendered_args = Vec::with_capacity(args.len());
-        for (index, arg) in args.iter().enumerate() {
-            let target_ty = target_tys[index];
-            if let Some((place, kind)) = self.mut_list_adapter_arg(&site, index, arg, target_ty)? {
+        for (index, ((arg, written), target_ty)) in
+            args.iter().zip(lists).zip(target_tys).enumerate()
+        {
+            if let Some((place, kind)) = written {
                 let access = self.mut_list_place_access(&place)?;
                 let place_ty = self.place_ty(&place)?;
                 let temp = format!("smelt_mut_arg_{index}");
@@ -254,6 +194,118 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// The list arguments of `call`, a call of a free function, that the callee
+    /// writes with another element type than the caller stores; `None` when it
+    /// has none or its callbacks spell its own generics.
+    fn written_lists(&self, call: StaticCall<'_>) -> Result<Option<WrittenLists>, EmitError> {
+        let StaticCall { function, args, .. } = call;
+        if args.len() != function.params.len() {
+            return Ok(None);
+        }
+        let emitted_params =
+            self.emitted_function_param_types(&self.emitted_signature_key(function)?)?;
+        // Resolve each argument's effective (emitted) target parameter type.
+        let target_tys = function
+            .params
+            .iter()
+            .enumerate()
+            .map(|(index, param)| {
+                let emitted = emitted_params
+                    .as_ref()
+                    .and_then(|params| params.get(index).copied());
+                match emitted {
+                    Some(ty) => Ok(ty),
+                    None => Ok(self.function_local_decl(function, *param)?.ty),
+                }
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?;
+        // Detect which arguments need the convert-in-place mutable-list adapter.
+        // `callee_generics` is the set of type parameters the callee actually emits
+        // as real Rust generics; it is empty for an erased monomorphization, so
+        // the same set both renders the callee's parameter types and decides
+        // whether an argument monomorphizes them. It is an *emission scope*, not
+        // a call-site binding: `crate::generic_bindings` cannot express it, and
+        // the post-AST increment must not conflate the two.
+        let callee_generics = self.callee_free_function_type_params(function);
+        // This adapter renders callback arguments without a call-site binding map
+        // (see the `Type::Function` arm of the render loop below), so it can only
+        // handle callees whose callback parameters mention none of the type
+        // parameters the callee actually emits. When one does, decline the
+        // adapter and let the ordinary call path — which computes
+        // `decide_call_monomorphization` and threads those bindings into every
+        // callback renderer — emit the call instead.
+        if !callee_generics.is_empty()
+            && target_tys.iter().any(|&target_ty| {
+                matches!(self.mir.types.get(target_ty), Some(Type::Function(_)))
+                    && self.type_mentions_any(target_ty, &callee_generics)
+            })
+        {
+            return Ok(None);
+        }
+        // The call's one instantiation. A call that pins none passes erased
+        // values, to a callee with Rust generics as to one without.
+        let pinned = self.call_monomorphization(call)?;
+        let nothing_spelled = HashSet::new();
+        let site = MutListSite {
+            function,
+            generics: &callee_generics,
+            emission: if pinned.is_some() {
+                &callee_generics
+            } else {
+                &nothing_spelled
+            },
+            pinned: pinned.as_ref(),
+        };
+        let written = args
+            .iter()
+            .zip(&target_tys)
+            .enumerate()
+            .map(|(index, (arg, target_ty))| {
+                self.mut_list_adapter_arg(&site, index, arg, *target_ty)
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?;
+        if written.iter().all(Option::is_none) {
+            return Ok(None);
+        }
+        Ok(Some(WrittenLists {
+            target_tys,
+            lists: written,
+            pinned,
+            generics: callee_generics,
+        }))
+    }
+
+    /// The arguments of `call` that go through a list of the callee's element
+    /// type and are written back when it returns, by position. Everything the
+    /// callee did to that list is done to the caller's.
+    pub(super) fn written_back_arguments(
+        &self,
+        call: StaticCall<'_>,
+    ) -> Result<HashSet<usize>, EmitError> {
+        let function = call.function;
+        // A call that may throw is emitted without the adapter.
+        if function.can_throw && !function.is_generator {
+            return Ok(HashSet::new());
+        }
+        match function.origin {
+            HirOrigin::ClassMethod { .. } | HirOrigin::ClassStaticMethod { .. } => Ok(self
+                .member_written_lists(call)?
+                .into_iter()
+                .map(|(position, ..)| position.saturating_add(receivers_of(function)))
+                .collect()),
+            HirOrigin::Body(_) | HirOrigin::ClassConstructor { .. } => {
+                Ok(self.written_lists(call)?.map_or_default(|written| {
+                    written
+                        .lists
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, list)| list.is_some().then_some(index))
+                        .collect()
+                }))
+            }
+        }
+    }
+
     /// [`Self::static_call_mut_list_adapter`] for `call`, a call of a method or a
     /// static method.
     ///
@@ -265,11 +317,47 @@ impl FunctionEmitter<'_> {
         call: StaticCall<'_>,
         dest_ty: TypeId,
     ) -> Result<Option<RustExpr>, EmitError> {
-        // A method's receiver is its first argument and crosses on its own.
-        let receivers = usize::from(matches!(
-            call.function.origin,
-            HirOrigin::ClassMethod { .. }
-        ));
+        let lists = self.member_written_lists(call)?;
+        if lists.is_empty() {
+            return Ok(None);
+        }
+        // A method held in a field takes its arguments as a function value does.
+        if let HirOrigin::ClassMethod { method, .. } = call.function.origin
+            && let Some((receiver, rest)) = call.args.split_first()
+            && self
+                .call_virtual_function_field_expr(receiver, method, rest)?
+                .is_some()
+        {
+            return Ok(None);
+        }
+        let mut conversions = ListConversions::default();
+        let mut converted = Vec::with_capacity(lists.len());
+        for (position, target_ty, place, conversion) in &lists {
+            let temp = format!("smelt_mut_arg_{position}");
+            self.convert_list_argument(
+                (call.function, *target_ty),
+                (place, *conversion),
+                &temp,
+                &mut conversions,
+            )?;
+            converted.push((*position, RustExpr::loose(format!("&mut {temp}"))));
+        }
+        let invoked = self.member_call(call, converted)?.into_expression();
+        let result = RustExpr::path("smelt_mut_call_result");
+        let result_expr = self.call_result_at(&result, callee, call.args, dest_ty)?;
+        Ok(Some(
+            conversions.around(&invoked.into_string(), &result_expr),
+        ))
+    }
+
+    /// The list arguments of `call`, a call of a member, that it writes with
+    /// another element type than the caller stores: the position after the
+    /// receiver, the parameter's type, the caller's list and how it converts.
+    fn member_written_lists(
+        &self,
+        call: StaticCall<'_>,
+    ) -> Result<Vec<(usize, TypeId, Place, MutListArgKind)>, EmitError> {
+        let receivers = receivers_of(call.function);
         let own = HashSet::new();
         let mut lists = Vec::new();
         let kinds = self.call_arguments(call)?.kinds;
@@ -298,37 +386,7 @@ impl FunctionEmitter<'_> {
                 lists.push((position, *substituted_target_ty, place, conversion));
             }
         }
-        if lists.is_empty() {
-            return Ok(None);
-        }
-        // A method held in a field takes its arguments as a function value does.
-        if let HirOrigin::ClassMethod { method, .. } = call.function.origin
-            && let Some((receiver, rest)) = call.args.split_first()
-            && self
-                .call_virtual_function_field_expr(receiver, method, rest)?
-                .is_some()
-        {
-            return Ok(None);
-        }
-        let _boundary = self.context.carrier_boundary();
-        let mut conversions = ListConversions::default();
-        let mut converted = Vec::with_capacity(lists.len());
-        for (position, target_ty, place, conversion) in &lists {
-            let temp = format!("smelt_mut_arg_{position}");
-            self.convert_list_argument(
-                (call.function, *target_ty),
-                (place, *conversion),
-                &temp,
-                &mut conversions,
-            )?;
-            converted.push((*position, RustExpr::loose(format!("&mut {temp}"))));
-        }
-        let invoked = self.member_call(call, converted)?.into_expression();
-        let result = RustExpr::path("smelt_mut_call_result");
-        let result_expr = self.call_result_at(&result, callee, call.args, dest_ty)?;
-        Ok(Some(
-            conversions.around(&invoked.into_string(), &result_expr),
-        ))
+        Ok(lists)
     }
 
     /// Binds `temp` to the list at `place` with its elements as `target_ty`, the
@@ -640,6 +698,24 @@ impl ListConversions {
             result = result.delimited()
         ))
     }
+}
+
+/// How many leading arguments of a call of `function` are its receiver, which
+/// crosses on its own.
+fn receivers_of(function: &MirFunction) -> usize {
+    usize::from(matches!(function.origin, HirOrigin::ClassMethod { .. }))
+}
+
+/// The list arguments a call of a free function writes through a conversion.
+struct WrittenLists {
+    /// The type of each parameter in the emitted signature.
+    target_tys: Vec<TypeId>,
+    /// For each argument, the caller's list and how it converts, if it does.
+    lists: Vec<Option<(Place, MutListArgKind)>>,
+    /// What the call pins the callee's type parameters to.
+    pinned: Option<CallMonomorphization>,
+    /// The type parameters the callee emits as Rust generics.
+    generics: HashSet<Symbol>,
 }
 
 /// The call whose mutable-list arguments are being adapted.

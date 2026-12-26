@@ -87,8 +87,8 @@ GROUPS = {
          ["program_types", "classes", "class_proto", "classify", "derive_impls", "bound_traits", "base_init",
           "reference_storage", "reference_origin", "lazy_view", "erased_list_alias", "globals", "thrown",
           "cycle_collection"]),
-        ("Generics", "function_emits_rust_generics", CG + "generic_lifting.rs",
-         ["generic_bindings", "generic_lifting", "generic_elision", "type_substitution"]),
+        ("Generics", "signature_type_params", CG + "generic_lifting.rs",
+         ["generic_bindings", "generic_lifting", "type_param_uses", "strong_components", "generic_elision", "type_substitution"]),
         ("Unit tests", None, CG + "tests", ["tests"]),
     ],
     "smelt-mir": [

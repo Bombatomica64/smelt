@@ -291,7 +291,7 @@ impl ModuleBuilder<'_> {
     /// A function-typed element is not used either. A generic callee whose
     /// type parameter is reachable only through callbacks in a container
     /// (`cbs: ((inner: (v: T) => T) => T)[]`) stays erased in Rust
-    /// (`liftable_type_params`), and the call boundary has no adapter that
+    /// (`signature_type_params`), and the call boundary has no adapter that
     /// converts a list of concrete closures into erased ones. The literal then
     /// keeps the hint, as before this rule (the `g1_nest_vec_*` cases of the
     /// codegen shape grid).

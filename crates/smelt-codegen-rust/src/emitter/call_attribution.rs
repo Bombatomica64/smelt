@@ -12,7 +12,7 @@
 //! # What it reads
 //!
 //! Settled, optimized MIR and the crate-wide generic decision the emitter uses
-//! ([`super::plan::RepresentationPlan`]), so trial renders and the
+//! ([`super::plan::RepresentationPlan`]), so the
 //! rounds of the settle passes that were thrown away never appear. Every type
 //! is rendered by the emitter that renders it in the generated crate: a
 //! callee's slots in the callee's own scope, an argument in the caller's.
@@ -100,8 +100,8 @@ pub enum CauseStage {
     Frontend,
     /// The gate that decides which type parameters can be Rust generics.
     LiftGate,
-    /// The trial render of a generic body.
-    BodyTrial,
+    /// A use in the body that needs more than an opaque value of the parameter.
+    BodyUse,
     /// A caller that forwards its own bounded parameter does not lift it.
     Forwarding,
     /// A type Rust rendering has no typed spelling for.
@@ -349,9 +349,6 @@ const fn no_span() -> Span {
 pub struct CallAttributions {
     /// The calls, in body order.
     pub calls: Vec<CallAttribution>,
-    /// Whether the crate-wide generic decision reached a fixed point. When it
-    /// did not, the emitter uses its first round's answer.
-    pub generic_decision_converged: bool,
 }
 
 /// Explain every call of settled, optimized MIR. `erasures` are the decisions
@@ -375,10 +372,7 @@ pub(crate) fn attribute(
     for_each_body(mir, &context, |emitter, body, file| {
         run.body(emitter, body, file)
     })?;
-    Ok(CallAttributions {
-        calls: run.calls,
-        generic_decision_converged: context.generic_demotions.borrow().converged,
-    })
+    Ok(CallAttributions { calls: run.calls })
 }
 
 /// The signature of an implementation, before a call instantiates it.
@@ -910,11 +904,7 @@ impl Attribution<'_> {
         };
         let mut arguments = self.class_arguments(caller, function, args, dest_ty);
         arguments.retain(|(name, _)| spelled(*name));
-        let lifted = if self.context.is_generic_function(function.id) {
-            self.context.liftable_type_params(self.mir, function)
-        } else {
-            HashSet::new()
-        };
+        let lifted = self.context.lifted_type_params(function.id);
         // The emitter's own answer, when the call pins the callee.
         let call = StaticCall {
             function,

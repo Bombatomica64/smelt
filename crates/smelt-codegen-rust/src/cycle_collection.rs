@@ -462,60 +462,12 @@ impl TypeGraph {
             .collect()
     }
 
-    /// The strongly connected component of each node (Tarjan, iteratively: a
-    /// type graph can be deep), numbered so that no edge leads to a higher
-    /// number: a component is finished after all it leads to.
+    /// The strongly connected component of each node, numbered so that no edge
+    /// leads to a higher number.
     fn components(&self) -> HashMap<Node, usize> {
-        let mut index_of: HashMap<Node, usize> = HashMap::new();
-        let mut low: HashMap<Node, usize> = HashMap::new();
-        let mut component_of: HashMap<Node, usize> = HashMap::new();
-        let mut stack: Vec<Node> = Vec::new();
-        let mut next_component = 0_usize;
-        for root in &self.nodes {
-            if index_of.contains_key(root) {
-                continue;
-            }
-            // (node, next successor to visit)
-            let mut frames: Vec<(Node, usize)> = vec![(*root, 0)];
-            while let Some((node, position)) = frames.last().copied() {
-                if position == 0 && !index_of.contains_key(&node) {
-                    let index = index_of.len();
-                    index_of.insert(node, index);
-                    low.insert(node, index);
-                    stack.push(node);
-                }
-                if let Some(next) = self.successors(node).get(position).map(|edge| edge.to) {
-                    if let Some(frame) = frames.last_mut() {
-                        frame.1 = frame.1.saturating_add(1);
-                    }
-                    if let Some(next_at) = index_of.get(&next).copied() {
-                        // A visited node with no component yet is on the stack.
-                        if !component_of.contains_key(&next) {
-                            let lowest = lowest_of(&low, node).min(next_at);
-                            low.insert(node, lowest);
-                        }
-                    } else {
-                        frames.push((next, 0));
-                    }
-                    continue;
-                }
-                frames.pop();
-                if let Some((parent, _)) = frames.last().copied() {
-                    let lowest = lowest_of(&low, parent).min(lowest_of(&low, node));
-                    low.insert(parent, lowest);
-                }
-                if low.get(&node) == index_of.get(&node) {
-                    while let Some(member) = stack.pop() {
-                        component_of.insert(member, next_component);
-                        if member == node {
-                            break;
-                        }
-                    }
-                    next_component = next_component.saturating_add(1);
-                }
-            }
-        }
-        component_of
+        crate::strong_components::strong_components(self.nodes.iter().copied(), |node| {
+            self.successors(node).iter().map(|edge| edge.to).collect()
+        })
     }
 
     /// Every node that reaches one of `targets` (the targets included).
@@ -561,11 +513,6 @@ fn traced_components(edges: &[TypeEdge]) -> Option<HashSet<usize>> {
             .map(|edge| edge.from)
             .collect()
     })
-}
-
-/// `node`'s low-link in Tarjan's walk (every visited node has one).
-fn lowest_of(low: &HashMap<Node, usize>, node: Node) -> usize {
-    low.get(&node).copied().unwrap_or(usize::MAX)
 }
 
 /// Whether a value at `node` can be written after it is created: a cycle of

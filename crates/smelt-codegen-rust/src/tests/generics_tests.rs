@@ -804,9 +804,9 @@ export function outer<T>(xs: T[], cb: (item: T) => boolean): T[] {
 
     assert_eq!(
         rust_items(&source, &["sig inner", "fn outer"]),
-        r"fn inner<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T) -> bool + ?Sized>(xs: SmeltList<T>, cb: &F0) -> SmeltList<T>
+        r"fn inner<T: Clone + Default + 'static, F0: Fn(&T) -> bool + ?Sized>(xs: SmeltList<T>, cb: &F0) -> SmeltList<T>
 
-fn outer<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T) -> bool + ?Sized>(xs: SmeltList<T>, cb: &F0) -> SmeltList<T> {
+fn outer<T: Clone + Default + 'static, F0: Fn(&T) -> bool + ?Sized>(xs: SmeltList<T>, cb: &F0) -> SmeltList<T> {
 let _smelt_tmp_2: SmeltList<T> = inner(xs, &*cb);
 return _smelt_tmp_2;
 }"
@@ -1008,9 +1008,9 @@ export function typed(): number {
 
     assert_eq!(
         rust_items(&source, &["sig second", "sig forward"]),
-        r"fn second<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T, other: T) -> T
+        r"fn second<T: Clone + Default + 'static>(value: T, other: T) -> T
 
-fn forward<U: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: U) -> U"
+fn forward<U: Clone + Default + 'static>(value: U) -> U"
     );
     assert!(!rust_items(&source, &["fn typed"]).contains("SmeltUnknown"));
 }
@@ -1115,12 +1115,8 @@ fn call_site_adapter_omits_its_return_annotation_at_an_unmonomorphized_callee() 
     // `sink` demotes (its body assigns the callback result into `unknown`), and the omitted
     // callback renders the erased default, never annotated with a caller's unrelated `T`.
     //
-    // Old requirement: `outer` demoted with `sink`, because its render touched the erased
-    // carrier (the call into the erased `sink`). New requirement: `outer` keeps `T` generic. Its
-    // `T` is only read as `items.len()`, a container query, and nothing carrying `T` crosses into
-    // the erased `sink` (`generic_lifting::type_params_stay_opaque`,
-    // `FunctionEmitter::erased_seams_keep_identity`). The call-site requirement this test pins is
-    // unchanged: the callback adapter is not annotated with `outer`'s `T`.
+    // `outer` keeps its `T`: it is only read as `items.len()`, and nothing carrying `T` crosses
+    // into the erased `sink`.
     let source = source_for(
         r"
 export function sink<T>(x: number, cb: (v: number) => T): number {
@@ -1180,7 +1176,8 @@ fn outer(xs: SmeltList<SmeltUnknown>) -> SmeltList<SmeltUnknown>"
 #[test]
 fn callback_key_bound_requires_supported_leaves_through_forwarders() {
     // A by-value struct has no JS identity. A call two levels up must prevent
-    // imposing an unsatisfiable equality bound on either function.
+    // imposing an unsatisfiable equality bound on either function: the key is
+    // erased where it keys the map, and the rows keep their type.
     let source = source_for(
         r"
 interface Key { n: number }
@@ -1199,9 +1196,9 @@ export function run(rows: number[]): number[] {
     );
     assert_eq!(
         rust_items(&source, &["sig index_rows", "sig forward"]),
-        r"fn index_rows(rows: SmeltList<SmeltUnknown>, key_of: &dyn Fn(&SmeltUnknown) -> SmeltUnknown) -> SmeltList<SmeltUnknown>
+        r"fn index_rows<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T) -> SmeltUnknown + ?Sized>(rows: SmeltList<T>, key_of: &F0) -> SmeltList<T>
 
-fn forward(rows: SmeltList<SmeltUnknown>, key: &dyn Fn(&SmeltUnknown) -> SmeltUnknown) -> SmeltList<SmeltUnknown>"
+fn forward<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, U: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T) -> U + ?Sized>(rows: SmeltList<T>, key: &F0) -> SmeltList<T>"
     );
 }
 

@@ -1,5 +1,5 @@
 //! Build-and-run tests for which generic free functions keep real Rust
-//! generics (`smelt_codegen_rust::generic_lifting`, the generic trial).
+//! generics (`smelt_codegen_rust::generic_lifting` and `type_param_uses`).
 //!
 //! Each program is valid TypeScript whose output is compared with Node's, and
 //! each test pins the emitted signature that the rule decides. They live here
@@ -50,10 +50,9 @@ build = true
     Ok((generated, stdout))
 }
 
-/// Rule: in the generic trial, a rendered type that mentions no type parameter
-/// in scope (`FunctionEmitter::carrier_type_concerns_trial`) and a whole `T`
+/// Rule: a type that mentions no type parameter in scope and a whole `T`
 /// converted to or from the carrier through its declared `IntoSmeltUnknown` /
-/// `SmeltFromUnknown` bound no longer count against the body.
+/// `SmeltFromUnknown` bound do not keep a `T` erased.
 ///
 /// Behaviour: the program prints Node's output. Type preservation: `tagAll`
 /// keeps `T` beside its `unknown` values. Before the rule it was emitted as
@@ -694,10 +693,8 @@ console.log(sum);
 /// (`generic_bindings::same_call_protocol`, `throws_alike`). The frontend
 /// types an `async` arrow from its body when its contextual return
 /// `Promise<R>` names the callee's parameter (`closure_contextual_return`).
-/// A lift with such a parameter is judged by MIR opacity, not by the carrier
-/// trial (`generic_lifting::lift_judged_by_mir_opacity`): `mapLimited` hands
-/// its owned callback to an erased function, which touches the carrier without
-/// inspecting an `R`.
+/// `mapLimited` hands its owned callback to an erased function, which does not
+/// inspect an `R`.
 ///
 /// Behaviour: the program prints Node's output, the retry path that throws
 /// twice included. Type preservation: `mapAsync` keeps `R` and `retry` keeps
@@ -705,7 +702,7 @@ console.log(sum);
 /// rule `map_async` lifted only `T` with `f: .. -> SmeltFuture<SmeltUnknown>`,
 /// `retry` was emitted fully erased, and `lengths` and `value` were
 /// `SmeltList<SmeltUnknown>` and `SmeltUnknown` (`map_limited` lifted `T`
-/// only; judged by the trial with `R` lifted, it lost both); with the callee
+/// only); with the callee
 /// generic but the binding refused, each call instantiated `SmeltUnknown` and
 /// converted the lists on the way in and out.
 #[test]
@@ -970,7 +967,7 @@ fn key_bound_alone_demands_its_trait() -> TestResult {
     )
 }
 
-/// Rule (`generic_lifting::body_only_moves`): an optional-chain member read
+/// Rule (`type_param_uses::inspections`): an optional-chain member read
 /// off a value typed as a bare type parameter (`key?.valueOf()` with
 /// `key?: K`, `args[0]?.valueOf()` with `args: [key?: K]`) inspects that
 /// `K`, as a projected place (`obj.name`) does; the optional chain lowers to
