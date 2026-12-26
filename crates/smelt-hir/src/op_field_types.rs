@@ -85,6 +85,7 @@ holds_no_types!(
     crate::PyNumericOp,
     crate::PyStrOp,
     crate::PyValueOp,
+    crate::PyValueMeasure,
     crate::BlobOp,
     crate::BoolFoldOp,
     crate::ByteArrayOp,

@@ -233,6 +233,7 @@ impl ModuleBuilder<'_> {
         if let Expr::Generator(generator) = &call.arguments.args[0]
             && let [clause] = generator.generators.as_slice()
             && !clause.is_async
+            && !self.is_generator_value(&clause.iter, body)
         {
             return self
                 .with_block_scope(|this| this.short_circuit_fold(op, generator, clause, body))
@@ -253,10 +254,8 @@ impl ModuleBuilder<'_> {
             ));
         };
         if self.ctx.krate.types.get(*item_ty) != Some(&Type::Bool) {
-            return Err(SmeltError::unsupported(
-                self.span(call.arguments.args[0].range()),
-                "all() and any() argument must be a bool list",
-            ));
+            // `all(xs)` asks the truth of each item.
+            return self.truth_fold(call, body);
         }
         let ty = self.intern_type(Type::Bool);
         Ok(Some(body.push_expr(HirExpr {
@@ -364,6 +363,13 @@ impl ModuleBuilder<'_> {
         let element_ty = *item_ty;
         let (key, reverse) =
             self.sort_keyword_arguments(&call.arguments.keywords, element_ty, body)?;
+        let compared = key.map_or(element_ty, |found| self.key_answer(found, body));
+        if self.orders_itself(compared) {
+            // The comparison may be one the program writes.
+            self.program_code_ran();
+            let sorted = HirExpr { kind: ExprKind::PySorted { list, key, reverse }, ty: list_ty, span: self.span(call.range()) };
+            return Ok(Some(body.push_expr(sorted)));
+        }
         if key.is_none() && !self.is_python_orderable(element_ty) {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),
@@ -418,7 +424,7 @@ impl ModuleBuilder<'_> {
                         self.python_callback_argument(&keyword.value, &[element_ty], body)?;
                     // A tuple key (`key=lambda p: (p.a, -p.b)`) orders
                     // lexicographically, as Python's tuples do.
-                    if !self.is_python_orderable(callback.return_ty) {
+                    if !self.is_python_orderable(callback.return_ty) && !self.orders_itself(callback.return_ty) {
                         return Err(SmeltError::unsupported(
                             self.span(keyword.range),
                             "sort key must return bool, int, float, str, or a tuple of them",
@@ -465,8 +471,8 @@ impl ModuleBuilder<'_> {
             ));
         }
         let mut list = self.expression(&call.arguments.args[0], body)?;
-        // A `str` reverses its characters.
-        if self.ctx.krate.types.get(Self::expr_ty(body, list)) == Some(&Type::PyStr) {
+        // A `str` reverses its characters, a tuple its items.
+        if matches!(self.ctx.krate.types.get(Self::expr_ty(body, list)), Some(Type::PyStr | Type::Tuple(_))) {
             list = self.iterable_as_list(list, body);
         }
         let list_ty = Self::expr_ty(body, list);
@@ -778,7 +784,13 @@ impl ModuleBuilder<'_> {
         let Some(Type::List(element_ty)) = self.ctx.krate.types.get(list_ty).cloned() else {
             return Ok(None);
         };
-        let given = self.expression_with_hint(&call.arguments.args[0], body, Some(list_ty))?;
+        let extending = &call.arguments.args[0];
+        let given = if self.is_other_iterable(extending, body) {
+            let written = self.expression(extending, body)?;
+            self.drained_as_list(written, body)
+        } else {
+            self.expression_with_hint(extending, body, Some(list_ty))?
+        };
         let mut other = self.numbers_at_slot(given, list_ty, body)?;
         let other_ty = Self::expr_ty(body, other);
         if other_ty != list_ty {
@@ -872,7 +884,8 @@ impl ModuleBuilder<'_> {
                 "list.index() currently supports exactly one item argument",
             ));
         }
-        let list = self.expression(&attr.value, body)?;
+        let receiver = self.expression(&attr.value, body)?;
+        let list = self.listed_tuple(receiver, body);
         let list_ty = Self::expr_ty(body, list);
         let Some(Type::List(list_element_ty)) = self.ctx.krate.types.get(list_ty) else {
             return Ok(None);
@@ -928,6 +941,26 @@ impl ModuleBuilder<'_> {
         })))
     }
 
+    /// `list.sort(..)` of values that answer `<` themselves: `list[:] =
+    /// sorted(list, ..)`, so that the comparison finds a whole list if it reads
+    /// it. The value of the call is `None`.
+    fn sorted_in_place(&mut self, list: smelt_hir::ExprId, (key, reverse): (Option<smelt_hir::ExprId>, bool), span: Span, body: &mut Body) -> smelt_hir::ExprId {
+        // The comparison may be one the program writes.
+        self.program_code_ran();
+        let list_ty = Self::expr_ty(body, list);
+        let outer = body.push_block(span);
+        let list_local = body.push_local(self.synthetic_local("__smelt_sort_list", list_ty, false, span));
+        let pat = body.push_pattern(HirPattern::Binding(list_local));
+        body.push_stmt_to_block(outer, HirStmt::Let { pat, ty: list_ty, value: Some(list) });
+        let source = body.push_expr(HirExpr { kind: ExprKind::Local(list_local), ty: list_ty, span });
+        let items = body.push_expr(HirExpr { kind: ExprKind::PySorted { list: source, key, reverse }, ty: list_ty, span });
+        let target = body.push_expr(HirExpr { kind: ExprKind::Local(list_local), ty: list_ty, span });
+        let ty = self.intern_type(Type::UNDEFINED);
+        let assign = body.push_expr(HirExpr { kind: ExprKind::PythonSliceAssign { list: target, start: None, end: None, step: None, items }, ty, span });
+        body.push_stmt_to_block(outer, HirStmt::Expr(assign));
+        body.push_expr(HirExpr { kind: ExprKind::Block(outer), ty, span })
+    }
+
     /// Lower Python `list.sort(key=..., reverse=...)` calls in place.
     ///
     /// Scalar lists sort directly; an optional `key=` callable sorts by its
@@ -958,6 +991,10 @@ impl ModuleBuilder<'_> {
         let element_ty = *list_element_ty;
         let (key, reverse) =
             self.sort_keyword_arguments(&call.arguments.keywords, element_ty, body)?;
+        let compared = key.map_or(element_ty, |found| self.key_answer(found, body));
+        if self.orders_itself(compared) {
+            return Ok(Some(self.sorted_in_place(list, (key, reverse), self.span(call.range()), body)));
+        }
         if key.is_none()
             && self.int_enum_of(element_ty).is_none()
             && !matches!(

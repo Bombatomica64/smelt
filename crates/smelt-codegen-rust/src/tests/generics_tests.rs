@@ -240,6 +240,10 @@ fn flags(value: SmeltUnknown) -> JsString"
 /// one `format_args!`. New: the first may be a string holding `%s`, which Node
 /// reads as a format, so the runtime looks for one. Evidence: Node-parity fixture
 /// `console_format_runtime`.
+///
+/// Corrected expectation (bounds). Old: `A` also carried `IntoSmeltUnknown` and
+/// `SmeltFromUnknown`. New: every read of `a` goes through `AnimalLike`, so no value of `A` is
+/// ever made dynamic and the two bounds asked callers for nothing.
 #[test]
 fn lifts_class_bounded_type_param_with_generated_trait() {
     // `A extends Animal` lifts to `A: AnimalLike`. The trait carries exactly the members read
@@ -274,7 +278,7 @@ export function main(): void {
                 "impl AnimalLike for Dog"
             ]
         ),
-        r"fn loud<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A) -> A {
+        r"fn loud<A: AnimalLike + Clone + Default + 'static>(a: A) -> A {
 let _smelt_tmp_1: JsString = a.speak();
 let _smelt_tmp_2: f64 = a.legs();
 let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_1), SmeltFormatArg::Number(_smelt_tmp_2)]); };
@@ -295,6 +299,38 @@ impl AnimalLike for Dog {
 fn speak(&self) -> JsString { let smelt_callable = self.0.borrow().speak.clone(); (smelt_callable)() }
 fn legs(&self) -> f64 { self.0.borrow().legs.clone() }
 }"
+    );
+}
+
+#[test]
+fn erased_carrier_implements_a_bound_only_where_a_class_is_given_one() {
+    // `Holder<any>` holds the erased carrier behind `A extends Named`, so the carrier implements
+    // the trait. Without such a use nobody could call that `impl`, and it is not written.
+    let holder = r#"
+class Named { constructor(public name: string) {} }
+class Holder<A extends Named> {
+  constructor(public item: A) {}
+  label(): string { return this.item.name + "!"; }
+}
+"#;
+    let typed = source_for(&format!(
+        "{holder}console.log(new Holder(new Named(\"rex\")).label());"
+    ));
+    let untyped = source_for(&format!(
+        "{holder}function held(value: any): Holder<any> {{ return new Holder<any>(value); }}
+console.log(held(new Named(\"rex\")).label());"
+    ));
+
+    for source in [&typed, &untyped] {
+        assert!(source.contains("impl<A: NamedLike"), "{source}");
+    }
+    assert!(
+        !typed.contains("impl NamedLike for SmeltUnknown"),
+        "{typed}"
+    );
+    assert!(
+        untyped.contains("impl NamedLike for SmeltUnknown"),
+        "{untyped}"
     );
 }
 

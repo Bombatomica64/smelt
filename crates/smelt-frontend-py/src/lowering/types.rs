@@ -288,6 +288,9 @@ impl ModuleBuilder<'_> {
         if let Some(error) = self.bare_py_collection_annotation(annotation) {
             return Err(error);
         }
+        if let Some(container) = self.abstract_collection_annotation(annotation)? {
+            return Ok(container);
+        }
         if let Expr::Name(name) = annotation {
             self.name_annotation(name.id.as_str(), name.range)
         } else if let Expr::StringLiteral(name) = annotation {
@@ -373,13 +376,14 @@ impl ModuleBuilder<'_> {
         /// Whether an expression is unambiguously a *type* expression.
         ///
         /// Only the forms that cannot appear as ordinary program data: a
-        /// `Union[..]`/`Optional[..]`/`Callable[..]`/`Literal[..]` subscript, or a PEP 604 `A | B` chain of
+        /// `Union[..]`/`Optional[..]`/`Callable[..]`/`Literal[..]` subscript,
+        /// one of a builtin container (`dict[str, int]`), or a PEP 604 `A | B` chain of
         /// type names.
         fn is_type_expression(value: &Expr) -> bool {
             match value {
                 Expr::Subscript(subscript) => matches!(
                     expr_type_name(&subscript.value),
-                    Some("Union" | "Optional" | "Callable" | "Literal")
+                    Some("Union" | "Optional" | "Callable" | "Literal" | "list" | "dict" | "set" | "frozenset" | "tuple" | "type")
                 ),
                 Expr::BinOp(binary) => {
                     binary.op == Operator::BitOr
@@ -539,6 +543,7 @@ impl ModuleBuilder<'_> {
         let Some(name) = expr_type_name(&sub.value) else {
             return Ok(None);
         };
+        self.declare_callable_protocol(name);
         let Some(alias) = self.type_aliases.get(name).cloned() else {
             return Ok(None);
         };
@@ -576,6 +581,7 @@ impl ModuleBuilder<'_> {
             return Ok(self.intern_type(Type::TypeParam { name: symbol }));
         }
         // A module-level type alias resolves to the type it names.
+        self.declare_callable_protocol(name);
         if let Some(alias) = self.type_aliases.get(name).cloned() {
             let bare = Instantiation::new(alias.params.clone());
             return Ok(self.instantiate_alias(&alias, bare));
@@ -611,7 +617,8 @@ impl ModuleBuilder<'_> {
             }
             other => {
                 // Unknown → assume a class type (will be resolved later).
-                let sym = self.intern_name(other);
+                let class = self.class_spelled(other);
+                let sym = self.intern_name(class.as_deref().unwrap_or(other));
                 let args = self.unfilled_arguments(sym, span);
                 Ok(self.intern_type(Type::Class { name: sym, args }))
             }
@@ -679,7 +686,11 @@ impl ModuleBuilder<'_> {
                 self.union_from_types(types, span)
             }
             "Literal" => self.literal_annotation(&sub.slice, span),
-            "Callable" => {
+            SYNTHESIZED_OMITTABLE => {
+                let declared = self.annotation_to_hir(&sub.slice)?;
+                Ok(if self.type_admits_none(declared) { declared } else { self.intern_type(Type::Optional(declared, smelt_hir::Absence::Undefined)) })
+            }
+            "Callable" | SYNTHESIZED_CALLABLE => {
                 // `Callable[[P1, P2], R]`
                 let (param_list_expr, return_expr) = two_type_args(&sub.slice, span)?;
                 let params = if let Expr::List(l) = param_list_expr {
@@ -706,7 +717,7 @@ impl ModuleBuilder<'_> {
             }
             // A generator: its yield type, nothing sent in, nothing returned.
             "Iterator" | "Generator" => self.generator_annotation(sub, type_name, span),
-            "Awaitable" | "Coroutine" => {
+            "Awaitable" | "Coroutine" | SYNTHESIZED_AWAITABLE => {
                 let inner = self.annotation_to_hir(&sub.slice)?;
                 Ok(self.intern_type(Type::Future(inner)))
             }

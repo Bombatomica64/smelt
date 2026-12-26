@@ -1,0 +1,123 @@
+  dog lt d d
+d d False
+  puppy gt p d
+d p True
+  puppy gt n d
+d n True
+  kitten gt k d
+d k True
+  dog lt d h
+d h True
+  dog lt p d
+p d False
+  dog lt p p
+p p False
+  puppy gt n p
+p n True
+  dog lt p k
+p k True
+  dog lt p h
+p h True
+  dog lt n d
+n d False
+  dog lt n p
+n p False
+  dog lt n n
+n n False
+  dog lt n k
+n k False
+  dog lt n h
+n h True
+  dog lt k d
+k d False
+  dog lt k p
+k p False
+  dog lt k n
+k n False
+  dog lt k k
+k k False
+  dog lt k h
+k h True
+  dog lt h d
+h d False
+  dog lt h p
+h p False
+  dog lt h n
+h n False
+  dog lt h k
+h k False
+  dog lt h h
+h h False
+  puppy gt p d
+  dog lt p d
+  puppy gt n p
+  dog lt n p
+True False True False
+  puppy gt m q
+  dog lt m q
+  dog lt m n
+  dog lt n m
+True False True False
+  made one
+  made two
+  puppy gt two one
+True
+  made one
+  made two
+  dog lt one two
+True
+  dog lt a b
+a
+  puppy gt p d
+  dog lt p d
+p p
+  puppy gt p d
+  dog lt p d
+d d
+  puppy gt n p
+n
+2 a
+  gt 2
+  ge 2
+  lt 2
+  le 2
+True True False False
+  lt 1
+  le 1
+  gt 1
+  ge 1
+True True False False
+  lt 1
+  le 1
+  gt 1
+  ge 1
+False True False True
+  gt 3
+  lt 2
+  gt 2
+  lt 2
+  lt 2
+  lt 2
+[1, 2, 3]
+  gt 3
+  lt 2
+  lt 3
+  gt 2
+1 3
+  label ne l
+  tag eq l
+True False
+  label ne t
+  tag eq t
+True False
+  label ne t
+  tag eq t
+False True
+  gt 2
+True
+  lt 1
+True
+  gt 2
+  lt 2
+  ge 2
+True False True

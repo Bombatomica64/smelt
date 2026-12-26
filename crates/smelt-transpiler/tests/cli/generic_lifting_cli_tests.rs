@@ -235,6 +235,8 @@ console.log(withoutRepeats([1, 2, 1, 3, 1], "numbers").join(","));
 /// crossing into the carrier only for the read itself
 /// (`emitter/erased_index.rs`). The member read still makes `T` an
 /// inspection, which is what this test pins.
+/// `second` reads no member of its `K extends { tag: string }`, which is a
+/// generic of that bound's trait too.
 ///
 /// Why this is not an end-to-end example: `T[K]` has no Rust type, so each
 /// member-reading function here is erased by construction, and that corpus
@@ -298,7 +300,7 @@ console.log(second(["a", "b"], { tag: "s" }));
         build_and_run("member_read_off_a_type_parameter_is_an_inspection", source)?;
     for signature in [
         r"pub(crate) fn pluck<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(obj: SmeltUnknown, key: K) -> SmeltUnknown {",
-        r"pub(crate) fn second<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, _label: SmeltUnknown) -> T {",
+        r"pub(crate) fn second<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, K: SmeltRecord9f0ea1468f2f2d92Like + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, _label: K) -> T {",
     ] {
         ensure(
             generated.contains(signature),

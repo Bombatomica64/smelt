@@ -120,12 +120,55 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// lowered (its PEP 695 `[T]`, and the module `TypeVar`s its annotations
     /// name): inside it, such a name is a [`Type::TypeParam`].
     function_type_params: Vec<String>,
+    /// The bounds of the type parameters in scope, by name
+    /// (`lowering/type_param_bounds.rs`).
+    param_bounds: ParamBounds,
     /// Top-level bindings lowered as module globals, by name; see
     /// `lowering/module_variables.rs`.
     module_variables: HashMap<String, ModuleVariable>,
     /// Items synthesized while lowering the module body (global
     /// initializers), added to the module when it is done.
     pending_module_items: Vec<ItemId>,
+    /// The module-level functions, by name (`lowering/call_instances.rs`).
+    generic_functions: HashMap<String, std::rc::Rc<StmtFunctionDef>>,
+    /// The place of the module whose names are in use among the program's.
+    module_slot: usize,
+    /// The `@overload` signatures of each function and method, by the name a
+    /// copy of it is made under (`lowering/overloads.rs`).
+    overloads: HashMap<String, Vec<StmtFunctionDef>>,
+    /// The call being lowered as one of a function without its overloads.
+    undescribed_call: Option<TextRange>,
+    /// How a function of each protocol that describes one is called, by name
+    /// (`lowering/callable_protocols.rs`).
+    callable_protocols: HashMap<String, LocalCallback>,
+    /// The module-level classes, by name (`lowering/method_instances.rs`).
+    module_classes: HashMap<String, std::rc::Rc<StmtClassDef>>,
+    /// The classes generic over a `ParamSpec`, with its name
+    /// (`lowering/param_spec_classes.rs`).
+    spec_classes: std::collections::BTreeMap<String, String>,
+    /// The names declared `P = ParamSpec("P")`.
+    param_specs: std::collections::BTreeSet<String>,
+    /// The functions made concrete for a call, by function and solution.
+    function_instances: HashMap<(String, CallSolution), String>,
+    /// The functions that lower only as a copy for a call, with why
+    /// (`lowering/argument_instances.rs`).
+    lowered_per_call: std::collections::BTreeMap<String, SmeltError>,
+    /// The body of each function and method the module defines, by the name a
+    /// copy of it is made under (`lowering/method_instances.rs`).
+    own_bodies: std::collections::BTreeMap<String, smelt_hir::BodyId>,
+    /// The definition whose body is being lowered, by the same name.
+    lowering_body: Option<String>,
+    /// Which definition calls which without asking for a copy.
+    uncopied_calls: std::collections::BTreeSet<(String, String)>,
+    /// The types of the arguments inside the one being typed, by where they are
+    /// written and the types of the locals they name.
+    argument_types: HashMap<(TextRange, Vec<TypeId>), TypeId>,
+    /// The containers that abstract collection annotations stand for.
+    abstract_containers: HashSet<TypeId>,
+    /// The type of the last value refused in the place of one.
+    refused_container: Option<TypeId>,
+    /// What expressions are being lowered for.
+    purpose: LoweringPurpose,
     /// The global of each shared default value, with where the default is
     /// written ([`Self::default_touches`]).
     shared_defaults: Vec<(TextRange, ItemId)>,
@@ -234,6 +277,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// Declared functions and methods whose statements lower once every
     /// module-level declaration exists, in declaration order.
     deferred_bodies: Vec<DeferredBody>,
+    /// The errors of the bodies lowered so far.
+    body_errors: Vec<SmeltError>,
     /// The store of each `@lru_cache` / `@cache` function of this module, by
     /// the hidden name its wrapper's template passes to the `PyMemo*`
     /// operations (`lowering/functools.rs`).
@@ -278,6 +323,9 @@ struct FnScope {
     kind: FnKind,
     /// Call-packing metadata of callable locals, by name.
     local_callbacks: HashMap<String, LocalCallback>,
+    /// The default of each parameter of a nested function, by the function's
+    /// name: a literal, or the name of the local that holds its value.
+    default_sources: HashMap<String, Vec<Option<Expr>>>,
     /// Module variables this function declared `global`: its writes of them
     /// store the module globals.
     globals: HashSet<String>,
@@ -350,6 +398,9 @@ struct GeneratorScope {
 /// type alone cannot say about a lambda or nested `def` bound to that name.
 #[derive(Debug, Clone)]
 struct LocalCallback {
+    /// The name of each parameter, for calls that pass it by keyword; empty
+    /// where the source gives none.
+    names: Vec<String>,
     /// Default argument expressions in source order, in the defining body.
     defaults: Vec<Option<smelt_hir::ExprId>>,
     /// Positional vararg metadata when the source closure uses `*args`.
@@ -380,6 +431,9 @@ enum PythonArithmetic {
 struct VarArgParam {
     /// Parameter index of the packed positional list in the lowered closure.
     index: usize,
+    /// How many positional parameters stand before it. One after it is given
+    /// by keyword only.
+    after: usize,
     /// Element type accepted by each extra source-language positional argument.
     item_ty: TypeId,
 }
@@ -511,7 +565,25 @@ impl<'ctx> ModuleBuilder<'ctx> {
             exports: HashMap::new(),
             module_variables: HashMap::new(),
             function_type_params: Vec::new(),
+            param_bounds: ParamBounds::new(),
             pending_module_items: Vec::new(),
+            generic_functions: HashMap::new(),
+            module_slot: 0,
+            overloads: HashMap::new(),
+            undescribed_call: None,
+            callable_protocols: HashMap::new(),
+            module_classes: HashMap::new(),
+            spec_classes: std::collections::BTreeMap::new(),
+            param_specs: std::collections::BTreeSet::new(),
+            function_instances: HashMap::new(),
+            lowered_per_call: std::collections::BTreeMap::new(),
+            own_bodies: std::collections::BTreeMap::new(),
+            lowering_body: None,
+            uncopied_calls: std::collections::BTreeSet::new(),
+            argument_types: HashMap::new(),
+            abstract_containers: HashSet::new(),
+            refused_container: None,
+            purpose: LoweringPurpose::Program,
             shared_defaults: Vec::new(),
             class_methods,
             class_static_methods,
@@ -547,6 +619,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_awaits: false,
             defer_bodies: BodyLowering::Eager,
             deferred_bodies: Vec::new(),
+            body_errors: Vec::new(),
             memo_stores: HashMap::new(),
         }
     }
@@ -591,10 +664,22 @@ impl<'ctx> ModuleBuilder<'ctx> {
         as_entry: bool,
     ) -> Result<ModuleId, Vec<SmeltError>> {
         self.is_entry = as_entry;
+        self.enter_program(std::rc::Rc::clone(&self.ctx.program_classes));
         // `@lru_cache` / `@cache` functions are rewritten before anything is
         // declared (`lowering/functools.rs`).
-        let memoized = self.memoized_module(parsed)?;
-        let module = memoized.as_ref().unwrap_or(parsed);
+        let running = without_checker_blocks(parsed);
+        let run = running.as_ref().unwrap_or(parsed);
+        let described = self.without_overload_forms(run);
+        let implemented = described.as_ref().unwrap_or(run);
+        let memoized = self.memoized_module(implemented)?;
+        let moved = with_nested_generics_moved(memoized.as_ref().unwrap_or(implemented));
+        let undecorated = moved.as_ref().or(memoized.as_ref()).unwrap_or(implemented);
+        let packed = self.with_spec_classes_packed(undecorated);
+        let written = packed.as_ref().unwrap_or(undecorated);
+        self.collect_imported_definitions(parsed);
+        self.collect_generic_functions(written);
+        let decorated = self.decorated_module(written);
+        let module = decorated.as_ref().unwrap_or(written);
         let source = SourceFile {
             path: self.path.clone(),
             language: Language::Python,
@@ -699,6 +784,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             }
         }
 
+        self.finish_per_call_functions(&mut hir_module, &mut errors);
         if !errors.is_empty() || !self.failed_definitions.is_empty() {
             return Err(errors);
         }
@@ -755,10 +841,13 @@ impl ModuleBuilder<'_> {
         errors: &mut Vec<SmeltError>,
     ) -> bool {
         match stmt {
+            // Lowered at each parameter list it is called with.
+            Stmt::FunctionDef(func) if self.param_spec_of(func).is_some() => true,
             Stmt::FunctionDef(func) => {
                 if !self.is_materialized_decorator_factory(func, module) {
                     match self.specialized_function_defs(func, module) {
                         Ok(item_ids) => hir_module.items.extend(item_ids),
+                        Err(err) if self.lowers_per_call(func.name.as_str(), &err) => {}
                         Err(err) => {
                             self.failed_definitions
                                 .insert(func.name.as_str().to_owned());
@@ -821,6 +910,7 @@ include!("lowering/default_params.rs");
 include!("lowering/specialization.rs");
 // What names mean in the module that wrote a method.
 include!("lowering/written_names.rs");
+include!("lowering/imported_definitions.rs");
 // Attributes a method stores: the fields a class has without declaring them.
 include!("lowering/stored_attributes.rs");
 include!("lowering/class.rs");
@@ -829,6 +919,8 @@ include!("lowering/class_comparison.rs");
 include!("lowering/equality_methods.rs");
 // `==` of instances whose classes answer it with a method.
 include!("lowering/method_comparison.rs");
+// Which operand of `a < b` or `a != b` Python asks first.
+include!("lowering/operand_order.rs");
 // `type(x) is type(y)` and `type(x) is C`.
 include!("lowering/exact_class_tests.rs");
 // The builtin `hash()`, and how an instance of a class hashes.
@@ -873,6 +965,8 @@ include!("lowering/pytest.rs");
 include!("lowering/types.rs");
 // Instantiating a generic declaration at one use of it.
 include!("lowering/type_bindings.rs");
+// What a value of a type parameter with a bound can do.
+include!("lowering/type_param_bounds.rs");
 include!("lowering/statement.rs");
 // Starred assignment targets (`first, *rest = xs`).
 include!("lowering/unpacking.rs");
@@ -903,7 +997,22 @@ include!("lowering/callable_references.rs");
 include!("lowering/packed_arguments.rs");
 
 // Python lambdas and nested `def`s as closures.
+include!("lowering/call_instances.rs");
+// Functions made concrete for the types of their arguments.
+include!("lowering/argument_instances.rs");
+// The same for the methods of a class.
+include!("lowering/method_instances.rs");
+// Protocols that say how a function is called.
+include!("lowering/callable_protocols.rs");
+// Functions and methods with `@overload` signatures.
+include!("lowering/overloads.rs");
+include!("lowering/decorated_functions.rs");
 include!("lowering/closure.rs");
+include!("lowering/nested_functions.rs");
+// Generic functions declared inside functions, moved to the module.
+include!("lowering/nested_generics.rs");
+// Classes generic over a `ParamSpec`.
+include!("lowering/param_spec_classes.rs");
 // Numeric/math operation lowering helpers.
 include!("lowering/math.rs");
 // String formatting and manipulation lowering helpers.

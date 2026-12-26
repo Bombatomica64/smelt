@@ -352,6 +352,17 @@ impl PredeclaredLowering {
         &mut self.ts.krate
     }
 
+    /// The diagnostics of what every module is needed to tell: a Python
+    /// function that only runs for the types it is called with, and that no
+    /// module calls.
+    pub(super) fn whole_program_diagnostics(
+        &self,
+        sources: &[&ManifestSource],
+        file_ids: &[FileId],
+    ) -> Vec<ManifestDiagnostic> {
+        crate::python::uncalled_definitions(&self.py.program_classes, sources, file_ids)
+    }
+
     /// Finish lowering and hand back the crate.
     pub(super) fn into_crate(mut self) -> smelt_hir::Crate {
         crate::python::finish_attribute_accessors(&mut self.ts.krate);

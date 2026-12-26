@@ -129,7 +129,9 @@ impl ModuleBuilder<'_> {
         // its signature and body lower, and the item declares them.
         let type_param_names = self.function_type_param_names(func);
         let enclosing = std::mem::replace(&mut self.function_type_params, type_param_names.clone());
+        let enclosing_bounds = self.enter_bounds(&type_param_names, func.type_params.as_deref(), ParamBounds::new());
         let lowered = self.function_def_inner(func, &type_param_names);
+        self.param_bounds = enclosing_bounds;
         self.function_type_params = enclosing;
         lowered
     }
@@ -146,7 +148,7 @@ impl ModuleBuilder<'_> {
             .iter()
             .map(|name| TypeParamDef {
                 name: self.intern_name(name),
-                constraint: None,
+                constraint: self.declared_constraint(name),
                 default: None,
                 span,
                 implicit_param: None,
@@ -307,6 +309,7 @@ impl ModuleBuilder<'_> {
                 });
                 fn_body.params.push(local);
                 this.scope.locals.insert(param_name_str.to_owned(), local);
+                this.bind_described_callback(param_name_str, p.annotation.as_deref(), &mut fn_body);
                 params.push(Param {
                     name: param_name,
                     local,
@@ -353,7 +356,7 @@ impl ModuleBuilder<'_> {
                     ty: list_ty,
                     span: this.span(vararg.range),
                 });
-                variadics.vararg = Some(VarArgParam { index, item_ty });
+                variadics.vararg = Some(VarArgParam { index, after: positional_parameters(&func.parameters), item_ty });
             }
             if let Some(kwarg) = &func.parameters.kwarg {
                 let param_name_str = kwarg.name.as_str();

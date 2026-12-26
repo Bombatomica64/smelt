@@ -45,3 +45,10 @@ fn keys_with_no_hash_raise() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against `CPython`: the keys of a `dict[int, V]` walked in a
+/// program that also has a generator, whose generated Rust did not compile.
+#[test]
+fn dict_keys_beside_a_generator() -> TestResult {
+    verified_program("dict_keys_beside_a_generator").map(|_| ())
+}

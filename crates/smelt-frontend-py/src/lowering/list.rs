@@ -273,6 +273,9 @@ impl ModuleBuilder<'_> {
         if let Some(listed) = self.py_collection_iteration_list(value, span, body) {
             return listed;
         }
+        if let Some(listed) = self.tuple_as_list(value, body) {
+            return listed;
+        }
         let item_ty = match self.ctx.krate.types.get(Self::expr_ty(body, value)) {
             Some(&Type::Set(item)) => item,
             // Iterating a dict gives its keys.
@@ -310,6 +313,9 @@ impl ModuleBuilder<'_> {
             return Ok(Some(listed));
         }
         let source_ty = Self::expr_ty(body, source);
+        if self.ctx.krate.types.get(source_ty) == Some(&Type::PyStr) {
+            return Ok(Some(self.iterable_as_list(source, body)));
+        }
         let (kind, ty) = match self.ctx.krate.types.get(source_ty) {
             Some(Type::List(_)) => (ExprKind::ListCopy { list: source }, source_ty),
             Some(Type::Set(item_type)) => {
@@ -376,7 +382,13 @@ impl ModuleBuilder<'_> {
                 "map/filter require callback and one list argument",
             ));
         };
-        let list = self.expression(list_arg, body)?;
+        let source = self.expression(list_arg, body)?;
+        if matches!(self.ctx.krate.types.get(Self::expr_ty(body, source)), Some(Type::Generator { is_async: false, .. }))
+            && let Some(resumed) = Self::callback_comprehension(op, callback_arg, list_arg)
+        {
+            return self.expression(&resumed, body).map(Some);
+        }
+        let list = self.iterable_as_list(source, body);
         let list_ty = Self::expr_ty(body, list);
         let Some(Type::List(element_ty)) = self.ctx.krate.types.get(list_ty) else {
             return Err(SmeltError::unsupported(
@@ -965,6 +977,16 @@ impl ModuleBuilder<'_> {
             Some(received_tys) if !has_variadics && (required..function.params.len()).contains(&received_tys.len()) => received_tys.len(),
             _ => function.params.len(),
         };
+        let name = match self.item_ref(item) {
+            Item::Function(declared) => self.ctx.krate.symbols.get(declared.name).map(str::to_owned),
+            _ => None,
+        };
+        // A decorated function is the value its decorators answered.
+        if arity == function.params.len()
+            && let Some(decorated) = name.as_deref().map(|written| format!("{DECORATED_PREFIX}{written}")).filter(|decorated| self.items.contains_key(decorated))
+        {
+            return self.identifier_expression(&decorated, TextRange::default(), body);
+        }
         let param_tys: Vec<TypeId> = function.params.iter().map(|param| self.instantiate(*param, &instantiation)).collect();
         let return_ty = self.instantiate(function.return_ty, &instantiation);
         let (own_tys, defaulted_tys) = param_tys.split_at(arity);
@@ -998,6 +1020,7 @@ impl ModuleBuilder<'_> {
             is_async: false,
             may_throw: function.may_throw,
         }));
+        let name = name.map(|written| self.intern_name(written_function_name(&written)));
         Ok(body.push_expr(HirExpr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
                 params,
@@ -1006,7 +1029,7 @@ impl ModuleBuilder<'_> {
                 return_ty,
                 captures: Vec::new(),
                 body: body_id,
-                name: None,
+                name,
                 length: None,
                 function_item: Some(item),
                 this_binding: smelt_hir::ClosureThis::Own,
@@ -1027,7 +1050,12 @@ impl ModuleBuilder<'_> {
         // Drained at once: a generator expression is its list comprehension,
         // a generator object is collected (`drained_iterable`).
         let drained = self.drained_iterable(arg, body)?;
-        let source = self.generator_as_list(drained, body).unwrap_or(drained);
+        let collected = self.generator_as_list(drained, body).unwrap_or(drained);
+        let source = match self.ctx.krate.types.get(Self::expr_ty(body, collected)) {
+            // The characters of a `str`, the keys of a `dict`.
+            Some(Type::PyStr | Type::Dict(..)) => self.iterable_as_list(collected, body),
+            _ => collected,
+        };
         let source_ty = Self::expr_ty(body, source);
         let (kind, ty) = match self.ctx.krate.types.get(source_ty) {
             Some(Type::Set(_)) => (ExprKind::SetCopy { set: source }, source_ty),

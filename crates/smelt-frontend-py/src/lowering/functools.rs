@@ -254,17 +254,7 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             let span = self.span(decorator.range);
-            let bound = match (is_cache, call) {
-                (true, None) => MemoBound::Unbounded,
-                (true, Some(_)) => {
-                    return Err(SmeltError::unsupported(
-                        span,
-                        "`functools.cache` takes the function itself; write `@cache` without a call",
-                    ));
-                }
-                (false, None) => MemoBound::Lru(LRU_CACHE_DEFAULT_MAXSIZE),
-                (false, Some(arguments)) => Self::lru_cache_bound(arguments, span)?,
-            };
+            let bound = Self::memo_bound(is_cache, call, span)?;
             if found.is_some() {
                 return Err(SmeltError::unsupported(span, "a function memoized twice is not supported"));
             }
@@ -280,6 +270,30 @@ impl ModuleBuilder<'_> {
             ));
         }
         Ok(found)
+    }
+
+    /// The bound of `@cache` or `@lru_cache`, written alone or as `call`.
+    fn memo_bound(is_cache: bool, call: Option<&ruff_python_ast::ExprCall>, span: Span) -> Result<MemoBound, SmeltError> {
+        match (is_cache, call) {
+            (true, None) => Ok(MemoBound::Unbounded),
+            (true, Some(_)) => Err(SmeltError::unsupported(span, "`functools.cache` takes the function itself; write `@cache` without a call")),
+            (false, None) => Ok(MemoBound::Lru(LRU_CACHE_DEFAULT_MAXSIZE)),
+            (false, Some(arguments)) => Self::lru_cache_bound(arguments, span),
+        }
+    }
+
+    /// The bound of the memoizing decorator `expr` of a function inside a
+    /// function, which names what the module imports when it runs.
+    fn nested_memo_bound(&self, expr: &Expr) -> Result<Option<MemoBound>, SmeltError> {
+        let (callee, call) = match expr {
+            Expr::Call(call) => (call.func.as_ref(), Some(call)),
+            other => (other, None),
+        };
+        match self.qualified_reference(callee).as_deref() {
+            Some("functools.cache") => Self::memo_bound(true, call, self.span(expr.range())).map(Some),
+            Some("functools.lru_cache") => Self::memo_bound(false, call, self.span(expr.range())).map(Some),
+            _ => Ok(None),
+        }
     }
 
     /// The bound an `@lru_cache(...)` call states: `maxsize` positionally or
@@ -445,6 +459,97 @@ impl ModuleBuilder<'_> {
         let mut wrapper = undecorated;
         wrapper.body = synthesized_statements(&wrapper_body, range).into_iter().collect();
         Ok(vec![Stmt::FunctionDef(inner), Stmt::FunctionDef(wrapper)])
+    }
+
+    /// The statements that a memoized function inside a function is. Python
+    /// makes a cache each time the `def` runs, so the store is a variable
+    /// beside the function:
+    ///
+    /// ```text
+    /// def __smelt_uncached_f(a: A, b: B) -> R: <f's body>
+    /// __smelt_memo_f: dict[tuple[A, B], R] = {}
+    /// def f(a: A, b: B = default) -> R:
+    ///     __smelt_key = (a, b)
+    ///     if __smelt_key in __smelt_memo_f:
+    ///         return __smelt_memo_f[__smelt_key]
+    ///     __smelt_value = __smelt_uncached_f(a, b)
+    ///     __smelt_memo_f[__smelt_key] = __smelt_value
+    ///     return __smelt_value
+    /// ```
+    ///
+    /// With a `maxsize` a hit moves its entry to the end, and a store into a
+    /// full cache drops the first one, the least recently used.
+    fn nested_memoized_function(&self, func: &StmtFunctionDef, bound: MemoBound) -> Result<Vec<Stmt>, SmeltError> {
+        let name = func.name.as_str();
+        let refuse = |why: &str| Err(SmeltError::unsupported(self.span(func.range), format!("`{name}` cannot be memoized: {why}")));
+        let mut wrapper = func.clone();
+        wrapper.decorator_list = Vec::new().into_iter().collect();
+        if bound == MemoBound::Disabled {
+            return Ok(vec![Stmt::FunctionDef(wrapper)]);
+        }
+        let params = &func.parameters;
+        if func.is_async || params.vararg.is_some() || params.kwarg.is_some() {
+            return refuse("`async def`, `*args` and `**kwargs` are not supported");
+        }
+        let positional = params.posonlyargs.iter().chain(&params.args).map(|param| param.name().to_string());
+        let by_keyword = params.kwonlyargs.iter().map(|param| format!("{0}={0}", param.name()));
+        let given = positional.chain(by_keyword).collect::<Vec<_>>().join(", ");
+        let types = params.iter_non_variadic_params().map(|param| param.parameter.annotation.as_deref().cloned()).collect::<Option<Vec<_>>>();
+        let (Some(types), Some(returns)) = (types, func.returns.as_deref()) else {
+            return refuse("it needs the types of its parameters and of its result");
+        };
+        let names = params.iter_non_variadic_params().map(|param| param.name().as_str()).collect::<Vec<_>>();
+        let (key, key_type) = match names.as_slice() {
+            [] => ("True".to_owned(), "bool"),
+            [only] => ((*only).to_owned(), "x"),
+            several => (format!("({})", several.join(", ")), "tuple[x]"),
+        };
+        let (hit, full) = match bound {
+            MemoBound::Lru(maxsize) => (
+                "    del __smelt_memo[__smelt_key]\n    __smelt_memo[__smelt_key] = __smelt_hit\n",
+                format!("if __smelt_key in __smelt_memo:\n    return __smelt_value\nif len(__smelt_memo) >= {maxsize}:\n    for __smelt_oldest in __smelt_memo:\n        del __smelt_memo[__smelt_oldest]\n        break\n"),
+            ),
+            _ => ("", String::new()),
+        };
+        let range = TextRange::empty(func.range.start());
+        let named_store = |template: &str| synthesized_statements(&template.replace("__smelt_memo", &format!("__smelt_memo_{name}")), range);
+        let mut stmts = named_store(&format!("__smelt_memo: dict[{key_type}, x] = {{}}\n"));
+        if let Some(Stmt::AnnAssign(store)) = stmts.first_mut()
+            && let Expr::Subscript(dict) = store.annotation.as_mut()
+            && let Expr::Tuple(pair) = dict.slice.as_mut()
+            && let [keyed, value] = pair.elts.as_mut_slice()
+        {
+            *value = returns.clone();
+            match (keyed, types.as_slice()) {
+                (Expr::Subscript(tuple), _) => {
+                    if let Some(mut items) = synthesized_expression("(x, x)", range) {
+                        if let Expr::Tuple(list) = &mut items {
+                            list.elts = types;
+                        }
+                        *tuple.slice = items;
+                    }
+                }
+                (single, [only]) => *single = only.clone(),
+                _ => {}
+            }
+        }
+        let mut inner = wrapper.clone();
+        inner.name = ruff_python_ast::Identifier::new(format!("__smelt_uncached_{name}"), func.name.range);
+        let own = &mut inner.parameters;
+        own.posonlyargs.iter_mut().chain(own.args.iter_mut()).chain(own.kwonlyargs.iter_mut()).for_each(|param| param.default = None);
+        wrapper.body = named_store(&format!(
+            "__smelt_key = {key}\n\
+             if __smelt_key in __smelt_memo:\n    __smelt_hit = __smelt_memo[__smelt_key]\n{hit}    return __smelt_hit\n\
+             __smelt_value = __smelt_uncached_{name}({given})\n\
+             {full}\
+             __smelt_memo[__smelt_key] = __smelt_value\n\
+             return __smelt_value\n"
+        ))
+        .into_iter()
+        .collect();
+        stmts.insert(0, Stmt::FunctionDef(inner));
+        stmts.push(Stmt::FunctionDef(wrapper));
+        Ok(stmts)
     }
 
     /// Lower a store operation of a memoized function's wrapper

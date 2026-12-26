@@ -30,11 +30,14 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
-use smelt_hir::Symbol;
-use smelt_mir::{BasicBlock, BodyOwner, Callee, FuncId, LocalId, Mir, MirFunction, Terminator};
+use smelt_hir::{Symbol, Type};
+use smelt_mir::{
+    BasicBlock, BodyOwner, Callee, FuncId, LocalDecl, LocalId, Mir, MirFunction, Terminator,
+};
 
 use super::{EmitContext, EmitError, FunctionEmitter, emit_role, type_param_seams};
 use crate::claimed_params::{ClaimedResult, claimed_results};
+use crate::param_scopes::{ParamOwner, declaration_in};
 use crate::strong_components::strong_components;
 use crate::type_param_uses::{TypeParamUse, TypeParamUses, UseReason, closures_made, inspections};
 
@@ -154,14 +157,7 @@ impl EmitContext {
                     if !allowed.contains(&param.name) {
                         continue;
                     }
-                    let is_record_key = self.record_keys().contains(param.name);
-                    found.extend(inspections(
-                        mir,
-                        function,
-                        param.name,
-                        is_record_key,
-                        &missing,
-                    ));
+                    found.extend(inspections(mir, function, param.name, &missing));
                     // One that carries the key equality compares as a key.
                     if !self.map_key_bounds.contains(&(function.id, param.name))
                         && self
@@ -222,6 +218,50 @@ impl EmitContext {
             }
         }
         Ok(())
+    }
+
+    /// Whether some read through a bound has an erased receiver under the
+    /// decision: its member is looked up on the carrier.
+    pub(super) fn a_bound_read_is_erased(&self, mir: &Mir) -> bool {
+        let is_erased =
+            |blocks: &[BasicBlock], locals: &[LocalDecl], owner: Option<&MirFunction>| {
+                blocks
+                    .iter()
+                    .flat_map(BasicBlock::values)
+                    .filter_map(crate::bound_traits::bound_receiver)
+                    .filter_map(|receiver| {
+                        crate::generic_inspection::inspected_type(mir, locals, receiver)
+                    })
+                    .any(|ty| match mir.types.get(ty) {
+                        Some(Type::TypeParam { name }) => owner
+                            .is_none_or(|function| !self.states_its_bound(mir, function, *name)),
+                        Some(Type::Unknown) => true,
+                        _ => false,
+                    })
+            };
+        let owners = super::typedness::closure_owners(mir);
+        mir.functions
+            .iter()
+            .any(|function| is_erased(&function.blocks, &function.locals, Some(function)))
+            || mir.closures.iter().any(|closure| {
+                let owner = owners
+                    .get(&closure.id)
+                    .and_then(|index| mir.functions.get(*index));
+                is_erased(&closure.blocks, &closure.locals, owner)
+            })
+    }
+
+    /// Whether the bounded type parameter `name` of the body `function` is a
+    /// generic whose declaration states its bound's trait.
+    fn states_its_bound(&self, mir: &Mir, function: &MirFunction, name: Symbol) -> bool {
+        match declaration_in(mir, function, name) {
+            Some((ParamOwner::Function, _)) => self.lifted_type_params(function.id).contains(&name),
+            Some((ParamOwner::Class(class), _)) => self
+                .bound_traits
+                .class_param_trait(class.name, name)
+                .is_some(),
+            None => false,
+        }
     }
 
     /// The uses that keep a parameter of `function` erased under the answer so
