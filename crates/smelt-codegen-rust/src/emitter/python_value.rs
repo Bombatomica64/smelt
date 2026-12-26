@@ -17,7 +17,8 @@
 use std::collections::HashSet;
 
 use smelt_hir::{
-    BinOp, ErasureReason, Language, PyInstanceTarget, PyValueOp, Symbol, Type, TypeId,
+    BinOp, ErasureReason, Language, PyInstanceTarget, PyValueMeasure, PyValueOp, Symbol, Type,
+    TypeId,
 };
 use smelt_mir::{Constant, Mir, MirClassProtocol, MirFunction, Operand};
 
@@ -531,6 +532,7 @@ impl FunctionEmitter<'_> {
         op: PyValueOp,
         left: &Operand,
         right: &Operand,
+        dest_ty: Option<TypeId>,
     ) -> Result<RenderedCall, EmitError> {
         let (function, operator) = match op {
             PyValueOp::Add => ("smelt_py_arithmetic", "SmeltPyArithmetic::Add"),
@@ -546,11 +548,49 @@ impl FunctionEmitter<'_> {
             PyValueOp::Gt => ("smelt_py_order", "SmeltPyOrder::Gt"),
             PyValueOp::Gte => ("smelt_py_order", "SmeltPyOrder::Gte"),
         };
+        let result = dest_ty.is_some_and(|ty| self.is_lifted_type_param(ty));
+        if (op.is_ordering() || result) && self.are_of_one_type_param(left, right)? {
+            // The type argument answers for its own values.
+            let method = function.replace("_py_", "_");
+            return Ok(RenderedCall::propagating(RustExpr::chain(format!(
+                "SmeltPyTyped::{method}(&{}, {operator}, &{})",
+                self.operand_borrow_expr(left)?.tight(),
+                self.operand_borrow_expr(right)?.tight()
+            ))));
+        }
         Ok(RenderedCall::propagating(RustExpr::chain(format!(
             "{function}({operator}, &{}, &{})",
             self.python_operand(left)?.tight(),
             self.python_operand(right)?.tight()
         ))))
+    }
+
+    /// Whether `left` and `right` are values of one type parameter.
+    fn are_of_one_type_param(&self, left: &Operand, right: &Operand) -> Result<bool, EmitError> {
+        let (left_ty, right_ty) = (self.operand_ty(left)?, self.operand_ty(right)?);
+        Ok(left_ty == right_ty && self.is_lifted_type_param(left_ty))
+    }
+
+    /// Renders `len(value)` or `abs(value)` of a value that a type parameter or
+    /// a dynamic slot holds (`Rvalue::PyValueMeasured`).
+    pub(in crate::emitter) fn python_measure_call(
+        &self,
+        measure: PyValueMeasure,
+        value: &Operand,
+    ) -> Result<RenderedCall, EmitError> {
+        let (method, function) = match measure {
+            PyValueMeasure::Len => ("smelt_len", "smelt_py_len"),
+            PyValueMeasure::Abs => ("smelt_abs", "smelt_py_abs"),
+        };
+        let call = if self.is_lifted_type_param(self.operand_ty(value)?) {
+            format!(
+                "SmeltPyTyped::{method}(&{})",
+                self.operand_borrow_expr(value)?.tight()
+            )
+        } else {
+            format!("{function}(&{})", self.python_operand(value)?.tight())
+        };
+        Ok(RenderedCall::propagating(RustExpr::chain(call)))
     }
 
     /// A typed value stored as a Python value of no static type.
@@ -632,6 +672,30 @@ impl FunctionEmitter<'_> {
             Some(Type::Optional(inner, _)) => self.is_type_param_value(*inner),
             _ => false,
         }
+    }
+
+    /// Renders a value of a type parameter at the builtin type that bounds it,
+    /// which it is one of (`Rvalue::PyValueRead` that cannot fail).
+    pub(in crate::emitter) fn python_bound_read_text(
+        &self,
+        value: &Operand,
+        target: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let value_text = self.operand_borrow_expr(value)?;
+        let source = self.operand_ty(value)?;
+        if !self.is_type_param_value(source) {
+            let read = self.python_value_read_text(&value_text, source, target)?;
+            return Ok(RustExpr::chain(format!(
+                "{}.unwrap_or_else(|error| smelt_panic_throw(error))",
+                read.tight()
+            )));
+        }
+        Ok(RustExpr::chain(format!(
+            "smelt_py_bound_read::<{}, {}>(&{})",
+            self.rendered_type(source)?,
+            self.rendered_type(target)?,
+            value_text.tight()
+        )))
     }
 
     /// The checked read of `value_text` at `target`: a `Result` whose error is
@@ -723,6 +787,23 @@ pub(crate) fn python_typed_class_impl_text(
         upward = format!(
             "        let smelt_any = self.0.clone().smelt_any();\n{upward}        let _ = smelt_any;\n"
         );
+    } else if let Some(own) = crate::classes::class_self_type(mir, class.name)
+        && !context.is_reference_class(class.name)
+        && class.type_params.is_empty()
+    {
+        for (below, held) in crate::class_upcasts::plain_values_below(mir, class.name) {
+            let at_class = super::bound_dispatch::at_the_bound(
+                mir,
+                context,
+                below,
+                own,
+                ("smelt_value", false),
+            )?;
+            downward.push_str(&format!(
+                ".or_else(|| value.stored_as::<{}>().map(|smelt_value| {{ {at_class} }}))",
+                emitter.rendered_type(held)?
+            ));
+        }
     }
     let default_repr = format!("|_| \"<__main__.{source_name} object>\".to_owned()");
     let has_repr = super::py_text_protocol::class_has_python_repr(mir, context, class.name);
@@ -758,9 +839,14 @@ pub(crate) fn python_typed_class_impl_text(
         ", classes: {}",
         emitter.py_class_names_literal(&class_and_bases(mir, class))?
     );
-    if context.demand().has(Need::PyValueOps) {
+    let typed_operators = if context.demand().has(Need::PyValueOps) {
         fields.push_str(&format!(", add: {}", class_add_text(mir, context, class)?));
-    }
+        let operators = super::python_operators::ClassOperators::of(mir, context, class)?;
+        fields.push_str(&operators.dynamic_fields());
+        operators.typed_methods()
+    } else {
+        String::new()
+    };
     if context.demand().has(Need::Unknown) {
         fields.push_str(", js: |value| value.clone().into_smelt_unknown()");
     }
@@ -806,7 +892,7 @@ pub(crate) fn python_typed_class_impl_text(
         "SmeltPyTyped::smelt_eq"
     };
     Ok(format!(
-        "\nimpl{impl_generics} SmeltPyTyped for {own_type} {{\n    fn py_type_name() -> &'static str {{ {source_name:?} }}\n    fn class_names(&self) -> &'static [&'static str] {{ {class_names} }}\n    fn into_py_value(self) -> SmeltPyValue {{\n{upward}        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance {{ value: self, name: {source_name:?}, repr: {repr}, text: {text}, same: {same}, identity: {identity}{fields} }}))\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ value.stored_as::<Self>(){downward} }}\n{equality}}}\n"
+        "\nimpl{impl_generics} SmeltPyTyped for {own_type} {{\n    fn py_type_name() -> &'static str {{ {source_name:?} }}\n    fn class_names(&self) -> &'static [&'static str] {{ {class_names} }}\n    fn into_py_value(self) -> SmeltPyValue {{\n{upward}        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance {{ value: self, name: {source_name:?}, repr: {repr}, text: {text}, same: {same}, identity: {identity}{fields} }}))\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ value.stored_as::<Self>(){downward} }}\n{equality}{typed_operators}}}\n"
     ))
 }
 
@@ -997,7 +1083,17 @@ pub(crate) fn python_union_member_text(mir: &Mir, members: &[TypeId]) -> String 
     let mixes_numbers = numbers.len() > 1;
     let mut same = String::new();
     let mut hash = String::new();
-    for index in 0..members.len() {
+    for (index, member) in members.iter().enumerate() {
+        // A function is the object it is.
+        if matches!(mir.types.get(*member), Some(Type::Function(_))) {
+            same.push_str(&format!(
+                "            (Self::M{index}(left), Self::M{index}(right)) => ::std::rc::Rc::ptr_eq(left, right),\n"
+            ));
+            hash.push_str(&format!(
+                "            Self::M{index}(value) => Some(smelt_js_hash_one(&::std::rc::Rc::as_ptr(value).cast::<()>().addr())),\n"
+            ));
+            continue;
+        }
         same.push_str(&format!(
             "            (Self::M{index}(left), Self::M{index}(right)) => left.smelt_same_member(right),\n"
         ));

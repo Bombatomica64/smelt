@@ -1,0 +1,9 @@
+4
+-ABC
++ABC
+10
+ABABAB
+4
+-ABC +ABC
+4
+--ABC -ABC

@@ -13,7 +13,12 @@ pub enum SmeltPyArithmetic { Add, Sub, Mul, Div }
 /// An ordering comparison of a dynamic value.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
-enum SmeltPyOrder { Lt, Lte, Gt, Gte }
+pub enum SmeltPyOrder { Lt, Lte, Gt, Gte }
+
+/// What a builtin asks of one dynamic value: `len(x)` or `abs(x)`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
+pub enum SmeltPyMeasure { Len, Abs }
 
 /// The number an operand is; a `bool` is the `int` it counts as.
 enum SmeltPyNumber { Int(SmeltPyInt), Float(f64) }
@@ -287,6 +292,10 @@ impl SmeltPyOrder {
     const fn text(self) -> &'static str {
         match self { Self::Lt => "<", Self::Lte => "<=", Self::Gt => ">", Self::Gte => ">=" }
     }
+    /// The order `right <op> left` asks for `left <self> right`.
+    const fn reflected(self) -> Self {
+        match self { Self::Lt => Self::Gt, Self::Lte => Self::Gte, Self::Gt => Self::Lt, Self::Gte => Self::Lte }
+    }
     fn holds(self, ordering: Option<::std::cmp::Ordering>) -> bool {
         ordering.is_some_and(|ordering| match self { Self::Lt => ordering.is_lt(), Self::Lte => ordering.is_le(), Self::Gt => ordering.is_gt(), Self::Gte => ordering.is_ge() })
     }
@@ -322,6 +331,72 @@ fn smelt_py_order(order: SmeltPyOrder, left: &SmeltPyValue, right: &SmeltPyValue
         }
         _ => {}
     }
+    //~ The left object's own method, then the right one's reflected method; the
+    //~ right one first when its class is below that of the left one.
+    let asked = |object: &SmeltPyValue, order: SmeltPyOrder, other: &SmeltPyValue| match object { SmeltPyValue::Object(object) => object.object_order(order, other), _ => None };
+    let is_below = left.class_names().first().is_some_and(|class| right.class_names().iter().skip(1).any(|above| above == class));
+    let reflected = || asked(right, order.reflected(), left);
+    let answer = if is_below { reflected().or_else(|| asked(left, order, right)) } else { asked(left, order, right).or_else(reflected) };
+    if let Some(answer) = answer {
+        return answer;
+    }
     Err(smelt_py_type_error(&format!("'{}' not supported between instances of '{}' and '{}'", order.text(), smelt_py_operand_name(left), smelt_py_operand_name(right))))
+}
+
+/// `left < right` in a sort, where the values answer it. What it raises is kept
+/// in `raised`, after which nothing more is compared.
+#[allow(dead_code)]
+fn smelt_py_less<T: SmeltPyTyped>(raised: &mut Option<Box<dyn ::std::error::Error>>, left: &T, right: &T) -> bool {
+    raised.is_none() && left.smelt_order(SmeltPyOrder::Lt, right).unwrap_or_else(|error| { *raised = Some(error); false })
+}
+
+/// `min(..)` or `max(..)`, which `name` says, of `candidates`, each with the value it is compared by:
+/// the first one that no later one is less (greater) than.
+#[allow(dead_code)]
+fn smelt_py_extremum<K: SmeltPyTyped, T>(candidates: impl Iterator<Item = (K, T)>, order: SmeltPyOrder, name: &str) -> Result<T, Box<dyn ::std::error::Error>> {
+    let mut best: Option<(K, T)> = None;
+    for (key, item) in candidates {
+        let is_better = best.as_ref().map_or(Ok(true), |(best_key, _)| key.smelt_order(order, best_key))?;
+        if is_better {
+            best = Some((key, item));
+        }
+    }
+    best.map(|(_, item)| item).ok_or_else(|| smelt_py_value_error(&format!("{name}() iterable argument is empty")))
+}
+
+/// `len(value)` of a dynamic value.
+#[allow(dead_code)]
+fn smelt_py_len(value: &SmeltPyValue) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> {
+    if let SmeltPyValue::Str(text) = value {
+        return Ok(SmeltPyInt::from(text.chars().count()));
+    }
+    match value.parts() {
+        Some(SmeltPyParts::List(items) | SmeltPyParts::Tuple(items) | SmeltPyParts::Set(items)) => return Ok(SmeltPyInt::from(items.len())),
+        Some(SmeltPyParts::Dict(entries)) => return Ok(SmeltPyInt::from(entries.len())),
+        _ => {}
+    }
+    match value {
+        SmeltPyValue::Object(object) => object.object_measure(SmeltPyMeasure::Len),
+        _ => None,
+    }
+    .map_or_else(
+        || Err(smelt_py_type_error(&format!("object of type '{}' has no len()", smelt_py_operand_name(value)))),
+        |answer| smelt_py_value_read(&answer?),
+    )
+}
+
+/// `abs(value)` of a dynamic value.
+#[allow(dead_code)]
+fn smelt_py_abs(value: &SmeltPyValue) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
+    match SmeltPyNumber::of(value) {
+        Some(SmeltPyNumber::Int(int)) => return Ok(SmeltPyValue::Int(int.abs())),
+        Some(SmeltPyNumber::Float(float)) => return Ok(SmeltPyValue::Float(float.abs())),
+        None => {}
+    }
+    match value {
+        SmeltPyValue::Object(object) => object.object_measure(SmeltPyMeasure::Abs),
+        _ => None,
+    }
+    .unwrap_or_else(|| Err(smelt_py_type_error(&format!("bad operand type for abs(): '{}'", smelt_py_operand_name(value)))))
 }
 // @smelt:item-end

@@ -523,8 +523,16 @@ impl RuntimeDemand {
             | Rvalue::PyValueInstance { .. } => {
                 self.add(Need::PyValue);
             }
-            Rvalue::PyValueCall { .. } => {
+            Rvalue::PyValueCall { .. } | Rvalue::PyValueMeasured { .. } => {
                 self.add(Need::PyValueOps);
+            }
+            Rvalue::PySorted { .. } => {
+                self.add(Need::PyValueOps);
+                self.add(Need::PySort);
+            }
+            Rvalue::PyExtremum { .. } => {
+                self.add(Need::PyValueOps);
+                self.add(Need::PyException);
             }
             Rvalue::BindingCheck { unbound, .. } => {
                 self.add(Need::Binding);
@@ -646,11 +654,6 @@ impl RuntimeDemand {
                 self.add(Need::JsonParse);
                 self.add(Need::ErasedAnswer);
             }
-            // Wherever the parameter is not a real Rust generic, a read through
-            // its bound converts from the erased carrier.
-            Rvalue::BoundMethod { .. } | Rvalue::BoundField { .. } => {
-                self.add(Need::ErasedAnswer);
-            }
             // A step of anything but a built-in iterator can throw.
             Rvalue::GeneratorNext { builtin: false, .. }
             | Rvalue::GeneratorCollect { builtin: false, .. }
@@ -668,10 +671,15 @@ impl RuntimeDemand {
             | Rvalue::GeneratorYielded { .. }
             | Rvalue::GeneratorCompleted { .. }
             | Rvalue::ClosureCallSpread { .. }
+            // See `EmitContext::a_bound_read_is_erased`.
+            | Rvalue::BoundMethod { .. }
+            | Rvalue::BoundField { .. }
+            | Rvalue::BoundValue { .. }
             | Rvalue::ClosureCallRest { .. }
             | Rvalue::OptionalField { .. }
             | Rvalue::OptionalIndex { .. }
             | Rvalue::Len { .. }
+            | Rvalue::FunctionNamedAs { .. }
             | Rvalue::IsEmpty { .. }
             | Rvalue::NumericAbs { .. }
             | Rvalue::NumericHypot { .. }

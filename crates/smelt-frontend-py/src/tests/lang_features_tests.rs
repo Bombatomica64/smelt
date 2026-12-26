@@ -365,7 +365,7 @@ def broken(n: int) -> int:
     ensure(
         first_error(&errors)?
             .message
-            .contains("nested closure return type does not match its annotation"),
+            .contains("return type does not match the function's annotation"),
         "expected a mismatched nested closure annotation to still be rejected",
     )?;
     Ok(())

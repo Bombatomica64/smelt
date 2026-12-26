@@ -35,8 +35,10 @@ impl ModuleBuilder<'_> {
     /// cannot hold: `CPython` checks nothing here and fails later, where the
     /// value is used.
     pub(crate) fn at_dynamic_slot(&mut self, given: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let value = self.held_for(given, slot, body);
+        let held = self.held_for(given, slot, body);
+        let value = self.at_class_bound(held, slot, body);
         let ty = Self::expr_ty(body, value);
+        self.require_container(ty, slot, Self::expr_span(body, value))?;
         if ty == slot || self.holds_free_type_param(slot) {
             return Ok(value);
         }
@@ -51,7 +53,7 @@ impl ModuleBuilder<'_> {
         let kind = if self.holds_python_value(slot) || smelt_hir::bools_at_ints(&self.ctx.krate.types, ty, slot) {
             ExprKind::TypeAssert { value }
         } else if self.holds_python_value(ty) {
-            ExprKind::PyValueRead { value, target: slot }
+            ExprKind::PyValueRead { value, target: slot, can_fail: true }
         } else {
             return Ok(value);
         };
@@ -455,7 +457,8 @@ impl ModuleBuilder<'_> {
                 if let Some(slice) = self.slice_subscript(sub, body)? {
                     return Ok(slice);
                 }
-                let receiver = self.expression(&sub.value, body)?;
+                let written = self.expression(&sub.value, body)?;
+                let receiver = self.indexed_receiver(written, &sub.slice, body)?;
                 if let Some(read) = self.py_collection_subscript_read(receiver, &sub.slice, self.span(sub.range), body)? {
                     return Ok(read);
                 }
@@ -516,16 +519,17 @@ impl ModuleBuilder<'_> {
             // --- Collection literals ---
             Expr::List(l) if l.elts.iter().any(Expr::is_starred_expr) => self.starred_list(l, type_hint, body),
             Expr::List(l) => {
-                let slot = self.display_slot(type_hint, 0);
+                let slot_hint = self.container_hint(type_hint, |kind| matches!(kind, Type::List(_)));
+                let slot = self.display_slot(slot_hint, 0);
                 let elts: Vec<_> = l
                     .elts
                     .iter()
                     .map(|e| self.display_item(e, slot, body))
                     .collect::<Result<_, _>>()?;
-                let ty = if let Some(hint) = self.display_hint(type_hint) {
+                let ty = if let Some(hint) = self.display_hint(slot_hint) {
                     hint
                 } else {
-                    let elem_ty = self.display_elements_type(body, &elts, l.range, type_hint)?;
+                    let elem_ty = self.display_elements_type(body, &elts, l.range, slot_hint)?;
                     self.intern_type(Type::List(elem_ty))
                 };
                 Ok(body.push_expr(HirExpr {
@@ -553,16 +557,17 @@ impl ModuleBuilder<'_> {
             }
 
             Expr::Set(s) => {
-                let slot = self.display_slot(type_hint, 0);
+                let slot_hint = self.container_hint(type_hint, |kind| matches!(kind, Type::Set(_)));
+                let slot = self.display_slot(slot_hint, 0);
                 let elts: Vec<_> = s
                     .elts
                     .iter()
                     .map(|e| self.display_item(e, slot, body))
                     .collect::<Result<_, _>>()?;
-                let ty = if let Some(hint) = self.display_hint(type_hint) {
+                let ty = if let Some(hint) = self.display_hint(slot_hint) {
                     hint
                 } else {
-                    let elem_ty = self.display_elements_type(body, &elts, s.range, type_hint)?;
+                    let elem_ty = self.display_elements_type(body, &elts, s.range, slot_hint)?;
                     self.intern_type(Type::Set(elem_ty))
                 };
                 if let Some(&Type::Set(elem_ty)) = self.ctx.krate.types.get(ty) {
@@ -576,6 +581,7 @@ impl ModuleBuilder<'_> {
             }
 
             Expr::Dict(d) => {
+                let slot_hint = self.container_hint(type_hint, |kind| matches!(kind, Type::Dict(..)));
                 let mut entries: Vec<(smelt_hir::ExprId, smelt_hir::ExprId)> = Vec::new();
                 for item in &d.items {
                     let key_expr = item.key.as_ref().ok_or_else(|| {
@@ -584,17 +590,17 @@ impl ModuleBuilder<'_> {
                             "dictionary unpacking (**dict) is not supported",
                         )
                     })?;
-                    let key = self.display_item(key_expr, self.display_slot(type_hint, 0), body)?;
-                    let val = self.display_item(&item.value, self.display_slot(type_hint, 1), body)?;
+                    let key = self.display_item(key_expr, self.display_slot(slot_hint, 0), body)?;
+                    let val = self.display_item(&item.value, self.display_slot(slot_hint, 1), body)?;
                     entries.push((key, val));
                 }
-                let ty = if let Some(hint) = self.display_hint(type_hint) {
+                let ty = if let Some(hint) = self.display_hint(slot_hint) {
                     hint
                 } else {
                     let keys: Vec<_> = entries.iter().map(|&(key, _)| key).collect();
                     let values: Vec<_> = entries.iter().map(|&(_, value)| value).collect();
-                    let k_ty = self.display_elements_type(body, &keys, d.range, type_hint)?;
-                    let v_ty = self.display_elements_type(body, &values, d.range, type_hint)?;
+                    let k_ty = self.display_elements_type(body, &keys, d.range, slot_hint)?;
+                    let v_ty = self.display_elements_type(body, &values, d.range, slot_hint)?;
                     self.intern_type(Type::Dict(k_ty, v_ty))
                 };
                 if let Some(&Type::Dict(k_ty, _)) = self.ctx.krate.types.get(ty) {
@@ -695,6 +701,16 @@ impl ModuleBuilder<'_> {
         type_hint.filter(|&hint| self.dynamic_slot(hint).is_none())
     }
 
+    /// `type_hint` for a display that `is_own` knows the type of: a slot of
+    /// another container (a dict given for an `Iterable`) does not type it.
+    fn container_hint(&self, type_hint: Option<TypeId>, is_own: impl Fn(&Type) -> bool) -> Option<TypeId> {
+        let present = match self.ctx.krate.types.get(type_hint?)? {
+            Type::Optional(inner, _) => self.ctx.krate.types.get(*inner)?,
+            other => other,
+        };
+        type_hint.filter(|_| is_own(present) || !matches!(present, Type::List(_) | Type::Set(_) | Type::Dict(..) | Type::Tuple(_)))
+    }
+
     /// The type a display's context gives its item at `position`: a tuple's own
     /// item, a dict's key (0) or value (1), or the one item type of the others.
     fn display_slot(&self, type_hint: Option<TypeId>, position: usize) -> Option<TypeId> {
@@ -725,7 +741,8 @@ impl ModuleBuilder<'_> {
         };
         match slot {
             Some(slot) if !self.holds_free_type_param(slot) => {
-                let read = self.tested_read_for(value, slot, body);
+                let held = self.at_class_bound(value, slot, body);
+                let read = self.tested_read_for(held, slot, body);
                 self.number_parts_at_slot(read, slot, body)
             }
             _ => Ok(value),
@@ -1306,20 +1323,7 @@ impl ModuleBuilder<'_> {
         // branch's value is stored at that type where the branch ends.
         let then_ty = Self::expr_ty(body, then_expr);
         let else_ty = Self::expr_ty(body, else_expr);
-        let ty = if then_ty == else_ty || self.is_python_value(then_ty) {
-            then_ty
-        } else if self.is_python_value(else_ty) {
-            else_ty
-        } else {
-            let joined = self.union_from_types(vec![then_ty, else_ty], self.span(if_expr.range))?;
-            if !self.type_assignable_to(then_ty, joined) || !self.type_assignable_to(else_ty, joined) {
-                return Err(SmeltError::unsupported(
-                    self.span(if_expr.range),
-                    "conditional expression branches must have one type, or types a union holds",
-                ));
-            }
-            joined
-        };
+        let ty = self.either_type((then_ty, else_ty), self.span(if_expr.range))?;
         Ok(body.push_expr(HirExpr {
             kind: ExprKind::Conditional {
                 cond,
@@ -1329,6 +1333,22 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(if_expr.range),
         }))
+    }
+
+    /// The type of a conditional whose branches have the types `then_ty` and
+    /// `else_ty`.
+    fn either_type(&mut self, (then_ty, else_ty): (TypeId, TypeId), span: Span) -> Result<TypeId, SmeltError> {
+        if then_ty == else_ty || self.is_python_value(then_ty) {
+            return Ok(then_ty);
+        }
+        if self.is_python_value(else_ty) {
+            return Ok(else_ty);
+        }
+        let joined = self.union_from_types(vec![then_ty, else_ty], span)?;
+        if !self.type_assignable_to(then_ty, joined) || !self.type_assignable_to(else_ty, joined) {
+            return Err(SmeltError::unsupported(span, "conditional expression branches must have one type, or types a union holds"));
+        }
+        Ok(joined)
     }
 
     /// Lower a binary arithmetic operator expression.
@@ -1555,7 +1575,12 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let (lhs, rhs) = (self.member_number(one, body), self.member_number(other, body));
+        let [given, added] = [one, other].map(|operand| self.at_value_bound(operand, body));
+        if let Some(answer) = self.arithmetic_by_argument(op, false, given, added, span, body) {
+            return Ok(answer);
+        }
+        self.require_known_operands([given, added], span, body)?;
+        let (lhs, rhs) = (self.member_number(given, body), self.member_number(added, body));
         if let Some(counted) = self.py_counter_arithmetic(op, lhs, rhs, span, body) {
             return Ok(counted);
         }
@@ -1698,6 +1723,9 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Option<smelt_hir::ExprId> {
         use smelt_hir::PyValueOp;
+        if let Some(answer) = self.arithmetic_by_argument(op, in_place, lhs, rhs, span, body) {
+            return Some(answer);
+        }
         if !self.is_python_value(Self::expr_ty(body, lhs)) && !self.is_python_value(Self::expr_ty(body, rhs)) {
             return None;
         }
@@ -2555,11 +2583,25 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let (held_left, held_right) = if matches!(op, CmpOp::Eq | CmpOp::NotEq | CmpOp::Is | CmpOp::IsNot) {
+        let pair = if matches!(op, CmpOp::Eq | CmpOp::NotEq | CmpOp::Is | CmpOp::IsNot) {
             (self.compared(left, Self::expr_ty(body, right), body), self.compared(right, Self::expr_ty(body, left), body))
         } else {
             (left, right)
         };
+        let held_pair = self.tuples_compared(op, pair, body)?;
+        let orders = matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE);
+        let (held_left, held_right) = if orders { (self.at_value_bound(held_pair.0, body), self.at_value_bound(held_pair.1, body)) } else { held_pair };
+        let by_argument = orders && [held_left, held_right].into_iter().any(|operand| self.is_ordered_by_argument(Self::expr_ty(body, operand)));
+        if by_argument {
+            // The method may be one the program writes.
+            self.program_code_ran();
+        }
+        if orders && !by_argument {
+            if let Some(answer) = self.order_by_method(op, (held_left, held_right), span, body)? {
+                return Ok(answer);
+            }
+            self.require_known_operands([held_left, held_right], span, body)?;
+        }
         let bin_op = match op {
             CmpOp::Eq => BinOp::Eq,
             CmpOp::NotEq => BinOp::NotEq,
@@ -2586,7 +2628,8 @@ impl ModuleBuilder<'_> {
         // values the two are.
         let (lhs_ty, rhs_ty) = (Self::expr_ty(body, lhs), Self::expr_ty(body, rhs));
         let ordering = matches!(bin_op, BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte);
-        if self.is_python_value(lhs_ty)
+        if by_argument
+            || self.is_python_value(lhs_ty)
             || self.is_python_value(rhs_ty)
             || ((ordering || lhs_ty != rhs_ty) && (self.holds_python_value(lhs_ty) || self.holds_python_value(rhs_ty)))
         {
@@ -2697,12 +2740,15 @@ impl ModuleBuilder<'_> {
             }
             return Ok(contains);
         }
-        let searched_ty = Self::expr_ty(body, searched);
+        // A tuple with items of the type asked for compares those.
+        let is_among = matches!(self.ctx.krate.types.get(Self::expr_ty(body, searched)), Some(Type::Tuple(items)) if items.contains(&Self::expr_ty(body, asked)));
+        let listed = if is_among { searched } else { self.listed_tuple(searched, body) };
+        let searched_ty = Self::expr_ty(body, listed);
         let sought = match self.ctx.krate.types.get(searched_ty) {
             Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) => self.instance_beside(asked, item, body),
             _ => asked,
         };
-        let (needle, haystack) = self.member_lookup(sought, searched, span, body)?;
+        let (needle, haystack) = self.member_lookup(sought, listed, span, body)?;
         let haystack_ty = Self::expr_ty(body, haystack);
         let needle_ty = Self::expr_ty(body, needle);
         let bool_ty = self.intern_type(Type::Bool);

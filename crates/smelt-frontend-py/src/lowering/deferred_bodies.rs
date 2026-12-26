@@ -52,6 +52,8 @@ struct DeferredBody {
     scope: FnScope,
     /// The function type parameters in scope for its annotations.
     type_params: Vec<String>,
+    /// Their bounds.
+    bounds: ParamBounds,
     /// What `Self` stands for in it.
     own_type: Option<TypeAliasDef>,
     /// For a copy of a method another module writes, a class of that module and
@@ -70,6 +72,7 @@ impl ModuleBuilder<'_> {
         func: &StmtFunctionDef,
         fn_body: &mut Body,
     ) -> Result<(), SmeltError> {
+        self.declare_forward_functions(&func.body, fn_body)?;
         let body_error = func
             .body
             .iter()
@@ -113,6 +116,7 @@ impl ModuleBuilder<'_> {
             body,
             scope,
             type_params: self.function_type_params.clone(),
+            bounds: self.param_bounds.clone(),
             own_type: self.type_aliases.get("Self").cloned(),
             written_beside: None,
             definition: top_level,
@@ -131,34 +135,73 @@ impl ModuleBuilder<'_> {
     /// Lower every queued body, in declaration order, recording a body that
     /// fails as a failed definition and its diagnostic in `errors`.
     fn lower_deferred_bodies(&mut self, errors: &mut Vec<SmeltError>) {
-        for job in std::mem::take(&mut self.deferred_bodies) {
-            let Ok(index) = usize::try_from(job.body.0) else {
-                continue;
-            };
-            let span = self.span(job.func.range);
-            let Some(slot) = self.ctx.krate.bodies.get_mut(index) else {
-                continue;
-            };
-            let mut fn_body = std::mem::replace(slot, Body::new(None, span));
-            let enclosing_params = std::mem::replace(&mut self.function_type_params, job.type_params);
-            let enclosing_scope = std::mem::replace(&mut self.scope, job.scope);
-            let enclosing_type = self.type_aliases.get("Self").cloned();
-            self.set_own_type(job.own_type);
-            let result = match &job.written_beside {
-                Some((giver, class)) => self.with_names_of(giver, class, |this| this.lower_function_statements(&job.func, &mut fn_body)),
-                None => self.lower_function_statements(&job.func, &mut fn_body),
-            };
-            self.set_own_type(enclosing_type);
-            self.scope = enclosing_scope;
-            self.function_type_params = enclosing_params;
-            if let Some(lowered) = self.ctx.krate.bodies.get_mut(index) {
-                *lowered = fn_body;
-            }
-            if let Err(err) = result {
-                self.failed_definitions.insert(job.definition);
-                if !err.is_cascade() {
-                    errors.push(err);
-                }
+        // A body that only lowers for a call goes first, so a use of the
+        // function as a value finds that out.
+        let (open, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.deferred_bodies).into_iter().partition(|job| self.may_be_copied(&self.instance_key(&job.definition, job.func.name.as_str())));
+        self.deferred_bodies = open.into_iter().chain(others).collect();
+        while !self.deferred_bodies.is_empty() {
+            let job = self.deferred_bodies.remove(0);
+            self.lower_deferred_body(job);
+        }
+        errors.append(&mut self.body_errors);
+    }
+
+    /// Lower the queued body of the function or method `key` now, when it still
+    /// is one: whether it lowers on its own says what a call of it names.
+    fn lower_queued_body(&mut self, key: &str) {
+        let queued = self.deferred_bodies.iter().position(|job| self.instance_key(&job.definition, job.func.name.as_str()) == key);
+        if self.defer_bodies == BodyLowering::Deferred || queued.is_none() {
+            return;
+        }
+        let loops = std::mem::take(&mut self.enclosing_loops);
+        let handled = std::mem::take(&mut self.handled_exceptions);
+        let purpose = std::mem::replace(&mut self.purpose, LoweringPurpose::Program);
+        if let Some(position) = queued {
+            let job = self.deferred_bodies.remove(position);
+            self.lower_deferred_body(job);
+        }
+        self.purpose = purpose;
+        self.enclosing_loops = loops;
+        self.handled_exceptions = handled;
+    }
+
+    /// Lower the statements of `job`, whether or not another body is being
+    /// lowered.
+    fn lower_deferred_body(&mut self, job: DeferredBody) {
+        let Ok(index) = usize::try_from(job.body.0) else {
+            return;
+        };
+        let span = self.span(job.func.range);
+        let Some(slot) = self.ctx.krate.bodies.get_mut(index) else {
+            return;
+        };
+        let mut fn_body = std::mem::replace(slot, Body::new(None, span));
+        let enclosing_params = std::mem::replace(&mut self.function_type_params, job.type_params);
+        let enclosing_bounds = std::mem::replace(&mut self.param_bounds, job.bounds);
+        let enclosing_scope = std::mem::replace(&mut self.scope, job.scope);
+        let enclosing_type = self.type_aliases.get("Self").cloned();
+        self.set_own_type(job.own_type);
+        let key = self.instance_key(&job.definition, job.func.name.as_str());
+        self.own_bodies.insert(key.clone(), job.body);
+        let enclosing_body = self.lowering_body.replace(key.clone());
+        let result = match &job.written_beside {
+            Some((giver, class)) => self.with_names_of(giver, class, |this| this.lower_function_statements(&job.func, &mut fn_body)),
+            None => self.lower_function_statements(&job.func, &mut fn_body),
+        };
+        self.lowering_body = enclosing_body;
+        self.set_own_type(enclosing_type);
+        self.scope = enclosing_scope;
+        self.param_bounds = enclosing_bounds;
+        self.function_type_params = enclosing_params;
+        if let Some(lowered) = self.ctx.krate.bodies.get_mut(index) {
+            *lowered = fn_body;
+        }
+        if let Err(err) = result
+            && !self.lowers_per_call(&key, &err)
+        {
+            self.failed_definitions.insert(job.definition);
+            if !err.is_cascade() {
+                self.body_errors.push(err);
             }
         }
     }

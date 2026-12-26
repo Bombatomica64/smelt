@@ -9,11 +9,27 @@
 // what its names mean when it is done, and such a copy is lowered with those,
 // at its own place in its own file.
 
+/// One module of the program, in the order they are lowered.
+#[derive(Debug, Default)]
+struct WrittenModule {
+    /// The name it is imported by.
+    module: String,
+    /// The classes it defines, by their last names.
+    classes: Vec<String>,
+    /// The methods they define.
+    methods: HashSet<String>,
+    /// Its classes with type parameters.
+    generic_classes: HashSet<String>,
+    /// Whether it is lowered.
+    is_left: bool,
+    /// What its names mean. Those of the module whose names are in use are in
+    /// the builder.
+    names: WrittenNames,
+}
+
 /// What the names of one module mean, once the module is lowered.
 #[derive(Debug, Default)]
 struct WrittenNames {
-    /// The classes it defines, by their last names.
-    classes: Vec<String>,
     /// Its file.
     file_id: Option<FileId>,
     /// Its path.
@@ -48,6 +64,36 @@ struct WrittenNames {
     exceptions: ExceptionNames,
     /// Its named tuples.
     named_tuple_fields: HashMap<String, Vec<String>>,
+    /// What it exports.
+    exports: HashMap<String, ItemId>,
+    /// Its functions.
+    generic_functions: HashMap<String, std::rc::Rc<StmtFunctionDef>>,
+    /// Their overloads.
+    overloads: HashMap<String, Vec<StmtFunctionDef>>,
+    /// The call lowered as if its function had none.
+    undescribed_call: Option<TextRange>,
+    /// Its protocols of functions.
+    callable_protocols: HashMap<String, LocalCallback>,
+    /// Its classes.
+    module_classes: HashMap<String, std::rc::Rc<StmtClassDef>>,
+    /// Its classes generic over a `ParamSpec`.
+    spec_classes: std::collections::BTreeMap<String, String>,
+    /// Its `ParamSpec`s.
+    param_specs: std::collections::BTreeSet<String>,
+    /// The copies of its functions.
+    function_instances: HashMap<(String, CallSolution), String>,
+    /// Its functions that run only as copies.
+    lowered_per_call: std::collections::BTreeMap<String, SmeltError>,
+    /// The calls of its functions that ask for no copy.
+    uncopied_calls: std::collections::BTreeSet<(String, String)>,
+    /// The body being lowered.
+    lowering_body: Option<String>,
+    /// The types of arguments, by place.
+    argument_types: HashMap<(TextRange, Vec<TypeId>), TypeId>,
+    /// What its type variables say.
+    type_var_facts: HashMap<String, TypeParamFacts>,
+    /// What the type parameters of its classes say.
+    class_param_facts: HashMap<Symbol, Vec<TypeParamFacts>>,
 }
 
 /// The exception classes of one module, each by its name.
@@ -95,52 +141,97 @@ impl ModuleBuilder<'_> {
         std::mem::swap(&mut self.exception_constructors, &mut names.exceptions.constructors);
         std::mem::swap(&mut self.exception_args_getters, &mut names.exceptions.args_getters);
         std::mem::swap(&mut self.named_tuple_fields, &mut names.named_tuple_fields);
+        self.exchange_definitions(names);
+    }
+
+    /// Exchange what this module defines with `names`.
+    fn exchange_definitions(&mut self, names: &mut WrittenNames) {
+        std::mem::swap(&mut self.exports, &mut names.exports);
+        std::mem::swap(&mut self.generic_functions, &mut names.generic_functions);
+        std::mem::swap(&mut self.overloads, &mut names.overloads);
+        std::mem::swap(&mut self.undescribed_call, &mut names.undescribed_call);
+        std::mem::swap(&mut self.callable_protocols, &mut names.callable_protocols);
+        std::mem::swap(&mut self.module_classes, &mut names.module_classes);
+        std::mem::swap(&mut self.spec_classes, &mut names.spec_classes);
+        std::mem::swap(&mut self.param_specs, &mut names.param_specs);
+        std::mem::swap(&mut self.function_instances, &mut names.function_instances);
+        std::mem::swap(&mut self.lowered_per_call, &mut names.lowered_per_call);
+        std::mem::swap(&mut self.uncopied_calls, &mut names.uncopied_calls);
+        std::mem::swap(&mut self.lowering_body, &mut names.lowering_body);
+        std::mem::swap(&mut self.argument_types, &mut names.argument_types);
+        std::mem::swap(&mut self.type_var_facts, &mut names.type_var_facts);
+        std::mem::swap(&mut self.class_param_facts, &mut names.class_param_facts);
+    }
+
+    /// Take the place of the module now to be lowered among those of
+    /// `program`.
+    fn enter_program(&mut self, program: std::rc::Rc<ProgramClasses>) {
+        self.program_classes = program;
+        let module = self.program_module_name().unwrap_or_else(|| module_name_from_path(&self.path));
+        let mut modules = self.program_classes.modules.borrow_mut();
+        self.module_slot = modules.len();
+        modules.push(WrittenModule { module, ..WrittenModule::default() });
     }
 
     /// Leave what the names of this module, now lowered, mean to the modules
     /// lowered after it.
     fn leave_names(&mut self) {
-        let classes = self.module_class_bases.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();
-        if classes.is_empty() {
-            return;
-        }
-        let mut names = WrittenNames { classes, ..WrittenNames::default() };
+        let classes = self.module_class_bases.iter().map(|(name, _)| name.clone()).collect();
+        let functions = self.module_classes.values().flat_map(|class| &class.body);
+        let methods = functions.filter_map(|stmt| if let Stmt::FunctionDef(function) = stmt { Some(function.name.to_string()) } else { None }).collect();
+        let generic_classes = self.module_classes.values().filter(|class| !self.class_type_param_names(class).is_empty()).map(|class| class.name.to_string()).collect();
+        let mut names = WrittenNames::default();
         self.exchange_names(&mut names);
-        self.program_classes.written_names.borrow_mut().push(names);
+        if let Some(module) = self.program_classes.modules.borrow_mut().get_mut(self.module_slot) {
+            *module = WrittenModule { module: std::mem::take(&mut module.module), classes, methods, generic_classes, is_left: true, names };
+        }
+    }
+
+    /// Put `names` at `slot` and take what is there.
+    fn exchange_slot(&self, slot: usize, names: WrittenNames) -> WrittenNames {
+        self.program_classes.modules.borrow_mut().get_mut(slot).map_or_default(|module| std::mem::replace(&mut module.names, names))
+    }
+
+    /// Run `lower` with what names mean in the module at `slot`.
+    fn in_module<T>(&mut self, slot: usize, lower: impl FnOnce(&mut Self) -> T) -> T {
+        let here = self.module_slot;
+        if slot == here {
+            return lower(self);
+        }
+        let mut names = self.exchange_slot(slot, WrittenNames::default());
+        self.exchange_names(&mut names);
+        self.exchange_slot(here, names);
+        self.module_slot = slot;
+        let result = lower(self);
+        let mut own = self.exchange_slot(here, WrittenNames::default());
+        self.exchange_names(&mut own);
+        self.exchange_slot(slot, own);
+        self.module_slot = here;
+        result
     }
 
     /// Run `lower` for the class `class_name` of this module with what names
     /// mean in the module of the class `giver`.
     fn with_names_of<T>(&mut self, giver: &str, class_name: &str, lower: impl FnOnce(&mut Self) -> T) -> T {
-        let program = std::rc::Rc::clone(&self.program_classes);
-        let found = {
-            let mut written = program.written_names.borrow_mut();
-            written.iter_mut().find(|names| names.classes.iter().any(|class| class == giver)).map(std::mem::take)
-        };
-        let Some(mut names) = found else {
+        let Some(slot) = self.program_classes.slot_of_class(giver) else {
             return lower(self);
         };
         // The classes of this module are found by name through what holds one,
         // the class with the copy first of all.
-        let own_classes = self
-            .items
-            .iter()
-            .filter(|(name, item)| *name == class_name || (matches!(self.item_ref(**item), Item::Class(_)) && !names.items.contains_key(*name)))
-            .map(|(name, item)| (name.clone(), *item))
-            .collect::<Vec<_>>();
-        names.items.extend(own_classes);
+        let own_classes = self.items.iter().filter(|(_, item)| matches!(self.item_ref(**item), Item::Class(_))).map(|(name, item)| (name.clone(), *item)).collect::<Vec<_>>();
         let own_type = self.type_aliases.get("Self").cloned();
-        self.exchange_names(&mut names);
-        let written_type = own_type.and_then(|class| self.type_aliases.insert("Self".to_owned(), class));
-        let result = lower(self);
-        self.type_aliases.remove("Self");
-        self.type_aliases.extend(written_type.map(|class| ("Self".to_owned(), class)));
-        self.exchange_names(&mut names);
-        let mut written = program.written_names.borrow_mut();
-        if let Some(place) = written.iter_mut().find(|place| place.classes.is_empty()) {
-            *place = names;
-        }
-        result
+        self.in_module(slot, |this| {
+            for (name, item) in own_classes {
+                if name == class_name || !this.items.contains_key(&name) {
+                    this.items.insert(name, item);
+                }
+            }
+            let written_type = own_type.and_then(|class| this.type_aliases.insert("Self".to_owned(), class));
+            let result = lower(this);
+            this.type_aliases.remove("Self");
+            this.type_aliases.extend(written_type.map(|class| ("Self".to_owned(), class)));
+            result
+        })
     }
 
     /// Whether this module defines the class `class`.

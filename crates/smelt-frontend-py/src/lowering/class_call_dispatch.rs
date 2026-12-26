@@ -146,7 +146,7 @@ impl ModuleBuilder<'_> {
         called: impl for<'c> Fn(&'c ProgramClasses, &str) -> Option<&'c StmtFunctionDef>,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
-        let Some(&Type::Class { name, .. }) = self.ctx.krate.types.get(receiver_ty) else {
+        let Some(&Type::Class { name, .. }) = self.ctx.krate.types.get(self.held_as(receiver_ty)) else {
             return answer;
         };
         let class = self.ctx.krate.symbols.get(name).unwrap_or_default();
@@ -361,7 +361,7 @@ impl ModuleBuilder<'_> {
     /// Whether the class of an instance of static type `ty` decides which
     /// function a call of `name` runs.
     fn is_dispatched_call(&self, ty: TypeId, name: &str) -> bool {
-        let Some(&Type::Class { name: class, .. }) = self.ctx.krate.types.get(ty) else {
+        let Some(&Type::Class { name: class, .. }) = self.ctx.krate.types.get(self.held_as(ty)) else {
             return false;
         };
         self.ctx.krate.symbols.get(class).is_some_and(|class_name| !self.program_classes.dispatched_givers(class_name, name).is_empty())

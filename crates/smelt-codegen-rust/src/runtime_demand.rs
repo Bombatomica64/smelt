@@ -1058,7 +1058,11 @@ fn asks_python_class(blocks: &[BasicBlock]) -> bool {
             value,
             Rvalue::PyValueInstance { .. }
                 | Rvalue::PyValueTypeName { .. }
+                | Rvalue::PyValueCall { .. }
+                | Rvalue::PyValueMeasured { .. }
                 | Rvalue::PyValueRead { .. }
+                | Rvalue::PySorted { .. }
+                | Rvalue::PyExtremum { .. }
         )
     })
 }
@@ -1210,16 +1214,23 @@ impl RuntimeDemand {
         mir: &Mir,
         reference_classes: &std::collections::HashSet<smelt_hir::Symbol>,
     ) -> Self {
-        Self::of_with(mir, reference_classes, GenericsCarrier::Always)
+        Self::of_with(
+            mir,
+            reference_classes,
+            GenericsCarrier::Always,
+            Self::default(),
+        )
     }
 
-    /// [`Self::of`], with the carrier demanded for generic items by `generics`.
+    /// [`Self::of`], with the carrier demanded for generic items by `generics`,
+    /// and what is `known` to be needed beside what the scan finds.
     pub(crate) fn of_with(
         mir: &Mir,
         reference_classes: &std::collections::HashSet<smelt_hir::Symbol>,
         generics: GenericsCarrier,
+        known: Self,
     ) -> Self {
-        let mut demand = Self::default();
+        let mut demand = known;
         if mir.objects_convert_themselves {
             demand.add(Need::ObjectToPrimitive);
         }

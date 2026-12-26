@@ -387,7 +387,8 @@ def annotation_type(annotation: object) -> dict[str, object]:
         return named_type("builtins.object")
     if annotation is None or annotation is type(None):
         return unit_type("null")
-    primitive = {
+    # Not every annotation can be a key: `P.args` has no hash.
+    primitive = None if not isinstance(annotation, type) else {
         bool: "bool",
         int: "int",
         float: "float",
@@ -541,6 +542,23 @@ def defining_module(value: object, fallback: str = "") -> str:
         if isinstance(owner_module, str):
             return owner_module
     return fallback
+
+
+def is_instance_storage(
+    class_value: type[object], name: str, raw_value: object
+) -> bool:
+    """Tell whether `name` is how CPython stores what the class declares.
+
+    `__slots__` puts a member descriptor in the class for each slot, and
+    `NamedTuple` a getter for each item beside its own helpers (`_make`).
+    """
+    if isinstance(raw_value, types.MemberDescriptorType):
+        return True
+    is_named_tuple = issubclass(class_value, tuple) and "_fields" in vars(class_value)
+    return is_named_tuple and (
+        name in getattr(class_value, "_fields", ())
+        or name in ("_make", "_replace", "_asdict", "_fields", "_field_defaults")
+    )
 
 
 def is_enum_machinery(class_value: type[object], name: str) -> bool:
@@ -750,7 +768,9 @@ def class_definition(
             continue
         if name == "_meta" and django_structure is not None:
             continue
-        if is_enum_machinery(class_value, name):
+        if is_enum_machinery(class_value, name) or is_instance_storage(
+            class_value, name, raw_value
+        ):
             continue
         method, mode = unwrap_method(raw_value)
         if method is not None:

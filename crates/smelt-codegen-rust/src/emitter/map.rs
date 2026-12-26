@@ -1836,6 +1836,10 @@ impl FunctionEmitter<'_> {
                     Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                         "smelt_own_js_map_entries(&{dict_text}).into_iter().filter(|(smelt_key, _)| !matches!(smelt_key, SmeltUnknown::Symbol(_))).map(|(smelt_key, _)| smelt_key).collect::<Vec<_>>()", dict_text = dict_text.tight()
                     ))))
+                } else if self.map_op_uses_smelt_record(self.operand_ty(dict)?, *key_ty) {
+                    // A record of another primitive key (`dict[int, V]`) holds
+                    // no marker, and yields its keys owned.
+                    Ok(dict_text.postfix(".keys().collect::<Vec<_>>()"))
                 } else {
                     Ok(RustExpr::atom_on(
                         &dict_text,

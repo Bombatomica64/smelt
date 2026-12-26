@@ -31,7 +31,7 @@ use super::generic_decision::{GenericCandidates, GenericDecision};
 use crate::EmitError;
 use crate::list_links::{self, SettledLinks};
 use crate::prepared::PreparedProgram;
-use crate::runtime_demand::{self, GenericsCarrier, Need};
+use crate::runtime_demand::{self, GenericsCarrier, Need, RuntimeDemand};
 use crate::startup::StartupBody;
 use crate::stored_shapes::StoredShapes;
 
@@ -42,6 +42,8 @@ pub(crate) struct RepresentationPlan {
     /// whether the runtime carries [`Need::ListLinks`], and which function
     /// types convert both ways for it.
     list_links: SettledLinks,
+    /// Whether a member is read through the bound of an erased parameter.
+    erases_bound_reads: bool,
     /// Whether the erased adapter of some method adopts the untyped containers
     /// it is given (`crate::class_proto::adoption`).
     adopts_arguments: bool,
@@ -107,8 +109,14 @@ impl RepresentationPlan {
 
     /// Decide the plan against the runtime `carrier` gives the program.
     fn decide_with(mir: &Mir, carrier: GenericsCarrier) -> Result<Self, EmitError> {
-        let mut context = EmitContext::new_with(mir, carrier)?;
+        let mut context = EmitContext::new_with(mir, carrier, RuntimeDemand::default())?;
         context.decide_generics(mir)?;
+        // A bound member of an erased value is looked up on the carrier.
+        let erases_bound_reads = context.a_bound_read_is_erased(mir);
+        if erases_bound_reads {
+            context = EmitContext::new_with(mir, carrier, bound_read_needs(true))?;
+            context.decide_generics(mir)?;
+        }
         // Which lists are linked follows from which calls erase their callee's
         // type parameters, and an argument's crossing reads whether it is
         // linked: with a link, the calls are decided again under it. That
@@ -146,6 +154,7 @@ impl RepresentationPlan {
             generics: context.generics.into_inner(),
             candidates: context.generic_candidates,
             list_links,
+            erases_bound_reads,
             adopts_arguments,
             stored_shapes,
             carrier,
@@ -193,6 +202,15 @@ fn trace_decision(kind: &str, generic: Option<usize>) {
     }
 }
 
+/// What reads through the bounds of erased parameters need of the runtime.
+fn bound_read_needs(erased: bool) -> RuntimeDemand {
+    if erased {
+        RuntimeDemand::default().with_need(Need::ErasedAnswer)
+    } else {
+        RuntimeDemand::default()
+    }
+}
+
 /// A fresh [`EmitContext`] that reads a program's final plan.
 ///
 /// Everything that must agree with the emitted crate takes one, so none of it
@@ -218,7 +236,8 @@ impl PlannedContext {
         carrier: GenericsCarrier,
         startup: Vec<StartupBody>,
     ) -> Result<Self, EmitError> {
-        let mut context = EmitContext::new_with(mir, carrier)?;
+        let mut context =
+            EmitContext::new_with(mir, carrier, bound_read_needs(plan.erases_bound_reads))?;
         context.generics.get_mut().clone_from(&plan.generics);
         context.generic_candidates = Rc::clone(&plan.candidates);
         context.body_analyses = Rc::clone(&plan.body_analyses);

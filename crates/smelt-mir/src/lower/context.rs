@@ -146,6 +146,27 @@ fn record_type_param_bounds(
     }
 }
 
+/// The class `class` of `krate` and the classes above it, nearest first.
+fn lineage(krate: &smelt_hir::Crate, class: Symbol) -> Vec<&smelt_hir::Class> {
+    let mut found: Vec<&smelt_hir::Class> = Vec::new();
+    let mut pending = vec![class];
+    while let Some(name) = pending.pop() {
+        let declared = krate.items.iter().find_map(|item| {
+            let smelt_hir::Item::Class(candidate) = item else {
+                return None;
+            };
+            (candidate.name == name).then_some(candidate)
+        });
+        if let Some(item) = declared
+            && !found.iter().any(|known| known.name == name)
+        {
+            found.push(item);
+            pending.extend(item.program_bases());
+        }
+    }
+    found
+}
+
 /// Crate-wide inputs shared by every body lowered in one `lower_hir` run.
 ///
 /// Grouping these into a single value keeps the [`LoweringCtx`] constructors
@@ -329,16 +350,12 @@ impl<'hir> LoweringCtx<'hir> {
             | smelt_hir::FunctionOwner::ClassMethod { class, .. }
             | smelt_hir::FunctionOwner::ClassStaticMethod { class, .. } => Some(class),
         };
-        if let Some(class) = owning_class
-            && let Some(class_item) = shared.krate.items.iter().find_map(|item| match item {
-                smelt_hir::Item::Class(candidate) if candidate.name == class => Some(candidate),
-                smelt_hir::Item::Class(_)
-                | smelt_hir::Item::Function(_)
-                | smelt_hir::Item::Interface(_)
-                | smelt_hir::Item::TypeAlias(_)
-                | smelt_hir::Item::Const(_)
-                | smelt_hir::Item::MutableGlobal(_) => None,
-            })
+        // A base's method that its subclass holds names the base's parameters.
+        for class_item in owning_class
+            .map(|class| lineage(shared.krate, class))
+            .into_iter()
+            .flatten()
+            .rev()
         {
             record_type_param_bounds(
                 shared.krate,

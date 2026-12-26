@@ -23,6 +23,9 @@ impl ModuleBuilder<'_> {
             let imported = alias.name.as_str();
             let local = alias.asname.as_ref().map_or(imported, |name| name.as_str());
             self.import_aliases.insert(local.to_owned(), format!("{module}.{imported}"));
+            if (module, imported) == ("typing", "AnyStr") {
+                self.record_type_var(local, super::TypeParamFacts::of_any_str(stmt.range));
+            }
         }
     }
 
@@ -86,7 +89,12 @@ impl ModuleBuilder<'_> {
 
     /// The fully qualified name a call's callee denotes through the imports.
     pub(super) fn qualified_callee(&self, call: &ruff_python_ast::ExprCall) -> Option<String> {
-        match call.func.as_ref() {
+        self.qualified_reference(&call.func)
+    }
+
+    /// The qualified name of what the module imports as `expr`.
+    pub(super) fn qualified_reference(&self, expr: &Expr) -> Option<String> {
+        match expr {
             Expr::Name(name) => self.qualified_import_path(name.id.as_str(), &[]),
             Expr::Attribute(attribute) => self.qualified_attribute(attribute),
             _ => None,

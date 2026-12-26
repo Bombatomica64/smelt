@@ -1,0 +1,12 @@
+sub s Sub True
+base made Base False
+base b Base False
+sub s Sub True
+base other Base False
+True ['sub s', 'sub s', 'sub s', 'sub s', 'sub s'] True
+{'s': True, 'x': True, 'y': True, 'z': True}
+sub s True [True, True]
+sub ssub s -none 3 0
+['sub s', 'base y']
+[True, True] ['sub s']
+True True False True False

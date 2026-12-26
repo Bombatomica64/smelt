@@ -120,6 +120,7 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
         collect_self_capture_triggers(mir, function, &mut references);
     }
     collect_bound_receiver_triggers(mir, &mut references);
+    references.extend(crate::bound_traits::written_through_bounds(mir));
     references.extend(crate::rewritten_elements::rewritten_records(mir));
     let mut compared = crate::record_identity::identity_compared_records(mir);
     compared.extend(identity_keyed_classes(mir));
@@ -1931,6 +1932,11 @@ fn scan_value_flows(
                 }
             },
         );
+        for value in blocks.iter().flat_map(smelt_mir::BasicBlock::values) {
+            for (held, bound) in crate::bound_traits::upcast_flows(mir, value) {
+                flow(held, bound);
+            }
+        }
     };
     for function in &mir.functions {
         scan(&function.locals, &function.blocks, function.return_ty);

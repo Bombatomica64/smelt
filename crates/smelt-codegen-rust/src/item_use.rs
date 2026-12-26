@@ -280,7 +280,10 @@ impl<'mir> ItemUse<'mir> {
                 key,
                 ..
             } => Self::new(Answer::Orders(comparator.as_ref().or(key.as_ref()))).on(list),
-            Rvalue::ListSorted { list, key, .. } | Rvalue::PythonListExtrema { list, key, .. } => {
+            Rvalue::ListSorted { list, key, .. }
+            | Rvalue::PythonListExtrema { list, key, .. }
+            | Rvalue::PySorted { list, key, .. }
+            | Rvalue::PyExtremum { list, key, .. } => {
                 Self::new(Answer::Orders(key.as_ref())).on(list)
             }
 
@@ -305,6 +308,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::UnionMethod { .. }
             | Rvalue::BoundMethod { .. }
             | Rvalue::BoundField { .. }
+            | Rvalue::BoundValue { .. }
             | Rvalue::OptionalMethod { .. }
             | Rvalue::StaticDispatch { .. }
             | Rvalue::ExternalClassInstance { .. }
@@ -314,7 +318,9 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::ClassValue { .. }
             | Rvalue::CallableObjectAssign { .. }
             | Rvalue::AccessorFunction { .. }
-            | Rvalue::ArgumentsObject { .. } => Self::new(Answer::Passes),
+            | Rvalue::ArgumentsObject { .. }
+            // The same function, under another name.
+            | Rvalue::FunctionNamedAs { .. } => Self::new(Answer::Passes),
 
             Rvalue::Unary { .. }
             | Rvalue::Binary { .. }
@@ -326,7 +332,11 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::UnknownIs { .. }
             | Rvalue::UnionArmTest { .. }
             | Rvalue::TypeofValue { .. }
-            | Rvalue::PrototypeSentinel { .. } => Self::new(Answer::Asks),
+            | Rvalue::PrototypeSentinel { .. }
+            // An operator of Python's, or a value at the type it was found to be.
+            | Rvalue::PyValueCall { .. }
+            | Rvalue::PyValueMeasured { .. }
+            | Rvalue::PyValueRead { .. } => Self::new(Answer::Asks),
 
             // Text, numbers, dates, the host: the value itself.
             Rvalue::ThisRead
@@ -481,8 +491,6 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::PythonDivision { .. }
             | Rvalue::PropertyWriteCheck { .. }
             | Rvalue::MethodCheck { .. }
-            | Rvalue::PyValueRead { .. }
-            | Rvalue::PyValueCall { .. }
             | Rvalue::PyValueTypeName { .. }
             | Rvalue::PyValueInstance { .. }
             | Rvalue::PyJsonDumps { .. }

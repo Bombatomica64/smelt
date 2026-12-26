@@ -143,8 +143,7 @@ result: bool = all()
     let mut ctx = HirCtx::new();
     let non_bool = lower_errors(
         py!(r"
-values: list[int] = [1, 2]
-result: bool = any(values)
+result: bool = any(3)
 "),
         &mut ctx,
     )?;
@@ -171,11 +170,15 @@ ordered: list[int] = sorted(values, values)
         "expected sorted arity diagnostic",
     )?;
 
+    // Corrected expectation: a list of lists sorts now, as `CPython` sorts it.
     let mut ctx = HirCtx::new();
     let non_sortable = lower_errors(
         py!(r"
-values: list[list[int]] = [[1], [2]]
-ordered: list[list[int]] = sorted(values)
+class Thing:
+    pass
+
+values: list[Thing] = [Thing(), Thing()]
+ordered: list[Thing] = sorted(values)
 "),
         &mut ctx,
     )?;

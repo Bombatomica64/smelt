@@ -111,8 +111,10 @@ impl ModuleBuilder<'_> {
         // The class's own parameters are type parameters in its fields and
         // methods.
         let params = self.class_type_param_names(class);
-        let enclosing = std::mem::replace(&mut self.function_type_params, params);
+        let enclosing = std::mem::replace(&mut self.function_type_params, params.clone());
+        let enclosing_bounds = self.enter_bounds(&params, class.type_params.as_deref(), ParamBounds::new());
         let result = self.lower_class_def(class, class_name_str, module, hir_module);
+        self.param_bounds = enclosing_bounds;
         self.function_type_params = enclosing;
         if result.is_err() {
             match before {
@@ -625,7 +627,9 @@ impl ModuleBuilder<'_> {
         let constructed = built.as_ref().unwrap_or(written);
         let copied = self.with_class_method_copies(constructed, class_name_str);
         let compared = self.with_equality_methods(copied.as_ref().unwrap_or(constructed), class_name_str, class_ty)?;
-        let extended = compared.or(copied);
+        let equal = compared.or(copied);
+        let ordered = self.with_order_methods(equal.as_ref().unwrap_or(constructed), class_name_str, class_ty)?;
+        let extended = ordered.or(equal);
         let hashed = self.with_hash_method(extended.as_ref().unwrap_or(constructed), class_name_str)?;
         let class = hashed.as_ref().or(extended.as_ref()).or(built.as_ref()).unwrap_or(written);
         let method_init = self.has_method_init(class_name_str);
@@ -1583,7 +1587,7 @@ impl ModuleBuilder<'_> {
     fn abstract_method_sig(&mut self, func: &StmtFunctionDef) -> Result<MethodSig, SmeltError> {
         let span = self.span(func.range);
         let mut params = Vec::new();
-        for param in func.parameters.args.iter().skip(1) {
+        for param in func.parameters.posonlyargs.iter().chain(&func.parameters.args).skip(1) {
             let annotation = param.parameter.annotation.as_deref().ok_or_else(|| {
                 SmeltError::unsupported(
                     span,
@@ -1681,8 +1685,9 @@ impl ModuleBuilder<'_> {
                     sig.is_async = func.is_async;
                     sig.required_params = Some(
                         func.parameters
-                            .args
+                            .posonlyargs
                             .iter()
+                            .chain(&func.parameters.args)
                             .skip(1)
                             .filter(|param| param.default.is_none())
                             .count(),
@@ -1690,7 +1695,7 @@ impl ModuleBuilder<'_> {
                     // A defaulted parameter is an optional, as the methods of
                     // the classes that conform declare it: a call that leaves
                     // it out passes `None`, and the method reads its default.
-                    let defaulted = func.parameters.args.iter().skip(1).map(|param| param.default.is_some()).collect::<Vec<_>>();
+                    let defaulted = func.parameters.posonlyargs.iter().chain(&func.parameters.args).skip(1).map(|param| param.default.is_some()).collect::<Vec<_>>();
                     for (param, has_default) in sig.params.iter_mut().zip(defaulted) {
                         if has_default && !self.type_admits_none(param.ty) {
                             param.ty = self.intern_type(Type::Optional(param.ty, smelt_hir::Absence::Undefined));
@@ -2024,7 +2029,7 @@ impl ModuleBuilder<'_> {
             else {
                 continue;
             };
-            if method_name.starts_with("__smelt$super$") || method_name.starts_with(CLASS_LOOKUP) || method_name.starts_with(CLASS_CALL) || [TYPED_EQ, COVERS].contains(&method_name.as_str()) || method_name.starts_with(EQUALS) {
+            if method_name.starts_with("__smelt$super$") || method_name.starts_with(CLASS_LOOKUP) || method_name.starts_with(CLASS_CALL) || [TYPED_EQ, COVERS].contains(&method_name.as_str()) || method_name.starts_with(EQUALS) || ORDERS.iter().any(|order| order.chosen == method_name) {
                 continue;
             }
             // `$` is not legal in a Python identifier, giving this synthetic
@@ -2301,7 +2306,9 @@ impl ModuleBuilder<'_> {
             own_params.retain(|name| !class_params.contains(name));
         }
         self.function_type_params.extend(own_params.iter().cloned());
+        let class_bounds = self.enter_bounds(&own_params, func.type_params.as_deref(), self.param_bounds.clone());
         let lowered = self.class_method_in_scope(class_name_str, class_sym, class_ty, func, is_static, slot, &own_params);
+        self.param_bounds = class_bounds;
         self.function_type_params = class_params;
         lowered
     }
@@ -2439,6 +2446,7 @@ impl ModuleBuilder<'_> {
                 });
                 fn_body.params.push(local);
                 this.scope.locals.insert(param_name_str.to_owned(), local);
+                this.bind_described_callback(param_name_str, p.annotation.as_deref(), &mut fn_body);
                 params.push(Param {
                     name: param_sym,
                     local,

@@ -289,12 +289,45 @@ impl ModuleBuilder<'_> {
             // An instance can store what a parameter of its class types, as a
             // list can.
             (Type::Class { name, args }, Type::Class { .. }) => {
-                let seen = self.arguments_at(supplied, *name);
-                for (declared_arg, supplied_arg) in args.iter().zip(seen.unwrap_or_default()) {
+                let Some(seen) = self.arguments_at(supplied, *name) else {
+                    self.collect_protocol_evidence(declared, supplied, instantiation);
+                    return;
+                };
+                for (declared_arg, supplied_arg) in args.iter().zip(seen) {
                     self.collect_type_evidence(*declared_arg, supplied_arg, EvidencePosition::Exact, instantiation);
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Record what the members of `supplied`, an instance given where the
+    /// protocol `declared` is asked for, say about the parameters.
+    fn collect_protocol_evidence(&mut self, declared: TypeId, supplied: TypeId, instantiation: &mut Instantiation) {
+        let types = &self.ctx.krate.types;
+        let (Some(&Type::Class { name: protocol, .. }), Some(&Type::Class { name: value, .. })) = (types.get(declared), types.get(supplied)) else {
+            return;
+        };
+        let Some((methods, attributes)) = self.protocol_members(protocol) else {
+            return;
+        };
+        let own = self.member_signatures(value);
+        for (owner, wanted) in &methods {
+            let Some((writer, found)) = own.iter().find(|(_, signature)| signature.name == wanted.name && signature.params.len() == wanted.params.len()) else {
+                continue;
+            };
+            for (wanted_param, given) in wanted.params.iter().zip(&found.params) {
+                let (asked, taken) = (self.member_type(declared, *owner, wanted_param.ty), self.member_type(supplied, *writer, *given));
+                self.collect_type_evidence(asked, taken, EvidencePosition::Upper, instantiation);
+            }
+            let (read, returned) = (self.member_type(declared, *owner, wanted.return_ty), self.member_type(supplied, *writer, found.return_ty));
+            self.collect_type_evidence(read, returned, EvidencePosition::Lower, instantiation);
+        }
+        for (owner, field) in &attributes {
+            let read = self.member_type(declared, *owner, field.ty);
+            if let Ok(stored) = self.field_type(supplied, field.name) {
+                self.collect_type_evidence(read, stored, EvidencePosition::Lower, instantiation);
+            }
         }
     }
 
@@ -430,6 +463,8 @@ impl ModuleBuilder<'_> {
                 !widens && self.is_value_of(*arm, target)
             }),
             (Type::Union(arms), _) => arms.iter().any(|arm| self.is_value_of(value, *arm)),
+            // The object a type parameter's bound says it is ([`Self::at_class_bound`]).
+            (_, Type::TypeParam { .. }) => self.bound_of(value).is_some_and(|bound| self.is_value_of(bound, target) || self.structurally_conforms(target, bound)),
             // A call that never returns has a value of any type.
             (_, Type::Never) => true,
             // A callable that takes at least what it is given and returns at

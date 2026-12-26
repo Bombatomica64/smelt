@@ -66,13 +66,43 @@ impl ModuleBuilder<'_> {
         let before = star;
         let after = elements.len().saturating_sub(star).saturating_sub(1);
         let required = before.saturating_add(after);
-        let temp = format!("__smelt_unpack_{}", range.start().to_u32());
+        let mut temp = format!("__smelt_unpack_{}", range.start().to_u32());
 
         let mut binding = self.synthesized_stmt(&format!("{temp} = 0"), range)?;
         if let Stmt::Assign(assign) = &mut binding {
             *assign.value = value.clone();
         }
         self.statement_shape_in_block(&binding, body, block)?;
+        let bound_local = self.scope.locals.get(temp.as_str()).copied();
+        // The length of a tuple is known, and each target takes its own items.
+        let length = bound_local.and_then(|local| match self.ctx.krate.types.get(Self::local_ty(body, local)) {
+            Some(Type::Tuple(items)) if items.len() >= required => Some(items.len()),
+            _ => None,
+        });
+        if let Some(count) = length {
+            let taken = count.saturating_sub(required);
+            let first_after = before.saturating_add(taken);
+            for (index, element) in elements.iter().enumerate() {
+                let (receiver, part) = match element {
+                    Expr::Starred(starred) => {
+                        let items = (before..first_after).map(|at| format!("{temp}[{at}]")).collect::<Vec<_>>().join(", ");
+                        (starred.value.as_ref(), format!("[{items}]"))
+                    }
+                    before_star if index < star => (before_star, format!("{temp}[{index}]")),
+                    after_star => (after_star, format!("{temp}[{}]", index.saturating_add(taken).saturating_sub(1))),
+                };
+                self.assign_synthesized((receiver, &part, range), body, block)?;
+            }
+            return Ok(());
+        }
+        let is_list = bound_local.is_some_and(|local| matches!(self.ctx.krate.types.get(Self::local_ty(body, local)), Some(Type::List(_))));
+        if !is_list && !self.program_binds_name("list") {
+            // The targets take the items of a tuple, a `str` or another
+            // iterable from the list of them.
+            let listed = self.synthesized_stmt(&format!("{temp}_items = list({temp})"), range)?;
+            self.statement_shape_in_block(&listed, body, block)?;
+            temp.push_str("_items");
+        }
         let value_local = self.scope.locals.get(temp.as_str()).copied();
         if !value_local.is_some_and(|local| matches!(self.ctx.krate.types.get(Self::local_ty(body, local)), Some(Type::List(_)))) {
             return Err(SmeltError::unsupported(
@@ -99,15 +129,20 @@ impl ModuleBuilder<'_> {
                 }
                 std::cmp::Ordering::Greater => (element, format!("len({temp}) - {}", elements.len().saturating_sub(index))),
             };
-            let mut assign = self.synthesized_stmt(&format!("__smelt_target = {temp}[{subscript}]"), range)?;
-            if let Stmt::Assign(statement) = &mut assign
-                && let Some(slot) = statement.targets.first_mut()
-            {
-                *slot = element_target.clone();
-            }
-            self.statement_shape_in_block(&assign, body, block)?;
+            self.assign_synthesized((element_target, &format!("{temp}[{subscript}]"), range), body, block)?;
         }
         Ok(())
+    }
+
+    /// Assign the synthesized expression `source` to `target`.
+    fn assign_synthesized(&mut self, (target, source, range): (&Expr, &str, TextRange), body: &mut Body, block: smelt_hir::BlockId) -> Result<(), SmeltError> {
+        let mut assign = self.synthesized_stmt(&format!("__smelt_target = {source}"), range)?;
+        if let Stmt::Assign(statement) = &mut assign
+            && let Some(slot) = statement.targets.first_mut()
+        {
+            *slot = target.clone();
+        }
+        self.statement_shape_in_block(&assign, body, block)
     }
 
     /// Parse one synthesized Python statement, relocated to `range` so its

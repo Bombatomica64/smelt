@@ -67,6 +67,10 @@ pub(crate) fn emit_program_types(mir: &Mir, context: &EmitContext) -> Result<Str
         writer.line(line);
     }
 
+    for line in crate::python_callables::typed_callable_impls_text(mir, context)?.lines() {
+        writer.line(line);
+    }
+
     // Strict JSON entry decoders (`emitter::json_decode`): boundary adapters
     // from the parsed JSON value into each source-declared target's concrete
     // type. Emitted beside the union definitions they construct.

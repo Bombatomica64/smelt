@@ -1725,16 +1725,6 @@ const EXPECTED_FIXTURE_FAILURES: &[ExpectedFailure] = &[
         cause: "a static generic method's callback parameter is emitted at the declared, not \
                 the substituted, type (E0308)",
     },
-    // -- Also failing at HEAD. These come from the same rescued suite but were
-    // not part of the campaign's re-verified ten, so they are recorded as
-    // observed rather than asserted to be pre-existing. Anyone fixing one
-    // should confirm which it is and update this note.
-    ExpectedFailure {
-        name: "callback_sunk_into_erased_parameter",
-        errors: 1,
-        cause: "a borrowed callback also passed to an `unknown` parameter loses its lifetime \
-                relation (\"lifetime may not live long enough\")",
-    },
 ];
 
 /// Reads the fixture corpus from [`FIXTURE_DIR`], sorted by name.

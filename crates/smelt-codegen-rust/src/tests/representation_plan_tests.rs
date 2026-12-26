@@ -4,7 +4,7 @@
 use super::*;
 use crate::crate_builder::{FreeFunctionHome, emit_root};
 use crate::emitter::plan::RepresentationPlan;
-use crate::runtime_demand::GenericsCarrier;
+use crate::runtime_demand::{GenericsCarrier, RuntimeDemand};
 use crate::{SettledProgram, emit_source, measure_typedness};
 
 /// See [`an_emission_retried_with_the_carrier_keeps_the_plan`].
@@ -59,8 +59,12 @@ fn an_emission_retried_with_the_carrier_keeps_the_plan() {
         panic!("planning failed");
     };
     assert_eq!(program.plan().carrier(), GenericsCarrier::Speculative);
-    let demands_carrier = EmitContext::new_with(settled.mir(), GenericsCarrier::Speculative)
-        .is_ok_and(|context| context.demand().has(Need::Unknown));
+    let demands_carrier = EmitContext::new_with(
+        settled.mir(),
+        GenericsCarrier::Speculative,
+        RuntimeDemand::default(),
+    )
+    .is_ok_and(|context| context.demand().has(Need::Unknown));
     assert!(!demands_carrier, "only the retry carries the runtime");
     let Ok(root) = emit_root(
         &program,

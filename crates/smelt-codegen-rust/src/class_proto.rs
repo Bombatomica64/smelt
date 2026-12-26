@@ -87,7 +87,7 @@ pub(crate) const METHOD_KEY_PREFIX: &str = "__smelt_method:";
 pub(crate) const GETTER_PREFIX: &str = "__smelt_get_";
 
 /// Prefix of a synthesized setter, which a member READ never reaches.
-const SETTER_PREFIX: &str = "__smelt_set_";
+pub(crate) const SETTER_PREFIX: &str = "__smelt_set_";
 
 /// Whether `ty` can be produced from an erased `SmeltUnknown` result.
 ///

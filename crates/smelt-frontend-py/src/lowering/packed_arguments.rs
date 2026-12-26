@@ -11,6 +11,11 @@ enum PackedArguments {
     Spread(smelt_hir::ExprId, Expr),
 }
 
+/// How many of `parameters` a positional argument may be for, `*args` apart.
+fn positional_parameters(parameters: &ruff_python_ast::Parameters) -> usize {
+    parameters.posonlyargs.len().saturating_add(parameters.args.len())
+}
+
 impl ModuleBuilder<'_> {
     /// `call` with each `*pair` of a tuple replaced by the tuple's items, when
     /// it has one: the types say how many there are.
@@ -79,8 +84,14 @@ impl ModuleBuilder<'_> {
         let ty = self.intern_type(Type::List(item));
         match packed {
             PackedArguments::Items(items) => {
-                let numbers = items.into_iter().map(|arg| self.numbers_at_slot(arg, item, body)).collect::<Result<Vec<_>, _>>()?;
-                Ok(body.push_expr(HirExpr { kind: ExprKind::ListLit(numbers), ty, span }))
+                let held = items
+                    .into_iter()
+                    .map(|arg| {
+                        let given = self.at_class_bound(arg, item, body);
+                        self.numbers_at_slot(given, item, body)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(body.push_expr(HirExpr { kind: ExprKind::ListLit(held), ty, span }))
             }
             PackedArguments::Spread(list, _) if Self::expr_ty(body, list) == ty => Ok(list),
             PackedArguments::Spread(_, display) => self.expression_with_hint(&display, body, Some(ty)),

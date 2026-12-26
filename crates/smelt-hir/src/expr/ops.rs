@@ -397,6 +397,27 @@ pub enum PyValueOp {
     Gte,
 }
 
+/// What a Python builtin asks of one value whose type argument or run-time
+/// type answers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PyValueMeasure {
+    /// `len(x)`, an `int`.
+    Len,
+    /// `abs(x)`, a dynamic value.
+    Abs,
+}
+
+impl PyValueMeasure {
+    /// The builtin's name, for dumps and diagnostics.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Len => "len",
+            Self::Abs => "abs",
+        }
+    }
+}
+
 impl PyValueOp {
     /// Whether the operation answers a `bool`, not another dynamic value.
     #[must_use]

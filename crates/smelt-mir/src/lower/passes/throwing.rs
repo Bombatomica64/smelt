@@ -25,6 +25,8 @@ struct CrateThrowFacts {
     classes: Vec<crate::MirClass>,
     /// Each function's name, indexed by function id.
     function_names: Vec<Symbol>,
+    /// Whether each function is written in Python, indexed by id.
+    in_python: Vec<bool>,
     /// Whether each function is currently known to throw, indexed by id.
     throwing: Vec<bool>,
 }
@@ -116,6 +118,11 @@ pub(in crate::lower) fn propagate_throwing_functions(mir: &mut Mir) {
                 .iter()
                 .map(|function| function.name)
                 .collect::<Vec<_>>(),
+            in_python: mir
+                .functions
+                .iter()
+                .map(|function| function.language == smelt_hir::Language::Python)
+                .collect(),
             // Calling an async function never throws at the call: its error
             // rejects the promise the call returns (the Rust call builds a
             // future, the `Result` lives inside it). So a caller, or a
@@ -373,7 +380,9 @@ fn optional_method_can_throw(
 /// every such class is asked — through its own base chain, since an inherited
 /// method is the receiver's method too. Interface-typed object literals carry
 /// their methods as closure fields, which the emitter calls without a `Result`
-/// (the same as a direct call on an interface value), so they add nothing.
+/// (the same as a direct call on an interface value), so they add nothing. A
+/// Python class has a protocol by its members, without naming it, so every one
+/// that declares the method counts.
 fn bound_method_can_throw(bound: Symbol, method: Symbol, facts: &CrateThrowFacts) -> bool {
     let class_named = |name: Symbol| facts.classes.iter().find(|class| class.name == name);
     // Every class `class` derives from, itself first, through any base.
@@ -397,6 +406,13 @@ fn bound_method_can_throw(bound: Symbol, method: Symbol, facts: &CrateThrowFacts
             .filter_map(class_named)
             .any(|candidate| candidate.name == bound || candidate.implements.contains(&bound))
     };
+    let is_protocol = class_named(bound).is_none();
+    let is_python = |class: &crate::MirClass| {
+        class.methods.iter().any(|func| {
+            usize_from_u32(func.0, "MIR function index does not fit in usize")
+                .is_ok_and(|index| facts.in_python.get(index).copied().unwrap_or(false))
+        })
+    };
     let declares_throwing = |class: &crate::MirClass| {
         class.methods.iter().any(|func| {
             usize_from_u32(func.0, "MIR function index does not fit in usize").is_ok_and(|index| {
@@ -408,7 +424,7 @@ fn bound_method_can_throw(bound: Symbol, method: Symbol, facts: &CrateThrowFacts
     facts
         .classes
         .iter()
-        .filter(|class| reaches_bound(class))
+        .filter(|class| reaches_bound(class) || is_protocol && is_python(class))
         .any(|class| {
             ancestry(class)
                 .into_iter()
