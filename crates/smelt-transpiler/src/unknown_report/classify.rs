@@ -776,7 +776,7 @@ const BOUNDARY_MARKERS: [&str; 62] = [
     // before the value reached this line, so no struct, union or generic in
     // scope can name them. The erasure is the source value's, not this
     // adapter's: a typed source takes the typed adapter, which never writes
-    // this marker (it binds `smelt_adapted_callable`). Proven in
+    // this marker (it binds `smelt_adapted`). Proven in
     // `erased_callable_narrowing_is_a_boundary`.
     boundary::ERASED_CALLABLE_NARROWING,
     // A Python value of no static type read at a declared type: a runtime

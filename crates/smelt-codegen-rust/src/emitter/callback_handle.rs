@@ -203,25 +203,23 @@ impl FunctionEmitter<'_> {
         if let Operand::Copy(place) | Operand::Move(place) = operand
             && self.context.demand().has(Need::Unknown)
             && !self.is_function_parameter_place(place)?
+            && self.is_callable_handle(self.place_ty(place)?)?
+            && !self.place_expr(place)?.is_borrowed_callback()
         {
-            if self.is_callable_handle(self.place_ty(place)?)?
-                && !self.place_expr(place)?.is_borrowed_callback()
-            {
-                // The function may know another length than its type.
-                let own_length = if self.context.demand().has(Need::FunctionLengths) {
-                    format!(
-                        "{read}(&smelt_identity_source, {length}.0)",
-                        read = smelt_stdlib::runtime_symbols::function_length::READ_TYPED_OR
-                    )
-                } else {
-                    format!("{length}.0")
-                };
-                return Ok(Some(RustExpr::atom(format!(
-                    "{{ let smelt_identity_source = {source}; let smelt_erased_callback = {callback}; smelt_link_function_identity(&smelt_erased_callback, &smelt_identity_source); SmeltErasedFunction {{ callback: smelt_erased_callback, length: {own_length}, object: None }} }}",
-                    source = self.place_expr(place)?.cloned_value().delimited(),
-                    callback = callback.delimited()
-                ))));
-            }
+            // The function may know another length than its type.
+            let own_length = if self.context.demand().has(Need::FunctionLengths) {
+                format!(
+                    "{read}(&smelt_identity_source, {length}.0)",
+                    read = smelt_stdlib::runtime_symbols::function_length::READ_TYPED_OR
+                )
+            } else {
+                format!("{length}.0")
+            };
+            return Ok(Some(RustExpr::atom(format!(
+                "{{ let smelt_identity_source = {source}; let smelt_erased_callback = {callback}; smelt_link_function_identity(&smelt_erased_callback, &smelt_identity_source); SmeltErasedFunction {{ callback: smelt_erased_callback, length: {own_length}, object: None }} }}",
+                source = self.place_expr(place)?.cloned_value().delimited(),
+                callback = callback.delimited()
+            ))));
         }
         Ok(Some(RustExpr::loose(format!(
             "SmeltErasedFunction {{ callback: {callback}, length: {length}.0, object: None }}",
