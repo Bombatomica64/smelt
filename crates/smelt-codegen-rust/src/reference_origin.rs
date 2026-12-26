@@ -11,7 +11,7 @@
 //! derived from the cell address, so reads, method calls and `===` through the
 //! erased value already behave. Narrowing that erased value BACK to the record
 //! type, however, rebuilt the record from the snapshot
-//! (`string_dict_record_adapter`): a brand-new cell. Every write the
+//! (`emitter::coercion::record_step`): a brand-new cell. Every write the
 //! recovered value then received landed on a copy nothing else could see.
 //!
 //! Hono's `compose` is the shape. Middleware is stored as `Function` in

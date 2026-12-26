@@ -339,14 +339,7 @@ pub(crate) fn is_scalar_inspection(
         })
     };
     // The arm a union holds answers for it, a bare parameter by its own copy.
-    let arm = |operand: &Operand| {
-        union_arms(mir, locals, operand).is_some_and(|arms| {
-            arms.iter().all(|held| {
-                matches!(mir.types.get(*held), Some(Type::TypeParam { .. }))
-                    || !crate::generic_bindings::type_param_occurs(mir, *held, name)
-            })
-        })
-    };
+    let arm = |operand: &Operand| union_arms(mir, locals, operand).is_some();
     if let Rvalue::Binary { op, lhs, rhs } = rvalue {
         let is_text = |operand: &Operand| operand_is_text(mir, locals, operand);
         if *op == BinOp::Add {

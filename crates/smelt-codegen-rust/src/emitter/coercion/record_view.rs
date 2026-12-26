@@ -25,26 +25,83 @@ use crate::generic_bindings::collect_type_param_occurrences;
 use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 
+/// How `smelt_value`, an entry of a record, is read at another value type: as an
+/// `Option`, `None` for an `undefined` that type does not have.
+struct EntryRead {
+    /// What becomes of each absent value the entry may be, outermost first.
+    absences: Vec<AbsentEntry>,
+    /// The type of an entry that is none of them.
+    from: TypeId,
+    /// The type it is converted to.
+    to: TypeId,
+}
+
+/// What becomes of an absent value of an entry read at another type.
+#[derive(Clone, Copy)]
+enum AbsentEntry {
+    /// An `undefined` the type does not have: there is no entry.
+    Missing,
+    /// An `undefined` the type has.
+    Undefined,
+    /// A `null` the type does not have, which throws.
+    Refused,
+}
+
+impl EntryRead {
+    /// This read of `smelt_value`, as an `Option`.
+    fn write(
+        &self,
+        emitter: &FunctionEmitter<'_>,
+        scope: &RenderScope,
+    ) -> Result<String, EmitError> {
+        let entry = RustExpr::path("smelt_value");
+        let present = emitter.rendered_at_type(&entry, self.from, self.to, scope)?;
+        let read = format!("Some({})", present.delimited());
+        Ok(self.absences.iter().rev().fold(read, |read, absence| match absence {
+            AbsentEntry::Missing => format!("smelt_value.and_then(|smelt_value| {read})"),
+            AbsentEntry::Undefined => {
+                format!("Some(smelt_value.and_then(|smelt_value| {read}))")
+            }
+            AbsentEntry::Refused => {
+                emitter.context.note_emitted_need(Need::UnionArmExcluded);
+                format!(
+                    "match smelt_value {{ Some(smelt_value) => {read}, None => smelt_throw_union_arm(\"a value\", \"null\") }}"
+                )
+            }
+        }))
+    }
+}
+
 impl FunctionEmitter<'_> {
+    /// Whether the dictionaries `source` and `target` are one object read at two
+    /// value types: records of the same arms, whose values need no new record. A
+    /// parameter of the callee has no name here, so the view's own type could not
+    /// be written.
+    pub(super) fn is_viewed_dict(
+        &self,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> bool {
+        self.record_view_values(source, target)
+            .is_some_and(|(own, wanted)| {
+                self.is_spelled(own, scope) && self.is_spelled(wanted, scope)
+            })
+            && !self.call_rebinds(source, scope)
+    }
+
     /// The record `value_text` of the type `source` at the record type
-    /// `target`, as the one object it is. `None` for two types that are not
-    /// records of the same arms, whose values convert into a new record.
-    pub(super) fn record_view(
+    /// `target`, as the one object it is ([`Self::is_viewed_dict`]).
+    pub(super) fn dict_view(
         &self,
         value_text: &RustExpr,
         source: TypeId,
         target: TypeId,
         scope: &RenderScope,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        let Some((held, seen)) = self
+    ) -> Result<RustExpr, EmitError> {
+        let (held, seen) = self
             .record_view_values(source, target)
-            // A parameter of the callee has no name here, so the view's own
-            // type could not be written.
-            .filter(|(own, wanted)| self.is_spelled(*own, scope) && self.is_spelled(*wanted, scope))
-            .filter(|_| !self.call_rebinds(source, scope))
-        else {
-            return Ok(None);
-        };
+            .ok_or_else(|| EmitError::new("internal: a view of no record"))?;
         let storage = self.record_storage(held, seen);
         let handle = if self.is_property_keyed(source) {
             value_text.postfix(".smelt_storage()")
@@ -53,21 +110,20 @@ impl FunctionEmitter<'_> {
         };
         let mut view = handle;
         if held != storage {
-            view =
-                view.postfix(self.record_step("smelt_stored", (held, storage), storage, scope)?);
+            view = view.postfix(self.view_call("smelt_stored", (held, storage), storage, scope)?);
         }
         if seen != storage {
             view =
-                view.postfix(self.record_step("smelt_seen_as", (storage, seen), storage, scope)?);
+                view.postfix(self.view_call("smelt_seen_as", (storage, seen), storage, scope)?);
         }
         self.context.note_emitted_need(Need::RecordViews);
         if self.is_property_keyed(target) {
-            return Ok(Some(RustExpr::chain(format!(
+            return Ok(RustExpr::chain(format!(
                 "SmeltPropKeyRecord::smelt_over({})",
                 view.delimited()
-            ))));
+            )));
         }
-        Ok(Some(view))
+        Ok(view)
     }
 
     /// The value type of the storage of a record read at `held` and at `seen`:
@@ -89,15 +145,15 @@ impl FunctionEmitter<'_> {
 
     /// The call of the runtime's `method` that takes a record of `from` values to
     /// one of `to` values, `storage` the one of the two that stores them.
-    fn record_step(
+    fn view_call(
         &self,
         method: &str,
         (from, to): (TypeId, TypeId),
         storage: TypeId,
         scope: &RenderScope,
     ) -> Result<String, EmitError> {
-        let read = self.record_value_at(from, to, scope)?;
-        let write = self.record_value_at(to, from, scope)?;
+        let read = self.entry_read(from, to).write(self, scope)?;
+        let write = self.entry_read(to, from).write(self, scope)?;
         let conversions = format!("move |smelt_value| {read}, move |smelt_value| {write}");
         if !self.context.demand().has(Need::Unknown) {
             return Ok(format!(".{method}({conversions})"));
@@ -121,43 +177,31 @@ impl FunctionEmitter<'_> {
         params.into_iter().all(|param| scope.spells(param))
     }
 
-    /// `smelt_value`, an entry of the type `from`, as an entry of the type
-    /// `to`: an `Option`, `None` for an `undefined` that `to` does not have. Any
-    /// other value `to` does not have throws.
-    fn record_value_at(
-        &self,
-        from: TypeId,
-        to: TypeId,
-        scope: &RenderScope,
-    ) -> Result<String, EmitError> {
+    /// How an entry of the type `from` is read as one of the type `to`.
+    fn entry_read(&self, from: TypeId, to: TypeId) -> EntryRead {
         let layer = |ty| match self.mir.types.get(ty) {
             Some(Type::Optional(inner, absence)) => Some((*inner, *absence)),
             _ => None,
         };
-        let (_, to_undefined, to_null) = peel_optional(&self.mir.types, to);
-        match layer(from) {
-            Some((present, Absence::Undefined)) if !to_undefined => {
-                let read = self.record_value_at(present, to, scope)?;
-                Ok(format!("smelt_value.and_then(|smelt_value| {read})"))
-            }
-            Some((present, Absence::Undefined)) if !to_null => {
-                let (wanted, _) = layer(to).unwrap_or((to, Absence::Undefined));
-                let read = self.record_value_at(present, wanted, scope)?;
-                Ok(format!("Some(smelt_value.and_then(|smelt_value| {read}))"))
-            }
-            Some((present, Absence::Null)) if !to_null => {
-                self.context.note_emitted_need(Need::UnionArmExcluded);
-                let read = self.record_value_at(present, to, scope)?;
-                Ok(format!(
-                    "match smelt_value {{ Some(smelt_value) => {read}, None => smelt_throw_union_arm(\"a value\", \"null\") }}"
-                ))
-            }
-            _ => {
-                let value =
-                    self.rendered_at_type(&RustExpr::path("smelt_value"), from, to, scope)?;
-                Ok(format!("Some({})", value.delimited()))
-            }
+        let mut read = EntryRead {
+            absences: Vec::new(),
+            from,
+            to,
+        };
+        while let Some((present, absence)) = layer(read.from) {
+            let (_, has_undefined, has_null) = peel_optional(&self.mir.types, read.to);
+            read.absences.push(match absence {
+                Absence::Undefined if !has_undefined => AbsentEntry::Missing,
+                Absence::Undefined if !has_null => {
+                    read.to = layer(read.to).map_or(read.to, |(wanted, _)| wanted);
+                    AbsentEntry::Undefined
+                }
+                Absence::Null if !has_null => AbsentEntry::Refused,
+                Absence::Undefined | Absence::Null => break,
+            });
+            read.from = present;
         }
+        read
     }
 
     /// Whether `operand` is a record literal built for this one use and

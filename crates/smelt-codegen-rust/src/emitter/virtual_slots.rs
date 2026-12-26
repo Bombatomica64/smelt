@@ -428,6 +428,35 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// Whether the property `method` of the record `target` is a method that a
+    /// `source` answers.
+    pub(super) fn is_method_slot(&self, source: TypeId, target: TypeId, method: Symbol) -> bool {
+        self.method_slot_type(source, target, method).is_some()
+    }
+
+    /// The type of the function in the method slot `method` of `target`, when a
+    /// `source` answers it.
+    fn method_slot_type(
+        &self,
+        source: TypeId,
+        target: TypeId,
+        method: Symbol,
+    ) -> Option<&smelt_hir::FunctionType> {
+        if !self.is_virtual_method_storage_field(target, method)
+            && !self.is_interface_method_slot_bound_by_source(source, target, method)
+        {
+            return None;
+        }
+        let field = self
+            .structural_record_fields(target)?
+            .into_iter()
+            .find(|field| field.name == method)?;
+        // A subclass that narrows what the method returns shares the slot of the
+        // class that stores it, at that class's type.
+        let stored = self.redeclared_field_storage(target, method);
+        self.optional_callable(stored.unwrap_or(field.ty)).1
+    }
+
     /// What answers the method slot `method` of `target` for a `source`.
     fn virtual_method_slot(
         &self,
@@ -436,21 +465,7 @@ impl FunctionEmitter<'_> {
         method: Symbol,
         receiver: &SlotReceiver,
     ) -> Result<Option<VirtualSlot>, EmitError> {
-        if !self.is_virtual_method_storage_field(target, method)
-            && !self.is_interface_method_slot_bound_by_source(source, target, method)
-        {
-            return Ok(None);
-        }
-        let Some(function_ty) = self
-            .structural_record_fields(target)
-            .and_then(|fields| fields.into_iter().find(|field| field.name == method))
-            // A subclass that narrows what the method returns shares the slot of
-            // the class that stores it, at that class's type.
-            .and_then(|field| {
-                let stored = self.redeclared_field_storage(target, method);
-                self.optional_callable(stored.unwrap_or(field.ty)).1
-            })
-        else {
+        let Some(function_ty) = self.method_slot_type(source, target, method) else {
             return Ok(None);
         };
         let direct_source_function = self

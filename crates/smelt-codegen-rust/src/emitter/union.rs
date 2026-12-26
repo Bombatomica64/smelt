@@ -2220,14 +2220,12 @@ impl FunctionEmitter<'_> {
             }
             let conversion_entry =
                 helper_reservation::push_entry(&self.conversions.record_conversion_stack, *member);
-            let statements = self.record_view_field_statements(*member, *name);
+            let entries = self.record_field_entries(*member, *name);
             drop(conversion_entry);
-            let Some((_, statement)) = statements?
-                .into_iter()
-                .find(|(key, _)| key.as_str() == field_name)
-            else {
+            let Some(entry) = entries?.into_iter().find(|entry| entry.key == field_name) else {
                 return Ok(None);
             };
+            let statement = entry.owned();
             arms.push(self.carrier_format(self.carrier()?, format_args!(
                 "{union_enum_name}::M{index}(smelt_union_arm) => {{ let smelt_object_value = smelt_union_arm.clone(); let mut smelt_object_entries = Vec::<(String, SmeltUnknown)>::with_capacity(1); {statement} smelt_plain_object_field(smelt_object_entries.pop().map(|(_, smelt_value)| smelt_value), {field_name:?}, || {base_value}.clone().into_smelt_unknown()) }}"
             )));

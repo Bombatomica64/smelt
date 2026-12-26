@@ -1157,14 +1157,14 @@ pub(crate) fn viewable_instantiations(
         if !params.is_empty() || !handle_may_be_view(mir, context, TypeId(id)) {
             continue;
         }
-        let handle = crate::emitter::FunctionEmitter::type_text_for_with_scoped_type_params(
+        let handle = crate::emitter::FunctionEmitter::rust_type_with_scoped_type_params(
             mir,
             context,
             TypeId(id),
             &crate::type_substitution::TypeSubstitution::lexical(&none),
         )?;
-        if !renders_placeholder(&handle) && !handles.contains(&handle) {
-            handles.push(handle);
+        if !handle.is_inferred() && !handles.iter().any(|known| known == handle.as_str()) {
+            handles.push(handle.into_string());
         }
     }
     Ok(handles)
@@ -1226,14 +1226,15 @@ pub(crate) fn instantiation_origins(
         let Ok(id) = u32::try_from(index) else {
             continue;
         };
-        let handle = crate::emitter::FunctionEmitter::type_text_for_with_scoped_type_params(
+        let spelled = crate::emitter::FunctionEmitter::rust_type_with_scoped_type_params(
             mir,
             context,
             TypeId(id),
             &crate::type_substitution::TypeSubstitution::lexical(&none),
         )?;
-        // An argument rendered as the inference placeholder names no type.
-        if renders_placeholder(&handle) || !seen.insert(handle.clone()) {
+        let is_inferred = spelled.is_inferred();
+        let handle = spelled.into_string();
+        if is_inferred || !seen.insert(handle.clone()) {
             continue;
         }
         let viewed = if *name == class.name {
@@ -1244,14 +1245,6 @@ pub(crate) fn instantiation_origins(
         origins.push((handle, format!("{target}::smelt_retarget({viewed})")));
     }
     Ok(origins)
-}
-
-/// Whether the rendered type `text` leaves an argument to inference (`_`):
-/// it names no instantiation of its own, so it is neither an origin to take
-/// back nor a different instantiation to retarget from.
-pub(crate) fn renders_placeholder(text: &str) -> bool {
-    text.split(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
-        .any(|word| word == "_")
 }
 
 /// Whether a view of some widened class holds a list over the class's parameters,

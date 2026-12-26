@@ -53,7 +53,7 @@ impl FunctionEmitter<'_> {
     /// of an object type (`source as { type: string }` where `instanceof`
     /// narrowed `source` to a `Blob`). A class is nominal, and a record every
     /// member of which the host class exposes has its own adapter
-    /// (`structural_record_adapter`).
+    /// (`copied_record`).
     pub(super) fn host_value_reads_erased(&self, source: TypeId, target: TypeId) -> bool {
         let Some(Type::Class { name, .. }) = self.mir.types.get(source) else {
             return false;
@@ -76,7 +76,11 @@ impl FunctionEmitter<'_> {
     }
 
     /// Returns true when a string-keyed dictionary can fill a structural record.
-    fn string_dict_record_adapter_available(&self, source: TypeId, target: TypeId) -> bool {
+    pub(super) fn string_dict_record_adapter_available(
+        &self,
+        source: TypeId,
+        target: TypeId,
+    ) -> bool {
         let Some(Type::Dict(source_key, _)) = self.mir.types.get(source) else {
             return false;
         };
@@ -589,17 +593,19 @@ impl FunctionEmitter<'_> {
             // A modeled host class carries its members behind accessors rather
             // than as generated fields, so the field-pairing answer above is
             // `None` for one; it is still structurally assignable to a record
-            // whose every declared member it exposes. Kept in lock-step with
-            // `host_class_to_record_adapter`, which emits that conversion.
+            // whose every declared member it exposes.
             || self.host_class_record_adapter_available(source, target)
     }
 
     /// Whether every member a target record declares can be read off a host value.
     ///
-    /// The availability half of `host_class_to_record_adapter`: an
-    /// optional target field the source does not expose is absent, any other
+    /// An optional target field the source does not expose is absent, any other
     /// missing member means the conversion does not exist.
-    fn host_class_record_adapter_available(&self, source: TypeId, target: TypeId) -> bool {
+    pub(super) fn host_class_record_adapter_available(
+        &self,
+        source: TypeId,
+        target: TypeId,
+    ) -> bool {
         if source == target || !self.exposes_host_members(source).unwrap_or(false) {
             return false;
         }
@@ -613,7 +619,7 @@ impl FunctionEmitter<'_> {
             let Ok(member) = self.symbol_source_name(field.name) else {
                 return false;
             };
-            match self.host_class_member_read(&RustExpr::path("smelt_host_value"), source, member) {
+            match self.host_class_member(source, member) {
                 Ok(Some(_)) => true,
                 Ok(None) => matches!(self.mir.types.get(field.ty), Some(Type::Optional(..))),
                 Err(_) => false,

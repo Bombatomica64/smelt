@@ -5,7 +5,7 @@
 
 use super::function_name::signature_length;
 use super::*;
-use crate::rust::RustExpr;
+use crate::rust::{RustExpr, RustType};
 use smelt_hir::Absence;
 
 impl FunctionEmitter<'_> {
@@ -600,21 +600,24 @@ impl FunctionEmitter<'_> {
         if self.type_mentions_any(target, emitted) {
             return Ok(None);
         }
-        self.view_retarget_expr(value, source, target, &HashSet::new())
+        let erased = HashSet::new();
+        self.viewed_elsewhere(source, target, &erased)?
+            .map(|own| self.write_retarget(value, (source, own, target), &erased))
+            .transpose()
     }
 
-    /// `value` as the view target `target` at type arguments its object is not
-    /// that view at (`crate::view_retarget`), `spelled` being the type
-    /// parameters `target` may name. `None` when `target` has no such wrapper
-    /// or the arguments are the object's own.
-    pub(super) fn view_retarget_expr(
+    /// The type at which a record of type `source` is the view target `target`
+    /// of itself, when that is `target`'s record at other type arguments
+    /// (`crate::view_retarget`), `spelled` being the type parameters `target` may
+    /// name. `None` when `target` has no such wrapper or the arguments are the
+    /// record's own.
+    pub(super) fn viewed_elsewhere(
         &self,
-        value: &RustExpr,
         source: TypeId,
         target: TypeId,
         spelled: &HashSet<Symbol>,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, args })) =
+    ) -> Result<Option<TypeId>, EmitError> {
+        let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, .. })) =
             (self.mir.types.get(source), self.mir.types.get(target))
         else {
             return Ok(None);
@@ -623,43 +626,66 @@ impl FunctionEmitter<'_> {
         if !views.retargets(*to) || !(from == to || views.converts(*from, *to)) {
             return Ok(None);
         }
-        let Some(own_args) = self.natural_arguments(source, *to) else {
+        let Some(args) = self.natural_arguments(source, *to) else {
             return Ok(None);
         };
-        let own_record = self.type_id(Type::Class {
-            name: *to,
-            args: own_args.clone(),
+        let own = self.type_id(Type::Class { name: *to, args })?;
+        let (held, wanted) = self.without_erasure_records(|| {
+            Ok::<_, EmitError>((
+                self.rendered_type(own)?,
+                self.retargeted_type(target, spelled)?,
+            ))
         })?;
-        let natural = self.rendered_type(own_record)?;
-        let wanted = Self::type_text_for_with_scoped_type_params(
+        Ok(held.differs_from(&wanted).then_some(own))
+    }
+
+    /// The Rust type of the view target `target` where `spelled` are the type
+    /// parameters it may name.
+    pub(super) fn retargeted_type(
+        &self,
+        target: TypeId,
+        spelled: &HashSet<Symbol>,
+    ) -> Result<RustType, EmitError> {
+        Self::rust_type_with_scoped_type_params(
             self.mir,
             self.context,
             target,
             &TypeSubstitution::lexical(spelled),
-        )?;
-        if natural.as_str() == wanted
-            || [natural.as_str(), &wanted]
-                .into_iter()
-                .any(crate::class_widening::renders_placeholder)
-        {
-            return Ok(None);
-        }
+        )
+    }
+
+    /// `value`, a record of type `source` that is a view at the type `own`, at
+    /// the type arguments of `target` ([`Self::viewed_elsewhere`]).
+    pub(super) fn write_retarget(
+        &self,
+        value: &RustExpr,
+        (source, own_record, target): (TypeId, TypeId, TypeId),
+        spelled: &HashSet<Symbol>,
+    ) -> Result<RustExpr, EmitError> {
+        let (
+            Some(Type::Class { name: from, .. }),
+            Some(Type::Class { args: own_args, .. }),
+            Some(Type::Class { name: to, args }),
+        ) = (
+            self.mir.types.get(source),
+            self.mir.types.get(own_record),
+            self.mir.types.get(target),
+        )
+        else {
+            return Err(EmitError::new("internal: a view of no record"));
+        };
         let own = if from == to {
             value.cloned_value().into_string()
         } else {
-            let arguments = natural
-                .as_str()
-                .find('<')
-                .and_then(|at| natural.as_str().get(at..));
             crate::structural_views::upcast_handle_expr(
                 self.context,
                 *from,
                 *to,
-                arguments.unwrap_or_default(),
+                &self.rendered_type(own_record)?.argument_list(),
                 &value.tight(),
             )?
         };
-        let handle = wanted.replacen('<', "::<", 1);
+        let handle = self.retargeted_type(target, spelled)?.expression_path();
         let callables = crate::view_retarget::callable_properties(self.mir, *to);
         if callables.is_empty()
             && !own_args
@@ -667,9 +693,7 @@ impl FunctionEmitter<'_> {
                 .chain(args)
                 .any(|arg| mentions_null(self.mir, *arg))
         {
-            return Ok(Some(RustExpr::atom(format!(
-                "{handle}::smelt_retarget({own})"
-            ))));
+            return Ok(RustExpr::atom(format!("{handle}::smelt_retarget({own})")));
         }
         let scope = RenderScope::lexical(spelled.clone());
         let codecs = |of: &[TypeId]| -> Result<String, EmitError> {
@@ -682,7 +706,7 @@ impl FunctionEmitter<'_> {
         let of_callables = callables
             .into_iter()
             .map(|property| {
-                self.callable_conversions(property, (own_record, target), (&own_args, args), &scope)
+                self.callable_conversions(property, (own_record, target), (own_args, args), &scope)
             })
             .collect::<Result<Vec<_>, _>>()?;
         let conversions = if of_callables.is_empty() {
@@ -690,11 +714,11 @@ impl FunctionEmitter<'_> {
         } else {
             format!(", ({},)", of_callables.join(", "))
         };
-        Ok(Some(RustExpr::atom(format!(
+        Ok(RustExpr::atom(format!(
             "{handle}::smelt_retarget_as({own}, {}, {}{conversions})",
-            codecs(&own_args)?,
+            codecs(own_args)?,
             codecs(args)?
-        ))))
+        )))
     }
 
     /// The conversions of the function property `field`, declared at
@@ -811,7 +835,7 @@ impl FunctionEmitter<'_> {
     /// its parts: seen in place, or copied where nobody can tell. A call keeps
     /// the type arguments its checker resolved for such an argument
     /// (`FunctionEmitter::pin_call`), and the conversion asks the same plan
-    /// ([`Self::structural_view_expr`]).
+    /// ([`Self::is_viewed`]).
     pub(super) fn record_fits(&self, source: TypeId, target: TypeId) -> bool {
         self.map_view_fits(source, target)
             || self.sees_in_place(source, target)
@@ -822,28 +846,32 @@ impl FunctionEmitter<'_> {
             })
     }
 
-    /// `value` (of shape type `source`) viewed as the view target `target`:
-    /// the same `Rc`, unsized into the target's trait object, or re-viewed
-    /// through the source trait's conversion method. `None` when `source` is
-    /// not planned to convert to `target` in place
+    /// Whether a record of type `source` is planned to be seen in place as the
+    /// view target `target`, at the very type arguments that one has
     /// (`StructuralViews::converts`).
+    pub(super) fn is_viewed(&self, source: TypeId, target: TypeId) -> bool {
+        self.shape_pair(source, target).is_some_and(|(from, to)| {
+            self.context.structural_views().converts(from, to)
+                && self.views_at_arguments(source, target)
+        })
+    }
+
+    /// `value` (of shape type `source`) viewed as the view target `target`
+    /// ([`Self::is_viewed`]): the same `Rc`, unsized into the target's trait
+    /// object, or re-viewed through the source trait's conversion method.
     ///
     /// Behavior: the result is the same object as `value` (identity, writes
     /// both ways, own keys). Type preservation: the result has `target`'s
     /// handle type, `value` keeps its own, and nothing is erased.
-    pub(super) fn structural_view_expr(
+    pub(super) fn write_view(
         &self,
         value: &RustExpr,
         source: TypeId,
         target: TypeId,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        let Some((from, to)) = self.shape_pair(source, target) else {
-            return Ok(None);
-        };
-        let views = self.context.structural_views();
-        if !views.converts(from, to) || !self.views_at_arguments(source, target) {
-            return Ok(None);
-        }
+    ) -> Result<RustExpr, EmitError> {
+        let (from, to) = self
+            .shape_pair(source, target)
+            .ok_or_else(|| EmitError::new("internal: a view of no record"))?;
         if std::env::var_os("SMELT_STRUCT_VIEW_TRACE").is_some() {
             let name = |symbol: Symbol| self.mir.symbols.get(symbol).unwrap_or("?").to_owned();
             #[expect(
@@ -854,20 +882,13 @@ impl FunctionEmitter<'_> {
                 eprintln!("struct-view share {} -> {}", name(from), name(to));
             }
         }
-        let target_type = self.rendered_type(target)?.into_string();
-        let args = target_type
-            .find('<')
-            .and_then(|start| target_type.get(start..))
-            .unwrap_or_default();
-        Ok(Some(RustExpr::atom(
-            crate::structural_views::upcast_handle_expr(
-                self.context,
-                from,
-                to,
-                args,
-                &value.tight(),
-            )?,
-        )))
+        Ok(RustExpr::atom(crate::structural_views::upcast_handle_expr(
+            self.context,
+            from,
+            to,
+            &self.rendered_type(target)?.argument_list(),
+            &value.tight(),
+        )?))
     }
 
     /// Why the record-to-record conversion `source -> target` builds a copy
@@ -956,26 +977,19 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// The checked cast of the handle bound to `smelt_struct_value` (of view
-    /// target type `source`) to the shape `target`: an `Option` holding the
-    /// same object when its cell is a record `target`'s handle can hold.
-    /// `None` (no expression) when `source` is not a view target or no cell
-    /// it can hold is one of `target`'s.
+    /// The records a view held at the view target type `source` may stand for
+    /// when it is a `target`; none for any other pair.
     ///
     /// The cells tried are the ones both types can hold: `target`'s own cell
     /// and, when `target` is a view target too, each shape that implements
     /// both traits.
-    pub(crate) fn structural_view_downcast_expr(
-        &self,
-        source: TypeId,
-        target: TypeId,
-    ) -> Result<Option<String>, EmitError> {
+    pub(crate) fn viewed_records(&self, source: TypeId, target: TypeId) -> Vec<Symbol> {
         let Some((from, to)) = self.shape_pair(source, target) else {
-            return Ok(None);
+            return Vec::new();
         };
         let views = self.context.structural_views();
         if !views.is_target(from) || !self.context.is_reference_class(to) {
-            return Ok(None);
+            return Vec::new();
         }
         // A polymorphic class handle holds the cell of any concrete class of
         // its hierarchy (`crate::class_polymorphism`).
@@ -994,7 +1008,6 @@ impl FunctionEmitter<'_> {
                 || (handle == from && from_cells.contains(&cell))
                 || (handle == to && to_cells.contains(&cell))
         };
-        let target_type = self.type_rust_name(to)?;
         let mut cells = Vec::new();
         for candidate in std::iter::once(to)
             .chain(std::iter::once(from))
@@ -1004,26 +1017,34 @@ impl FunctionEmitter<'_> {
                 cells.push(candidate);
             }
         }
-        if cells.is_empty() {
-            return Ok(None);
-        }
+        cells
+    }
+
+    /// The handle bound to `smelt_struct_value`, a view, as an `Option` of the
+    /// record type `target`: the same object when its cell is one of `cells`
+    /// ([`Self::viewed_records`]).
+    pub(crate) fn write_viewed_record(
+        &self,
+        cells: &[Symbol],
+        target: TypeId,
+    ) -> Result<String, EmitError> {
+        let Some(Type::Class { name: to, .. }) = self.mir.types.get(target) else {
+            return Err(EmitError::new("internal: a view of no record"));
+        };
+        let target_type = self.type_rust_name(*to)?;
+        // The cell of `target` itself is at its type arguments.
+        let own_args = self.rendered_type(target)?.argument_list();
         let mut text = "None".to_owned();
         for cell in cells.iter().rev() {
             let cell_type = self.type_rust_name(*cell)?;
-            // The cell of `target` itself is at its type arguments.
-            let handle = self.rendered_type(target)?.into_string();
-            let args = handle
-                .find('<')
-                .filter(|_| *cell == to)
-                .and_then(|start| handle.get(start..))
-                .unwrap_or_default();
+            let args = if cell == to { own_args.as_str() } else { "" };
             text = format!(
                 "match ::std::rc::Rc::clone(&smelt_view_any).downcast::<::std::cell::RefCell<{cell_type}Inner{args}>>() {{ Ok(smelt_cell) => Some({target_type}(smelt_cell)), Err(_) => {text} }}"
             );
         }
-        Ok(Some(format!(
+        Ok(format!(
             "{{ let smelt_view_any = ::std::rc::Rc::clone(&smelt_struct_value.0).smelt_any(); {text} }}"
-        )))
+        ))
     }
 }
 

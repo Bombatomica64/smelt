@@ -36,47 +36,62 @@ use super::render_scope::RenderScope;
 use super::{EmitError, FunctionEmitter};
 
 impl FunctionEmitter<'_> {
-    /// Emit an interface record slot filled by a class instance's callable
-    /// FIELD, dispatching through the instance on every call (module docs).
+    /// Whether a slot of the interface record `target` that `source_field` of the
+    /// class instance `source` fills dispatches through the instance on every
+    /// call (module docs): the program reads `this`, and both the field and the
+    /// slot `target_field` are plain function types.
     ///
-    /// `source` is the class type being viewed and `source_field` its own
-    /// field; `target` is the interface record and `target_field` the member
-    /// the slot fills. The
-    /// captured instance is the adapter's `smelt_struct_value`. Declines
-    /// (`Ok(None)`) — leaving the plain field copy — unless the program reads
-    /// `this`, the source is a class (not another interface record), and both
-    /// the field and the slot are plain function types.
-    pub(super) fn receiver_bound_field_slot_expr(
+    /// Only an INTERFACE view of a class: converting between two classes copies
+    /// the instance's members into another class value, whose callable fields keep
+    /// their own function values (and identity).
+    pub(super) fn is_bound_callable(
         &self,
         source: TypeId,
         target: TypeId,
         source_field: &MirField,
         target_field: &MirField,
+    ) -> bool {
+        self.is_bound_slot(target, target_field)
+            && matches!(self.mir.types.get(source), Some(Type::Class { name, .. })
+                if self.mir.has_class(*name))
+            && matches!(self.mir.types.get(source_field.ty), Some(Type::Function(_)))
+    }
+
+    /// Whether the program reads `this` and `field` of the interface record
+    /// `target` is a slot that takes a closure, so that one filled from an ERASED
+    /// object dispatches through that object on every call. An erased-rest
+    /// callable is a `SmeltErasedFunction`, not an `Rc<dyn Fn>`; it keeps the copy.
+    ///
+    /// Only for an INTERFACE record: narrowing an erased object back to a CLASS
+    /// rebuilds that class's value, whose callable fields must stay the very
+    /// function values the object holds (`b.d === d` after a deep clone), not
+    /// wrappers around them.
+    pub(super) fn is_bound_slot(&self, target: TypeId, field: &MirField) -> bool {
+        self.context.program_reads_this()
+            && self.is_interface_record_type(target)
+            && matches!(self.mir.types.get(field.ty), Some(Type::Function(slot))
+                if !self.is_erased_unknown_rest_function(slot))
+    }
+
+    /// The number of parameters of the function in `field`.
+    fn slot_arity(&self, field: &MirField) -> Result<usize, EmitError> {
+        match self.mir.types.get(field.ty) {
+            Some(Type::Function(slot)) => Ok(slot.params.len()),
+            _ => Err(EmitError::new("internal: a bound slot holds no function")),
+        }
+    }
+
+    /// An interface record slot `target_field` filled by the callable FIELD
+    /// `source_field` of the class instance `smelt_struct_value` of type
+    /// `source`, dispatching through the instance on every call
+    /// ([`Self::is_bound_callable`]).
+    pub(super) fn receiver_bound_field_slot_expr(
+        &self,
+        source: TypeId,
+        source_field: &MirField,
+        target_field: &MirField,
         scope: &RenderScope,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        // Only an INTERFACE view: converting between two classes copies the
-        // instance's members into another class value, whose callable fields
-        // keep their own function values (and identity).
-        if !self.context.program_reads_this() || !self.is_interface_record_type(target) {
-            return Ok(None);
-        }
-        let Some(Type::Class { name, .. }) = self.mir.types.get(source) else {
-            return Ok(None);
-        };
-        if !self.mir.has_class(*name) {
-            return Ok(None);
-        }
-        let Some(Type::Function(slot_fn)) = self.mir.types.get(target_field.ty).cloned() else {
-            return Ok(None);
-        };
-        // An erased-rest callable is emitted as a `SmeltErasedFunction` value,
-        // not an `Rc<dyn Fn>`, and is not called with `(..)`; it keeps the copy.
-        if self.is_erased_unknown_rest_function(&slot_fn) {
-            return Ok(None);
-        }
-        if !matches!(self.mir.types.get(source_field.ty), Some(Type::Function(_))) {
-            return Ok(None);
-        }
+    ) -> Result<RustExpr, EmitError> {
         let field_name = self.context.names().field_text(self.mir, source_field.name);
         let field_read = if self.is_reference_class_type(source) {
             RustExpr::chain(format!("smelt_slot_receiver.0.borrow().{field_name}")).cloned_value()
@@ -89,11 +104,11 @@ impl FunctionEmitter<'_> {
         // into each slot (which multiplied a class with many callable fields
         // by its own erasure size, once per slot).
         let erase = "::std::clone::Clone::clone(&smelt_bound_receiver).into_smelt_unknown()";
-        let args = (0..slot_fn.params.len())
+        let args = (0..self.slot_arity(target_field)?)
             .map(|index| format!("smelt_slot_arg_{index}"))
             .collect::<Vec<_>>()
             .join(", ");
-        Ok(Some(RustExpr::atom(format!(
+        Ok(RustExpr::atom(format!(
             "{{ let smelt_slot_receiver = smelt_struct_value.clone(); \
              let smelt_slot: {ty} = ::std::rc::Rc::new(move |{args}| {{ \
              let _smelt_this_guard = smelt_push_this_lazy({{ let smelt_bound_receiver = smelt_slot_receiver.clone(); ::std::rc::Rc::new(move || {erase}) }}); \
@@ -101,7 +116,7 @@ impl FunctionEmitter<'_> {
              (smelt_slot_callee)({args}) }}); smelt_slot }}",
             ty = self.rendered_type(target_field.ty)?,
             callee = callee.delimited(),
-        ))))
+        )))
     }
 
     /// Emit a callable slot of a record projected out of an ERASED object
@@ -115,28 +130,13 @@ impl FunctionEmitter<'_> {
     /// object in JavaScript, so the slot reads the member from the object at
     /// call time (seeing a `this.m = ..` write the callee made through the
     /// object, which also writes through to a class instance) and installs
-    /// the object as `this`. Declines unless the program reads `this` and the
-    /// slot is a plain (non-optional) function type.
+    /// the object as `this` ([`Self::is_bound_slot`]).
     pub(super) fn erased_record_callable_slot_expr(
         &self,
         record_map: &str,
-        target: TypeId,
         field: &MirField,
         scope: &RenderScope,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        // Only an INTERFACE record: narrowing an erased object back to a CLASS
-        // rebuilds that class's value, whose callable fields must stay the
-        // very function values the object holds (`b.d === d` after a deep
-        // clone), not wrappers around them.
-        if !self.context.program_reads_this() || !self.is_interface_record_type(target) {
-            return Ok(None);
-        }
-        let Some(Type::Function(slot_fn)) = self.mir.types.get(field.ty).cloned() else {
-            return Ok(None);
-        };
-        if self.is_erased_unknown_rest_function(&slot_fn) {
-            return Ok(None);
-        }
+    ) -> Result<RustExpr, EmitError> {
         // The object's entries are keyed by the JavaScript spelling
         // (`getResponse`), not the Rust field name (`get_response`).
         let key = self.symbol_source_name(field.name)?;
@@ -147,17 +147,17 @@ impl FunctionEmitter<'_> {
             field.ty,
             scope,
         )?;
-        let args = (0..slot_fn.params.len())
+        let args = (0..self.slot_arity(field)?)
             .map(|index| format!("smelt_slot_arg_{index}"))
             .collect::<Vec<_>>()
             .join(", ");
-        Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
+        Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
             "{{ let smelt_slot_source: SmeltUnknown = {record_map}.clone().into_smelt_unknown(); \
              let smelt_slot: {ty} = ::std::rc::Rc::new(move |{args}| {{ \
              let smelt_slot_callee = {callee}; \
              let _smelt_this_guard = smelt_push_this(smelt_slot_source.clone()); \
              (smelt_slot_callee)({args}) }}); smelt_slot }}",
             ty = self.rendered_type(field.ty)?, callee = callee.delimited(),
-        )))))
+        ))))
     }
 }
