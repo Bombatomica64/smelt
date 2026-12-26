@@ -24,3 +24,5 @@ call shout
 3 a!!
 2 3
 AA B XY
+run
+(7, '5') ('k', 1.5)

@@ -182,15 +182,8 @@ impl ModuleBuilder<'_> {
         Ok(body.push_expr(HirExpr { kind: ExprKind::FunctionNamedAs { function: closure, source }, ty, span }))
     }
 
-    /// The function value that `expr` is, for a read of its name. A decorated
-    /// function is what its decorators answered.
+    /// The function value that `expr` is, for a read of its name.
     fn function_named(&mut self, expr: &Expr, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        if let Expr::Name(name) = expr {
-            let decorated = format!("{DECORATED_PREFIX}{}", name.id);
-            if self.scope.locals.contains_key(&decorated) || self.items.contains_key(&decorated) {
-                return self.identifier_expression(&decorated, name.range, body);
-            }
-        }
         let value = self.expression(expr, body)?;
         self.function_value(value, None, body)
     }

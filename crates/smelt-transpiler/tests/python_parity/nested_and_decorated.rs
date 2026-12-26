@@ -15,8 +15,8 @@ use crate::verified_program;
 /// at each type.
 ///
 /// Planted defects (2026-12-26, restored after): a default evaluated at each
-/// call and a moved function without the parameters it reads each fail this
-/// test.
+/// call, a moved function without the parameters it reads, an `lru_cache`
+/// ignored, and a hit that keeps its place in the cache each fail this test.
 #[test]
 fn nested_functions() -> TestResult {
     let program = verified_program("nested_functions")?;
@@ -32,9 +32,8 @@ fn nested_functions() -> TestResult {
 /// `__name__` with and without `functools.wraps`; the decorated function is
 /// the value its decorator answered.
 ///
-/// Planted defects (2026-12-26, restored after): the undecorated name read as
-/// the decorated function, `wraps` ignored, and a nested decorator dropped
-/// each fail this test.
+/// Planted defects (2026-12-26, restored after): `wraps` ignored and a nested
+/// decorator dropped each fail this test.
 #[test]
 fn typed_decorators() -> TestResult {
     let program = verified_program("typed_decorators")?;

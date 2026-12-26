@@ -17,6 +17,9 @@ fn imported_functions() -> TestResult {
 
 /// Behaviour, against `CPython`: such a function reads the names of its own
 /// module where both modules have them.
+///
+/// Planted defect (2026-12-26, restored after): the names of the calling module
+/// read in the other's function fails this test.
 #[test]
 fn names_of_two_modules() -> TestResult {
     verified_modules("names_of_two_modules")
@@ -32,6 +35,10 @@ fn reexported_functions() -> TestResult {
 /// Behaviour, against `CPython`: type aliases, protocols of functions,
 /// exceptions and named tuples of another module, and the types that
 /// `if TYPE_CHECKING:` imports from a module that imports this one.
+///
+/// Planted defects (2026-12-26, restored after): an exception class not
+/// taken from the other module, and a `TYPE_CHECKING` block that runs, each fail
+/// this test.
 #[test]
 fn imported_types() -> TestResult {
     verified_modules("imported_types")
