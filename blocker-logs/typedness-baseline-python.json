@@ -2,19 +2,19 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 47587,
-      "generic": 1783,
-      "erased": 860
+      "concrete": 47780,
+      "generic": 1807,
+      "erased": 928
     },
     "reads": {
-      "concrete": 3889,
-      "generic": 250,
+      "concrete": 3890,
+      "generic": 254,
       "erased": 36
     },
     "calls": {
-      "concrete": 12560,
-      "generic": 296,
-      "erased": 143
+      "concrete": 12615,
+      "generic": 300,
+      "erased": 168
     }
   },
   "test_files": [],
@@ -1974,6 +1974,23 @@
         "erased": 0
       }
     },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/functions_in_object_slots.py": {
+      "values": {
+        "concrete": 34,
+        "generic": 0,
+        "erased": 15
+      },
+      "reads": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 10,
+        "generic": 0,
+        "erased": 7
+      }
+    },
     "crates/smelt-transpiler/tests/fixtures/python-parity/functools_basics.py": {
       "values": {
         "concrete": 352,
@@ -3540,17 +3557,17 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/overloaded_functions.py": {
       "values": {
-        "concrete": 299,
+        "concrete": 273,
         "generic": 59,
         "erased": 0
       },
       "reads": {
-        "concrete": 5,
+        "concrete": 3,
         "generic": 9,
         "erased": 0
       },
       "calls": {
-        "concrete": 75,
+        "concrete": 69,
         "generic": 20,
         "erased": 0
       }
@@ -5015,6 +5032,23 @@
         "concrete": 7,
         "generic": 0,
         "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/union_arm_functions.py": {
+      "values": {
+        "concrete": 185,
+        "generic": 24,
+        "erased": 53
+      },
+      "reads": {
+        "concrete": 3,
+        "generic": 4,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 51,
+        "generic": 4,
+        "erased": 18
       }
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/union_attributes.py": {
