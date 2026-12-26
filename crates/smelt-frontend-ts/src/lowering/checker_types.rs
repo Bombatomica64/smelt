@@ -2979,12 +2979,13 @@ impl Respeller<'_, '_> {
                 members,
                 enum_symbol: None,
             } => self.union(members, depth),
-            TsTypeKind::Intersection(members) => {
-                match self.builder.checker_brand_class(self.facts, members) {
-                    Some(class) => self.respell(class, depth),
-                    None => self.joined(members, " & ", depth),
-                }
-            }
+            TsTypeKind::Intersection(members) => self
+                .builder
+                .checker_brand_class(self.facts, members)
+                .map_or_else(
+                    || self.joined(members, " & ", depth),
+                    |class| self.respell(class, depth),
+                ),
             TsTypeKind::TypeParameter { name, is_this, .. } => self.type_parameter(name, *is_this),
             TsTypeKind::Array { element, readonly } => {
                 let element = self.respell(*element, depth)?;

@@ -197,11 +197,11 @@ impl GeneratedSources {
         let mut sources = BTreeMap::new();
         for file in rust_files(&root.join("dist/src"))? {
             let text = fs::read_to_string(&file)?;
-            let source = text
+            let header = text
                 .lines()
                 .find_map(|line| line.strip_prefix("// source: "))
                 .or_else(|| file.ends_with("main.rs").then_some(CRATE_ROOT));
-            if let Some(source) = source {
+            if let Some(source) = header {
                 sources.insert(source.to_owned(), text);
             }
         }

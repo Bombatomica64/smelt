@@ -189,8 +189,8 @@ enum Slot {
 
 /// What `source` seen as `target` is in the program `ts`, for the property `b`.
 fn slot_of(ts: &str, source: &str, target: &str) -> Option<Slot> {
-    let mut mir = optimized_mir(ts)?;
-    let mut symbol = |name: &str| mir.symbols.lookup_rendered(name, name);
+    let mir = optimized_mir(ts)?;
+    let symbol = |name: &str| mir.symbols.lookup_rendered(name, name);
     let (from, to, field) = (symbol(source)?, symbol(target)?, symbol("b")?);
     let views = StructuralViews::plan(&mir);
     let strays = stray_storage::StrayPlan::of(&mir, &views);
