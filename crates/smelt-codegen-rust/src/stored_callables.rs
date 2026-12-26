@@ -17,7 +17,9 @@
 //! So such a function type has one calling form in the whole program, the one the
 //! class's declaration gives it: here every `(value: number) => ...` takes
 //! `&f64`. The same holds for a function a method answers (`maker(): (value: T) =>
-//! string`), which reaches its caller with nothing between them.
+//! string`), which reaches its caller with nothing between them, and for one
+//! inside a container that a generic function takes or answers
+//! (`counter<T>(value: T): [() => T, (next: T) => void]`), at each call.
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -26,8 +28,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::{FuncId, LocalId, Mir};
+use smelt_hir::{Symbol, Type, TypeArgument, TypeArgumentValue, TypeArguments, TypeId};
+use smelt_mir::{Callee, FuncId, LocalId, Mir, Terminator};
 
 use crate::generic_bindings::substitute_existing_type;
 use crate::reachable_types::ReachableTypes;
@@ -62,6 +64,23 @@ impl StoredCallables {
             }
             pending.extend(found.instance(mir, owned, name, &args));
         }
+        let bodies = mir
+            .functions
+            .iter()
+            .map(|function| &function.blocks)
+            .chain(mir.closures.iter().map(|closure| &closure.blocks));
+        for terminator in bodies
+            .flatten()
+            .filter_map(|block| block.terminator.as_ref())
+        {
+            if let Terminator::Call {
+                callee: Callee::Static(id, TypeArguments::Each(stated)),
+                ..
+            } = terminator
+            {
+                found.call(mir, *id, stated);
+            }
+        }
         found
     }
 
@@ -76,6 +95,34 @@ impl StoredCallables {
     /// Whether the program has none.
     pub(crate) fn is_empty(&self) -> bool {
         self.by_reference.is_empty()
+    }
+
+    /// Add those of a call of the function `id` at the type arguments `stated`.
+    /// A function it takes or answers itself is adapted at the call, and one it
+    /// may answer (`((next: T) => T) | undefined`) is not.
+    fn call(&mut self, mir: &Mir, id: FuncId, stated: &[TypeArgument]) {
+        let Some(callee) = mir.function(id) else {
+            return;
+        };
+        let arguments: HashMap<Symbol, TypeId> = stated
+            .iter()
+            .filter_map(|argument| match argument.value {
+                TypeArgumentValue::Resolved(ty) => Some((argument.param, ty)),
+                TypeArgumentValue::Unresolved(_) => None,
+            })
+            .collect();
+        if arguments.is_empty() {
+            return;
+        }
+        let answers_function =
+            matches!(mir.types.get(callee.return_ty), Some(Type::Function(_)));
+        self.visit(mir, callee.return_ty, &arguments, !answers_function);
+        for local in callee.params.iter().filter_map(|param| {
+            let at = usize::try_from(param.0).ok()?;
+            callee.locals.get(at)
+        }) {
+            self.visit(mir, local.ty, &arguments, false);
+        }
     }
 
     /// Add those of the class or interface `name` at `args`. Answers the base it

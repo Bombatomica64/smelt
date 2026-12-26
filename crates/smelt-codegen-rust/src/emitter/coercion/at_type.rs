@@ -144,9 +144,6 @@ impl FunctionEmitter<'_> {
         if let Some(adapter) = self.erased_rest_function_value(operand, target)? {
             return Ok(adapter);
         }
-        if let Some(adapter) = self.rest_vector_function_adapter(operand, target, false)? {
-            return Ok(adapter);
-        }
         if let Some(adapter) = self.function_shape_adapter(operand, target, false, None)? {
             return Ok(adapter);
         }

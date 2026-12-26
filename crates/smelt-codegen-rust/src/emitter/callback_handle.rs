@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::emitter::local_binding::LocalBinding;
+use crate::emitter::representation::Representation;
 use crate::rust::RustExpr;
 use smelt_hir::FunctionType;
 
@@ -204,8 +205,12 @@ impl FunctionEmitter<'_> {
             && self.context.demand().has(Need::Unknown)
             && !self.is_function_parameter_place(place)?
         {
-            let rendered = self.rendered_type(self.place_ty(place)?)?.to_string();
-            if rendered.starts_with("::std::rc::Rc<dyn Fn") && !rendered.contains('\'') {
+            let held = self.place_ty(place)?;
+            let is_handle = matches!(
+                self.representation(held, &self.render_scope().substitution())?,
+                Representation::Callable(_)
+            );
+            if is_handle && !self.place_expr(place)?.is_borrowed_callback() {
                 // The function may know another length than its type.
                 let own_length = if self.context.demand().has(Need::FunctionLengths) {
                     format!(
@@ -507,9 +512,6 @@ impl FunctionEmitter<'_> {
         {
             return self.borrowed_selector_expr(id);
         }
-        if let Some(adapter) = self.rest_vector_function_adapter(operand, target, true)? {
-            return Ok(adapter);
-        }
         if let Some(adapter) =
             self.function_shape_adapter(operand, target, true, callee_bindings)?
         {
@@ -601,10 +603,7 @@ impl FunctionEmitter<'_> {
         // out of `closure_arg_1`, a captured variable in an `Fn` closure").
         //
         // Bind a clone in front of the closure, which is the clone discipline
-        // every sibling adapter already uses: `_smelt_adapted_callback` in
-        // `function_shape_adapter` and `smelt_callback` in
-        // `rendered_function_shape_adapter` are both `{place}.clone()`
-        // preludes for exactly this reason. The clone is one `Rc` bump per
+        // every adapter uses (`coercion::function_adapter`). The clone is one `Rc` bump per
         // evaluation of this expression, not per invocation of the handle it
         // builds. `&dyn Fn` — the borrowed-parameter shape this helper is named
         // for — is `Copy`, so `.clone()` on it yields the same shared reference
