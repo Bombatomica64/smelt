@@ -416,15 +416,19 @@ impl FunctionEmitter<'_> {
     /// scope, so that erasing it is nothing. A `Date` is not, whose identity
     /// the erasure keeps.
     fn is_the_erased_value(&self, ty: TypeId) -> bool {
-        if matches!(self.mir.types.get(ty), Some(Type::IndexedAccess { .. })) {
-            return true;
-        }
-        !self.keeps_python_kind(ty)
-            && !matches!(
-                self.mir.types.get(ty),
-                Some(Type::TypeParam { .. } | Type::Class { .. })
+        let is_date = |name| {
+            matches!(
+                self.stdlib_class_of_symbol(name),
+                Ok(Some(smelt_stdlib::StdlibClass::Date))
             )
-            && self.is_erased_slot_type(ty)
+        };
+        !self.keeps_python_kind(ty)
+            && match self.mir.types.get(ty) {
+                Some(Type::IndexedAccess { .. }) => true,
+                Some(Type::TypeParam { .. }) => false,
+                Some(Type::Class { name, .. }) if is_date(*name) => false,
+                _ => self.is_erased_slot_type(ty),
+            }
     }
 
     /// How `source` and `target` are stored and how one becomes the other, in
