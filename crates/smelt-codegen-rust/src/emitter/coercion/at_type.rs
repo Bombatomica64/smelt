@@ -155,7 +155,7 @@ impl FunctionEmitter<'_> {
             Operand::Copy(place) | Operand::Move(place) => {
                 self.is_function_parameter_place(place)?
             }
-            _ => false,
+            Operand::Const(_) => false,
         };
         if is_parameter || text.is_borrowed_callback() {
             return self.borrowed_function_handle_expr(&text, target);

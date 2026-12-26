@@ -350,10 +350,14 @@ impl FunctionEmitter<'_> {
                 Conversion::ThroughErased
             });
         }
-        if self.concrete_union_members(source).is_some() {
+        if let Some(arms) = self.concrete_union_members(source) {
             // A union with an absent arm has no enum: one that has is present
             // in an optional, and only what the optional holds is converted.
-            return Ok(if is_optional {
+            // But the `T` of a `T | D` may be `null` where the two are given.
+            let may_be_absent = arms
+                .iter()
+                .any(|arm| matches!(types.get(*arm), Some(Type::TypeParam { .. })));
+            return Ok(if is_optional && !may_be_absent {
                 Conversion::Optional(OptionalStep::PresentConverted)
             } else {
                 Conversion::ThroughErased

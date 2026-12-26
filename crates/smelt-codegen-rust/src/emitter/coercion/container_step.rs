@@ -330,21 +330,20 @@ impl FunctionEmitter<'_> {
                 ContainerStep::IteratorStep,
                 &Type::GeneratorResult {
                     yield_ty: held,
-                    return_ty: completed_with,
+                    return_ty: result,
                 },
                 &Type::GeneratorResult {
                     yield_ty: wanted,
-                    return_ty: completes_with,
+                    return_ty: wanted_result,
                 },
             ) => {
                 let yielded = self.rendered_at_type(&item, held, wanted, scope)?;
-                let completed =
-                    self.completion_at_type(&item, completed_with, completes_with, scope)?;
+                let outcome = self.completion_at_type(&item, result, wanted_result, scope)?;
                 RustExpr::atom(format!(
                     "match {} {{ SmeltGeneratorResult::Yielded(smelt_value) => SmeltGeneratorResult::Yielded({}), SmeltGeneratorResult::Complete(smelt_value) => SmeltGeneratorResult::Complete({}) }}",
                     value.delimited(),
                     yielded.delimited(),
-                    completed.delimited()
+                    outcome.delimited()
                 ))
             }
             (ContainerStep::Generator, ..) => {

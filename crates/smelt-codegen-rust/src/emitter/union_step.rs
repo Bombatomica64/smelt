@@ -141,7 +141,7 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<UnionStep>, EmitError> {
-        if let Some(step) = self.into_union(source, target, scope)? {
+        if let Some(step) = self.step_into_union(source, target, scope)? {
             return Ok(Some(UnionStep::Into(step)));
         }
         Ok(self
@@ -151,7 +151,7 @@ impl FunctionEmitter<'_> {
 
     /// How a value of `source` goes into the union `target`; `None` when it has
     /// no arm for it.
-    fn into_union(
+    fn step_into_union(
         &self,
         source: TypeId,
         target: TypeId,
@@ -425,7 +425,7 @@ impl FunctionEmitter<'_> {
             // object literal the target can still hold: it goes in the way a
             // lone record would.
             if self.is_string_dict(held)
-                && let Some(step) = self.into_union(held, target, scope)?
+                && let Some(step) = self.step_into_union(held, target, scope)?
             {
                 one(None, ArmConversion::Injected(step));
                 settled = true;
@@ -828,7 +828,7 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
-        self.into_union(source, target, scope)?
+        self.step_into_union(source, target, scope)?
             .map(|step| self.write_into_union(step, value, (source, target), scope))
             .transpose()
     }
