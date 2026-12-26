@@ -222,19 +222,23 @@ impl FunctionEmitter<'_> {
             && self.list_erases_live(source_item)
     }
 
+    /// Whether an erased array is read at the element type `item` as the same
+    /// array (`crate::list_links`, "Erased arrays read at a type").
+    pub(super) fn has_erased_array_link(&self, item: TypeId) -> bool {
+        !self.copies_elements.get()
+            && self.context.demand().has(Need::ListLinks)
+            && !self.stores_erased_without_a_scope(item)
+    }
+
     /// How an erased array is read at the element type `item`, rendered in
-    /// `scope`, as the same array (`crate::list_links`, "Erased arrays read at
-    /// a type"). `None` copies: the program carries no link, or an `item`
-    /// cannot be erased.
+    /// `scope`, as the same array. `None` copies: the program carries no link,
+    /// or an `item` cannot be erased.
     pub(super) fn erased_array_link(
         &self,
         item: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<coercion::ErasedArrayLink>, EmitError> {
-        if self.copies_elements.get()
-            || !self.context.demand().has(Need::ListLinks)
-            || self.stores_erased_without_a_scope(item)
-        {
+        if !self.has_erased_array_link(item) {
             return Ok(None);
         }
         let unknown = self.type_id(Type::Unknown)?;
@@ -244,29 +248,21 @@ impl FunctionEmitter<'_> {
             .map(|erase| coercion::ErasedArrayLink { erase }))
     }
 
-    /// The erased-element list `list`, of type `source` in the emitted item's
-    /// own scope, at the element type `target_item`, whose items `item` (an
-    /// expression of `smelt_value`) converts. `None` when no link carries it.
-    pub(super) fn narrowed_erased_list(
+    /// The list `list` of erased items as one of `wanted` items linked to it,
+    /// each item converted by `item`, an expression of `smelt_value`. `None`
+    /// when a `wanted` item cannot be erased.
+    pub(super) fn list_linked_from_erased(
         &self,
         list: &RustExpr,
-        (source, target_item): (TypeId, TypeId),
+        wanted: TypeId,
         item: &RustExpr,
         scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
-        if !self.list_items_are_erased(source, &self.render_scope()) {
-            return Ok(None);
-        }
-        // Erased at both types, in every scope or at this instantiation of a
-        // type parameter (its items convert to themselves): the list itself.
-        if self.stores_erased_without_a_scope(target_item) || item.as_str() == "smelt_value" {
-            return Ok(Some(list.clone()));
-        }
-        let Some(link) = self.erased_array_link(target_item, scope)? else {
+        let Some(link) = self.erased_array_link(wanted, scope)? else {
             return Ok(None);
         };
-        let placed = match self.type_id(Type::List(target_item)) {
-            Ok(target) => self.placed_items(target, target_item, item.as_str(), scope)?,
+        let placed = match self.type_id(Type::List(wanted)) {
+            Ok(target) => self.placed_items(target, wanted, item.as_str(), scope)?,
             Err(_) => None,
         };
         Ok(Some(RustExpr::atom(link.list_expr(
@@ -276,32 +272,13 @@ impl FunctionEmitter<'_> {
         ))))
     }
 
-    /// The list `list` of `source_item`s at a list slot of `target_item`s,
-    /// rendered in `scope`, linked to it (`crate::list_links::shares_elements`);
-    /// `forward` converts one `smelt_value`. `None` for elements that are not
-    /// the same objects at the two types.
-    pub(super) fn linked_record_list(
-        &self,
-        list: &RustExpr,
-        (source_item, target_item): (TypeId, TypeId),
-        forward: &RustExpr,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        if !self.context.demand().has(Need::RecordListLinks)
-            || !crate::list_links::shares_elements(self.mir, source_item, target_item)
-        {
-            return Ok(None);
-        }
-        let back = self.list_element_at(target_item, source_item, &self.render_scope())?;
-        Ok(Some(crate::list_links::linked_record_list_expr(
-            list, forward, &back,
-        )))
-    }
-
-    /// Whether a link carries a list of `item`s: `crate::list_links::links_source`,
-    /// and a union only when it has an enum (one without is stored erased, so
-    /// its list is an erased-element list already).
+    /// Whether a link carries a list of `item`s: `crate::list_links::links_source`
+    /// with the type parameters the item being written declares, and a union
+    /// only when it has an enum (one without is stored erased, so its list is
+    /// an erased-element list already).
     pub(crate) fn links_element(&self, item: TypeId) -> bool {
-        crate::list_links::links_source(self.mir, item)
+        let own = self.current_function_type_params();
+        crate::list_links::links_source(self.mir, item, |name| own.contains(&name))
             && (!matches!(self.mir.types.get(item), Some(Type::Union(_)))
                 || self.concrete_union_members(item).is_some())
     }
@@ -339,7 +316,15 @@ impl FunctionEmitter<'_> {
         item: TypeId,
         element: &RustExpr,
     ) -> RustExpr {
-        crate::list_links::linked_list_expr(list, &self.js_type_name(item), element)
+        let kind = match self.mir.types.get(item) {
+            // What a type argument is called is known where it is given.
+            Some(Type::TypeParam { name }) if let Ok(spelled) = self.symbol_name(*name) => format!(
+                "<{} as SmeltFromUnknown>::LIST_ITEM_KIND",
+                crate::names::type_param(spelled)
+            ),
+            _ => format!("{:?}", self.js_type_name(item)),
+        };
+        crate::list_links::linked_list_expr(list, &kind, element)
     }
 
     /// The check of `list` before a use of it inside a `try`

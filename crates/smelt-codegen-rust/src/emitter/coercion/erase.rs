@@ -12,9 +12,10 @@ impl FunctionEmitter<'_> {
     /// (`smelt_live_container`) stamps a hook that answers erased reads and
     /// writes from the typed store. That hook rebuilds erased keys and values
     /// through `SmeltFromUnknown`, so it is chosen only when every element type
-    /// has that impl in this scope: a type the program generates, and no type
-    /// parameter (a generic body does not carry the bound, a record's live view
-    /// does: `recovers_type_params`). Anything else keeps the snapshot adapter,
+    /// has that impl in this scope: a type the program generates, and a type
+    /// parameter the item being written declares, whose bounds include it (as
+    /// a record's live view has them: `recovers_type_params`). Anything else
+    /// keeps the snapshot adapter,
     /// `.into_smelt_unknown()`.
     pub(super) fn container_erasure_method(
         &self,
@@ -36,15 +37,12 @@ impl FunctionEmitter<'_> {
     /// every element type rebuilds through `SmeltFromUnknown` in this scope
     /// (see [`Self::container_erasure_method`]).
     fn container_erases_live(&self, elements: &[TypeId]) -> bool {
+        let own = self.current_function_type_params();
+        let lacks_the_impl = |name| !self.recovers_type_params.get() && !own.contains(&name);
         elements.iter().all(|element| {
-            let mut params = HashSet::new();
-            crate::generic_bindings::collect_type_param_occurrences(
-                self.mir,
-                *element,
-                &mut params,
-            );
-            (params.is_empty() || self.recovers_type_params.get())
-                && record::type_round_trips_unknown(self.mir, self.context, *element)
+            !crate::generic_bindings::visit_type_params(self.mir, *element, &mut |name| {
+                lacks_the_impl(name)
+            }) && record::type_round_trips_unknown(self.mir, self.context, *element)
         })
     }
 
@@ -218,30 +216,36 @@ impl FunctionEmitter<'_> {
     /// that a `number[]` hole erases as the `undefined` it stands for (the
     /// `f64` impl), as the live list view already erases it.
     ///
-    /// The plain form is taken for the scalars whose impl is the element
-    /// erasure (`boolean`, `number` and `string`: `bool`, `f64`, `JsString`),
-    /// and wherever the element erasure the emitter chose is that impl call.
-    /// Anything else (a class record, a `null`-absent optional, a type
-    /// parameter, a nested container) is erased element by element by the
-    /// emitter, which may differ from its storage type's impl.
+    /// Anything whose erasure is not that impl ([`Self::erases_by_own_impl`]:
+    /// a class record, a `null`-absent optional, a type parameter) is erased
+    /// element by element by the emitter.
     pub(super) fn typed_container_adapter(&self, item: TypeId, value_wrap: &RustExpr) -> String {
-        let erases_by_own_impl = matches!(
-            self.mir.types.get(item),
-            Some(Type::Bool | Type::Float | Type::String)
-        );
-        // The element erasure the emitter chose may itself be the impl
-        // (a type parameter's bound, a symbol): the closure would only repeat it.
-        let wrap_is_the_impl = matches!(
-            value_wrap.delimited(),
-            "smelt_value.into_smelt_unknown()" | "(smelt_value).into_smelt_unknown()"
-        );
-        if erases_by_own_impl || wrap_is_the_impl {
+        if self.erases_by_own_impl(item) {
             ".into_smelt_unknown()".to_owned()
         } else {
             format!(
                 ".into_smelt_unknown_with(|smelt_value| {value_wrap})",
                 value_wrap = value_wrap.delimited()
             )
+        }
+    }
+
+    /// Whether the erasure of a value of type `item` is the `IntoSmeltUnknown`
+    /// of its storage type: a scalar's (`bool`, `f64`, `JsString`), that of a
+    /// union's enum, and a copied list's of such items.
+    fn erases_by_own_impl(&self, item: TypeId) -> bool {
+        match self.mir.types.get(item) {
+            Some(Type::Bool | Type::Float | Type::String) => true,
+            Some(Type::Union(_)) => {
+                self.concrete_union_members(item).is_some() && !self.has_own_erasure(item)
+            }
+            Some(Type::List(inner)) => {
+                !self.keeps_python_kind(item)
+                    && !self.list_items_render_as_unknown(item, &self.render_scope())
+                    && !self.list_erases_live(*inner)
+                    && self.erases_by_own_impl(*inner)
+            }
+            _ => false,
         }
     }
 

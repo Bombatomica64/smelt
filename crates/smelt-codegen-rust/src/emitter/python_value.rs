@@ -23,6 +23,7 @@ use smelt_mir::{Constant, Mir, MirClassProtocol, MirFunction, Operand};
 
 use super::call::RenderedCall;
 use super::render_scope::RenderScope;
+use super::representation::Erased;
 use super::{EmitContext, EmitError, FunctionEmitter, Need};
 use crate::contract::{
     PYTHON_TESTED_READ_FN, PYTHON_VALUE_FROM_ERASED_FN, PYTHON_VALUE_INTO_ERASED_FN,
@@ -38,6 +39,17 @@ pub(in crate::emitter) enum PythonCrossing {
     IntoErased,
     /// An erased value goes into a Python slot.
     FromErased,
+}
+
+/// How a value enters or leaves a Python value of no static type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::emitter) enum PythonStep {
+    /// Between it and the erased value.
+    Cross(PythonCrossing),
+    /// Out of it at a type of its own, which raises for a value of another.
+    Read,
+    /// Into it from a type of its own.
+    Store,
 }
 
 /// Why the text being rendered may move a value between the two.
@@ -163,30 +175,21 @@ impl FunctionEmitter<'_> {
         None
     }
 
-    /// Why a value of exactly type `ty` is rendered erased under `scope`;
-    /// `None` when it keeps a Rust type of its own.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "every other type has a Rust type of its own"
-    )]
+    /// Why a value of exactly type `ty` is stored erased in `scope`; `None`
+    /// when it keeps a Rust type of its own.
     pub(in crate::emitter) fn erased_reason(
         &self,
         ty: TypeId,
         scope: &RenderScope,
     ) -> Option<ErasureReason> {
-        match self.mir.types.get(ty)? {
-            Type::TypeParam { name } if !scope.spells(*name) => Some(ErasureReason::ErasedGeneric),
-            Type::Union(_) if self.concrete_union_members(ty).is_none() => {
-                Some(ErasureReason::ErasedUnion)
-            }
-            Type::Class { .. } if self.is_erased_class_type(ty) => {
-                Some(ErasureReason::UnresolvedClass)
-            }
-            Type::IndexedAccess { .. } => Some(ErasureReason::TypeLevel),
-            Type::Never => Some(ErasureReason::NeverValue),
-            Type::Unknown => Some(self.unknown_reason()),
-            _ => None,
-        }
+        Some(match self.erased_at(ty, &scope.substitution()).ok()?? {
+            Erased::Unknown => self.unknown_reason(),
+            Erased::Parameter(_) => ErasureReason::ErasedGeneric,
+            Erased::Union(_) => ErasureReason::ErasedUnion,
+            Erased::Class(_) => ErasureReason::UnresolvedClass,
+            Erased::TypeLevel => ErasureReason::TypeLevel,
+            Erased::Never => ErasureReason::NeverValue,
+        })
     }
 
     /// Why a `Type::Unknown` this body meets exists. In a crate with TypeScript
@@ -329,42 +332,48 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// A rendered value at a type when exactly one side IS a Python value of
-    /// no static type; `None` for every other pair, whose own rules convert
-    /// what is inside them.
-    pub(in crate::emitter) fn python_value_conversion(
+    /// How a value enters or leaves a Python value of no static type, when
+    /// exactly one side IS one; `None` for every other pair, whose own rules
+    /// convert what is inside them.
+    pub(in crate::emitter) fn python_step(
         &self,
-        value_text: &RustExpr,
         source: TypeId,
         target: TypeId,
         scope: &RenderScope,
-    ) -> Result<Option<RustExpr>, EmitError> {
+    ) -> Option<PythonStep> {
         let is_python = |ty: TypeId| matches!(self.mir.types.get(ty), Some(Type::PyValue));
         match (is_python(source), is_python(target)) {
-            (true, false) => {
-                if self.erased_reason(target, scope).is_some() {
-                    let _reason = self.open_python_crossing(source, target, scope);
-                    return self
-                        .python_value_crossing(value_text, PythonCrossing::IntoErased)
-                        .map(Some);
-                }
-                // `T | None` where `T` is `Any`: the one `None` is the
-                // optional's own.
-                let read = self.python_value_read_text(value_text, source, target)?;
-                Ok(Some(read.postfix(
-                    ".unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))",
-                )))
+            (true, false) if self.erased_reason(target, scope).is_some() => {
+                Some(PythonStep::Cross(PythonCrossing::IntoErased))
             }
-            (false, true) => {
-                if self.erased_reason(source, scope).is_some() {
-                    let _reason = self.open_python_crossing(source, target, scope);
-                    return self
-                        .python_value_crossing(value_text, PythonCrossing::FromErased)
-                        .map(Some);
-                }
-                Ok(Some(Self::into_python_value(value_text)))
+            (true, false) => Some(PythonStep::Read),
+            (false, true) if self.erased_reason(source, scope).is_some() => {
+                Some(PythonStep::Cross(PythonCrossing::FromErased))
             }
-            _ => Ok(None),
+            (false, true) => Some(PythonStep::Store),
+            _ => None,
+        }
+    }
+
+    /// Write `step`, which is [`Self::python_step`] of `source` and `target`.
+    pub(in crate::emitter) fn write_python_step(
+        &self,
+        step: PythonStep,
+        value_text: &RustExpr,
+        (source, target): (TypeId, TypeId),
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        match step {
+            PythonStep::Cross(crossing) => {
+                let _reason = self.open_python_crossing(source, target, scope);
+                self.python_value_crossing(value_text, crossing)
+            }
+            // `T | None` where `T` is `Any`: the one `None` is the optional's
+            // own.
+            PythonStep::Read => Ok(self
+                .python_value_read_text(value_text, source, target)?
+                .postfix(".unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))")),
+            PythonStep::Store => Ok(Self::into_python_value(value_text)),
         }
     }
 

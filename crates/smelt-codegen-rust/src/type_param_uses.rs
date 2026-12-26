@@ -211,6 +211,26 @@ pub(crate) fn inspections(
     found
 }
 
+/// Visit the body of `function` and of every closure made in it, however deep:
+/// its locals, its blocks and the type it returns.
+pub(crate) fn for_each_body_of(
+    mir: &Mir,
+    function: &MirFunction,
+    mut visit: impl FnMut(&[smelt_mir::LocalDecl], &[BasicBlock], TypeId),
+) {
+    visit(&function.locals, &function.blocks, function.return_ty);
+    let mut seen = HashSet::new();
+    let mut pending: Vec<_> = closures_made(&function.blocks).collect();
+    while let Some(id) = pending.pop() {
+        if seen.insert(id)
+            && let Some(closure) = mir.closures.get(id.index())
+        {
+            visit(&closure.locals, &closure.blocks, closure.return_ty);
+            pending.extend(closures_made(&closure.blocks));
+        }
+    }
+}
+
 /// The closures `blocks` make.
 pub(crate) fn closures_made(blocks: &[BasicBlock]) -> impl Iterator<Item = smelt_mir::ClosureId> {
     blocks

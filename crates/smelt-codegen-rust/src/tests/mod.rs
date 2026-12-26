@@ -305,6 +305,7 @@ mod closure_binding_tests;
 mod closure_capture_frame_tests;
 mod collection_walk_tests;
 mod console_inspect_tests;
+mod conversion_tests;
 mod cycle_collection_tests;
 mod deep_equality_tests;
 mod deref_template_tests;

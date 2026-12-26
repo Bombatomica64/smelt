@@ -124,6 +124,15 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// Whether a value of type `source` is an instance that enters a slot of
+    /// type `target` as the container it holds, if it holds one.
+    pub(super) fn enters_as_container(&self, source: TypeId, target: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(source),
+            Some(Type::Class { name, .. }) if self.takes_the_container(*name, target)
+        )
+    }
+
     /// `value`, an instance of a class that extends `Map` or `Set`, at a slot
     /// that takes that built-in type: the container it holds.
     ///
@@ -137,11 +146,7 @@ impl FunctionEmitter<'_> {
         (source, target): (TypeId, TypeId),
         scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let enters = matches!(
-            self.mir.types.get(source),
-            Some(Type::Class { name, .. }) if self.takes_the_container(*name, target)
-        );
-        if !enters {
+        if !self.enters_as_container(source, target) {
             return Ok(None);
         }
         let Some((contents, held)) = self.held_container(value, source)? else {

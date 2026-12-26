@@ -1145,6 +1145,13 @@ impl FunctionEmitter<'_> {
             .collect()
     }
 
+    /// Whether the constructor call `call` builds an instance that holds none
+    /// of its class's parameters erased, so its arguments cross at their types.
+    pub(super) fn builds_typed_instance(&self, call: StaticCall<'_>) -> bool {
+        let instance = self.built_instance(call);
+        !instance.is_empty() && instance.values().all(Option::is_some)
+    }
+
     /// The type each class parameter has in the instance the constructor call
     /// `call` builds; `None` for one that instance holds erased. Empty where
     /// neither the destination nor the call says.
@@ -1256,6 +1263,25 @@ impl FunctionEmitter<'_> {
             if let Some(ty) = bound {
                 bindings.state(*name, *ty);
             }
+        }
+        // A list of a parameter the instance holds erased is a list of erased
+        // values there, whatever the argument holds.
+        let holds_erased = instance
+            .iter()
+            .any(|(name, bound)| bound.is_none() && type_param_occurs(self.mir, target_ty, *name));
+        let is_adapted = matches!(
+            self.mir
+                .types
+                .get(peel_optional(&self.mir.types, target_ty).0),
+            Some(Type::Function(_) | Type::Union(_))
+        );
+        if holds_erased && !is_adapted {
+            let carrier = self.mir.types.intern_late(Type::Unknown);
+            let stored = bindings.erased_pinned_to(carrier);
+            return Ok(crate::generic_bindings::substituted_type_id_interning(
+                self.mir, target_ty, &stored,
+            )
+            .map(StaticArgumentKind::AtType));
         }
         // The arm of the enum the instance has for the class's union.
         if instance.values().all(Option::is_some)

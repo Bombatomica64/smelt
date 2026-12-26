@@ -34,3 +34,22 @@ fn coalesce_joined_uses() -> TestResult {
     verified_program("coalesce_joined_uses", &[])?;
     Ok(())
 }
+
+/// Behaviour, against Node: a fallback of another type parameter arrives as
+/// what it is, whichever absence the value holds.
+///
+/// Types: the result is the union of the two parameters, and neither is
+/// erased.
+#[test]
+fn fallback_of_another_type_parameter() -> TestResult {
+    let program = verified_program("fallback_of_another_type_parameter", &[])?;
+    for name in ["or_else", "or_when_missing", "or_when_null", "either"] {
+        let function = generated_fn(&program, name)?;
+        let body = function.split_once('{').map_or("", |(_, body)| body);
+        ensure(
+            !body.is_empty() && !body.to_lowercase().contains("unknown"),
+            format!("the fallback is erased on its way:\n{function}"),
+        )?;
+    }
+    Ok(())
+}

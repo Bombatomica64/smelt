@@ -54,14 +54,25 @@ fn erased_generic_list_arguments_and_returns_do_not_copy_elements() {
 
 /// An erased generic `T[]` leaving the erased-generic ABI into an `unknown[]`
 /// slot takes the named list alias helper: same buffer, no per-element copy.
+/// One whose items nothing inspects stays a Rust generic, and links its list.
 #[test]
 fn erased_generic_list_into_unknown_list_takes_the_alias_helper() {
     let source = source_for(
         r"
 export function forward<T>(data: T[]): unknown[] {
+  if (data.join() === 'nothing') return [];
+  return data
+}
+export function handOver<T>(data: T[]): unknown[] {
   return data
 }
 ",
+    );
+    let linked = emitted_function_body(&source, "fn hand_over");
+    assert!(
+        linked.starts_with("fn hand_over<T: ")
+            && linked.contains("into_linked_unknown_list(<T as SmeltFromUnknown>::LIST_ITEM_KIND"),
+        "a list of a Rust generic is linked to the `unknown[]` it is: {linked}"
     );
     let body = emitted_function_body(&source, "fn forward");
     assert!(
@@ -409,10 +420,10 @@ export function makeCurried(): CurriedFunction1<number, string> {
 }
 
 #[test]
-fn generic_mut_list_forwarded_to_erased_callee_uses_convert_in_place_adapter() {
-    // A generic function forwarding its `&mut T[]` into an erased helper needs a convert-in-place
-    // adapter, because `&mut` is invariant: build an erased temporary, pass it, write the mutated
-    // elements back. The caller stays generic.
+fn generic_mut_list_forwarded_to_erased_callee_is_linked() {
+    // A generic function forwarding its `&mut T[]` into an erased helper hands it the erased list
+    // linked to its own, because `&mut` is invariant: what the helper writes is in both. The
+    // caller stays generic.
     let source = source_for(
         r#"
 function eraseInto(target: unknown[], value: unknown): void {
@@ -440,9 +451,8 @@ export function useStrs(): string[] {
     let body = rust_fn(&source, "push_typed");
     assert!(
         body.contains("smelt_mut_arg_0")
-            && body.contains("into_smelt_unknown")
-            && body.contains("smelt_from_unknown"),
-        "the forwarded &mut list must be adapted in place through erase/un-erase: {body}"
+            && body.contains("into_linked_unknown_list(<T as SmeltFromUnknown>::LIST_ITEM_KIND"),
+        "the forwarded &mut list must be linked to the erased one: {body}"
     );
     assert!(
         rust_fn(&source, "use_nums").contains("push_typed(&mut xs, 4.0)"),
@@ -1050,9 +1060,9 @@ fn member<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnkn
 /// erasure (`erase_value`) does not keep `T` erased, as it
 /// does not through the operand erasure (`erase`): `flatMapAll` erases the
 /// `U` elements of a fresh list handed once to a reading callee, which no
-/// caller can observe, so `T` and `U` stay generic. A list the body also
-/// keeps (`mapAndKeep` hands `out` to a callee that stores it, then returns
-/// it) would be copied by that erasure, so that function stays erased.
+/// caller can observe, so `T` and `U` stay generic. So they do where the body
+/// also keeps the list (`mapAndKeep` hands `out` to a callee that stores it,
+/// then returns it): the stored list is linked to the returned one.
 #[test]
 fn bound_erasure_of_a_whole_type_parameter_keeps_generics() {
     let source = source_for(
@@ -1082,11 +1092,11 @@ export function mapAndKeep<T, U>(arr: readonly T[], f: (item: T) => U): U[] {
         "a body that only erases whole type-parameter values keeps its generics: {flat}"
     );
     let kept = emitted_function_body(&source, "fn map_and_keep");
-    // `U`, whose list is kept twice, erases; `T`, which only `f` takes, does not.
     let signature = kept.lines().next().unwrap_or_default();
     assert!(
         signature.starts_with("fn map_and_keep<T: ")
-            && signature.contains("(arr: SmeltList<T>, f: &F0) -> SmeltList<SmeltUnknown>"),
-        "erasing the elements of a list the body keeps would copy it: {kept}"
+            && signature.contains("(arr: SmeltList<T>, f: &F0) -> SmeltList<U>")
+            && kept.contains("into_linked_unknown_list(<U as SmeltFromUnknown>::LIST_ITEM_KIND"),
+        "a list the body keeps is linked where it is stored erased: {kept}"
     );
 }

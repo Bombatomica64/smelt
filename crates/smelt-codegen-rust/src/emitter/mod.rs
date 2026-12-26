@@ -13,7 +13,7 @@ use crate::generic_bindings::CalleeTypeParamBindings;
 use crate::runtime_demand::{Need, RuntimeDemand};
 use crate::rust::RustExpr;
 use crate::thrown::ERROR_BOX;
-use crate::type_substitution::{Resolved, TypeSubstitution};
+use crate::type_substitution::TypeSubstitution;
 use crate::union_instances::UnionInstance;
 use crate::{EmitError, compact_index, id_index};
 use call_decision::StaticCall;
@@ -226,6 +226,7 @@ mod redeclared_field;
 mod regexp_patterns;
 mod render_scope;
 mod rendered_value;
+mod representation;
 mod rest_list;
 mod rvalue;
 /// Debug-only emitter self-consistency checks; the module does not exist in a
@@ -258,6 +259,7 @@ pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
 mod types;
 pub(crate) mod union;
 mod union_projection;
+mod union_step;
 pub(crate) mod untyped_reads;
 /// Property writes through an erased view of a reference-class instance.
 pub(crate) mod view_write_through;
@@ -322,15 +324,6 @@ impl FreeFunctionVisibility {
     }
 }
 
-/// A call returning its callee's own generic unions, while the result converts.
-#[derive(Debug, Clone)]
-pub(crate) struct UnionReturn {
-    /// The callee's declared return, which says where its unions are.
-    pub(crate) declared: TypeId,
-    /// What the call binds the callee's type parameters to.
-    pub(crate) bindings: CalleeTypeParamBindings,
-}
-
 /// Program-wide facts and memos shared by every function emitter of one crate.
 pub(crate) struct EmitContext {
     /// Everything a body render writes into the context (see
@@ -368,10 +361,6 @@ pub(crate) struct EmitContext {
     initializes_again: std::cell::OnceCell<bool>,
     /// The value type that stores the records of each ([`crate::record_storage`]).
     record_storages: std::cell::OnceCell<HashMap<TypeId, TypeId>>,
-    /// The generic call whose union-typed result is being converted to its
-    /// destination (`FunctionEmitter::call_result_at`): the callee's own
-    /// type-parameter arms resolve through its bindings.
-    pub(crate) union_return: RefCell<Option<UnionReturn>>,
     /// Whether the program builds through `new value.constructor()` anywhere
     /// (`Rvalue::ConstructLike`), which is what a class's erased `constructor`
     /// entry is for; computed on first ask.
@@ -771,7 +760,6 @@ impl EmitContext {
             super_calls: std::cell::OnceCell::new(),
             initializes_again: std::cell::OnceCell::new(),
             record_storages: std::cell::OnceCell::new(),
-            union_return: ::std::cell::RefCell::default(),
             constructs_like: ::std::cell::OnceCell::new(),
             linked_functions: HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),
