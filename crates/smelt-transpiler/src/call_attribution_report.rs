@@ -142,8 +142,6 @@ struct InputSummary {
     counted: KindCounts,
     /// The calls it does not count.
     not_counted: usize,
-    /// Whether the crate-wide generic decision reached a fixed point.
-    generic_decision_converged: bool,
 }
 
 /// How typed what a call enters is.
@@ -338,7 +336,6 @@ fn attribute(
         summary: InputSummary {
             counted,
             not_counted,
-            generic_decision_converged: attributions.generic_decision_converged,
         },
         calls,
     })
@@ -538,11 +535,6 @@ fn render_markdown(report: &CallAttributionReport, functions: &[String]) -> Stri
                 summary.not_counted
             ),
         );
-        if !summary.generic_decision_converged {
-            out.push_str(
-                "  - the generic trials did not settle: the first round's answer is used\n",
-            );
-        }
     }
     for aggregate in &report.aggregate_only {
         push_fmt(

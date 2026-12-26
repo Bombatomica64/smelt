@@ -11,7 +11,7 @@
 //!
 //! [`EmitRole`] makes the role a single value fixed by the constructor that
 //! creates the emitter ([`FunctionEmitter::new`], [`FunctionEmitter::inherited_copy`],
-//! [`FunctionEmitter::base_initializer_copy`], [`FunctionEmitter::for_generic_trial`],
+//! [`FunctionEmitter::base_initializer_copy`],
 //! [`FunctionEmitter::child_for_closure`]). The only role state that changes
 //! after construction is an own item's [`OwnGenerics`] decision, which every
 //! entry point applies through the one rule in [`crate_generic_decision`].
@@ -29,13 +29,8 @@ pub(crate) enum OwnGenerics {
     Declared,
     /// A free function outside the crate-wide generic set: its own type
     /// parameters are erased to `SmeltUnknown` in its signature, body and every
-    /// call site (see `EmitContext::populate_generic_functions`).
+    /// call site (see `EmitContext::decide_generics`).
     Erased,
-    /// The body-cleanliness trial of `EmitContext::populate_generic_functions`:
-    /// the type parameters are in scope AND the function's own recursive calls
-    /// render against the generic signature it is being tried as (see
-    /// [`FunctionEmitter::callee_emits_generics`]).
-    Trial,
 }
 
 /// The substitution an inherited or base-initializer copy applies to the
@@ -82,9 +77,6 @@ pub(crate) struct ClosureScope {
     /// The enclosing function's type parameters whose value can be absent itself
     /// (`FunctionEmitter::absent_params`).
     pub(crate) absent_params: HashSet<Symbol>,
-    /// The free function on body-cleanliness trial, if the enclosing emitter is
-    /// (or is inside) one.
-    pub(crate) trial_function: Option<FuncId>,
     /// The declaring base's type parameters mapped into the receiving class's
     /// scope, when the closure is inside an inherited or base-initializer copy.
     /// Applied both to the closure's own types and handed on to its closures.
@@ -146,14 +138,14 @@ fn empty_substitution() -> &'static HashMap<Symbol, TypeId> {
 /// its type parameters.
 ///
 /// A free function (`HirOrigin::Body`) outside the set
-/// `EmitContext::populate_generic_functions` computed renders erased; anything
+/// `EmitContext::decide_generics` computed renders erased; anything
 /// else keeps [`OwnGenerics::Declared`]. The emission entry points
 /// ([`FunctionEmitter::emit`], [`FunctionEmitter::emit_method`],
 /// [`FunctionEmitter::emit_python_add_impl`]) and the typedness measurement all
 /// apply THIS function, so what is measured and what is emitted cannot drift.
 pub(crate) fn crate_generic_decision(context: &EmitContext, function: &MirFunction) -> OwnGenerics {
     // A free function, or a method declaring its own type parameters, keeps
-    // them only when the crate-wide trial admitted it; a method without own
+    // them only when the crate-wide decision admitted it; a method without own
     // parameters has nothing of its own to erase.
     let declares_own = match function.origin {
         HirOrigin::Body(_) => true,

@@ -927,8 +927,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
 /// (`IntoSmeltUnknown + SmeltFromUnknown`) so its bodies can convert a `T` at a
 /// dynamic boundary. Most generic code never does, and in a program with no
 /// other erased value those bounds were the only reason the whole carrier was
-/// emitted. Whether a body converts a `T` is decided by the emitter (a demoted
-/// generic trial, an erased call boundary, a `console.log` of a `T`), not by a
+/// emitted. Whether a body converts a `T` is decided by the emitter (an
+/// erased call boundary, a `console.log` of a `T`), not by a
 /// MIR scan, so the carrier-free answer is SPECULATIVE: `crate_builder::emit_root`
 /// emits the program without the carrier, checks that the result names no part
 /// of it, and otherwise emits it again under [`Self::Always`]. The fallback is

@@ -45,7 +45,7 @@
 //! through the bound keeps the erased parameter. An implementor that cannot
 //! implement a member is left out rather than
 //! sinking the trait: a call that instantiates the parameter with it is then
-//! rejected by `classes::liftable_type_params`, which erases the parameter at
+//! rejected by `generic_lifting::signature_type_params`, which erases the parameter at
 //! that function instead. Without a trait the parameter erases exactly as it
 //! did before bounds were supported.
 
@@ -267,7 +267,7 @@ fn plan_trait(mir: &Mir, names: &RustNames, bound: Symbol, uses: &BoundUses) -> 
     };
     // A member the trait cannot carry is left out, not the whole trait: a
     // function reading it through the bound then keeps the erased parameter
-    // (`classes::liftable_type_params` checks every member it reads), while
+    // (`generic_lifting::signature_type_params` checks every member it reads), while
     // functions reading only representable members still lift.
     let mut members = Vec::new();
     let mut seen_names = HashSet::new();
@@ -638,7 +638,7 @@ fn implement_member(
 }
 
 /// The bound recorded on a type parameter declaration, for
-/// `classes::liftable_type_params`: the symbol of a non-generic `Type::Class`
+/// `generic_lifting::signature_type_params`: the symbol of a non-generic `Type::Class`
 /// constraint that names a declared class or interface, or the builtin `Date`
 /// (see [`constraint_is_date`]). Any other builtin bound answers `None`.
 pub(crate) fn constraint_bound(mir: &Mir, constraint: Option<TypeId>) -> Option<Symbol> {

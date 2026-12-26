@@ -633,8 +633,8 @@ const v = pickFirst(nums, (n) => ({ tag: n > 1 ? 'big' : 'small' }), 0);
 /// `F0: Fn() -> R<T>` bound whatever the return's shape: `() => T[]` always
 /// did, and `() => Generator<T>` must too.
 ///
-/// Old requirement: the trial's signature check read only the parameter text
-/// (`mk: &F0`), so a body the trial judged through MIR (a `for...of` over the
+/// Old requirement: the signature check read only the parameter text
+/// (`mk: &F0`), so a body judged through MIR (a `for...of` over the
 /// generator) was demoted to `&dyn Fn() -> SmeltGenerator<SmeltUnknown, ..>`
 /// for lack of a spelled `T`. New requirement: the `F{n}` bound spells the type
 /// parameters its callback carries, the same as a value parameter does, since
@@ -684,7 +684,7 @@ fn first_k<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F
 /// Old requirement: the whole function erased, `K extends PropertyKey` included
 /// (`fn scan(arr: SmeltList<SmeltUnknown>, key: &dyn Fn(&SmeltUnknown) -> SmeltUnknown)`).
 /// New requirement: `K`, a key space, lifts with `SmeltToPropKey`, and a lift with such a
-/// parameter is judged per parameter by MIR opacity (`lift_judged_by_mir_opacity`), so the
+/// parameter is judged per parameter (`crate::type_param_uses`), so the
 /// compared `T` still erases alone, which is what this test pins.
 #[test]
 fn type_param_inspected_inside_a_closure_does_not_lift() {
@@ -820,14 +820,19 @@ console.log(given(["a"], (items) => items[0]), beside(["a"], 1), looped(["a"]), 
     );
 
     for name in [
-        "read", "call", "refilled", "keyed", "pushed", "recorded", "gap", "given", "beside",
-        "forced",
+        "read", "call", "refilled", "keyed", "pushed", "recorded", "gap", "given", "forced",
     ] {
         assert!(
             !source.contains(&format!("fn {name}<")),
             "`{name}` is generic:\n{source}"
         );
     }
+    // The text of `beside` is that of its `key`; the list keeps its element type.
+    assert!(
+        source.contains("fn beside<T: ")
+            && source.contains("(items: SmeltList<T>, key: SmeltUnknown) -> JsString"),
+        "`beside` asks the text of its `K`:\n{source}"
+    );
     for name in ["looped", "own", "honest", "handed", "present"] {
         assert!(
             source.contains(&format!("fn {name}<T: ")),
@@ -952,8 +957,7 @@ export function hold<T>(trunk: Trunk<T>): Trunk<T> {
 
 #[test]
 /// A self-recursive generic free function keeps its type parameter: its own
-/// recursive call pins `T` to itself, and its body trial assumes the function
-/// generic for that call.
+/// recursive call pins `T` to itself, which starts out generic like the function.
 fn self_recursive_generic_function_keeps_its_type_parameter() {
     let source = source_for(
         r"
@@ -1035,7 +1039,7 @@ fn member<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnkn
 }
 
 /// A whole `T` erased through its `IntoSmeltUnknown` bound by the rendered
-/// erasure (`erase_value`) does not count against the generic trial, as it
+/// erasure (`erase_value`) does not keep `T` erased, as it
 /// does not through the operand erasure (`erase`): `flatMapAll` erases the
 /// `U` elements of a fresh list handed once to a reading callee, which no
 /// caller can observe, so `T` and `U` stay generic. A list the body also
@@ -1070,8 +1074,11 @@ export function mapAndKeep<T, U>(arr: readonly T[], f: (item: T) => U): U[] {
         "a body that only erases whole type-parameter values keeps its generics: {flat}"
     );
     let kept = emitted_function_body(&source, "fn map_and_keep");
+    // `U`, whose list is kept twice, erases; `T`, which only `f` takes, does not.
+    let signature = kept.lines().next().unwrap_or_default();
     assert!(
-        kept.starts_with("fn map_and_keep("),
+        signature.starts_with("fn map_and_keep<T: ")
+            && signature.contains("(arr: SmeltList<T>, f: &F0) -> SmeltList<SmeltUnknown>"),
         "erasing the elements of a list the body keeps would copy it: {kept}"
     );
 }

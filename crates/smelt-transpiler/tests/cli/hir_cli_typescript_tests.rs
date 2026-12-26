@@ -2347,8 +2347,8 @@ console.log(winner.legs, winner.speak(), older(new Animal(1, 2), new Animal(2, 1
 fn build_lifts_a_bounded_generic_that_forwards_its_parameter_to_another() -> TestResult {
     // `twice<A extends Animal>` passes its own `A` to `loud<A extends Animal>`.
     // Both lift together: the forwarded argument is a real generic carrying the
-    // same trait, which `EmitContext::populate_generic_functions` verifies after
-    // the body trials (a caller that erased would demote the callee too). Node
+    // same trait, which `EmitContext::decide_generics` verifies
+    // (a caller that erased would demote the callee too). Node
     // prints `yip 4` twice, `... 2` twice, then `yip+yip ...+...`.
     let files: &[(&str, &str)] = &[(
         "src/main.ts",

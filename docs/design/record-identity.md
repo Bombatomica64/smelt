@@ -151,7 +151,7 @@ the object, never the view: the trait's erasure method hands out the concrete re
      back to the typed element (`smelt_narrow_linked_list`: a generic returning its `T[]`, `loose as number[]`)
      is the typed list itself.
    A `&mut` list argument is linked instead of copied in and written back, except a plain `Vec` local, which
-   nothing shares. Whether a callee keeps `T` erased is known after `populate_generic_functions`, so
+   nothing shares. Whether a callee keeps `T` erased is known after `decide_generics`, so
    the representation plan (`emitter/plan.rs`) decides the demand there, before any body renders.
    An element converts back when each part does. A function does: its erasure records the typed callable it
    wraps, and the program implements `SmeltFromUnknown` for each callable type inside a linked element
@@ -211,7 +211,7 @@ the object, never the view: the trait's erasure method hands out the concrete re
      port: a parameter constrained to exactly the other arm joins to that arm (`K extends PropertyKey`), and a
      conditional asserted straight to one of its parameter arms (`(cb ? cb(s) : s) as Result`) joins to it.
    * A union arm that is a type parameter some function lifts to a Rust generic
-     (`generic_lifting::liftable_type_params`) makes the union a generic enum, `SmeltUnionN<T>`. A union whose
+     (`generic_lifting::signature_type_params`) makes the union a generic enum, `SmeltUnionN<T>`. A union whose
      parameter stays erased keeps rendering erased, so erased-ABI code is unchanged.
    * A call site that monomorphizes such a callee keeps the callee's generic enum as the call's type
      (`SmeltUnion4<f64>`), and converts the result arm by arm with the call's bindings (`call_result_at`):
@@ -223,7 +223,7 @@ the object, never the view: the trait's erasure method hands out the concrete re
      `Rc<dyn Fn(&T, ..)>`, never as an `&F{n}` bound, so the lift still needs another argument that pins `T`
      (`items: T[]`), and a `T` nested in the callback's own parameters still demotes. This is step 1 of lifting
      es-toolkit's compat `dropRightWhile`, `findLastIndex` and `some`; their records move only once their bodies
-     pass the trial (steps 2-4).
+     need no erased value (steps 2-4).
    * A `T` arm may hold a value of any kind at run time, so it answers from its value: `typeof` and a kind test
      (`Array.isArray`) ask `smelt_arm.into_smelt_unknown()`, and a guard that narrows the union past the arm reads
      its value at the narrowed type instead of `unreachable!` (`arm_read_by_value`). A value already of the target

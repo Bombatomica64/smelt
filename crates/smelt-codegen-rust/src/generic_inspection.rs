@@ -17,7 +17,8 @@
 //!
 //! Python's class tests (`isinstance(x, int)`, `type(x).__name__`, and the read
 //! of `x` as the class found) need no copy: they are methods of the
-//! `SmeltPyTyped` bound, answered by the type argument.
+//! `SmeltPyTyped` bound, answered by the type argument. So are the questions of
+//! [`answered_by_type_argument`], which it answers for a container too.
 //!
 //! A hand port writes the same thing: the function stays generic and the one
 //! place that needs the dynamic answer converts a clone.
@@ -69,7 +70,7 @@ use smelt_mir::{
     Statement, Terminator,
 };
 
-use crate::id_index;
+use crate::{id_index, missing_elements::HeldMissing};
 
 /// The type an inspected `operand` is read at: a whole local's, or a record's
 /// property at the record's own type arguments (`o.v` with `o: Two<T>` and
@@ -278,8 +279,9 @@ pub(crate) struct InspectedBody<'fact> {
     /// The temporaries that only hold an absent value ([`absent_only_locals`]).
     absent: HashMap<LocalId, Absent>,
     /// Whether the function may hold a missing value of a type parameter
-    /// ([`crate::missing_elements`]). A typed one has no text to give.
-    missing: &'fact dyn Fn() -> bool,
+    /// ([`crate::missing_elements`]). A typed one has no text to give, and one
+    /// in an empty slot is not `undefined`.
+    pub(crate) missing: &'fact dyn Fn() -> HeldMissing,
 }
 
 impl<'fact> InspectedBody<'fact> {
@@ -288,7 +290,7 @@ impl<'fact> InspectedBody<'fact> {
     pub(crate) fn of(
         locals: &[LocalDecl],
         blocks: &[BasicBlock],
-        missing: &'fact dyn Fn() -> bool,
+        missing: &'fact dyn Fn() -> HeldMissing,
     ) -> Self {
         Self {
             absent: absent_only_locals(locals, blocks),
@@ -330,14 +332,17 @@ pub(crate) fn is_scalar_inspection(
         let is_text = |operand: &Operand| operand_is_text(mir, locals, operand);
         if *op == BinOp::Add {
             let part = |operand: &Operand| is_text(operand) || bare(operand);
-            return (is_text(lhs) || is_text(rhs)) && part(lhs) && part(rhs) && !(body.missing)();
+            return (is_text(lhs) || is_text(rhs))
+                && part(lhs)
+                && part(rhs)
+                && !(body.missing)().any;
         }
         return is_equality(*op)
             && ((bare(lhs) && operand_absence(rhs, absent_locals).is_some())
                 || (bare(rhs) && operand_absence(lhs, absent_locals).is_some()));
     }
     if let Rvalue::TypeofValue { value } | Rvalue::UnknownIs { value, .. } = rvalue {
-        return bare(value) || tells_union_arm(mir, locals, value);
+        return bare(value) || union_arms(mir, locals, value).is_some();
     }
     if let Rvalue::InstanceOf { value, .. } = rvalue {
         return tells_union_arm(mir, locals, value);
@@ -358,7 +363,7 @@ pub(crate) fn is_scalar_inspection(
         operand,
     } = rvalue
     {
-        return bare(operand) && !(body.missing)();
+        return bare(operand) && !(body.missing)().any;
     }
     if let Rvalue::PrimitiveCast {
         op: PrimitiveCastOp::ToBool,
@@ -374,20 +379,62 @@ pub(crate) fn is_scalar_inspection(
     false
 }
 
-/// Whether a class or `typeof` test of `value` is answered by which arm of its
-/// union it is in: no arm is a bare type parameter or an erased value, so the test
-/// reads the arm and nothing inside it.
+/// Whether `rvalue`, in a Python body, asks a question of its operands that the
+/// type argument answers, whether an operand is a `T` or a container of it:
+/// their text (`str(x)`, an exception's arguments), whether two are equal, and
+/// whether one is in the other. They are methods of `SmeltPyTyped`, the bound
+/// every type parameter of a Python program carries.
+pub(crate) fn answered_by_type_argument(rvalue: &Rvalue) -> bool {
+    matches!(
+        rvalue,
+        Rvalue::PyStr { .. }
+            | Rvalue::PyRepr { .. }
+            | Rvalue::PyExceptionNew { .. }
+            | Rvalue::PyExceptionArgsNew { .. }
+    ) || crate::function_identity::identity_operands(rvalue).is_some()
+}
+
+/// Whether a class test of `value` is answered by which arm of its union it is
+/// in: no arm is a bare type parameter or an erased value, so the test reads
+/// the arm and nothing inside it.
 fn tells_union_arm(mir: &Mir, locals: &[LocalDecl], value: &Operand) -> bool {
-    let tested = inspected_type(mir, locals, value).and_then(|ty| {
-        let payload = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
-        mir.types.get(payload)
-    });
-    matches!(tested, Some(Type::Union(arms)) if arms.iter().all(|arm| {
-        !matches!(
-            mir.types.get(*arm),
-            Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Unknown) | None
-        )
-    }))
+    union_arms(mir, locals, value).is_some_and(|arms| {
+        arms.iter().all(|arm| {
+            !matches!(
+                mir.types.get(*arm),
+                Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Unknown) | None
+            )
+        })
+    })
+}
+
+/// The arms of the union `value` is read at. What kind of value it holds is
+/// told by the arm it is in, and for an arm that is a bare type parameter by
+/// the erased copy of that arm.
+fn union_arms<'mir>(
+    mir: &'mir Mir,
+    locals: &[LocalDecl],
+    value: &Operand,
+) -> Option<&'mir [TypeId]> {
+    let ty = inspected_type(mir, locals, value)?;
+    match mir.types.get(optional_payload(mir, ty)) {
+        Some(Type::Union(arms)) => Some(arms),
+        _ => None,
+    }
+}
+
+/// Whether `rvalue` takes a union as one of its own arms, `dest`: the value the
+/// arm holds moves out, whatever parameter another arm mentions.
+pub(crate) fn takes_union_arm(
+    mir: &Mir,
+    locals: &[LocalDecl],
+    dest: TypeId,
+    rvalue: &Rvalue,
+) -> bool {
+    let Rvalue::UnknownCast { value, .. } = rvalue else {
+        return false;
+    };
+    union_arms(mir, locals, value).is_some_and(|arms| arms.contains(&dest))
 }
 
 /// Whether `rvalue` hands a value of the bare type parameter `name` to a
@@ -400,6 +447,7 @@ fn tells_union_arm(mir: &Mir, locals: &[LocalDecl], value: &Operand) -> bool {
 /// with `number[]` would have its elements recovered as `T` (`number[]`
 /// again), which they are not: es-toolkit's `flatMap` printed nested empty
 /// lists that way. Such a body reinterprets its `T`, so `name` does not lift.
+/// A parameter that takes the value whole (`T | U`) reads it as the `T` it is.
 pub(crate) fn reinterprets_type_param(
     mir: &Mir,
     locals: &[LocalDecl],
@@ -425,16 +473,9 @@ pub(crate) fn reinterprets_type_param(
     let Some(Type::Function(function)) = signature else {
         return false;
     };
-    let is_bare = |ty: TypeId| {
-        let payload = match mir.types.get(ty) {
-            Some(Type::Optional(inner, _)) => *inner,
-            _ => ty,
-        };
-        matches!(mir.types.get(payload), Some(Type::TypeParam { name: found }) if *found == name)
-    };
     args.iter().zip(&function.params).any(|(arg, param)| {
         operand_is_bare_type_param(mir, locals, arg, name)
             && crate::generic_bindings::type_param_occurs(mir, *param, name)
-            && !is_bare(*param)
+            && !crate::type_param_uses::crosses_whole(mir, *param)
     })
 }

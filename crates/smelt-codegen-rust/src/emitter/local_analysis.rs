@@ -404,7 +404,7 @@ impl FunctionEmitter<'_> {
             .mir
             .functions
             .get(usize::try_from(func_id.0).unwrap_or(usize::MAX))?;
-        if !self.callee_emits_generics(callee.id) {
+        if !self.context.is_generic_function(callee.id) {
             return None;
         }
         let dest_ty = self.local_decl(local).ok()?.ty;

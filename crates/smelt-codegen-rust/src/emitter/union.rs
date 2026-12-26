@@ -1368,9 +1368,7 @@ impl FunctionEmitter<'_> {
         const DEEPEST: usize = 4;
         let deeper = depth.saturating_add(1);
         let array = |test: String| {
-            self.guard_format(format_args!(
-                "matches!(&{binder}, SmeltUnknown::Array(smelt_items) if {test})"
-            ))
+            format!("matches!(&{binder}, SmeltUnknown::Array(smelt_items) if {test})")
         };
         match self.mir.types.get(ty) {
             _ if depth > DEEPEST => "true".to_owned(),
@@ -1395,9 +1393,9 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Dict(_, value)) => {
                 let element = self.erased_shape_test(*value, "smelt_element", deeper);
-                self.guard_format(format_args!(
+                format!(
                     "matches!(&{binder}, SmeltUnknown::Object(smelt_fields) if smelt_fields.values().into_iter().all(|smelt_element| {element}))"
-                ))
+                )
             }
             Some(Type::Set(_)) => self.erased_marker_test(binder, "__smelt_set"),
             Some(Type::JsMap(..)) => self.erased_marker_test(binder, "__smelt_map"),
@@ -1413,9 +1411,9 @@ impl FunctionEmitter<'_> {
             }
             Some(Type::Optional(present, _)) => {
                 let present_test = self.erased_shape_test(*present, binder, deeper);
-                self.guard_format(format_args!(
+                format!(
                     "(matches!(&{binder}, SmeltUnknown::Null | SmeltUnknown::Undefined) || {present_test})"
-                ))
+                )
             }
             Some(Type::Class { name, .. })
                 if let Some(interface) = self.mir.interface_named(*name) =>
@@ -1428,10 +1426,10 @@ impl FunctionEmitter<'_> {
                         tests.push(format!(" && smelt_map.contains_key({key:?})"));
                     }
                 }
-                self.guard_format(format_args!(
+                format!(
                     "matches!(&{binder}, SmeltUnknown::Object(smelt_map) if true{})",
                     tests.concat()
-                ))
+                )
             }
             Some(_) => {
                 let pattern = self.union_member_unknown_pattern(ty);
@@ -1443,9 +1441,9 @@ impl FunctionEmitter<'_> {
     /// The test whether the untyped value `binder` is the built-in object whose
     /// erased form carries `marker`.
     fn erased_marker_test(&self, binder: &str, marker: &str) -> String {
-        self.guard_format(format_args!(
+        format!(
             "matches!(&{binder}, SmeltUnknown::Object(smelt_object) if smelt_object.contains_key({marker:?}))"
-        ))
+        )
     }
 
     /// `value`, held at the arm `member` of a union, as the array type
@@ -2452,18 +2450,6 @@ impl FunctionEmitter<'_> {
         order
     }
 
-    /// Renders one test of a union arm's structural guard.
-    ///
-    /// A guard's text both decides (does this arm have a guard at all?) and is
-    /// emitted inside the union's `from_smelt_unknown` recovery, whose own
-    /// emitter holds the carrier. So it records the carrier use for the generic
-    /// trial, as [`Self::carrier_format`] does, without asking for the
-    /// `CarrierUse` proof a decision-only render has no reason to hold.
-    fn guard_format(&self, template: std::fmt::Arguments<'_>) -> String {
-        self.context.note_carrier_use();
-        template.to_string()
-    }
-
     /// Build a structural guard that separates `member` from the arms it shares
     /// a runtime tag with, if its declared shape allows one.
     ///
@@ -2514,9 +2500,9 @@ impl FunctionEmitter<'_> {
             return if ambiguous {
                 self.tuple_element_kind_guard(items, &siblings, binder)
             } else {
-                Some(self.guard_format(format_args!(
+                Some(format!(
                     "(matches!(&{binder}, SmeltUnknown::Array(smelt_arms) if smelt_arms.len() == {arity}))"
-                )))
+                ))
             };
         }
         if let Some(Type::List(item)) = self.mir.types.get(member) {
@@ -2547,9 +2533,9 @@ impl FunctionEmitter<'_> {
                     .any(|sibling| !self.union_member_has_field(*sibling, field))
             })
             .map(|field| {
-                self.guard_format(format_args!(
+                format!(
                     "matches!(&{binder}, SmeltUnknown::Object(smelt_map) if smelt_map.contains_key({field:?}))"
-                ))
+                )
             })
             .collect::<Vec<_>>();
         if distinguishing.is_empty() {
@@ -2598,9 +2584,9 @@ impl FunctionEmitter<'_> {
         // Each element is tested under the reserved closure binder, so no
         // program local can shadow it.
         let element_guard = self.collection_element_guard(item, &items)?;
-        Some(self.guard_format(format_args!(
+        Some(format!(
             "(matches!(&{binder}, SmeltUnknown::Array(smelt_items) if smelt_items.clone().into_vec().into_iter().all(|smelt_element| {element_guard})))"
-        )))
+        ))
     }
 
     /// The guard of a string-keyed record arm that shares the object tag with
@@ -2633,9 +2619,9 @@ impl FunctionEmitter<'_> {
             }
         }
         let element_guard = self.collection_element_guard(value, &values)?;
-        Some(self.guard_format(format_args!(
+        Some(format!(
             "(matches!(&{binder}, SmeltUnknown::Object(smelt_fields) if smelt_fields.values().into_iter().all(|smelt_element| {element_guard})))"
-        )))
+        ))
     }
 
     /// The test one element of a collection arm (a list item, a record value)
@@ -2749,9 +2735,9 @@ impl FunctionEmitter<'_> {
                 })
             })
             .collect::<String>();
-        Some(self.guard_format(format_args!(
+        Some(format!(
             "(matches!(&{binder}, SmeltUnknown::Array(smelt_arms) if smelt_arms.len() == {arity}{element_tests}))"
-        )))
+        ))
     }
 
     /// The structural guard of an object-shaped (interface) union arm.
@@ -2800,9 +2786,9 @@ impl FunctionEmitter<'_> {
                         .is_some_and(|other| other.iter().all(|value| !literals.contains(value)))
                 });
             if absent_somewhere {
-                tests.push(self.guard_format(format_args!(
+                tests.push(format!(
                     "matches!(&{binder}, SmeltUnknown::Object(smelt_map) if smelt_map.contains_key({key:?}))"
-                )));
+                ));
             }
             if literal_disjoint && let Some(test) = self.literal_field_test(key, literals, binder) {
                 tests.push(test);

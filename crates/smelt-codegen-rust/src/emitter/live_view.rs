@@ -194,7 +194,7 @@ pub(crate) fn map_viewed_classes(
 /// or a type parameter of the callee.
 ///
 /// A type parameter erases when its function cannot lift it into a Rust
-/// generic (`generic_lifting::liftable_type_params`: a bound with no rendering,
+/// generic (`generic_lifting::signature_type_params`: a bound with no rendering,
 /// as `T extends Record<string, unknown>`), which is decided per function at
 /// emission, after this demand. A lifted parameter takes the dictionary itself
 /// and never reads the view, so the scan counts every type-parameter slot: the

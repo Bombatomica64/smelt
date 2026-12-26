@@ -143,7 +143,6 @@ impl FunctionEmitter<'_> {
         if op.converts_objects() {
             // The answer is read off the erased value, which a typed `T` that
             // is missing does not have.
-            self.context.note_carrier_use();
             let primitive = RustExpr::chain(format!(
                 "smelt_erased_to_primitive({value}, \"{hint}\")",
                 value = self.converted_operand_expr(operand)?.delimited(),

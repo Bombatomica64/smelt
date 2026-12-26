@@ -152,30 +152,62 @@ impl FunctionEmitter<'_> {
 
     /// Converts a type ID to its Rust text in a nested or value position.
     pub(super) fn rendered_type(&self, ty: TypeId) -> Result<RustType, EmitError> {
-        let rendered = self.lexical_rust_type(ty, false)?;
-        if rendered.holds_carrier() && self.carrier_type_concerns_trial(ty) {
-            self.context.note_carrier_use();
-        }
-        Ok(rendered)
+        self.lexical_rust_type(ty, false)
     }
 
-    /// Whether a rendered type that holds the carrier says anything about the
-    /// generic trial ([`Self::renders_real_generics`]).
+    /// Whether the type parameter `name` occurs in `ty` at a position its
+    /// Rust type spells, so that binding it changes the rendered type.
     ///
-    /// Outside a trial every carrier use is recorded as before. Inside one, a
-    /// type that mentions none of the type parameters in scope (an `unknown`
-    /// local, a `SmeltList<SmeltUnknown>` built by `Array(n)`) renders the same
-    /// whether the function is generic or erased, so it cannot be why the
-    /// generic rendering fails; recording it demoted every generic function
-    /// that also holds an unrelated erased value. Every conversion between such
-    /// a value and a `T` still records its own carrier use.
-    fn carrier_type_concerns_trial(&self, ty: TypeId) -> bool {
-        if self.trial_generic_function().is_none() {
-            return true;
+    /// [`crate::generic_bindings::type_param_occurs`] answers for MIR, where a
+    /// `T` can sit where no Rust type reads it: in the arguments of a class
+    /// the program does not define (a type-level intersection such as hono's
+    /// `JSONRespondReturn<T, U> = Response & TypedResponse<..>`, which renders
+    /// as the erased carrier whatever its arguments are, see
+    /// `Self::class_rust_type`) or at a class parameter position its
+    /// declaration elides (`crate::generic_elision`). Such a return type renders
+    /// the same at every instantiation, so a caller reads back exactly the type
+    /// the generic definition returns, and the `T` it mentions is not one the
+    /// caller expects back. Every other occurrence counts, a union's arms
+    /// included (a union renders as one generated enum or the carrier, and
+    /// which one can depend on the arms a binding substitutes).
+    pub(super) fn type_param_reaches_rust(&self, ty: TypeId, name: Symbol) -> bool {
+        let Some(kind) = self.mir.types.get(ty) else {
+            return false;
+        };
+        if let Type::TypeParam { name: found } = kind {
+            return *found == name;
         }
-        self.current_function_type_params()
-            .iter()
-            .any(|name| crate::generic_bindings::type_param_occurs(self.mir, ty, *name))
+        if let Type::Class { name: class, args } = kind {
+            // A Python collection spells its arguments
+            // (`SmeltPyDeque<T>`); an undecidable name counts as spelled.
+            if self
+                .py_collection_rust_name(*class)
+                .map_or(true, |found| found.is_some())
+            {
+                return args
+                    .iter()
+                    .any(|arg| self.type_param_reaches_rust(*arg, name));
+            }
+            let defined = self.mir.has_class(*class)
+                || self
+                    .mir
+                    .interfaces
+                    .iter()
+                    .any(|interface| interface.name == *class);
+            if !defined {
+                return false;
+            }
+            let positions = (0..args.len()).collect::<Vec<_>>();
+            return self
+                .context
+                .type_param_elision()
+                .retain_carried(*class, positions)
+                .into_iter()
+                .filter_map(|index| args.get(index))
+                .any(|arg| self.type_param_reaches_rust(*arg, name));
+        }
+        kind.children()
+            .any(|child| self.type_param_reaches_rust(child, name))
     }
 
     /// Converts a type ID to its Rust text at a signature root, where a callable
@@ -184,10 +216,9 @@ impl FunctionEmitter<'_> {
         self.lexical_rust_type(ty, true)
     }
 
-    /// Renders a template that spells the erased carrier, recording that it did.
+    /// Renders a template that spells the erased carrier.
     ///
-    /// Every such template goes through here, so the generic trial learns what a
-    /// body touches at the point the text is made. It takes the
+    /// Every such template goes through here. It takes the
     /// [`CarrierUse`] proof ([`Self::carrier`]): a carrier template cannot be
     /// written without asking the runtime demand, and asking fails loudly at
     /// the site when the demand scan did not predict the carrier.
@@ -199,7 +230,6 @@ impl FunctionEmitter<'_> {
         _carrier: crate::runtime_demand::CarrierUse,
         template: std::fmt::Arguments<'_>,
     ) -> String {
-        self.context.note_carrier_use();
         template.to_string()
     }
 
@@ -210,7 +240,6 @@ impl FunctionEmitter<'_> {
         _carrier: crate::runtime_demand::CarrierUse,
         text: &RustExpr,
     ) -> RustExpr {
-        self.context.note_carrier_use();
         text.clone()
     }
 
@@ -308,17 +337,14 @@ impl FunctionEmitter<'_> {
             | HirOrigin::ClassMethod { class, .. }
             | HirOrigin::ClassStaticMethod { class, .. } => class,
             HirOrigin::Body(_) => {
-                // A free function emits real Rust generics only when its
-                // signature is generic-safe (see
-                // `classes::function_emits_rust_generics`) AND the body-cleanliness
-                // trial has not forced a fall back to erasure via
-                // `OwnGenerics::Erased`.
+                // A free function emits real Rust generics only when the
+                // crate-wide decision gave it some.
                 if self.role.own_generics_erased() {
                     return HashSet::new();
                 }
                 // This is the *subset* that lifts, not all-or-nothing. A parameter absent
                 // from it lowers through the same erasure path a fully-erased function uses.
-                return self.context.liftable_type_params(self.mir, self.function);
+                return self.context.lifted_type_params(self.function.id);
             }
         };
         // A generic class's static methods live in an impl of their own that
@@ -336,7 +362,7 @@ impl FunctionEmitter<'_> {
             };
         // A method's own type parameters (`map<U>`) are in scope when the
         // method declares them as Rust generics: its own emission under the
-        // crate-wide decision (or the trial deciding it), and every inherited
+        // crate-wide decision, and every inherited
         // copy of a method the crate admitted.
         let own_generics = match &self.role {
             emit_role::EmitRole::Own { generics } => *generics != emit_role::OwnGenerics::Erased,
@@ -355,7 +381,7 @@ impl FunctionEmitter<'_> {
             )
             && !self.function.type_params.is_empty()
         {
-            params.extend(self.context.liftable_type_params(self.mir, self.function));
+            params.extend(self.context.lifted_type_params(self.function.id));
         }
         params
     }

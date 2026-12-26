@@ -1,8 +1,6 @@
 //! Grouped mutable state of the emitter.
 //!
-//! [`MintedItems`] is everything a body render writes into the shared context,
-//! so the generic trial's rollback ([`super::ContextCheckpoint`]) is one clone
-//! and one [`MintedItems::restore`], and a field added here cannot escape it.
+//! [`MintedItems`] is everything a body render writes into the shared context.
 //! Once the last body is written, the crate builder asks the context for the
 //! text of every minted item at once ([`EmitContext::hoisted_items_text`]);
 //! which tables exist and how each entry is spelled stays here.
@@ -229,42 +227,6 @@ impl MintedItems {
             .borrow_mut()
             .truncate(mark.backend_erasures);
         emitted_needs.set(mark.emitted_needs);
-    }
-
-    /// Put back the state in `saved`.
-    ///
-    /// Destructures `saved` with no `..`, so a new field fails to compile until
-    /// it is restored here.
-    pub(super) fn restore(&self, saved: Self) {
-        let Self {
-            function_item_accessors,
-            function_item_erased_fn_accessors,
-            function_item_typed_accessors,
-            record_conversion_helpers,
-            record_adapter_helpers,
-            value_erasure_helpers,
-            union_arm_names,
-            console_inspect_used,
-            backend_erasures,
-            emitted_needs,
-        } = saved;
-        self.function_item_accessors
-            .replace(function_item_accessors.into_inner());
-        self.function_item_erased_fn_accessors
-            .replace(function_item_erased_fn_accessors.into_inner());
-        self.function_item_typed_accessors
-            .replace(function_item_typed_accessors.into_inner());
-        self.record_conversion_helpers
-            .replace(record_conversion_helpers.into_inner());
-        self.record_adapter_helpers
-            .replace(record_adapter_helpers.into_inner());
-        self.value_erasure_helpers
-            .replace(value_erasure_helpers.into_inner());
-        self.union_arm_names.replace(union_arm_names.into_inner());
-        self.console_inspect_used
-            .set(console_inspect_used.into_inner());
-        self.backend_erasures.replace(backend_erasures.into_inner());
-        self.emitted_needs.set(emitted_needs.into_inner());
     }
 }
 

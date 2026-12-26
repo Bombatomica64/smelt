@@ -32,7 +32,7 @@ Typed share = (concrete + generic) / total, per kind.
 
 The type of each entry is rendered with `FunctionEmitter::type_text` in an
 emitter for its function, after the crate-wide generic decision
-(`EmitContext::populate_generic_functions`) is applied exactly as `emit` applies
+(`EmitContext::decide_generics`) is applied exactly as `emit` applies
 it. Union concreteness, erased type parameters, unresolved classes, `never`,
 Bun's `int32` (`Type::FixedInt` renders `i32`, concrete) and strict JSON decode
 targets (concrete records) are therefore decided by the code that decides them
@@ -79,7 +79,7 @@ what it enters:
 
 An erased one comes with the first reason and the stage that decided it:
 `frontend` (erased before MIR), `lift-gate` (the type parameter cannot be a Rust
-generic), `body-trial` (the body did not render without the carrier),
+generic), `body-use` (a use in the body needs the erased value),
 `forwarding` (a caller does not lift the bounded parameter it forwards),
 `type-rendering` (no typed Rust spelling) or `call-site` (this call's type
 arguments).
@@ -90,7 +90,7 @@ arguments).
   counts leave out (a union's or optional's method, a construction through a
   value) are listed apart.
 - **Only final decisions**: it reads settled MIR and the final generic decision,
-  so a discarded trial render leaves no trace.
+  so a round of the decision that was not kept leaves no trace.
 - **Sections**: `application`, `library` and `test`, divided by `--group`. A
   manifest that takes in packages separates its own code (`application`) from
   theirs (`library`).

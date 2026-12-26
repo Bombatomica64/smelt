@@ -293,9 +293,6 @@ impl FunctionEmitter<'_> {
                 self.mir.types.get(source_ty),
                 Some(Type::Optional(inner, smelt_hir::Absence::Undefined)) if *inner == target
             ) {
-                // A whole `T` recovered through its `SmeltFromUnknown` bound,
-                // as in `extract`: the generic trial does not count it.
-                let _bound_conversion = self.context.carrier_boundary();
                 let parameter = crate::names::type_param(self.symbol_name(*name)?);
                 let absent = self.carrier_format(
                     self.carrier()?,
@@ -679,20 +676,6 @@ impl FunctionEmitter<'_> {
         if self.keeps_python_kind(ty) {
             return self.erase_value(&RenderedValue::new(text, ty));
         }
-        // A lifted `T` VALUE erases through the `IntoSmeltUnknown` bound its
-        // signature declares (`classes::GENERATED_TYPE_PARAM_BOUNDS`): the
-        // bound's own method, which every instantiation supplies, so the generic
-        // trial does not count it against the body. Only a whole operand of type
-        // `T` qualifies: a container of `T`s erases by rebuilding its storage,
-        // which loses JavaScript aliasing the erased signature keeps, and still
-        // counts. An operand is always a whole value, so unlike the rendered
-        // twin (`erase_value`, see `EmitContext::bound_conversion`) this needs
-        // no seam check afterwards.
-        let _bound_conversion = matches!(
-            self.mir.types.get(ty),
-            Some(Type::TypeParam { name }) if self.current_function_has_type_param(*name)
-        )
-        .then(|| self.context.carrier_boundary());
         match self.mir.types.get(ty) {
             Some(Type::TypeParam { name }) if !self.current_function_has_type_param(*name) => {
                 Ok(text)
@@ -900,15 +883,6 @@ impl FunctionEmitter<'_> {
         // first, so they still accept a non-erased source.) `value_at_type`
         // handles a non-erased `Option` source directly without delegating back
         // to `extract`, so this cannot recurse.
-        // A whole `T` recovered from the carrier converts through the
-        // `SmeltFromUnknown` bound every lifted parameter declares, so the
-        // generic trial does not count it; see the `IntoSmeltUnknown` twin in
-        // `erase`. A container of `T`s is rebuilt and still counts.
-        let _bound_conversion = matches!(
-            self.mir.types.get(target),
-            Some(Type::TypeParam { name }) if scope.spells(*name)
-        )
-        .then(|| self.context.carrier_boundary());
         let source_ty = self.operand_ty(value)?;
         let target_is_primitive = matches!(
             self.mir.types.get(target),

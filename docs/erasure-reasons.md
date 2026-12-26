@@ -79,13 +79,15 @@ erased and why (`emitter/backend_erasure.rs`, `erased_generic_detail`):
 
 - `T of f: <reason>`: `f`'s own parameter. The reason is the first check of the
   lift gate it fails (`generic_lifting::type_param_refusal`, which mirrors
-  `liftable_type_params`): a call site passes an erased argument at a
+  `signature_type_params`): a call site passes an erased argument at a
   type-parameter position; a callback-only parameter is unpinned at a call
   site; a bounded parameter without a liftable bound trait; no inference
   source in the emitted signature; a callback position the renderer cannot
-  express; a partial lift whose body inspects a value of it or keys a map; a
-  virtual slot or constructor. When the gate lifts it, the body-cleanliness
-  trial demoted the function.
+  express; a virtual slot or constructor. When the gate allows it, the reason
+  is that of the first use in the body that needs the erased value
+  (`type_param_uses::UseReason`): a member read, an inspection, a map key, a
+  container copied into an erased value. `SMELT_GENERIC_DECISION_TRACE=1`
+  prints the place of each one.
 - `T of callee g: unbound at this caller`: a callee's parameter reaching this
   body unbound, named when exactly one static callee declares a parameter of
   that name.

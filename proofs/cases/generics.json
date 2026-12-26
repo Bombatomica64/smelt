@@ -1,0 +1,21 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "only_read", "does": {"f": ["read", "push"]}, "ask": "f", "answer": "generic"},
+    {"name": "inspected", "does": {"f": ["read", "inspect"]}, "ask": "f", "answer": "erased"},
+    {"name": "stored", "does": {"f": ["keep", "read"]}, "ask": "f", "answer": "erased"},
+    {"name": "passed_to_a_generic", "does": {"f": [["g"]], "g": ["push"]}, "ask": "f", "answer": "generic"},
+    {"name": "passed_to_one_that_stores", "does": {"f": [["g"], "push"], "g": ["keep"]}, "ask": "f", "answer": "erased"},
+    {"name": "stored_three_calls_on", "does": {"f": [["g"]], "g": [["h"]], "h": ["push", ["k"]], "k": ["keep"]}, "ask": "f", "answer": "erased"},
+    {"name": "passed_to_one_that_inspects", "does": {"f": [["g"], "read"], "g": ["inspect", "read"]}, "ask": "f", "answer": "generic"},
+    {"name": "passed_to_one_that_inspects_and_writes", "does": {"f": [["g"], "push"], "g": ["inspect", "push"]}, "ask": "f", "answer": "generic"},
+    {"name": "inspected_and_stored_further_on", "does": {"f": [["g"]], "g": ["inspect", ["h"]], "h": ["keep"]}, "ask": "f", "answer": "erased"},
+    {"name": "calls_itself", "does": {"f": ["read", ["f"]]}, "ask": "f", "answer": "generic"},
+    {"name": "around_and_only_read", "does": {"f": [["g"]], "g": ["read", ["f"]]}, "ask": "f", "answer": "generic"},
+    {"name": "around_and_stored", "does": {"f": [["g"]], "g": [["f"], ["h"]], "h": [["g"], "keep"]}, "ask": "f", "answer": "erased"},
+    {"name": "around_and_inspected", "does": {"f": [["g"]], "g": ["inspect", ["f"]]}, "ask": "f", "answer": "generic"},
+    {"name": "around_and_inspected_itself", "does": {"f": [["g"]], "g": ["inspect", ["f"]]}, "ask": "g", "answer": "erased"},
+    {"name": "beside_one_that_stores", "does": {"f": ["read"], "g": ["keep", ["f"]]}, "ask": "f", "answer": "generic"},
+    {"name": "stored_found_late", "does": {"k": ["keep"], "h": [["k"]], "g": [["h"]], "f": [["g"]]}, "ask": "f", "answer": "erased"}
+  ]
+}

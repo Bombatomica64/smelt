@@ -168,11 +168,10 @@ export function forwarded<T>(value: T): T[] {
     );
 }
 
-/// `outer` forwards to `inner`, which is not generic yet in the first trial
-/// round: that round erased both. The last round kept both generic, and the
-/// discarded one leaves no reason behind.
+/// `outer` forwards to `inner`: both stay generic, and neither leaves a reason
+/// it could have been erased for.
 #[test]
-fn a_discarded_trial_leaves_no_reason() {
+fn a_forwarding_generic_leaves_no_reason() {
     let (_, calls) = attributed(
         r"
 export function inner<T>(xs: T[], cb: (v: T) => boolean): T[] {
@@ -276,7 +275,7 @@ export function use(): number {
 }
 
 /// A generic the crate-wide decision erased names the stage that decided it:
-/// the lift gate, or the trial render of its body.
+/// the lift gate, or a use in its body.
 #[test]
 fn a_demoted_generic_names_the_stage_that_demoted_it() {
     let (_, calls) = attributed(
@@ -298,7 +297,7 @@ export function measure(): number {
 "#,
     );
     for (name, stage) in [
-        ("tag", CauseStage::BodyTrial),
+        ("tag", CauseStage::BodyUse),
         ("total", CauseStage::LiftGate),
     ] {
         let (call, target) = entered(&calls, name);

@@ -874,7 +874,6 @@ impl FunctionEmitter<'_> {
                 .map(|param| self.mir.types.get(*param)),
             Some(Some(Type::List(_)))
         );
-        self.context.note_carrier_use();
         let (smelt_args_ty, args_prelude) = if args_is_list {
             (
                 "SmeltList<SmeltUnknown>",
