@@ -506,6 +506,9 @@ impl ModuleBuilder<'_> {
             // out, exactly as for an unannotated arrow
             // (`checker_function_return_type`).
             checker_return
+        } else if function.generator {
+            // Its body says what it yields (`inferred_generator_type`, below).
+            self.unknown_type(NotNewErasure::Comparison)
         } else if self.checker_function_returns_any(function.span.start, function.span.end) {
             // The checker inferred `any` from a body returning an `any`
             // value: the return is the author's `any`, not a missing
@@ -569,13 +572,13 @@ impl ModuleBuilder<'_> {
             let mut arguments_forwarding = match this.arguments_forwarding_params(
                 function,
                 &mut body,
-                &mut |this, index, param| {
+                &mut |builder, index, param| {
                     let contextual = hint_function
                         .as_ref()
                         .and_then(|(_, function_ty)| function_ty.params.get(index).copied());
-                    let declared = this.function_expression_param_abi(param, contextual)?;
+                    let declared = builder.function_expression_param_abi(param, contextual)?;
                     Ok(declared.unwrap_or_else(|| {
-                        let erased = this.erase_with(
+                        let erased = builder.erase_with(
                             ErasureReason::MissingAnnotation,
                             "function expression param",
                         );
@@ -851,6 +854,13 @@ impl ModuleBuilder<'_> {
             return Err(error);
         }
 
+        let return_ty = if function.generator
+            && matches!(self.ctx.krate.types.get(return_ty), Some(Type::Unknown))
+        {
+            self.inferred_generator_type(&body, function.r#async, function)
+        } else {
+            return_ty
+        };
         let body_id = self.ctx.krate.push_body(body);
         let rest_index = rest.as_ref().map(|rest| rest.index);
         // A contextual type describes the signature the SOURCE wrote. The

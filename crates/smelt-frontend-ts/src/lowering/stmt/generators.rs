@@ -23,16 +23,7 @@ impl ModuleBuilder<'_> {
             body.push_stmt_to_block(block, Stmt::Expr(delegate));
             return Ok(true);
         }
-        let value = if let Some(argument) = &yield_expr.argument {
-            self.expression(argument, body)?
-        } else {
-            let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-            body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::None),
-                ty: none_ty,
-                span: self.span(yield_expr.span.start, yield_expr.span.end),
-            })
-        };
+        let value = self.yielded_operand(yield_expr, generator.is_async, body)?;
         let yielded = if matches!(
             self.ctx.krate.types.get(generator.yield_ty),
             Some(Type::Unknown)
@@ -59,6 +50,32 @@ impl ModuleBuilder<'_> {
         Ok(true)
     }
 
+    /// The value a `yield` hands out: its operand, or `undefined` without one.
+    /// An async generator awaits it first, as it awaits what it returns.
+    fn yielded_operand(
+        &mut self,
+        yield_expr: &oxc::ast::ast::YieldExpression<'_>,
+        is_async: bool,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(yield_expr.span.start, yield_expr.span.end);
+        let value = if let Some(argument) = &yield_expr.argument {
+            self.expression(argument, body)?
+        } else {
+            let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
+            body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::None),
+                ty: none_ty,
+                span,
+            })
+        };
+        if is_async {
+            self.awaited_value(value, None, span, body)
+        } else {
+            Ok(value)
+        }
+    }
+
     /// Lower a yield used as an expression, retaining the caller-provided resume type.
     pub(in crate::lowering) fn generator_yield_expression(
         &mut self,
@@ -71,16 +88,7 @@ impl ModuleBuilder<'_> {
                 "yield is only valid inside a generator",
             )
         })?;
-        let value = if let Some(argument) = &yield_expr.argument {
-            self.expression(argument, body)?
-        } else {
-            let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
-            body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::None),
-                ty: none_ty,
-                span: self.span(yield_expr.span.start, yield_expr.span.end),
-            })
-        };
+        let value = self.yielded_operand(yield_expr, generator.is_async, body)?;
         let yielded = if matches!(
             self.ctx.krate.types.get(generator.yield_ty),
             Some(Type::Unknown)
