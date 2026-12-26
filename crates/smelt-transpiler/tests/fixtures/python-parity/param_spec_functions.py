@@ -390,3 +390,37 @@ def add_ps_class(a: int, b: int) -> int:
 
 
 print(TaskPsClass(add_ps_class).run(1, 2))
+
+
+# typed by the call of what a call answers
+class Held[T]:
+    def __init__(self, v: T, nxt: "Held[T] | None" = None) -> None:
+        self.v = v
+        self.nxt = nxt
+
+    def all(self) -> list[T]:
+        return [self.v] + (self.nxt.all() if self.nxt else [])
+
+
+def doubled[**P, R](f: Callable[P, R]) -> Callable[P, list[R]]:
+    def run(*args: P.args, **kwargs: P.kwargs) -> list[R]:
+        return [f(*args, **kwargs), f(*args, **kwargs)]
+
+    return run
+
+
+def lifted[T, U](f: Callable[[T], U]) -> Callable[[Held[T]], Held[U]]:
+    return lambda h: Held(f(h.v))
+
+
+def chained[A, B, C](f: Callable[[A], B], g: Callable[[B], C]) -> Callable[[A], C]:
+    return lambda a: g(f(a))
+
+
+def same[T](v: T) -> T:
+    return v
+
+
+print(doubled(lambda s: s + "!")("a"), lifted(lambda n: n + 1)(Held(2)).v)
+print(chained(len, str)("abc"), chained(same, lambda n: n + 1)(1), list(map(same, [1])))
+print(Held(1, Held(2)).all(), Held("a").all())

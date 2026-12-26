@@ -1,8 +1,10 @@
 //! Functions, methods, type aliases, protocols, exceptions and decorators used
 //! in another module than the one that writes them.
 
-use super::class_methods_across_modules::verified_modules;
-use crate::common::TestResult;
+use std::fs;
+
+use super::class_methods_across_modules::{MANIFEST, verified_modules};
+use crate::common::{TempProject, TestResult, ensure, smelt_in};
 
 /// Behaviour, against `CPython`: functions of another module that are lowered
 /// for the types they are called with (abstract collections, bounds,
@@ -41,4 +43,32 @@ fn imported_types() -> TestResult {
 #[test]
 fn imported_classes_and_decorators() -> TestResult {
     verified_modules("imported_classes_and_decorators")
+}
+
+/// A function that only runs for the types it is called with, which no module
+/// calls, is reported where it is written; one that another module calls is
+/// not.
+#[test]
+fn a_function_no_module_calls_is_reported() -> TestResult {
+    let project = TempProject::new()?;
+    let root = project.path();
+    fs::create_dir_all(root.join("src"))?;
+    fs::write(root.join("Smelt.toml"), MANIFEST)?;
+    fs::write(
+        root.join("src/lib.py"),
+        "from collections.abc import Sized\n\n\ndef size(x: Sized) -> int:\n    return len(x)\n",
+    )?;
+    fs::write(root.join("src/main.py"), "import lib\n\nprint(1)\n")?;
+    let reported = smelt_in(root, &["build"])
+        .err()
+        .map_or_else(String::new, |error| error.to_string());
+    ensure(
+        reported.contains("lib.py:4:13"),
+        format!("`size` is not reported where it is written: {reported}"),
+    )?;
+    fs::write(
+        root.join("src/main.py"),
+        "import lib\n\nprint(lib.size([1]))\n",
+    )?;
+    smelt_in(root, &["build"]).map(|_| ())
 }

@@ -14,7 +14,7 @@ use crate::common::{
 use smelt_specialize::prereq::missing_prerequisite;
 
 /// The manifest of a program whose entry is `src/main.py`.
-const MANIFEST: &str = r#"[project]
+pub(super) const MANIFEST: &str = r#"[project]
 name = "python-modules"
 version = "0.1.0"
 
