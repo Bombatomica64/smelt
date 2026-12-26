@@ -56,6 +56,7 @@ pub(super) fn seams(
     let names = function.type_params.iter().map(|param| param.name);
     let types = SeamTypes {
         mir,
+        context,
         lifted: names.clone().filter(|name| lifted.contains(name)).collect(),
         erased: names.filter(|name| !lifted.contains(name)).collect(),
     };
@@ -88,6 +89,8 @@ pub(super) fn seams(
 struct SeamTypes<'a> {
     /// The program.
     mir: &'a Mir,
+    /// What the context decided of its classes and records.
+    context: &'a EmitContext,
     /// The type parameters that are Rust generics, as declared.
     lifted: Vec<Symbol>,
     /// The function's other type parameters, which render erased.
@@ -114,8 +117,41 @@ impl SeamTypes<'_> {
             None | Some(Type::Function(_) | Type::Future(_) | Type::TypeParam { .. }) => false,
             Some(Type::Union(arms)) => arms.iter().any(|arm| self.erasing_copies(*arm, name)),
             Some(Type::Dict(_, value)) => self.erasing_copies(*value, name),
+            Some(Type::Class { name: class, args }) if self.is_viewed(*class) => {
+                args.iter().any(|arg| self.erasing_copies(*arg, name))
+                    || (args
+                        .iter()
+                        .any(|arg| type_param_occurs(self.mir, *arg, name))
+                        && self.holds_containers(*class, &mut HashSet::new()))
+            }
             Some(_) => type_param_occurs(self.mir, ty, name),
         }
+    }
+
+    /// Whether an object of type `class` is erased as a live view of itself.
+    fn is_viewed(&self, class: Symbol) -> bool {
+        self.context.is_live_record(class) || self.context.is_live_class(class)
+    }
+
+    /// Whether an object of the viewed type `class` holds, however deep, a
+    /// container that mentions a type parameter: a read of it through the view
+    /// copies that one.
+    fn holds_containers(&self, class: Symbol, seen: &mut HashSet<Symbol>) -> bool {
+        seen.insert(class)
+            && crate::classify::record_fields(self.mir, class)
+                .iter()
+                .filter(|field| {
+                    crate::generic_bindings::visit_type_params(self.mir, field.ty, &mut |_| true)
+                })
+                .any(|field| match self.past_optional(field.ty) {
+                    None | Some(Type::Function(_) | Type::Future(_) | Type::TypeParam { .. }) => {
+                        false
+                    }
+                    Some(Type::Class { name, .. }) if self.is_viewed(*name) => {
+                        self.holds_containers(*name, seen)
+                    }
+                    Some(_) => true,
+                })
     }
 
     /// Whether an erased value taken at `ty` is built again as a container of
@@ -482,8 +518,12 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
             };
             for (index, statement) in content.statements.iter().enumerate() {
                 at.site.statement = Some(index);
-                if let Statement::Assign { dest, value } = statement {
-                    self.assigned(*dest, value, &mut at);
+                match statement {
+                    Statement::Assign { dest, value } => self.assigned(*dest, value, &mut at),
+                    Statement::AssignPlace { place, value } => {
+                        self.placed(place, value, &mut at);
+                    }
+                    Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => {}
                 }
             }
             at.site.statement = None;
@@ -568,6 +608,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
             return;
         }
         self.callback_arguments(value, at);
+        self.put_in(value, at);
         let erases = self.types.erases(dest_ty);
         // A copy only copied again or measured is never seen as a container of
         // its own.
@@ -579,6 +620,53 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
                 at.rebuilt(slot, source);
             }
         }
+    }
+
+    /// The seams of `value` putting what it is given into the container it
+    /// works on (`kept.push(items)`).
+    fn put_in(&self, value: &Rvalue, at: &mut Site<'_>) {
+        let containers = smelt_mir::list_escape::rvalue_receiver_operands(value);
+        let Some(container) = containers.first().and_then(|operand| self.read_ty(operand)) else {
+            return;
+        };
+        for operand in smelt_mir::list_escape::rvalue_stored_operands(value) {
+            if let Some(source) = self.source(operand) {
+                self.stored(source.as_part(), container, at);
+            }
+        }
+    }
+
+    /// The seams of `place = value`, for a place that is no local of its own.
+    fn placed(&self, place: &Place, value: &Rvalue, at: &mut Site<'_>) {
+        let locals = &self.emitter.function.locals;
+        let Some(slot) = crate::place_types::place_ty(self.types.mir, locals, place) else {
+            return;
+        };
+        if reads_in_place(value) {
+            return;
+        }
+        self.callback_arguments(value, at);
+        self.put_in(value, at);
+        for source in self.result_sources(value, slot) {
+            self.stored(source, slot, at);
+        }
+    }
+
+    /// The seams of storing `source` at `slot`, or in it. A list only this body
+    /// names is the same list as its copy.
+    fn stored(&self, source: Source, slot: TypeId, at: &mut Site<'_>) {
+        if self.types.erases(slot) {
+            if !self.unshared(source.local) {
+                at.copied(UseReason::CopiedIntoErased, source);
+            }
+        } else if let Some(rebuilt) = self.rebuilt_at(source, slot) {
+            at.rebuilt(rebuilt, source);
+        }
+    }
+
+    /// The type of what `operand` reads.
+    fn read_ty(&self, operand: &Operand) -> Option<TypeId> {
+        crate::place_types::operand_ty(self.types.mir, &self.emitter.function.locals, operand)
     }
 
     /// The absent values `operand` loses at `dest_ty`.
@@ -626,7 +714,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
     /// list the operation makes itself is its own, so what it was made FROM
     /// counts by its elements.
     fn result_sources(&self, value: &Rvalue, dest_ty: TypeId) -> Vec<Source> {
-        // A push writes its item into the list, as an element store does.
+        // A push gives the new length; what it stores is judged by `put_in`.
         if matches!(value, Rvalue::ListPush { .. }) {
             return Vec::new();
         }

@@ -48,17 +48,32 @@ fn a_value_and_its_callback_share_a_type_parameter() -> TestResult {
 /// Behaviour, against Node: a list both kept by an erased callee and written
 /// afterwards is one list to all of them, however many generic functions it
 /// went through, and a list that is only read keeps its functions generic.
-/// Before, the kept list was a copy that missed the writes.
+/// Before, the kept list was a copy that missed the writes. A function given
+/// any arguments gets all of them, and a value that a callback answered for a
+/// `T` keeps what it holds.
 #[test]
 fn a_kept_list_erases_the_functions_that_pass_it() -> TestResult {
     let program = verified_program("type_parameter_seams", &[])?;
-    for name in ["counted", "even", "odd"] {
+    for name in ["counted", "even", "odd", "copied"] {
         ensure(
             program.contains(&format!("fn {name}<T: ")),
             format!("`{name}` is not generic:\n{program}"),
         )?;
     }
-    for name in ["last", "middle", "start", "only", "even_kept", "odd_kept"] {
+    for name in [
+        "last",
+        "middle",
+        "start",
+        "only",
+        "even_kept",
+        "odd_kept",
+        "relay",
+        "replaced",
+        "shelve",
+        "first",
+        "last_of",
+        "file",
+    ] {
         ensure(
             program.contains(&format!("pub(crate) fn {name}(")),
             format!("`{name}` hands a copy on:\n{program}"),

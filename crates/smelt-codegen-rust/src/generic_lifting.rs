@@ -74,7 +74,12 @@ impl LiftingFacts {
     /// Whether `name` keys a map in `function` that the bounds of a lifted type
     /// parameter cannot support. One that keys a record carries its own bounds
     /// ([`crate::record_keys`]).
-    pub(crate) fn blocked_by_map_key(&self, mir: &Mir, function: &MirFunction, name: Symbol) -> bool {
+    pub(crate) fn blocked_by_map_key(
+        &self,
+        mir: &Mir,
+        function: &MirFunction,
+        name: Symbol,
+    ) -> bool {
         !self.record_keys.contains(name) && type_param_used_as_map_key(mir, function, name)
     }
 
@@ -269,7 +274,7 @@ pub(crate) fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
         // off the list: its keys are hashed (a key of type `T` is read), and
         // its values reach the general destination rule.
         Rvalue::Dict(entries) if entries.is_empty()
-    )
+    ) || matches!(rvalue, Rvalue::Set(items) if items.is_empty())
 }
 
 /// The type parameters of `function` that its signature and its call sites let

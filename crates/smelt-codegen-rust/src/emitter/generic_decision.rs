@@ -154,9 +154,11 @@ impl EmitContext {
                         continue;
                     }
                     found.extend(inspections(mir, function, param.name, &missing));
-                    if self
-                        .lifting_facts
-                        .blocked_by_map_key(mir, function, param.name)
+                    // One that carries the key equality compares as a key.
+                    if !self.map_key_bounds.contains(&(function.id, param.name))
+                        && self
+                            .lifting_facts
+                            .blocked_by_map_key(mir, function, param.name)
                     {
                         found.push(TypeParamUse {
                             param: param.name,

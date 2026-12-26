@@ -89,3 +89,29 @@ console.log(JSON.stringify(replaced(counts, (value) => (value === 2 ? "two" : un
 const again = copied(counts);
 again.a += 1;
 console.log(JSON.stringify(again), counts.a, copied(5) + 1);
+
+// A list put straight where its type is not known is the list everybody has.
+const shelf: unknown[][] = [[]];
+const named: { last: unknown[] } = { last: [] };
+const byKey = new Map<string, unknown[]>();
+function shelve<T>(items: T[]): void {
+  shelf.push(items);
+}
+function first<T>(items: T[]): void {
+  shelf[0] = items;
+}
+function lastOf<T>(items: T[]): void {
+  named.last = items;
+}
+function file<T>(items: T[], key: string): void {
+  byKey.set(key, items);
+}
+const ws = [1];
+shelve(ws);
+first(ws);
+lastOf(ws);
+file(ws, "w");
+ws.push(2);
+console.log(shelf[0].length, shelf[1].length, named.last.length, byKey.get("w")?.length);
+byKey.get("w")?.push(3);
+console.log(ws.length, ws[2], shelf[1] === (ws as unknown));

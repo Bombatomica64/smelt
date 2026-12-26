@@ -1067,7 +1067,11 @@ pub(crate) fn operand_type_in(
 
 /// Find the interned primitive type represented by a MIR literal in a body
 /// written in `language` (a string literal is that language's string type).
-fn literal_type(mir: &Mir, language: smelt_hir::Language, constant: &Constant) -> Option<TypeId> {
+pub(crate) fn literal_type(
+    mir: &Mir,
+    language: smelt_hir::Language,
+    constant: &Constant,
+) -> Option<TypeId> {
     let expected = match constant {
         Constant::Bool(_) => Type::Bool,
         Constant::Int(_) => Type::Int,

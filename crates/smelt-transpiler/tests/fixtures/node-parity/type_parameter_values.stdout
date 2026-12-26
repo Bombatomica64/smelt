@@ -18,3 +18,7 @@ factory 2 one! true false
 stored true 5 4 2
 bound bb 1,2
 dynamic false true true
+1 none none none
+7 a 7 7
+x 2
+1 none

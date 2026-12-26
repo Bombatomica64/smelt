@@ -1,6 +1,8 @@
 //! The generic decision: a function keeps a type parameter unless a use in its
 //! body needs the erased value.
 
+use std::collections::HashSet;
+
 use super::*;
 use crate::SettledProgram;
 use crate::emitter::plan::RepresentationPlan;
@@ -391,4 +393,47 @@ console.log(replaced({ a: 1 }, () => undefined), again(1, () => undefined), copi
         .map(|(param, _, _)| param)
         .collect();
     assert_eq!(claimed, ["replaced.T", "again.T"]);
+}
+
+/// The function `name` that does `steps` of a case with its list.
+fn case_function(name: &str, steps: &serde_json::Value) -> String {
+    let body: String = steps
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|step| match step.as_str() {
+            Some("read") => "    size += items.length;\n".to_owned(),
+            Some("push") => "    items.push(items[0]);\n".to_owned(),
+            Some("inspect") => "    if (items[0] === items[1]) size += 1;\n".to_owned(),
+            Some("keep") => "    kept.push(items);\n".to_owned(),
+            _ => format!("    {}(items);\n", step[0].as_str().unwrap_or_default()),
+        })
+        .collect();
+    format!("export function {name}<T>(items: T[]): void {{\n{body}}}\n")
+}
+
+/// The cases that the model of the decision answers too
+/// (`proofs/src/Generics.antt`), each as a program.
+#[test]
+fn a_function_is_generic_as_its_proof_says() {
+    let cases: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../proofs/cases/generics.json"))
+            .unwrap_or_default();
+    let mut answers = HashSet::new();
+    let mut wrong = Vec::new();
+    for case in cases["cases"].as_array().into_iter().flatten() {
+        let mut program = "let size = 0;\nconst kept: unknown[][] = [];\n".to_owned();
+        for (name, steps) in case["does"].as_object().into_iter().flatten() {
+            program.push_str(&case_function(name, steps));
+        }
+        let asked = format!("{}<T>", case["ask"].as_str().unwrap_or_default());
+        let generic = Decided::of(&program).generics().contains(&asked);
+        let answer = if generic { "generic" } else { "erased" };
+        if case["answer"] != answer {
+            wrong.push(format!("{}: {answer}\n{program}", case["name"]));
+        }
+        answers.insert(answer);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(answers, HashSet::from(["generic", "erased"]));
 }

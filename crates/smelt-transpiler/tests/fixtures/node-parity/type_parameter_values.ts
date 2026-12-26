@@ -98,3 +98,16 @@ function dynamic(value: unknown, pred: (item: unknown) => unknown): boolean {
   return Boolean(pred(value));
 }
 console.log("dynamic", dynamic(0, (x) => x), dynamic("x", (x) => typeof x === "string"), dynamic({ a: 1 }, (x) => (x as { a: number }).a));
+
+// A fallback is of its own type, whatever `T` is.
+function shown<T>(value: T): string {
+  return `${value ?? "none"}`;
+}
+function made<T>(value: T = 7 as T): T { return value; }
+function pick<T>(value: T | undefined, other: string): T | string { return value ?? other; }
+console.log(shown(1), shown<number | undefined>(undefined), shown<number | null>(null), shown<boolean | null>(null));
+console.log(made(), made("a"), made<number>(), made<string>());
+console.log(pick<number>(undefined, "x"), pick(2, "x"));
+interface Slot<T> { v?: T; }
+function label<T>(slot: Slot<T>): string { return `${slot.v ?? "none"}`; }
+console.log(label({ v: 1 }), label<number>({}));

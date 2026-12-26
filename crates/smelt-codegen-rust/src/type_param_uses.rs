@@ -189,6 +189,7 @@ pub(crate) fn inspections(
             locals: body.locals,
             param,
             is_date,
+            language: function.language,
             absent: absent_locals(body.blocks),
             inspected: InspectedBody::of(body.locals, body.blocks, missing),
         };
@@ -262,23 +263,9 @@ pub(crate) fn crosses_whole(mir: &Mir, ty: TypeId) -> bool {
         Some(Type::Unknown | Type::TypeParam { .. }) => true,
         Some(Type::Union(members)) => members.iter().all(|member| {
             crosses_whole(mir, *member)
-                || matches!(
-                    mir.types.get(*member),
-                    Some(
-                        Type::Bool
-                            | Type::Int
-                            | Type::PyInt
-                            | Type::Float
-                            | Type::FixedInt(_)
-                            | Type::BigInt
-                            | Type::String
-                            | Type::PyStr
-                            | Type::Symbol
-                            | Type::PropKey
-                            | Type::None(_)
-                            | Type::Never
-                    )
-                )
+                || mir.types.get(*member).is_some_and(|kind| {
+                    is_scalar(kind) || matches!(kind, Type::None(_) | Type::Never)
+                })
         }),
         _ => false,
     }
@@ -296,6 +283,8 @@ struct BodyWalk<'a> {
     param: Symbol,
     /// Whether the parameter is bounded by `Date`.
     is_date: bool,
+    /// The language the function was written in.
+    language: smelt_hir::Language,
     /// See [`absent_locals`].
     absent: HashSet<LocalId>,
     /// What a question about one value depends on.
@@ -347,12 +336,42 @@ impl BodyWalk<'_> {
 
     /// Whether `operand` reads a local whose type mentions the parameter.
     ///
-    /// A projection is attributed to its base local's type, so reading
-    /// `record[k]` out of a `SmeltRecord<String, SmeltList<T>>` counts even
-    /// where the projected element drops the `T`. A global's cell has no local
-    /// and its type is no lifting candidate.
+    /// A projection is attributed to its base local's type, except for a field
+    /// whose declared type mentions no type parameter at all (`box.label` of a
+    /// `Box<T>`): that one holds no `T` whatever the record's is. A global's cell
+    /// has no local and its type is no lifting candidate.
     fn mentions(&self, operand: &Operand) -> bool {
         base_local(operand).is_some_and(|local| self.local_mentions(local))
+            && !self.field_ty(operand).is_some_and(|ty| {
+                !crate::generic_bindings::visit_type_params(self.mir, ty, &mut |_| true)
+            })
+    }
+
+    /// The declared type of the field `operand` reads, if it reads one that
+    /// every arm of its owner declares alike.
+    fn field_ty(&self, operand: &Operand) -> Option<TypeId> {
+        let Some(Place::Field { base, field }) = operand.place() else {
+            return None;
+        };
+        let owner =
+            smelt_hir::type_normalize::peel_optional(&self.mir.types, self.local_ty(*base)?).0;
+        let Some(Type::Union(arms)) = self.mir.types.get(owner) else {
+            return crate::place_types::field_ty(self.mir, owner, *field);
+        };
+        let mut declared = arms
+            .iter()
+            .map(|arm| crate::place_types::field_ty(self.mir, *arm, *field));
+        let first = declared.next()??;
+        declared
+            .all(|ty| {
+                ty.is_some_and(|other| {
+                    other == first
+                        || !crate::generic_bindings::visit_type_params(self.mir, other, &mut |_| {
+                            true
+                        })
+                })
+            })
+            .then_some(first)
     }
 
     /// Whether `operand` reads a whole local typed as the bare parameter.
@@ -379,6 +398,7 @@ impl BodyWalk<'_> {
         operand
             .local()
             .and_then(|local| self.local_ty(local))
+            .or_else(|| self.field_ty(operand))
             .is_some_and(|ty| matches!(self.mir.types.get(ty), Some(Type::Optional(..))))
     }
 
@@ -401,8 +421,9 @@ impl BodyWalk<'_> {
     }
 
     /// Whether `value` compares an absent value with one whose payload is
-    /// itself never absent: only the presence of the optional is read. A bare
-    /// `T` may hold `null`, which the comparison then inspects.
+    /// itself never absent, so that only the presence of the optional is read,
+    /// or two objects. A bare `T` may hold `null`, which the comparison then
+    /// inspects.
     fn is_absence_test(&self, value: &Rvalue) -> bool {
         let Rvalue::Binary { op, lhs, rhs } = value else {
             return false;
@@ -414,13 +435,18 @@ impl BodyWalk<'_> {
                     .is_some_and(|local| self.absent.contains(&local))
         };
         let never_nullish = |operand: &Operand| {
-            !matches!(
-                self.payload(operand),
-                Some(Type::TypeParam { .. } | Type::Unknown | Type::Union(_)) | None
-            )
+            self.payload(operand).is_some_and(|kind| match kind {
+                Type::Union(arms) => arms
+                    .iter()
+                    .all(|arm| self.mir.types.get(*arm).is_some_and(is_never_nullish)),
+                other => is_never_nullish(other),
+            })
         };
         generic_inspection::is_equality(*op)
-            && ((absent(lhs) && never_nullish(rhs)) || (absent(rhs) && never_nullish(lhs)))
+            && ((absent(lhs) && never_nullish(rhs))
+                || (absent(rhs) && never_nullish(lhs))
+                // Two objects are compared by identity, whatever they hold.
+                || (self.truthiness_is_presence(lhs) && self.truthiness_is_presence(rhs)))
     }
 
     /// The local of the first operand of `value` that `matches`.
@@ -612,7 +638,8 @@ impl BodyWalk<'_> {
             || self.is_absence_test(value)
             || matches!(value, Rvalue::Unary { op: UnaryOp::Not, operand }
                 if self.truthiness_is_presence(operand))
-            || (!into_own && reads_only_the_container(value))
+            || (!into_own && self.reads_only_the_container(value))
+            || (into_own && dest.is_some_and(|slot| self.is_whole_in(slot, value)))
             || dest
                 .and_then(|local| self.local_ty(local))
                 .is_some_and(|ty| {
@@ -719,24 +746,114 @@ impl BodyWalk<'_> {
         if let Callee::Op(op, _) = callee {
             op.reads(|operand| mentioned |= self.mentions(operand));
         }
-        (!mentioned).then_some((UseReason::FilledFromAnotherType, None))
+        // A function that is given no `T` and answers a container of it made
+        // the container, and nothing is in it.
+        let made = matches!(callee, Callee::Static(..))
+            && self
+                .local_ty(dest)
+                .is_some_and(|ty| !crosses_whole(self.mir, ty));
+        (!mentioned && !made).then_some((UseReason::FilledFromAnotherType, None))
     }
-}
 
-/// Whether `value`, whose result holds no `T`, reads only the shape of a
-/// container that does: a fixed slot of a tuple, the keys of a record, its
-/// length changed.
-const fn reads_only_the_container(value: &Rvalue) -> bool {
-    matches!(
-        value,
-        Rvalue::TupleIndex { .. }
+    /// Whether the slot `slot`, of a type that mentions the parameter, holds the
+    /// moved `value` as it is: by an arm of its union that has the value's type,
+    /// or as a `T` bounded by the class the value is an instance of. A scalar in
+    /// a slot of `T` is not: `value ?? "none"` holds a string whatever `T` is.
+    fn is_whole_in(&self, slot: LocalId, value: &Rvalue) -> bool {
+        let (Rvalue::Use(operand) | Rvalue::UnknownCast { value: operand, .. }) = value else {
+            return false;
+        };
+        let read = match operand {
+            Operand::Const(constant) => {
+                crate::generic_bindings::literal_type(self.mir, self.language, constant)
+            }
+            Operand::Copy(_) | Operand::Move(_) => {
+                operand.local().and_then(|local| self.local_ty(local))
+            }
+        };
+        let Some(ty) = read else {
+            return false;
+        };
+        let arms = |of: TypeId| match self.mir.types.get(of) {
+            Some(Type::Union(arms)) => arms.clone(),
+            _ => vec![of],
+        };
+        let slot_arms = self.local_ty(slot).map(arms).unwrap_or_default();
+        arms(ty).iter().all(|arm| slot_arms.contains(arm))
+            || matches!(self.mir.types.get(ty), Some(Type::Class { name, args })
+                if args.is_empty() && crate::classes::find_class(self.mir, *name).is_some())
+    }
+
+    /// Whether `value`, whose result holds no `T`, reads only the shape of a
+    /// container that does: a fixed slot of a tuple, the keys of a record, its
+    /// length changed. A map is asked by a key of the type it has: one keyed by
+    /// the parameter carries the equality ([`UseReason::MapKey`]).
+    fn reads_only_the_container(&self, value: &Rvalue) -> bool {
+        match value {
+            Rvalue::TupleIndex { .. }
             | Rvalue::DictProjection {
                 op: smelt_hir::DictProjectionOp::Keys,
                 ..
             }
             | Rvalue::ListResize { .. }
+            | Rvalue::ListVacate { .. }
+            | Rvalue::ListUnshift { .. }
+            | Rvalue::DictClear { .. }
             // Answered by the equality of the set's own element type.
-            | Rvalue::SetContains { .. }
+            | Rvalue::SetContains { .. } => true,
+            Rvalue::DictContainsKey { dict, key, .. }
+            | Rvalue::DictRemoveKey { dict, key }
+            | Rvalue::DictGet { dict, key, .. } => {
+                !self.is_bare(dict)
+                    && (!self.mentions(key) || {
+                        // A map in a record's field is declared by the record's own
+                        // parameters: where it is keyed by one, the key asked for is
+                        // of what that one is here.
+                        let is_param = |ty: TypeId| {
+                            matches!(self.mir.types.get(ty), Some(Type::TypeParam { .. }))
+                        };
+                        let asked = key.local().and_then(|local| self.local_ty(local));
+                        crate::place_types::operand_ty(self.mir, self.locals, dict)
+                            .and_then(|map| self.mir.types.get(map))
+                            .is_some_and(|kind| {
+                                matches!(kind, Type::JsMap(own, _) | Type::Dict(own, _)
+                                    if asked.is_some_and(|ty| {
+                                        ty == *own || (is_param(ty) && is_param(*own))
+                                    }))
+                            })
+                    })
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Whether a value of type `kind` is never `null` nor `undefined`.
+const fn is_never_nullish(kind: &Type) -> bool {
+    !matches!(
+        kind,
+        Type::TypeParam { .. }
+            | Type::Unknown
+            | Type::Union(_)
+            | Type::Optional(..)
+            | Type::None(_)
+    )
+}
+
+/// Whether `kind` is a scalar: a value with no identity a copy could lose.
+const fn is_scalar(kind: &Type) -> bool {
+    matches!(
+        kind,
+        Type::Bool
+            | Type::Int
+            | Type::PyInt
+            | Type::Float
+            | Type::FixedInt(_)
+            | Type::BigInt
+            | Type::String
+            | Type::PyStr
+            | Type::Symbol
+            | Type::PropKey
     )
 }
 
