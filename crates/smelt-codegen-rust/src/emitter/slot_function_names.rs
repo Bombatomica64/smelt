@@ -131,7 +131,9 @@ impl SlotFunctions {
         let stored = self.stored.entry(slot).or_insert_with(|| Some(Vec::new()));
         match contents {
             SlotContents::Closures(_, closure) => {
-                stored.iter_mut().for_each(|all| all.push(closure))
+                if let Some(all) = stored {
+                    all.push(closure);
+                }
             }
             SlotContents::Unknown => *stored = None,
         }

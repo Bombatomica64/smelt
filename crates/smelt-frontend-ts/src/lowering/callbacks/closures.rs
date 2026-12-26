@@ -573,16 +573,14 @@ impl ModuleBuilder<'_> {
                     let contextual = hint_function
                         .as_ref()
                         .and_then(|(_, function_ty)| function_ty.params.get(index).copied());
-                    Ok(match this.function_expression_param_abi(param, contextual)? {
-                        Some(abi) => abi,
-                        None => (
-                            this.erase_with(
-                                ErasureReason::MissingAnnotation,
-                                "function expression param",
-                            ),
-                            None,
-                        ),
-                    })
+                    let declared = this.function_expression_param_abi(param, contextual)?;
+                    Ok(declared.unwrap_or_else(|| {
+                        let erased = this.erase_with(
+                            ErasureReason::MissingAnnotation,
+                            "function expression param",
+                        );
+                        (erased, None)
+                    }))
                 },
             ) {
                 Ok(forwarding) => forwarding,

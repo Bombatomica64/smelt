@@ -629,10 +629,7 @@ impl SharedTuples {
             return true;
         };
         let signature = converter.checker().get_resolved_signature_exported(call);
-        if signature
-            .declaration()
-            .is_some_and(|function| reads_arguments(function))
-        {
+        if signature.declaration().is_some_and(reads_arguments) {
             return true;
         }
         let Some(rest) = signature.parameters().last().copied().filter(|parameter| {
