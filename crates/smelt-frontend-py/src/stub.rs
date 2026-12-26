@@ -414,7 +414,7 @@ struct AttributeStores<'ast> {
     found: Vec<(&'ast str, AttributeStore<'ast>)>,
 }
 
-impl<'ast> AttributeStores<'ast> {
+impl AttributeStores<'_> {
     /// The attribute of the receiver that `target` is.
     fn own<'expr>(&self, target: &'expr Expr) -> Option<&'expr str> {
         let attribute = target.as_attribute_expr()?;

@@ -674,8 +674,10 @@ impl FunctionEmitter<'_> {
         let own_temps = (0_u32..)
             .map(LocalId)
             .zip(&closure.locals)
-            .filter(|(id, local)| matches!(local.kind, LocalKind::Temp) && !targets.contains(id))
-            .map(|(id, _)| format!("_smelt_tmp_{}", id.0));
+            .filter(|(temp, local)| {
+                matches!(local.kind, LocalKind::Temp) && !targets.contains(temp)
+            })
+            .map(|(temp, _)| format!("_smelt_tmp_{}", temp.0));
         let own_names = closure_param_names
             .iter()
             .cloned()

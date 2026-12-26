@@ -579,7 +579,7 @@ fn typescript_declaration(krate: &Crate, module_id: ModuleId) -> String {
                     ),
                 );
                 // A method may have a field for its slot.
-                let is_method = |name| interface.methods.iter().any(|method| method.name == name);
+                let is_method = |field| interface.methods.iter().any(|method| method.name == field);
                 for field in interface
                     .fields
                     .iter()

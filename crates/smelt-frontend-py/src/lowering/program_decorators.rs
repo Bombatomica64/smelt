@@ -47,7 +47,7 @@ pub struct ProgramDecorators {
 #[derive(Debug)]
 struct DecoratorModule {
     /// What it writes, by name.
-    definitions: HashMap<String, DecoratorDefinition>,
+    definitions: std::collections::BTreeMap<String, DecoratorDefinition>,
     /// Its imports.
     imports: Vec<Stmt>,
     /// Whether it is a package's `__init__`.
@@ -73,7 +73,7 @@ impl DecoratorModule {
         for stmt in &mut body {
             ruff_python_ast::visitor::transformer::Transformer::visit_stmt(&QuotedAnnotations, stmt);
         }
-        let mut definitions = HashMap::new();
+        let mut definitions = std::collections::BTreeMap::new();
         let mut stored = HashSet::new();
         for stmt in &body {
             let Some((name, definition)) = decorator_definition(stmt) else {
@@ -194,10 +194,10 @@ impl ProgramDecorators {
                 }
             }
             DecoratorDefinition::Instance(written) => {
-                let Some((home, DecoratorDefinition::Class(class))) = self.definition(home, written, &mut Vec::new()) else {
+                let Some((writer, DecoratorDefinition::Class(class))) = self.definition(home, written, &mut Vec::new()) else {
                     return;
                 };
-                let methods = self.methods(&home, &class).unwrap_or_default();
+                let methods = self.methods(&writer, &class).unwrap_or_default();
                 if methods.contains_key("__call__") {
                     found.callables.insert(local.to_owned());
                 }
@@ -273,7 +273,7 @@ fn bound_method(class: &StmtClassDef, method: &StmtFunctionDef) -> Option<StmtFu
     list.remove(0);
     let own = class.type_params.iter().chain(&method.type_params).flat_map(|params| params.iter()).map(|param| param.name().to_string());
     let based = class.bases().iter().filter_map(Expr::as_subscript_expr).flat_map(|base| match base.slice.as_ref() {
-        Expr::Tuple(tuple) => tuple.elts.to_vec(),
+        Expr::Tuple(tuple) => tuple.elts.clone(),
         single => vec![single.clone()],
     });
     let written = based.filter_map(|argument| Some(argument.as_name_expr()?.id.to_string()));

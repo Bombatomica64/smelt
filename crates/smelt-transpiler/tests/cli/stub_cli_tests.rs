@@ -60,7 +60,7 @@ fn declarations_keep_every_kind_of_generic() -> TestResult {
 }
 
 /// A Python module whose generics TypeScript uses.
-const STACK: &str = r#"
+const STACK: &str = r"
 class Dog:
     def __init__(self, name: str) -> None:
         self.name = name
@@ -84,7 +84,7 @@ def loudest[D: Dog](dogs: list[D]) -> D:
 
 def letters(word: str) -> set[str]:
     return set(word)
-"#;
+";
 
 /// What TypeScript is told of a Python module's generics is what they are: the
 /// argument of a class, the bound of a function, a property and a set.

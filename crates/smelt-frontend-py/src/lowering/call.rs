@@ -777,7 +777,7 @@ impl ModuleBuilder<'_> {
         let given = packed.as_ref().unwrap_or(call);
         let named = param_names.iter().cloned().zip(declared.iter().map(|param| param.ty)).collect::<Vec<_>>();
         let unpacking = self.unpacking_call(given, &named, &params, body);
-        let call = unpacking.as_ref().unwrap_or(given);
+        let direct = unpacking.as_ref().unwrap_or(given);
         let required = function.required_params.map_or(params.len(), |count| count.saturating_sub(receiver));
         let defaults = params
             .iter()
@@ -791,7 +791,7 @@ impl ModuleBuilder<'_> {
             })
             .collect::<Vec<_>>();
         self.instantiated_call_args(
-            call,
+            direct,
             body,
             &CallableCallSignature {
                 params: &params,

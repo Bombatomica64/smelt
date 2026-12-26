@@ -746,12 +746,14 @@ impl ModuleBuilder<'_> {
         }
         // Another module may still call what this one does not
         // ([`ProgramClasses::uncalled_definitions`]).
-        for name in self.lowered_per_call.keys().cloned().collect::<Vec<_>>() {
-            if let Some(item) = self.items.get(&name).copied() {
+        let per_call = std::mem::take(&mut self.lowered_per_call);
+        for name in per_call.keys() {
+            if let Some(item) = self.items.get(name).copied() {
                 module.items.retain(|kept| *kept != item);
             }
-            self.drop_body(module, &name);
+            self.drop_body(module, name);
         }
+        self.lowered_per_call = per_call;
     }
 
     /// Whether `expr` names a value of another iterable type than a list: a

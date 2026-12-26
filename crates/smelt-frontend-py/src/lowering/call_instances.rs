@@ -572,7 +572,7 @@ impl ModuleBuilder<'_> {
             let Item::Function(made) = self.item_ref(*self.items.get(call.func.as_name_expr()?.id.as_str())?) else {
                 return None;
             };
-            let ty = Some(made.return_ty).filter(|_| made.type_params.is_empty() && !made.is_async)?;
+            let ty = (made.type_params.is_empty() && !made.is_async).then_some(made.return_ty)?;
             return self.callable_type(ty).is_some().then(|| (self.packed_of(ty, &[], None), ty));
         };
         if let Some(&local) = self.scope.locals.get(name.id.as_str()) {

@@ -361,7 +361,7 @@ impl ModuleBuilder<'_> {
         };
         let own = (0..leading.len()).map(|index| format!("__smelt_leading_{index}")).collect::<Vec<_>>();
         let items_of = |count: usize| own.iter().cloned().chain((0..count).map(|index| format!("__smelt_arguments[{index}]"))).collect::<Vec<_>>().join(", ");
-        let head = own.iter().flat_map(|name| [name.as_str(), ", "]).collect::<String>();
+        let head = own.iter().flat_map(|leading_name| [leading_name.as_str(), ", "]).collect::<String>();
         let Some((given, _)) = self.named_callable(arg, body) else {
             // A lambda or a builtin takes what the class already says.
             let count = known.as_ref()?.len();

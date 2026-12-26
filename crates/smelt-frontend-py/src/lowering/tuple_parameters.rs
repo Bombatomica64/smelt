@@ -130,8 +130,9 @@ fn split_rest(function: &mut StmtFunctionDef) {
     }
     let names = (0..items.len()).map(|index| format!("{name}__{index}")).collect::<Vec<_>>();
     parameters.args.extend(names.iter().zip(items).map(|(item, annotation)| positional_parameter(item, annotation)));
-    let packed = names.iter().map(|item| format!("{item}, ")).collect::<String>();
-    let held = synthesized_statements(&format!("{name} = ({packed})"), range);
+    // One name still needs its comma: `(rest__0,)`.
+    let comma = if names.is_empty() { "" } else { "," };
+    let held = synthesized_statements(&format!("{name} = ({}{comma})", names.join(", ")), range);
     let body = std::mem::take(&mut function.body);
     function.body = held.into_iter().chain(body).collect();
 }
@@ -160,8 +161,8 @@ impl TupleAlias {
     /// The type the alias is for the arguments `slice`.
     fn at(&self, slice: &Expr) -> Option<Expr> {
         let mut written = slice.clone();
-        let given = subscript_items(&mut written);
-        let given = if matches!(given, [Expr::Tuple(tuple)] if tuple.elts.is_empty()) { &mut [][..] } else { given };
+        let items = subscript_items(&mut written);
+        let given = if matches!(items, [Expr::Tuple(tuple)] if tuple.elts.is_empty()) { &mut [][..] } else { items };
         let end = given.len().checked_sub(self.tuple.after)?;
         let mut types = ItemTypes::default();
         types.items.insert(self.tuple.param.clone(), given.get(self.tuple.before..end)?.to_vec());
@@ -401,11 +402,11 @@ impl ModuleBuilder<'_> {
         }
         let bases = class.arguments.iter().flat_map(|arguments| &arguments.args).filter_map(Expr::as_subscript_expr);
         let is_marker = |base: &&ruff_python_ast::ExprSubscript| matches!(expr_type_name(&base.value), Some("Generic" | "Protocol"));
-        let named = bases.clone().find(is_marker).map_or_else(|| bases.collect::<Vec<_>>(), |marker| vec![marker]);
-        let mentioned = |param: &&String| named.iter().any(|base| mentions_one_of(&base.slice, [param.as_str()]));
+        let sources = bases.clone().find(is_marker).map_or_else(|| bases.collect::<Vec<_>>(), |marker| vec![marker]);
+        let mentioned = |param: &&String| sources.iter().any(|base| mentions_one_of(&base.slice, [param.as_str()]));
         let param = self.tuple_params.iter().find(mentioned)?;
         let mut names = Vec::new();
-        for base in named {
+        for base in sources {
             self.collect_alias_params(&base.slice, &mut names);
         }
         place(names, param)
@@ -641,9 +642,9 @@ impl ModuleBuilder<'_> {
         // A callable may take more than it is called with.
         given.sort_by_key(|argument| callable_parts(&argument.annotation).is_some());
         given.iter().find_map(|argument| match (&argument.value, callable_parts(&argument.annotation)) {
-            (Expr::Lambda(lambda), Some((Expr::List(takes), _))) if takes.elts.iter().any(|item| unpacks(item, param)) => {
+            (Expr::Lambda(lambda), Some((Expr::List(asked), _))) if asked.elts.iter().any(|item| unpacks(item, param)) => {
                 let taken = lambda.parameters.as_deref().map_or(0, positional_parameters);
-                taken.checked_sub(takes.elts.len().checked_sub(1)?)
+                taken.checked_sub(asked.elts.len().checked_sub(1)?)
             }
             _ => {
                 let ty = self.argument_type(argument, body)?;
@@ -678,8 +679,8 @@ impl ModuleBuilder<'_> {
             }
         }
         let form = self.with_item_count(&function, &counts);
-        let names = form.parameters.posonlyargs.iter().chain(&form.parameters.args).map(|param| param.name().to_string()).collect::<Vec<_>>();
-        let given = self.packed_member_call(&direct, &names, &[], body)?.unwrap_or(direct);
+        let positional = form.parameters.posonlyargs.iter().chain(&form.parameters.args).map(|param| param.name().to_string()).collect::<Vec<_>>();
+        let given = self.packed_member_call(&direct, &positional, &[], body)?.unwrap_or(direct);
         let unpacking = if is_method { self.unpacking_form_call(&function, &given, body) } else { None };
         let mut rewritten = unpacking.unwrap_or(given);
         if self.is_open_function(&form)

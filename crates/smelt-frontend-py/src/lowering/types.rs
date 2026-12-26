@@ -900,7 +900,9 @@ fn with_parameter_lists_written(spelling: &str) -> Option<String> {
         }
         let params = split_at_commas(listed).into_iter().filter(|param| *param != "/").map(written_parameter).collect::<Option<Vec<_>>>()?;
         written.push_str(before);
-        written.push_str(&format!("[{}]", params.join(", ")));
+        written.push('[');
+        written.push_str(&params.join(", "));
+        written.push(']');
         rest = remaining;
         is_changed = true;
     }
@@ -956,7 +958,7 @@ fn split_at_commas(text: &str) -> Vec<&str> {
             ')' | ']' => depth = depth.saturating_sub(1),
             _ => {}
         }
-        letter == ',' && depth == 0
+        letter == ',' && depth == 0_i32
     });
     parts.map(str::trim).filter(|part| !part.is_empty()).collect()
 }

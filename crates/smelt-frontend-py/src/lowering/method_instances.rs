@@ -55,15 +55,15 @@ impl ModuleBuilder<'_> {
         receiver.parameter.annotation = Some(Box::new(synthesized_expression(&annotation, receiver.range)?));
         let mut declared = class.type_params.clone();
         // The class's own `TypeVarTuple`, which it holds as a tuple.
-        if let (Some(params), Some(tuple)) = (declared.as_deref_mut(), self.tuple_classes.get(class_name)) {
-            for param in params.type_params.iter_mut().filter(|param| param.name().as_str() == tuple.param) {
+        if let (Some(list), Some(tuple)) = (declared.as_deref_mut(), self.tuple_classes.get(class_name)) {
+            for param in list.type_params.iter_mut().filter(|param| param.name().as_str() == tuple.param) {
                 *param = ruff_python_ast::TypeParam::TypeVarTuple(ruff_python_ast::TypeParamTypeVarTuple { range: param.range(), node_index: ruff_python_ast::AtomicNodeIndex::NONE, name: param.name().clone(), default: None });
             }
         }
-        if let Some(params) = &declared {
+        if let Some(list) = &declared {
             match &mut function.type_params {
-                Some(own) => own.type_params.extend(params.type_params.iter().cloned()),
-                none => *none = Some(params.clone()),
+                Some(own) => own.type_params.extend(list.type_params.iter().cloned()),
+                none => *none = Some(list.clone()),
             }
         }
         Some(function)

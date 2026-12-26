@@ -164,11 +164,11 @@ impl ModuleBuilder<'_> {
         // candidate whose value reads a module-level name that stays a local
         // stays a local itself, until no candidate changes. An instance made
         // once (`app = App()`) is an item.
-        let constants = module.body.iter().filter_map(|stmt| match stmt {
+        let assigned = module.body.iter().filter_map(|stmt| match stmt {
             Stmt::Assign(assign) if self.is_class_constant(assign, &classes) => Some(Self::constructed_constant_shape(assign)?.0),
             _ => None,
         });
-        let constants = constants.collect::<HashSet<_>>();
+        let constants = assigned.collect::<HashSet<_>>();
         loop {
             let globals = candidates.iter().map(|(name, ..)| *name).chain(constants.iter().copied()).collect::<HashSet<_>>();
             let before = candidates.len();
