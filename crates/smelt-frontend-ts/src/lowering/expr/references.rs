@@ -1,7 +1,7 @@
 //! Identifier, constant-expression, and source-location lowering helpers.
 
-use crate::lowering::arguments_forwarding::ARGUMENTS_NAME;
 use crate::context::{IdentitySlotKey, MutableGlobalRef};
+use crate::lowering::arguments_forwarding::ARGUMENTS_NAME;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::peel::{Wrappers, peel};

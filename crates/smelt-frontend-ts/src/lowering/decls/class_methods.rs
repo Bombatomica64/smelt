@@ -3,6 +3,7 @@
 
 use super::classes::ClassFieldInit;
 use crate::SmeltError;
+use crate::lowering::arguments_forwarding::ARGUMENTS_LIST_NAME;
 use crate::lowering::js_text::js_str_literal;
 use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::state::fn_ctx::BodyKind;
@@ -219,6 +220,26 @@ impl ModuleBuilder<'_> {
         method: &oxc::ast::ast::MethodDefinition<'_>,
     ) -> Result<MethodSig, SmeltError> {
         let return_ty = self.method_signature_return_type(method)?;
+        // A method that reads `arguments` takes the list it was called with,
+        // as its item does.
+        if let Some(list_ty) = self.arguments_list_type(&method.value) {
+            let name = self.intern_synthesized_name(ARGUMENTS_LIST_NAME);
+            let span = self.span(method.value.params.span.start, method.value.params.span.end);
+            return Ok(MethodSig {
+                name: self.property_key_symbol(&method.key)?,
+                params: vec![ParamSig {
+                    name,
+                    ty: list_ty,
+                    span,
+                }],
+                rest: Some(0),
+                required_params: None,
+                return_ty,
+                visibility: visibility(method.accessibility),
+                is_async: matches!(self.ctx.krate.types.get(return_ty), Some(Type::Future(_))),
+                span: self.span(method.span.start, method.span.end),
+            });
+        }
         let mut params = Vec::new();
         for (index, param) in method.value.params.items.iter().enumerate() {
             let ty = param

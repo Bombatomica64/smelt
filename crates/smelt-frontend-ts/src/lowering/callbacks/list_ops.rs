@@ -1062,37 +1062,43 @@ impl ModuleBuilder<'_> {
         // named path resolves the accumulator type from the callback's own
         // declared signature via `reduce_accumulator_ty` below.
         let callback_param_tys = [seed_ty, element_ty, index_ty, list_ty];
-        let (callback_expr, accumulator_ty) =
-            if let Argument::ArrowFunctionExpression(arrow) = callback_argument {
-                let callback_expr =
-                    self.arrow_closure_body_expr(arrow, &callback_param_tys, seed_ty, body)?;
-                (callback_expr, seed_ty)
-            } else {
-                let callback = self.callback_argument(
-                    callback_argument,
-                    &callback_param_tys,
-                    "array reduce",
-                    body,
-                )?;
-                // TypeScript threads the accumulator type `U` through
-                // `reduce<U>(cb: (acc: U, cur, i, arr) => U, initial: U): U`,
-                // unifying it from the callback's declared accumulator parameter,
-                // its return type, and the initial value. When a named/opaque
-                // callback's declared return type is not identical to the seed
-                // but the two statically reconcile (concrete unions, optionals,
-                // `unknown`/generic surfaces, numeric widening), pick `U` and coerce
-                // the seed/callback result into it in the emitter, rather than
-                // rejecting the reduce.
-                let declared_acc_ty = self.callback_declared_accumulator_ty(callback.expr, body);
-                let accumulator_ty = self.reduce_accumulator_ty(
-                    seed_ty,
-                    declared_acc_ty,
-                    callback.return_ty,
-                    call,
-                    initial.is_some(),
-                )?;
-                (callback.expr, accumulator_ty)
-            };
+        self.type_rest_from_fixed_arguments(callback_argument, &callback_param_tys);
+        let (callback_expr, accumulator_ty) = if let Argument::ArrowFunctionExpression(arrow) =
+            callback_argument
+            && (arrow.params.rest.is_none()
+                || self
+                    .tuple_rest_arrows
+                    .contains_key(&(arrow.params.span.start, arrow.params.span.end)))
+        {
+            let callback_expr =
+                self.arrow_closure_body_expr(arrow, &callback_param_tys, seed_ty, body)?;
+            (callback_expr, seed_ty)
+        } else {
+            let callback = self.callback_argument(
+                callback_argument,
+                &callback_param_tys,
+                "array reduce",
+                body,
+            )?;
+            // TypeScript threads the accumulator type `U` through
+            // `reduce<U>(cb: (acc: U, cur, i, arr) => U, initial: U): U`,
+            // unifying it from the callback's declared accumulator parameter,
+            // its return type, and the initial value. When a named/opaque
+            // callback's declared return type is not identical to the seed
+            // but the two statically reconcile (concrete unions, optionals,
+            // `unknown`/generic surfaces, numeric widening), pick `U` and coerce
+            // the seed/callback result into it in the emitter, rather than
+            // rejecting the reduce.
+            let declared_acc_ty = self.callback_declared_accumulator_ty(callback.expr, body);
+            let accumulator_ty = self.reduce_accumulator_ty(
+                seed_ty,
+                declared_acc_ty,
+                callback.return_ty,
+                call,
+                initial.is_some(),
+            )?;
+            (callback.expr, accumulator_ty)
+        };
         // When the accumulator type was widened past the seed's own type, coerce
         // the initial value into it so the emitted fold seeds with the exact
         // destination type (the emitter injects concrete-union members, boxes

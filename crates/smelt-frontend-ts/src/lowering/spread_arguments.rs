@@ -92,15 +92,16 @@ impl ModuleBuilder<'_> {
     /// render()` returns `(...args) => this.#renderer(...args)` into a
     /// one-parameter renderer.
     ///
-    /// One spread is distributed, wherever it is written. The arguments after
-    /// it land at positions only the list's run-time length decides
+    /// The first spread is distributed, wherever it is written. The arguments
+    /// after it, other spreads among them, land at positions only the list's run-time length decides
     /// (`three(...[1], 4, 5)` binds `4` to the second parameter, `three(...nums,
     /// 4)` with three numbers drops it), so every parameter from the spread on
     /// reads the list `[...xs, after..]` the call builds. Erased parameters (`any`) are covered too: every
     /// caller of this function emits a fixed-arity call, so a spread left
     /// unexpanded binds the whole list to one parameter (`three(...nums)` for
     /// `(a: any, b: any, c: any)` printed `1,2,3NaN` where Node prints `7`).
-    /// Any other shape is returned unchanged; an operand that turns out not to
+    /// A spread past the last parameter is returned unchanged, for the caller to
+    /// drop; an operand that turns out not to
     /// be a list is returned as the single already-lowered argument it was
     /// before.
     pub(in crate::lowering) fn distribute_trailing_list_spread<'a>(
@@ -109,16 +110,17 @@ impl ModuleBuilder<'_> {
         params: &[smelt_hir::TypeId],
         body: &mut Body,
     ) -> Result<Vec<CallArg<'a>>, SmeltError> {
-        let mut spreads = arguments
-            .iter()
-            .enumerate()
-            .filter(|(_, argument)| matches!(argument, CallArg::UnexpandedSpread(_)));
-        let Some((position, &CallArg::UnexpandedSpread(spread))) = spreads.next() else {
+        let Some((position, spread)) =
+            arguments
+                .iter()
+                .enumerate()
+                .find_map(|(position, argument)| match argument {
+                    CallArg::UnexpandedSpread(spread) => Some((position, *spread)),
+                    _ => None,
+                })
+        else {
             return Ok(arguments);
         };
-        if spreads.next().is_some() {
-            return Ok(arguments);
-        }
         let covered_params = params.get(position..).unwrap_or_default();
         let covered = covered_params.len();
         if covered == 0 {
@@ -143,9 +145,12 @@ impl ModuleBuilder<'_> {
             let mut pieces = vec![SpreadPiece::Spread(operand, spread.span)];
             // The arguments after the spread are the list's tail now.
             for argument in std::mem::take(&mut after) {
-                pieces.push(SpreadPiece::Item(
-                    self.lower_call_arg(argument, None, body)?,
-                ));
+                pieces.push(match argument {
+                    CallArg::UnexpandedSpread(next) => {
+                        SpreadPiece::Spread(self.spread_argument_value(next, body)?, next.span)
+                    }
+                    _ => SpreadPiece::Item(self.lower_call_arg(argument, None, body)?),
+                });
             }
             let list = self.list_from_spread_pieces(&pieces, None, spread.span, body)?;
             let list_ty = Self::expr_ty(body, list);

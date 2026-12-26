@@ -2,6 +2,7 @@
 //! (`crate::class_polymorphism`): an upcast re-views the same shared cell, a
 //! downcast checks the cell's concrete class.
 
+use super::coercion::{Held, Wanted, Wrapped};
 use super::*;
 use crate::class_polymorphism::{concrete_classes, descendant_binding, polymorphic_ancestors};
 use crate::rust::RustExpr;
@@ -557,7 +558,51 @@ impl FunctionEmitter<'_> {
         }
         let own_params = self.function.params.get(1..).unwrap_or_default();
         let mut args = Vec::new();
-        for (index, param) in target.params.iter().skip(1).enumerate() {
+        let mut bound = String::new();
+        // One of the two collects arguments where the other takes them one by
+        // one: the call is the one a function at another function type makes.
+        if target.rest != self.function.rest {
+            let parameters = target.params.get(1..).unwrap_or_default();
+            for param in parameters {
+                if self.parameter_needs_mutable_reference_in(target, *param) {
+                    return Ok(None);
+                }
+            }
+            for param in own_params {
+                if self.parameter_needs_mutable_reference_in(self.function, *param) {
+                    return Ok(None);
+                }
+            }
+            let taken = self.receiver_bound_type(target, target_throws)?;
+            let taken_params: Vec<TypeId> =
+                taken.params.iter().map(|ty| in_owner_scope(*ty)).collect();
+            let given = self.receiver_bound_type(self.function, own_throws)?;
+            let wanted = Wanted {
+                abi: &given,
+                params: given.params.clone(),
+                result: given.return_ty,
+                lasts_one_call: false,
+                takes_vector: false,
+            };
+            let wrapped = Wrapped {
+                abi: &taken,
+                params: &taken_params,
+                held: Held::Written,
+            };
+            for (index, param) in own_params.iter().enumerate() {
+                let name = self.local_name(*param)?;
+                bound.push_str(&format!("let smelt_arg{index} = {name}.clone(); "));
+            }
+            for argument in self.adapter_plan(wrapped, &wanted)?.arguments {
+                args.push(self.write_adapter_argument(&argument, &wanted, scope)?);
+            }
+        }
+        let by_position = if bound.is_empty() && args.is_empty() {
+            target.params.get(1..).unwrap_or_default()
+        } else {
+            &[]
+        };
+        for (index, param) in by_position.iter().enumerate() {
             let target_ty = in_owner_scope(self.function_local_decl(target, *param)?.ty);
             let target_mut = self.parameter_needs_mutable_reference_in(target, *param);
             let Some(own) = own_params.get(index) else {
@@ -623,10 +668,38 @@ impl FunctionEmitter<'_> {
             )?
             .into_string()
         };
-        Ok(Some(if own_throws {
+        let value = if own_throws {
             format!("Ok({value})")
         } else {
             value
+        };
+        Ok(Some(if bound.is_empty() {
+            value
+        } else {
+            format!("{{ {bound}{value} }}")
         }))
+    }
+
+    /// The type of the method `method` bound to its receiver.
+    fn receiver_bound_type(
+        &self,
+        method: &MirFunction,
+        may_throw: bool,
+    ) -> Result<smelt_hir::FunctionType, EmitError> {
+        let params = method.params.get(1..).unwrap_or_default();
+        Ok(smelt_hir::FunctionType {
+            params: params
+                .iter()
+                .map(|param| Ok(self.function_local_decl(method, *param)?.ty))
+                .collect::<Result<_, EmitError>>()?,
+            rest: method.rest.and_then(|rest| rest.checked_sub(1)),
+            required_params: method
+                .required_params
+                .map(|required| required.min(params.len())),
+            mutable_params: Vec::new(),
+            return_ty: method.return_ty,
+            is_async: method.is_async,
+            may_throw,
+        })
     }
 }

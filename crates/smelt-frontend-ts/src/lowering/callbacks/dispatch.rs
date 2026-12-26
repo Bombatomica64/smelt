@@ -479,7 +479,12 @@ impl ModuleBuilder<'_> {
                 Expression::TSTypeAssertion(inner) => expression = &inner.expression,
                 Expression::TSSatisfiesExpression(inner) => expression = &inner.expression,
                 Expression::TSNonNullExpression(inner) => expression = &inner.expression,
-                Expression::ArrowFunctionExpression(arrow) if arrow.params.rest.is_some() => {
+                Expression::ArrowFunctionExpression(arrow)
+                    if arrow.params.rest.is_some()
+                        && !self
+                            .tuple_rest_arrows
+                            .contains_key(&(arrow.params.span.start, arrow.params.span.end)) =>
+                {
                     return self.variadic_callback(expression, expected_param_tys, body);
                 }
                 Expression::FunctionExpression(function)
