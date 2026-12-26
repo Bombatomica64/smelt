@@ -768,12 +768,9 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
-        // Another module may still call what this one does not.
-        for (name, error) in self.lowered_per_call.clone() {
-            if self.is_entry && !self.function_instances.keys().any(|(function, _)| is_instance_of(function, &name)) {
-                self.failed_definitions.insert(name.clone());
-                errors.push(error);
-            }
+        // Another module may still call what this one does not
+        // ([`ProgramClasses::uncalled_definitions`]).
+        for name in self.lowered_per_call.keys().cloned().collect::<Vec<_>>() {
             if let Some(item) = self.items.get(&name).copied() {
                 module.items.retain(|kept| *kept != item);
             }

@@ -340,15 +340,19 @@ fn module_surface(
             Item::MutableGlobal(global) => global.name,
             Item::Function(_) => return None,
         };
-        // A copy made for one call (`__smelt_of_`) is not the module's.
-        (!is_synthesized(krate, name)).then_some((name, *item_id))
+        // A copy made for one call (`f$int`, `__smelt_of_`) is not the module's.
+        // No name that Python code writes has a `$`.
+        let is_copy = module.source.language == smelt_hir::Language::Python
+            && symbol_name(krate, name).contains('$');
+        (!is_copy && !is_synthesized(krate, name)).then_some((name, *item_id))
     });
     own.chain(module.reexports.iter().copied()).collect()
 }
 
 /// Whether the lowering made `name` up, so that no caller can write it.
 fn is_synthesized(krate: &Crate, name: smelt_hir::Symbol) -> bool {
-    symbol_name(krate, name).contains("__smelt")
+    krate.symbols.origin(name) == smelt_hir::SymbolOrigin::Synthesized
+        || symbol_name(krate, name).contains("__smelt")
 }
 
 /// The name a method is called by: its owner records the source spelling.
@@ -431,6 +435,38 @@ fn ts_signature(krate: &Crate, function: &Function) -> String {
     format!("({params}): {}", ts_return_type(krate, function.return_ty))
 }
 
+/// TypeScript `get size(): number;` and `set size(value: number);` of each
+/// property of `class`.
+fn ts_properties(krate: &Crate, class: &smelt_hir::Class) -> String {
+    let is_field = |name| class.fields.iter().any(|field| field.name == name);
+    let mut out = String::new();
+    for property in &class.descriptors {
+        if is_field(property.name) {
+            continue;
+        }
+        let prefix = if property.is_static { "static " } else { "" };
+        let name = ts_property_name(symbol_name(krate, property.name));
+        let read = ts_type(krate, property.read_ty);
+        push_fmt(&mut out, format_args!("  {prefix}get {name}(): {read};\n"));
+        if let Some(written) = property.write_ty {
+            let ty = ts_type(krate, written);
+            push_fmt(
+                &mut out,
+                format_args!("  {prefix}set {name}(value: {ty});\n"),
+            );
+        }
+    }
+    out
+}
+
+/// Whether `item` is what a property of `class` runs when it is read or written.
+fn is_property_function(class: &smelt_hir::Class, item: smelt_hir::ItemId) -> bool {
+    class
+        .descriptors
+        .iter()
+        .any(|property| [property.getter, property.setter].contains(&Some(item)))
+}
+
 /// TypeScript ` extends Base<number>` of `class`, when `surface` declares its
 /// base.
 fn ts_base(
@@ -510,9 +546,13 @@ fn typescript_declaration(krate: &Crate, module_id: ModuleId) -> String {
                         .map_or(signature.as_str(), |(head, _)| head);
                     push_fmt(&mut out, format_args!("  constructor{params});\n"));
                 }
+                out.push_str(&ts_properties(krate, class));
                 for (methods, prefix) in [(&class.methods, ""), (&class.static_methods, "static ")]
                 {
-                    for method in methods.iter().filter_map(|id| function_of(krate, *id)) {
+                    let called = methods
+                        .iter()
+                        .filter(|id| !is_property_function(class, **id));
+                    for method in called.filter_map(|id| function_of(krate, *id)) {
                         let method_name = method_source_name(method);
                         if is_synthesized(krate, method_name) {
                             continue;
@@ -538,7 +578,13 @@ fn typescript_declaration(krate: &Crate, module_id: ModuleId) -> String {
                         ts_type_params(krate, &interface.type_params)
                     ),
                 );
-                for field in &interface.fields {
+                // A method may have a field for its slot.
+                let is_method = |name| interface.methods.iter().any(|method| method.name == name);
+                for field in interface
+                    .fields
+                    .iter()
+                    .filter(|field| !is_method(field.name))
+                {
                     push_fmt(
                         &mut out,
                         format_args!(
@@ -874,7 +920,8 @@ fn ts_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
             symbol_name(krate, *name).to_owned()
         }
         Some(Type::None(absence)) => absence.js_text().to_owned(),
-        Some(Type::List(item) | Type::Set(item)) => {
+        Some(Type::Set(item)) => format!("Set<{}>", ts_type(krate, *item)),
+        Some(Type::List(item)) => {
             format!("Array<{}>", ts_type(krate, *item))
         }
         Some(Type::Dict(key, value)) => {

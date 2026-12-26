@@ -209,3 +209,11 @@ def add_tz2[*Ts, N](r: Row[*Ts,], n: N) -> Row[*Ts, N]:
 
 
 print(add_tz2(Row(1, "a"), 2.5).cells)
+
+
+# An index and a step on a tuple of several types.
+pair: tuple[str, int] = ("Ada", 1)
+mixed = (1, "b", 3)
+for i in range(2):
+    item: str | int = pair[i]
+    print(item, mixed[0:2:1], mixed[::-1])
