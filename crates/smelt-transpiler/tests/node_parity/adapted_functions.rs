@@ -127,3 +127,13 @@ fn growing_recursions() -> TestResult {
 fn callbacks_of_a_bounded_parameter() -> TestResult {
     verify_node_parity("callbacks_of_a_bounded_parameter")
 }
+
+/// Behaviour, against Node: `class Kennel<D extends Dog> extends Stack<D>` held
+/// at a `Stack<T>`, erased, taken back and printed is the same `Kennel`.
+///
+/// Rule: where the class above is named at a parameter without the bound, such a
+/// subclass is named at the types the program gives it.
+#[test]
+fn bounded_subclasses_at_a_base() -> TestResult {
+    verified_program("bounded_subclasses_at_a_base", &[]).map(drop)
+}

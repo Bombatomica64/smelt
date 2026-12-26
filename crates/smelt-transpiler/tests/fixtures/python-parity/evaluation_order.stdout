@@ -19,7 +19,7 @@ old s 2.5
   same
   told x
   told w
-[1] x ! [1] w !
+1 x ! 1 w !
   listed
   told z
 ['a', 'x', 'z', '!', 'a', 'z']

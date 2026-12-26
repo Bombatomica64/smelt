@@ -89,7 +89,7 @@ impl<'text> Held<'text> {
                 .iter()
                 .map(|arg| structural_views::scoped_type_text(mir, context, *arg, &HashSet::new()))
                 .collect::<Result<Vec<_>, _>>()?;
-            let same = |index: usize, ty: TypeId| args.get(index) == Some(&ty);
+            let same = |index: usize, ty: TypeId| Some(args.get(index) == Some(&ty));
             crate::class_polymorphism::subclass_origins_at(mir, context, class, &texts, &same)?
         } else {
             Vec::new()

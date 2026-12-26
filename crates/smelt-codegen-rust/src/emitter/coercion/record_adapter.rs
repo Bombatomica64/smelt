@@ -603,7 +603,14 @@ impl FunctionEmitter<'_> {
                     self.context,
                     class,
                     &arg_texts,
-                    &|index, ty| args.get(index) == Some(&ty),
+                    &|index, ty| {
+                        let arg = args.get(index)?;
+                        let mut open = HashSet::new();
+                        crate::generic_bindings::collect_type_param_occurrences(
+                            self.mir, *arg, &mut open,
+                        );
+                        (*arg == ty || open.is_empty()).then_some(*arg == ty)
+                    },
                 )?;
             }
             // A widened class also takes back an instance at other

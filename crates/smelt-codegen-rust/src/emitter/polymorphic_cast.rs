@@ -530,30 +530,14 @@ impl FunctionEmitter<'_> {
         let binding = descendant_binding(self.mir, concrete, owner.name)
             .filter(|found| !asks_more(self.mir, self.context, owner, (concrete, found)));
         let Some(binding) = binding else {
-            let inherited =
-                crate::classes::inherited_type_substitution(self.mir, concrete, owner.name);
             let handles = descendant_handles(self.mir, self.context, owner, concrete)?;
             return Ok(handles
                 .into_iter()
                 .map(|handle| {
                     let params = below.type_params.iter().map(|param| param.name);
-                    let substitution: HashMap<_, _> = params.zip(handle.given).collect();
-                    let bindings = CalleeTypeParamBindings::stated(
-                        substitution.iter().map(|(param, ty)| (*param, *ty)),
-                    );
-                    let at_instance = |ty| {
-                        crate::generic_bindings::substituted_type_id_interning(
-                            self.mir, ty, &bindings,
-                        )
-                        .unwrap_or(ty)
-                    };
-                    let fixed = owner
-                        .type_params
-                        .iter()
-                        .filter_map(|param| {
-                            Some((param.name, at_instance(*inherited.get(&param.name)?)))
-                        })
-                        .collect();
+                    let above = owner.type_params.iter().map(|param| param.name);
+                    let substitution = params.zip(handle.given).collect();
+                    let fixed = above.zip(handle.given_above).collect();
                     ForwardedClass {
                         generics: handle.args,
                         types: OverrideTypes {

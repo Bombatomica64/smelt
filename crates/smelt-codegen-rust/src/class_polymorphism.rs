@@ -909,6 +909,8 @@ pub(crate) struct DescendantHandle {
     /// The types it is named at, where its arguments do not follow from the
     /// parameters of the `impl`.
     pub(crate) given: Vec<smelt_hir::TypeId>,
+    /// The types it then gives each parameter of the upper class.
+    pub(crate) given_above: Vec<smelt_hir::TypeId>,
 }
 
 /// `class` itself, or the class `descendant` below it, as the `impl`s of
@@ -954,16 +956,37 @@ pub(crate) fn descendant_handles(
             args: listed,
             is_own: true,
             given: Vec::new(),
+            given_above: Vec::new(),
         }]);
     }
     let is_own = class.type_params.is_empty();
     let instantiations = instantiated_args(mir, context, descendant)?;
+    let inherited = crate::classes::inherited_type_substitution(mir, descendant, class.name);
+    let own_params = find_class(mir, descendant).map_or(&[][..], |found| &found.type_params);
+    let above = |given: &[smelt_hir::TypeId]| {
+        let bindings = generic_bindings::CalleeTypeParamBindings::stated(
+            own_params
+                .iter()
+                .map(|param| param.name)
+                .zip(given.iter().copied()),
+        );
+        let types = class
+            .type_params
+            .iter()
+            .filter_map(|param| inherited.get(&param.name).copied());
+        types
+            .map(|ty| {
+                generic_bindings::substituted_type_id_interning(mir, ty, &bindings).unwrap_or(ty)
+            })
+            .collect()
+    };
     Ok(instantiations
         .into_iter()
         .map(|(args, given)| DescendantHandle {
             name: name.clone(),
             args,
             is_own,
+            given_above: above(&given),
             given,
         })
         .collect())
@@ -1060,41 +1083,22 @@ pub(crate) fn subclass_origins(
     class: &MirClass,
 ) -> Result<Vec<SubclassOrigin>, crate::EmitError> {
     let own_params = own_param_texts(mir, context, class)?;
-    let generic = !class.type_params.is_empty();
-    let mut origins = subclass_origins_at(mir, context, class, &own_params, &|_, _| !generic)?;
-    for descendant in concrete_classes(mir, context.polymorphic_classes(), class.name) {
-        let asks = descendant != class.name
-            && descendant_binding(mir, descendant, class.name)
-                .is_some_and(|binding| asks_more(mir, context, class, (descendant, &binding)));
-        if !asks {
-            continue;
-        }
-        let prefix = context.names().type_name(descendant)?.as_str().to_owned();
-        let named = |origin: &SubclassOrigin| {
-            origin.handle == prefix || origin.handle.starts_with(&format!("{prefix}<"))
-        };
-        origins.retain(|origin| !named(origin));
-        let upcast = upcast_handle_expr(context, descendant, class.name, SUBCLASS_ORIGIN_BINDER)?;
-        for found in descendant_handles(mir, context, class, descendant)? {
-            origins.push(SubclassOrigin {
-                handle: format!("{}{}", found.name, found.args),
-                upcast: upcast.clone(),
-                is_checked: !found.is_own,
-            });
-        }
-    }
-    Ok(origins)
+    subclass_origins_at(mir, context, class, &own_params, &|_, _| None)
 }
 
 /// [`subclass_origins`] for a `class` instantiated at the argument texts
 /// `args`; `fixed_matches(index, ty)` says whether a subclass that fixes the
-/// argument at `index` to `ty` is an instance of that instantiation.
+/// argument at `index` to `ty` is an instance of that instantiation, `None`
+/// where only the running program knows.
+///
+/// A subclass that bounds a parameter by more than `class` does is an origin at
+/// the types the program gives it: it may not be named at others.
 pub(crate) fn subclass_origins_at(
     mir: &Mir,
     context: &crate::emitter::EmitContext,
     class: &MirClass,
     args: &[String],
-    fixed_matches: &dyn Fn(usize, smelt_hir::TypeId) -> bool,
+    fixed_matches: &dyn Fn(usize, smelt_hir::TypeId) -> Option<bool>,
 ) -> Result<Vec<SubclassOrigin>, crate::EmitError> {
     let mut origins = Vec::new();
     for descendant in concrete_classes(mir, context.polymorphic_classes(), class.name) {
@@ -1104,10 +1108,25 @@ pub(crate) fn subclass_origins_at(
         let Some(binding) = descendant_binding(mir, descendant, class.name) else {
             continue;
         };
+        let upcast = upcast_handle_expr(context, descendant, class.name, SUBCLASS_ORIGIN_BINDER)?;
+        if asks_more(mir, context, class, (descendant, &binding)) {
+            for found in descendant_handles(mir, context, class, descendant)? {
+                let given = found.given_above.iter().enumerate();
+                let matches: Vec<_> = given.map(|(index, ty)| fixed_matches(index, *ty)).collect();
+                if !matches.contains(&Some(false)) {
+                    origins.push(SubclassOrigin {
+                        handle: format!("{}{}", found.name, found.args),
+                        upcast: upcast.clone(),
+                        is_checked: matches.contains(&None),
+                    });
+                }
+            }
+            continue;
+        }
         if !binding
             .fixed
             .iter()
-            .all(|(index, ty)| fixed_matches(*index, *ty))
+            .all(|(index, ty)| fixed_matches(*index, *ty) == Some(true))
         {
             continue;
         }
@@ -1130,7 +1149,7 @@ pub(crate) fn subclass_origins_at(
         };
         origins.push(SubclassOrigin {
             handle,
-            upcast: upcast_handle_expr(context, descendant, class.name, SUBCLASS_ORIGIN_BINDER)?,
+            upcast,
             is_checked: false,
         });
     }

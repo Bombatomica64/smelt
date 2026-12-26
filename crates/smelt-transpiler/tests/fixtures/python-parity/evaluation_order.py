@@ -127,7 +127,7 @@ def same[T](items: list[T]) -> list[T]:
 
 def sized(items: list[int], a: str, b: str) -> str:
     items.append(1)
-    return f"{items} {a} {b}"
+    return f"{items[0]} {a} {b}"
 
 
 # A list walked before a later tuple is made, and what takes an empty list.

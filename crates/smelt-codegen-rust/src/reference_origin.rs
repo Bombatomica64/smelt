@@ -107,12 +107,19 @@ pub(crate) fn restore_subclass_or_rebuild_expr(
     for SubclassOrigin {
         handle: subclass,
         upcast,
-        ..
+        is_checked,
     } in subclass_origins.iter().rev()
     {
-        fallback = format!(
-            "match {view}.smelt_origin::<{subclass}>() {{ Some(smelt_subclass_origin) => {upcast}, None => {fallback} }}"
-        );
+        let origin = format!("{view}.smelt_origin::<{subclass}>()");
+        fallback = if *is_checked {
+            format!(
+                "match {origin}.and_then(|smelt_subclass_origin| (&{upcast} as &dyn ::std::any::Any).downcast_ref().cloned()) {{ Some(smelt_kept) => smelt_kept, None => {fallback} }}"
+            )
+        } else {
+            format!(
+                "match {origin} {{ Some(smelt_subclass_origin) => {upcast}, None => {fallback} }}"
+            )
+        };
     }
     RustExpr::atom(format!(
         "match {view}.smelt_origin() {{ Some(smelt_origin) => smelt_origin, None => {fallback} }}"
