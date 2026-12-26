@@ -407,7 +407,12 @@ fn rebuilds_from_unknown(mir: &Mir, context: &EmitContext, ty: TypeId, mode: Rec
             | Type::Unknown
             | Type::TypeParam { .. },
         ) => true,
-        Some(Type::Symbol | Type::BigInt) => mode != Recovery::Plain,
+        Some(Type::Symbol | Type::BigInt | Type::PyInt) => mode != Recovery::Plain,
+        // An erased promise is the same promise, seen at its own type.
+        Some(Type::Future(settled)) => {
+            mode != Recovery::Plain
+                && (matches!(mir.types.get(*settled), Some(Type::None(_))) || recurse(*settled))
+        }
         Some(Type::Function(_)) => {
             matches!(mode, Recovery::RoundTrip(functions) if functions.contains(&ty))
         }

@@ -106,8 +106,9 @@ impl Drop for ConversionGuard<'_> {
 }
 
 /// The erased form of `self`, a container of type `ty`: a live view of it that
-/// shows what it holds in that value's own erased form. `None` for a function
-/// and a tuple, which the emitter writes whole.
+/// shows what it holds in that value's own erased form. `None` for a function,
+/// a tuple and a dictionary whose keys are no JavaScript strings, which the
+/// emitter writes whole.
 #[expect(
     clippy::wildcard_enum_match_arm,
     reason = "only the containers with a live view, and an optional one, are composed"
@@ -117,7 +118,7 @@ fn container_erasure(mir: &Mir, ty: TypeId) -> Option<RustExpr> {
     Some(RustExpr::chain(match mir.types.get(ty)? {
         Type::List(_) | Type::Set(_) => format!("self.into_live_smelt_unknown_with({shared})"),
         Type::JsMap(..) => format!("self.into_live_smelt_unknown_with({shared}, {shared})"),
-        Type::Dict(..) => {
+        Type::Dict(key, _) if matches!(mir.types.get(*key), Some(Type::String)) => {
             "self.into_live_smelt_unknown_with(|value| value.clone().smelt_shared_erasure())"
                 .to_owned()
         }
