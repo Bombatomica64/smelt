@@ -465,11 +465,7 @@ impl FunctionEmitter<'_> {
         scope: &RenderScope,
     ) -> Result<String, EmitError> {
         let param = argument.param;
-        let list_type = if argument.passing == Passing::Arguments {
-            "Vec"
-        } else {
-            "SmeltList"
-        };
+        let list_type = argument.passing.list_type();
         let value = match argument.from {
             ArgumentSource::Lent { index } => return Ok(format!("smelt_arg{index}")),
             ArgumentSource::Own {
@@ -508,13 +504,14 @@ impl FunctionEmitter<'_> {
                 } else {
                     format!("smelt_arg{list}.to_vec().into_iter().skip({offset})")
                 };
-                let spread = self.spread_at(&taken, (item, element), scope)?;
+                let spread =
+                    self.spread_at(&taken, (item, element), argument.is_inferred, scope)?;
                 RustExpr::chain(format!("{spread}.collect::<{list_type}<_>>()"))
             }
             ArgumentSource::Collected {
                 from,
                 wanted: element,
-            } => self.collected_arguments(wanted, (from, element), list_type, scope)?,
+            } => self.collected_arguments(argument, wanted, (from, element), scope)?,
             ArgumentSource::Missing => self.default_value(param)?,
         };
         // A borrowed temporary lives to the end of the call it is an argument of.
@@ -538,7 +535,7 @@ impl FunctionEmitter<'_> {
             return Ok(defaulted);
         }
         // Rust finds the type of a parameter that has no name here.
-        if self.is_unspelled(argument.param) && self.is_erased_here(given) {
+        if argument.is_inferred && self.is_erased_here(given) {
             return self.erased_argument_at_param_expr(value, argument.param);
         }
         self.rendered_at_type(value, given, argument.param, scope)
@@ -565,7 +562,7 @@ impl FunctionEmitter<'_> {
         // The program is wrong about the arguments given: it reads what a list
         // reads past its end. And only Rust knows what a type parameter without
         // a name here is, so its absence is converted like any other value.
-        let is_inferred = self.is_erased_here(item) && self.is_unspelled(argument.param);
+        let is_inferred = argument.is_inferred && self.is_erased_here(item);
         if is_inferred || held.is_none() && !argument.may_be_omitted {
             let missing = self.element_missing_value(item)?;
             let owned = read.postfix(if self.is_erased_here(item) {
@@ -595,15 +592,17 @@ impl FunctionEmitter<'_> {
         }))
     }
 
-    /// The iterator `items`, of values of type `from`, as one of type `to`.
+    /// The iterator `items`, of values of type `from`, as one of type `to`,
+    /// which only Rust knows when `is_inferred`.
     fn spread_at(
         &self,
         items: &str,
         (from, to): (TypeId, TypeId),
+        is_inferred: bool,
         scope: &RenderScope,
     ) -> Result<String, EmitError> {
         let item = RustExpr::path("smelt_value");
-        let converted = if self.is_unspelled(to) && self.is_erased_here(from) {
+        let converted = if is_inferred && self.is_erased_here(from) {
             self.erased_argument_at_param_expr(&item, to)?
         } else {
             self.rendered_at_type(&item, from, to, scope)?
@@ -616,21 +615,23 @@ impl FunctionEmitter<'_> {
     }
 
     /// The adapter's parameters after `from`, each at the type `element`, its rest
-    /// list spread, as a `list_type`: a `Vec` or a `SmeltList`.
+    /// list spread, as the list that `argument` is.
     fn collected_arguments(
         &self,
+        argument: &Argument,
         wanted: &Wanted<'_>,
         (from, element): (usize, TypeId),
-        list_type: &str,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
+        let list_type = argument.passing.list_type();
         let mut single = Vec::new();
         let mut spread = None;
         for (index, declared) in wanted.params.iter().enumerate().skip(from) {
             match self.mir.types.get(*declared) {
                 Some(Type::List(item)) if wanted.abi.rest == Some(index) => {
                     let items = format!("smelt_arg{index}.to_vec().into_iter()");
-                    spread = Some(self.spread_at(&items, (*item, element), scope)?);
+                    let pair = (*item, element);
+                    spread = Some(self.spread_at(&items, pair, argument.is_inferred, scope)?);
                 }
                 _ => {
                     let received = self.received_argument(wanted, index);
@@ -739,7 +740,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether `ty` is a type parameter with no Rust name here, or an optional
     /// or a list of one.
-    fn is_unspelled(&self, ty: TypeId) -> bool {
+    pub(super) fn is_unspelled(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(Type::TypeParam { name }) => !self.render_scope().spells(*name),
             Some(Type::Optional(inner, _) | Type::List(inner)) => self.is_unspelled(*inner),

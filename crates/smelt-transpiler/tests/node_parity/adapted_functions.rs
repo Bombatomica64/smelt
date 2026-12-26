@@ -71,3 +71,12 @@ fn adapted_callbacks_of_generic_containers() -> TestResult {
 fn adapted_erased_calls() -> TestResult {
     verify_node_parity("adapted_erased_calls")
 }
+
+/// An erased call of a generic method passes erased values: the call is what
+/// would fix the method's own type parameter, so nothing is left for Rust to
+/// find it by (E0283). A generic class has fixed its own. The other side, a
+/// function value whose type only Rust knows, is `members_through_erased_views`.
+#[test]
+fn adapted_generic_methods_called_erased() -> TestResult {
+    verify_node_parity("adapted_generic_methods_called_erased")
+}

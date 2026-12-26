@@ -57,6 +57,10 @@ pub(in crate::emitter) struct Argument {
     pub(in crate::emitter) param: TypeId,
     /// Whether a call may leave it out.
     pub(in crate::emitter) may_be_omitted: bool,
+    /// Whether the parameter is of a type parameter with no name here that the
+    /// function, a value, has fixed: Rust knows its type and this code does not.
+    /// One that is written into the call has fixed none, and takes it erased.
+    pub(in crate::emitter) is_inferred: bool,
 }
 
 /// Where an argument of the wrapped function comes from.
@@ -122,6 +126,17 @@ pub(in crate::emitter) enum Passing {
     Mutable,
     /// As the arguments of an erased call, which takes a vector of them.
     Arguments,
+}
+
+impl Passing {
+    /// The Rust type of a list built for an argument passed this way.
+    pub(super) fn list_type(self) -> &'static str {
+        if matches!(self, Self::Arguments) {
+            "Vec"
+        } else {
+            "SmeltList"
+        }
+    }
 }
 
 /// What becomes of an error the wrapped function answers.
@@ -337,6 +352,7 @@ impl FunctionEmitter<'_> {
             passing,
             param,
             may_be_omitted: wrapped.abi.may_omit(index),
+            is_inferred: wrapped.held != Held::Written && self.is_unspelled(param),
         })
     }
 
