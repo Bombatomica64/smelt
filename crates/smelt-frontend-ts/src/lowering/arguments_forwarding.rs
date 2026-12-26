@@ -230,22 +230,27 @@ impl ModuleBuilder<'_> {
         let mut preludes = Vec::new();
         for (index, param) in function.params.items.iter().enumerate() {
             let (ty, default) = abi(self, index, param)?;
-            let (name, span) = self.received_param_name(param, index);
-            let at = self.argument_position(index, span, body);
+            let (param_name, param_span) = self.received_param_name(param, index);
+            let at = self.argument_position(index, param_span, body);
             let receiver = body.push_expr(Expr {
                 kind: ExprKind::Local(list),
                 ty: list_ty,
-                span,
+                span: param_span,
             });
             let read = ExprKind::Index {
                 receiver,
                 index: at,
             };
-            let local = self.receive_argument(read, item_ty, (name, ty), span, body);
+            let local = self.receive_argument(read, item_ty, (param_name, ty), param_span, body);
             if let BindingPattern::BindingIdentifier(binding) = &param.pattern {
                 bound.push((binding.name.to_string(), local));
             }
-            preludes.extend(BoundParam::new(param, default, (local, ty), (name, span)));
+            preludes.extend(BoundParam::new(
+                param,
+                default,
+                (local, ty),
+                (param_name, param_span),
+            ));
         }
         if let Some(rest) = &function.params.rest {
             let declared = self.rest_annotation_type(&function.params)?;
@@ -256,25 +261,25 @@ impl ModuleBuilder<'_> {
                 self.rest_param_array_type(ty)?.0
             };
             let index = function.params.items.len();
-            let span = self.span(rest.span.start, rest.span.end);
-            let start = self.argument_position(index, span, body);
+            let rest_span = self.span(rest.span.start, rest.span.end);
+            let start = self.argument_position(index, rest_span, body);
             let source = body.push_expr(Expr {
                 kind: ExprKind::Local(list),
                 ty: list_ty,
-                span,
+                span: rest_span,
             });
             let read = ExprKind::ListSlice {
                 list: source,
                 start: Some(start),
                 end: None,
             };
-            let name = match &rest.rest.argument {
+            let rest_name = match &rest.rest.argument {
                 BindingPattern::BindingIdentifier(binding) => {
                     self.intern_source_name(binding.name.as_str())
                 }
                 _ => self.synthetic_param_symbol(index),
             };
-            let local = self.receive_argument(read, list_ty, (name, ty), span, body);
+            let local = self.receive_argument(read, list_ty, (rest_name, ty), rest_span, body);
             match &rest.rest.argument {
                 BindingPattern::BindingIdentifier(binding) => {
                     bound.push((binding.name.to_string(), local));

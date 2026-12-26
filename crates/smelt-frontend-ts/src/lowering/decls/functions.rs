@@ -354,15 +354,15 @@ impl ModuleBuilder<'_> {
                 let mut arguments_forwarding = this.arguments_forwarding_params(
                     function,
                     &mut body,
-                    &mut |this, index, param| {
-                        let (ty, default) = this.function_parameter_abi(param)?;
-                        Ok((this.overload_omitted_param_type(name_text, index, param, ty), default))
+                    &mut |builder, index, param| {
+                        let (ty, default) = builder.function_parameter_abi(param)?;
+                        Ok((builder.overload_omitted_param_type(name_text, index, param, ty), default))
                     },
                 )?;
                 if let Some(forwarding) = &mut arguments_forwarding {
                     params.push(forwarding.param.clone());
-                    for (name, local) in std::mem::take(&mut forwarding.bound) {
-                        this.scope.bind(name, local);
+                    for (source, local) in std::mem::take(&mut forwarding.bound) {
+                        this.scope.bind(source, local);
                     }
                     bound_params.append(&mut forwarding.preludes);
                 }

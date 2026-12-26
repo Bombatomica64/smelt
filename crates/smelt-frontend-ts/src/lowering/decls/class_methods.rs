@@ -952,7 +952,7 @@ impl ModuleBuilder<'_> {
                     let mut arguments_forwarding = this.arguments_forwarding_params(
                         &method.value,
                         &mut body,
-                        &mut |this, _, param| this.function_parameter_abi(param),
+                        &mut |builder, _, param| builder.function_parameter_abi(param),
                     )?;
                     let arguments_rest = arguments_forwarding
                         .as_ref()

@@ -995,7 +995,6 @@ impl ModuleBuilder<'_> {
                 && let Some(Type::Tuple(elements)) = self.ctx.krate.types.get(access_receiver_ty)
             {
                 let count = elements.len();
-                let span = self.span(member.span.start, member.span.end);
                 return self.usize_float_literal(count, span, body);
             }
             let operand = if optional_access {

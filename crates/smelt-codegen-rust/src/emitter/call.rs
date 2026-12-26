@@ -491,7 +491,9 @@ impl FunctionEmitter<'_> {
         let answer = self.call_result_at(&call_text, callee, args, dest_ty)?;
         match callee {
             Callee::Indirect(function) => self.counted_call(function, args, answer, dest_ty),
-            _ => Ok(answer),
+            Callee::Static(..) | Callee::Builtin(_) | Callee::Op(..) | Callee::BaseInit(_) => {
+                Ok(answer)
+            }
         }
     }
 

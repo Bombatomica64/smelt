@@ -329,7 +329,7 @@ impl ModuleBuilder<'_> {
             let mut arguments_forwarding = this.arguments_forwarding_params(
                 function,
                 &mut closure_body,
-                &mut |this, _, param| this.function_parameter_abi(param),
+                &mut |builder, _, param| builder.function_parameter_abi(param),
             )?;
             // `Function.prototype.length` is the SOURCE arity — `fn(a, b, c).length`
             // is `3` — and es-toolkit `rest(func)` reads it to choose its default
