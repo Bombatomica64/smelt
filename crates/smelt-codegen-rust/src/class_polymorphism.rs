@@ -906,6 +906,9 @@ pub(crate) struct DescendantHandle {
     /// Whether it is a subclass of the very type that the `impl` is of, rather
     /// than of some instantiation of the upper class.
     pub(crate) is_own: bool,
+    /// The types it is named at, where its arguments do not follow from the
+    /// parameters of the `impl`.
+    pub(crate) given: Vec<smelt_hir::TypeId>,
 }
 
 /// `class` itself, or the class `descendant` below it, as the `impl`s of
@@ -950,23 +953,25 @@ pub(crate) fn descendant_handles(
             name,
             args: listed,
             is_own: true,
+            given: Vec::new(),
         }]);
     }
     let is_own = class.type_params.is_empty();
     let instantiations = instantiated_args(mir, context, descendant)?;
     Ok(instantiations
         .into_iter()
-        .map(|args| DescendantHandle {
+        .map(|(args, given)| DescendantHandle {
             name: name.clone(),
             args,
             is_own,
+            given,
         })
         .collect())
 }
 
 /// Whether the `impl`s of `descendant` bound a parameter by a trait that those
 /// of `class` do not bound the parameter it comes from by.
-fn asks_more(
+pub(crate) fn asks_more(
     mir: &Mir,
     context: &crate::emitter::EmitContext,
     class: &MirClass,
@@ -989,15 +994,15 @@ fn asks_more(
 }
 
 /// The type arguments of each instantiation of `class` that the program names,
-/// as `<A, B>` or nothing.
+/// by their text: `<A, B>` or nothing.
 fn instantiated_args(
     mir: &Mir,
     context: &crate::emitter::EmitContext,
     class: Symbol,
-) -> Result<std::collections::BTreeSet<String>, crate::EmitError> {
+) -> Result<std::collections::BTreeMap<String, Vec<smelt_hir::TypeId>>, crate::EmitError> {
     let none = HashSet::new();
     let scope = crate::type_substitution::TypeSubstitution::lexical(&none);
-    let mut found = std::collections::BTreeSet::new();
+    let mut found = std::collections::BTreeMap::new();
     for (id, ty) in (0..).map(smelt_hir::TypeId).zip(mir.types.all()) {
         let smelt_hir::Type::Class { name, args } = ty else {
             continue;
@@ -1017,7 +1022,9 @@ fn instantiated_args(
                 .find('<')
                 .and_then(|start| handle.get(start..))
                 .unwrap_or_default();
-            found.insert(args_text.to_owned());
+            found
+                .entry(args_text.to_owned())
+                .or_insert_with(|| args.clone());
         }
     }
     Ok(found)

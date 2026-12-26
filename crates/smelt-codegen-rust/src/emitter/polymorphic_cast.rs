@@ -3,7 +3,9 @@
 //! downcast checks the cell's concrete class.
 
 use super::*;
-use crate::class_polymorphism::{concrete_classes, descendant_binding, polymorphic_ancestors};
+use crate::class_polymorphism::{
+    asks_more, concrete_classes, descendant_binding, descendant_handles, polymorphic_ancestors,
+};
 use crate::rust::RustExpr;
 use std::collections::HashMap;
 
@@ -354,9 +356,9 @@ impl FunctionEmitter<'_> {
     /// Sub(cell).map(f)` inside `fn map<U>(&self, f) -> SmeltList<U>`). The body
     /// that follows is the class's own implementation.
     ///
-    /// An override is forwarded to when its class's type arguments follow
-    /// from the owner's (`descendant_binding`, a parameter passed through or
-    /// fixed to a concrete type). Empty when nothing is forwarded.
+    /// The override's class is named at the type arguments that follow from the
+    /// owner's, or at each the program gives it (`Self::forwarded_classes`).
+    /// Empty when nothing is forwarded.
     pub(super) fn override_dispatch_prologue(&self) -> Result<String, EmitError> {
         let HirOrigin::ClassMethod { method, .. } = self.function.origin else {
             return Ok(String::new());
@@ -388,21 +390,18 @@ impl FunctionEmitter<'_> {
             return Ok(String::new());
         };
         let own_implementation = implementing_method(self.mir, owner, method);
-        let owner_params: Vec<Symbol> = owner_class
+        let owner_param_idents = owner_class
             .type_params
             .iter()
             .map(|param| param.name)
-            .collect();
-        let owner_param_idents = owner_params
-            .iter()
             .map(|param| {
                 self.mir
                     .symbols
-                    .get(*param)
+                    .get(param)
                     .map(|name| crate::names::type_param(name).into_string())
                     .ok_or_else(|| EmitError::new("class type parameter has unknown symbol"))
                     .and_then(|ident| {
-                        record_absence::listed_param(self.mir, self.context, owner, *param, ident)
+                        record_absence::listed_param(self.mir, self.context, owner, param, ident)
                     })
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -426,103 +425,62 @@ impl FunctionEmitter<'_> {
             {
                 continue;
             }
-            let Some(binding) = descendant_binding(self.mir, concrete, owner) else {
-                continue;
-            };
-            // A subclass fixing the owner's parameters (`Sub extends
-            // Base<string>`) is forwarded to all the same: the forward
-            // converts each argument and the answer between the two
-            // signatures (`override_forward_expr`), through the erased
-            // boundary where they differ only by that runtime fact.
-            let Some(bound_args) = binding
-                .param_sources
-                .iter()
-                .map(|index| owner_param_idents.get(*index).cloned())
-                .collect::<Option<Vec<_>>>()
-            else {
-                continue;
-            };
-            let concrete_args = self
-                .context
-                .type_param_elision()
-                .retain_carried(concrete, bound_args);
-            let generics = if concrete_args.is_empty() {
-                String::new()
-            } else {
-                format!("<{}>", concrete_args.join(", "))
-            };
             let concrete_type = self.type_rust_name(concrete)?;
-            let turbofish = if generics.is_empty() {
-                String::new()
-            } else {
-                format!("::{generics}")
-            };
-            // The override's types are spelled in its class's scope; its
-            // class parameters are the owner's they follow from.
-            let concrete_class = crate::classes::find_class(self.mir, concrete);
-            let mut substitution = HashMap::new();
-            if let Some(found) = concrete_class {
-                for (param, source) in found.type_params.iter().zip(&binding.param_sources) {
-                    if let Some(owner_param) = owner_params.get(*source)
-                        && let Some(owner_ty) =
-                            self.existing_type_id(Type::TypeParam { name: *owner_param })
+            for ForwardedClass {
+                generics,
+                mut types,
+            } in self.forwarded_classes(owner_class, &owner_param_idents, concrete)?
+            {
+                let turbofish = if generics.is_empty() {
+                    String::new()
+                } else {
+                    format!("::{generics}")
+                };
+                // A method's OWN type parameters are its own symbols
+                // (`Expr.accept<R>` and `Num.accept<R>` declare two `R`s); an
+                // override is checked against the overridden signature position
+                // by position, so inside this forward the override's `R` is the
+                // owner's. Without this the forward saw `Visitor<R>` and
+                // `Visitor<R'>` as different types and round-tripped the argument
+                // through the erased boundary, which a record of closures does not
+                // survive (`visitNum` came back "not a function").
+                if let Some(target) = self.function_by_id(implementation) {
+                    for (target_param, own_param) in
+                        target.type_params.iter().zip(&self.function.type_params)
                     {
-                        substitution.insert(param.name, owner_ty);
+                        if let Some(own_ty) = self.existing_type_id(Type::TypeParam {
+                            name: own_param.name,
+                        }) {
+                            types.substitution.insert(target_param.name, own_ty);
+                        }
                     }
                 }
-            }
-            // A method's OWN type parameters are its own symbols
-            // (`Expr.accept<R>` and `Num.accept<R>` declare two `R`s); an
-            // override is checked against the overridden signature position
-            // by position, so inside this forward the override's `R` is the
-            // owner's. Without this the forward saw `Visitor<R>` and
-            // `Visitor<R'>` as different types and round-tripped the argument
-            // through the erased boundary, which a record of closures does not
-            // survive (`visitNum` came back "not a function").
-            if let Some(target) = self.function_by_id(implementation) {
-                for (target_param, own_param) in
-                    target.type_params.iter().zip(&self.function.type_params)
-                {
-                    if let Some(own_ty) = self.existing_type_id(Type::TypeParam {
-                        name: own_param.name,
-                    }) {
-                        substitution.insert(target_param.name, own_ty);
+                // The override answers for the absent values this method was told.
+                let absences = match self.function_by_id(implementation) {
+                    Some(target) => {
+                        let given: Vec<_> = target
+                            .type_params
+                            .iter()
+                            .map(|param| types.substitution.get(&param.name).copied())
+                            .collect();
+                        self.absence_turbofish(target, &given)?
                     }
-                }
-            }
-            let fixed = binding
-                .fixed
-                .iter()
-                .filter_map(|(index, ty)| Some((*owner_params.get(*index)?, *ty)))
-                .collect();
-            // The override answers for the absent values this method was told.
-            let absences = match self.function_by_id(implementation) {
-                Some(target) => {
-                    let given: Vec<_> = target
-                        .type_params
-                        .iter()
-                        .map(|param| substitution.get(&param.name).copied())
-                        .collect();
-                    self.absence_turbofish(target, &given)?
-                }
-                None => String::new(),
-            };
-            let Some(forward) = self.override_forward_expr(
-                implementation,
-                &format!("{concrete_type}{turbofish}(smelt_cell).{method_name}{absences}"),
-                own_throws,
-                &OverrideTypes {
-                    substitution,
-                    fixed,
-                },
-                &scope,
-            )?
-            else {
-                continue;
-            };
-            arms.push_str(&format!(
+                    None => String::new(),
+                };
+                let Some(forward) = self.override_forward_expr(
+                    implementation,
+                    &format!("{concrete_type}{turbofish}(smelt_cell).{method_name}{absences}"),
+                    own_throws,
+                    &types,
+                    &scope,
+                )?
+                else {
+                    continue;
+                };
+                arms.push_str(&format!(
                 "        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{concrete_type}Inner{generics}>>() {{ Ok(smelt_cell) => return {forward}, Err(smelt_other) => smelt_other }};\n"
             ));
+            }
         }
         if arms.is_empty() {
             return Ok(String::new());
@@ -534,6 +492,106 @@ impl FunctionEmitter<'_> {
 }
 
 impl FunctionEmitter<'_> {
+    /// The class `concrete` below `owner`, as a method of `owner` forwards to
+    /// its override.
+    ///
+    /// Its type arguments follow from `owner`'s ([`descendant_binding`]). One fixing
+    /// the owner's parameters (`Sub extends Base<string>`) is forwarded to all
+    /// the same: the forward converts each argument and the answer between the
+    /// two signatures ([`Self::override_forward_expr`]). One that bounds a
+    /// parameter by more than `owner` does (`class Kennel[D: Dog](Stack[D])`),
+    /// or has one that `owner` does not tell (`class Held[T](Plain)`), cannot be
+    /// named at `owner`'s own parameters: it is each instantiation the program
+    /// names, which fixes the parameters the same way.
+    fn forwarded_classes(
+        &self,
+        owner: &smelt_mir::MirClass,
+        owner_args: &[String],
+        concrete: Symbol,
+    ) -> Result<Vec<ForwardedClass>, EmitError> {
+        let Some(below) = crate::classes::find_class(self.mir, concrete) else {
+            return Ok(Vec::new());
+        };
+        let binding = descendant_binding(self.mir, concrete, owner.name)
+            .filter(|found| !asks_more(self.mir, self.context, owner, (concrete, found)));
+        let Some(binding) = binding else {
+            let inherited =
+                crate::classes::inherited_type_substitution(self.mir, concrete, owner.name);
+            let handles = descendant_handles(self.mir, self.context, owner, concrete)?;
+            return Ok(handles
+                .into_iter()
+                .map(|handle| {
+                    let params = below.type_params.iter().map(|param| param.name);
+                    let substitution: HashMap<_, _> = params.zip(handle.given).collect();
+                    let bindings = CalleeTypeParamBindings::stated(
+                        substitution.iter().map(|(param, ty)| (*param, *ty)),
+                    );
+                    let at_instance = |ty| {
+                        crate::generic_bindings::substituted_type_id_interning(
+                            self.mir, ty, &bindings,
+                        )
+                        .unwrap_or(ty)
+                    };
+                    let fixed = owner
+                        .type_params
+                        .iter()
+                        .filter_map(|param| {
+                            Some((param.name, at_instance(*inherited.get(&param.name)?)))
+                        })
+                        .collect();
+                    ForwardedClass {
+                        generics: handle.args,
+                        types: OverrideTypes {
+                            substitution,
+                            fixed,
+                        },
+                    }
+                })
+                .collect());
+        };
+        let sources = &binding.param_sources;
+        let Some(bound_args) = sources
+            .iter()
+            .map(|index| owner_args.get(*index).cloned())
+            .collect::<Option<Vec<_>>>()
+        else {
+            return Ok(Vec::new());
+        };
+        let concrete_args = self
+            .context
+            .type_param_elision()
+            .retain_carried(concrete, bound_args);
+        let generics = if concrete_args.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", concrete_args.join(", "))
+        };
+        let owner_param = |index: &usize| owner.type_params.get(*index).map(|param| param.name);
+        // The override's types are spelled in its class's scope; its class
+        // parameters are the owner's they follow from.
+        let substitution = below
+            .type_params
+            .iter()
+            .zip(sources)
+            .filter_map(|(param, source)| {
+                let name = owner_param(source)?;
+                Some((param.name, self.existing_type_id(Type::TypeParam { name })?))
+            })
+            .collect();
+        let fixed = binding
+            .fixed
+            .iter()
+            .filter_map(|(index, ty)| Some((owner_param(index)?, *ty)))
+            .collect();
+        Ok(vec![ForwardedClass {
+            generics,
+            types: OverrideTypes {
+                substitution,
+                fixed,
+            },
+        }])
+    }
+
     /// The call forwarding this method's own arguments to the override
     /// `implementation` (`callee` is its receiver-bound path), with its answer
     /// converted to this method's return type; `None` when the two ABIs
@@ -678,6 +736,14 @@ impl FunctionEmitter<'_> {
             self.rendered_type(ty)?
         ))
     }
+}
+
+/// A class below that of a method, as the method forwards to its override.
+struct ForwardedClass {
+    /// Its type arguments, as `<A, B>` or nothing.
+    generics: String,
+    /// How the types of the override follow from those of the method.
+    types: OverrideTypes,
 }
 
 /// How the types of an override follow from those of the method it overrides.

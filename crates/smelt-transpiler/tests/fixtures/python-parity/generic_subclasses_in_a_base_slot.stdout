@@ -2,3 +2,29 @@ Ints(3)
 [Ints(1), Ints(2), Pair(5, x)]
 rex rex
 [Ints(3), Pair(5, x)] 3 True True
+  in the cage: ann
+1
+  top of the cage: ann
+  in the cage: bob
+3
+  top of the cage: bob
+ann ann
+  in the cage: carl
+1
+  top of the cage: carl
+carl
+1
+2
+4 5
+1
+  tagged 3
+dan
+  in the cage: eve
+  top of the cage: eve
+ann
+  tagged 3
+eve
+eve
+1
+[1, 2, 1, 2]
+['plain', 'held 3 1', 'held t 1'] held 2.5 2 plainplain

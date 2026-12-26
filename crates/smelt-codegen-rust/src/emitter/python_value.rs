@@ -776,8 +776,9 @@ pub(crate) fn python_typed_class_impl_text(
                 class.name,
                 "smelt_value",
             )?;
-            for DescendantHandle { name, args, is_own } in
-                descendant_handles(mir, context, class, concrete)?
+            for DescendantHandle {
+                name, args, is_own, ..
+            } in descendant_handles(mir, context, class, concrete)?
             {
                 upward.push_str(&format!(
                     "        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{name}Inner{args}>>() {{ Ok(smelt_cell) => return SmeltPyTyped::into_py_value({name}(smelt_cell)), Err(smelt_other) => smelt_other }};\n"
