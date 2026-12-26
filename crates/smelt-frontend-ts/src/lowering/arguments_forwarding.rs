@@ -54,25 +54,39 @@
 //! `arguments` through a *direct* call nested inside an erased call would read the
 //! outer frame.
 //!
+//! A declared parameter reads its element at the type the function gives it,
+//! so an omitted one is `undefined`, and its default or pattern then applies as
+//! in every other function (`lowering::param_prelude`). A declared rest
+//! parameter is the list from its position on.
+//!
+//! In the body the name `arguments` is bound to the list, so an arrow captures
+//! it like any other binding. A function whose only parameter is a rest list
+//! already receives its exact arguments, typed, and keeps its signature.
+//!
 //! Functions that never mention `arguments` are untouched and keep their declared
 //! arity, so this costs nothing for the overwhelming majority of code.
 
-use oxc::ast::ast::BindingPattern;
+use oxc::ast::ast::{BindingPattern, Expression, FormalParameter, FormalParameters, Function};
 
 use crate::SmeltError;
-use crate::lowering::ModuleBuilder;
+use crate::lowering::param_prelude::BoundParam;
+use crate::lowering::{ModuleBuilder, RestParam};
 use smelt_hir::{
-    Body, ErasureReason, Expr, ExprKind, Literal, LocalDecl, LocalId, Param, Pattern, Stmt, Type,
+    Body, ErasureReason, Expr, ExprKind, Literal, LocalDecl, LocalId, Param, Pattern, Span, Stmt,
+    Type, TypeId,
 };
 
 /// The synthetic rest-parameter name holding a variadic function's argument list.
 ///
 /// Spelled with the `__smelt_` prefix so it cannot collide with a source
-/// identifier; a source parameter named `arguments` is rejected by TypeScript in
-/// strict mode, and any other source name is free to shadow nothing here.
+/// identifier.
 pub(in crate::lowering) const ARGUMENTS_LIST_NAME: &str = "__smelt_arguments";
 
-/// Detects whether a function body reads its own `arguments` object.
+/// The source name the list is bound to in the function's body. No parameter or
+/// variable can have it: a module is strict code.
+pub(in crate::lowering) const ARGUMENTS_NAME: &str = "arguments";
+
+/// Detects whether a function reads its own `arguments` object.
 ///
 /// Descends into arrow functions, which have no `arguments` of their own and
 /// therefore read the enclosing function's. Stops at every non-arrow `function`
@@ -86,17 +100,13 @@ struct ArgumentsReferenceScanner {
 impl<'a> oxc::ast_visit::Visit<'a> for ArgumentsReferenceScanner {
     /// Marks the scan as found when an identifier reference named `arguments` appears.
     fn visit_identifier_reference(&mut self, identifier: &oxc::ast::ast::IdentifierReference<'a>) {
-        if identifier.name == "arguments" {
+        if identifier.name == ARGUMENTS_NAME {
             self.found = true;
         }
     }
 
     /// Stops descending into nested functions, whose `arguments` references belong to them.
-    fn visit_function(
-        &mut self,
-        _function: &oxc::ast::ast::Function<'a>,
-        _flags: oxc::semantic::ScopeFlags,
-    ) {
+    fn visit_function(&mut self, _function: &Function<'a>, _flags: oxc::semantic::ScopeFlags) {
         // A nested non-arrow function owns its own `arguments`; do not descend.
     }
 }
@@ -106,158 +116,274 @@ impl<'a> oxc::ast_visit::Visit<'a> for ArgumentsReferenceScanner {
 /// The caller owns scope bookkeeping (each lowering site saves and restores
 /// bindings its own way), so the bound names are handed back rather than left
 /// bound here.
-pub(in crate::lowering) struct ArgumentsForwarding {
+pub(in crate::lowering) struct ArgumentsForwarding<'src> {
     /// The single synthesized rest parameter, ready to append to a signature.
-    pub(in crate::lowering) params: Vec<Param>,
-    /// The parameter types, in the same order as `params`.
-    pub(in crate::lowering) param_tys: Vec<smelt_hir::TypeId>,
-    /// Index of the rest parameter within `params` (always `0`).
-    pub(in crate::lowering) rest_index: usize,
+    pub(in crate::lowering) param: Param,
     /// Element type of the rest list, for a `RestParam` record.
-    pub(in crate::lowering) item_ty: smelt_hir::TypeId,
-    /// The rest parameter's local, which is what `arguments` reads.
-    pub(in crate::lowering) list_local: LocalId,
-    /// Source parameter names re-bound from the list, in declaration order.
+    pub(in crate::lowering) item_ty: TypeId,
+    /// The names bound on entry, each with its local: `arguments`, then the
+    /// parameters whose received value is the binding.
     pub(in crate::lowering) bound: Vec<(String, LocalId)>,
+    /// The parameters the body still has to default or destructure.
+    pub(in crate::lowering) preludes: Vec<BoundParam<'src>>,
 }
 
+impl ArgumentsForwarding<'_> {
+    /// The rest parameter's record when the list is the parameter `index`.
+    pub(in crate::lowering) const fn rest_at(&self, index: usize) -> RestParam {
+        RestParam {
+            index,
+            item_ty: self.item_ty,
+        }
+    }
+}
+
+/// The type a parameter arrives at and the default its body applies.
+pub(in crate::lowering) type ParameterAbi<'src> = (TypeId, Option<&'src Expression<'src>>);
+
 impl ModuleBuilder<'_> {
-    /// Return whether a non-arrow function's body reads its own `arguments`.
-    pub(in crate::lowering) fn function_reads_arguments(
-        function: &oxc::ast::ast::Function<'_>,
-    ) -> bool {
+    /// Return whether a non-arrow function reads its own `arguments`, in its
+    /// body or in a parameter's default.
+    pub(in crate::lowering) fn function_reads_arguments(function: &Function<'_>) -> bool {
         use oxc::ast_visit::Visit;
         let Some(body) = &function.body else {
             return false;
         };
         let mut scanner = ArgumentsReferenceScanner { found: false };
+        scanner.visit_formal_parameters(&function.params);
         for statement in &body.statements {
             scanner.visit_statement(statement);
         }
         scanner.found
     }
 
+    /// The list type a function takes in place of its parameters, or `None` for
+    /// one that keeps them: it does not read `arguments`, or its only parameter
+    /// is a rest list, which holds exactly the arguments passed.
+    ///
+    /// Every place that states the signature of a function asks this, so a call
+    /// lowered before the function is packs its arguments as the function
+    /// takes them.
+    pub(in crate::lowering) fn arguments_list_type(
+        &mut self,
+        function: &Function<'_>,
+    ) -> Option<TypeId> {
+        if !Self::function_reads_arguments(function) {
+            return None;
+        }
+        if function.params.items.is_empty() && function.params.rest.is_some() {
+            let declared = self.rest_annotation_type(&function.params).ok().flatten();
+            if declared.is_none_or(|ty| self.fixed_tuple_rest_elements(ty).is_none()) {
+                return None;
+            }
+        }
+        let unknown_ty = self.erase_with(ErasureReason::ByName, ARGUMENTS_NAME);
+        Some(self.ctx.krate.types.intern(Type::List(unknown_ty)))
+    }
+
+    /// The annotated type of the rest parameter, if any.
+    fn rest_annotation_type(
+        &mut self,
+        params: &FormalParameters<'_>,
+    ) -> Result<Option<TypeId>, SmeltError> {
+        params
+            .rest
+            .as_ref()
+            .and_then(|rest| rest.type_annotation.as_ref())
+            .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
+            .transpose()
+    }
+
     /// Rewrite an `arguments`-reading function's parameters into one rest list.
     ///
-    /// Pushes the rest local and the per-name `let` bindings into `body` (so the
-    /// bindings precede every source statement the caller lowers next) and returns
-    /// the signature pieces plus the names to bind in scope.
-    ///
-    /// Returns `None` — leaving the caller on its ordinary parameter path — when
-    /// the function already declares a rest parameter (its `arguments` is then
-    /// already exact, since the rest list carries the real tail) or when a
-    /// parameter is a destructuring pattern rather than a plain identifier, which
-    /// this rewrite cannot re-bind positionally.
-    pub(in crate::lowering) fn arguments_forwarding_params(
+    /// Pushes the list parameter and one read of it per declared parameter into
+    /// `body`, so they precede every source statement the caller lowers next.
+    /// `abi` answers a parameter's type and default as the caller's own
+    /// parameter path would. `None` leaves the caller on that path
+    /// ([`Self::arguments_list_type`]).
+    pub(in crate::lowering) fn arguments_forwarding_params<'src>(
         &mut self,
-        function: &oxc::ast::ast::Function<'_>,
+        function: &'src Function<'src>,
         body: &mut Body,
-    ) -> Result<Option<ArgumentsForwarding>, SmeltError> {
-        if function.params.rest.is_some() {
+        abi: &mut dyn FnMut(
+            &mut Self,
+            usize,
+            &'src FormalParameter<'src>,
+        ) -> Result<ParameterAbi<'src>, SmeltError>,
+    ) -> Result<Option<ArgumentsForwarding<'src>>, SmeltError> {
+        let Some(list_ty) = self.arguments_list_type(function) else {
             return Ok(None);
-        }
-        if !Self::function_reads_arguments(function) {
+        };
+        let Some(&Type::List(item_ty)) = self.ctx.krate.types.get(list_ty) else {
             return Ok(None);
-        }
-        if !function
-            .params
-            .items
-            .iter()
-            .all(|param| matches!(&param.pattern, BindingPattern::BindingIdentifier(_)))
-        {
-            return Ok(None);
-        }
+        };
         let span = self.span(function.span.start, function.span.end);
-        let unknown_ty = self.erase_with(ErasureReason::ByName, "arguments");
-        let list_ty = self.ctx.krate.types.intern(Type::List(unknown_ty));
-        let float_ty = self.ctx.krate.types.intern(Type::Float);
-        let list_symbol = self.intern_synthesized_name(ARGUMENTS_LIST_NAME);
-        let list_local = body.push_local(LocalDecl {
-            name: Some(list_symbol),
+        let name = self.intern_synthesized_name(ARGUMENTS_LIST_NAME);
+        let list = body.push_local(LocalDecl {
+            name: Some(name),
             ty: list_ty,
             mutable: false,
             span,
         });
-        body.params.push(list_local);
-        let params = vec![Param {
-            name: list_symbol,
-            local: list_local,
-            ty: list_ty,
-            span,
-        }];
-        let mut bound = Vec::new();
-        for (index, param) in (0_u32..).zip(function.params.items.iter()) {
-            let BindingPattern::BindingIdentifier(binding) = &param.pattern else {
-                continue;
-            };
-            // The declared annotation still types the body's use of the name. The
-            // list element is `unknown`, so a concrete annotation needs the same
-            // extraction any other erased-to-concrete read gets.
-            let declared_ty = match &param.type_annotation {
-                Some(annotation) => self.ts_type_to_hir(&annotation.type_annotation)?,
-                None => unknown_ty,
-            };
+        body.params.push(list);
+        let mut bound = vec![(ARGUMENTS_NAME.to_owned(), list)];
+        let mut preludes = Vec::new();
+        for (index, param) in function.params.items.iter().enumerate() {
+            let (ty, default) = abi(self, index, param)?;
+            let (name, span) = self.received_param_name(param, index);
+            let at = self.argument_position(index, span, body);
             let receiver = body.push_expr(Expr {
-                kind: ExprKind::Local(list_local),
+                kind: ExprKind::Local(list),
                 ty: list_ty,
                 span,
             });
-            let index_expr = body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::Float(f64::from(index))),
-                ty: float_ty,
-                span,
-            });
-            let mut value = body.push_expr(Expr {
-                kind: ExprKind::Index {
-                    receiver,
-                    index: index_expr,
-                },
-                ty: unknown_ty,
-                span,
-            });
-            if declared_ty != unknown_ty {
-                value = body.push_expr(Expr {
-                    kind: ExprKind::TypeAssert { value },
-                    ty: declared_ty,
-                    span,
-                });
+            let read = ExprKind::Index {
+                receiver,
+                index: at,
+            };
+            let local = self.receive_argument(read, item_ty, (name, ty), span, body);
+            if let BindingPattern::BindingIdentifier(binding) = &param.pattern {
+                bound.push((binding.name.to_string(), local));
             }
-            let symbol = self.intern_source_name(binding.name.as_str());
-            let local = body.push_local(LocalDecl {
-                name: Some(symbol),
-                ty: declared_ty,
-                mutable: false,
-                span: self.span(binding.span.start, binding.span.end),
+            preludes.extend(BoundParam::new(param, default, (local, ty), (name, span)));
+        }
+        if let Some(rest) = &function.params.rest {
+            let declared = self.rest_annotation_type(&function.params)?;
+            let ty = declared.unwrap_or(list_ty);
+            let ty = if self.fixed_tuple_rest_elements(ty).is_some() {
+                ty
+            } else {
+                self.rest_param_array_type(ty)?.0
+            };
+            let index = function.params.items.len();
+            let span = self.span(rest.span.start, rest.span.end);
+            let start = self.argument_position(index, span, body);
+            let source = body.push_expr(Expr {
+                kind: ExprKind::Local(list),
+                ty: list_ty,
+                span,
             });
-            let pat = body.push_pattern(Pattern::Binding(local));
-            body.push_stmt(Stmt::Let {
-                pat,
-                ty: declared_ty,
-                value: Some(value),
-            });
-            bound.push((binding.name.as_str().to_owned(), local));
+            let read = ExprKind::ListSlice {
+                list: source,
+                start: Some(start),
+                end: None,
+            };
+            let name = match &rest.rest.argument {
+                BindingPattern::BindingIdentifier(binding) => {
+                    self.intern_source_name(binding.name.as_str())
+                }
+                _ => self.synthetic_param_symbol(index),
+            };
+            let local = self.receive_argument(read, list_ty, (name, ty), span, body);
+            match &rest.rest.argument {
+                BindingPattern::BindingIdentifier(binding) => {
+                    bound.push((binding.name.to_string(), local));
+                }
+                pattern => preludes.push(BoundParam::pattern(pattern, (local, ty), (name, span))),
+            }
         }
         Ok(Some(ArgumentsForwarding {
-            params,
-            param_tys: vec![list_ty],
-            rest_index: 0,
-            item_ty: unknown_ty,
-            list_local,
+            param: Param {
+                name,
+                local: list,
+                ty: list_ty,
+                span,
+            },
+            item_ty,
             bound,
+            preludes,
         }))
     }
-}
 
-impl ArgumentsForwarding {
-    /// Every source name this rewrite introduces, paired with its local.
-    ///
-    /// The synthetic rest name is included so the scope frame is self-describing;
-    /// each lowering site binds and restores these its own way (the sites differ in
-    /// how they snapshot scope), so the pairs are handed back rather than bound
-    /// here.
-    pub(in crate::lowering) fn binding_pairs(&self) -> Vec<(String, LocalId)> {
-        let mut pairs = vec![(ARGUMENTS_LIST_NAME.to_owned(), self.list_local)];
-        pairs.extend(self.bound.iter().cloned());
-        pairs
+    /// Bind `arguments` in a function that keeps its parameters: its rest list,
+    /// when that is its only one. Returns what the name was bound to before.
+    pub(in crate::lowering) fn bind_arguments_to_rest(
+        &mut self,
+        params: &FormalParameters<'_>,
+    ) -> Option<LocalId> {
+        let previous = self.scope.lookup(ARGUMENTS_NAME);
+        if params.items.is_empty()
+            && let Some(rest) = &params.rest
+            && let BindingPattern::BindingIdentifier(binding) = &rest.rest.argument
+            && let Some(local) = self.scope.lookup(binding.name.as_str())
+        {
+            self.scope.bind(ARGUMENTS_NAME.to_owned(), local);
+        }
+        previous
+    }
+
+    /// Bind `arguments` in a function its caller passes nothing.
+    pub(in crate::lowering) fn bind_empty_arguments(
+        &mut self,
+        function: &Function<'_>,
+        body: &mut Body,
+    ) {
+        let Some(list_ty) = self.arguments_list_type(function) else {
+            return;
+        };
+        let span = self.span(function.span.start, function.span.end);
+        let name = self.intern_synthesized_name(ARGUMENTS_LIST_NAME);
+        let read = ExprKind::ListLit(Vec::new());
+        let list = self.receive_argument(read, list_ty, (name, list_ty), span, body);
+        self.scope.bind(ARGUMENTS_NAME.to_owned(), list);
+    }
+
+    /// The literal `index`.
+    fn argument_position(
+        &mut self,
+        index: usize,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::Float(f64::from(
+                u32::try_from(index).unwrap_or(u32::MAX),
+            ))),
+            ty: self.ctx.krate.types.intern(Type::Float),
+            span,
+        })
+    }
+
+    /// `let name: ty = read`, checked from `read`'s own type `read_ty`.
+    fn receive_argument(
+        &mut self,
+        read: ExprKind,
+        read_ty: TypeId,
+        (name, ty): (smelt_hir::Symbol, TypeId),
+        span: Span,
+        body: &mut Body,
+    ) -> LocalId {
+        let mut value = body.push_expr(Expr {
+            kind: read,
+            ty: read_ty,
+            span,
+        });
+        if ty != read_ty {
+            value = body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value },
+                ty,
+                span,
+            });
+        }
+        let local = body.push_local(LocalDecl {
+            name: Some(name),
+            ty,
+            mutable: false,
+            span,
+        });
+        if self.type_is_known_date_value(ty) {
+            self.scope.mark_date_value(local);
+        }
+        let pat = body.push_pattern(Pattern::Binding(local));
+        let root = body.root;
+        body.push_stmt_to_block(
+            root,
+            Stmt::Let {
+                pat,
+                ty,
+                value: Some(value),
+            },
+        );
+        local
     }
 }

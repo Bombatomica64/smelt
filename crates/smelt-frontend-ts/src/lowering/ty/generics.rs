@@ -686,6 +686,20 @@ impl ModuleBuilder<'_> {
                 self.pop_type_parameter_scope();
                 continue;
             }
+            if let Some(list_ty) = self.arguments_list_type(&constructor.value) {
+                self.pop_type_parameter_scope();
+                let symbol = self
+                    .module_qualified_type_name(id.name.as_str())
+                    .unwrap_or_else(|| self.intern_type_name(id.name.as_str()));
+                self.ctx.class_constructor_params.insert(
+                    symbol,
+                    DeclaredParams {
+                        types: vec![list_ty],
+                        rest: Some(0),
+                    },
+                );
+                continue;
+            }
             let params: Option<Vec<smelt_hir::TypeId>> = constructor
                 .value
                 .params

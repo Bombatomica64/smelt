@@ -51,6 +51,22 @@ impl<'src> BoundParam<'src> {
         })
     }
 
+    /// The prelude step that destructures the value received in `local`.
+    pub(in crate::lowering) const fn pattern(
+        pattern: &'src BindingPattern<'src>,
+        (local, ty): (LocalId, TypeId),
+        (name, span): (Symbol, Span),
+    ) -> Self {
+        Self {
+            pattern,
+            default: None,
+            local,
+            ty,
+            name,
+            span,
+        }
+    }
+
     /// The default the prelude evaluates, whose reads a closure captures.
     pub(in crate::lowering) const fn default(&self) -> Option<&'src Expression<'src>> {
         self.default

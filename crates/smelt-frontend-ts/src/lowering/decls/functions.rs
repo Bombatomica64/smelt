@@ -83,8 +83,14 @@ impl ModuleBuilder<'_> {
                     unknown
                 }
             });
-        let mut params = Vec::new();
-        for param in &method.value.params.items {
+        let arguments_list = self.arguments_list_type(&method.value);
+        let mut params: Vec<_> = arguments_list.into_iter().collect();
+        let declared = if arguments_list.is_some() {
+            &[][..]
+        } else {
+            &method.value.params.items[..]
+        };
+        for param in declared {
             let ty = param
                 .type_annotation
                 .as_ref()
@@ -99,6 +105,7 @@ impl ModuleBuilder<'_> {
         // The rest parameter is the LAST entry of `params`, at index
         // `items.len()`, as in every other function type.
         let rest = match method.value.params.rest.as_ref() {
+            _ if arguments_list.is_some() => Some(0),
             Some(rest) => {
                 let declared = rest
                     .type_annotation
@@ -344,17 +351,20 @@ impl ModuleBuilder<'_> {
                 // `lowering::arguments_forwarding`). Replace the parameter list with one rest
                 // list and re-bind each declared name from it. Every other function keeps its
                 // declared parameters untouched.
-                let arguments_forwarding = match this.arguments_forwarding_params(function, &mut body) {
-                    Ok(forwarding) => forwarding,
-                    Err(error) => {
-                        return Err(error);
-                    }
-                };
-                if let Some(forwarding) = &arguments_forwarding {
-                    params.extend(forwarding.params.iter().cloned());
-                    for (name, local) in forwarding.binding_pairs() {
+                let mut arguments_forwarding = this.arguments_forwarding_params(
+                    function,
+                    &mut body,
+                    &mut |this, index, param| {
+                        let (ty, default) = this.function_parameter_abi(param)?;
+                        Ok((this.overload_omitted_param_type(name_text, index, param, ty), default))
+                    },
+                )?;
+                if let Some(forwarding) = &mut arguments_forwarding {
+                    params.push(forwarding.param.clone());
+                    for (name, local) in std::mem::take(&mut forwarding.bound) {
                         this.scope.bind(name, local);
                     }
+                    bound_params.append(&mut forwarding.preludes);
                 }
                 for (index, param) in function
                     .params
@@ -428,10 +438,7 @@ impl ModuleBuilder<'_> {
                     });
                 }
                 let rest = if let Some(forwarding) = &arguments_forwarding {
-                    Some(RestParam {
-                        index: forwarding.rest_index,
-                        item_ty: forwarding.item_ty,
-                    })
+                    Some(forwarding.rest_at(0))
                 } else if let Some(rest) = &function.params.rest {
                     let BindingPattern::BindingIdentifier(binding) = &rest.rest.argument else {
                         return Err(SmeltError::unsupported(
@@ -529,6 +536,9 @@ impl ModuleBuilder<'_> {
                     |overload| overload.params.len(),
                 );
 
+                if arguments_forwarding.is_none() {
+                    this.bind_arguments_to_rest(&function.params);
+                }
                 let mut errors = Vec::new();
                 if let Err(error) = this.bind_parameters(bound_params, &mut body) {
                     errors.push(error);
@@ -547,15 +557,6 @@ impl ModuleBuilder<'_> {
                     .generator
                     .then(|| this.initialize_generator_yield_accumulator(function, &mut body));
                 this.fn_ctx.generator = generator_yields;
-                // With the variadic rewrite the whole argument list is the single rest
-                // parameter, so the FIXED arity is zero — that is what tells
-                // `arguments_object_expression` to read the list rather than the declared
-                // parameters.
-                this.fn_ctx.arguments_arity = Some(if arguments_forwarding.is_some() {
-                        0
-                    } else {
-                        function.params.items.len()
-                    });
                 for statement in crate::lowering::hoisting::hoisted_statements(&function_body.statements) {
                     if Self::is_super_call_statement(statement) {
                         continue;

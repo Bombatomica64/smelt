@@ -4,6 +4,7 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::RestParam;
+use crate::lowering::arguments_forwarding::ARGUMENTS_NAME;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::param_prelude::BoundParam;
@@ -325,8 +326,11 @@ impl ModuleBuilder<'_> {
             // cannot carry (see `lowering::arguments_forwarding`). Replace the
             // parameter list with one rest list and re-bind each declared name from
             // it. es-toolkit's `rest`/`ary`/`unary` spec helpers are this shape.
-            let arguments_forwarding =
-                this.arguments_forwarding_params(function, &mut closure_body)?;
+            let mut arguments_forwarding = this.arguments_forwarding_params(
+                function,
+                &mut closure_body,
+                &mut |this, _, param| this.function_parameter_abi(param),
+            )?;
             // `Function.prototype.length` is the SOURCE arity — `fn(a, b, c).length`
             // is `3` — and es-toolkit `rest(func)` reads it to choose its default
             // `start` (`func.length - 1`). The variadic rewrite replaces the
@@ -341,13 +345,25 @@ impl ModuleBuilder<'_> {
             // without it a call that omits a defaulted or optional argument
             // looked short of the declared arity and lost every argument.
             let source_required_params = Some(Self::required_parameter_count(&function.params));
-            if let Some(forwarding) = &arguments_forwarding {
-                closure_params.extend(forwarding.params.iter().cloned());
-                param_tys.extend(forwarding.param_tys.iter().copied());
-                for (name, local) in forwarding.binding_pairs() {
+            if let Some(forwarding) = &mut arguments_forwarding {
+                closure_params.push(forwarding.param.clone());
+                param_tys.push(forwarding.param.ty);
+                let mut names = Vec::new();
+                for param in &function.params.items {
+                    Self::binding_pattern_names(&param.pattern, &mut names);
+                }
+                if let Some(rest) = &function.params.rest {
+                    Self::binding_pattern_names(&rest.rest.argument, &mut names);
+                }
+                for name in names {
+                    saved_locals.push((name.clone(), this.scope.lookup(name.as_str())));
+                    param_names.insert(name);
+                }
+                for (name, local) in std::mem::take(&mut forwarding.bound) {
                     param_names.insert(name.clone());
                     saved_locals.push((name.clone(), this.scope.bind(name, local)));
                 }
+                bound_params.append(&mut forwarding.preludes);
             }
             for (index, param) in
                 function
@@ -419,8 +435,8 @@ impl ModuleBuilder<'_> {
             // `function name(...args) { ... }` is a real local closure (e.g. the
             // curry/curryRight `makeCurry` family), so it must carry rest the same
             // way every other closure form does instead of aborting.
-            let rest_index = if let Some(forwarding) = &arguments_forwarding {
-                Some(forwarding.rest_index)
+            let rest_index = if arguments_forwarding.is_some() {
+                Some(0)
             } else if let Some(rest_param) = &function.params.rest {
                 let BindingPattern::BindingIdentifier(binding) = &rest_param.rest.argument else {
                     return Err(SmeltError::unsupported(
@@ -558,15 +574,10 @@ impl ModuleBuilder<'_> {
                     this.initialize_generator_yield_accumulator(function, &mut closure_body)
                 });
                 this.fn_ctx.generator = generator_yields;
-                // With the variadic rewrite the whole argument list is the single rest
-                // parameter, so the FIXED arity is zero — that is what tells
-                // `arguments_object_expression` to read the list rather than the
-                // declared parameters.
-                this.fn_ctx.arguments_arity = Some(if arguments_forwarding.is_some() {
-                    0
-                } else {
-                    function.params.items.len()
-                });
+                if arguments_forwarding.is_none() {
+                    let previous = this.bind_arguments_to_rest(&function.params);
+                    saved_locals.push((ARGUMENTS_NAME.to_owned(), previous));
+                }
                 // Defaults run first, in callee scope, before any body
                 // statement; each rebinds its parameter name to the applied
                 // local, which the `saved_locals` restore below undoes.
@@ -643,7 +654,9 @@ impl ModuleBuilder<'_> {
                     captures,
                     body: body_id,
                     name: this.closure_name_at(function.span.start),
-                    length: None,
+                    length: Some(smelt_hir::FunctionLength::Declared(
+                        Self::formal_parameters_function_length(&function.params),
+                    )),
                     function_item: None,
                     this_binding: smelt_hir::ClosureThis::Own,
                     span: this.span(function.span.start, function.span.end),
