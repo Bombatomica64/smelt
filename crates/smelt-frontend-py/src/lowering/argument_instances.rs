@@ -27,7 +27,8 @@ enum AbstractCollection {
     Members,
     /// A `dict`.
     Mapping,
-    /// None: the annotation says nothing about the items.
+    /// None: the annotation says nothing about the items, nor what the value is.
+    /// It is any value (`object`) where no call says.
     Opaque,
 }
 
@@ -122,23 +123,20 @@ impl ModuleBuilder<'_> {
         let Some(collection) = self.abstract_collection_of(named) else {
             return Ok(None);
         };
+        if collection == AbstractCollection::Opaque {
+            return Ok(Some(self.intern_type(Type::PyValue)));
+        }
         let span = self.span(annotation.range());
-        let Some(items) = arguments.filter(|_| collection != AbstractCollection::Opaque) else {
-            let name = expr_type_name(named).unwrap_or_default();
-            let message = if collection == AbstractCollection::Opaque {
-                format!("`{name}` says nothing about the value: only a parameter of a function that is called by name can have this type")
-            } else {
-                format!("`{name}` needs its type arguments in an annotation, e.g. `{name}[int]`")
-            };
-            return Err(SmeltError::unsupported(span, message));
-        };
+        // Without its arguments it is one of any values.
+        let any = self.intern_type(Type::PyValue);
+        let mut item = |items: Option<&Expr>| items.map_or(Ok(any), |written| self.annotation_to_hir(written));
         let container = match collection {
-            AbstractCollection::Mapping => {
-                let (key, value) = two_type_args(items, span)?;
-                Type::Dict(self.annotation_to_hir(key)?, self.annotation_to_hir(value)?)
-            }
-            AbstractCollection::Members => Type::Set(self.annotation_to_hir(items)?),
-            AbstractCollection::Items | AbstractCollection::Opaque => Type::List(self.annotation_to_hir(items)?),
+            AbstractCollection::Mapping => match arguments.map(|both| two_type_args(both, span)).transpose()? {
+                Some((key, value)) => Type::Dict(item(Some(key))?, item(Some(value))?),
+                None => Type::Dict(any, any),
+            },
+            AbstractCollection::Members => Type::Set(item(arguments)?),
+            AbstractCollection::Items | AbstractCollection::Opaque => Type::List(item(arguments)?),
         };
         let ty = self.intern_type(container);
         self.abstract_containers.insert(ty);
@@ -371,6 +369,18 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Whether `annotation` says of the value, or of a part of it, only what a
+    /// call can: `Sized`, `list[Hashable]`, a `Sequence` without its items.
+    fn is_opaque(&self, annotation: &Expr) -> bool {
+        let applied = std::cell::RefCell::new(Vec::new());
+        ruff_python_ast::helpers::any_over_expr(annotation, |part| {
+            if let Expr::Subscript(subscript) = part {
+                applied.borrow_mut().push(subscript.value.range());
+            }
+            self.abstract_collection_of(part).is_some_and(|collection| collection == AbstractCollection::Opaque || !applied.borrow().contains(&part.range()))
+        })
+    }
+
     /// Whether `annotation` accepts values of several Rust types: it names an
     /// abstract collection, or a generic class, whose argument may be a
     /// subclass of the one written.
@@ -432,7 +442,8 @@ impl ModuleBuilder<'_> {
         let runs_per_call = self.needs_copies(function.name.as_str());
         self.with_type_params(params.clone(), |this| {
             for argument in &mut given {
-                argument.declared = this.annotation_to_hir(&argument.annotation).ok().filter(|_| !is_class_annotation(&argument.annotation));
+                let is_told_by_call = is_class_annotation(&argument.annotation) || this.is_opaque(&argument.annotation);
+                argument.declared = this.annotation_to_hir(&argument.annotation).ok().filter(|_| !is_told_by_call);
             }
         });
         let mut solution = CallSolution::default();

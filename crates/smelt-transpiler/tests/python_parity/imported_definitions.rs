@@ -63,19 +63,19 @@ fn a_function_no_module_calls_is_reported() -> TestResult {
     fs::write(root.join("Smelt.toml"), MANIFEST)?;
     fs::write(
         root.join("src/lib.py"),
-        "from collections.abc import Sized\n\n\ndef size(x: Sized) -> int:\n    return len(x)\n",
+        "class Item:\n    def __init__(self, n: int) -> None:\n        self.n = n\n\n\ndef made(of: type[Item]) -> int:\n    return of(3).n\n",
     )?;
     fs::write(root.join("src/main.py"), "import lib\n\nprint(1)\n")?;
     let reported = smelt_in(root, &["build"])
         .err()
         .map_or_else(String::new, |error| error.to_string());
     ensure(
-        reported.contains("lib.py:4:13"),
-        format!("`size` is not reported where it is written: {reported}"),
+        reported.contains("lib.py:7:12"),
+        format!("`made` is not reported where it is written: {reported}"),
     )?;
     fs::write(
         root.join("src/main.py"),
-        "import lib\n\nprint(lib.size([1]))\n",
+        "from lib import Item, made\n\nprint(made(Item))\n",
     )?;
     smelt_in(root, &["build"]).map(|_| ())
 }

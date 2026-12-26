@@ -18,6 +18,34 @@ fn abstract_collection_parameters() -> TestResult {
     verified_program("abstract_collection_parameters").map(|_| ())
 }
 
+/// `Hashable` and `Sized` where no call says what the value is: a function
+/// nothing calls, an attribute, an item of a list, a key, a result, a callback's
+/// parameter. They were refused there. `len`, `hash` and `==` ask the value.
+///
+/// Types: a call still makes a copy for the type it passes.
+#[test]
+fn values_only_known_to_be_hashable_or_sized() -> TestResult {
+    let program = verified_program("hashable_and_sized_values")?;
+    for signature in [
+        "fn no_call_len(x: SmeltPyValue)",
+        "fn size_str(x: String) -> SmeltPyInt",
+        "fn size_shelf(x: Shelf) -> SmeltPyInt",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("the program has no `{signature}`"),
+        )?;
+    }
+    Ok(())
+}
+
+/// `Sequence`, `Iterable`, `Mapping` and `Collection` written without what they
+/// hold are collections of any values. They were refused where no call says.
+#[test]
+fn collections_of_any_values() -> TestResult {
+    verified_program("collections_of_any_values").map(|_| ())
+}
+
 /// Behaviour, against `CPython`: the builtins and list methods that take any
 /// iterable, over tuples, text, dicts, sets and generators.
 ///
