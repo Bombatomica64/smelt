@@ -2,18 +2,18 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 39522,
-      "generic": 883,
+      "concrete": 39768,
+      "generic": 902,
       "erased": 816
     },
     "reads": {
-      "concrete": 3342,
-      "generic": 116,
+      "concrete": 3347,
+      "generic": 117,
       "erased": 35
     },
     "calls": {
-      "concrete": 10187,
-      "generic": 133,
+      "concrete": 10274,
+      "generic": 136,
       "erased": 138
     }
   },
@@ -1920,6 +1920,23 @@
       "calls": {
         "concrete": 74,
         "generic": 10,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/generic_argument_order.py": {
+      "values": {
+        "concrete": 246,
+        "generic": 19,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 5,
+        "generic": 1,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 87,
+        "generic": 3,
         "erased": 0
       }
     },

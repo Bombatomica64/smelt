@@ -63,3 +63,21 @@ fn slots_and_joins() -> TestResult {
 fn aliases_and_classes() -> TestResult {
     typed_program("generic_aliases_and_classes", &[])
 }
+
+/// A `partial` holds the variables it names, and every argument of a generic
+/// call is evaluated once, in the order written.
+///
+/// Behaviour, against `CPython`: a local and a module variable bound again
+/// between the `partial` and its call, or by a later argument of the same
+/// call; a keyword value that the partial's own call changes, with the
+/// keyword given again; a tuple unpacked before an argument that rebinds it; a
+/// narrowed variable that a later argument clears; the receiver of a method
+/// passed as a value.
+///
+/// Planted defects (2026-12-26, restored after): a partial keeping the name of
+/// a variable, and a held keyword value read after the call's own arguments,
+/// each fail this test.
+#[test]
+fn generic_argument_order() -> TestResult {
+    typed_program("generic_argument_order", &[])
+}

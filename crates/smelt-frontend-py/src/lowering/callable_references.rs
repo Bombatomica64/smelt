@@ -61,7 +61,7 @@ impl ModuleBuilder<'_> {
                 Self::reference_lambda(&format!("lambda {list}: {spelled}({list})"), name.range, takes)
             }
             Expr::Attribute(attr) => self.member_reference(attr, &params, body),
-            Expr::Call(call) if self.qualified_callee(call).as_deref() == Some(FUNCTOOLS_PARTIAL) => Self::partial_reference(call, &params),
+            Expr::Call(call) if self.qualified_callee(call).as_deref() == Some(FUNCTOOLS_PARTIAL) => self.partial_reference(call, &params),
             _ => None,
         }
     }
@@ -76,8 +76,9 @@ impl ModuleBuilder<'_> {
     }
 
     /// `partial(f, 1, k=2)` as `lambda a, h0=f, h1=1, h2=2: h0(h1, a, k=h2)`.
-    /// A name stays in the call, where it may be a generic function.
-    fn partial_reference(call: &ruff_python_ast::ExprCall, params: &[String]) -> Option<CallableReference> {
+    /// The name of a function or class stays in the call, where it may be a
+    /// generic function; a variable is held, as it may be bound again.
+    fn partial_reference(&self, call: &ruff_python_ast::ExprCall, params: &[String]) -> Option<CallableReference> {
         if call.arguments.args.iter().any(Expr::is_starred_expr) || call.arguments.keywords.iter().any(|keyword| keyword.arg.is_none()) {
             return None;
         }
@@ -88,7 +89,7 @@ impl ModuleBuilder<'_> {
             format!("__smelt_held_{}", held.len())
         };
         let callee = match function {
-            Expr::Name(name) => name.id.to_string(),
+            Expr::Name(name) if !self.is_variable(name.id.as_str()) => name.id.to_string(),
             other => slot_of(other),
         };
         let mut passed = bound.iter().map(&mut slot_of).chain(params.iter().cloned()).collect::<Vec<_>>();
@@ -106,6 +107,11 @@ impl ModuleBuilder<'_> {
             }
         }
         Some(reference)
+    }
+
+    /// Whether `name` is a local or a module variable.
+    fn is_variable(&self, name: &str) -> bool {
+        self.scope.locals.contains_key(name) || self.items.get(name).is_some_and(|item| matches!(self.item_ref(*item), Item::Const(_) | Item::MutableGlobal(_)))
     }
 
     /// [`Self::callable_reference`] for `owner.member`.
@@ -218,23 +224,54 @@ impl ModuleBuilder<'_> {
     }
 
     /// `partial(f, 1, k=2)(x)`, called where it is made: `f(1, x, k=2)`. A
-    /// keyword value that running it before `x` could tell stays a partial.
+    /// keyword value is evaluated before `x`, as the partial does.
     fn called_partial(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body, type_hint: Option<TypeId>) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         let Expr::Call(made) = call.func.as_ref() else {
             return Ok(None);
         };
         let is_partial = self.qualified_callee(made).as_deref() == Some(FUNCTOOLS_PARTIAL);
-        let is_settled = made.arguments.keywords.iter().all(|keyword| keyword.value.is_literal_expr() || keyword.value.is_name_expr());
-        let Some((function, bound)) = made.arguments.args.split_first().filter(|_| is_partial && is_settled) else {
+        let Some((function, bound)) = made.arguments.args.split_first().filter(|_| is_partial) else {
             return Ok(None);
         };
         let mut direct = call.clone();
         *direct.func = function.clone();
         direct.arguments.args = bound.iter().chain(&call.arguments.args).cloned().collect();
+        let mut keywords = made.arguments.keywords.to_vec();
+        let given = bound.iter().chain(&call.arguments.args).chain(call.arguments.keywords.iter().map(|keyword| &keyword.value));
+        let runs_nothing = given.into_iter().all(|value| value.is_literal_expr() || value.is_name_expr());
+        let is_settled = keywords.iter().all(|keyword| keyword.value.is_literal_expr() || runs_nothing && keyword.value.is_name_expr());
+        let held = if is_settled {
+            None
+        } else {
+            let block = body.push_block(self.span(call.range()));
+            for value in direct.arguments.args.iter_mut().take(bound.len()).chain(keywords.iter_mut().map(|keyword| &mut keyword.value)) {
+                self.hold_argument(value, block, body)?;
+            }
+            Some(block)
+        };
         // A keyword of the call replaces the one the partial holds.
-        let kept = made.arguments.keywords.iter().filter(|held| !call.arguments.keywords.iter().any(|given| given.arg == held.arg));
-        direct.arguments.keywords = kept.chain(&call.arguments.keywords).cloned().collect();
-        self.call_expression_with_hint(&direct, body, type_hint).map(Some)
+        let given_names = call.arguments.keywords.iter().filter_map(|keyword| keyword.arg.as_deref()).collect::<HashSet<_>>();
+        keywords.retain(|kept| kept.arg.as_deref().is_none_or(|name| !given_names.contains(name)));
+        direct.arguments.keywords = keywords.into_iter().chain(call.arguments.keywords.iter().cloned()).collect();
+        let result = self.call_expression_with_hint(&direct, body, type_hint)?;
+        Self::block_result(held, result, body).map(Some)
+    }
+
+    /// Evaluate the argument `value` in `block` and make it the local that
+    /// holds the result. A literal and a lambda give the same value later.
+    fn hold_argument(&mut self, value: &mut Expr, block: smelt_hir::BlockId, body: &mut Body) -> Result<(), SmeltError> {
+        if value.is_literal_expr() || value.is_lambda_expr() {
+            return Ok(());
+        }
+        let held = self.expression(value, body)?;
+        let (ty, span) = (Self::expr_ty(body, held), Self::expr_span(body, held));
+        let local = body.push_local(LocalDecl { name: None, ty, mutable: false, span });
+        let pat = body.push_pattern(HirPattern::Binding(local));
+        body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(held) });
+        let name = format!("__smelt_held_{}", local.0);
+        self.scope.locals.insert(name.clone(), local);
+        *value = name_expr(&name, value.range());
+        Ok(())
     }
 
     /// What the method `member` of an instance of type `receiver` takes, when
