@@ -62,28 +62,23 @@ fn decorator_types<'a>(expr: &Expr, functions: &'a ModuleFunctions) -> Option<(&
         Expr::Name(name) => functions.get(name.id.as_str()).map(std::rc::Rc::as_ref).filter(|function| !function.is_async && function.decorator_list.is_empty()),
         _ => None,
     };
-    match expr {
-        Expr::Call(call) => {
-            let factory = named(&call.func)?;
-            let (takes, answers) = callable_parts(factory.returns.as_deref()?)?;
-            match takes {
-                Expr::List(list) => match list.elts.as_slice() {
-                    [only] => Some((factory, only, answers)),
-                    _ => None,
-                },
-                _ => None,
-            }
-        }
-        _ => {
-            let decorator = named(expr)?;
-            let mut params = decorator.parameters.iter_non_variadic_params();
-            let first = params.next()?;
-            if params.any(|param| param.default.is_none()) {
-                return None;
-            }
-            Some((decorator, first.parameter.annotation.as_deref()?, decorator.returns.as_deref()?))
-        }
+    if let Expr::Call(call) = expr {
+        let factory = named(&call.func)?;
+        let (Expr::List(list), answers) = callable_parts(factory.returns.as_deref()?)? else {
+            return None;
+        };
+        return match list.elts.as_slice() {
+            [only] => Some((factory, only, answers)),
+            _ => None,
+        };
     }
+    let decorator = named(expr)?;
+    let mut params = decorator.parameters.iter_non_variadic_params();
+    let first = params.next()?;
+    if params.any(|param| param.default.is_none()) {
+        return None;
+    }
+    Some((decorator, first.parameter.annotation.as_deref()?, decorator.returns.as_deref()?))
 }
 
 /// Whether every decorator of `function` is one the program types, so that the
@@ -114,15 +109,14 @@ impl DecoratedSignature {
             return Some(self);
         }
         let (given, _) = callable_parts(takes)?;
-        let (taken, result) = callable_parts(answers)?;
+        let (listed, result) = callable_parts(answers)?;
         let types = self.types_for(takes, given)?;
         let mut returns = result.clone();
         types.visit_expr(&mut returns);
-        let (returns, is_async) = match awaited_annotation(&returns) {
-            Some(inner) => (inner.clone(), true),
-            None => (returns, false),
-        };
-        let parameters = match taken {
+        let awaited = awaited_annotation(&returns).cloned();
+        let is_async = awaited.is_some();
+        let returns = awaited.unwrap_or(returns);
+        let parameters = match listed {
             Expr::List(list) => {
                 let named = list.elts.iter().enumerate().map(|(index, ty)| {
                     let mut annotation = ty.clone();
@@ -321,8 +315,8 @@ fn decorators_applied(function: &StmtFunctionDef, inner: Expr) -> Expr {
     function.decorator_list.iter().rev().fold(inner, |value, decorator| {
         let mut call = synthesized_expression("f(x)", decorator.expression.range());
         if let Some(Expr::Call(applied)) = call.as_mut() {
-            applied.func = Box::new(decorator.expression.clone());
-            applied.arguments.args = [value].into_iter().collect();
+            *applied.func = decorator.expression.clone();
+            applied.arguments.args = std::iter::once(value).collect();
         }
         call.unwrap_or_else(|| decorator.expression.clone())
     })
@@ -341,7 +335,7 @@ fn decorated_assignment(function: &StmtFunctionDef) -> Vec<Stmt> {
     let undecorated = undecorated_function(function);
     let mut stmts = synthesized_statements(&format!("{} = None", function.name), function.range);
     if let [Stmt::Assign(assign)] = stmts.as_mut_slice() {
-        assign.value = Box::new(decorators_applied(function, name_expr(undecorated.name.as_str(), function.range)));
+        *assign.value = decorators_applied(function, name_expr(undecorated.name.as_str(), function.range));
     }
     stmts.insert(0, Stmt::FunctionDef(undecorated));
     stmts
@@ -422,7 +416,7 @@ impl ModuleBuilder<'_> {
             last.annotate(&mut assign.annotation);
             forward.range = function.range;
             forward.name.range = function.name.range;
-            forward.parameters = Box::new(last.parameters.clone());
+            *forward.parameters = last.parameters.clone();
             forward.returns = Some(Box::new(last.returns.clone()));
             if let Some(Stmt::Return(returned)) = forward.body.first_mut() {
                 let call = match returned.value.as_deref_mut() {
@@ -452,7 +446,7 @@ impl DecoratedSignature {
         let wrapped = |name: &str, inner: Expr| {
             let mut made = synthesized_expression(&format!("{name}[x]"), range);
             if let Some(Expr::Subscript(outer)) = made.as_mut() {
-                outer.slice = Box::new(inner);
+                *outer.slice = inner;
             }
             made
         };
@@ -474,7 +468,7 @@ impl DecoratedSignature {
             takes.extend(keyed);
         }
         if let [Expr::List(list), result] = tuple.elts.as_mut_slice() {
-            list.elts = takes.into_iter().collect();
+            list.elts = takes;
             *result = if self.is_async { wrapped(SYNTHESIZED_AWAITABLE, self.returns.clone()).unwrap_or_else(|| self.returns.clone()) } else { self.returns.clone() };
         }
     }

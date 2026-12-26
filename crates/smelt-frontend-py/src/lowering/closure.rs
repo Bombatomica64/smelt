@@ -418,8 +418,8 @@ impl ModuleBuilder<'_> {
     /// the closure captures too.
     fn captured_callbacks(&mut self, captures: &mut Vec<ClosureCapture>, closure_body: &mut Body, body: &Body) -> HashMap<String, LocalCallback> {
         let mut callbacks = self.scope.local_callbacks.clone();
-        let captured = captures.iter().filter_map(|capture| self.ctx.krate.symbols.get(capture.symbol)).map(str::to_owned).collect::<HashSet<_>>();
-        callbacks.retain(|name, _| captured.contains(name));
+        let kept = captures.iter().filter_map(|capture| self.ctx.krate.symbols.get(capture.symbol)).map(str::to_owned).collect::<HashSet<_>>();
+        callbacks.retain(|name, _| kept.contains(name));
         for default in callbacks.values_mut().flat_map(|callback| &mut callback.defaults) {
             let Some(value) = default.and_then(|id| body.exprs.get(usize::try_from(id.0).ok()?)).cloned() else {
                 continue;

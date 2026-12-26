@@ -106,7 +106,7 @@ impl InstanceNames<'_> {
             }
             _ => return None,
         };
-        Some(Expr::List(ruff_python_ast::ExprList { node_index: ruff_python_ast::AtomicNodeIndex::NONE, range, elts: elts.into(), ctx: ruff_python_ast::ExprContext::Load }))
+        Some(Expr::List(ruff_python_ast::ExprList { node_index: ruff_python_ast::AtomicNodeIndex::NONE, range, elts, ctx: ruff_python_ast::ExprContext::Load }))
     }
 
     /// Replace `*args: P.args, **kwargs: P.kwargs` by the parameters `P` is.
@@ -272,14 +272,14 @@ impl ModuleBuilder<'_> {
             };
             let params = self.function_type_param_names(&function);
             let open = params.iter().map(String::as_str).filter(|param| !function.parameters.iter().filter_map(|given| given.annotation()).any(|annotation| mentions_one_of(annotation, [*param]))).collect::<Vec<_>>();
-            let Expr::List(taken) = takes else {
+            let Expr::List(listed) = takes else {
                 return Ok(None);
             };
             if !mentions_one_of(takes, open.iter().copied()) {
                 return Ok(None);
             }
             let mut solution = CallSolution::default();
-            for (annotation, arg) in taken.elts.iter().zip(rewritten.arguments.args.iter_mut()) {
+            for (annotation, arg) in listed.elts.iter().zip(rewritten.arguments.args.iter_mut()) {
                 self.solve_from(annotation, arg, (&function, &open), &mut solution, (held, block, body))?;
             }
             let name = self.function_instance(&function, &solution)?;
@@ -363,21 +363,20 @@ impl ModuleBuilder<'_> {
         if is_known || !mentions_one_of(annotation, open.iter().copied()) {
             return Ok(());
         }
-        let (given, ty) = match self.named_callable(arg, body) {
-            Some(found) => found,
-            None => {
-                let value = self.expression(arg, body)?;
-                let ty = Self::expr_ty(body, value);
-                let span = Self::expr_span(body, value);
-                let local = body.push_local(LocalDecl { name: None, ty, mutable: false, span });
-                let pat = body.push_pattern(HirPattern::Binding(local));
-                body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
-                let name = format!("__smelt_held_{}", local.0);
-                self.scope.locals.insert(name.clone(), local);
-                *arg = name_expr(&name, arg.range());
-                held.push(name);
-                (self.packed_of(ty, &[], None), ty)
-            }
+        let (given, ty) = if let Some(found) = self.named_callable(arg, body) {
+            found
+        } else {
+            let value = self.expression(arg, body)?;
+            let ty = Self::expr_ty(body, value);
+            let span = Self::expr_span(body, value);
+            let local = body.push_local(LocalDecl { name: None, ty, mutable: false, span });
+            let pat = body.push_pattern(HirPattern::Binding(local));
+            body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
+            let name = format!("__smelt_held_{}", local.0);
+            self.scope.locals.insert(name.clone(), local);
+            *arg = name_expr(&name, arg.range());
+            held.push(name);
+            (self.packed_of(ty, &[], None), ty)
         };
         let spec = self.param_spec_of(function);
         self.unify_annotation(annotation, (ty, given), (spec.as_deref(), open), solution);
@@ -515,8 +514,8 @@ impl ModuleBuilder<'_> {
         let added = free.into_iter().filter(|name| !own.iter().any(|param| param.name().as_str() == name)).collect::<Vec<_>>();
         let declared = synthesized_statements(&format!("def f[{}](): pass", added.join(", ")), instance.range).pop();
         let extra = match declared {
-            Some(Stmt::FunctionDef(function)) => function.type_params.map(|params| params.type_params).unwrap_or_default(),
-            _ => Default::default(),
+            Some(Stmt::FunctionDef(function)) => function.type_params.map_or_else(Vec::new, |params| params.type_params.into_iter().collect()),
+            _ => Vec::new(),
         };
         let all = own.into_iter().chain(extra).collect::<Vec<_>>();
         instance.type_params = (!all.is_empty()).then(|| {

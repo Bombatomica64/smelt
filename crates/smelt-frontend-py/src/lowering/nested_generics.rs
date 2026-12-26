@@ -159,7 +159,7 @@ impl NestedGenerics<'_> {
         let leading = captured.into_iter().map(|parameter| ruff_python_ast::ParameterWithDefault { range: parameter.range, node_index: ruff_python_ast::AtomicNodeIndex::NONE, parameter, default: None });
         *list = leading.chain(std::mem::take(list)).collect();
         if !params.is_empty() {
-            let own = inner.type_params.take().map(|own| own.type_params).unwrap_or_default();
+            let own = inner.type_params.take().map_or_else(Vec::new, |own| own.type_params.into_iter().collect());
             let type_params = params.into_iter().chain(own).collect();
             inner.type_params = Some(Box::new(ruff_python_ast::TypeParams { range: inner.range, node_index: ruff_python_ast::AtomicNodeIndex::NONE, type_params }));
         }

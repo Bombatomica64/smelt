@@ -79,7 +79,7 @@ impl ruff_python_ast::visitor::transformer::Transformer for SpecClasses<'_> {
                 };
                 for item in items {
                     if let Expr::List(list) = item
-                        && let Some(tuple) = tuple_annotation(list.elts.to_vec(), list.range)
+                        && let Some(tuple) = tuple_annotation(list.elts.clone(), list.range)
                     {
                         *item = tuple;
                     }
@@ -125,7 +125,7 @@ impl SpecClasses<'_> {
         };
         let mut list = synthesized_expression("[x]", written.range())?;
         if let Expr::List(made) = &mut list {
-            made.elts = elts.into();
+            made.elts = elts;
         }
         Some(list)
     }
@@ -189,7 +189,7 @@ impl ModuleBuilder<'_> {
     /// `call` of a member whose last parameter takes the tuple of a
     /// `ParamSpec`'s arguments, with that tuple made. `types` are those of the
     /// parameters.
-    fn packed_member_call(&mut self, call: &ruff_python_ast::ExprCall, names: &[String], types: &[TypeId]) -> Result<Option<ruff_python_ast::ExprCall>, SmeltError> {
+    fn packed_member_call(&self, call: &ruff_python_ast::ExprCall, names: &[String], types: &[TypeId]) -> Result<Option<ruff_python_ast::ExprCall>, SmeltError> {
         if !names.last().is_some_and(|name| name.starts_with(PACKED_TUPLE)) {
             return Ok(None);
         }
@@ -235,8 +235,8 @@ impl ModuleBuilder<'_> {
             _ => return None,
         };
         let own = (0..leading.len()).map(|index| format!("__smelt_leading_{index}")).collect::<Vec<_>>();
-        let passed = |count: usize| own.iter().cloned().chain((0..count).map(|index| format!("__smelt_arguments[{index}]"))).collect::<Vec<_>>().join(", ");
-        let list = own.iter().map(|name| format!("{name}, ")).collect::<String>();
+        let items_of = |count: usize| own.iter().cloned().chain((0..count).map(|index| format!("__smelt_arguments[{index}]"))).collect::<Vec<_>>().join(", ");
+        let head = own.iter().flat_map(|name| [name.as_str(), ", "]).collect::<String>();
         let Some((given, _)) = self.named_callable(arg, body) else {
             // A lambda or a builtin takes what the class already says.
             let count = known?.len();
@@ -245,7 +245,7 @@ impl ModuleBuilder<'_> {
                 _ => self.callable_reference(arg, leading.len() + count, body)?.lambda,
             };
             let received = leading.into_iter().chain(std::iter::once(last)).collect();
-            let mut reference = Self::reference_lambda(&format!("lambda {list}__smelt_arguments: f({})", passed(count)), arg.range(), Some(received))?;
+            let mut reference = Self::reference_lambda(&format!("lambda {head}__smelt_arguments: f({})", items_of(count)), arg.range(), Some(received))?;
             if let Expr::Call(call) = reference.lambda.body.as_mut() {
                 *call.func = Expr::Lambda(called);
             }
@@ -257,7 +257,7 @@ impl ModuleBuilder<'_> {
         let (first, rest) = types.split_at(leading.len());
         let tuple = if known.is_some() { last } else { self.intern_type(Type::Tuple(rest.to_vec())) };
         let received = first.iter().copied().chain(std::iter::once(tuple)).collect();
-        let mut reference = Self::reference_lambda(&format!("lambda {list}__smelt_arguments, __smelt_held=None: __smelt_held({})", passed(count)), arg.range(), Some(received))?;
+        let mut reference = Self::reference_lambda(&format!("lambda {head}__smelt_arguments, __smelt_held=None: __smelt_held({})", items_of(count)), arg.range(), Some(received))?;
         reference.lambda.parameters.as_mut()?.args.last_mut()?.default = Some(Box::new(arg.clone()));
         Some(reference)
     }
