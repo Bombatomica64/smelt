@@ -14,8 +14,14 @@ const DECLARATIONS: &str = "interface Point { x: number }\n\
 /// inside a function that declares `T`.
 #[track_caller]
 fn decided(source: &str, target: &str) -> (String, String, String) {
+    decided_beside("", source, target)
+}
+
+/// [`decided`] in a program that also has the declarations `beside`.
+#[track_caller]
+fn decided_beside(beside: &str, source: &str, target: &str) -> (String, String, String) {
     let program = format!(
-        "{DECLARATIONS}export function f<T>(a: {source}, b: {target}, t: T): T {{ return t; }}"
+        "{DECLARATIONS}{beside}export function f<T>(a: {source}, b: {target}, t: T): T {{ return t; }}"
     );
     let mut ctx = HirCtx::new();
     if let Err(error) = to_hir(&program, FileId(0), &mut ctx) {
@@ -60,12 +66,26 @@ fn decided(source: &str, target: &str) -> (String, String, String) {
     }
 }
 
-/// Each row is a source, a target and the conversion between them.
+/// Each row is a source, a target and how the conversion between them starts.
 #[track_caller]
 fn assert_conversions(rows: &[(&str, &str, &str)]) {
+    assert_conversions_beside("", rows);
+}
+
+/// [`assert_conversions`] in a program that also has the declarations `beside`.
+#[track_caller]
+fn assert_conversions_beside(beside: &str, rows: &[(&str, &str, &str)]) {
     let found: Vec<_> = rows
         .iter()
-        .map(|(source, target, _)| (*source, *target, decided(source, target).2))
+        .map(|(source, target, how)| {
+            let conversion = decided_beside(beside, source, target).2;
+            let shown = if conversion.starts_with(how) {
+                (*how).to_owned()
+            } else {
+                conversion
+            };
+            (*source, *target, shown)
+        })
         .collect();
     let wanted: Vec<_> = rows
         .iter()
@@ -111,7 +131,7 @@ fn a_scalar_conversion_is_decided_by_its_types() {
         ("number", "string", "Number(Printed { js: true })"),
         ("boolean", "string", "Number(Printed { js: true })"),
         ("string | number | symbol", "string", "KeyOfUnion"),
-        ("string | number", "string", "Undecided(Union)"),
+        ("string | number", "string", "Union(OutOf(Arms("),
     ]);
 }
 
@@ -122,8 +142,8 @@ fn a_value_at_a_boolean_is_its_truthiness_but_an_erased_one_is_not() {
         ("string | number", "boolean", "Truth"),
         ("number[]", "boolean", "Truth"),
         ("boolean", "boolean", "Same"),
-        ("unknown", "boolean", "Undecided(Structure)"),
-        ("T", "boolean", "Undecided(Structure)"),
+        ("unknown", "boolean", "Recover"),
+        ("T", "boolean", "Recover"),
     ]);
 }
 
@@ -134,7 +154,7 @@ fn a_type_parameter_is_present_in_each_absence_around_it() {
         ("T", "T | undefined", "Present { layers: 1 }"),
         ("T", "T | null", "Present { layers: 1 }"),
         ("T", "T | null | undefined", "Present { layers: 2 }"),
-        ("number", "number | undefined", "Undecided(Structure)"),
+        ("number", "number | undefined", "Optional(Present)"),
     ]);
 }
 
@@ -150,8 +170,132 @@ fn a_function_is_converted_by_the_shape_wanted() {
             "Callable | undefined",
             "Undecided(CallableInterface)",
         ),
-        (typed, "Point", "Undecided(Structure)"),
+        (typed, "Point", "Undecided(FunctionObject)"),
         ("Point", "Record<string, number>", "Undecided(RecordAsDict)"),
-        ("RegExpMatchArray", "string[]", "Undecided(MatchView)"),
+    ]);
+}
+
+#[test]
+fn a_list_is_the_same_one_where_the_program_could_tell_a_copy() {
+    // A write to one of the two lists is read back through the other.
+    let shares = "export function shares(own: number[]): number {\n\
+        const seen: unknown[] = own; seen.push(1); return own.length;\n}\n";
+    assert_conversions_beside(
+        shares,
+        &[
+            ("number[]", "unknown[]", "Container(List(LinkedToErased))"),
+            ("T[]", "unknown[]", "Container(List(LinkedToErased))"),
+            ("T[][]", "unknown[]", "Container(List(LinkedToErased))"),
+            ("unknown[]", "number[]", "Container(List(LinkedFromErased))"),
+            ("unknown[]", "T[]", "Container(List(LinkedFromErased))"),
+            (
+                "number[]",
+                "(number | undefined)[]",
+                "Container(List(Copied))",
+            ),
+        ],
+    );
+}
+
+#[test]
+fn a_container_is_converted_by_its_kind() {
+    assert_conversions(&[
+        // Nothing in this program writes to a list it sees under two types.
+        ("number[]", "unknown[]", "Container(List(Copied))"),
+        ("unknown[]", "T[]", "Container(List(Copied))"),
+        (
+            "number[]",
+            "(number | undefined)[]",
+            "Container(List(Copied))",
+        ),
+        ("Set<T>", "Set<unknown>", "Container(Set)"),
+        ("[T, number]", "[unknown, number]", "Container(Tuple)"),
+        ("[number, number]", "number[]", "Container(TupleToList)"),
+        ("number[]", "[number, number]", "Container(ListToTuple)"),
+        ("Promise<T>", "Promise<unknown>", "Container(Future)"),
+        // The rules of records decide it, which are still to move.
+        (
+            "Record<string, T>",
+            "Record<string, unknown>",
+            "Undecided(Record)",
+        ),
+    ]);
+}
+
+#[test]
+fn a_value_is_erased_only_where_it_is_not_already() {
+    assert_conversions(&[
+        ("number", "unknown", "Erase"),
+        ("T", "unknown", "Erase"),
+        ("T[]", "unknown", "Erase"),
+        // An `any` parameter is a type parameter of its own.
+        ("any", "unknown", "Erase"),
+        ("unknown", "unknown", "Same"),
+        ("unknown", "T", "Recover"),
+        ("unknown", "number[]", "Recover"),
+        ("undefined", "number | undefined", "Absent(Undefined)"),
+        ("null", "number | null", "Absent(Null)"),
+        ("string", "RegExp", "Host(RegExpOfText)"),
+        ("RegExpMatchArray", "string[]", "Host(MatchGroups)"),
+    ]);
+}
+
+#[test]
+fn an_absent_value_keeps_its_layer() {
+    assert_conversions(&[
+        ("number | undefined", "number", "Optional(Unwrapped)"),
+        (
+            "number | undefined",
+            "string",
+            "Optional(UnwrappedConverted)",
+        ),
+        ("number | undefined", "unknown", "Erase"),
+        (
+            "number | undefined",
+            "number | null | undefined",
+            "Optional(IntoOuter)",
+        ),
+        (
+            "number | null",
+            "number | null | undefined",
+            "Optional(IntoInner)",
+        ),
+        (
+            "number | null | undefined",
+            "number | undefined",
+            "Optional(OneLayer)",
+        ),
+        (
+            "number | null | undefined",
+            "number",
+            "Optional(NarrowedOfBoth",
+        ),
+        ("unknown", "number | null | undefined", "Recover"),
+        ("T", "unknown | undefined", "Optional(PresentConverted)"),
+    ]);
+}
+
+#[test]
+fn a_union_takes_each_arm_to_its_own() {
+    assert_conversions(&[
+        ("number", "string | number", "Union(Into(Arm"),
+        ("unknown", "string | number", "Union(Into(OfErased"),
+        (
+            "string | number",
+            "string | number | boolean",
+            "Union(OutOf(Arms(",
+        ),
+        ("string | number", "unknown", "Erase"),
+        // An optional of a wider union: no arm goes through the erased value.
+        (
+            "string | number",
+            "string | number | boolean | undefined",
+            "Optional(PresentConverted)",
+        ),
+        (
+            "string | number",
+            "string | number | undefined",
+            "Present { layers: 1 }",
+        ),
     ]);
 }

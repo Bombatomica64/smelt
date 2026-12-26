@@ -58,7 +58,7 @@ use smelt_mir::{
     Terminator,
 };
 
-use crate::classify::{SlotOwner, for_each_operand_flow};
+use crate::classify::for_each_operand_flow;
 use crate::generic_bindings::{
     CalleeTypeParamBindings, TypeParamBinding, collect_bindings_from_types_in_scope, injects,
     operand_type_in, substituted_type_id_interning, type_param_occurs,
@@ -383,7 +383,7 @@ fn destinations(mir: &Mir, body: MirBody<'_>, return_ty: TypeId) -> HashMap<Loca
         return_ty,
         true,
         |operand, slot, owner| {
-            if owner != SlotOwner::Declaration || !spells_a_param(mir, slot) {
+            if !owner.is_declaration() || !spells_a_param(mir, slot) {
                 hand(operand, slot);
             }
         },

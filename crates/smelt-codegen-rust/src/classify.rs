@@ -1403,6 +1403,17 @@ pub(crate) enum SlotOwner {
     /// The declaration's that holds the slot: a callee's parameter, a record's
     /// field. The use may have them at other types.
     Declaration,
+    /// The declaration's, at the types this instance has them: a field of a
+    /// value of this type, a parameter of its constructor or of a method on it.
+    Instance(smelt_hir::TypeId),
+}
+
+impl SlotOwner {
+    /// Whether the slot spells the type parameters of a declaration, not those
+    /// of the body.
+    pub(crate) const fn is_declaration(self) -> bool {
+        matches!(self, Self::Declaration | Self::Instance(_))
+    }
 }
 
 /// The type of what `place` holds: a local, a record's field or a container's
@@ -1543,6 +1554,7 @@ fn for_each_stored_operand(
     hand: &mut impl FnMut(&Operand, smelt_hir::TypeId, SlotOwner),
 ) {
     let result = dest.map(|ty| strip_optionals(mir, ty));
+    let built = result.map_or(SlotOwner::Declaration, SlotOwner::Instance);
     // What is put into the container `into`, one value of it at a time.
     let held = |into: &Operand| {
         container_type(mir, locals, into).and_then(|holder| held_type(mir, holder))
@@ -1555,7 +1567,7 @@ fn for_each_stored_operand(
                 .collect();
             for (field, operand) in fields {
                 if let Some(slot) = declared.get(field) {
-                    hand(operand, *slot, SlotOwner::Declaration);
+                    hand(operand, *slot, built);
                 }
             }
         }
@@ -1569,7 +1581,7 @@ fn for_each_stored_operand(
                         continue;
                     };
                     if let Some(slot) = declared.get(property.as_str()) {
-                        hand(operand, slot.ty, SlotOwner::Declaration);
+                        hand(operand, slot.ty, built);
                     }
                 }
             }
@@ -1668,6 +1680,22 @@ fn for_each_stored_operand(
     }
 }
 
+/// The type of the instance a call of `function` builds or is made on: a
+/// constructor's result, a method's receiver.
+fn called_instance(
+    mir: &Mir,
+    locals: &[smelt_mir::LocalDecl],
+    function: smelt_mir::FuncId,
+    args: &[Operand],
+    dest: LocalId,
+) -> Option<smelt_hir::TypeId> {
+    match mir.function(function)?.origin {
+        HirOrigin::ClassConstructor { .. } => declared_local_type(locals, dest),
+        HirOrigin::ClassMethod { .. } => stored_type(mir, locals, args.first()?.place()?),
+        _ => None,
+    }
+}
+
 /// Call `hand(operand, slot, owner)` for every operand one body hands to a slot,
 /// with the slot's declared type.
 ///
@@ -1718,11 +1746,11 @@ pub(crate) fn for_each_operand_flow(
                     place: Place::Field { base, field },
                     value: Rvalue::Use(operand),
                 } => {
-                    if let Some(Type::Class { name, .. }) =
-                        local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty)))
+                    if let Some(holder) = local_ty(locals, *base).map(strip)
+                        && let Some(Type::Class { name, .. }) = mir.types.get(holder)
                         && let Some(slot) = record_field_type(mir, *name, *field)
                     {
-                        hand(operand, slot, SlotOwner::Declaration);
+                        hand(operand, slot, SlotOwner::Instance(holder));
                     }
                 }
                 Statement::AssignPlace { .. }
@@ -1745,7 +1773,9 @@ pub(crate) fn for_each_operand_flow(
                     for_each_stored_operand(mir, locals, value, result, &mut hand);
                 }
             }
-            Some(smelt_mir::Terminator::Call { callee, args, .. }) => {
+            Some(smelt_mir::Terminator::Call {
+                callee, args, dest, ..
+            }) => {
                 let static_params = |function: &smelt_mir::FuncId| -> Vec<smelt_hir::TypeId> {
                     usize::try_from(function.0)
                         .ok()
@@ -1778,8 +1808,15 @@ pub(crate) fn for_each_operand_flow(
                     // container they write (see above).
                     smelt_mir::Callee::Builtin(_) | smelt_mir::Callee::Op(..) => (args, Vec::new()),
                 };
+                let owner = match callee {
+                    smelt_mir::Callee::Static(function, _) => {
+                        called_instance(mir, locals, *function, args, *dest)
+                            .map_or(SlotOwner::Declaration, |ty| SlotOwner::Instance(strip(ty)))
+                    }
+                    _ => SlotOwner::Declaration,
+                };
                 for (operand, slot) in handed.iter().zip(params) {
-                    hand(operand, slot, SlotOwner::Declaration);
+                    hand(operand, slot, owner);
                 }
             }
             Some(smelt_mir::Terminator::Return(operand)) => {
@@ -1837,6 +1874,29 @@ pub(crate) fn for_each_erased_flow(
             }
         }
     }
+}
+
+/// The flows [`for_each_value_flow_into_parts`] visits in one body, each with
+/// whose type parameters its slot spells.
+pub(crate) fn for_each_value_flow_in(
+    mir: &Mir,
+    (locals, blocks): (&[smelt_mir::LocalDecl], &[smelt_mir::BasicBlock]),
+    return_ty: smelt_hir::TypeId,
+    mut flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId, SlotOwner),
+) {
+    for_each_operand_flow(
+        mir,
+        (locals, blocks),
+        return_ty,
+        true,
+        |operand, slot, owner| {
+            if let Operand::Copy(place) | Operand::Move(place) = operand
+                && let Some(source) = stored_type(mir, locals, place)
+            {
+                flow(source, slot, owner);
+            }
+        },
+    );
 }
 
 /// The scan behind [`for_each_value_flow`] (`parts` off) and

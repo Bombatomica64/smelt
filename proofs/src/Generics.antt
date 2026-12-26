@@ -1,7 +1,8 @@
 -- Which functions keep their type parameter as a Rust generic, and why no program can tell.
--- Each function takes one list of its own type parameter and does the steps the table gives it. A generic
--- function that hands its list to an erased one hands over a copy, which is written back at the return: a
--- function that kept the copy would go on with a list nobody else has. `lifted` is the decision of
+-- Each function takes one container of its own type parameter and does the steps the table gives it. A list
+-- is linked to the erased list it is handed on as, and one of them is the other (`l` says so). Any other
+-- container a generic function hands to an erased one is a copy, which is written back at the return: a
+-- function that kept the copy would go on with one nobody else has. `lifted` is the decision of
 -- generic_decision.rs, by rounds under one answer; `publishes` is `argument_is_published` of
 -- list_escape.rs. How many rounds it took does not matter: `stable` and `closed` check the result.
 from Prim.Native.Nat use suc, zero, ℕ
@@ -12,12 +13,12 @@ from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr
 from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
 
--- what a function does with its list
+-- what a function does with its container
 pub data Step : Type 0 where
   read : Step     -- asks for its length
   push : Step     -- adds an item it has
   inspect : Step  -- asks what an item holds, which no generic function can
-  keep : Step     -- stores the list where its type is not known
+  keep : Step     -- stores it where its type is not known
   pass : ℕ → Step -- hands it to another function
 
 -- a step and the function it is in
@@ -40,26 +41,26 @@ unfoldable pub publishes : ℕ → List Entry → ℕ → Bool
 publishes zero t k = false
 publishes (suc n) t k = some_step (gives (publishes n t)) t k
 
--- does the step need the erased value, if the functions of s are generic?
-unfoldable pub needs : (ℕ → Bool) → (ℕ → Bool) → Step → Bool
-needs s p keep = true
-needs s p inspect = true
-needs s p (pass g) = not (s g) && p g
-needs s p read = false
-needs s p push = false
+-- does the step need the erased value, if the functions of s are generic? With l, the container is linked
+unfoldable pub needs : Bool → (ℕ → Bool) → (ℕ → Bool) → Step → Bool
+needs l s p keep = not l
+needs l s p inspect = true
+needs l s p (pass g) = not l && (not (s g) && p g)
+needs l s p read = false
+needs l s p push = false
 
 -- one round: every function is judged under the same answer, and only then do some go
-unfoldable pub round : (ℕ → Bool) → (ℕ → Bool) → List Entry → ℕ → Bool
-round s p t k = s k && not (some_step (needs s p) t k)
+unfoldable pub round : Bool → (ℕ → Bool) → (ℕ → Bool) → List Entry → ℕ → Bool
+round l s p t k = s k && not (some_step (needs l s p) t k)
 
-unfoldable pub lifted : ℕ → (ℕ → Bool) → List Entry → ℕ → Bool
-lifted zero p t k = true
-lifted (suc n) p t k = round (lifted n p t) p t k
+unfoldable pub lifted : Bool → ℕ → (ℕ → Bool) → List Entry → ℕ → Bool
+lifted l zero p t k = true
+lifted l (suc n) p t k = round l (lifted l n p t) p t k
 
 -- the last round found nothing
-unfoldable pub stable : (ℕ → Bool) → (ℕ → Bool) → List Entry → Bool
-stable s p [] = true
-stable s p (e ∷ es) = not (s e.0 && needs s p e.1) && stable s p es
+unfoldable pub stable : Bool → (ℕ → Bool) → (ℕ → Bool) → List Entry → Bool
+stable l s p [] = true
+stable l s p (e ∷ es) = not (s e.0 && needs l s p e.1) && stable l s p es
 
 unfoldable pub closed : (ℕ → Bool) → List Entry → Bool
 closed p [] = true
@@ -70,22 +71,24 @@ pub data Answer : Type 0 where
   erased : Answer
   unfinished : Answer
 
-unfoldable pub plan : ℕ → List Entry → ℕ → Answer
-plan n t k = cond (stable (lifted n (publishes n t) t) (publishes n t) t && closed (publishes n t) t)
-    (cond (lifted n (publishes n t) t k) generic erased) unfinished
+unfoldable pub plan : Bool → ℕ → List Entry → ℕ → Answer
+plan l n t k = cond (stable l (lifted l n (publishes n t) t) (publishes n t) t && closed (publishes n t) t)
+    (cond (lifted l n (publishes n t) t k) generic erased) unfinished
 
--- `Kept t s f c d`: f gets a list, a copy if c says so, and what is kept in the end is a copy if d does. A
--- generic function hands a copy to an erased one, and to the place where the type is not known
-pub data Kept (t : List Entry) (s : ℕ → Bool) : ℕ → Bool → Bool → Type 0 where
-  here : {f : ℕ} {c : Bool} → In (f, keep) t → Kept t s f c (c || s f)
-  within : {f g : ℕ} {c d : Bool} → In (f, pass g) t → Kept t s g (c || (s f && not (s g))) d → Kept t s f c d
+-- `Kept l t s f c d`: f gets a container, a copy if c says so, and what is kept in the end is a copy if d
+-- does. A generic function hands a copy to an erased one, and to the place where the type is not known,
+-- unless the two are linked
+pub data Kept (l : Bool) (t : List Entry) (s : ℕ → Bool) : ℕ → Bool → Bool → Type 0 where
+  here : {f : ℕ} {c : Bool} → In (f, keep) t → Kept l t s f c (c || (s f && not l))
+  within : {f g : ℕ} {c d : Bool} → In (f, pass g) t
+      → Kept l t s g (c || (s f && (not (s g) && not l))) d → Kept l t s f c d
 
-judged : (s p : ℕ → Bool) (t : List Entry) → stable s p t ≡ true → (e : Entry) → In e t
-    → (s e.0 && needs s p e.1) ≡ false
+judged : (l : Bool) (s p : ℕ → Bool) (t : List Entry) → stable l s p t ≡ true → (e : Entry) → In e t
+    → (s e.0 && needs l s p e.1) ≡ false
 unfolding stable
-judged s p [] h e i = absurd i
-judged s p (x ∷ t) h e (inl q) = subst (λ y. (s y.0 && needs s p y.1) ≡ false) q (grind_qf h)
-judged s p (x ∷ t) h e (inr i) = judged s p t (grind_qf h) e i
+judged l s p [] h e i = absurd i
+judged l s p (x ∷ t) h e (inl q) = subst (λ y. (s y.0 && needs l s p y.1) ≡ false) q (grind_qf h)
+judged l s p (x ∷ t) h e (inr i) = judged l s p t (grind_qf h) e i
 
 given : (p : ℕ → Bool) (t : List Entry) → closed p t ≡ true → (e : Entry) → In e t
     → gives p e.1 ≡ true → p e.0 ≡ true
@@ -96,31 +99,41 @@ given p (x ∷ t) h e (inr i) = given p t (grind_qf h) e i
 
 -- a function that keeps the list, itself or through others, is known to
 pub published_sound : (p : ℕ → Bool) (t : List Entry) → closed p t ≡ true
-    → (s : ℕ → Bool) {f : ℕ} {c d : Bool} → Kept t s f c d → p f ≡ true
+    → (l : Bool) (s : ℕ → Bool) {f : ℕ} {c d : Bool} → Kept l t s f c d → p f ≡ true
 unfolding gives
-published_sound p t h s (here {f = f} i) = given p t h (f, keep) i refl
-published_sound p t h s (within {f = f} {g = g} i r) = given p t h (f, pass g) i (published_sound p t h s r)
+published_sound p t h l s (here {f = f} i) = given p t h (f, keep) i refl
+published_sound p t h l s (within {f = f} {g = g} i r) = given p t h (f, pass g) i (published_sound p t h l s r)
 
 -- so what is kept is the list that was given, and never a copy made on the way
-pub kept_sound : (s p : ℕ → Bool) (t : List Entry) → stable s p t ≡ true → closed p t ≡ true
-    → {f : ℕ} {c d : Bool} → Kept t s f c d → d ≡ c
+pub kept_sound : (l : Bool) (s p : ℕ → Bool) (t : List Entry) → stable l s p t ≡ true → closed p t ≡ true
+    → {f : ℕ} {c d : Bool} → Kept l t s f c d → d ≡ c
 unfolding needs
-kept_sound s p t h k (here {f = f} {c = c} i) = go c (s f) (judged s p t h (f, keep) i)
+kept_sound l s p t h k (here {f = f} {c = c} i) = go c (s f) l (judged l s p t h (f, keep) i)
   where
-    go : (a b : Bool) → (b && true) ≡ false → (a || b) ≡ a
-    go a b e = grind_qf e
-kept_sound s p t h k (within {f = f} {g = g} {c = c} i r) =
-    kept_sound s p t h k r
-      ∙ go c (s f) (s g) (p g) (judged s p t h (f, pass g) i) (published_sound p t k s r)
+    go : (a b m : Bool) → (b && not m) ≡ false → (a || (b && not m)) ≡ a
+    go a b m e = grind_qf e
+kept_sound l s p t h k (within {f = f} {g = g} {c = c} i r) =
+    kept_sound l s p t h k r
+      ∙ go c (s f) (s g) (p g) l (judged l s p t h (f, pass g) i) (published_sound p t k l s r)
   where
-    go : (a b x y : Bool) → (b && (not x && y)) ≡ false → y ≡ true → (a || (b && not x)) ≡ a
-    go a b x y e q = grind_qf (e, q)
+    go : (a b x y m : Bool) → (b && (not m && (not x && y))) ≡ false → y ≡ true
+        → (a || (b && (not x && not m))) ≡ a
+    go a b x y m e q = grind_qf (e, q)
+
+-- a linked container costs no function its parameter: only one that inspects an item needs the erased value
+pub linked_needs : (s p : ℕ → Bool) (e : Step) → needs true s p e ≡ true → e ≡ inspect
+unfolding needs
+linked_needs s p inspect h = refl
+linked_needs s p keep h = absurd (grind_qf h)
+linked_needs s p (pass g) h = absurd (grind_qf h)
+linked_needs s p read h = absurd (grind_qf h)
+linked_needs s p push h = absurd (grind_qf h)
 
 -- and no generic function asks what an item holds
-pub opaque : (s p : ℕ → Bool) (t : List Entry) → stable s p t ≡ true
+pub opaque : (l : Bool) (s p : ℕ → Bool) (t : List Entry) → stable l s p t ≡ true
     → (f : ℕ) → In (f, inspect) t → s f ≡ false
 unfolding needs
-opaque s p t h f i = go (s f) (judged s p t h (f, inspect) i)
+opaque l s p t h f i = go (s f) (judged l s p t h (f, inspect) i)
   where
     go : (a : Bool) → (a && true) ≡ false → a ≡ false
     go a e = grind_qf e
@@ -133,25 +146,25 @@ plan_checked true false l e = absurd (grind_qf e)
 plan_checked false b l e = absurd (grind_qf e)
 
 -- where the plan says generic, both hold
-pub plan_sound : (n : ℕ) (t : List Entry) (k : ℕ) → plan n t k ≡ generic
-    → ((f : ℕ) (c d : Bool) → Kept t (lifted n (publishes n t) t) f c d → d ≡ c)
+pub plan_sound : (l : Bool) (n : ℕ) (t : List Entry) (k : ℕ) → plan l n t k ≡ generic
+    → ((f : ℕ) (c d : Bool) → Kept l t (lifted l n (publishes n t) t) f c d → d ≡ c)
       × (In (k, inspect) t → ⊥)
 unfolding plan
-plan_sound n t k e = go (plan_checked (stable s p t) (closed p t) (s k) e)
+plan_sound l n t k e = go (plan_checked (stable l s p t) (closed p t) (s k) e)
   where
     p : ℕ → Bool
     p = publishes n t
     s : ℕ → Bool
-    s = lifted n (publishes n t) t
-    go : (stable s p t ≡ true) × (closed p t ≡ true) × (s k ≡ true)
-        → ((f : ℕ) (c d : Bool) → Kept t s f c d → d ≡ c) × (In (k, inspect) t → ⊥)
-    go (a, b, l) = ((λ f c d r. kept_sound s p t a b r), λ i. absurd (grind_qf (sym l ∙ opaque s p t a k i)))
+    s = lifted l n (publishes n t) t
+    go : (stable l s p t ≡ true) × (closed p t ≡ true) × (s k ≡ true)
+        → ((f : ℕ) (c d : Bool) → Kept l t s f c d → d ≡ c) × (In (k, inspect) t → ⊥)
+    go (a, b, g) = ((λ f c d r. kept_sound l s p t a b r), λ i. absurd (grind_qf (sym g ∙ opaque l s p t a k i)))
 
 -- a round takes functions away and gives none back
-pub shrinks : (n : ℕ) (p : ℕ → Bool) (t : List Entry) (k : ℕ)
-    → lifted (suc n) p t k ≡ true → lifted n p t k ≡ true
+pub shrinks : (l : Bool) (n : ℕ) (p : ℕ → Bool) (t : List Entry) (k : ℕ)
+    → lifted l (suc n) p t k ≡ true → lifted l n p t k ≡ true
 unfolding lifted round
-shrinks n p t k e = grind_qf e
+shrinks l n p t k e = grind_qf e
 
 found : (f : Step → Bool) (t : List Entry) (e : Entry) → In e t → f e.1 ≡ true → some_step f t e.0 ≡ true
 unfolding some_step
@@ -159,31 +172,31 @@ found f [] e i h = absurd i
 found f (x ∷ t) e (inl q) h = subst (λ y. f y.1 ≡ true → some_step f (x ∷ t) y.0 ≡ true) q (λ g. grind g) h
 found f (x ∷ t) e (inr i) h = grind_qf (found f t e i h)
 
-blamed : (s p : ℕ → Bool) (t : List Entry) → stable s p t ≡ false
-    → (e : Entry) × In e t × (s e.0 ≡ true) × (needs s p e.1 ≡ true)
+blamed : (l : Bool) (s p : ℕ → Bool) (t : List Entry) → stable l s p t ≡ false
+    → (e : Entry) × In e t × (s e.0 ≡ true) × (needs l s p e.1 ≡ true)
 unfolding stable
-blamed s p [] h = absurd (grind_qf h)
-blamed s p (x ∷ t) h = go (λ q. blamed s p t q) (s x.0) (needs s p x.1) refl refl
+blamed l s p [] h = absurd (grind_qf h)
+blamed l s p (x ∷ t) h = go (λ q. blamed l s p t q) (s x.0) (needs l s p x.1) refl refl
   where
-    later : (e : Entry) × In e t × (s e.0 ≡ true) × (needs s p e.1 ≡ true)
-        → (e : Entry) × In e (x ∷ t) × (s e.0 ≡ true) × (needs s p e.1 ≡ true)
+    later : (e : Entry) × In e t × (s e.0 ≡ true) × (needs l s p e.1 ≡ true)
+        → (e : Entry) × In e (x ∷ t) × (s e.0 ≡ true) × (needs l s p e.1 ≡ true)
     later (e, i, a, b) = (e, inr i, a, b)
-    go : (stable s p t ≡ false → (e : Entry) × In e t × (s e.0 ≡ true) × (needs s p e.1 ≡ true))
-        → (a b : Bool) → s x.0 ≡ a → needs s p x.1 ≡ b
-        → (e : Entry) × In e (x ∷ t) × (s e.0 ≡ true) × (needs s p e.1 ≡ true)
+    go : (stable l s p t ≡ false → (e : Entry) × In e t × (s e.0 ≡ true) × (needs l s p e.1 ≡ true))
+        → (a b : Bool) → s x.0 ≡ a → needs l s p x.1 ≡ b
+        → (e : Entry) × In e (x ∷ t) × (s e.0 ≡ true) × (needs l s p e.1 ≡ true)
     go rest true true a b = (x, inl refl, a, b)
     go rest false b a c = later (rest (grind_qf (h, a)))
     go rest true false a c = later (rest (grind_qf (h, c)))
 
 -- and one that is not the last takes at least one away, so there is a last one
-pub loses : (s p : ℕ → Bool) (t : List Entry) → stable s p t ≡ false
-    → (k : ℕ) × (s k ≡ true) × (round s p t k ≡ false)
+pub loses : (l : Bool) (s p : ℕ → Bool) (t : List Entry) → stable l s p t ≡ false
+    → (k : ℕ) × (s k ≡ true) × (round l s p t k ≡ false)
 unfolding round
-loses s p t h = go (blamed s p t h)
+loses l s p t h = go (blamed l s p t h)
   where
-    go : (e : Entry) × In e t × (s e.0 ≡ true) × (needs s p e.1 ≡ true)
-        → (k : ℕ) × (s k ≡ true) × (round s p t k ≡ false)
-    go (e, i, a, b) = (e.0, a, grind_qf (found (needs s p) t e i b))
+    go : (e : Entry) × In e t × (s e.0 ≡ true) × (needs l s p e.1 ≡ true)
+        → (k : ℕ) × (s k ≡ true) × (round l s p t k ≡ false)
+    go (e, i, a, b) = (e.0, a, grind_qf (found (needs l s p) t e i b))
 
 -- to unfold this is to unfold the functions that a case runs
 unfoldable pub runs : Unit {0}

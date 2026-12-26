@@ -12,9 +12,10 @@ impl FunctionEmitter<'_> {
     /// (`smelt_live_container`) stamps a hook that answers erased reads and
     /// writes from the typed store. That hook rebuilds erased keys and values
     /// through `SmeltFromUnknown`, so it is chosen only when every element type
-    /// has that impl in this scope: a type the program generates, and no type
-    /// parameter (a generic body does not carry the bound, a record's live view
-    /// does: `recovers_type_params`). Anything else keeps the snapshot adapter,
+    /// has that impl in this scope: a type the program generates, and a type
+    /// parameter the item being written declares, whose bounds include it (as
+    /// a record's live view has them: `recovers_type_params`). Anything else
+    /// keeps the snapshot adapter,
     /// `.into_smelt_unknown()`.
     pub(super) fn container_erasure_method(
         &self,
@@ -36,15 +37,12 @@ impl FunctionEmitter<'_> {
     /// every element type rebuilds through `SmeltFromUnknown` in this scope
     /// (see [`Self::container_erasure_method`]).
     fn container_erases_live(&self, elements: &[TypeId]) -> bool {
+        let own = self.current_function_type_params();
+        let lacks_the_impl = |name| !self.recovers_type_params.get() && !own.contains(&name);
         elements.iter().all(|element| {
-            let mut params = HashSet::new();
-            crate::generic_bindings::collect_type_param_occurrences(
-                self.mir,
-                *element,
-                &mut params,
-            );
-            (params.is_empty() || self.recovers_type_params.get())
-                && record::type_round_trips_unknown(self.mir, self.context, *element)
+            !crate::generic_bindings::visit_type_params(self.mir, *element, &mut |name| {
+                lacks_the_impl(name)
+            }) && record::type_round_trips_unknown(self.mir, self.context, *element)
         })
     }
 

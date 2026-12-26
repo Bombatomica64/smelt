@@ -146,13 +146,16 @@ impl FunctionEmitter<'_> {
         }
         let renamed = !self.boxes_nested_list(held, wanted)
             && self.convert(types.stored(held), types.stored(wanted), scope)? == Conversion::Same;
-        if self.list_items_are_erased(source, &self.render_scope()) {
-            if self.stores_erased_without_a_scope(wanted) || renamed {
-                return Ok(ListStep::Itself);
-            }
-            if self.has_erased_array_link(wanted) {
-                return Ok(ListStep::LinkedFromErased);
-            }
+        let is_erased = self.list_items_are_erased(source, &self.render_scope());
+        if is_erased && (self.stores_erased_without_a_scope(wanted) || renamed) {
+            return Ok(ListStep::Itself);
+        }
+        if (is_erased || self.stores_erased_without_a_scope(held))
+            && !self.stores_erased_without_a_scope(wanted)
+            && !renamed
+            && self.has_erased_array_link(wanted)
+        {
+            return Ok(ListStep::LinkedFromErased);
         }
         if self.context.demand().has(Need::RecordListLinks)
             && crate::list_links::shares_elements(self.mir, held, wanted)

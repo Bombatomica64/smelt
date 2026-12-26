@@ -1145,10 +1145,9 @@ return _smelt_tmp_3;
 }
 
 #[test]
-fn lifted_caller_of_a_demoted_callee_demotes_too() {
+fn lifted_caller_of_a_demoted_callee_stays_generic() {
     // `inner`'s body needs the erased carrier (a `Map` keyed by `T`), so it demotes; `outer`'s
-    // `SmeltList<T>` could not be handed to `inner`'s `SmeltList<SmeltUnknown>`, so the fixed
-    // point demotes it too.
+    // `SmeltList<T>` is linked to the `SmeltList<SmeltUnknown>` that `inner` takes and answers.
     let source = source_for(
         r"
 export function inner<T>(xs: T[]): T[] {
@@ -1169,7 +1168,12 @@ export function outer<T>(xs: T[]): T[] {
         rust_items(&source, &["sig inner", "sig outer"]),
         r"fn inner(xs: SmeltList<SmeltUnknown>) -> SmeltList<SmeltUnknown>
 
-fn outer(xs: SmeltList<SmeltUnknown>) -> SmeltList<SmeltUnknown>"
+fn outer<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltList<T>) -> SmeltList<T>"
+    );
+    let outer = rust_fn(&source, "outer");
+    assert!(
+        outer.contains("into_linked_unknown_list(<T as SmeltFromUnknown>::LIST_ITEM_KIND"),
+        "the callee takes the caller's own list: {outer}"
     );
 }
 

@@ -272,11 +272,13 @@ impl FunctionEmitter<'_> {
         ))))
     }
 
-    /// Whether a link carries a list of `item`s: `crate::list_links::links_source`,
-    /// and a union only when it has an enum (one without is stored erased, so
-    /// its list is an erased-element list already).
+    /// Whether a link carries a list of `item`s: `crate::list_links::links_source`
+    /// with the type parameters the item being written declares, and a union
+    /// only when it has an enum (one without is stored erased, so its list is
+    /// an erased-element list already).
     pub(crate) fn links_element(&self, item: TypeId) -> bool {
-        crate::list_links::links_source(self.mir, item)
+        let own = self.current_function_type_params();
+        crate::list_links::links_source(self.mir, item, |name| own.contains(&name))
             && (!matches!(self.mir.types.get(item), Some(Type::Union(_)))
                 || self.concrete_union_members(item).is_some())
     }
@@ -314,7 +316,15 @@ impl FunctionEmitter<'_> {
         item: TypeId,
         element: &RustExpr,
     ) -> RustExpr {
-        crate::list_links::linked_list_expr(list, &self.js_type_name(item), element)
+        let kind = match self.mir.types.get(item) {
+            // What a type argument is called is known where it is given.
+            Some(Type::TypeParam { name }) if let Ok(spelled) = self.symbol_name(*name) => format!(
+                "<{} as SmeltFromUnknown>::LIST_ITEM_KIND",
+                crate::names::type_param(spelled)
+            ),
+            _ => format!("{:?}", self.js_type_name(item)),
+        };
+        crate::list_links::linked_list_expr(list, &kind, element)
     }
 
     /// The check of `list` before a use of it inside a `try`

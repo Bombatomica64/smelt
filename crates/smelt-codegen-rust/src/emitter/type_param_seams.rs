@@ -111,13 +111,19 @@ impl SeamTypes<'_> {
     ///
     /// A bare `T` crosses whole. A function and a promise hold nothing a copy
     /// could lose: one called through an adapter does the same, one awaited
-    /// through another gives the same. A record is erased as a live view of
-    /// itself (`super::live_view`), so only what it holds can be copied.
+    /// through another gives the same. A record, a list, a set and a map are
+    /// erased as live views of themselves (`super::live_view`,
+    /// [`Self::erases_live`]), so only what they hold can be copied.
     fn erasing_copies(&self, ty: TypeId, name: Symbol) -> bool {
         match self.past_optional(ty) {
             None | Some(Type::Function(_) | Type::Future(_) | Type::TypeParam { .. }) => false,
             Some(Type::Union(arms)) => arms.iter().any(|arm| self.erasing_copies(*arm, name)),
             Some(Type::Dict(_, value)) => self.erasing_copies(*value, name),
+            Some(kind @ (Type::List(_) | Type::Set(_) | Type::JsMap(..)))
+                if self.erases_live(kind) =>
+            {
+                kind.children().any(|held| self.erasing_copies(held, name))
+            }
             Some(Type::Class { name: class, args }) if self.is_viewed(*class) => {
                 args.iter().any(|arg| self.erasing_copies(*arg, name))
                     || (args
@@ -127,6 +133,62 @@ impl SeamTypes<'_> {
             }
             Some(_) => type_param_occurs(self.mir, ty, name),
         }
+    }
+
+    /// Whether a container of type `kind` is erased as a live view of itself
+    /// (`FunctionEmitter::container_erasure_method`): what it holds converts
+    /// both ways.
+    fn erases_live(&self, kind: &Type) -> bool {
+        kind.children().all(|held| {
+            super::record_coercion::type_round_trips_unknown(self.mir, self.context, held)
+        })
+    }
+
+    /// Whether a value of type `ty` that is erased into `slot`, or into a part
+    /// of it for a `part`, is copied there as a container of the type parameter
+    /// `name`. Each type parameter in the slot of an `unpinned` call is erased.
+    ///
+    /// Where any value goes a container goes as its live view. A list goes to a
+    /// list of erased items linked to it (`crate::list_links`). Every other
+    /// container is built again at another type.
+    fn copied_at(&self, ty: TypeId, name: Symbol, slot: Slot) -> bool {
+        let Slot::At {
+            ty: slot,
+            part,
+            unpinned,
+        } = slot
+        else {
+            return self.erasing_copies(ty, name);
+        };
+        let is_erased = |item: TypeId| match self.past_optional(item) {
+            Some(Type::Unknown) => true,
+            Some(Type::TypeParam { name: held }) => unpinned || self.erased.contains(held),
+            _ => false,
+        };
+        let whole = [slot];
+        let parts = if part { self.parts(slot) } else { Vec::new() };
+        let slots = if parts.is_empty() { &whole[..] } else { &parts };
+        slots
+            .iter()
+            .filter(|at| unpinned || self.erases(**at))
+            .any(
+                |at| match (self.past_optional(ty), self.past_optional(*at)) {
+                    (Some(Type::List(held)), Some(Type::List(item)))
+                        if is_erased(*item) && self.erases_live(&Type::List(*held)) =>
+                    {
+                        self.erasing_copies(*held, name)
+                    }
+                    (Some(Type::Dict(..) | Type::Class { .. } | Type::Union(_)), _) => {
+                        self.erasing_copies(ty, name)
+                    }
+                    _ if is_erased(*at) => self.erasing_copies(ty, name),
+                    (
+                        None | Some(Type::Function(_) | Type::Future(_) | Type::TypeParam { .. }),
+                        _,
+                    ) => false,
+                    _ => type_param_occurs(self.mir, ty, name),
+                },
+            )
     }
 
     /// Whether an object of type `class` is erased as a live view of itself.
@@ -157,11 +219,15 @@ impl SeamTypes<'_> {
 
     /// Whether an erased value taken at `ty` is built again as a container of
     /// the type parameter `name`. A record is: the erased object is no store
-    /// of typed values.
+    /// of typed values. A list is linked to the erased array it is read from
+    /// (`crate::list_links`), so only what it holds can be built again.
     fn taking_rebuilds(&self, ty: TypeId, name: Symbol) -> bool {
         match self.past_optional(ty) {
             None | Some(Type::Function(_) | Type::Future(_) | Type::TypeParam { .. }) => false,
             Some(Type::Union(arms)) => arms.iter().any(|arm| self.taking_rebuilds(*arm, name)),
+            Some(kind @ Type::List(item)) if self.erases_live(kind) => {
+                self.taking_rebuilds(*item, name)
+            }
             Some(_) => type_param_occurs(self.mir, ty, name),
         }
     }
@@ -184,14 +250,6 @@ impl SeamTypes<'_> {
         self.lifted
             .iter()
             .any(|name| self.takes_as_arguments(ty, *name))
-    }
-
-    /// Whether erasing a value of type `ty` copies a container of a lifted
-    /// parameter.
-    fn copied_when_erased(&self, ty: TypeId) -> bool {
-        self.lifted
-            .iter()
-            .any(|name| self.erasing_copies(ty, *name))
     }
 
     /// Whether an erased value taken at `ty` is built again as a container of a
@@ -282,6 +340,34 @@ impl SeamTypes<'_> {
     }
 }
 
+/// Where an erased value goes.
+#[derive(Clone, Copy)]
+enum Slot {
+    /// Where any value goes.
+    Any,
+    /// A slot that has a type.
+    At {
+        /// The type.
+        ty: TypeId,
+        /// Whether the value becomes a part of what is there.
+        part: bool,
+        /// Whether it is a parameter of a call that gives its callee's type
+        /// parameters erased.
+        unpinned: bool,
+    },
+}
+
+impl Slot {
+    /// The slot of type `ty`, of the caller's own scope, that `source` goes to.
+    const fn of(ty: TypeId, source: Source) -> Self {
+        Self::At {
+            ty,
+            part: source.part,
+            unpinned: false,
+        }
+    }
+}
+
 /// How the locals of one body are defined and read.
 #[derive(Default)]
 struct BodyFacts {
@@ -290,17 +376,27 @@ struct BodyFacts {
     fresh: HashMap<LocalId, bool>,
     /// How often each local is read whole.
     whole_reads: HashMap<LocalId, usize>,
-    /// Locals read whole somewhere that can keep, change or compare the
-    /// container itself, not only copy or measure it.
+    /// Locals whose container something can keep, change or compare, not only
+    /// copy or measure: read whole there, written into, captured, or given to
+    /// another local of this kind.
     handed_on: HashSet<LocalId>,
+    /// Each local given to another as it is, with that other one.
+    renamed: Vec<(LocalId, LocalId)>,
+    /// The pairs of [`Self::renamed`] where only a position of a tuple is given.
+    taken_apart: HashSet<(LocalId, LocalId)>,
     /// The values stored into each local by element, field or push.
     stored_into: HashMap<LocalId, Vec<LocalId>>,
 }
 
 impl BodyFacts {
     /// The facts of `blocks`, whose calls read the arguments `read_only`
-    /// answers for and keep nothing of them.
-    fn of(blocks: &[BasicBlock], read_only: impl Fn(&Terminator, usize) -> bool) -> Self {
+    /// answers for and keep nothing of them. A local that holds what `is_whole`
+    /// says is the same value whichever container it was read out of.
+    fn of(
+        blocks: &[BasicBlock],
+        read_only: impl Fn(&Terminator, usize) -> bool,
+        is_whole: impl Fn(LocalId) -> bool,
+    ) -> Self {
         let mut facts = Self::default();
         for block in blocks {
             for statement in &block.statements {
@@ -308,6 +404,17 @@ impl BodyFacts {
             }
             if let Some(terminator) = &block.terminator {
                 facts.add_terminator(terminator, &read_only);
+            }
+        }
+        facts.renamed.retain(|(given, name)| {
+            !facts.taken_apart.contains(&(*given, *name)) || !is_whole(*name)
+        });
+        // Each round hands on at least one more local, or is the last.
+        let mut grows = true;
+        while grows {
+            grows = false;
+            for (given, name) in &facts.renamed {
+                grows |= facts.handed_on.contains(name) && facts.handed_on.insert(*given);
             }
         }
         facts
@@ -324,8 +431,12 @@ impl BodyFacts {
 
     /// Add what `statement` defines, reads and stores.
     fn add_statement(&mut self, statement: &Statement) {
-        let copies_only =
-            matches!(statement, Statement::Assign { value, .. } if only_copies(value));
+        let copies_only = matches!(statement, Statement::Assign { value, .. }
+            if only_copies(value) || matches!(value, Rvalue::Use(_) | Rvalue::TupleIndex { .. }));
+        if let Some(Rvalue::Closure { captures, .. }) = statement.value() {
+            self.handed_on
+                .extend(captures.iter().filter_map(Operand::local));
+        }
         statement.reads(|read| {
             if let smelt_mir::Read::Operand(operand) = read
                 && let Some(local) = operand.local()
@@ -337,6 +448,14 @@ impl BodyFacts {
             Statement::Assign { dest, value } => {
                 let entry = self.fresh.entry(*dest).or_insert(true);
                 *entry &= makes_new(value);
+                if let Rvalue::Use(operand) | Rvalue::TupleIndex { tuple: operand, .. } = value
+                    && let Some(given) = operand.local()
+                {
+                    self.renamed.push((given, *dest));
+                    if !matches!(value, Rvalue::Use(_)) {
+                        self.taken_apart.insert((given, *dest));
+                    }
+                }
                 if let Rvalue::ListPush { list, item } = value
                     && let (Some(base), Some(stored)) = (list.local(), item.local())
                 {
@@ -353,11 +472,14 @@ impl BodyFacts {
             Statement::AssignPlace {
                 place: Place::Index { base, .. } | Place::Field { base, .. },
                 value,
-            } => value.reads(|operand| {
-                if let Some(stored) = operand.local() {
-                    self.stored_into.entry(*base).or_default().push(stored);
-                }
-            }),
+            } => {
+                self.handed_on.insert(*base);
+                value.reads(|operand| {
+                    if let Some(stored) = operand.local() {
+                        self.stored_into.entry(*base).or_default().push(stored);
+                    }
+                });
+            }
             // A global's cell is no local, and a fresh binding cell defines no
             // value.
             Statement::AssignPlace { .. } | Statement::StorageLive(_) => {}
@@ -506,10 +628,15 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
         captured: HashSet<LocalId>,
     ) -> Self {
         let read_only = emitter.context.read_only_arguments(emitter.mir);
-        let facts = BodyFacts::of(&emitter.function.blocks, |terminator, index| {
+        let is_read_only = |terminator: &Terminator, index| {
             matches!(terminator, Terminator::Call { callee: Callee::Static(callee, _), args, .. }
                 if read_only.argument_is_read_only(*callee, index, args.len()))
-        });
+        };
+        let is_whole = |local: LocalId| {
+            let declared = emitter.function.locals.get(local.index());
+            declared.is_some_and(|decl| !types.rebuilt_when_taken(decl.ty))
+        };
+        let facts = BodyFacts::of(&emitter.function.blocks, is_read_only, is_whole);
         Self {
             emitter,
             types,
@@ -632,7 +759,11 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
         let kept = self.facts.handed_on.contains(&dest);
         for source in self.result_sources(value, dest_ty) {
             if erases {
-                at.copied(UseReason::CopiedIntoErased, source);
+                at.copied(
+                    UseReason::CopiedIntoErased,
+                    source,
+                    Slot::of(dest_ty, source),
+                );
             } else if kept && let Some(slot) = self.rebuilt_at(source, dest_ty) {
                 at.rebuilt(slot, source);
             }
@@ -695,7 +826,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
     fn stored(&self, source: Source, slot: TypeId, at: &mut Site<'_>) {
         if self.types.erases(slot) {
             if !self.unshared(source.local) {
-                at.copied(UseReason::CopiedIntoErased, source);
+                at.copied(UseReason::CopiedIntoErased, source, Slot::of(slot, source));
             }
         } else if let Some(rebuilt) = self.rebuilt_at(source, slot) {
             at.rebuilt(rebuilt, source);
@@ -869,7 +1000,11 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
     /// function value.
     fn handed_over(&self, source: Source, param: TypeId, at: &mut Site<'_>) {
         if self.types.erases(param) {
-            at.copied(UseReason::CopiedIntoArgument, source);
+            at.copied(
+                UseReason::CopiedIntoArgument,
+                source,
+                Slot::of(param, source),
+            );
         }
         if let Some(slot) = self.rebuilt_at(source, param) {
             at.rebuilt(slot, source);
@@ -900,7 +1035,11 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
             .iter()
             .any(|name| self.emitter.type_param_reaches_rust(return_ty, *name));
         if !reaches_own && (self.types.mentions_own(return_ty) || self.types.erases(return_ty)) {
-            at.copied(UseReason::CopiedIntoErased, source);
+            at.copied(
+                UseReason::CopiedIntoErased,
+                source,
+                Slot::of(return_ty, source),
+            );
         }
         // The caller no longer shares a rebuilt container with whatever else
         // holds it.
@@ -946,7 +1085,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
     ) -> Result<(), EmitError> {
         let concerned = |arg: &Operand| {
             self.source(arg).is_some_and(|source| {
-                self.types.copied_when_erased(source.ty)
+                self.types.mentions_own(source.ty)
                     || self.types.erased_list(source.ty)
                     || self.types.spells_own_arguments(source.ty)
             })
@@ -954,7 +1093,8 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
         if !call.args.iter().any(concerned) {
             return Ok(());
         }
-        let pinned = self.emitter.call_monomorphization(call)?.is_some();
+        let pinned = self.emitter.call_monomorphization(call)?.is_some()
+            || self.emitter.builds_typed_instance(call);
         let kinds = self.emitter.call_arguments(call)?.kinds;
         let written_back = self.emitter.written_back_arguments(call)?;
         // A method's receiver is its first argument and crosses on its own.
@@ -975,9 +1115,6 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
                 continue;
             }
             at.gathered(source);
-            if !self.types.copied_when_erased(source.ty) {
-                continue;
-            }
             let callee = call.function.id;
             let unobservable = self.unshared(source.local)
                 || (written_back.contains(&index)
@@ -986,7 +1123,8 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
                 || (read_only.argument_only_returned_unmutated(callee, index, count)
                     && !self.facts.handed_on.contains(&dest));
             if !unobservable {
-                at.copied(UseReason::CopiedIntoArgument, source);
+                let slot = argument_slot(call.function, index, kind, pinned);
+                at.copied(UseReason::CopiedIntoArgument, source, slot);
             }
         }
         Ok(())
@@ -1044,6 +1182,45 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
     }
 }
 
+/// Where the `index`-th argument of a call of `callee`, which crosses as `kind`
+/// and is erased on the way ([`BodySeams::argument_erases`]), goes.
+fn argument_slot(
+    callee: &MirFunction,
+    index: usize,
+    kind: &StaticArgumentKind,
+    pinned: bool,
+) -> Slot {
+    let declared = callee
+        .params
+        .get(index)
+        .and_then(|param| callee.locals.get(param.index()))
+        .map(|decl| decl.ty);
+    let own = if let StaticArgumentKind::AtType(slot)
+    | StaticArgumentKind::Coerced { target_ty: slot }
+    | StaticArgumentKind::MutableReference {
+        substituted_target_ty: slot,
+        ..
+    } = kind
+    {
+        Some(*slot)
+    } else {
+        None
+    };
+    match (own, declared) {
+        (Some(ty), _) if pinned => Slot::At {
+            ty,
+            part: false,
+            unpinned: false,
+        },
+        (Some(_), Some(ty)) => Slot::At {
+            ty,
+            part: false,
+            unpinned: true,
+        },
+        _ => Slot::Any,
+    }
+}
+
 /// The type an argument is converted to, spelled in the caller's scope.
 #[expect(
     clippy::wildcard_enum_match_arm,
@@ -1097,12 +1274,12 @@ struct Site<'a> {
 
 impl Site<'_> {
     /// Add `reason` for every parameter whose container erasing `source`
-    /// copies.
-    fn copied(&mut self, reason: UseReason, source: Source) {
+    /// into `slot` copies.
+    fn copied(&mut self, reason: UseReason, source: Source, slot: Slot) {
         self.gathered(source);
         let types = self.types;
         self.add(reason, source.local, |name| {
-            types.erasing_copies(source.ty, name)
+            types.copied_at(source.ty, name, slot)
         });
     }
 
