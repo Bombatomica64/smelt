@@ -681,6 +681,7 @@ impl ModuleBuilder<'_> {
         span: oxc::span::Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = Self::arguments_elements(value, body);
         if !matches!(
             self.ctx.krate.types.get(Self::expr_ty(body, value)),
             Some(

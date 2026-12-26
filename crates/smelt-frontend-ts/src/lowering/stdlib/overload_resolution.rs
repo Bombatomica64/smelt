@@ -162,6 +162,10 @@ impl ModuleBuilder<'_> {
             return;
         };
         for param in type_params {
+            // One that stands for the elements of its list has no list to bind.
+            if self.ctx.element_carried_type_params.contains(&param.name) {
+                continue;
+            }
             let inferred = self.ctx.krate.symbols.get(param.name).and_then(|source| {
                 let named = |(name, _): &&(String, TsTypeId)| name.as_str() == source;
                 instance.arguments.iter().find(named)

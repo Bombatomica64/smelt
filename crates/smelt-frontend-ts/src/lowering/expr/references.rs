@@ -125,7 +125,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Lower a bare name nothing in the source binds to the host global it
-    /// names (`Infinity`, `NaN`, `undefined`, `arguments`, `Date`, a typed
+    /// names (`Infinity`, `NaN`, `undefined`, `Date`, a typed
     /// array constructor, `RegExp`), or `None` for any other name.
     ///
     /// Only reached for a name [`Self::resolve_value`] answered
@@ -162,9 +162,6 @@ impl ModuleBuilder<'_> {
                 ty,
                 span: self.span(start, end),
             })));
-        }
-        if name == ARGUMENTS_NAME {
-            return self.arguments_object_expression(start, end, body).map(Some);
         }
         // `Date` and the typed-array constructors read as VALUES are the
         // interned constructor objects (`builtin_namespace_value_expression`),
@@ -237,6 +234,10 @@ impl ModuleBuilder<'_> {
             && let Some(declared) = self.pending_self_import_target(name)
         {
             return self.identifier_expression(&declared, start, end, body);
+        }
+        // The local of that name is the list the object holds.
+        if name == ARGUMENTS_NAME {
+            return self.arguments_object_expression(start, end, body);
         }
         // One resolver decides what the name is, lexical scope first: a local
         // `const Item = xs[0]` beside a module `class Item`, or a local named
@@ -740,6 +741,7 @@ impl ModuleBuilder<'_> {
         receiver: smelt_hir::ExprId,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
+        let receiver = Self::arguments_elements(receiver, body);
         let Some((local, ty, span)) = body.expr_at(receiver).and_then(|expr| match expr.kind {
             ExprKind::Local(local) => Some((local, expr.ty, expr.span)),
             _ => None,
@@ -943,6 +945,20 @@ impl ModuleBuilder<'_> {
             ty: unknown_ty,
             span,
         }))
+    }
+
+    /// The list the `arguments` object `value` holds, for a use that only asks
+    /// for its elements: `arguments.length`, `arguments[i]`, `f(...arguments)`.
+    pub(in crate::lowering) fn arguments_elements(
+        value: smelt_hir::ExprId,
+        body: &Body,
+    ) -> smelt_hir::ExprId {
+        match body.expr_at(value).map(|expr| &expr.kind) {
+            Some(&ExprKind::ArgumentsObject {
+                rest: Some(list), ..
+            }) => list,
+            _ => value,
+        }
     }
 
     /// Lower a bare reference to a recognized global builtin *function* (used as
