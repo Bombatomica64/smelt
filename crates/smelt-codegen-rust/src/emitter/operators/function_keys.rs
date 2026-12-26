@@ -46,8 +46,8 @@ impl FunctionEmitter<'_> {
 
     /// How the function `operand` is held.
     fn function_hold(&self, operand: &Operand) -> Result<FunctionHold, EmitError> {
-        if let Some(place) = operand.place()
-            && self.is_function_parameter_place(place)?
+        if let Some(local) = operand.local()
+            && self.binds_borrowed_callback(local)?
         {
             return Ok(FunctionHold::Borrowed);
         }

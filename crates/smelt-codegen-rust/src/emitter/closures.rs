@@ -650,12 +650,12 @@ impl FunctionEmitter<'_> {
             for capture in &closure.captures {
                 if let Some(target) = capture.target_local {
                     // Only a callback the enclosing function BORROWS is one
-                    // here (`is_function_parameter_place`). An enclosing
+                    // here (`binds_borrowed_callback`). An enclosing
                     // closure's own parameter is an owned handle
                     // (`closure_arg_N`, a `SmeltErasedFunction` for the
                     // erased-rest shape), and marking its capture borrowed made
                     // `f.length` and calls read it as a `&dyn Fn` (E0308).
-                    if self.is_function_parameter_place(&Place::Local(capture.source_local))? {
+                    if self.binds_borrowed_callback(capture.source_local)? {
                         emitter.borrowed_callback_locals.insert(target);
                     }
                     let capture_binding =

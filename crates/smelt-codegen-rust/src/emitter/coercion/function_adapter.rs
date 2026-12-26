@@ -81,6 +81,56 @@ impl FunctionEmitter<'_> {
         )
     }
 
+    /// The function `value` of type `ty`, lent to a parameter that borrows one.
+    ///
+    /// An `Rc` lends the `dyn Fn` in it. An erased callable has none of the
+    /// parameter's type, so a closure that calls it is lent.
+    ///
+    /// # Errors
+    /// When an argument or the result cannot be written.
+    pub(in crate::emitter) fn lent_function(
+        &self,
+        value: &RustExpr,
+        ty: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(Type::Function(function)) = self.mir.types.get(ty) else {
+            return Err(EmitError::new("internal: only a function is lent"));
+        };
+        let held = self.held(function, false);
+        if held != Held::Erased {
+            return Ok(RustExpr::loose(format!("&*({})", value.delimited())));
+        }
+        let wrapped = Wrapped {
+            abi: function,
+            params: &function.params,
+            held,
+        };
+        let wanted = Wanted {
+            abi: function,
+            params: function.params.clone(),
+            result: function.return_ty,
+            lasts_one_call: true,
+            takes_vector: false,
+        };
+        let plan = self.adapter_plan(wrapped, &wanted)?;
+        let caller_scope = self.current_function_type_params();
+        self.write_adapter(
+            &plan,
+            wrapped,
+            &wanted,
+            &AdapterSite {
+                function: value,
+                source: ty,
+                length: function_name::signature_length(function),
+                substitution: &TypeSubstitution::lexical(&caller_scope),
+                scope,
+                result: None,
+                slot: None,
+            },
+        )
+    }
+
     /// How a function of type `function` is held; `is_borrowed` when a
     /// parameter borrows it.
     fn held(&self, function: &FunctionType, is_borrowed: bool) -> Held {

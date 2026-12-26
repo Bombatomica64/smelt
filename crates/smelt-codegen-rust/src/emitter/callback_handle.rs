@@ -437,32 +437,24 @@ impl FunctionEmitter<'_> {
             // reborrow it for the duration of the call instead of substituting a
             // no-op default callback, which would silently swap the caller's
             // predicate/mapper for one that always returns the type's default.
-            // The erased-unknown-rest shape extracts to a `SmeltErasedFunction`
-            // (not an `Rc<dyn Fn>`) so it cannot be reborrowed this way; leave it
-            // to the existing default fallback.
             if (matches!(
                 self.mir.types.get(self.operand_ty(operand)?),
                 Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
             ) || self.is_erased_class_type(self.operand_ty(operand)?))
-                && let Some(Type::Function(function)) = self.mir.types.get(target)
-                && !self.is_erased_unknown_rest_function(function)
+                && matches!(self.mir.types.get(target), Some(Type::Function(_)))
             {
-                let owned = self.extract(operand, target, &self.render_scope())?;
-                return Ok(RustExpr::loose(format!(
-                    "&*({owned})",
-                    owned = owned.delimited()
-                )));
+                let scope = self.render_scope();
+                let owned = self.extract(operand, target, &scope)?;
+                return self.lent_function(&owned, target, &scope);
             }
             // A callable object is called through its slot.
             if self
                 .callable_interface_call_field_ty(self.operand_ty(operand)?)
                 .is_some()
             {
-                let owned = self.value_at_type_in(operand, target, &self.render_scope())?;
-                return Ok(RustExpr::loose(format!(
-                    "&*({owned})",
-                    owned = owned.delimited()
-                )));
+                let scope = self.render_scope();
+                let owned = self.value_at_type_in(operand, target, &scope)?;
+                return self.lent_function(&owned, target, &scope);
             }
             return self.borrowed_default_function_expr(target, callee_bindings);
         }

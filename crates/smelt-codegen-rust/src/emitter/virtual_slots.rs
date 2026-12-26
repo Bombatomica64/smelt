@@ -688,7 +688,7 @@ impl FunctionEmitter<'_> {
                     && !self.function_parameter_requires_owned_in(source_function, source_local)?
                 {
                     // The method only borrows this callback.
-                    Ok(RustExpr::loose(format!("&*({})", arg_text.delimited())))
+                    self.lent_function(&arg_text, source_param, &self.render_scope())
                 } else {
                     Ok(arg_text)
                 }

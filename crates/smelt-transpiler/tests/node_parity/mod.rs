@@ -31,6 +31,7 @@ mod captured_variables;
 mod changed_lists;
 mod coalesced_fallbacks;
 mod collection_walks;
+mod compared_functions;
 mod console_formats;
 mod console_streams;
 mod const_objects;
