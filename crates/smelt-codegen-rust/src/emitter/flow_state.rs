@@ -743,5 +743,4 @@ impl ControlFlowState {
     pub(crate) fn in_open_loop(&self) -> bool {
         !self.open_loops.borrow().is_empty()
     }
-
 }

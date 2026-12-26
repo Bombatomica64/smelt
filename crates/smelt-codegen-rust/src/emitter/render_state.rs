@@ -228,7 +228,6 @@ impl MintedItems {
             .truncate(mark.backend_erasures);
         emitted_needs.set(mark.emitted_needs);
     }
-
 }
 
 /// Analyses of one body, computed on first ask.

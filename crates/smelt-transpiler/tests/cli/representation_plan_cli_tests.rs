@@ -39,8 +39,7 @@ fn decisions(source: &str) -> TestResult<Vec<String>> {
 fn a_build_decides_representation_once() -> TestResult {
     let moved = "function id<T>(value: T): T {\n  return value;\n}\nconsole.log(id(1));\n";
     ensure_eq(&decisions(moved)?, &vec!["final".to_owned()], "a moved `T`")?;
-    let erased =
-        "function same<T>(one: T, two: T): boolean {\n  return one === two;\n}\nconsole.log(same(1, 2));\n";
+    let erased = "function same<T>(one: T, two: T): boolean {\n  return one === two;\n}\nconsole.log(same(1, 2));\n";
     ensure_eq(
         &decisions(erased)?,
         &vec!["abandoned".to_owned(), "final".to_owned()],

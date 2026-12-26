@@ -371,13 +371,9 @@ impl FunctionEmitter<'_> {
         // absent value, so an erased `null` or `undefined` is its `None`.
         let lhs_absence = self.mir.types.get(lhs_ty).and_then(Type::bare_absence);
         let rhs_absence = self.mir.types.get(rhs_ty).and_then(Type::bare_absence);
-        let nullish_pattern = |operand_absence: Option<smelt_hir::Absence>| {
-            match operand_absence {
-                Some(absence) if strict_nullish && self.indexes_utf16() => {
-                    Self::absent_tag(absence)
-                }
-                _ => "SmeltUnknown::Null | SmeltUnknown::Undefined",
-            }
+        let nullish_pattern = |operand_absence: Option<smelt_hir::Absence>| match operand_absence {
+            Some(absence) if strict_nullish && self.indexes_utf16() => Self::absent_tag(absence),
+            _ => "SmeltUnknown::Null | SmeltUnknown::Undefined",
         };
         let text = if lhs_is_none && rhs_is_none {
             // Two bare absent values are loosely equal, and strictly equal

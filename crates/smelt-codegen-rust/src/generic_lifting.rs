@@ -155,7 +155,8 @@ pub(crate) fn type_mentions_unknown(mir: &Mir, ty: TypeId) -> bool {
     false
 }
 
-/// Whether `ty` holds the erased carrier anywhere inside it, or a type
+/// Whether `ty` holds the erased carrier anywhere inside it, a Python value of
+/// no static type (a `T` enters one through its bound too), or a type
 /// parameter other than `own` (another generic's parameter, as a generic
 /// function VALUE carries: it reaches this body through an adapter, never
 /// as `own`).
@@ -167,7 +168,7 @@ pub(crate) fn type_mentions_erasure(mir: &Mir, ty: TypeId, own: Symbol) -> bool 
             continue;
         }
         match mir.types.get(current) {
-            Some(Type::Unknown) => return true,
+            Some(Type::Unknown | Type::PyValue) => return true,
             Some(Type::TypeParam { name }) if *name != own => return true,
             Some(other) => pending.extend(other.children()),
             None => {}
@@ -225,6 +226,7 @@ pub(crate) fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
         Rvalue::List(_)
             | Rvalue::Tuple(_)
             | Rvalue::ListPush { .. }
+            | Rvalue::ListInsert { .. }
             | Rvalue::DictEntryPush { .. }
             | Rvalue::ListExtend { .. }
             // Capturing into a closure environment.

@@ -578,6 +578,11 @@ impl BodyWalk<'_> {
         {
             return None;
         }
+        if self.language == smelt_hir::Language::Python
+            && generic_inspection::answered_by_type_argument(value)
+        {
+            return None;
+        }
         // The trait of a `Date` bound (`DateLike`) gives the date itself.
         if self.is_date && date_read(value).is_some_and(|date| self.is_bare(date)) {
             return None;
@@ -646,19 +651,17 @@ impl BodyWalk<'_> {
     /// Whether `value` reads a `T` into a slot that is neither of it nor
     /// erased, or fills a slot of `T` with neither a `T` nor an erased value.
     fn leaks(&self, statement: &Statement, value: &Rvalue) -> Found {
-        let dest = destination(statement);
-        let into_own = dest.is_some_and(|local| self.local_mentions(local));
+        let dest = slot_ty(self.mir, self.locals, statement);
+        let into_own = dest.is_some_and(|ty| type_param_occurs(self.mir, ty, self.param));
         if generic_lifting::rvalue_preserves_opacity(value)
             || self.is_absence_test(value)
             || matches!(value, Rvalue::Unary { op: UnaryOp::Not, operand }
                 if self.truthiness_is_presence(operand))
             || (!into_own && self.reads_only_the_container(value))
             || (into_own && dest.is_some_and(|slot| self.is_whole_in(slot, value)))
-            || dest
-                .and_then(|local| self.local_ty(local))
-                .is_some_and(|ty| {
-                    generic_inspection::takes_union_arm(self.mir, self.locals, ty, value)
-                })
+            || dest.is_some_and(|ty| {
+                generic_inspection::takes_union_arm(self.mir, self.locals, ty, value)
+            })
         {
             return None;
         }
@@ -690,9 +693,7 @@ impl BodyWalk<'_> {
         }
         // Stored into an erased slot, a `T` crosses the bound every lifted
         // parameter carries: an adapter at that statement.
-        let into_erased = dest
-            .and_then(|local| self.local_ty(local))
-            .is_some_and(|ty| self.mentions_erasure(ty));
+        let into_erased = dest.is_some_and(|ty| self.mentions_erasure(ty));
         (read.is_some() && !into_erased).then_some((UseReason::Inspected, read))
     }
 
@@ -773,8 +774,8 @@ impl BodyWalk<'_> {
     /// Whether the slot `slot`, of a type that mentions the parameter, holds the
     /// moved `value` as it is: by an arm of its union that has the value's type,
     /// or as a `T` bounded by the class the value is an instance of. A scalar in
-    /// a slot of `T` is not: `value ?? "none"` holds a string whatever `T` is.
-    fn is_whole_in(&self, slot: LocalId, value: &Rvalue) -> bool {
+    /// a slot of `T` is not: `"none" as T` holds a string whatever `T` is.
+    fn is_whole_in(&self, slot: TypeId, value: &Rvalue) -> bool {
         let (Rvalue::Use(operand) | Rvalue::UnknownCast { value: operand, .. }) = value else {
             return false;
         };
@@ -793,7 +794,7 @@ impl BodyWalk<'_> {
             Some(Type::Union(arms)) => arms.clone(),
             _ => vec![of],
         };
-        let slot_arms = self.local_ty(slot).map_or_default(arms);
+        let slot_arms = arms(slot);
         arms(ty).iter().all(|arm| slot_arms.contains(arm))
             || matches!(self.mir.types.get(ty), Some(Type::Class { name, args })
                 if args.is_empty() && crate::classes::find_class(self.mir, *name).is_some())
@@ -902,13 +903,17 @@ const fn date_read(value: &Rvalue) -> Option<&Operand> {
     }
 }
 
-/// The local a statement writes, or writes through.
-pub(crate) const fn destination(statement: &Statement) -> Option<LocalId> {
+/// The type of the slot `statement` fills: a local's, or that of the field or
+/// element it writes. `box.count = n` fills a number whatever the `Box<T>` holds.
+/// A member no declaration describes is read as the whole local.
+pub(crate) fn slot_ty(mir: &Mir, locals: &[LocalDecl], statement: &Statement) -> Option<TypeId> {
+    let of_local = |local: LocalId| locals.get(local.index()).map(|decl| decl.ty);
     match statement {
-        Statement::Assign { dest, .. } => Some(*dest),
-        Statement::AssignPlace { place, .. } => place_base(place),
-        // The container the entry update writes through is its destination.
-        Statement::DictEntryUpdate { base, .. } => Some(*base),
+        Statement::Assign { dest, .. } => of_local(*dest),
+        Statement::AssignPlace { place, .. } => crate::place_types::place_ty(mir, locals, place)
+            .or_else(|| place_base(place).and_then(of_local)),
+        // The container the entry update writes through is what it fills.
+        Statement::DictEntryUpdate { base, .. } => of_local(*base),
         Statement::StorageLive(_) => None,
     }
 }

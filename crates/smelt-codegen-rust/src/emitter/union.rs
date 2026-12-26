@@ -1368,9 +1368,7 @@ impl FunctionEmitter<'_> {
         const DEEPEST: usize = 4;
         let deeper = depth.saturating_add(1);
         let array = |test: String| {
-            format!(
-                "matches!(&{binder}, SmeltUnknown::Array(smelt_items) if {test})"
-            )
+            format!("matches!(&{binder}, SmeltUnknown::Array(smelt_items) if {test})")
         };
         match self.mir.types.get(ty) {
             _ if depth > DEEPEST => "true".to_owned(),

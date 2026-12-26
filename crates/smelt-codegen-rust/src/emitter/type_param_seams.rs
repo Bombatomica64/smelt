@@ -690,8 +690,10 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
         let kept_between_calls = |local: LocalId| {
             self.captured.contains(&local) && self.facts.fresh.contains_key(&local)
         };
+        // Where Python takes an optional as a `T`, its checker proved a value.
         let asserted = |local: LocalId| {
-            !kept_between_calls(local)
+            !one_absence
+                && !kept_between_calls(local)
                 && self
                     .emitter
                     .context

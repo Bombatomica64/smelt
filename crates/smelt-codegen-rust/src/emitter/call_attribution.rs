@@ -372,9 +372,7 @@ pub(crate) fn attribute(
     for_each_body(mir, &context, |emitter, body, file| {
         run.body(emitter, body, file)
     })?;
-    Ok(CallAttributions {
-        calls: run.calls,
-    })
+    Ok(CallAttributions { calls: run.calls })
 }
 
 /// The signature of an implementation, before a call instantiates it.

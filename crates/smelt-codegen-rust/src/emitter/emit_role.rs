@@ -11,7 +11,7 @@
 //!
 //! [`EmitRole`] makes the role a single value fixed by the constructor that
 //! creates the emitter ([`FunctionEmitter::new`], [`FunctionEmitter::inherited_copy`],
-//! [`FunctionEmitter::base_initializer_copy`], 
+//! [`FunctionEmitter::base_initializer_copy`],
 //! [`FunctionEmitter::child_for_closure`]). The only role state that changes
 //! after construction is an own item's [`OwnGenerics`] decision, which every
 //! entry point applies through the one rule in [`crate_generic_decision`].

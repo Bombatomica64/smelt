@@ -157,7 +157,9 @@ impl FunctionEmitter<'_> {
                 .symbols
                 .get(self.function.name)
                 .unwrap_or("<anonymous>");
-            let (_, reason) = self.context.own_param_demotion(self.mir, self.function, name);
+            let (_, reason) = self
+                .context
+                .own_param_demotion(self.mir, self.function, name);
             return format!("{param} of {function}: {reason}");
         }
         if substitution.has_bindings() {

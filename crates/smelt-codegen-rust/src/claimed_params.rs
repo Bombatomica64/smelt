@@ -29,7 +29,7 @@ use smelt_mir::{
 
 use crate::generic_bindings::type_param_occurs;
 use crate::generic_lifting::{is_absent_constant, type_mentions_erasure, type_mentions_unknown};
-use crate::type_param_uses::{base_local, closures_made, destination};
+use crate::type_param_uses::{base_local, closures_made, slot_ty};
 
 /// A call that gives a slot of the caller's parameter what the callee returns
 /// as one of its own.
@@ -122,9 +122,7 @@ fn claims(mir: &Mir, function: &MirFunction, body: MirBody<'_>, param: Symbol) -
                 else {
                     return false;
                 };
-                let dest = destination(statement);
-                dest.and_then(|local| slots.ty(local))
-                    .is_some_and(|ty| slots.filled_by(ty, value))
+                slot_ty(mir, body.locals, statement).is_some_and(|ty| slots.filled_by(ty, value))
             })
     })
 }

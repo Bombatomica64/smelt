@@ -17,7 +17,8 @@
 //!
 //! Python's class tests (`isinstance(x, int)`, `type(x).__name__`, and the read
 //! of `x` as the class found) need no copy: they are methods of the
-//! `SmeltPyTyped` bound, answered by the type argument.
+//! `SmeltPyTyped` bound, answered by the type argument. So are the questions of
+//! [`answered_by_type_argument`], which it answers for a container too.
 //!
 //! A hand port writes the same thing: the function stays generic and the one
 //! place that needs the dynamic answer converts a clone.
@@ -376,6 +377,21 @@ pub(crate) fn is_scalar_inspection(
         return bare(operand);
     }
     false
+}
+
+/// Whether `rvalue`, in a Python body, asks a question of its operands that the
+/// type argument answers, whether an operand is a `T` or a container of it:
+/// their text (`str(x)`, an exception's arguments), whether two are equal, and
+/// whether one is in the other. They are methods of `SmeltPyTyped`, the bound
+/// every type parameter of a Python program carries.
+pub(crate) fn answered_by_type_argument(rvalue: &Rvalue) -> bool {
+    matches!(
+        rvalue,
+        Rvalue::PyStr { .. }
+            | Rvalue::PyRepr { .. }
+            | Rvalue::PyExceptionNew { .. }
+            | Rvalue::PyExceptionArgsNew { .. }
+    ) || crate::function_identity::identity_operands(rvalue).is_some()
 }
 
 /// Whether a class test of `value` is answered by which arm of its union it is
