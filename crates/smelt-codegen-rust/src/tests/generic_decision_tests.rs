@@ -205,7 +205,8 @@ fn a_use_is_recorded_for_the_parameter_it_is_of() {
 fn a_seam_erases_only_where_somebody_can_tell() {
     let keep = "const kept: unknown[] = [];\nfunction keep(values: unknown[]): void { kept.push(values); }\n\
                 function keepSet(values: Set<unknown>): void { kept.push(values); }\n\
-                function count(values: unknown[]): number { return values.length; }\n";
+                function count(values: unknown[]): number { return values.length; }\n\
+                class Shelf<V> { held: Set<V>; constructor(held: Set<V>) { this.held = held; } }\n";
     for (body, reason) in [
         (
             "f<T>(items: Set<T>): void { keepSet(items); }",
@@ -232,6 +233,37 @@ fn a_seam_erases_only_where_somebody_can_tell() {
         (
             "f<T>(item: T, loose: unknown): T { return loose === 1 ? item : (loose as T); }",
             None,
+        ),
+        // A string in a `SmeltList<T>` could not be read back.
+        (
+            "f<T>(items: T[]): number { const loose: unknown[] = items; loose.push('x'); return items.length; }",
+            Some(UseReason::FilledFromAnotherType),
+        ),
+        (
+            "f<T>(items: T[]): number { const loose: unknown[] = items; loose[0] = 1; return items.length; }",
+            Some(UseReason::FilledFromAnotherType),
+        ),
+        (
+            "f<T>(items: T[], more: T): number { const loose: unknown[] = items; loose.push(more); return items.length; }",
+            None,
+        ),
+        // A tuple that is only taken apart is no object anybody sees.
+        (
+            "f<T>(loose: unknown): T { const [item] = loose as [T, number]; return item; }",
+            None,
+        ),
+        (
+            "f<T>(loose: unknown): [T, number] { const pair = loose as [T, number]; return pair; }",
+            Some(UseReason::RebuiltFromErased),
+        ),
+        // The instance holds the set at its own type, or erased.
+        (
+            "f<T>(items: Set<T>): Shelf<T> { return new Shelf(items); }",
+            None,
+        ),
+        (
+            "f<T>(items: Set<T>): Shelf<unknown> { return new Shelf<unknown>(items); }",
+            Some(UseReason::CopiedIntoArgument),
         ),
         (
             "f<T>(item?: T): T { return item as T; }",

@@ -272,6 +272,7 @@ fn an_absent_value_keeps_its_layer() {
         ),
         ("unknown", "number | null | undefined", "Recover"),
         ("T", "unknown | undefined", "Optional(PresentConverted)"),
+        ("T", "number | undefined", "ThroughErased"),
     ]);
 }
 

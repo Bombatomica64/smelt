@@ -20,3 +20,10 @@ class Cell<V> { v: V; constructor(v: V) { this.v = v; } }
 class Shelf<V> { cell: Cell<V>; constructor(cell: Cell<V>) { this.cell = cell; } }
 function shelve<T>(cell: Cell<T>): Shelf<unknown> { return new Shelf<unknown>(cell); }
 const cell = new Cell(1); const sh = shelve(cell); sh.cell.v = 5; console.log(cell.v, sh.cell === cell);
+class Bin<V> { kept: Set<V>; constructor(kept: Set<V>) { this.kept = kept; } }
+class Rows<V> { kept: Map<string, V>; constructor(kept: Map<string, V>) { this.kept = kept; } }
+function bin<T>(items: Set<T>, more: T): boolean { const s = new Bin<unknown>(items); items.add(more); return s.kept.size === items.size; }
+function rows<T>(items: Map<string, T>, more: T): boolean { const s = new Rows<unknown>(items); items.set("z", more); return s.kept.size === items.size; }
+function ownBin<T>(items: Set<T>, more: T): Bin<T> { const s = new Bin(items); s.kept.add(more); return s; }
+console.log(bin(new Set([1]), 2), rows(new Map([["a", 1]]), 2));
+const nums = new Set([1]); const o = ownBin(nums, 3); console.log(o.kept.size, nums.size, o.kept === nums);

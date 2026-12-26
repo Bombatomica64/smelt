@@ -253,7 +253,7 @@ fn elements_of_type_parameters(
     let mut emitter = FunctionEmitter::new(mir, context, function)?;
     emitter.apply_crate_generic_decision();
     let declares = emitter.declares_type_params();
-    let mut add = |source: TypeId, slot: TypeId, owner: SlotOwner, called: bool| {
+    let mut add = |source: TypeId, slot: TypeId, owner: SlotOwner| {
         for_each_list_slot(mir, source, slot, &mut |from, to_list, to| {
             if way == Crossing::In {
                 if declares
@@ -267,7 +267,6 @@ fn elements_of_type_parameters(
             }
             let held = held_by_instance(mir, owner, to);
             let erased = match (mir.types.get(to), held) {
-                (Some(Type::TypeParam { .. }), _) if called => true,
                 (_, Some(held)) => emitter.renders_erased(held).unwrap_or(false),
                 // Another function's: its call's question (`erased_calls`).
                 (Some(Type::TypeParam { .. }), _) if owner.is_declaration() => false,
@@ -280,18 +279,14 @@ fn elements_of_type_parameters(
         });
     };
     crate::type_param_uses::for_each_body_of(mir, function, |locals, blocks, return_ty| {
-        crate::classify::for_each_value_flow_in(
-            mir,
-            (locals, blocks),
-            return_ty,
-            |source, slot, owner| add(source, slot, owner, false),
-        );
+        crate::classify::for_each_value_flow_in(mir, (locals, blocks), return_ty, &mut add);
         crate::classify::for_each_function_value_argument(
             mir,
             (locals, blocks),
             |argument, slot| {
                 if let Some(source) = argument.local().and_then(|local| local_ty(locals, local)) {
-                    add(source, slot, SlotOwner::Declaration, true);
+                    // Its type is written in this body, and so are its slots.
+                    add(source, slot, SlotOwner::Body);
                 }
             },
         );
@@ -335,7 +330,11 @@ fn elements_read_from_erased(
         for_each_list_slot(mir, source, slot, &mut |from, _, to| {
             // A slot of a type parameter is its own body's question
             // ([`elements_of_type_parameters`]).
-            if emitter.stores_erased_without_a_scope(from) && !holds_type_parameter(mir, to) {
+            // Nothing is ever read from a list of `never`, which is `[]`.
+            if !matches!(mir.types.get(from), Some(Type::Never))
+                && emitter.stores_erased_without_a_scope(from)
+                && !holds_type_parameter(mir, to)
+            {
                 elements.insert(to);
             }
         });

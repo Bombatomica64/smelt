@@ -777,6 +777,24 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
         let Some(container) = used.on.and_then(|operand| self.read_ty(operand)) else {
             return;
         };
+        if let Some(list) = used.on.and_then(Operand::local) {
+            for given in used
+                .stores
+                .iter()
+                .filter_map(|operand| self.emitter.operand_ty(operand).ok())
+            {
+                self.filled(list, given, at);
+            }
+            for merged in used
+                .merges
+                .iter()
+                .filter_map(|operand| self.read_ty(operand))
+            {
+                for given in self.types.items(merged) {
+                    self.filled(list, given, at);
+                }
+            }
+        }
         for operand in used.stores {
             if let Some(source) = self.source(operand) {
                 self.stored(source.as_part(), container, at);
@@ -790,6 +808,33 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
             for item in self.types.items(source.ty) {
                 self.stored(Source::unnamed(item).as_part(), container, at);
             }
+        }
+    }
+
+    /// The seam of putting a value of type `given` into the erased list `list`,
+    /// where that is a list of a type parameter under another name: no
+    /// `SmeltList<T>` holds it, and the body may read it back out of there.
+    fn filled(&self, list: LocalId, given: TypeId, at: &mut Site<'_>) {
+        if !self
+            .local_ty(list)
+            .is_some_and(|ty| self.types.erased_list(ty))
+        {
+            return;
+        }
+        let mut names = vec![list];
+        let mut seen = HashSet::from([list]);
+        while let Some(name) = names.pop() {
+            let item = self.local_ty(name).and_then(|ty| self.types.element(ty));
+            if let Some(item) = item
+                && !self.types.same(given, item)
+                && !self
+                    .local_ty(name)
+                    .is_some_and(|ty| self.types.erased_list(ty))
+            {
+                at.mentioned(UseReason::FilledFromAnotherType, item, Some(name));
+            }
+            let behind = self.facts.renamed.iter().filter(|(_, to)| *to == name);
+            names.extend(behind.filter_map(|(from, _)| seen.insert(*from).then_some(*from)));
         }
     }
 
@@ -816,6 +861,12 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
         self.callback_arguments(value, at);
         self.put_in(value, at);
         self.yielded(value, at);
+        if let Place::Index { base, .. } = place
+            && let Rvalue::Use(operand) = value
+            && let Ok(given) = self.emitter.operand_ty(operand)
+        {
+            self.filled(*base, given, at);
+        }
         for source in self.result_sources(value, slot) {
             self.stored(source, slot, at);
         }
@@ -846,7 +897,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
             && !one_absence
             && self.types.loses_null(dest_ty)
         {
-            at.lost_absence(UseReason::OtherAbsence, dest_ty, None);
+            at.mentioned(UseReason::OtherAbsence, dest_ty, None);
         }
         // A captured variable the closure fills itself keeps what an earlier
         // call stored, which no path of this one shows: the assertion is what
@@ -874,7 +925,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
             && self.types.mentions_own(dest_ty)
             && local.is_none_or(asserted)
         {
-            at.lost_absence(UseReason::AssertedPresent, dest_ty, local);
+            at.mentioned(UseReason::AssertedPresent, dest_ty, local);
         }
     }
 
@@ -1019,7 +1070,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
             && !python
             && self.types.loses_null(return_ty)
         {
-            at.lost_absence(UseReason::OtherAbsence, return_ty, None);
+            at.mentioned(UseReason::OtherAbsence, return_ty, None);
         }
         let Some(source) = self.source(operand) else {
             return;
@@ -1163,11 +1214,15 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
             | StaticArgumentKind::MutableReference {
                 substituted_target_ty: slot,
                 ..
-            } => slot_erases(if pinned {
-                *slot
-            } else {
-                declared.unwrap_or(*slot)
-            }),
+            } => {
+                // A constructor's slot is spelled at the instance built, which
+                // may hold erased what its class declares as a parameter.
+                slot_erases(if pinned {
+                    *slot
+                } else {
+                    declared.unwrap_or(*slot)
+                }) || type_mentions_unknown(self.types.mir, *slot)
+            }
             StaticArgumentKind::GenericUnion { .. } => !pinned,
             // Passed as it stands, or a function that is only called.
             StaticArgumentKind::Surplus
@@ -1300,8 +1355,8 @@ impl Site<'_> {
         });
     }
 
-    /// Add `reason` for the parameter an optional of type `ty` holds.
-    fn lost_absence(&mut self, reason: UseReason, ty: TypeId, operand: Option<LocalId>) {
+    /// Add `reason` for each parameter `ty` holds, read from `operand`.
+    fn mentioned(&mut self, reason: UseReason, ty: TypeId, operand: Option<LocalId>) {
         let types = self.types;
         self.add(reason, operand, |name| {
             type_param_occurs(types.mir, ty, name)

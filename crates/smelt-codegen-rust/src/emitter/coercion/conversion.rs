@@ -247,6 +247,9 @@ impl FunctionEmitter<'_> {
         if source == target && !is_function && !self.call_rebinds(source, scope) {
             return Ok(Conversion::Same);
         }
+        if self.is_one_keyed_container(source, target, scope)? {
+            return Ok(Conversion::Same);
+        }
         if let Some(layers) = self.layers_over_own_value(source, target) {
             return Ok(Conversion::Present { layers });
         }
@@ -335,6 +338,18 @@ impl FunctionEmitter<'_> {
         {
             return Ok(Conversion::Recover);
         }
+        // A Rust generic has no tag to test. A slot that can hold any `T` has it
+        // as present; one of another type takes what its erasure holds.
+        let (payload, ..) = smelt_hir::type_normalize::peel_optional(types, target);
+        if is_generic && is_optional && source != payload {
+            let holds_any =
+                self.has_dynamic_shape(payload) || self.concrete_union_members(payload).is_some();
+            return Ok(if holds_any {
+                Conversion::Optional(OptionalStep::PresentConverted)
+            } else {
+                Conversion::ThroughErased
+            });
+        }
         if self.concrete_union_members(source).is_some() {
             // A union with an absent arm has no enum: one that has is present
             // in an optional, and only what the optional holds is converted.
@@ -349,7 +364,6 @@ impl FunctionEmitter<'_> {
         }
         // What an optional slot holds decides: a function in a `(() => void) |
         // null | undefined` slot is present in every layer.
-        let (payload, ..) = smelt_hir::type_normalize::peel_optional(types, target);
         if matches!(types.get(source), Some(Type::Function(_)))
             && !matches!(
                 types.get(payload),
@@ -398,6 +412,31 @@ impl FunctionEmitter<'_> {
             return Ok(Conversion::ThroughErased);
         }
         Ok(Conversion::Same)
+    }
+
+    /// Whether `source` and `target` are two sets or two maps of one Rust type,
+    /// as those of an erased `T` and of `unknown` are: one is the other, and
+    /// building it again would make a second object.
+    fn is_one_keyed_container(
+        &self,
+        source: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<bool, EmitError> {
+        let types = &self.mir.types;
+        let is_keyed = matches!(
+            (types.get(source), types.get(target)),
+            (Some(Type::Set(_)), Some(Type::Set(_)))
+                | (Some(Type::JsMap(..)), Some(Type::JsMap(..)))
+        );
+        if !is_keyed {
+            return Ok(false);
+        }
+        self.without_erasure_records(|| {
+            let from = self.rust_type(source, false, &self.render_scope().substitution())?;
+            let to = self.rust_type(target, false, &scope.substitution())?;
+            Ok(from == to)
+        })
     }
 
     /// Whether a value of type `ty` is erased wherever its name cannot be
