@@ -353,7 +353,7 @@ impl ModuleBuilder<'_> {
                     ty: list_ty,
                     span: this.span(vararg.range),
                 });
-                variadics.vararg = Some(VarArgParam { index, item_ty });
+                variadics.vararg = Some(VarArgParam { index, after: positional_parameters(&func.parameters), item_ty });
             }
             if let Some(kwarg) = &func.parameters.kwarg {
                 let param_name_str = kwarg.name.as_str();

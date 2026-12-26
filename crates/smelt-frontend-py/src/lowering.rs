@@ -126,6 +126,15 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// Items synthesized while lowering the module body (global
     /// initializers), added to the module when it is done.
     pending_module_items: Vec<ItemId>,
+    /// The module-level functions, by name (`lowering/call_instances.rs`).
+    generic_functions: HashMap<String, std::rc::Rc<StmtFunctionDef>>,
+    /// The classes generic over a `ParamSpec`, with its name
+    /// (`lowering/param_spec_classes.rs`).
+    spec_classes: std::collections::BTreeMap<String, String>,
+    /// The names declared `P = ParamSpec("P")`.
+    param_specs: std::collections::BTreeSet<String>,
+    /// The functions made concrete for a call, by function and solution.
+    function_instances: HashMap<(String, CallSolution), String>,
     /// The global of each shared default value, with where the default is
     /// written ([`Self::default_touches`]).
     shared_defaults: Vec<(TextRange, ItemId)>,
@@ -278,6 +287,9 @@ struct FnScope {
     kind: FnKind,
     /// Call-packing metadata of callable locals, by name.
     local_callbacks: HashMap<String, LocalCallback>,
+    /// The default of each parameter of a nested function, by the function's
+    /// name: a literal, or the name of the local that holds its value.
+    default_sources: HashMap<String, Vec<Option<Expr>>>,
     /// Module variables this function declared `global`: its writes of them
     /// store the module globals.
     globals: HashSet<String>,
@@ -350,6 +362,9 @@ struct GeneratorScope {
 /// type alone cannot say about a lambda or nested `def` bound to that name.
 #[derive(Debug, Clone)]
 struct LocalCallback {
+    /// The name of each parameter, for calls that pass it by keyword; empty
+    /// where the source gives none.
+    names: Vec<String>,
     /// Default argument expressions in source order, in the defining body.
     defaults: Vec<Option<smelt_hir::ExprId>>,
     /// Positional vararg metadata when the source closure uses `*args`.
@@ -380,6 +395,9 @@ enum PythonArithmetic {
 struct VarArgParam {
     /// Parameter index of the packed positional list in the lowered closure.
     index: usize,
+    /// How many positional parameters stand before it. One after it is given
+    /// by keyword only.
+    after: usize,
     /// Element type accepted by each extra source-language positional argument.
     item_ty: TypeId,
 }
@@ -512,6 +530,10 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_variables: HashMap::new(),
             function_type_params: Vec::new(),
             pending_module_items: Vec::new(),
+            generic_functions: HashMap::new(),
+            spec_classes: std::collections::BTreeMap::new(),
+            param_specs: std::collections::BTreeSet::new(),
+            function_instances: HashMap::new(),
             shared_defaults: Vec::new(),
             class_methods,
             class_static_methods,
@@ -594,7 +616,13 @@ impl<'ctx> ModuleBuilder<'ctx> {
         // `@lru_cache` / `@cache` functions are rewritten before anything is
         // declared (`lowering/functools.rs`).
         let memoized = self.memoized_module(parsed)?;
-        let module = memoized.as_ref().unwrap_or(parsed);
+        let moved = with_nested_generics_moved(memoized.as_ref().unwrap_or(parsed));
+        let undecorated = moved.as_ref().or(memoized.as_ref()).unwrap_or(parsed);
+        let packed = self.with_spec_classes_packed(undecorated);
+        let written = packed.as_ref().unwrap_or(undecorated);
+        self.collect_generic_functions(written);
+        let decorated = self.decorated_module(written);
+        let module = decorated.as_ref().unwrap_or(written);
         let source = SourceFile {
             path: self.path.clone(),
             language: Language::Python,
@@ -755,6 +783,8 @@ impl ModuleBuilder<'_> {
         errors: &mut Vec<SmeltError>,
     ) -> bool {
         match stmt {
+            // Lowered at each parameter list it is called with.
+            Stmt::FunctionDef(func) if self.param_spec_of(func).is_some() => true,
             Stmt::FunctionDef(func) => {
                 if !self.is_materialized_decorator_factory(func, module) {
                     match self.specialized_function_defs(func, module) {
@@ -903,7 +933,14 @@ include!("lowering/callable_references.rs");
 include!("lowering/packed_arguments.rs");
 
 // Python lambdas and nested `def`s as closures.
+include!("lowering/call_instances.rs");
+include!("lowering/decorated_functions.rs");
 include!("lowering/closure.rs");
+include!("lowering/nested_functions.rs");
+// Generic functions declared inside functions, moved to the module.
+include!("lowering/nested_generics.rs");
+// Classes generic over a `ParamSpec`.
+include!("lowering/param_spec_classes.rs");
 // Numeric/math operation lowering helpers.
 include!("lowering/math.rs");
 // String formatting and manipulation lowering helpers.

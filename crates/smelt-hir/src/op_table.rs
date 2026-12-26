@@ -503,6 +503,16 @@ macro_rules! op_group_transcribed {
                 operand: one @RECV,
             }
                 => (format!("function_name {operand}"));
+            /// A function value that answers to another function's name:
+            /// Python's `functools.wraps(source)(function)`. The value is
+            /// `function` itself, which has no name of its own.
+            FunctionNamedAs {
+                /// The function named.
+                function: one,
+                /// The function whose name it takes.
+                source: one @RECV,
+            }
+                => (format!("function_named_as {function}, {source}"));
             /// Compute the absolute value of an integer or floating-point number.
             NumericAbs {
                 /// The numeric value.

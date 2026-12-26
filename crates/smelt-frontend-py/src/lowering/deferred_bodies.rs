@@ -70,6 +70,7 @@ impl ModuleBuilder<'_> {
         func: &StmtFunctionDef,
         fn_body: &mut Body,
     ) -> Result<(), SmeltError> {
+        self.declare_forward_functions(&func.body, fn_body)?;
         let body_error = func
             .body
             .iter()

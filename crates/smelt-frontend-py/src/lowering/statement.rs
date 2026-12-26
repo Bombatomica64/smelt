@@ -283,7 +283,7 @@ impl ModuleBuilder<'_> {
 
             // Nested functions become local closure values when their
             // signature and body can be represented by the closure IR.
-            Stmt::FunctionDef(f) => self.nested_function_closure(f, body, block),
+            Stmt::FunctionDef(f) => self.nested_function(f, body, block),
             Stmt::ClassDef(c) => Err(SmeltError::unsupported(
                 self.span(c.range),
                 "nested class definitions are not yet supported",
@@ -295,8 +295,10 @@ impl ModuleBuilder<'_> {
             // `try: … except …: … else: … finally: …`
             Stmt::Try(try_stmt) => self.try_statement(try_stmt, body, block),
 
+            // The names are captured from the enclosing function already.
+            Stmt::Nonlocal(_) => Ok(()),
+
             Stmt::TypeAlias(_)
-            | Stmt::Nonlocal(_)
             | Stmt::IpyEscapeCommand(_) => Err(SmeltError::unsupported(
                 self.span(stmt.range()),
                 format!("unsupported statement: {}", stmt_kind_name(stmt)),
@@ -565,6 +567,7 @@ impl ModuleBuilder<'_> {
         let mut defaults = self.lambda_defaults(lambda, body)?;
         defaults.resize(function.params.len(), None);
         let callback = LocalCallback {
+            names: lambda.parameters.iter().flat_map(|parameters| parameters.iter()).map(|param| param.name().to_string()).collect(),
             defaults,
             vararg: Self::lambda_vararg_metadata(lambda, &function.params, &self.ctx.krate.types),
             kwarg: Self::lambda_kwarg_metadata(lambda, &function.params, &self.ctx.krate.types),
@@ -840,145 +843,6 @@ impl ModuleBuilder<'_> {
         fields
     }
 
-    /// Lower a nested Python function definition as a local closure value.
-    ///
-    /// # Return type
-    ///
-    /// The closure's return type is *not* required to be annotated: the body is a
-    /// single `return <expr>` and that expression's lowered type is the closure's
-    /// return (idiomatic Python omits annotations). A declared `-> T` still wins
-    /// when present and is checked against the lowered body, so an explicit source
-    /// contract is never silently widened.
-    ///
-    /// # Parameter types
-    ///
-    /// Parameter types must be known *before* the body is lowered, so they come
-    /// from the annotation when present and otherwise from `ty`'s resolved type
-    /// for that parameter node. A parameter `ty` cannot resolve stays an explicit
-    /// error rather than being routed through an erased ABI.
-    fn nested_function_closure(
-        &mut self,
-        func: &StmtFunctionDef,
-        body: &mut Body,
-        block: smelt_hir::BlockId,
-    ) -> Result<(), SmeltError> {
-        if func.is_async {
-            return Err(SmeltError::unsupported(
-                self.span(func.range),
-                "async nested closures need async closure-body lowering",
-            ));
-        }
-        let declared_return_ty = func
-            .returns
-            .as_deref()
-            .map(|annotation| self.annotation_to_hir(annotation))
-            .transpose()?;
-        let mut params = Vec::new();
-        let mut names = Vec::new();
-        let mut defaults = Vec::new();
-        for param_with_default in func.parameters.iter_non_variadic_params() {
-            let param = &param_with_default.parameter;
-            let param_ty = match param.annotation.as_deref() {
-                Some(annotation) => self.annotation_to_hir(annotation)?,
-                // No annotation: consult `ty` before erroring.
-                None => self.resolved_param_ty(param).ok_or_else(|| {
-                    SmeltError::type_constraint(
-                        self.span(param.range),
-                        "nested closure parameters must have explicit type annotations",
-                    )
-                })?,
-            };
-            params.push(param_ty);
-            names.push(Some(param.name.as_str()));
-            defaults.push(
-                param_with_default
-                    .default
-                    .as_ref()
-                    .map(|default| self.expression(default, body))
-                    .transpose()?,
-            );
-        }
-        let vararg = if let Some(vararg) = &func.parameters.vararg {
-            let item_ty = vararg
-                .annotation
-                .as_deref()
-                .ok_or_else(|| {
-                    SmeltError::type_constraint(
-                        self.span(vararg.range),
-                        "*args nested closure parameters must have explicit type annotations",
-                    )
-                })
-                .and_then(|annotation| self.annotation_to_hir(annotation))?;
-            let list_ty = self.intern_type(Type::List(item_ty));
-            let index = params.len();
-            params.push(list_ty);
-            names.push(Some(vararg.name.as_str()));
-            defaults.push(None);
-            Some(VarArgParam { index, item_ty })
-        } else {
-            None
-        };
-        let kwarg = if let Some(kwarg) = &func.parameters.kwarg {
-            let value_ty = kwarg
-                .annotation
-                .as_deref()
-                .ok_or_else(|| {
-                    SmeltError::unsupported(
-                        self.span(kwarg.range),
-                        "**kwargs nested closure parameters must have explicit value type annotations",
-                    )
-                })
-                .and_then(|annotation| self.annotation_to_hir(annotation))?;
-            let string_ty = self.intern_type(Type::PyStr);
-            let dict_ty = self.intern_type(Type::Dict(string_ty, value_ty));
-            let index = params.len();
-            params.push(dict_ty);
-            names.push(Some(kwarg.name.as_str()));
-            defaults.push(None);
-            Some(KwArgParam { index, value_ty })
-        } else {
-            None
-        };
-        let [Stmt::Return(return_stmt)] = func.body.as_slice() else {
-            return Err(SmeltError::unsupported(
-                self.span(func.range),
-                "nested closure bodies need a single return expression",
-            ));
-        };
-        let return_expr = return_stmt.value.as_deref().ok_or_else(|| {
-            SmeltError::unsupported(
-                self.span(return_stmt.range),
-                "nested closure return statements must return a value",
-            )
-        })?;
-        let span = self.span(func.range);
-        let closure = self.python_closure(
-            &PythonClosure {
-                params: &params,
-                names,
-                packed_rest: None,
-                body: return_expr,
-                expected_return: declared_return_ty,
-                span,
-            },
-            body,
-        )?;
-        if declared_return_ty.is_some_and(|declared| declared != closure.return_ty) {
-            return Err(SmeltError::unsupported(
-                self.span(return_stmt.range),
-                "nested closure return type does not match its annotation",
-            ));
-        }
-        let ty = Self::expr_ty(body, closure.expr);
-        let callback = LocalCallback {
-            defaults,
-            vararg,
-            kwarg,
-        };
-        self.bind_callable_local(func.name.as_str(), closure.expr, ty, callback, (span, body, block));
-        Ok(())
-    }
-
     /// Return call-packing metadata for lambda `*args` when Callable uses one list.
     fn lambda_vararg_metadata(
         lambda: &ruff_python_ast::ExprLambda,
@@ -995,6 +859,7 @@ impl ModuleBuilder<'_> {
         };
         Some(VarArgParam {
             index: 0,
+            after: 0,
             item_ty: *item_ty,
         })
     }

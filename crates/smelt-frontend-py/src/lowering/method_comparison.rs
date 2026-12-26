@@ -108,7 +108,7 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::unsupported(span, "internal: a comparison of no optional operand"));
         };
         let none_ty = self.intern_type(Type::UNDEFINED);
-        let sides = |is_present: bool, arena: &mut Body| {
+        let mut sides = |is_present: bool, arena: &mut Body| {
             [(left, left_ty), (right, right_ty)].map(|(local, ty)| match (local == split, is_present) {
                 (true, true) => self.narrowed_local_read(local, inner, span, arena),
                 (true, false) => arena.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span }),

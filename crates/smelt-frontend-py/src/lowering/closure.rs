@@ -308,42 +308,13 @@ impl ModuleBuilder<'_> {
         let span = closure.span;
         let mut closure_body = Body::new(None, span);
         let mut locals = HashMap::new();
-        let closure_params = closure
-            .params
-            .iter()
-            .zip(&closure.names)
-            .enumerate()
-            .map(|(index, (ty, source_name))| {
-                let name = self.intern_name(
-                    &source_name.map_or_else(|| format!("__callback_param_{index}"), str::to_owned),
-                );
-                let local = closure_body.push_local(LocalDecl {
-                    name: Some(name),
-                    ty: *ty,
-                    mutable: false,
-                    span,
-                });
-                closure_body.params.push(local);
-                if let Some(source_name) = source_name {
-                    locals.insert((*source_name).to_owned(), local);
-                }
-                Param {
-                    name,
-                    local,
-                    ty: *ty,
-                    span,
-                }
-            })
-            .collect::<Vec<_>>();
+        let closure_params = self.closure_params(closure.params, &closure.names, &mut locals, &mut closure_body);
         if let Some(rest) = &closure.packed_rest {
             let local = self.packed_rest_local(rest, &closure_params, &mut closure_body, span);
             locals.insert(rest.name.to_owned(), local);
         }
-        let captures = self.closure_captures(closure.body, &mut locals, &mut closure_body, body);
-        let mut callbacks = self.scope.local_callbacks.clone();
-        for callback in callbacks.values_mut() {
-            callback.defaults.fill(None);
-        }
+        let mut captures = self.closure_captures(closure.body, &mut locals, &mut closure_body, body);
+        let callbacks = self.captured_callbacks(&mut captures, &mut closure_body, body);
         let narrowed = self.captured_narrowings(&captures, body);
         let single_binding = self.closure_single_binding(closure.body, &closure.names);
         let tail = self.with_fn_scope(FnKind::Sync, |this| {
@@ -367,33 +338,102 @@ impl ModuleBuilder<'_> {
         };
         closure_body.blocks[0].tail = Some(returned);
         let body_id = self.ctx.krate.push_body(closure_body);
-        let closure_ty = self.intern_type(Type::Function(FunctionType {
-            params: closure.params.to_vec(),
+        let expr = self.closure_expression(closure_params, captures, (body_id, return_ty, false), body);
+        self.name_closure(expr, "<lambda>", body);
+        Ok(LoweredClosure { expr, return_ty })
+    }
+
+    /// Declare a closure's parameters in its body, each bound to its source
+    /// name when it has one.
+    fn closure_params(
+        &mut self,
+        types: &[TypeId],
+        names: &[Option<&str>],
+        locals: &mut HashMap<String, smelt_hir::LocalId>,
+        closure_body: &mut Body,
+    ) -> Vec<Param> {
+        let span = closure_body.blocks[0].span;
+        let mut params = Vec::with_capacity(types.len());
+        for (index, (&ty, source_name)) in types.iter().zip(names).enumerate() {
+            let name = self.intern_name(&source_name.map_or_else(|| format!("__callback_param_{index}"), str::to_owned));
+            let local = closure_body.push_local(LocalDecl { name: Some(name), ty, mutable: false, span });
+            closure_body.params.push(local);
+            if let Some(source_name) = source_name {
+                locals.insert((*source_name).to_owned(), local);
+            }
+            params.push(Param { name, local, ty, span });
+        }
+        params
+    }
+
+    /// The closure value of a lowered body, its result type and whether it is
+    /// `async`.
+    fn closure_expression(
+        &mut self,
+        params: Vec<Param>,
+        captures: Vec<ClosureCapture>,
+        (closure_body, return_ty, is_async): (smelt_hir::BodyId, TypeId, bool),
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let span = usize::try_from(closure_body.0).ok().and_then(|index| self.ctx.krate.bodies.get(index)).map_or(body.blocks[0].span, |lowered| lowered.blocks[0].span);
+        let ty = self.intern_type(Type::Function(FunctionType {
+            params: params.iter().map(|param| param.ty).collect(),
             rest: None,
             required_params: None,
             mutable_params: Vec::new(),
             return_ty,
-            is_async: false,
+            is_async,
             may_throw: false,
         }));
-        let expr = body.push_expr(HirExpr {
+        body.push_expr(HirExpr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
-                params: closure_params,
+                params,
                 rest: None,
                 required_params: None,
                 return_ty,
                 captures,
-                body: body_id,
+                body: closure_body,
                 name: None,
                 length: None,
                 function_item: None,
                 this_binding: smelt_hir::ClosureThis::Own,
                 span,
             }),
-            ty: closure_ty,
+            ty,
             span,
-        });
-        Ok(LoweredClosure { expr, return_ty })
+        })
+    }
+
+    /// Give the closure `expr` its `__name__`.
+    fn name_closure(&mut self, expr: smelt_hir::ExprId, name: &str, body: &mut Body) {
+        let symbol = self.intern_name(name);
+        let index = usize::try_from(expr.0).unwrap_or(usize::MAX);
+        if let Some(ExprKind::Closure(closure)) = body.exprs.get_mut(index).map(|value| &mut value.kind) {
+            closure.name = Some(symbol);
+        }
+    }
+
+    /// How calls pack for the callables a closure captures. A default is a
+    /// literal, or the local that holds the value it had at the `def`, which
+    /// the closure captures too.
+    fn captured_callbacks(&mut self, captures: &mut Vec<ClosureCapture>, closure_body: &mut Body, body: &Body) -> HashMap<String, LocalCallback> {
+        let mut callbacks = self.scope.local_callbacks.clone();
+        let kept = captures.iter().filter_map(|capture| self.ctx.krate.symbols.get(capture.symbol)).map(str::to_owned).collect::<HashSet<_>>();
+        callbacks.retain(|name, _| kept.contains(name));
+        for default in callbacks.values_mut().flat_map(|callback| &mut callback.defaults) {
+            let Some(value) = default.and_then(|id| body.exprs.get(usize::try_from(id.0).ok()?)).cloned() else {
+                continue;
+            };
+            *default = match value.kind {
+                ExprKind::Literal(_) => Some(closure_body.push_expr(value)),
+                ExprKind::Local(source) => {
+                    let local = self.capture_local(source, captures, closure_body, body);
+                    Some(closure_body.push_expr(HirExpr { kind: ExprKind::Local(local), ..value }))
+                }
+                _ => None,
+            };
+        }
+        callbacks
     }
 
     /// The names a closure's expression can test: its parameters, and what the
@@ -484,27 +524,24 @@ impl ModuleBuilder<'_> {
             let Some(&source_local) = self.scope.locals.get(name) else {
                 continue;
             };
-            let ty = Self::local_ty(body, source_local);
-            let symbol = self.intern_name(name);
-            let span = body
-                .locals
-                .get(usize::try_from(source_local.0).unwrap_or(usize::MAX))
-                .map_or(closure_body.blocks[0].span, |decl| decl.span);
-            let body_local = closure_body.push_local(LocalDecl {
-                name: Some(symbol),
-                ty,
-                mutable: false,
-                span,
-            });
+            let body_local = self.capture_local(source_local, &mut captures, closure_body, body);
             locals.insert(name.to_owned(), body_local);
-            captures.push(ClosureCapture {
-                source_local,
-                body_local: Some(body_local),
-                symbol,
-                ty,
-                mode: CaptureMode::ByRef,
-            });
         }
         captures
+    }
+
+    /// Capture the enclosing local `source` by reference: the closure's own
+    /// local for it, which is new unless the closure has it already.
+    fn capture_local(&mut self, source: smelt_hir::LocalId, captures: &mut Vec<ClosureCapture>, closure_body: &mut Body, body: &Body) -> smelt_hir::LocalId {
+        if let Some(known) = captures.iter().find(|capture| capture.source_local == source).and_then(|capture| capture.body_local) {
+            return known;
+        }
+        let ty = Self::local_ty(body, source);
+        let decl = usize::try_from(source.0).ok().and_then(|index| body.locals.get(index));
+        let span = decl.map_or(closure_body.blocks[0].span, |found| found.span);
+        let symbol = decl.and_then(|found| found.name).unwrap_or_else(|| self.intern_name("__smelt_captured"));
+        let local = closure_body.push_local(LocalDecl { name: Some(symbol), ty, mutable: false, span });
+        captures.push(ClosureCapture { source_local: source, body_local: Some(local), symbol, ty, mode: CaptureMode::ByRef });
+        local
     }
 }

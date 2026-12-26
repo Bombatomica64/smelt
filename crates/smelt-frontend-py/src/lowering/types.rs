@@ -679,7 +679,11 @@ impl ModuleBuilder<'_> {
                 self.union_from_types(types, span)
             }
             "Literal" => self.literal_annotation(&sub.slice, span),
-            "Callable" => {
+            SYNTHESIZED_OMITTABLE => {
+                let declared = self.annotation_to_hir(&sub.slice)?;
+                Ok(if self.type_admits_none(declared) { declared } else { self.intern_type(Type::Optional(declared, smelt_hir::Absence::Undefined)) })
+            }
+            "Callable" | SYNTHESIZED_CALLABLE => {
                 // `Callable[[P1, P2], R]`
                 let (param_list_expr, return_expr) = two_type_args(&sub.slice, span)?;
                 let params = if let Expr::List(l) = param_list_expr {
@@ -706,7 +710,7 @@ impl ModuleBuilder<'_> {
             }
             // A generator: its yield type, nothing sent in, nothing returned.
             "Iterator" | "Generator" => self.generator_annotation(sub, type_name, span),
-            "Awaitable" | "Coroutine" => {
+            "Awaitable" | "Coroutine" | SYNTHESIZED_AWAITABLE => {
                 let inner = self.annotation_to_hir(&sub.slice)?;
                 Ok(self.intern_type(Type::Future(inner)))
             }

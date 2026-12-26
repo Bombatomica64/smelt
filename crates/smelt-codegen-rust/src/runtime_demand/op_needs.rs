@@ -672,6 +672,7 @@ impl RuntimeDemand {
             | Rvalue::OptionalField { .. }
             | Rvalue::OptionalIndex { .. }
             | Rvalue::Len { .. }
+            | Rvalue::FunctionNamedAs { .. }
             | Rvalue::IsEmpty { .. }
             | Rvalue::NumericAbs { .. }
             | Rvalue::NumericHypot { .. }

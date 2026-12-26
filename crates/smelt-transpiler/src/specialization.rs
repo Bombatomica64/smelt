@@ -210,7 +210,12 @@ fn detection_inputs(sources: &[&ManifestSource]) -> Vec<ModuleInput> {
             Some(ModuleInput {
                 path: path_text(&source.canonical),
                 language,
-                source: source.source.clone(),
+                source: match language {
+                    HostLanguage::Python => {
+                        smelt_frontend_py::without_typed_decorators(&source.source)
+                    }
+                    HostLanguage::TypeScript => source.source.clone(),
+                },
                 dependencies: source
                     .dependencies
                     .iter()

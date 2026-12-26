@@ -1769,7 +1769,9 @@ fn callback_param_reads_own_property(function: &MirFunction, local: LocalId) -> 
             matches!(
                 statement,
                 Statement::Assign {
-                    value: Rvalue::Len { operand } | Rvalue::FunctionName { operand },
+                    value: Rvalue::Len { operand }
+                        | Rvalue::FunctionName { operand }
+                        | Rvalue::FunctionNamedAs { source: operand, .. },
                     ..
                 } if operand.reads_local(local)
             )
@@ -1796,7 +1798,12 @@ fn captures_of_identified_closures(mir: &Mir, function: &MirFunction) -> HashSet
             let Statement::Assign { dest, value } = statement else {
                 return false;
             };
-            if let Rvalue::Len { operand } | Rvalue::FunctionName { operand } = value {
+            if let Rvalue::Len { operand }
+            | Rvalue::FunctionName { operand }
+            | Rvalue::FunctionNamedAs {
+                source: operand, ..
+            } = value
+            {
                 function_type(operand).is_some()
             } else if let Rvalue::Use(operand) = value {
                 function_type(operand).is_some_and(|held| {
