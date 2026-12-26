@@ -5821,7 +5821,19 @@ fn smelt_unknown_rank(value: &SmeltUnknown) -> u8 {
 fn smelt_unknown_js_relational_ordering(left: &SmeltUnknown, right: &SmeltUnknown) -> Option<::std::cmp::Ordering> {
     match (left, right) {
         (SmeltUnknown::String(left), SmeltUnknown::String(right)) => Some(left.cmp(right)),
-        _ => smelt_unknown_to_number(left).partial_cmp(&smelt_unknown_to_number(right)),
+        _ => match (smelt_erased_operand_text(left), smelt_erased_operand_text(right)) {
+            (Some(left), Some(right)) => Some(left.cmp(&right)),
+            _ => smelt_unknown_to_number(left).partial_cmp(&smelt_unknown_to_number(right)),
+        },
+    }
+}
+
+fn smelt_erased_operand_text(value: &SmeltUnknown) -> Option<JsString> {
+    match value {
+        SmeltUnknown::String(text) => Some(text.clone()),
+        SmeltUnknown::Object(object) if object.contains_key("__smelt_date") => None,
+        SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => Some(smelt_erased_to_js_string(value)),
+        _ => None,
     }
 }
 
@@ -5832,7 +5844,8 @@ fn smelt_unknown_to_number(value: &SmeltUnknown) -> f64 {
         SmeltUnknown::String(value) => smelt_js_string_to_number(value),
         SmeltUnknown::Bool(value) => if *value { 1.0 } else { 0.0 },
         SmeltUnknown::Null => 0.0,
-        SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN,
+        SmeltUnknown::Array(_) => smelt_js_string_to_number(smelt_erased_to_js_string(value)),
+        SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN,
     }
 }
 
@@ -7160,9 +7173,9 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_12 = _smelt_tmp_11.is_none();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(consumed), match &_smelt_tmp_9 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_12)); };
     let _smelt_tmp_14: SmeltUnknown = smelt_json_parse(&JsString::from("{\"maxAge\": 12.7}"))?;
-    _smelt_tmp_15 = ({ let smelt_bit_lhs = { let smelt_bit_v = ((match smelt_get_unknown_field(&_smelt_tmp_14.clone(), "maxAge").clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }) as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (0.0 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs | smelt_bit_rhs) as f64 });
+    _smelt_tmp_15 = ({ let smelt_bit_lhs = { let smelt_bit_v = ((smelt_unknown_to_number(&smelt_get_unknown_field(&_smelt_tmp_14.clone(), "maxAge"))) as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (0.0 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs | smelt_bit_rhs) as f64 });
     let _smelt_tmp_16: SmeltUnknown = smelt_json_parse(&JsString::from("{\"maxAge\": \"7\"}"))?;
-    _smelt_tmp_17 = ({ let smelt_bit_lhs = { let smelt_bit_v = ((match smelt_get_unknown_field(&_smelt_tmp_16.clone(), "maxAge").clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }) as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (0.0 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs | smelt_bit_rhs) as f64 });
+    _smelt_tmp_17 = ({ let smelt_bit_lhs = { let smelt_bit_v = ((smelt_unknown_to_number(&smelt_get_unknown_field(&_smelt_tmp_16.clone(), "maxAge"))) as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; let smelt_bit_rhs = { let smelt_bit_v = (0.0 as f64).trunc(); if smelt_bit_v.is_finite() { smelt_bit_v.trunc().rem_euclid(4294967296.0) as u32 as i32 } else { 0_i32 } }; (smelt_bit_lhs | smelt_bit_rhs) as f64 });
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_15), smelt_console_number(_smelt_tmp_17))); };
     let _smelt_tmp_19 = finally_then_catch();
     _smelt_tmp_20 = { smelt_spawn_promise_task(Box::pin(async move { if let Err(smelt_error) = _smelt_tmp_19.await { smelt_note_rejection(::std::rc::Rc::new(::std::cell::Cell::new(false)), smelt_thrown_value(&*smelt_error)); } })); () };
