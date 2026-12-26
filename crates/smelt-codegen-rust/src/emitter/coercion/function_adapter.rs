@@ -176,7 +176,7 @@ impl FunctionEmitter<'_> {
 
     /// The function type a nested base level declares for the slot `operand`
     /// reads ([`Self::nested_slot_level`]). Only a class field has one.
-    fn nested_slot_declaration(
+    pub(in crate::emitter) fn nested_slot_declaration(
         &self,
         operand: &Operand,
     ) -> Result<Option<FunctionType>, EmitError> {
@@ -565,9 +565,11 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let element = RustExpr::path("smelt_value");
         let held = self.held_absence(argument.param, smelt_hir::Absence::Undefined, scope)?;
-        if held.is_none() && !argument.may_be_omitted {
-            // The program is wrong about the arguments given: it reads what a
-            // list reads past its end.
+        // The program is wrong about the arguments given: it reads what a list
+        // reads past its end. And only Rust knows what a type parameter without
+        // a name here is, so its absence is converted like any other value.
+        let is_inferred = self.is_erased_here(item) && self.is_unspelled(argument.param);
+        if is_inferred || held.is_none() && !argument.may_be_omitted {
             let missing = self.element_missing_value(item)?;
             let owned = read.postfix(if self.is_erased_here(item) {
                 format!(".unwrap_or({})", missing.delimited())
@@ -583,7 +585,7 @@ impl FunctionEmitter<'_> {
             Some(absent) if is_same => format!(".unwrap_or({})", absent.delimited()),
             Some(absent) => format!(".map_or({}, |smelt_value| {present})", absent.delimited()),
             None => {
-                let default = self.default_value(argument.param)?;
+                let default = self.element_missing_value(argument.param)?;
                 if is_same {
                     format!(".unwrap_or_else(|| {})", default.delimited())
                 } else {

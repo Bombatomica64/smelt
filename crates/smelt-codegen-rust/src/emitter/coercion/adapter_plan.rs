@@ -270,7 +270,9 @@ impl FunctionEmitter<'_> {
             Some(Type::Never) => Some(Absence::Undefined),
             _ => None,
         };
-        let answer = if types.get(wanted.result).is_some_and(Type::is_bare_absent) {
+        let answer = if from == wanted.result {
+            Answer::Value { from, wanted: from }
+        } else if types.get(wanted.result).is_some_and(Type::is_bare_absent) {
             Answer::Nothing {
                 wanted: wanted.result,
                 is_promise: answers_promise,

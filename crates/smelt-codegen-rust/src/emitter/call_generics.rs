@@ -1094,6 +1094,15 @@ impl FunctionEmitter<'_> {
         // caller's), so it passes as it is. Falling through instead
         // re-coerced it WITHOUT the bindings, and that adapter
         // declared the callee's `Value` erased (E0631).
+        //
+        // A slot that a nested base level stores holds the function at that
+        // level's declaration, which is the parameter's: at its own type here
+        // it would be adapted away from it.
+        if self.nested_slot_declaration(arg)?.is_some()
+            && let Some(slot) = arg.place()
+        {
+            return Ok(self.place_expr(slot)?.cloned_value());
+        }
         self.value_at_type(arg, arg_ty)
     }
 
