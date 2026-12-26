@@ -19,11 +19,13 @@
 //! and is not known to be another one, has the second way, and only the function that takes a list of any values is called that way.
 
 use smelt_hir::{FunctionType, Language, Type, TypeId};
+use smelt_mir::opt::shared_locals::SharedLocals;
 use smelt_mir::{BasicBlock, LocalDecl, LocalId};
 use smelt_mir::{Callee, Mir, MirClosure, Operand, Place, Read, Rvalue, Statement, Terminator};
 
 use super::FunctionEmitter;
 use super::callback_handle::CallbackHandleKind;
+use super::slot_function_names::{OwnBody, SlotFunctions};
 use crate::EmitError;
 use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
@@ -84,11 +86,19 @@ pub(crate) fn counting_functions(mir: &Mir) -> Vec<CountingFunction> {
 /// Whether some call through a function value omits an argument that one of
 /// `counting` would count.
 pub(crate) fn program_counts_omitted(mir: &Mir, counting: &[CountingFunction]) -> bool {
+    let known = std::cell::OnceCell::new();
     !counting.is_empty()
-        && crate::record_identity::bodies(mir).any(|(locals, blocks, _)| {
-            blocks
+        && mir.bodies().any(|body| {
+            let is_other = |callee: &Operand| {
+                let (slots, shared) =
+                    known.get_or_init(|| (SlotFunctions::of(mir), SharedLocals::of(mir)));
+                slots.only_holds(mir, &OwnBody::of(body, shared), callee, |closure| {
+                    !closure_counts(closure)
+                })
+            };
+            body.blocks
                 .iter()
-                .any(|block| omits_counted(mir, counting, locals, block))
+                .any(|block| omits_counted(mir, counting, body.locals, block, is_other))
         })
 }
 
@@ -109,9 +119,9 @@ impl CountingFunction {
 
 /// Whether some value can have both types: they are of one kind, or one of
 /// them says nothing about its values. What is inside them is not compared.
-fn can_hold(mir: &Mir, left: TypeId, right: TypeId) -> bool {
+fn can_hold(mir: &Mir, handed: TypeId, taken: TypeId) -> bool {
     let present = |ty| smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
-    let (left, right) = (present(left), present(right));
+    let (left, right) = (present(handed), present(taken));
     if left == right {
         return true;
     }
@@ -193,12 +203,14 @@ fn counts_its_list(params: &[LocalId], rest: Option<usize>, blocks: &[BasicBlock
 }
 
 /// Whether `block` calls a value that can be one of `counting` with fewer
-/// arguments than its type has parameters.
+/// arguments than its type has parameters. `is_other` tells a callee known to be
+/// a function that does not count.
 fn omits_counted(
     mir: &Mir,
     counting: &[CountingFunction],
     locals: &[LocalDecl],
     block: &BasicBlock,
+    is_other: impl Fn(&Operand) -> bool,
 ) -> bool {
     let omits = |callee: &Operand, args: &[Operand]| {
         called_type(
@@ -206,6 +218,7 @@ fn omits_counted(
             crate::record_identity::operand_type(mir, locals, callee),
         )
         .is_some_and(|function| omits_argument(mir, counting, function, args))
+            && !is_other(callee)
     };
     block.statements.iter().any(|statement| {
         matches!(statement.value(), Some(Rvalue::ClosureCall { callee, args }) if omits(callee, args))

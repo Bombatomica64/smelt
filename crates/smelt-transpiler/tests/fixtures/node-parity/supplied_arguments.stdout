@@ -140,7 +140,20 @@ no b
 1 0 1 0
 1 5 2 [ 3, 4 ] 4
 123 123 123 123 123 0
+undefined x y x
+undefinedtrue xfalse yfalse
+undefinedundefined xstring ystring
+undefinednone xyz3 y1
+undefined null 3 null undefined 4
+undefined c z
+undefined q r
+s3:a,b,a n4 XYX b4/2
+s1:a n1 X b4/2
+{ value: 2, done: false } { value: 'done', done: true } [ 9 ]
+[ 2, 2 ]
 then 1
 aa
 5
+2
+3
 t 2 [ 1, undefined ]

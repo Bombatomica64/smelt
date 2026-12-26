@@ -378,7 +378,19 @@ impl FunctionEmitter<'_> {
     /// definite-assignment check rejects a read before the real assignment, so
     /// that write is never observed and does not count. Any other second write
     /// (`f = g` later) answers `None`, as does a write through a dict entry.
+    ///
+    /// A local some closure writes, or one captured in a cell others write, can
+    /// hold another value by now.
     pub(super) fn single_assigned_value(&self, local: LocalId) -> Option<&Rvalue> {
+        if self.local_binding(local).ok()?.shared_cell().is_some()
+            || self
+                .context
+                .shared_locals
+                .get_or_init(|| smelt_mir::opt::shared_locals::SharedLocals::of(self.mir))
+                .is_written_by_closures(self.mir, &self.function.blocks, local)
+        {
+            return None;
+        }
         let writes: Vec<&Rvalue> = self
             .function
             .blocks

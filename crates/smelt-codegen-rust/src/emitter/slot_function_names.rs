@@ -42,12 +42,13 @@
 //! are MIR bodies scanned here).
 //! Type preservation: the answer is a string constant; no value changes type.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::Symbol;
+use smelt_mir::opt::shared_locals::SharedLocals;
 use smelt_mir::{
-    BasicBlock, ClosureId, Constant, GlobalProjection, LocalId, Mir, MirGlobalInit, Operand, Place,
-    Rvalue, Statement, Terminator,
+    BasicBlock, ClosureId, Constant, GlobalProjection, LocalId, Mir, MirBody, MirClosure,
+    MirGlobalInit, Operand, Place, Rvalue, Statement, Terminator,
 };
 
 /// How many `a = b` copies are followed back to a closure definition.
@@ -73,6 +74,24 @@ enum SlotContents {
     Unknown,
 }
 
+/// A body, with the locals of it that some closure can change.
+pub(super) struct OwnBody<'b> {
+    /// Its blocks.
+    blocks: &'b [BasicBlock],
+    /// The locals a statement elsewhere can write.
+    shared: Option<&'b HashSet<LocalId>>,
+}
+
+impl<'b> OwnBody<'b> {
+    /// The body `body`, of the program `shared` was computed for.
+    pub(super) fn of(body: MirBody<'b>, shared: &'b SharedLocals) -> Self {
+        Self {
+            blocks: body.blocks,
+            shared: shared.of_body(body.owner),
+        }
+    }
+}
+
 /// Every function-typed slot's stores, computed once per program.
 #[derive(Debug, Default)]
 pub(crate) struct SlotFunctions {
@@ -87,26 +106,23 @@ impl SlotFunctions {
     /// Scan every function and closure body of `mir`.
     pub(crate) fn of(mir: &Mir) -> Self {
         let mut slots = Self::default();
+        let shared = SharedLocals::of(mir);
         for (position, global) in mir.globals.iter().enumerate() {
             let Ok(index) = u32::try_from(position) else {
                 continue;
             };
             let contents = match &global.init {
-                MirGlobalInit::Call(func) => usize::try_from(func.0)
-                    .ok()
-                    .and_then(|func_index| mir.functions.get(func_index))
+                MirGlobalInit::Call(func) => mir
+                    .function(*func)
                     .map_or(SlotContents::Unknown, |function| {
-                        returned_closure(mir, &function.blocks)
+                        returned_closure(mir, &OwnBody::of(function.as_mir_body(), &shared))
                     }),
                 MirGlobalInit::Constant(_) => SlotContents::Unknown,
             };
             slots.record(FunctionSlot::Global(index), contents);
         }
-        for function in &mir.functions {
-            slots.scan_body(mir, &function.blocks);
-        }
-        for closure in &mir.closures {
-            slots.scan_body(mir, &closure.blocks);
+        for body in mir.bodies() {
+            slots.scan_body(mir, &OwnBody::of(body, &shared));
         }
         slots
     }
@@ -124,6 +140,35 @@ impl SlotFunctions {
     /// else there.
     pub(super) fn every_closure(&self, slot: FunctionSlot) -> Option<&[ClosureId]> {
         self.stored.get(&slot)?.as_deref()
+    }
+
+    /// Whether `operand`, read in `body`, can only hold closures that
+    /// `accepts` takes: the one it is assigned, or those stored into the global
+    /// it reads. A field is not answered here, because which class declares it
+    /// takes the types of the body.
+    pub(super) fn only_holds(
+        &self,
+        mir: &Mir,
+        body: &OwnBody<'_>,
+        operand: &Operand,
+        accepts: impl Fn(&MirClosure) -> bool,
+    ) -> bool {
+        let held = match operand_source(body, operand) {
+            Some(Rvalue::Closure { id, .. }) => std::slice::from_ref(id),
+            Some(Rvalue::GlobalGet { global }) => {
+                match self.every_closure(FunctionSlot::Global(*global)) {
+                    Some(stored) => stored,
+                    None => return false,
+                }
+            }
+            _ => return false,
+        };
+        held.iter().all(|id| {
+            usize::try_from(id.0)
+                .ok()
+                .and_then(|index| mir.closures.get(index))
+                .is_some_and(&accepts)
+        })
     }
 
     /// Merge one store's `contents` into `slot`.
@@ -150,8 +195,8 @@ impl SlotFunctions {
     }
 
     /// Record every slot store in one body.
-    fn scan_body(&mut self, mir: &Mir, blocks: &[BasicBlock]) {
-        let stores = blocks.iter().flat_map(|block| &block.statements);
+    fn scan_body(&mut self, mir: &Mir, body: &OwnBody<'_>) {
+        let stores = body.blocks.iter().flat_map(|block| &block.statements);
         for statement in stores {
             let (slot, value) = match statement {
                 Statement::AssignPlace {
@@ -169,27 +214,27 @@ impl SlotFunctions {
                 Statement::Assign { value, .. }
                 | Statement::AssignPlace { value, .. }
                 | Statement::DictEntryUpdate { value, .. } => {
-                    self.scan_nested_stores(mir, blocks, value);
+                    self.scan_nested_stores(mir, body, value);
                     continue;
                 }
                 Statement::StorageLive(_) => continue,
             };
-            let contents = stored_closure(mir, blocks, value);
+            let contents = stored_closure(mir, body, value);
             self.record(slot, contents);
-            self.scan_nested_stores(mir, blocks, value);
+            self.scan_nested_stores(mir, body, value);
         }
     }
 
     /// Record the stores an rvalue makes besides its destination: a
     /// `GlobalSet` and a `Struct` literal's field initializers.
-    fn scan_nested_stores(&mut self, mir: &Mir, blocks: &[BasicBlock], rvalue: &Rvalue) {
+    fn scan_nested_stores(&mut self, mir: &Mir, body: &OwnBody<'_>, rvalue: &Rvalue) {
         if let Rvalue::GlobalSet { global, value } = rvalue {
-            let contents = operand_closure(mir, blocks, value);
+            let contents = operand_closure(mir, body, value);
             self.record(FunctionSlot::Global(*global), contents);
         }
         if let Rvalue::Struct { fields, .. } = rvalue {
             for (field, initializer) in fields {
-                let contents = operand_closure(mir, blocks, initializer);
+                let contents = operand_closure(mir, body, initializer);
                 self.record(FunctionSlot::Field(*field), contents);
             }
         }
@@ -198,11 +243,11 @@ impl SlotFunctions {
 
 /// The closure a nullary initializer returns, when every `return` returns one
 /// closure name.
-fn returned_closure(mir: &Mir, blocks: &[BasicBlock]) -> SlotContents {
+fn returned_closure(mir: &Mir, body: &OwnBody<'_>) -> SlotContents {
     let mut contents = None;
-    for block in blocks {
+    for block in body.blocks {
         if let Some(Terminator::Return(operand)) = &block.terminator {
-            let returned = operand_closure(mir, blocks, operand);
+            let returned = operand_closure(mir, body, operand);
             contents = Some(match (contents, returned) {
                 (None, first_return) => first_return,
                 (Some(SlotContents::Closures(seen, first)), SlotContents::Closures(name, _))
@@ -218,38 +263,47 @@ fn returned_closure(mir: &Mir, blocks: &[BasicBlock]) -> SlotContents {
 }
 
 /// The closure a stored rvalue creates.
-fn stored_closure(mir: &Mir, blocks: &[BasicBlock], value: &Rvalue) -> SlotContents {
+fn stored_closure(mir: &Mir, body: &OwnBody<'_>, value: &Rvalue) -> SlotContents {
     if let Rvalue::Closure { id, .. } = value {
         return closure_contents(mir, *id);
     }
     if let Rvalue::Use(operand) = value {
-        return operand_closure(mir, blocks, operand);
+        return operand_closure(mir, body, operand);
     }
     SlotContents::Unknown
 }
 
 /// The closure an operand of a body holds, followed through the body's
 /// single-assignment locals.
-fn operand_closure(mir: &Mir, blocks: &[BasicBlock], operand: &Operand) -> SlotContents {
+fn operand_closure(mir: &Mir, body: &OwnBody<'_>, operand: &Operand) -> SlotContents {
+    match operand_source(body, operand) {
+        Some(Rvalue::Closure { id, .. }) => closure_contents(mir, *id),
+        _ => SlotContents::Unknown,
+    }
+}
+
+/// What an operand of a body was first computed by, followed through copies
+/// between the body's single-assignment locals.
+fn operand_source<'b>(body: &OwnBody<'b>, operand: &Operand) -> Option<&'b Rvalue> {
     let (Operand::Copy(Place::Local(mut local)) | Operand::Move(Place::Local(mut local))) =
         operand.clone()
     else {
-        return SlotContents::Unknown;
+        return None;
     };
     for _ in 0..COPY_CHAIN_LIMIT {
-        let value = single_assigned_value(blocks, local);
-        if let Some(Rvalue::Closure { id, .. }) = value {
-            return closure_contents(mir, *id);
+        // A closure that writes it can have run since.
+        if body.shared.is_some_and(|shared| shared.contains(&local)) {
+            return None;
         }
-        let Some(Rvalue::Use(
-            Operand::Copy(Place::Local(source)) | Operand::Move(Place::Local(source)),
-        )) = value
+        let value = single_assigned_value(body.blocks, local)?;
+        let Rvalue::Use(Operand::Copy(Place::Local(source)) | Operand::Move(Place::Local(source))) =
+            value
         else {
-            return SlotContents::Unknown;
+            return Some(value);
         };
         local = *source;
     }
-    SlotContents::Unknown
+    None
 }
 
 /// A closure definition's contents: its name and itself.

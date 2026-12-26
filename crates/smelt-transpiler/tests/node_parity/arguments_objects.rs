@@ -42,6 +42,7 @@ fn an_optional_argument_is_counted_when_it_is_given() -> TestResult {
             "forwarded_type_parameters.ts",
             "forwarders.ts",
             "erased_methods.ts",
+            "replaced_functions.ts",
         ],
     )?;
     for signature in [
@@ -86,12 +87,15 @@ fn a_parameter_takes_the_argument_supplied_for_it() -> TestResult {
             "rests.ts",
             "defaults.ts",
             "curried.ts",
+            "undefined_defaults.ts",
+            "overriding_rests.ts",
         ],
     )?;
     for signature in [
         "fn sum_at_1(d_1: SmeltList<f64>, fn_: Option<::std::rc::Rc<dyn Fn(f64, f64) -> f64>>) -> f64",
         "fn sum_at_2(d_1: SmeltList<f64>, fn_: ::std::rc::Rc<dyn Fn(f64, f64) -> f64>) -> f64",
         "fn two(a_1: JsString, b: Option<f64>, c: Option<f64>) -> JsString",
+        "-> SmeltGenerator<f64, JsString, SmeltUnknown>",
     ] {
         ensure(
             program.contains(signature),

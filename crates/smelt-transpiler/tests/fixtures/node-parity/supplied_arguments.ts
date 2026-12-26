@@ -17,3 +17,5 @@ import "./throwing_defaults.ts";
 import "./rests.ts";
 import "./defaults.ts";
 import "./curried.ts";
+import "./undefined_defaults.ts";
+import "./overriding_rests.ts";
