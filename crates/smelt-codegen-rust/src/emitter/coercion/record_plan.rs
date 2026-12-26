@@ -124,10 +124,8 @@ pub(super) enum EntryValue {
     /// A function that reads the entry and is given the object as `this` on every
     /// call.
     BoundCallable,
-    /// The entry converted to what the property holds when present.
+    /// The entry converted to what the optional property holds when present.
     Payload {
-        /// What that is.
-        inner: TypeId,
         /// Whether an entry that is `null` or `undefined` is the absent one.
         nullish_is_absent: bool,
     },
@@ -399,7 +397,6 @@ impl FunctionEmitter<'_> {
             EntryValue::Never
         } else if converts(*inner) {
             EntryValue::Payload {
-                inner: *inner,
                 // `score: number | null` read off `{ score: null }` is absent;
                 // converted as a number it would be `NaN`.
                 nullish_is_absent: types.get(value) == Some(&Type::Unknown)

@@ -595,12 +595,12 @@ impl FunctionEmitter<'_> {
             crate::structural_views::own_generics_text(self.mir, self.context, name)?;
         let impl_generics =
             crate::structural_views::own_impl_generics_text(self.mir, self.context, name)?;
-        let entry =
+        let conversion_frame =
             helper_reservation::push_entry(&self.conversions.record_conversion_stack, target);
         self.recovers_type_params.set(true);
         let rendered = self.record_field_entries(target, name);
         self.recovers_type_params.set(false);
-        drop(entry);
+        drop(conversion_frame);
         let mut entries = rendered?;
         let class = crate::classes::find_class(self.mir, name);
         // A closure capturing the instance weakly holds it strongly once it is

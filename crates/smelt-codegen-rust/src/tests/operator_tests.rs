@@ -375,8 +375,8 @@ fn a_cast_that_no_rule_covers_is_the_default_of_its_type() {
     let Ok(mut mir) = smelt_mir::lower_hir(&ctx.krate) else {
         panic!("MIR lowering failed: {program}");
     };
-    let casts_of = |mir: &Mir| {
-        decisions_of(mir)
+    let casts_of = |lowered: &Mir| {
+        decisions_of(lowered)
             .iter()
             .any(|decision| decision.contains("Default"))
     };

@@ -714,11 +714,13 @@ impl FunctionEmitter<'_> {
             EntryValue::BoundCallable => {
                 self.erased_record_callable_slot_expr("smelt_record_map", field, scope)?
             }
-            EntryValue::Payload {
-                inner,
-                nullish_is_absent,
-            } => {
-                let mapped = framed(inner)?;
+            EntryValue::Payload { nullish_is_absent } => {
+                let Some(Type::Optional(inner, _)) = self.mir.types.get(field.ty) else {
+                    return Err(EmitError::new(
+                        "internal: a payload of no optional property",
+                    ));
+                };
+                let mapped = framed(*inner)?;
                 entry().postfix(if nullish_is_absent {
                     format!(
                         ".and_then(|smelt_value| if smelt_unknown_is_nullish(&smelt_value) {{ None }} else {{ Some({}) }})",
