@@ -330,19 +330,19 @@ fn legs_of<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown
 
 #[test]
 fn erases_generic_free_function_when_body_inspects_type_param() {
-    // A body that inspects or compares a `T` value needs the erased carrier, so the whole function
-    // falls back to erasure; `===` forces it here.
+    // A body that reads the items of a list of `T` needs the erased carrier, so the whole function
+    // falls back to erasure; `join` forces it here (erased copies answer `===`).
     let source = source_for(
         r"
-export function same<T>(a: T, b: T): boolean {
-  return a === b;
+export function text<T>(items: T[]): string {
+  return items.join();
 }
 ",
     );
 
     assert_eq!(
-        rust_items(&source, &["sig same"]),
-        r"fn same(a: SmeltUnknown, b: SmeltUnknown) -> bool"
+        rust_items(&source, &["sig text"]),
+        r"fn text(items: SmeltList<SmeltUnknown>) -> JsString"
     );
 }
 

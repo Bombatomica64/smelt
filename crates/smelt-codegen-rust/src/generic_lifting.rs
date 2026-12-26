@@ -28,7 +28,7 @@ use std::{
     collections::{HashMap, HashSet},
 };
 
-use smelt_hir::{AsyncOp, Symbol, Type, TypeId};
+use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
     BasicBlock, FuncId, LocalDecl, LocalId, Mir, MirFunction, Operand, Place, Rvalue, Statement,
     Terminator,
@@ -175,112 +175,6 @@ pub(crate) fn type_mentions_erasure(mir: &Mir, ty: TypeId, own: Symbol) -> bool 
         }
     }
     false
-}
-
-/// The value a whitelisted operation ([`rvalue_preserves_opacity`]) acts ON,
-/// as opposed to the values it moves: the container it queries or grows, the
-/// callable it invokes.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "only the operations rvalue_preserves_opacity lists have a subject"
-)]
-pub(crate) const fn operation_subject(rvalue: &Rvalue) -> Option<&Operand> {
-    match rvalue {
-        Rvalue::Len { operand }
-        | Rvalue::IsEmpty { operand, .. }
-        | Rvalue::FunctionName { operand } => Some(operand),
-        Rvalue::GeneratorDone { result } => Some(result),
-        Rvalue::ListPush { list, .. }
-        | Rvalue::ListExtend { list, .. }
-        | Rvalue::ListCallback { list, .. } => Some(list),
-        Rvalue::ClosureCall { callee, .. }
-        | Rvalue::ClosureCallSpread { callee, .. }
-        | Rvalue::ClosureCallRest { callee, .. } => Some(callee),
-        Rvalue::ErasedFunctionMethodCall { receiver, .. } => Some(receiver),
-        _ => None,
-    }
-}
-
-/// Whether an rvalue only relocates its operands, leaving their types opaque.
-///
-/// The whitelist of [`crate::type_param_uses`]; see there for why this
-/// is a whitelist with a conservative default rather than a full classification
-/// of `Rvalue`. Every entry must be an operation that moves a value without
-/// reading into it: if the emitter renders it by calling a method on the value,
-/// comparing it, or coercing it to a key, it does not belong here.
-pub(crate) fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
-    matches!(
-        rvalue,
-        // `Rvalue::Use` is deliberately NOT here. A move is opacity-preserving
-        // only when source and destination agree about `T`; a `T` moved into a
-        // slot of another type is an erasure, not a relocation, and the general
-        // destination rule below decides that correctly. Whitelisting `Use`
-        // short-circuited that check, which is how es-toolkit's `unzipWith`
-        // leaked: `group` comes from `new Array(n)` so its type is
-        // `List<Unknown>`, a `T` element is moved into it, and the erased list
-        // is then handed to an `F0: Fn(SmeltList<T>)` bound.
-        //
-        // Container *construction* stays listed: `const out: T[] = []` has a
-        // `T`-typed destination and no `T`-typed operand, which the general rule
-        // would otherwise read as filling a `T` slot from nothing.
-        Rvalue::List(_)
-            | Rvalue::Tuple(_)
-            | Rvalue::ListPush { .. }
-            | Rvalue::ListInsert { .. }
-            | Rvalue::DictEntryPush { .. }
-            | Rvalue::ListExtend { .. }
-            // Capturing into a closure environment.
-            | Rvalue::Closure { .. }
-            // An allocation holds no `T` yet: a hole of it reads as the default
-            // of its element type, as a store past the end leaves one.
-            | Rvalue::ListFromLength { .. }
-            | Rvalue::ListWithCapacity { .. }
-            // Container-level queries read the *container*, never an element, so
-            // a `SmeltList<T>` operand leaves `T` opaque even though the result
-            // (a length) drops it.
-            | Rvalue::Len { .. }
-            | Rvalue::WalkGoesOn { .. }
-            | Rvalue::CollectionNext { .. }
-            | Rvalue::CheckedCollectionNext { .. }
-            | Rvalue::IsEmpty { .. }
-            // A generator step's `done` reads the step's tag (yielded or
-            // complete), never the `T` it carries: `for (const x of xs)` over
-            // a `Generator<T>` tests it before every element.
-            | Rvalue::GeneratorDone { .. }
-            // A `yield` hands its value to the caller as it is. What the caller
-            // sends back fills a slot of the type the generator declares.
-            | Rvalue::GeneratorYield { .. }
-            // A function's name reads its metadata, never a value it holds.
-            | Rvalue::FunctionName { .. }
-            // Handing a `T` to a callback moves it into the callee. Whether that
-            // callee's signature can carry `T` is a separate question, answered
-            // by `callback_occurrences_are_liftable`. `ListCallback` is the
-            // same shape one level up: `arr.some(cb)` passes elements to `cb`
-            // rather than reading them. Operations that compare elements
-            // themselves live in other variants (`ListContains`) and stay off
-            // this list.
-            | Rvalue::ClosureCall { .. }
-            | Rvalue::ClosureCallSpread { .. }
-            | Rvalue::ClosureCallRest { .. }
-            | Rvalue::ErasedFunctionMethodCall { .. }
-            | Rvalue::ListCallback { .. }
-            // Handing a `SmeltFuture<T>` to the executor moves it; the future is
-            // an opaque handle here and its `T` is never read. The other async
-            // operations either read the value or keep `T` in their result type,
-            // where the destination rule already covers them.
-            | Rvalue::AsyncOp {
-                op: AsyncOp::SpawnLocal | AsyncOp::CreateTask,
-                ..
-            }
-    ) || matches!(
-        rvalue,
-        // An EMPTY record (`const out = {} as Record<K, T[]>`) holds no `T`
-        // yet, as an empty list does not. A record built WITH entries stays
-        // off the list: its keys are hashed (a key of type `T` is read), and
-        // its values reach the general destination rule.
-        Rvalue::Dict(entries) if entries.is_empty()
-    ) || matches!(rvalue, Rvalue::Set(items) if items.is_empty())
-        || matches!(rvalue, Rvalue::PyCollectionOp { method, .. } if method.moves_items())
 }
 
 /// The type parameters of `function` that its signature and its call sites let
@@ -1258,7 +1152,15 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
         .filter(|param| param.constraint.is_none())
         .map(|param| param.name)
         .collect();
+    let explicit: Vec<Symbol> = function
+        .type_params
+        .iter()
+        .map(|param| param.name)
+        .filter(|name| !implicit.contains(name))
+        .collect();
     let mut bare_type_param_positions: Vec<usize> = Vec::new();
+    // The type of each position, less its absence.
+    let mut declared: Vec<(usize, TypeId)> = Vec::new();
     let mut unbounded_positions: HashSet<usize> = HashSet::new();
     for (index, param) in function.params.iter().enumerate() {
         let Some(local) = id_index(param.0, "local index does not fit usize")
@@ -1267,6 +1169,10 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
         else {
             continue;
         };
+        let (payload, ..) = smelt_hir::type_normalize::peel_optional(&mir.types, local.ty);
+        if function.rest.is_none_or(|rest| rest != index) {
+            declared.push((index, payload));
+        }
         if let Some(Type::TypeParam { name }) = mir.types.get(local.ty)
             && own_params.contains(name)
             && !implicit.contains(name)
@@ -1277,10 +1183,10 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
             }
         }
     }
-    if bare_type_param_positions.is_empty() {
+    if explicit.is_empty() {
         return false;
     }
-    if closure_passes_a_bare_function(mir, function, &bare_type_param_positions) {
+    if closure_passes_a_bare_function(mir, function, &explicit, &declared) {
         return true;
     }
 
@@ -1296,6 +1202,17 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
             };
             if *target != function.id {
                 continue;
+            }
+            // A function value (`same(callback)`) is an `Rc<dyn Fn(..)>`,
+            // which has none of the traits a lifted parameter is bounded
+            // by (`Default`, `IntoSmeltUnknown`, `SmeltFromUnknown`), and
+            // a list or a map of functions has them only when its elements
+            // do: no `T` exists for it, so it crosses as the erased carrier.
+            let binds_function = binds_a_bare_function(mir, &explicit, &declared, args, &|arg| {
+                generic_bindings::operand_type(mir, caller, arg).ok()
+            });
+            if binds_function {
+                return true;
             }
             for &position in &bare_type_param_positions {
                 let Some(arg) = args.get(position) else {
@@ -1313,16 +1230,6 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
                     })
                 {
                     continue;
-                }
-                // A function value (`same(callback)`) is an `Rc<dyn Fn(..)>`,
-                // which has none of the traits a lifted parameter is bounded
-                // by (`Default`, `IntoSmeltUnknown`, `SmeltFromUnknown`), and
-                // a list or a map of functions has them only when its elements
-                // do: no `T` exists for it, so it crosses as the erased carrier.
-                if generic_bindings::operand_type(mir, caller, arg)
-                    .is_ok_and(|ty| holds_bare_function(mir, ty))
-                {
-                    return true;
                 }
                 // A calling free function forwarding its OWN type parameter,
                 // bounded by the same class or interface as this position's,
@@ -1370,9 +1277,48 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
     false
 }
 
-/// Whether a call of `function` inside a closure passes, at one of `positions`,
-/// a value no lifted type parameter can hold ([`holds_bare_function`]).
-fn closure_passes_a_bare_function(mir: &Mir, function: &MirFunction, positions: &[usize]) -> bool {
+/// Whether a call's arguments make one of `params` a type that holds a function
+/// value ([`holds_bare_function`]).
+///
+/// `declared` are the callee's positions, each with its type less its absence.
+/// The list of a `T[]` binds `T` as an argument of `T` does.
+fn binds_a_bare_function(
+    mir: &Mir,
+    params: &[Symbol],
+    declared: &[(usize, TypeId)],
+    args: &[Operand],
+    type_of: &dyn Fn(&Operand) -> Option<TypeId>,
+) -> bool {
+    declared.iter().any(|(position, pattern)| {
+        let Some(actual) = args.get(*position).and_then(type_of) else {
+            return false;
+        };
+        let (given, ..) = smelt_hir::type_normalize::peel_optional(&mir.types, actual);
+        let bindings =
+            generic_bindings::collect_bindings_from_types(mir, params, &[*pattern], &[Some(given)]);
+        params.iter().any(|param| match bindings.get(*param) {
+            Some(generic_bindings::TypeParamBinding::Concrete(ty)) => holds_bare_function(mir, ty),
+            Some(generic_bindings::TypeParamBinding::Conflict { first, second }) => {
+                holds_bare_function(mir, first) || holds_bare_function(mir, second)
+            }
+            Some(
+                generic_bindings::TypeParamBinding::Unbound
+                | generic_bindings::TypeParamBinding::Erased
+                | generic_bindings::TypeParamBinding::Unsupported(_),
+            )
+            | None => false,
+        })
+    })
+}
+
+/// Whether a call of `function` inside a closure gives one of `params` a value
+/// no lifted type parameter can hold ([`binds_a_bare_function`]).
+fn closure_passes_a_bare_function(
+    mir: &Mir,
+    function: &MirFunction,
+    params: &[Symbol],
+    declared: &[(usize, TypeId)],
+) -> bool {
     mir.static_closure_callers(function.id).any(|caller| {
         caller.blocks.iter().any(|block| {
             let Some(Terminator::Call {
@@ -1384,16 +1330,9 @@ fn closure_passes_a_bare_function(mir: &Mir, function: &MirFunction, positions: 
                 return false;
             };
             *target == function.id
-                && positions.iter().any(|position| {
-                    args.get(*position).is_some_and(|arg| {
-                        generic_bindings::operand_type_in(
-                            mir,
-                            &caller.locals,
-                            function.language,
-                            arg,
-                        )
-                        .is_ok_and(|ty| holds_bare_function(mir, ty))
-                    })
+                && binds_a_bare_function(mir, params, declared, args, &|arg| {
+                    generic_bindings::operand_type_in(mir, &caller.locals, function.language, arg)
+                        .ok()
                 })
         })
     })

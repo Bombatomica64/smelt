@@ -154,7 +154,14 @@ impl EmitContext {
                     if !allowed.contains(&param.name) {
                         continue;
                     }
-                    found.extend(inspections(mir, function, param.name, &missing));
+                    let is_record_key = self.record_keys().contains(param.name);
+                    found.extend(inspections(
+                        mir,
+                        function,
+                        param.name,
+                        is_record_key,
+                        &missing,
+                    ));
                     // One that carries the key equality compares as a key.
                     if !self.map_key_bounds.contains(&(function.id, param.name))
                         && self

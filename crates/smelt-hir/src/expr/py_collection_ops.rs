@@ -227,22 +227,22 @@ impl PyCollectionMethod {
         )
     }
 
-    /// Whether the call only stores, moves or counts items: it asks nothing of
-    /// one, neither whether it equals another nor its text.
+    /// Whether the method compares values the container holds: it finds an item,
+    /// or tells whether two containers are equal. A mapping finds a key.
     #[must_use]
-    pub const fn moves_items(self) -> bool {
+    pub const fn compares_values(self) -> bool {
         matches!(
             self,
-            Self::Append
-                | Self::AppendLeft
-                | Self::Extend
-                | Self::ExtendLeft
-                | Self::Rotate
-                | Self::Clear
-                | Self::Len
-                | Self::SetIndex
-                | Self::Reverse
-                | Self::MaxLen
+            Self::Contains | Self::Count | Self::Index | Self::Remove | Self::Equals
+        )
+    }
+
+    /// Whether the call raises a `KeyError` that names its first argument.
+    #[must_use]
+    pub const fn names_missing_key(self) -> bool {
+        matches!(
+            self,
+            Self::MappingDelete | Self::MappingPop | Self::GetItem | Self::MoveToEnd
         )
     }
 

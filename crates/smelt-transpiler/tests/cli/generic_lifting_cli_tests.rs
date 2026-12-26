@@ -526,7 +526,7 @@ fn any_parameter_passed_along_is_an_implicit_generic() -> TestResult {
 }
 
 /// Rule: a generator step's `done` reads the step's tag, never the `T` it
-/// carries (`generic_lifting::rvalue_preserves_opacity`), so a body that
+/// carries (`item_use::Answer::Moves`), so a body that
 /// loops `for...of` over a `Generator<T>` only moves its `T`s and keeps them
 /// generic beside the erased values its iterator close holds (the `any` slots
 /// of `Generator<T, any, any>`, the pending thrown value).

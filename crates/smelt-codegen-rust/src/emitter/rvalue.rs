@@ -701,7 +701,7 @@ impl FunctionEmitter<'_> {
                 operand,
                 typed: false,
                 ..
-            } => self.erased_structured_clone_expr(operand),
+            } => self.erased_structured_clone_expr(operand, dest_ty),
             Rvalue::StructuredClone {
                 operand, can_throw, ..
             } => self.typed_structured_clone_expr(operand, *can_throw),

@@ -121,8 +121,9 @@ The proofs do not show that the Rust is correct. Trusted are:
   for each tuple inside a value that is handed on; that a value made on the spot has no other holder; and the
   tuple types that stay Rust tuples although they are marked (`has_one_element_type`, `keep_exported`). A mistake
   there loses a write: a **wrong value**. Two types too deep to compare whole share every tuple of the program;
-- for `Generics`: which operation reads into a value and which only moves it (`type_param_uses.rs`), which places hold
-  the erased value (`type_param_seams.rs`), and that a copy is written back when the call returns, so that only a
+- for `Generics`: which operation reads into a value and which only moves it (`item_use.rs`), that an erased copy of a
+  value answers a question about it as the value does (`generic_inspection.rs`), which places hold the erased value
+  (`type_param_seams.rs`), and that a copy is written back when the call returns, so that only a
   function that keeps it can tell. A mistake there loses a write: a **wrong value**. One list stands for every
   container; the parameters of one function are decided one by one;
 - for `Shrink`: that an operator between `FixedInt`s is Rust's own on integers that hold both operands, and that a
@@ -419,7 +420,7 @@ covers both operands: the model takes it, and the Rust has to find it.
 ```
 
 - `does` gives each function's steps with its list of `T`: `"read"` asks for the length, `"push"` adds an item it has,
-  `"inspect"` asks what an item holds, `"keep"` stores the list where its type is not known, and `["g"]` hands it to
+  `"inspect"` reads what an item holds, `"keep"` stores the list where its type is not known, and `["g"]` hands it to
   `g`.
 - `answer`: `"generic"` if the type parameter of `ask` stays a Rust generic, else `"erased"`. `"generic"` where the file
   says `"erased"` is a **wrong value**.

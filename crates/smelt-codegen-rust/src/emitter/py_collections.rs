@@ -117,6 +117,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<(RustExpr, TypeId), EmitError> {
         let receiver_ty = self.operand_ty(receiver)?;
         let source_ty = self.py_collection_result_ty(method, receiver_ty)?;
+        let (class, items) = self.py_collection_class(receiver_ty)?;
         let receiver_text = self.operand_borrow_expr(receiver)?;
         let mut rendered = Vec::with_capacity(args.len());
         for (index, arg) in args.iter().enumerate() {
@@ -128,8 +129,28 @@ impl FunctionEmitter<'_> {
                 self.operand_expr(arg)?.delimited().to_owned()
             });
         }
+        // A value of a type parameter compares by its type argument.
+        let compared = if class == StdlibClass::PyDeque {
+            items.first()
+        } else if method == PyCollectionMethod::Equals && class != StdlibClass::PyCounter {
+            items.get(1)
+        } else {
+            None
+        };
+        let typed = method.compares_values()
+            && compared.is_some_and(|item| self.asks_argument_equality(*item));
+        // The type argument of a key writes the text of a `KeyError`.
+        let names_key = method.names_missing_key()
+            && items
+                .first()
+                .is_some_and(|key| self.text_needs_type_argument(*key));
+        let prefix = if typed || names_key { "typed_" } else { "" };
         Ok((
-            receiver_text.postfix(format!(".{}({})", method.rust_name(), rendered.join(", "))),
+            receiver_text.postfix(format!(
+                ".{prefix}{}({})",
+                method.rust_name(),
+                rendered.join(", ")
+            )),
             source_ty,
         ))
     }

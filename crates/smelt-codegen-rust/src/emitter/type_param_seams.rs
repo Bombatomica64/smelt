@@ -37,6 +37,7 @@ use super::static_call_args::StaticArgumentKind;
 use super::{EmitContext, EmitError, FunctionEmitter};
 use crate::generic_bindings::{argument_list_slot, type_param_occurs};
 use crate::generic_lifting::{type_is_erased_whole, type_mentions_unknown};
+use crate::item_use::ItemUse;
 use crate::type_param_uses::{TypeParamUse, UseReason, UseSite, closures_made, crosses_whole};
 
 /// Every place in `function`, closures included, where a container of one of
@@ -249,6 +250,16 @@ impl SeamTypes<'_> {
         self.mir
             .types
             .get(smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0)
+    }
+
+    /// The types of what a container of type `ty` gives another it is merged
+    /// into: an item, or the value under a key.
+    fn items(&self, ty: TypeId) -> Vec<TypeId> {
+        match self.past_optional(ty) {
+            Some(Type::List(item) | Type::Set(item)) => vec![*item],
+            Some(Type::Dict(_, value) | Type::JsMap(_, value)) => vec![*value],
+            _ => self.parts(ty),
+        }
     }
 
     /// The type of what the container `ty` holds, for a list or a set.
@@ -631,13 +642,22 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
     /// The seams of `value` putting what it is given into the container it
     /// works on (`kept.push(items)`).
     fn put_in(&self, value: &Rvalue, at: &mut Site<'_>) {
-        let containers = smelt_mir::list_escape::rvalue_receiver_operands(value);
-        let Some(container) = containers.first().and_then(|operand| self.read_ty(operand)) else {
+        let used = ItemUse::of(value);
+        let Some(container) = used.on.and_then(|operand| self.read_ty(operand)) else {
             return;
         };
-        for operand in smelt_mir::list_escape::rvalue_stored_operands(value) {
+        for operand in used.stores {
             if let Some(source) = self.source(operand) {
                 self.stored(source.as_part(), container, at);
+            }
+        }
+        for source in used
+            .merges
+            .into_iter()
+            .filter_map(|operand| self.source(operand))
+        {
+            for item in self.types.items(source.ty) {
+                self.stored(Source::unnamed(item).as_part(), container, at);
             }
         }
     }

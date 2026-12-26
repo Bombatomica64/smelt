@@ -18,7 +18,17 @@
 //! Python's class tests (`isinstance(x, int)`, `type(x).__name__`, and the read
 //! of `x` as the class found) need no copy: they are methods of the
 //! `SmeltPyTyped` bound, answered by the type argument. So are the questions of
-//! [`answered_by_type_argument`], which it answers for a container too.
+//! [`crate::item_use::Answer::Compares`] and [`crate::item_use::Answer::Shows`],
+//! which it answers for a container too.
+//!
+//! In JavaScript the copies of TWO values answer as well ([`asks_of_copies`]):
+//! an ordering (`a < b`), an equality (`a === b`, `Object.is(a, b)`), arithmetic.
+//! So does the copy of one for the other operations of
+//! [`crate::item_use::Answer::Asks`]: `Number.isNaN(x)`, `x instanceof Date`,
+//! `Object.prototype.toString.call(x)`. A copy of an object is a handle to that
+//! object, so two copies are identical where the two values are, and a
+//! `valueOf` that writes to its object writes to the caller's. They answer in
+//! Python for a parameter that keys a dict, which has no erased form.
 //!
 //! A hand port writes the same thing: the function stays generic and the one
 //! place that needs the dynamic answer converts a clone.
@@ -41,10 +51,8 @@
 //! - A question asked of a CONTAINER of `T` (`items: T[]`): erasing a list
 //!   copies its buffer, and the existing presence rules already answer
 //!   `items == null` and `!items` without reading into it.
-//! - A comparison of two `T` values, an ordering, arithmetic (a `+` with no
-//!   string beside the `T` included), `x ?? y`: the answer is not a property of
-//!   one value's erased copy alone, or the value itself is the result.
-//! - The text of a `T` in a function that may hold a missing one (`const last =
+//! - `x ?? y`: the value itself is the result.
+//! - The text of a `T`, or whether it equals another, in a function that may hold a missing one (`const last =
 //!   items[i]`, or the result of a function that reads one so): it is
 //!   `undefined`, which a typed read does not give ([`crate::missing_elements`]).
 //!
@@ -379,19 +387,43 @@ pub(crate) fn is_scalar_inspection(
     false
 }
 
-/// Whether `rvalue`, in a Python body, asks a question of its operands that the
-/// type argument answers, whether an operand is a `T` or a container of it:
-/// their text (`str(x)`, an exception's arguments), whether two are equal, and
-/// whether one is in the other. They are methods of `SmeltPyTyped`, the bound
-/// every type parameter of a Python program carries.
-pub(crate) fn answered_by_type_argument(rvalue: &Rvalue) -> bool {
-    matches!(
-        rvalue,
-        Rvalue::PyStr { .. }
-            | Rvalue::PyRepr { .. }
-            | Rvalue::PyExceptionNew { .. }
-            | Rvalue::PyExceptionArgsNew { .. }
-    ) || crate::function_identity::identity_operands(rvalue).is_some()
+/// Whether `rvalue`, an operation of [`crate::item_use::Answer::Asks`] or an
+/// equality, asks nothing of the parameter `name` but what each bare value of it is
+/// ([`inspected_type`], or an element of a list), so that a copy of each answers.
+///
+/// A missing number is held as the number hole, which is less than nothing,
+/// greater than nothing and no number, as `undefined` is. Other questions
+/// would tell the two apart.
+pub(crate) fn asks_of_copies(
+    mir: &Mir,
+    locals: &[LocalDecl],
+    rvalue: &Rvalue,
+    name: Symbol,
+    body: &InspectedBody<'_>,
+) -> bool {
+    let mut asked = false;
+    let mut only_bare = true;
+    rvalue.reads(|operand| {
+        let Some(ty) = crate::place_types::operand_ty(mir, locals, operand) else {
+            return;
+        };
+        if crate::generic_bindings::type_param_occurs(mir, ty, name) {
+            asked = true;
+            // An element read that finds none answers as below.
+            let element = matches!(operand.place(), Some(Place::Index { .. })).then_some(ty);
+            only_bare &= element
+                .or_else(|| inspected_type(mir, locals, operand))
+                .is_some_and(|read| {
+                    matches!(
+                        mir.types.get(optional_payload(mir, read)),
+                        Some(Type::TypeParam { name: found }) if *found == name
+                    )
+                });
+        }
+    });
+    let as_hole = matches!(rvalue, Rvalue::NumericPredicate { .. })
+        || matches!(rvalue, Rvalue::Binary { op, .. } if op.is_ordering());
+    asked && only_bare && (as_hole || !(body.missing)().any)
 }
 
 /// Whether a class test of `value` is answered by which arm of its union it is

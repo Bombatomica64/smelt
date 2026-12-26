@@ -70,6 +70,14 @@ impl FunctionEmitter<'_> {
         class: Symbol,
     ) -> Result<RustExpr, EmitError> {
         let mut value_ty = self.operand_ty(operand)?;
+        // Only the erased copy of a type parameter's value knows its class.
+        if let Some(copy) = self.lifted_param_copy(operand)? {
+            return self.single_absence_instance_of_expr(
+                &copy,
+                self.type_id(Type::Unknown)?,
+                class,
+            );
+        }
         let mut value = self.operand_expr(operand)?;
         while let Some(&Type::Optional(inner, _)) = self.mir.types.get(value_ty)
             && matches!(self.mir.types.get(inner), Some(Type::Optional(..)))

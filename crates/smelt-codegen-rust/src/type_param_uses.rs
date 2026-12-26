@@ -20,10 +20,9 @@
 //! # Why the rule is inverted
 //!
 //! A value of an opaque type supports one operation: being moved. So it is
-//! enough to recognise the operations that relocate their operands
-//! ([`crate::generic_lifting::rvalue_preserves_opacity`]) and to treat every
-//! other read of a `T`-typed operand as an inspection. An operation added
-//! later falls through to "inspects", which is the safe direction.
+//! enough to know the operations that relocate their operands
+//! ([`crate::item_use`], which answers for every operation) and to treat every
+//! other read of a `T`-typed operand as an inspection.
 #![expect(
     clippy::redundant_pub_crate,
     reason = "crate-visible items are shared with the lifting gate and the emitter"
@@ -40,6 +39,7 @@ use smelt_mir::{
 use crate::generic_bindings::type_param_occurs;
 use crate::generic_inspection::{self, InspectedBody, operand_is_bare_type_param};
 use crate::generic_lifting::{self, is_absent_constant};
+use crate::item_use::{Answer, ItemUse};
 use crate::missing_elements::HeldMissing;
 
 /// Why a use of a type parameter needs more than an opaque value.
@@ -173,10 +173,14 @@ impl TypeParamUses {
 ///
 /// `missing` answers whether the function may hold a missing value of a `T`
 /// ([`crate::missing_elements`]).
+///
+/// `is_record_key` says that `param` keys a dict of a Python program
+/// ([`crate::record_keys`]).
 pub(crate) fn inspections(
     mir: &Mir,
     function: &MirFunction,
     param: Symbol,
+    is_record_key: bool,
     missing: &dyn Fn() -> HeldMissing,
 ) -> Vec<TypeParamUse> {
     let is_date = crate::bound_traits::type_param_is_date_bounded(mir, function, param);
@@ -191,6 +195,7 @@ pub(crate) fn inspections(
             param,
             is_date,
             language: function.language,
+            asks_copies: is_record_key || function.language == smelt_hir::Language::TypeScript,
             absent: absent_locals(body.blocks),
             inspected: InspectedBody::of(body.locals, body.blocks, missing),
         };
@@ -286,6 +291,12 @@ struct BodyWalk<'a> {
     is_date: bool,
     /// The language the function was written in.
     language: smelt_hir::Language,
+    /// Whether erased copies of two values answer what an operation asks of
+    /// them ([`generic_inspection::asks_of_copies`]). Python orders by methods
+    /// the copies do not carry, so there it is so only of a parameter that
+    /// cannot be erased: the dict it keys would be another container than the
+    /// one the caller holds.
+    asks_copies: bool,
     /// See [`absent_locals`].
     absent: HashSet<LocalId>,
     /// What a question about one value depends on.
@@ -484,13 +495,32 @@ impl BodyWalk<'_> {
         {
             return None;
         }
-        self.takes_apart(statement, value)
-            .or_else(|| self.inspects(statement, value))
+        let slot = Slot {
+            ty: slot_ty(self.mir, self.locals, statement),
+            local: match statement {
+                Statement::Assign { dest, .. }
+                | Statement::AssignPlace {
+                    place: Place::Local(dest),
+                    ..
+                } => Some(*dest),
+                Statement::AssignPlace { .. }
+                | Statement::DictEntryUpdate { .. }
+                | Statement::StorageLive(_) => None,
+            },
+        };
+        self.operation(slot, value)
+    }
+
+    /// What the operation `value`, whose result goes to `slot`, needs of a value
+    /// of the parameter.
+    fn operation(&self, slot: Slot, value: &Rvalue) -> Found {
+        self.takes_apart(slot, value)
+            .or_else(|| self.inspects(slot, value))
     }
 
     /// Whether `value` takes a `T` apart: a member of it, the container or the
     /// function it is at run time.
-    fn takes_apart(&self, statement: &Statement, value: &Rvalue) -> Found {
+    fn takes_apart(&self, slot: Slot, value: &Rvalue) -> Found {
         let projected = Self::first_read(value, |operand| {
             operand
                 .place()
@@ -516,14 +546,8 @@ impl BodyWalk<'_> {
                 Self::first_read(value, |arg| self.is_bare(arg)),
             ));
         }
-        if let Statement::Assign { dest, .. } = statement
-            && generic_inspection::recovers_callable(
-                self.mir,
-                self.locals,
-                *dest,
-                value,
-                self.param,
-            )
+        if let Some(dest) = slot.local
+            && generic_inspection::recovers_callable(self.mir, self.locals, dest, value, self.param)
         {
             return Some((
                 UseReason::Reinterpreted,
@@ -556,7 +580,8 @@ impl BodyWalk<'_> {
 
     /// Whether `value` asks what a `T` holds, or fills a slot of it with
     /// something else.
-    fn inspects(&self, statement: &Statement, value: &Rvalue) -> Found {
+    fn inspects(&self, slot: Slot, value: &Rvalue) -> Found {
+        let used = ItemUse::of(value);
         // `x ?? fallback` on a value that is not an optional asks whether the
         // value ITSELF is nullish. A `T` answers through
         // `IntoSmeltUnknown::smelt_is_nullish` and moves whole; any other
@@ -578,23 +603,35 @@ impl BodyWalk<'_> {
         {
             return None;
         }
-        if self.language == smelt_hir::Language::Python
-            && generic_inspection::answered_by_type_argument(value)
-        {
+        if self.language == smelt_hir::Language::Python && type_argument_answers(&used, value) {
             return None;
         }
         // The trait of a `Date` bound (`DateLike`) gives the date itself.
         if self.is_date && date_read(value).is_some_and(|date| self.is_bare(date)) {
             return None;
         }
-        // Answered from an erased copy of one bare `T` value.
-        if generic_inspection::is_scalar_inspection(
-            self.mir,
-            self.locals,
-            value,
-            self.param,
-            &self.inspected,
-        ) {
+        // Answered from an erased copy of each bare `T` value.
+        let of_copies = self.asks_copies
+            && matches!(used.answer, Answer::Asks | Answer::Compares)
+            && !slot
+                .ty
+                .is_some_and(|ty| type_param_occurs(self.mir, ty, self.param))
+            && generic_inspection::asks_of_copies(
+                self.mir,
+                self.locals,
+                value,
+                self.param,
+                &self.inspected,
+            );
+        if of_copies
+            || generic_inspection::is_scalar_inspection(
+                self.mir,
+                self.locals,
+                value,
+                self.param,
+                &self.inspected,
+            )
+        {
             // Asked of an empty slot, it is about the `undefined` that a slot
             // of a typed list cannot hold.
             return (self.inspected.missing)().gap.then(|| {
@@ -604,26 +641,29 @@ impl BodyWalk<'_> {
                 )
             });
         }
-        self.operates_on(statement, value)
-            .or_else(|| self.leaks(statement, value))
+        self.operates_on(slot, &used, value)
+            .or_else(|| self.leaks(slot, &used, value))
     }
 
     /// Whether `value` is an operation ON a bare `T` value (`u.length` once
     /// `typeof u === "string"` narrowed it): only the erased carrier answers
     /// it. The operations that keep `T` opaque act on a container or a
     /// callback holding it.
-    fn operates_on(&self, statement: &Statement, value: &Rvalue) -> Found {
-        let subject = generic_lifting::operation_subject(value)
+    fn operates_on(&self, slot: Slot, used: &ItemUse<'_>, value: &Rvalue) -> Found {
+        let subject = used
+            .on
             .into_iter()
             .chain(smelt_mir::list_escape::rvalue_receiver_operands(value))
-            .find(|operand| self.is_bare(operand));
+            .find(|operand| !matches!(used.answer, Answer::Passes) && self.is_bare(operand));
         if let Some(operand) = subject {
             return Some((UseReason::Inspected, base_local(operand)));
         }
         // A literal built straight into a bare `T` slot is a concrete value
         // claimed to be a `T`, not a container of it.
         if matches!(value, Rvalue::List(_) | Rvalue::Tuple(_) | Rvalue::Dict(_))
-            && self.fills_bare_slot(statement)
+            && slot
+                .local
+                .is_some_and(|local| self.is_bare(&Operand::Copy(Place::Local(local))))
         {
             return Some((UseReason::FilledFromAnotherType, None));
         }
@@ -638,27 +678,17 @@ impl BodyWalk<'_> {
         None
     }
 
-    /// Whether `statement` assigns a whole local typed as the bare parameter.
-    fn fills_bare_slot(&self, statement: &Statement) -> bool {
-        let place = match statement {
-            Statement::Assign { dest, .. } => Place::Local(*dest),
-            Statement::AssignPlace { place, .. } => place.clone(),
-            Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => return false,
-        };
-        self.is_bare(&Operand::Copy(place))
-    }
-
     /// Whether `value` reads a `T` into a slot that is neither of it nor
     /// erased, or fills a slot of `T` with neither a `T` nor an erased value.
-    fn leaks(&self, statement: &Statement, value: &Rvalue) -> Found {
-        let dest = slot_ty(self.mir, self.locals, statement);
+    fn leaks(&self, slot: Slot, used: &ItemUse<'_>, value: &Rvalue) -> Found {
+        let dest = slot.ty;
         let into_own = dest.is_some_and(|ty| type_param_occurs(self.mir, ty, self.param));
-        if generic_lifting::rvalue_preserves_opacity(value)
+        if matches!(used.answer, Answer::Makes)
+            || (!into_own && self.asks_nothing(used))
             || self.is_absence_test(value)
             || matches!(value, Rvalue::Unary { op: UnaryOp::Not, operand }
                 if self.truthiness_is_presence(operand))
-            || (!into_own && self.reads_only_the_container(value))
-            || (into_own && dest.is_some_and(|slot| self.is_whole_in(slot, value)))
+            || (into_own && dest.is_some_and(|ty| self.is_whole_in(ty, value)))
             || dest.is_some_and(|ty| {
                 generic_inspection::takes_union_arm(self.mir, self.locals, ty, value)
             })
@@ -736,7 +766,16 @@ impl BodyWalk<'_> {
             callee, args, dest, ..
         } = terminator
         {
-            return self.call(callee, args, *dest);
+            // An operation that can throw is judged as one that cannot.
+            return if let Callee::Op(op, _) = callee {
+                let slot = Slot {
+                    ty: self.local_ty(*dest),
+                    local: Some(*dest),
+                };
+                self.operation(slot, op)
+            } else {
+                self.call(callee, args, *dest)
+            };
         }
         None
     }
@@ -746,8 +785,7 @@ impl BodyWalk<'_> {
     fn call(&self, callee: &Callee, args: &[Operand], dest: LocalId) -> Found {
         let subject = match callee {
             Callee::Indirect(operand) => Some(operand),
-            Callee::Op(op, _) => generic_lifting::operation_subject(op),
-            Callee::Static(..) | Callee::Builtin(_) | Callee::BaseInit(_) => None,
+            Callee::Static(..) | Callee::Builtin(_) | Callee::BaseInit(_) | Callee::Op(..) => None,
         };
         if let Some(operand) = subject
             && self.is_bare(operand)
@@ -758,10 +796,7 @@ impl BodyWalk<'_> {
             return None;
         }
         // A callback that gives a `T` (`mk: () => T`) carried it in as well.
-        let mut mentioned = args.iter().chain(subject).any(|arg| self.mentions(arg));
-        if let Callee::Op(op, _) = callee {
-            op.reads(|operand| mentioned |= self.mentions(operand));
-        }
+        let mentioned = args.iter().chain(subject).any(|arg| self.mentions(arg));
         // A function that is given no `T` and answers a container of it made
         // the container, and nothing is in it.
         let made = matches!(callee, Callee::Static(..))
@@ -800,53 +835,70 @@ impl BodyWalk<'_> {
                 if args.is_empty() && crate::classes::find_class(self.mir, *name).is_some())
     }
 
-    /// Whether `value`, whose result holds no `T`, reads only the shape of a
-    /// container that does: a fixed slot of a tuple, the keys of a record, its
-    /// length changed. A map is asked by a key of the type it has: one keyed by
-    /// the parameter carries the equality ([`UseReason::MapKey`]).
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "an operation that is not here may read into what the container holds"
-    )]
-    fn reads_only_the_container(&self, value: &Rvalue) -> bool {
-        match value {
-            Rvalue::TupleIndex { .. }
-            // A step read at no `T` gives what the generator returned.
-            | Rvalue::GeneratorValue { .. }
-            | Rvalue::DictProjection {
-                op: smelt_hir::DictProjectionOp::Keys,
-                ..
+    /// Whether an operation that does `used`, and whose result holds no `T`,
+    /// asks nothing of one: it moves what it is given, or orders it by what a
+    /// function gives for each. A map is asked by a key of the type it has: one
+    /// keyed by the parameter carries the equality ([`UseReason::MapKey`]).
+    fn asks_nothing(&self, used: &ItemUse<'_>) -> bool {
+        match used.answer {
+            Answer::Makes | Answer::Moves | Answer::Keyed(None) => true,
+            Answer::Keyed(Some(key)) => {
+                !self.mentions(key) || used.on.is_some_and(|map| self.is_own_key(map, key))
             }
-            | Rvalue::ListResize { .. }
-            | Rvalue::ListVacate { .. }
-            | Rvalue::ListUnshift { .. }
-            | Rvalue::DictClear { .. }
-            // Answered by the equality of the set's own element type.
-            | Rvalue::SetContains { .. } => true,
-            Rvalue::DictContainsKey { dict, key, .. }
-            | Rvalue::DictRemoveKey { dict, key }
-            | Rvalue::DictGet { dict, key, .. } => {
-                !self.is_bare(dict)
-                    && (!self.mentions(key) || {
-                        // A map in a record's field is declared by the record's own
-                        // parameters: where it is keyed by one, the key asked for is
-                        // of what that one is here.
-                        let is_param = |ty: TypeId| {
-                            matches!(self.mir.types.get(ty), Some(Type::TypeParam { .. }))
-                        };
-                        let asked = key.local().and_then(|local| self.local_ty(local));
-                        crate::place_types::operand_ty(self.mir, self.locals, dict)
-                            .and_then(|map| self.mir.types.get(map))
-                            .is_some_and(|kind| {
-                                matches!(kind, Type::JsMap(own, _) | Type::Dict(own, _)
-                                    if asked.is_some_and(|ty| {
-                                        ty == *own || (is_param(ty) && is_param(*own))
-                                    }))
-                            })
-                    })
+            Answer::Orders(Some(by)) => {
+                matches!(self.payload(by), Some(Type::Function(function))
+                    if !type_param_occurs(self.mir, function.return_ty, self.param))
             }
-            _ => false,
+            Answer::Orders(None)
+            | Answer::Compares
+            | Answer::Shows
+            | Answer::Passes
+            | Answer::Asks
+            | Answer::Reads => false,
         }
+    }
+
+    /// Whether `key` has the type `map` is keyed by. A map in a record's field is
+    /// declared by the record's own parameters: where it is keyed by one, the
+    /// key asked for is of what that one is here.
+    fn is_own_key(&self, map: &Operand, key: &Operand) -> bool {
+        let is_param = |ty: TypeId| matches!(self.mir.types.get(ty), Some(Type::TypeParam { .. }));
+        let asked = key.local().and_then(|local| self.local_ty(local));
+        crate::place_types::operand_ty(self.mir, self.locals, map)
+            .and_then(|ty| self.mir.types.get(ty))
+            .is_some_and(|kind| {
+                matches!(kind, Type::JsMap(own, _) | Type::Dict(own, _)
+                    if asked.is_some_and(|ty| ty == *own || (is_param(ty) && is_param(*own))))
+            })
+    }
+}
+
+/// Where the result of an operation goes.
+#[derive(Clone, Copy)]
+struct Slot {
+    /// The type it is stored at.
+    ty: Option<TypeId>,
+    /// The local it is, when it is a whole one.
+    local: Option<LocalId>,
+}
+
+/// Whether the type argument answers what `value`, which does `used`, asks in a
+/// Python body, of a `T` or of a container of it. The questions are methods of
+/// `SmeltPyTyped`, the bound every type parameter of a Python program carries.
+fn type_argument_answers(used: &ItemUse<'_>, value: &Rvalue) -> bool {
+    match used.answer {
+        Answer::Shows => true,
+        Answer::Compares => {
+            matches!(value, Rvalue::PyCollectionOp { .. })
+                || crate::function_identity::identity_operands(value).is_some()
+        }
+        Answer::Makes
+        | Answer::Moves
+        | Answer::Keyed(_)
+        | Answer::Orders(_)
+        | Answer::Passes
+        | Answer::Asks
+        | Answer::Reads => false,
     }
 }
 
