@@ -1,0 +1,248 @@
+// A tuple whose length only the run tells: `*args`, `tuple[T, ...]`.
+// Included into lowering.rs via include!, so this file uses plain comments.
+//
+// It is the class `smelt_stdlib::PY_TUPLE_CLASS_NAME` over its item type, which
+// the backend renders as the runtime's `SmeltPyTuple<T>`. A tuple of a written
+// length stays `Type::Tuple`, one type for each item.
+//
+// A tuple and a list differ in few operations: the text, `==` and the order
+// against the other, `hash`, `type` and `isinstance`, what `+`, `*` and a slice
+// answer, and what a variable or a container then holds. Everything else (a
+// loop, `len`, `in`, `sum`, `", ".join`, unpacking) reads the items of either
+// alike. So an expression of such a tuple is read as the list of its items
+// ([`ModuleBuilder::items_view`], which copies nothing), and the operations
+// that tell the two apart ask for the tuple back ([`ModuleBuilder::whole_tuple`]).
+
+impl ModuleBuilder<'_> {
+    /// `tuple[item, ...]`.
+    fn any_length_tuple(&mut self, item: TypeId) -> TypeId {
+        let name = self.intern_synthesized_name(smelt_stdlib::PY_TUPLE_CLASS_NAME);
+        self.intern_type(Type::Class { name, args: vec![item] })
+    }
+
+    /// The item type of `ty`, when it is a tuple of any length.
+    fn any_length_item(&self, ty: TypeId) -> Option<TypeId> {
+        let Some(Type::Class { name, args }) = self.ctx.krate.types.get(ty) else {
+            return None;
+        };
+        let is_tuple = self.ctx.krate.symbols.get(*name) == Some(smelt_stdlib::PY_TUPLE_CLASS_NAME);
+        args.first().copied().filter(|_| is_tuple)
+    }
+
+    /// The type an expression of type `ty` is read at: a tuple of any length as
+    /// the list of its items.
+    fn viewed_type(&mut self, ty: TypeId) -> TypeId {
+        self.any_length_item(ty).map_or(ty, |item| self.intern_type(Type::List(item)))
+    }
+
+    /// `value` as an operand: a tuple of any length as the list of its items,
+    /// unless `hint` asks for the tuple.
+    fn items_view(&mut self, value: smelt_hir::ExprId, hint: Option<TypeId>, body: &mut Body) -> smelt_hir::ExprId {
+        let ty = Self::expr_ty(body, value);
+        let Some(item) = self.any_length_item(ty) else {
+            return value;
+        };
+        if hint == Some(ty) {
+            return value;
+        }
+        let list = self.intern_type(Type::List(item));
+        Self::py_collection_op(smelt_hir::PyCollectionMethod::Items, value, Vec::new(), list, Self::expr_span(body, value), body)
+    }
+
+    /// The tuple `value` is the items of ([`Self::items_view`]); any other
+    /// value is itself.
+    fn whole_tuple(&self, value: smelt_hir::ExprId, body: &Body) -> smelt_hir::ExprId {
+        match Self::expr_kind(body, value) {
+            Some(&ExprKind::PyCollectionOp { method: smelt_hir::PyCollectionMethod::Items, receiver, .. })
+                if self.any_length_item(Self::expr_ty(body, receiver)).is_some() =>
+            {
+                receiver
+            }
+            _ => value,
+        }
+    }
+
+    /// The tuple of the items of `list`, a list nothing else holds.
+    fn tuple_of_items(&mut self, list: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+        let Some(&Type::List(item)) = self.ctx.krate.types.get(Self::expr_ty(body, list)) else {
+            return list;
+        };
+        let (ty, span) = (self.any_length_tuple(item), Self::expr_span(body, list));
+        let kind = ExprKind::PyCollectionNew { ctor: smelt_hir::PyCollectionCtor::Tuple, args: vec![list] };
+        body.push_expr(HirExpr { kind, ty, span })
+    }
+
+    /// Whether a slot of type `slot` may hold a tuple as itself: one of its
+    /// type, of no static type, or of a type the program's caller chooses.
+    fn slot_holds_tuple(&self, slot: TypeId) -> bool {
+        self.any_length_item(slot).is_some()
+            || match self.ctx.krate.types.get(slot) {
+                Some(Type::PyValue | Type::TypeParam { .. }) => true,
+                Some(Type::Optional(inner, _)) => self.slot_holds_tuple(*inner),
+                Some(Type::Union(arms)) => arms.iter().any(|arm| self.slot_holds_tuple(*arm)),
+                _ => false,
+            }
+    }
+
+    /// The tuple of any length a slot of type `slot` declares, alone or beside
+    /// other types.
+    fn declared_tuple(&self, slot: TypeId) -> Option<TypeId> {
+        match self.ctx.krate.types.get(slot) {
+            Some(Type::Optional(inner, _)) => self.declared_tuple(*inner),
+            Some(Type::Union(arms)) => arms.iter().find_map(|arm| self.declared_tuple(*arm)),
+            _ => self.any_length_item(slot),
+        }
+    }
+
+    /// `given` for a slot of type `slot`: as itself where the slot holds a
+    /// tuple, and a tuple of a written length as one of any length where the
+    /// slot declares that.
+    fn tuple_at_slot(&mut self, given: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        if !self.slot_holds_tuple(slot) {
+            return Ok(given);
+        }
+        let whole = self.whole_tuple(given, body);
+        let Some(item) = self.declared_tuple(slot) else {
+            return Ok(whole);
+        };
+        let given_ty = Self::expr_ty(body, whole);
+        let held = self.any_length_item(given_ty);
+        let is_arm = matches!(self.ctx.krate.types.get(slot), Some(Type::Union(arms)) if arms.contains(&given_ty));
+        if held == Some(item) || is_arm {
+            return Ok(whole);
+        }
+        let list = self.intern_type(Type::List(item));
+        let own_items = if held.is_some() { Some(given) } else { self.items_of_tuple(whole, item, body)? };
+        let Some(items) = own_items else {
+            return Ok(whole);
+        };
+        let stored = self.numbers_at_slot(items, list, body)?;
+        Ok(if Self::expr_ty(body, stored) == list { self.tuple_of_items(stored, body) } else { whole })
+    }
+
+    /// The items of `value`, a tuple of a written length whose items are all
+    /// values of `item`, as a new list.
+    fn items_of_tuple(&mut self, value: smelt_hir::ExprId, item: TypeId, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let (ty, span) = (Self::expr_ty(body, value), Self::expr_span(body, value));
+        let Some(Type::Tuple(parts)) = self.ctx.krate.types.get(ty).cloned() else {
+            return Ok(None);
+        };
+        if !parts.iter().all(|part| self.is_value_of(*part, item)) {
+            return Ok(None);
+        }
+        let list = self.intern_type(Type::List(item));
+        if let Some(ExprKind::TupleLit(written)) = Self::expr_kind(body, value).cloned() {
+            let items = written.into_iter().map(|part| self.at_dynamic_slot(part, item, body)).collect::<Result<_, _>>()?;
+            return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::ListLit(items), ty: list, span })));
+        }
+        let block = body.push_block(span);
+        let whole = self.bind_temporary(value, span, body, block);
+        let mut items = Vec::with_capacity(parts.len());
+        for (index, part) in parts.into_iter().enumerate() {
+            let tuple = body.push_expr(HirExpr { kind: ExprKind::Local(whole), ty, span });
+            let read = body.push_expr(HirExpr { kind: ExprKind::TupleIndex { tuple, index }, ty: part, span });
+            items.push(self.at_dynamic_slot(read, item, body)?);
+        }
+        let all = body.push_expr(HirExpr { kind: ExprKind::ListLit(items), ty: list, span });
+        Self::block_result(Some(block), all, body).map(Some)
+    }
+
+    /// The operands of `left op right` where one is a tuple of any length: two
+    /// tuples of one type, their items for an order, and otherwise the Python
+    /// values the two are, for a tuple never equals a list. The item sought in
+    /// a container of tuples is a tuple.
+    fn tuple_operands(&mut self, op: CmpOp, (left, right): AskedPair, body: &mut Body) -> Result<AskedPair, SmeltError> {
+        if matches!(op, CmpOp::In | CmpOp::NotIn) {
+            let Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) = self.ctx.krate.types.get(Self::expr_ty(body, right)) else {
+                return Ok((left, right));
+            };
+            return Ok((self.tuple_at_slot(left, item, body)?, right));
+        }
+        let (one, other) = (self.whole_tuple(left, body), self.whole_tuple(right, body));
+        let items = (self.any_length_item(Self::expr_ty(body, one)), self.any_length_item(Self::expr_ty(body, other)));
+        let is_absent = |this: &Self, value| this.ctx.krate.types.get(Self::expr_ty(body, value)).is_some_and(Type::is_bare_absent);
+        if items == (None, None) || matches!(op, CmpOp::Is | CmpOp::IsNot) || is_absent(self, one) || is_absent(self, other) {
+            return Ok((left, right));
+        }
+        let shared = Self::expr_ty(body, if items.0.is_some() { one } else { other });
+        let pair = (self.tuple_at_slot(one, shared, body)?, self.tuple_at_slot(other, shared, body)?);
+        if Self::expr_ty(body, pair.0) == shared && Self::expr_ty(body, pair.1) == shared {
+            let orders = matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE);
+            return Ok(if orders { (self.items_view(pair.0, None, body), self.items_view(pair.1, None, body)) } else { pair });
+        }
+        let dynamic = self.intern_type(Type::PyValue);
+        Ok((self.at_dynamic_slot(one, dynamic, body)?, self.at_dynamic_slot(other, dynamic, body)?))
+    }
+
+    /// `left + right` and `tuple * n` where an operand is a tuple of any
+    /// length: a new tuple.
+    #[expect(clippy::too_many_arguments, reason = "one operation, its operands and its lowering position")]
+    fn tuple_arithmetic(
+        &mut self,
+        op: PythonArithmetic,
+        left: smelt_hir::ExprId,
+        right: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let (one, other) = (self.whole_tuple(left, body), self.whole_tuple(right, body));
+        let is_whole = |this: &Self, value| this.any_length_item(Self::expr_ty(body, value)).is_some();
+        let tuple = match (is_whole(self, one), is_whole(self, other)) {
+            (true, _) => one,
+            (_, true) => other,
+            _ => return Ok(None),
+        };
+        let shared = Self::expr_ty(body, tuple);
+        let operands = match op {
+            PythonArithmetic::Plain(BinOp::Add) => (self.tuple_at_slot(one, shared, body)?, self.tuple_at_slot(other, shared, body)?),
+            PythonArithmetic::Plain(BinOp::Mul) => (one, other),
+            _ => return Ok(None),
+        };
+        let (lhs, rhs) = (self.items_view(operands.0, None, body), self.items_view(operands.1, None, body));
+        let kinds = [lhs, rhs].map(|operand| self.ctx.krate.types.get(Self::expr_ty(body, operand)).cloned());
+        let PythonArithmetic::Plain(sequence_op) = op else {
+            return Ok(None);
+        };
+        let joined = self.sequence_arithmetic(sequence_op, &kinds.into(), lhs, rhs, span, body)?;
+        Ok(joined.map(|list| self.tuple_of_items(list, body)))
+    }
+
+    /// `t[i]` of a tuple of any length, where `receiver` is its items.
+    fn any_length_subscript(&mut self, receiver: smelt_hir::ExprId, index: &Expr, span: Span, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let tuple = self.whole_tuple(receiver, body);
+        let Some(item) = self.any_length_item(Self::expr_ty(body, tuple)) else {
+            return Ok(None);
+        };
+        let int = self.intern_type(Type::PyInt);
+        let asked = self.expression(index, body)?;
+        let number = self.number_beside(asked, int, body);
+        if Self::expr_ty(body, number) != int {
+            return Err(SmeltError::unsupported(span, "tuple indices must be integers or slices"));
+        }
+        let position = self.py_int_as_index(number, body);
+        Ok(Some(Self::py_collection_op(smelt_hir::PyCollectionMethod::GetIndex, tuple, vec![position], item, span, body)))
+    }
+
+    /// `t.count(x)` and `t.index(x)` of a tuple of any length.
+    fn any_length_method(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let (Expr::Attribute(attr), [sought], []) = (call.func.as_ref(), call.arguments.args.as_ref(), call.arguments.keywords.as_ref()) else {
+            return Ok(None);
+        };
+        let method = match attr.attr.as_str() {
+            "count" => smelt_hir::PyCollectionMethod::Count,
+            "index" => smelt_hir::PyCollectionMethod::Index,
+            _ => return Ok(None),
+        };
+        let Some(item) = self.static_held_type(&attr.value, body).and_then(|ty| self.any_length_item(ty)) else {
+            return Ok(None);
+        };
+        let items = self.expression(&attr.value, body)?;
+        let tuple = self.whole_tuple(items, body);
+        let value = self.compared_item(sought, item, body)?;
+        if self.any_length_item(Self::expr_ty(body, tuple)).is_none() || Self::expr_ty(body, value) != item {
+            return Ok(None);
+        }
+        let int = self.intern_type(Type::PyInt);
+        Ok(Some(Self::py_collection_op(method, tuple, vec![value], int, self.span(call.range()), body)))
+    }
+}

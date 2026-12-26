@@ -85,6 +85,9 @@ impl ModuleBuilder<'_> {
                     let written = self.expression(&s.value, body)?;
                     let value = self.named_tuple_as_tuple(written, body)?.unwrap_or(written);
                     let value_ty = Self::expr_ty(body, value);
+                    if self.unpacks_a_list(target_expr, value_ty) {
+                        return self.destructuring_assign(target_expr, value, body, block);
+                    }
                     let pat =
                         self.binding_pattern_from_target(target_expr, body, Some(value_ty))?;
                     body.push_stmt_to_block(
@@ -106,7 +109,8 @@ impl ModuleBuilder<'_> {
                 if let Expr::Name(target_name) = target_expr
                     && !self.scope.locals.contains_key(target_name.id.as_str())
                 {
-                    let value = self.expression(&s.value, body)?;
+                    let given = self.expression(&s.value, body)?;
+                    let value = self.whole_tuple(given, body);
                     let value_ty = Self::expr_ty(body, value);
                     let pat =
                         self.binding_pattern_from_target(target_expr, body, Some(value_ty))?;
@@ -118,6 +122,9 @@ impl ModuleBuilder<'_> {
                             value: Some(value),
                         },
                     );
+                    if let Some(callback) = self.bound_method_callback(&s.value, value_ty, s.range, body) {
+                        self.scope.local_callbacks.insert(target_name.id.to_string(), callback);
+                    }
                     return Ok(());
                 }
                 if let Expr::Subscript(sub) = target_expr
@@ -578,6 +585,7 @@ impl ModuleBuilder<'_> {
             defaults,
             vararg: Self::lambda_vararg_metadata(lambda, &function.params, &self.ctx.krate.types),
             kwarg: Self::lambda_kwarg_metadata(lambda, &function.params, &self.ctx.krate.types),
+            shape: lambda.parameters.as_deref().map(|parameters| call_shape(self.qualified_here("<lambda>"), parameters)),
         };
         self.bind_callable_local(name, closure.expr, ty, callback, (span, body, block));
         Ok(())

@@ -520,7 +520,7 @@ impl ModuleBuilder<'_> {
         let function = found.clone();
         let ty = self.function_item_type(&function);
         let names = function.params.iter().map(|param| self.ctx.krate.symbols.get(param.name).unwrap_or_default().to_owned()).collect::<Vec<_>>();
-        let variadics = self.function_variadics.get(name.id.as_str()).copied();
+        let variadics = self.items.get(name.id.as_str()).and_then(|item| self.variadics_of(*item));
         Some((self.packed_of(ty, &names, variadics), ty))
     }
 
@@ -656,6 +656,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Set(item)) => of("set", *item),
             Some(Type::Dict(key, _)) => of("dict", *key),
             Some(Type::Tuple(_)) => "tuple".to_owned(),
+            Some(Type::Class { args, .. }) if self.any_length_item(ty).is_some() => format!("tuple_{}", args.first().map_or_else(String::new, |item| self.type_word(*item))),
             Some(Type::Optional(inner, _)) => of("optional", *inner),
             Some(Type::Generator { yield_ty, .. }) => of("generator", *yield_ty),
             Some(Type::Function(_)) => "function".to_owned(),

@@ -469,21 +469,23 @@ impl ModuleBuilder<'_> {
                 })
             })
             .collect();
-        let value = closure_body.push_expr(HirExpr {
+        let list = closure_body.push_expr(HirExpr {
             kind: ExprKind::ListLit(items),
             ty: list_ty,
             span,
         });
+        let value = self.tuple_of_items(list, closure_body);
+        let tuple_ty = Self::expr_ty(closure_body, value);
         let name = self.intern_name(rest.name);
         let local = closure_body.push_local(LocalDecl {
             name: Some(name),
-            ty: list_ty,
+            ty: tuple_ty,
             mutable: false,
             span,
         });
         let pat = closure_body.push_pattern(HirPattern::Binding(local));
         let root = closure_body.root;
-        closure_body.push_stmt_to_block(root, HirStmt::Let { pat, ty: list_ty, value: Some(value) });
+        closure_body.push_stmt_to_block(root, HirStmt::Let { pat, ty: tuple_ty, value: Some(value) });
         local
     }
 

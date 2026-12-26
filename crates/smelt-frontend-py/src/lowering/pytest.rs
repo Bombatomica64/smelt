@@ -212,6 +212,7 @@ impl ModuleBuilder<'_> {
         // function leaks into the items and module statements lowered after it.
         let generator_scope = generator.map(|(_, scope)| scope);
         let (fn_body, params, variadics, deferred) = self.with_fn_scope(FnKind::of(func.is_async), |this| {
+            this.scope.qualname = Some(name_str.to_owned());
             let mut fn_body = Body::new(None, func_span);
             this.scope.generator = generator_scope;
             this.scope.returned = Some(annotated_return_ty);
@@ -309,7 +310,6 @@ impl ModuleBuilder<'_> {
                 });
                 fn_body.params.push(local);
                 this.scope.locals.insert(param_name_str.to_owned(), local);
-                this.bind_described_callback(param_name_str, p.annotation.as_deref(), &mut fn_body);
                 params.push(Param {
                     name: param_name,
                     local,
@@ -326,70 +326,7 @@ impl ModuleBuilder<'_> {
                 this.default_prologue(pending_name, pending_local, &pending_default, default_expr, &mut fn_body)?;
             }
 
-            let mut variadics = FunctionVariadics::default();
-            if let Some(vararg) = &func.parameters.vararg {
-                let param_name_str = vararg.name.as_str();
-                let item_ty = vararg
-                    .annotation
-                    .as_deref()
-                    .ok_or_else(|| {
-                        SmeltError::type_constraint(
-                            this.span(vararg.range),
-                            format!("parameter '*{param_name_str}' must have an explicit type annotation"),
-                        )
-                    })
-                    .and_then(|ann| this.annotation_to_hir(ann))?;
-                let list_ty = this.intern_type(Type::List(item_ty));
-                let param_name = this.intern_name(param_name_str);
-                let local = fn_body.push_local(LocalDecl {
-                    name: Some(param_name),
-                    ty: list_ty,
-                    mutable: false,
-                    span: this.span(vararg.range),
-                });
-                fn_body.params.push(local);
-                this.scope.locals.insert(param_name_str.to_owned(), local);
-                let index = params.len();
-                params.push(Param {
-                    name: param_name,
-                    local,
-                    ty: list_ty,
-                    span: this.span(vararg.range),
-                });
-                variadics.vararg = Some(VarArgParam { index, after: positional_parameters(&func.parameters), item_ty });
-            }
-            if let Some(kwarg) = &func.parameters.kwarg {
-                let param_name_str = kwarg.name.as_str();
-                let value_ty = kwarg
-                    .annotation
-                    .as_deref()
-                    .ok_or_else(|| {
-                        SmeltError::unsupported(
-                            this.span(kwarg.range),
-                            format!("parameter '**{param_name_str}' must have an explicit value type annotation"),
-                        )
-                    })
-                    .and_then(|ann| this.annotation_to_hir(ann))?;
-                let string_ty = this.intern_type(Type::PyStr);
-                let dict_ty = this.intern_type(Type::Dict(string_ty, value_ty));
-                let param_name = this.intern_name(param_name_str);
-                let local = fn_body.push_local(LocalDecl {
-                    name: Some(param_name),
-                    ty: dict_ty,
-                    mutable: false,
-                    span: this.span(kwarg.range),
-                });
-                fn_body.params.push(local);
-                this.scope.locals.insert(param_name_str.to_owned(), local);
-                let index = params.len();
-                params.push(Param {
-                    name: param_name,
-                    local,
-                    ty: dict_ty,
-                    span: this.span(kwarg.range),
-                });
-                variadics.kwarg = Some(KwArgParam { index, value_ty });
-            }
+            let variadics = this.declare_packed(&func.parameters, 0, &mut params, &mut fn_body)?;
 
             // Lower the body statements, or queue them while pass 1 declares
             // the module (`lowering/deferred_bodies.rs`).
@@ -428,10 +365,7 @@ return_ty,
         let item_id = self.ctx.krate.push_item(item);
         self.items.insert(name_str.to_owned(), item_id);
         self.exports.insert(name_str.to_owned(), item_id);
-        if variadics.vararg.is_some() || variadics.kwarg.is_some() {
-            self.function_variadics
-                .insert(name_str.to_owned(), variadics);
-        }
+        self.record_call_shape(item_id, CallShape { parameters: call_shape(name_str.to_owned(), &func.parameters), variadics });
         Ok(item_id)
     }
 

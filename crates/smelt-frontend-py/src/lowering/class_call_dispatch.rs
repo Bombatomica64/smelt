@@ -313,6 +313,7 @@ impl ModuleBuilder<'_> {
             let root = body.root;
             body.push_stmt_to_block(root, HirStmt::Return(Some(answer)));
             let body_id = self.ctx.krate.push_body(body);
+            self.inherit_call_shape(item, called, 0);
             if let Some(Item::Function(method)) = usize::try_from(item.0).ok().and_then(|index| self.ctx.krate.items.get_mut(index)) {
                 method.params = params;
                 method.required_params = function.required_params;

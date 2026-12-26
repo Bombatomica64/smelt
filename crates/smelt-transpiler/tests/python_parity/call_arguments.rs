@@ -1,0 +1,100 @@
+//! How the arguments of a call reach `*args`, `**kwargs` and defaults, where
+//! the program says it and where only the run does.
+
+use crate::common::{TestResult, ensure};
+use crate::verified_program;
+
+/// Fail unless `program` declares each of `signatures`.
+fn ensure_signatures(program: &str, signatures: &[&str]) -> TestResult {
+    for signature in signatures {
+        ensure(
+            program.contains(signature),
+            format!("no `{signature}` in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against `CPython`: `*args` and `tuple[T, ...]` print, compare,
+/// order, hash and concatenate as a tuple, and are read as a list is.
+///
+/// Type preservation: the tuple keeps the type of its items.
+#[test]
+fn a_tuple_of_any_length_is_a_typed_tuple() -> TestResult {
+    let program = verified_program("tuple_of_any_length")?;
+    ensure_signatures(
+        &program,
+        &[
+            "fn f(args: SmeltPyTuple<SmeltPyInt>)",
+            "fn none(xs: SmeltPyTuple<String>) -> SmeltPyTuple<String>",
+            "fn pick(t: Option<SmeltPyTuple<SmeltPyInt>>) -> SmeltPyInt",
+        ],
+    )
+}
+
+/// Behaviour, against `CPython`: such a tuple in an attribute, a dataclass, a
+/// module variable, a container, a union, and rebound by `+=`.
+#[test]
+fn a_tuple_of_any_length_is_stored_as_one() -> TestResult {
+    let program = verified_program("tuple_of_any_length_stored")?;
+    ensure_signatures(
+        &program,
+        &["fn new(xs: SmeltPyTuple<SmeltPyInt>, ys: Option<SmeltPyTuple<String>>"],
+    )
+}
+
+/// Behaviour, against `CPython`: `f(*xs, **names)` binds what the run passes,
+/// or raises the `TypeError` `CPython` raises, for functions, methods and
+/// constructors.
+///
+/// Type preservation: the parameters keep the types they declare.
+#[test]
+fn a_call_is_bound_when_it_runs() -> TestResult {
+    let program = verified_program("calls_bound_at_run_time")?;
+    ensure_signatures(
+        &program,
+        &[
+            "fn g(a: SmeltPyInt, b: SmeltPyInt, k: SmeltPyInt, j: SmeltPyInt) -> String",
+            "fn target(a: SmeltPyInt, b: Option<SmeltPyInt>, z: Option<SmeltPyInt>, r: SmeltPyTuple<SmeltPyInt>) -> String",
+        ],
+    )
+}
+
+/// Behaviour, against `CPython`: keywords in any order, after `*args`, spread
+/// from a dictionary, passed twice, or named as a positional-only parameter.
+#[test]
+fn keywords_reach_their_parameters_or_kwargs() -> TestResult {
+    let program = verified_program("keywords_spread")?;
+    ensure_signatures(
+        &program,
+        &["fn pk(a: SmeltPyInt, kw: SmeltRecord<String, SmeltPyInt>) -> String"],
+    )
+}
+
+/// Behaviour, against `CPython`: a default is evaluated once, where the lambda
+/// or function is made, so `lambda i=i: i` keeps the `i` of its iteration, and
+/// a mutable one is shared by the calls.
+#[test]
+fn a_default_is_evaluated_where_its_function_is_made() -> TestResult {
+    verified_program("callable_defaults").map(drop)
+}
+
+/// Behaviour, against `CPython`: methods, class methods and bound methods take
+/// `*args` and `**kwargs`, and a call through a protocol takes its keywords.
+///
+/// Type preservation: the protocol is a typed function.
+#[test]
+fn members_and_protocols_take_every_form_of_argument() -> TestResult {
+    let program = verified_program("variadic_members")?;
+    ensure_signatures(
+        &program,
+        &["fn call(fn_: &dyn Fn(SmeltPyInt, Option<SmeltPyInt>, Option<String>) -> String)"],
+    )
+}
+
+/// Behaviour, against `CPython`: `print(*xs)`, and `a, b = xs` of a list or a
+/// tuple of any length, with the `ValueError` of another length.
+#[test]
+fn items_are_spread_into_print_and_unpacked() -> TestResult {
+    verified_program("items_spread_and_unpacked").map(drop)
+}

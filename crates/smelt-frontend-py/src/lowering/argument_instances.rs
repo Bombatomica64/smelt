@@ -355,6 +355,7 @@ impl ModuleBuilder<'_> {
             Type::Dict(..) => &["dict"],
             Type::Set(_) => &["set"],
             Type::Tuple(_) => &["tuple"],
+            Type::Class { .. } if self.any_length_item(ty).is_some() => &["tuple"],
             Type::Function(_) => &[],
             _ => return None,
         };

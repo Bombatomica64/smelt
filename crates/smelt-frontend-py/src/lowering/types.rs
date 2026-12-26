@@ -556,7 +556,9 @@ impl ModuleBuilder<'_> {
             let arg_ty = self.annotation_to_hir(arg)?;
             instantiation.bound.insert(*param, arg_ty);
         }
-        Ok(Some(self.instantiate_alias(&alias, instantiation)))
+        let ty = self.instantiate_alias(&alias, instantiation.clone());
+        self.describe_callable(name, ty, &instantiation);
+        Ok(Some(ty))
     }
 
     /// The type `alias` names at one use of it. A parameter the use does not
@@ -584,7 +586,9 @@ impl ModuleBuilder<'_> {
         self.declare_callable_protocol(name);
         if let Some(alias) = self.type_aliases.get(name).cloned() {
             let bare = Instantiation::new(alias.params.clone());
-            return Ok(self.instantiate_alias(&alias, bare));
+            let ty = self.instantiate_alias(&alias, bare.clone());
+            self.describe_callable(name, ty, &bare);
+            return Ok(ty);
         }
         // Every builtin exception class shares one type (see
         // `py_exception_type`); a user exception class is an ordinary class.
@@ -656,6 +660,12 @@ impl ModuleBuilder<'_> {
                 Ok(self.intern_type(Type::Dict(key, val)))
             }
             "tuple" | "Tuple" => {
+                if let Expr::Tuple(parts) = sub.slice.as_ref()
+                    && let [item, Expr::EllipsisLiteral(_)] = parts.elts.as_slice()
+                {
+                    let item_ty = self.annotation_to_hir(item)?;
+                    return Ok(self.any_length_tuple(item_ty));
+                }
                 // `tuple[()]` is the empty tuple; otherwise lower each element.
                 let items = if let Expr::Tuple(t) = sub.slice.as_ref() {
                     t.elts

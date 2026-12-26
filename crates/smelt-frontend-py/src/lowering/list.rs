@@ -165,6 +165,9 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         }
         let span = self.span(call.range());
+        if constructor == "dict" && !call.arguments.keywords.is_empty() && call.arguments.args.len() <= 1 {
+            return self.dict_of_keywords(call, expected, body).map(Some);
+        }
         if !call.arguments.keywords.is_empty() {
             return Err(SmeltError::unsupported(
                 span,
@@ -238,6 +241,11 @@ impl ModuleBuilder<'_> {
                 })))
             }
             ("tuple", []) => {
+                if let Some(item) = type_hint.and_then(|hint| self.any_length_item(hint)) {
+                    let ty = self.intern_type(Type::List(item));
+                    let list = body.push_expr(HirExpr { kind: ExprKind::ListLit(Vec::new()), ty, span });
+                    return Ok(Some(self.tuple_of_items(list, body)));
+                }
                 let ty = type_hint.unwrap_or_else(|| self.intern_type(Type::Tuple(Vec::new())));
                 if !matches!(self.ctx.krate.types.get(ty), Some(Type::Tuple(_))) {
                     return Err(SmeltError::unsupported(
@@ -306,6 +314,11 @@ impl ModuleBuilder<'_> {
             return Ok(Some(expr));
         }
         let source = self.drained_iterable(arg, body)?;
+        self.new_list_of(source, body, span)
+    }
+
+    /// The items `source` iterates over, as a list nothing else holds.
+    fn new_list_of(&mut self, source: smelt_hir::ExprId, body: &mut Body, span: Span) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         if let Some(collected) = self.generator_as_list(source, body) {
             return Ok(Some(collected));
         }
@@ -614,18 +627,18 @@ impl ModuleBuilder<'_> {
         let (acc_ty, append) = self.with_narrowings(&facts, |this| -> Result<_, SmeltError> {
             Ok(match source {
                 ComprehensionSource::List(elt) => {
-                    let item = this.display_item(elt, this.display_slot(type_hint, 0), body)?;
+                    let item = this.collected_item(elt, this.display_slot(type_hint, 0), body)?;
                     let acc_ty = this.intern_type(Type::List(Self::expr_ty(body, item)));
                     (acc_ty, ComprehensionAppend::List { item })
                 }
                 ComprehensionSource::Set(elt) => {
-                    let item = this.display_item(elt, this.display_slot(type_hint, 0), body)?;
+                    let item = this.collected_item(elt, this.display_slot(type_hint, 0), body)?;
                     let acc_ty = this.intern_type(Type::Set(Self::expr_ty(body, item)));
                     (acc_ty, ComprehensionAppend::Set { item })
                 }
                 ComprehensionSource::Dict { key, value } => {
-                    let key_expr = this.display_item(key, this.display_slot(type_hint, 0), body)?;
-                    let value_expr = this.display_item(value, this.display_slot(type_hint, 1), body)?;
+                    let key_expr = this.collected_item(key, this.display_slot(type_hint, 0), body)?;
+                    let value_expr = this.collected_item(value, this.display_slot(type_hint, 1), body)?;
                     let acc_ty = this.intern_type(Type::Dict(
                         Self::expr_ty(body, key_expr),
                         Self::expr_ty(body, value_expr),
@@ -695,6 +708,23 @@ impl ModuleBuilder<'_> {
             kind: ExprKind::Block(outer),
             ty: acc_ty,
             span,
+        }))
+    }
+
+    /// An item a comprehension collects for a container of `slot`s: a value of
+    /// one of the kinds of a union enters it here, as the container has one item
+    /// type.
+    fn collected_item(&mut self, item: &Expr, slot: Option<TypeId>, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.display_item(item, slot, body)?;
+        let ty = Self::expr_ty(body, value);
+        let wider = slot.filter(|declared| match self.ctx.krate.types.get(*declared) {
+            Some(Type::Union(members)) => members.contains(&ty),
+            Some(Type::Optional(inner, _)) => *inner == ty,
+            _ => false,
+        });
+        Ok(wider.map_or(value, |declared| {
+            let span = Self::expr_span(body, value);
+            body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty: declared, span })
         }))
     }
 
@@ -961,7 +991,7 @@ impl ModuleBuilder<'_> {
         let (type_params, has_variadics) = match self.item_ref(item) {
             Item::Function(declared) => (
                 declared.type_params.iter().map(|param| param.name).collect(),
-                self.ctx.krate.symbols.get(declared.name).is_some_and(|name| self.function_variadics.contains_key(name)),
+                self.variadics_of(item).is_some(),
             ),
             _ => (Vec::new(), false),
         };
@@ -1129,7 +1159,8 @@ impl ModuleBuilder<'_> {
         Ok(Some(body.push_expr(HirExpr { kind, ty, span })))
     }
 
-    /// Lower `tuple(value)` for the currently supported direct container inputs.
+    /// Lower `tuple(value)`: a tuple of a written length where the slot
+    /// declares one, and otherwise one of as many items as `value` has.
     fn tuple_constructor_from_arg(
         &mut self,
         arg: &Expr,
@@ -1140,23 +1171,18 @@ impl ModuleBuilder<'_> {
         // Drained at once: a generator expression is its list comprehension,
         // a generator object is collected (`drained_iterable`).
         let drained = self.drained_iterable(arg, body)?;
+        if self.whole_tuple(drained, body) != drained || matches!(self.ctx.krate.types.get(Self::expr_ty(body, drained)), Some(Type::Tuple(_))) {
+            return Ok(Some(drained));
+        }
+        let written = type_hint.filter(|hint| matches!(self.ctx.krate.types.get(*hint), Some(Type::Tuple(_))));
+        let Some(tuple_ty) = written else {
+            let list = self.new_list_of(drained, body, span)?;
+            return Ok(list.map(|items| self.tuple_of_items(items, body)));
+        };
         let source = self.generator_as_list(drained, body).unwrap_or(drained);
         let source_ty = Self::expr_ty(body, source);
-        match self.ctx.krate.types.get(source_ty) {
-            Some(Type::Tuple(_)) => Ok(Some(source)),
-            Some(Type::List(item_ty)) => {
-                let Some(tuple_ty) = type_hint else {
-                    return Err(SmeltError::unsupported(
-                        span,
-                        "tuple(list_value) requires a tuple type annotation",
-                    ));
-                };
-                let Some(Type::Tuple(items)) = self.ctx.krate.types.get(tuple_ty) else {
-                    return Err(SmeltError::unsupported(
-                        span,
-                        "tuple(list_value) type annotation must be tuple[...]",
-                    ));
-                };
+        match (self.ctx.krate.types.get(source_ty), self.ctx.krate.types.get(tuple_ty)) {
+            (Some(Type::List(item_ty)), Some(Type::Tuple(items))) => {
                 if !items.iter().all(|tuple_item| tuple_item == item_ty) {
                     return Err(SmeltError::unsupported(
                         span,

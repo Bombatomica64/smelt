@@ -2043,6 +2043,7 @@ impl ModuleBuilder<'_> {
                 method: alias_sym,
             };
             let alias_id = self.ctx.krate.push_item(Item::Function(alias));
+            self.inherit_call_shape(alias_id, method_id, 0);
             self.class_methods
                 .entry(class_name.to_owned())
                 .or_default()
@@ -2160,6 +2161,7 @@ impl ModuleBuilder<'_> {
                     _ => FunctionOwner::ClassMethod { class: class_sym, method: alias_sym },
                 };
                 let alias_id = self.ctx.krate.push_item(Item::Function(alias));
+                self.inherit_call_shape(alias_id, target, 0);
                 self.class_methods.entry(class_name.to_owned()).or_default().insert(alias_name, alias_id);
                 aliases.push(alias_id);
             }
@@ -2365,9 +2367,10 @@ impl ModuleBuilder<'_> {
             declared_return_ty
         };
         // A fresh function scope, restored on every exit (see `with_fn_scope`).
-        let (fn_body, params, deferred) = self.with_fn_scope(FnKind::of(func.is_async), |this| {
+        let (fn_body, params, variadics, deferred) = self.with_fn_scope(FnKind::of(func.is_async), |this| {
             let mut fn_body = Body::new(None, span);
             this.scope.returned = Some(declared_return_ty);
+            this.scope.qualname = Some(format!("{class_name_str}.{method_name_str}"));
             let mut params: Vec<Param> = Vec::new();
 
             // Add the implicit receiver local for use inside the method body.
@@ -2446,7 +2449,6 @@ impl ModuleBuilder<'_> {
                 });
                 fn_body.params.push(local);
                 this.scope.locals.insert(param_name_str.to_owned(), local);
-                this.bind_described_callback(param_name_str, p.annotation.as_deref(), &mut fn_body);
                 params.push(Param {
                     name: param_sym,
                     local,
@@ -2462,6 +2464,8 @@ impl ModuleBuilder<'_> {
             for (pending_name, pending_local, pending_default, default_expr) in pending_defaults {
                 this.default_prologue(pending_name, pending_local, &pending_default, default_expr, &mut fn_body)?;
             }
+            let unlisted = usize::from(is_init || is_classmethod || is_new);
+            let variadics = this.declare_packed(&func.parameters, unlisted, &mut params, &mut fn_body)?;
             if is_init {
                 this.declare_class_value_params(class_sym, &mut params, &mut fn_body)?;
                 let defaults = this.defaults_before(class_sym, func);
@@ -2471,7 +2475,7 @@ impl ModuleBuilder<'_> {
             this.scope.single_binding = Self::single_binding_names(&param_names, &func.body);
             this.scope.own_names = Self::own_names(&param_names, &func.body);
             let deferred = this.lower_or_defer_statements(func, &mut fn_body)?;
-            Ok((fn_body, params, deferred))
+            Ok((fn_body, params, variadics, deferred))
         })?;
 
         let body_id = self.ctx.krate.push_body(fn_body);
@@ -2518,14 +2522,17 @@ impl ModuleBuilder<'_> {
         // Reuse the slot reserved by the pre-pass when present so any earlier
         // sibling body that resolved a forward reference to this method keeps a
         // valid `ItemId`; otherwise append a fresh item.
-        match slot {
+        let method = match slot {
             Some(item_id) => {
                 let index = usize::try_from(item_id.0).unwrap_or(usize::MAX);
                 self.ctx.krate.items[index] = item;
-                Ok(item_id)
+                item_id
             }
-            None => Ok(self.ctx.krate.push_item(item)),
-        }
+            None => self.ctx.krate.push_item(item),
+        };
+        let parameters = call_shape(format!("{class_name_str}.{method_name_str}"), &func.parameters);
+        self.record_call_shape(method, CallShape { parameters, variadics });
+        Ok(method)
     }
 
     // Class helper lowering continues in `class_init.rs`.

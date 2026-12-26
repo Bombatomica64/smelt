@@ -350,18 +350,16 @@ impl ModuleBuilder<'_> {
             *class = format!("{class}{IN_MODULE}{here}");
         }
         let missing = SmeltError::unsupported(self.span(TextRange::default()), format!("internal: no function '{name}' to call"));
-        let (instance, item, variadics) = self.in_module(slot, |this| {
+        let (instance, item) = self.in_module(slot, |this| {
             for (class, given) in classes {
                 this.items.insert(format!("{class}{IN_MODULE}{here}"), given);
             }
             let function = this.definition(name).ok_or(missing)?;
             let instance = this.function_instance(&function, &known)?;
             let item = this.items.get(&instance).copied();
-            let variadics = this.function_variadics.get(&instance).copied();
-            Ok::<_, SmeltError>((instance, item, variadics))
+            Ok::<_, SmeltError>((instance, item))
         })?;
         self.items.extend(item.map(|made| (instance.clone(), made)));
-        self.function_variadics.extend(variadics.map(|packs| (instance.clone(), packs)));
         Ok(instance)
     }
 

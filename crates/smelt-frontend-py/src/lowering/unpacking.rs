@@ -208,13 +208,59 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// `a, b = value` where a target already exists (`destructuring_stores`):
+    /// Whether `target` takes the items of a list, whose number only the run
+    /// tells, from a value of type `ty`.
+    fn unpacks_a_list(&self, target: &Expr, ty: TypeId) -> bool {
+        let elements = match target {
+            Expr::Tuple(tuple) => &tuple.elts,
+            Expr::List(list) => &list.elts,
+            _ => return false,
+        };
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::List(_)) => true,
+            Some(Type::Tuple(items)) => elements.iter().zip(items).any(|(element, item)| self.unpacks_a_list(element, *item)),
+            _ => false,
+        }
+    }
+
+    /// The first `count` items of `value`, when it is a list, as a tuple; a list
+    /// of any other length is a `ValueError`. Any other value is itself.
+    #[expect(clippy::too_many_arguments, reason = "the value, how many items it has, the statement and where it lowers")]
+    fn counted_items(&mut self, value: smelt_hir::ExprId, count: usize, range: TextRange, body: &mut Body, block: smelt_hir::BlockId) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value_ty = Self::expr_ty(body, value);
+        if !matches!(self.ctx.krate.types.get(value_ty), Some(Type::List(_))) {
+            return Ok(value);
+        }
+        let span = self.span(range);
+        if self.program_binds_name("len") || self.program_binds_name("ValueError") {
+            return Err(SmeltError::unsupported(span, "unpacking a list in a program that rebinds `len` or `ValueError` is not supported"));
+        }
+        let temp = format!("__smelt_unpack_{}", range.start().to_u32());
+        let local = body.push_local(self.synthetic_local(&temp, value_ty, false, span));
+        let pat = body.push_pattern(HirPattern::Binding(local));
+        body.push_stmt_to_block(block, HirStmt::Let { pat, ty: value_ty, value: Some(value) });
+        self.scope.locals.insert(temp.clone(), local);
+        let check = self.synthesized_stmt(
+            &format!(
+                "if len({temp}) < {count}:\n    raise ValueError(f\"not enough values to unpack (expected {count}, got {{len({temp})}})\")\nelif len({temp}) > {count}:\n    raise ValueError(f\"too many values to unpack (expected {count}, got {{len({temp})}})\")"
+            ),
+            range,
+        )?;
+        self.statement_shape_in_block(&check, body, block)?;
+        let items = (0..count).map(|index| format!("{temp}[{index}]")).collect::<Vec<_>>().join(", ");
+        let Some(tuple) = synthesized_expression(&if items.is_empty() { "()".to_owned() } else { format!("({items},)") }, range) else {
+            return Ok(value);
+        };
+        self.expression(&tuple, body)
+    }
+
+    /// `a, b = value` where a target already exists (`destructuring_stores`)
+    /// or takes the items of a list ([`Self::unpacks_a_list`]):
     /// the value is evaluated once into a temporary, then each element is
     /// stored left to right, as Python assigns: into the existing local, the
     /// module variable, the attribute or the subscript it names, or a fresh
     /// local for a name not bound yet. A nested target unpacks its element
-    /// the same way. The value must be a tuple (its elements' static types are
-    /// known one by one).
+    /// the same way.
     fn destructuring_assign(
         &mut self,
         target: &Expr,
@@ -223,16 +269,17 @@ impl ModuleBuilder<'_> {
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
         let span = self.span(target.range());
-        let value_ty = Self::expr_ty(body, value);
         let elements: Vec<&Expr> = match target {
             Expr::Tuple(tuple) => tuple.elts.iter().collect(),
             Expr::List(list) => list.elts.iter().collect(),
             _ => return Err(SmeltError::unsupported(span, "internal error: expected a tuple or list target")),
         };
+        let counted = self.counted_items(value, elements.len(), target.range(), body, block)?;
+        let value_ty = Self::expr_ty(body, counted);
         let Some(Type::Tuple(items)) = self.ctx.krate.types.get(value_ty).cloned() else {
             return Err(SmeltError::unsupported(
                 span,
-                "an unpacking assignment to existing names, attributes or items needs a tuple value",
+                "an unpacking assignment to existing names, attributes or items needs a tuple or list value",
             ));
         };
         if items.len() != elements.len() {
@@ -267,7 +314,7 @@ impl ModuleBuilder<'_> {
         match element {
             Expr::Tuple(_) | Expr::List(_) => self.destructuring_assign(element, item, body, block),
             Expr::Name(name) if self.scope.locals.contains_key(name.id.as_str()) => {
-                let target = self.expression(element, body)?;
+                let target = self.store_place(element, body)?;
                 body.push_stmt_to_block(block, HirStmt::Assign { target, value: item });
                 Ok(())
             }
@@ -286,7 +333,7 @@ impl ModuleBuilder<'_> {
                 Ok(())
             }
             Expr::Attribute(_) | Expr::Subscript(_) => {
-                let read = self.expression(element, body)?;
+                let read = self.store_place(element, body)?;
                 let target = self.subscript_store_target(read, body)?;
                 let value = self.stored_in(item, target, body);
                 body.push_stmt_to_block(block, HirStmt::Assign { target, value });

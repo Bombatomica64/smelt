@@ -35,7 +35,8 @@ impl ModuleBuilder<'_> {
     /// cannot hold: `CPython` checks nothing here and fails later, where the
     /// value is used.
     pub(crate) fn at_dynamic_slot(&mut self, given: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let held = self.held_for(given, slot, body);
+        let whole = self.tuple_at_slot(given, slot, body)?;
+        let held = self.held_for(whole, slot, body);
         let value = self.at_class_bound(held, slot, body);
         let ty = Self::expr_ty(body, value);
         self.require_container(ty, slot, Self::expr_span(body, value))?;
@@ -259,7 +260,8 @@ impl ModuleBuilder<'_> {
         let lowered = self
             .expression_shape_with_hint(expr, body, type_hint)
             .map_err(|error| error.at_if_unplaced(self.span(expr.range())))?;
-        Ok(self.in_own_language_view(lowered, body))
+        let value = self.in_own_language_view(lowered, body);
+        Ok(self.items_view(value, type_hint, body))
     }
 
     /// A value whose type carries TypeScript text (a call result, a field or
@@ -458,6 +460,9 @@ impl ModuleBuilder<'_> {
                     return Ok(slice);
                 }
                 let written = self.expression(&sub.value, body)?;
+                if let Some(read) = self.any_length_subscript(written, &sub.slice, self.span(sub.range), body)? {
+                    return Ok(read);
+                }
                 let receiver = self.indexed_receiver(written, &sub.slice, body)?;
                 if let Some(read) = self.py_collection_subscript_read(receiver, &sub.slice, self.span(sub.range), body)? {
                     return Ok(read);
@@ -484,7 +489,10 @@ impl ModuleBuilder<'_> {
                     // The key a store adds is the object given, made the dict's
                     // own type in [`Self::subscript_store_target`].
                     Some(Type::Dict(..)) if matches!(sub.ctx, ruff_python_ast::ExprContext::Store) => index,
-                    Some(&Type::Dict(key_ty, _)) => self.number_beside(index, key_ty, body),
+                    Some(&Type::Dict(key_ty, _)) => {
+                        let key = self.tuple_at_slot(index, key_ty, body)?;
+                        self.number_beside(key, key_ty, body)
+                    }
                     _ => {
                         let int = self.intern_type(Type::PyInt);
                         self.number_beside(index, int, body)
@@ -580,6 +588,7 @@ impl ModuleBuilder<'_> {
                 }))
             }
 
+            Expr::Dict(d) if d.items.iter().any(|item| item.key.is_none()) => self.merged_display(d, type_hint, body),
             Expr::Dict(d) => {
                 let slot_hint = self.container_hint(type_hint, |kind| matches!(kind, Type::Dict(..)));
                 let mut entries: Vec<(smelt_hir::ExprId, smelt_hir::ExprId)> = Vec::new();
@@ -741,11 +750,12 @@ impl ModuleBuilder<'_> {
         };
         match slot {
             Some(slot) if !self.holds_free_type_param(slot) => {
-                let held = self.at_class_bound(value, slot, body);
+                let whole = self.tuple_at_slot(value, slot, body)?;
+                let held = self.at_class_bound(whole, slot, body);
                 let read = self.tested_read_for(held, slot, body);
                 self.number_parts_at_slot(read, slot, body)
             }
-            _ => Ok(value),
+            _ => Ok(self.whole_tuple(value, body)),
         }
     }
 
@@ -1433,11 +1443,15 @@ impl ModuleBuilder<'_> {
         let none_ty = self.intern_type(Type::UNDEFINED);
         match op {
             Operator::Add => {
-                let other = self.numbers_at_slot(other, target_ty, body)?;
-                if Self::expr_ty(body, other) != target_ty {
+                let item = match self.ctx.krate.types.get(target_ty) {
+                    Some(&Type::List(item)) => self.items_of_tuple(other, item, body)?,
+                    _ => None,
+                };
+                let added = self.numbers_at_slot(item.unwrap_or(other), target_ty, body)?;
+                if Self::expr_ty(body, added) != target_ty {
                     return Err(SmeltError::unsupported(span, "list += needs a list of the same element type"));
                 }
-                let extend = body.push_expr(HirExpr { kind: ExprKind::ListExtend { list: target, other }, ty: none_ty, span });
+                let extend = body.push_expr(HirExpr { kind: ExprKind::ListExtend { list: target, other: added }, ty: none_ty, span });
                 body.push_stmt_to_block(block, HirStmt::Expr(extend));
                 Ok(true)
             }
@@ -1575,6 +1589,9 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(tuple) = self.tuple_arithmetic(op, one, other, span, body)? {
+            return Ok(tuple);
+        }
         let [given, added] = [one, other].map(|operand| self.at_value_bound(operand, body));
         if let Some(answer) = self.arithmetic_by_argument(op, false, given, added, span, body) {
             return Ok(answer);
@@ -2194,7 +2211,10 @@ impl ModuleBuilder<'_> {
         let (ty, span) = (read.ty, read.span);
         let (receiver, index) = match read.kind {
             ExprKind::PythonDictRead { dict, key } => match self.ctx.krate.types.get(Self::expr_ty(body, dict)) {
-                Some(&Type::Dict(key_ty, _)) => (dict, self.numbers_at_slot(key, key_ty, body)?),
+                Some(&Type::Dict(key_ty, _)) => {
+                    let given = self.tuple_at_slot(key, key_ty, body)?;
+                    (dict, self.numbers_at_slot(given, key_ty, body)?)
+                }
                 _ => (dict, key),
             },
             ExprKind::PythonListRead { list, index } => (list, index),
@@ -2583,10 +2603,11 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let (one, other) = self.tuple_operands(op, (left, right), body)?;
         let pair = if matches!(op, CmpOp::Eq | CmpOp::NotEq | CmpOp::Is | CmpOp::IsNot) {
-            (self.compared(left, Self::expr_ty(body, right), body), self.compared(right, Self::expr_ty(body, left), body))
+            (self.compared(one, Self::expr_ty(body, other), body), self.compared(other, Self::expr_ty(body, one), body))
         } else {
-            (left, right)
+            (one, other)
         };
         let held_pair = self.tuples_compared(op, pair, body)?;
         let orders = matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE);
@@ -2839,7 +2860,8 @@ impl ModuleBuilder<'_> {
     /// ([`Self::number_beside`]).
     pub(crate) fn compared_item(&mut self, expr: &Expr, item: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.expression(expr, body)?;
-        Ok(self.instance_beside(value, item, body))
+        let given = self.tuple_at_slot(value, item, body)?;
+        Ok(self.instance_beside(given, item, body))
     }
 
     /// `value` as one looked up among items of type `item`: a number at the

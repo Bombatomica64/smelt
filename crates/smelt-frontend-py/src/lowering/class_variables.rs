@@ -81,6 +81,11 @@ pub struct ProgramClasses {
     modules: std::cell::RefCell<Vec<WrittenModule>>,
     /// The names of the copies of functions the program has.
     copies: std::cell::RefCell<HashSet<String>>,
+    /// How a call of a value of each type that a protocol describes binds its
+    /// arguments.
+    described_callables: std::cell::RefCell<HashMap<TypeId, Vec<LocalCallback>>>,
+    /// How a call of each function lowered so far binds its arguments.
+    call_shapes: std::cell::RefCell<HashMap<ItemId, CallShape>>,
 }
 
 impl ProgramClasses {

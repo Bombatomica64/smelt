@@ -352,7 +352,8 @@ impl ModuleBuilder<'_> {
             return Ok(());
         }
         let span = self.span(aug.range);
-        let place = self.expression(&aug.target, body)?;
+        let read_items = self.expression(&aug.target, body)?;
+        let place = self.whole_tuple(read_items, body);
         let written = self.named_update_read(place, body, block);
         let read = self.place_read(written, body)?;
         let current = self.subscript_update_read(read, body);

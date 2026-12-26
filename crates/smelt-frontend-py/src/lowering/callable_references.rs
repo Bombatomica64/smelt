@@ -46,7 +46,7 @@ impl ModuleBuilder<'_> {
                         let constructor = class.constructor;
                         self.own_parameters(MemberCallee { item: constructor, label: spelled, is_bound: true, receiver: None })
                     }
-                    Some(Item::Function(_)) if self.function_variadics.contains_key(spelled) => None,
+                    Some(Item::Function(_)) if self.items.get(spelled).is_some_and(|item| self.variadics_of(*item).is_some()) => None,
                     Some(_) => return None,
                     None => {
                         let minor = ruff_python_ast::PythonVersion::default().minor;
@@ -82,7 +82,8 @@ impl ModuleBuilder<'_> {
         let given = params.len().min(positional);
         let held = (given..positional).map(|index| format!("__smelt_default_{index}"));
         let mut passed = params.iter().take(given).cloned().chain(held.clone()).collect::<Vec<_>>();
-        passed.extend(callback.vararg.map(|_| format!("[{}]", params.get(given..).unwrap_or_default().join(", "))));
+        let packed_items = params.get(given..).unwrap_or_default();
+        passed.extend(callback.vararg.map(|_| if packed_items.is_empty() { "()".to_owned() } else { format!("({},)", packed_items.join(", ")) }));
         passed.extend(callback.kwarg.map(|_| "{}".to_owned()));
         let own = std::iter::once("__smelt_function".to_owned()).chain(held).map(|slot| format!("{slot}=None"));
         let list = params.iter().cloned().chain(own).collect::<Vec<_>>().join(", ");
@@ -196,7 +197,8 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let params = (0..takes.len()).map(|position| format!("__smelt_builtin_arg_{position}")).collect::<Vec<_>>();
-        let Some(reference) = Self::held_reference(&attr.value, attr.attr.as_str(), (&params, takes.len()), None) else {
+        let passed = self.passed_on(receiver, attr.attr.as_str(), &params);
+        let Some(reference) = Self::held_reference_passing(&attr.value, attr.attr.as_str(), &params, &passed, None) else {
             return Ok(None);
         };
         self.lambda_closure(&reference.lambda, &takes, None, body).map(|closure| Some(closure.expr))
@@ -331,12 +333,37 @@ impl ModuleBuilder<'_> {
         (!takes.iter().any(|ty| self.holds_free_type_param(*ty))).then_some(takes)
     }
 
+    /// How a function whose parameters are all those of the method `member` of
+    /// `receiver`, `params`, passes each on: a packed one unpacked, and one only
+    /// a keyword reaches by its name.
+    fn passed_on(&self, receiver: TypeId, member: &str, params: &[String]) -> Vec<String> {
+        let shape = self.class_method_dispatch(receiver, member).and_then(|method| self.call_shape_of(method.item)).unwrap_or_default();
+        let packed = usize::from(shape.parameters.takes_items).saturating_add(usize::from(shape.parameters.takes_names));
+        let own = params.len().saturating_sub(packed);
+        let receivers = shape.parameters.parameters.len().saturating_sub(own);
+        params
+            .iter()
+            .enumerate()
+            .map(|(index, param)| match shape.parameters.parameters.get(index.saturating_add(receivers)) {
+                Some((name, _)) if index.saturating_add(receivers) >= shape.parameters.positional => format!("{name}={param}"),
+                None if index == own && shape.parameters.takes_items => format!("*{param}"),
+                None if index >= own && shape.parameters.takes_names => format!("**{param}"),
+                _ => param.clone(),
+            })
+            .collect()
+    }
+
     /// `receiver.member` as a lambda holding the receiver in a default.
-    fn held_reference(receiver: &Expr, member: &str, (params, arity): (&[String], usize), takes: Option<Vec<TypeId>>) -> Option<CallableReference> {
+    fn held_reference(receiver: &Expr, member: &str, (params, _): (&[String], usize), takes: Option<Vec<TypeId>>) -> Option<CallableReference> {
+        Self::held_reference_passing(receiver, member, params, params, takes)
+    }
+
+    /// [`Self::held_reference`], where the call passes `passed`.
+    fn held_reference_passing(receiver: &Expr, member: &str, params: &[String], passed: &[String], takes: Option<Vec<TypeId>>) -> Option<CallableReference> {
         const HELD: &str = "__smelt_receiver";
         let list = params.join(", ");
-        let separator = if arity == 0 { "" } else { ", " };
-        let source = format!("lambda {list}{separator}{HELD}=None: {HELD}.{member}({list})");
+        let separator = if params.is_empty() { "" } else { ", " };
+        let source = format!("lambda {list}{separator}{HELD}=None: {HELD}.{member}({})", passed.join(", "));
         let mut reference = Self::reference_lambda(&source, receiver.range(), takes)?;
         let held = reference.lambda.parameters.as_mut()?.args.last_mut()?;
         held.default = Some(Box::new(receiver.clone()));

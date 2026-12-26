@@ -173,7 +173,7 @@ return_ty: class_ty,
         base_sym: Symbol,
         span: Span,
     ) -> Result<ItemId, SmeltError> {
-        let (base_constructor, base_name) = self
+        let (base_item, base_constructor, base_name) = self
             .ctx
             .krate
             .items
@@ -181,6 +181,7 @@ return_ty: class_ty,
             .find_map(|item| match item {
                 Item::Class(class) if class.name == base_sym => class.constructor.map(|id| {
                     (
+                        id,
                         match self.item_ref(id) {
                             Item::Function(function) => Some(function.clone()),
                             _ => None,
@@ -195,7 +196,7 @@ return_ty: class_ty,
                 }),
                 _ => None,
             })
-            .and_then(|(constructor, name)| constructor.map(|value| (value, name)))
+            .and_then(|(id, constructor, name)| constructor.map(|value| (id, value, name)))
             .ok_or_else(|| {
                 SmeltError::unsupported(span, "base class constructor is not available")
             })?;
@@ -319,6 +320,8 @@ return_ty: class_ty,
             body: Some(body_id),
             owner: FunctionOwner::Constructor { class: class_sym },
         };
-        Ok(self.ctx.krate.push_item(Item::Function(item)))
+        let constructor = self.ctx.krate.push_item(Item::Function(item));
+        self.inherit_call_shape(constructor, base_item, 0);
+        Ok(constructor)
     }
 }

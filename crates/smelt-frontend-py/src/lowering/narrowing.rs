@@ -385,9 +385,9 @@ impl ModuleBuilder<'_> {
     /// type, whatever a test proved about the value it held.
     fn store_place(&mut self, target: &Expr, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let held = self.narrowing_key(target).and_then(|key| self.scope.narrowed.0.remove_entry(&key));
-        let place = self.expression(target, body);
+        let lowered = self.expression(target, body);
         self.scope.narrowed.0.extend(held);
-        place
+        lowered.map(|place| self.whole_tuple(place, body))
     }
 
     /// Whether a fact is about `target` itself.
@@ -658,7 +658,8 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::unsupported(span, "isinstance() takes a value and a type"));
         };
         let targets = self.instance_targets(target_ast, span)?;
-        let value = self.expression(value_ast, body)?;
+        let items = self.expression(value_ast, body)?;
+        let value = self.whole_tuple(items, body);
         let bool_ty = self.intern_type(Type::Bool);
         match self.instance_test(value, &targets, span, body)? {
             InstanceTest::Dynamic(test) => Ok(test),
@@ -852,6 +853,7 @@ impl ModuleBuilder<'_> {
                 | (Some(Type::Dict(..)), PyInstanceTarget::Dict)
                 | (Some(Type::Set(_)), PyInstanceTarget::Set)
                 | (Some(Type::Tuple(_)), PyInstanceTarget::Tuple) => InstanceAnswer::Always,
+                (Some(Type::Class { .. }), PyInstanceTarget::Tuple) if self.any_length_item(member).is_some() => InstanceAnswer::Always,
                 (Some(Type::Class { .. }), PyInstanceTarget::Int) if self.int_enum_of(member).is_some() => InstanceAnswer::Always,
                 (Some(&Type::Class { name, .. }), PyInstanceTarget::Class(class)) => {
                     if self.class_extends(name, class) {
@@ -1428,7 +1430,10 @@ impl ModuleBuilder<'_> {
     /// `value` as its attribute or module variable holds it, where `value` is
     /// the payload a fact proved in one. A call since the test may have stored
     /// `None` there, so whoever takes `None` as well reads it unnarrowed.
-    fn held(&self, value: smelt_hir::ExprId, body: &Body) -> smelt_hir::ExprId {
+    ///
+    /// So is a tuple of any length read as its items ([`Self::items_view`]).
+    fn held(&self, given: smelt_hir::ExprId, body: &Body) -> smelt_hir::ExprId {
+        let value = self.whole_tuple(given, body);
         let tested = match Self::expr_kind(body, value) {
             Some(ExprKind::Block(block)) => usize::try_from(block.0).ok().and_then(|index| body.blocks.get(index)).and_then(|found| found.tail),
             _ => Some(value),

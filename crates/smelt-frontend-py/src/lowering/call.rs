@@ -68,6 +68,9 @@ impl ModuleBuilder<'_> {
         {
             return Ok(expr);
         }
+        if let Some(expr) = self.any_length_method(call, body)? {
+            return Ok(expr);
+        }
         if let Some(expr) = self.py_collection_call_expression(call, body, type_hint)? {
             return Ok(expr);
         }
@@ -192,7 +195,14 @@ impl ModuleBuilder<'_> {
     /// shape names it directly: a local (as narrowed here), a module
     /// variable, a call of a class constructor, or a field of one of those.
     /// `None` for any other expression, whose type only lowering it tells.
+    /// The items of a tuple of any length are a list ([`Self::items_view`]).
     fn static_receiver_type(&mut self, receiver: &Expr, body: &Body) -> Option<TypeId> {
+        let held = self.static_held_type(receiver, body)?;
+        Some(self.viewed_type(held))
+    }
+
+    /// [`Self::static_receiver_type`], a tuple of any length as itself.
+    fn static_held_type(&mut self, receiver: &Expr, body: &Body) -> Option<TypeId> {
         match receiver {
             Expr::Name(name) => {
                 if let Some(&local) = self.scope.locals.get(name.id.as_str()) {
@@ -660,6 +670,11 @@ impl ModuleBuilder<'_> {
             {
                 return Ok(Some(expr));
             }
+            if name.id.as_str() == "print"
+                && let Some(spread) = self.spread_print(call, body)
+            {
+                return self.expression(&Expr::Call(spread), body).map(Some);
+            }
             if name.id.as_str() == "print" && !call.arguments.keywords.is_empty() {
                 return self.print_with_keywords(call, span, body).map(Some);
             }
@@ -743,10 +758,18 @@ impl ModuleBuilder<'_> {
             let open = Instantiation::new(self.member_type_params(found));
             found.params.iter().any(|param| self.mentions_unbound(param.ty, &open))
         });
-        if call.arguments.keywords.is_empty() && !is_generic {
-            let mut args = call.arguments.args.iter().map(|arg| self.expression(arg, body)).collect::<Result<Vec<_>, _>>()?;
-            for (arg, param) in args.iter_mut().zip(self.parameter_types(callee)) {
-                let held = self.at_class_bound(*arg, param, body);
+        let shape = callee.item.and_then(|item| self.call_shape_of(item));
+        let packs = shape.as_ref().is_some_and(|known| known.parameters.takes_items || known.parameters.takes_names);
+        let is_counted = call.arguments.keywords.is_empty() && !call.arguments.args.iter().any(Expr::is_starred_expr);
+        if is_counted && !is_generic && !packs {
+            let declared = self.parameter_types(callee);
+            let mut args = Vec::with_capacity(call.arguments.args.len());
+            for (index, arg) in call.arguments.args.iter().enumerate() {
+                args.push(self.expression_with_hint(arg, body, declared.get(index).copied())?);
+            }
+            for (arg, param) in args.iter_mut().zip(declared) {
+                let tuple = self.tuple_at_slot(*arg, param, body)?;
+                let held = self.at_class_bound(tuple, param, body);
                 *arg = self.float_at_slot(held, param, body)?;
             }
             return Ok((args, Instantiation::default()));
@@ -767,6 +790,16 @@ impl ModuleBuilder<'_> {
             .iter()
             .map(|param| self.ctx.krate.symbols.get(param.name).unwrap_or("").to_owned())
             .collect::<Vec<_>>();
+        let mut variadics = shape.as_ref().map_or_else(Default::default, |passing| passing.variadics);
+        if let Some(rest) = &mut variadics.vararg {
+            rest.index = rest.index.saturating_sub(receiver);
+            rest.after = rest.after.saturating_sub(receiver);
+            rest.item_ty = self.instantiate(rest.item_ty, &known);
+        }
+        if let Some(rest) = &mut variadics.kwarg {
+            rest.index = rest.index.saturating_sub(receiver);
+            rest.value_ty = self.instantiate(rest.value_ty, &known);
+        }
         let packed = self.packed_member_call(call, &param_names, &params)?;
         let call = packed.as_ref().unwrap_or(call);
         let required = function.required_params.map_or(params.len(), |count| count.saturating_sub(receiver));
@@ -787,9 +820,10 @@ impl ModuleBuilder<'_> {
             &CallableCallSignature {
                 params: &params,
                 param_names: Some(&param_names),
-                vararg: None,
-                kwarg: None,
+                vararg: variadics.vararg,
+                kwarg: variadics.kwarg,
                 defaults: &defaults,
+                shape: shape.as_ref().map(|passing| &passing.parameters),
                 label,
                 type_params: &type_params,
                 destination: None,
@@ -1020,7 +1054,7 @@ impl ModuleBuilder<'_> {
                             ty: self.function_item_type(&function),
                             span,
                         });
-                        let variadics = self.function_variadics.get(name_str).copied();
+                        let shape = self.call_shape_of(item_id);
                         let params = function
                             .params
                             .iter()
@@ -1057,8 +1091,9 @@ impl ModuleBuilder<'_> {
                             &CallableCallSignature {
                                 params: &params,
                                 param_names: Some(&param_names),
-                                vararg: variadics.and_then(|v| v.vararg),
-                                kwarg: variadics.and_then(|v| v.kwarg),
+                                vararg: shape.as_ref().and_then(|known| known.variadics.vararg),
+                                kwarg: shape.as_ref().and_then(|known| known.variadics.kwarg),
+                                shape: shape.as_ref().map(|known| &known.parameters),
                                 defaults: &defaults,
                                 label: "function",
                                 type_params: &type_params,
@@ -1102,7 +1137,7 @@ impl ModuleBuilder<'_> {
         let Some(Type::Function(function)) = self.ctx.krate.types.get(local_ty).cloned() else {
             return Ok(None);
         };
-        let callback_meta = self.scope.local_callbacks.get(name).cloned();
+        let callback_meta = self.scope.local_callbacks.get(name).cloned().or_else(|| self.described_callback(local_ty, call, body));
         let defaults = callback_meta
             .as_ref()
             .map_or_else(|| self.omitted_values(&function.params, self.span(call.range()), body), |callback| callback.defaults.clone());
@@ -1116,6 +1151,7 @@ impl ModuleBuilder<'_> {
                 param_names: names,
                 vararg: callback_meta.as_ref().and_then(|callback| callback.vararg),
                 kwarg: callback_meta.as_ref().and_then(|callback| callback.kwarg),
+                shape: callback_meta.as_ref().and_then(|callback| callback.shape.as_ref()),
                 defaults: &defaults,
                 label: "closure",
                 type_params: &[],
@@ -1151,20 +1187,23 @@ impl ModuleBuilder<'_> {
         let Item::MutableGlobal(global) = self.item_ref(item_id) else {
             return Ok(None);
         };
-        let Some(Type::Function(function)) = self.ctx.krate.types.get(global.ty).cloned() else {
+        let global_ty = global.ty;
+        let Some(Type::Function(function)) = self.ctx.krate.types.get(global_ty).cloned() else {
             return Ok(None);
         };
         let callee = self.identifier_expression(name, call.func.range(), body)?;
+        let described = self.described_callback(global_ty, call, body);
         let defaults = self.omitted_values(&function.params, self.span(call.range()), body);
         let args = self.callable_call_args(
             call,
             body,
             &CallableCallSignature {
                 params: &function.params,
-                param_names: None,
-                vararg: None,
-                kwarg: None,
+                param_names: described.as_ref().map(|callback| callback.names.as_slice()),
+                vararg: described.as_ref().and_then(|callback| callback.vararg),
+                kwarg: described.as_ref().and_then(|callback| callback.kwarg),
                 defaults: &defaults,
+                shape: described.as_ref().and_then(|callback| callback.shape.as_ref()),
                 label: "closure",
                 type_params: &[],
                 destination: None,
@@ -1199,16 +1238,18 @@ impl ModuleBuilder<'_> {
         let Some(Type::Function(function)) = self.ctx.krate.types.get(callee_ty).cloned() else {
             return Ok(None);
         };
+        let described = self.described_callback(callee_ty, call, body);
         let defaults = self.omitted_values(&function.params, self.span(call.range()), body);
         let args = self.callable_call_args(
             call,
             body,
             &CallableCallSignature {
                 params: &function.params,
-                param_names: None,
-                vararg: None,
-                kwarg: None,
+                param_names: described.as_ref().map(|callback| callback.names.as_slice()),
+                vararg: described.as_ref().and_then(|callback| callback.vararg),
+                kwarg: described.as_ref().and_then(|callback| callback.kwarg),
                 defaults: &defaults,
+                shape: described.as_ref().and_then(|callback| callback.shape.as_ref()),
                 label: "callable expression",
                 type_params: &[],
                 destination: None,
@@ -1345,7 +1386,8 @@ impl ModuleBuilder<'_> {
         signature: &CallableCallSignature<'_>,
     ) -> Result<(Vec<smelt_hir::ExprId>, Instantiation), SmeltError> {
         let spread = self.spread_tuples(written, body);
-        let call = spread.as_ref().unwrap_or(written);
+        let displayed = Self::spread_displays(spread.as_ref().unwrap_or(written));
+        let call = displayed.as_ref().or(spread.as_ref()).unwrap_or(written);
         let mut instantiation = Instantiation::new(signature.type_params.to_vec());
         if let Some((returned, slot)) = signature.destination {
             self.collect_destination(returned, slot, &mut instantiation);
@@ -1369,7 +1411,8 @@ impl ModuleBuilder<'_> {
             .map(|meta| meta.index)
             .or_else(|| signature.kwarg.map(|meta| meta.index))
             .unwrap_or(signature.params.len());
-        if signature.vararg.is_none() && supplied_positional_count > packed_param_start
+        let mut at_run_time = self.run_time_arguments(call, signature, &instantiation, body)?;
+        if at_run_time.is_none() && signature.vararg.is_none() && supplied_positional_count > packed_param_start
         {
             return Err(SmeltError::unsupported(
                 span,
@@ -1389,17 +1432,22 @@ impl ModuleBuilder<'_> {
             .arguments
             .args
             .iter()
-            .take(positional_params)
+            .take(if at_run_time.is_some() { 0 } else { positional_params })
             .enumerate()
             .map(|(index, arg)| self.call_argument(arg, signature.params.get(index).copied(), &instantiation, body))
             .collect::<Result<Vec<_>, _>>()?;
-        let mut fixed_args = vec![None; packed_param_start];
+        let mut fixed_args = at_run_time.as_mut().map_or_else(|| (0..packed_param_start).map(|_| None).collect(), |bound| std::mem::take(&mut bound.fixed));
         for (index, arg) in positional.into_iter().enumerate() {
             fixed_args[index] = Some(arg);
         }
         let mut extra_keywords = Vec::new();
         let mut order = (0..supplied_positional_count.min(positional_params)).chain(signature.vararg.map(|meta| meta.index)).collect::<Vec<_>>();
-        for keyword in &call.arguments.keywords {
+        if let Some(bound) = &at_run_time {
+            extra_keywords.extend(&bound.keywords);
+        }
+        // The receiver of a bound method is no parameter of this call.
+        let positional_only = signature.shape.map_or(0, |shape| shape.positional_only.saturating_sub(shape.parameters.len().saturating_sub(packed_param_start)));
+        for keyword in call.arguments.keywords.iter().filter(|_| at_run_time.is_none()) {
             let Some(name) = keyword.arg.as_ref().map(|name| name.as_str()) else {
                 extra_keywords.push(keyword);
                 continue;
@@ -1408,7 +1456,8 @@ impl ModuleBuilder<'_> {
                 names
                     .iter()
                     .take(packed_param_start)
-                    .position(|candidate| candidate == name)
+                    .enumerate()
+                    .position(|(index, candidate)| index >= positional_only && candidate == name)
             });
             let Some(index) = named_index else {
                 extra_keywords.push(keyword);
@@ -1453,7 +1502,7 @@ impl ModuleBuilder<'_> {
         let packed_args = signature
             .vararg
             .map(|meta| {
-                let given = call.arguments.args.get(meta.after..).unwrap_or_default();
+                let given = at_run_time.as_ref().map_or_else(|| call.arguments.args.get(meta.after..).unwrap_or_default(), |bound| bound.items.as_slice());
                 self.packed_arguments(given, body).map(|packed| (meta.item_ty, packed))
             })
             .transpose()?;
@@ -1484,13 +1533,18 @@ impl ModuleBuilder<'_> {
         let mut lowered = self.callback_arguments(&supplied_args, signature, &mut instantiation, body)?.into_iter().map(Some).collect::<Vec<_>>();
         if let Some((item_ty, packed)) = packed_args {
             let item = self.instantiate(item_ty, &instantiation);
-            lowered.push(Some(self.packed_list(packed, item, span, body)?));
+            lowered.push(Some(self.packed_tuple(packed, item, span, body)?));
         }
-        self.evaluate_as_written(&mut lowered, &order, body)?;
+        if at_run_time.is_none() {
+            self.evaluate_as_written(&mut lowered, &order, body)?;
+        }
         let mut args = lowered.into_iter().flatten().collect::<Vec<_>>();
         if let Some(meta) = signature.kwarg {
             let value_ty = self.instantiate(meta.value_ty, &instantiation);
             args.push(self.kwargs_argument(&extra_keywords, value_ty, span, body)?);
+        }
+        if let (Some(bound), Some(first)) = (&at_run_time, args.first_mut()) {
+            *first = Self::block_result(Some(bound.block), *first, body)?;
         }
         // Each argument is checked against its parameter as this call
         // instantiates it.
@@ -1500,6 +1554,7 @@ impl ModuleBuilder<'_> {
             .map(|param| self.instantiate(*param, &instantiation))
             .collect::<Vec<_>>();
         for ((arg, expected), declared) in args.iter_mut().zip(&expected_types).zip(signature.params) {
+            *arg = self.tuple_at_slot(*arg, *expected, body)?;
             *arg = self.held_for(*arg, *expected, body);
             *arg = self.tested_read_for(*arg, *expected, body);
             let supplied = Self::expr_ty(body, *arg);
@@ -1623,7 +1678,10 @@ impl ModuleBuilder<'_> {
         {
             return Ok(CallArgument::Reference(Box::new(reference)));
         }
-        self.callable_operand(arg, body, hint).map(CallArgument::Lowered)
+        let lowered = self.callable_operand(arg, body, hint)?;
+        // A bare type parameter is bound to the tuple.
+        let takes_tuple = param.is_some_and(|ty| self.slot_holds_tuple(ty));
+        Ok(CallArgument::Lowered(if takes_tuple { self.whole_tuple(lowered, body) } else { lowered }))
     }
 
     /// Whether the callback `arg`, passed for `param`, can say its own types: a
@@ -2022,6 +2080,7 @@ impl ModuleBuilder<'_> {
                     vararg: None,
                     kwarg: None,
                     defaults: &defaults,
+                    shape: None,
                     label: "protocol method",
                     type_params: &[],
                     destination: None,
