@@ -159,9 +159,9 @@ impl FunctionEmitter<'_> {
             };
         }
         if op == smelt_hir::PrimitiveCastOp::ToJsNumber
-            && let Some(number) = self.converted_number_expr(operand)?
+            && self.may_convert_itself(self.operand_ty(operand)?)
         {
-            return Ok(number);
+            return self.write_converted_number(operand);
         }
         let to_js_text = self.mir.types.get(dest_ty) == Some(&Type::String);
         let operand_ty = self.operand_ty(operand)?;
@@ -666,21 +666,15 @@ pub(super) fn string_to_number_call(text: &RustExpr, js_text: bool) -> RustExpr 
 }
 
 impl FunctionEmitter<'_> {
-    /// `ToNumber` of `operand` when it may be an object of the program that
-    /// converts itself: the runtime asks it for its primitive. `None` for any
-    /// other operand, whose type says how it becomes a number.
-    pub(super) fn converted_number_expr(
-        &self,
-        operand: &Operand,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        if !self.may_convert_itself(self.operand_ty(operand)?) {
-            return Ok(None);
-        }
+    /// `ToNumber` of `operand`, a value that may be an object of the program that
+    /// converts itself ([`Self::may_convert_itself`]): the runtime asks it for
+    /// its primitive.
+    pub(super) fn write_converted_number(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
         let erased = self.converted_operand_expr(operand)?;
-        Ok(Some(RustExpr::chain(self.carrier_format(
+        Ok(RustExpr::chain(self.carrier_format(
             self.carrier()?,
             format_args!("smelt_unknown_to_number(&{})", erased.tight()),
-        ))))
+        )))
     }
 
     /// The erased value of `operand`, for a conversion that may call a method

@@ -9,88 +9,89 @@
 use smelt_hir::{BinOp, Language, Symbol, Type, TypeId};
 use smelt_mir::{MirClassProtocol, Operand};
 
+use super::operators::Side;
 use super::{EmitError, FunctionEmitter};
 use crate::rust::RustExpr;
 
-/// What is known of `left == right` when the program is compiled.
-enum Equality {
+/// How two containers of different Python types compare, item by item.
+///
+/// The tree is finite: it follows both types only as deep as they differ, and
+/// two types that name themselves are one Rust type or have an `__eq__` of
+/// their own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum ContainerEquality {
     /// No value of the one type equals one of the other.
     Never,
-    /// This Rust expression says.
-    Asks(String),
+    /// Two values of one type, by its `PartialEq`.
+    Native,
+    /// Two numbers of different types.
+    Numbers(Number, Number),
+    /// The member that the union on this side holds, with the other value. The
+    /// rules inside a part of one side have that part on the left.
+    Members {
+        /// The side of the union.
+        side: Side,
+        /// The union.
+        union: TypeId,
+        /// How each member compares.
+        members: Vec<Self>,
+    },
+    /// The value the optional on this side holds, with the other value.
+    Present(Side, Box<Self>),
+    /// The optional on this side with `None`.
+    IsNone(Side),
+    /// The values two optionals hold.
+    BothPresent(Box<Self>),
+    /// Two lists, by the equality of their items.
+    Lists(Box<Self>),
+    /// Two tuples of one length, by the equality of the items at each place.
+    Tuples(Vec<Self>),
+    /// Two sets, by the equality of their items.
+    Sets(Box<Self>),
+    /// Two dicts.
+    Dicts {
+        /// How the keys compare; `None` where both are of one type, and a key is
+        /// looked up.
+        keys: Option<Box<Self>>,
+        /// How the values compare.
+        values: Box<Self>,
+        /// Whether each dict lends its entries or gives a copy of each.
+        gives_copies: [bool; 2],
+    },
 }
 
 /// How a pair of numbers of two types compares.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Number {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Number {
     /// A `bool`, which is 0 or 1.
     Bool,
     /// An `int`.
     Int,
+    /// A member of an `IntEnum` that compares as its number does.
+    Member(Symbol),
     /// A `float`.
     Float,
 }
 
-/// A value compared: a Rust expression for a reference to it, and its type.
-#[derive(Clone)]
-struct Side {
-    /// The reference.
-    text: String,
-    /// The type of what it refers to.
-    ty: TypeId,
-}
-
-impl Side {
-    /// The value of type `ty` that the binding `name` refers to.
-    fn new(name: impl Into<String>, ty: TypeId) -> Self {
-        Self {
-            text: name.into(),
-            ty,
-        }
-    }
-}
-
 impl FunctionEmitter<'_> {
-    /// `lhs == rhs`, or `!=`, of two Python containers of different types.
-    /// `None` for any other pair, and for one whose items have an equality of
-    /// their own that only the class knows.
-    pub(super) fn python_container_equality(
+    /// How `lhs == rhs`, or `!=`, compares two Python containers of different
+    /// types. `None` for any other pair, and for one whose items have an equality
+    /// of their own that only the class knows.
+    pub(super) fn python_container_rule(
         &self,
         op: BinOp,
-        lhs: &Operand,
-        rhs: &Operand,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        let is_equality = matches!(op, BinOp::Eq | BinOp::NotEq);
-        let (left_ty, right_ty) = (self.operand_ty(lhs)?, self.operand_ty(rhs)?);
-        if !is_equality
+        left: TypeId,
+        right: TypeId,
+    ) -> Option<ContainerEquality> {
+        if !matches!(op, BinOp::Eq | BinOp::NotEq)
             || self.function.language != Language::Python
-            || left_ty == right_ty
-            || !self.may_be_container(left_ty)
-            || !self.may_be_container(right_ty)
+            || left == right
+            || !self.may_be_container(left)
+            || !self.may_be_container(right)
         {
-            return Ok(None);
+            return None;
         }
-        let sides = (
-            Side::new("smelt_left", left_ty),
-            Side::new("smelt_right", right_ty),
-        );
-        let negated = op == BinOp::NotEq;
-        Ok(match self.python_equality(&sides.0, &sides.1, 0) {
-            None => None,
-            Some(Equality::Never) => Some(RustExpr::path(if negated { "true" } else { "false" })),
-            Some(Equality::Asks(equal)) => {
-                let answer = if negated {
-                    format!("!({equal})")
-                } else {
-                    equal
-                };
-                Some(RustExpr::atom(format!(
-                    "{{ let smelt_left = &{left}; let smelt_right = &{right}; {answer} }}",
-                    left = self.operand_borrow_expr(lhs)?.tight(),
-                    right = self.operand_borrow_expr(rhs)?.tight(),
-                )))
-            }
-        })
+        self.python_equality(left, right)
     }
 
     /// Whether a value of type `ty` is, or may be, a container.
@@ -105,39 +106,39 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// `left == right` of two values, `depth` bindings deep; `None` where only a
-    /// class knows.
-    fn python_equality(&self, left: &Side, right: &Side, depth: usize) -> Option<Equality> {
-        if left.ty == right.ty {
-            let same = format!("{} == {}", left.text, right.text);
-            return (!self.holds_lifted_type_param(left.ty)).then_some(Equality::Asks(same));
+    /// How a value of type `left` compares with one of type `right`; `None` where
+    /// only a class knows.
+    fn python_equality(&self, left: TypeId, right: TypeId) -> Option<ContainerEquality> {
+        if left == right {
+            return (!self.holds_lifted_type_param(left)).then_some(ContainerEquality::Native);
         }
-        if let Some(equal) = self.number_equality(left, right) {
-            return Some(equal);
+        if let (Some(one), Some(other)) = (self.number_of(left), self.number_of(right)) {
+            return Some(ContainerEquality::Numbers(one, other));
         }
-        match (self.mir.types.get(left.ty)?, self.mir.types.get(right.ty)?) {
-            (Type::Union(_), _) => self.member_equality(left, right, depth),
-            (_, Type::Union(_)) => self.member_equality(right, left, depth),
-            (Type::Optional(..), _) => self.unwrapped_equality(left, right, depth),
-            (_, Type::Optional(..)) => self.unwrapped_equality(right, left, depth),
-            (Type::List(left_item), Type::List(right_item)) => {
-                self.list_equality((left, *left_item), (right, *right_item), depth)
+        match (self.mir.types.get(left)?, self.mir.types.get(right)?) {
+            (Type::Union(_), _) => self.union_member_equality(Side::Left, left, right),
+            (_, Type::Union(_)) => self.union_member_equality(Side::Right, right, left),
+            (Type::Optional(one, _), Type::Optional(other, _)) => {
+                let present = self.python_equality(*one, *other)?;
+                Some(ContainerEquality::BothPresent(Box::new(present)))
             }
-            (Type::Tuple(left_items), Type::Tuple(right_items)) => {
-                self.tuple_equality((left, left_items), (right, right_items), depth)
+            (Type::Optional(held, _), _) => self.present_equality_of(Side::Left, *held, right),
+            (_, Type::Optional(held, _)) => self.present_equality_of(Side::Right, *held, left),
+            (Type::List(one), Type::List(other)) => {
+                let items = self.python_equality(*one, *other)?;
+                Some(ContainerEquality::Lists(Box::new(items)))
             }
-            (Type::Set(left_item), Type::Set(right_item)) => {
-                self.set_equality((left, *left_item), (right, *right_item), depth)
+            (Type::Tuple(ones), Type::Tuple(others)) => self.tuple_equality(ones, others),
+            (Type::Set(one), Type::Set(other)) => {
+                let items = self.python_equality(*one, *other)?;
+                Some(ContainerEquality::Sets(Box::new(items)))
             }
-            (Type::Dict(left_key, left_value), Type::Dict(right_key, right_value)) => self
-                .dict_equality(
-                    (left, *left_key, *left_value),
-                    (right, *right_key, *right_value),
-                    depth,
-                ),
+            (Type::Dict(left_key, left_value), Type::Dict(right_key, right_value)) => {
+                self.dict_equality((*left_key, *left_value), (*right_key, *right_value))
+            }
             (left_kind, right_kind) => {
                 let is_plain = |kind: &Type| self.has_builtin_equality(kind);
-                (is_plain(left_kind) && is_plain(right_kind)).then_some(Equality::Never)
+                (is_plain(left_kind) && is_plain(right_kind)).then_some(ContainerEquality::Never)
             }
         }
     }
@@ -171,36 +172,311 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// The number a value of type `ty` is, with the reference to it.
-    fn number_of(&self, side: &Side) -> Option<(Number, String)> {
-        let kind = self.mir.types.get(side.ty)?;
+    /// The number a value of type `ty` is.
+    fn number_of(&self, ty: TypeId) -> Option<Number> {
+        let kind = self.mir.types.get(ty)?;
         if let Type::Class { name, .. } = kind {
             let class = self
                 .mir
                 .class_named(*name)
                 .filter(|_| self.is_int_enum(*name))?;
-            let number = crate::int_enums::number_text(self.mir, self.context, class, &side.text)?;
-            return Some((Number::Int, format!("(&{number})")));
+            crate::int_enums::number_text(self.mir, self.context, class, "")?;
+            return Some(Number::Member(*name));
         }
-        let number = [
+        [
             (Type::Bool, Number::Bool),
             (Type::PyInt, Number::Int),
             (Type::Float, Number::Float),
         ]
         .into_iter()
-        .find_map(|(ty, number)| (ty == *kind).then_some(number))?;
-        Some((number, side.text.clone()))
+        .find_map(|(number_ty, number)| (number_ty == *kind).then_some(number))
+    }
+
+    /// How the value of type `held` in the optional on `side` compares with one
+    /// of type `other`, which may not be absent unless it is `None` itself.
+    fn present_equality_of(
+        &self,
+        side: Side,
+        held: TypeId,
+        other: TypeId,
+    ) -> Option<ContainerEquality> {
+        if self.is_bare_absent(other) {
+            return Some(ContainerEquality::IsNone(side));
+        }
+        Some(match self.python_equality(held, other)? {
+            ContainerEquality::Never => ContainerEquality::Never,
+            present => ContainerEquality::Present(side, Box::new(present)),
+        })
+    }
+
+    /// How the member that the union on `side` holds compares with a value of
+    /// type `other`.
+    fn union_member_equality(
+        &self,
+        side: Side,
+        union: TypeId,
+        other: TypeId,
+    ) -> Option<ContainerEquality> {
+        let members = self
+            .concrete_union_members(union)?
+            .iter()
+            .map(|member| self.python_equality(*member, other))
+            .collect::<Option<Vec<_>>>()?;
+        let is_never = members
+            .iter()
+            .all(|equality| *equality == ContainerEquality::Never);
+        Some(if is_never {
+            ContainerEquality::Never
+        } else {
+            ContainerEquality::Members {
+                side,
+                union,
+                members,
+            }
+        })
+    }
+
+    /// How two tuples with items of these types compare.
+    fn tuple_equality(&self, ones: &[TypeId], others: &[TypeId]) -> Option<ContainerEquality> {
+        let items = ones
+            .iter()
+            .zip(others)
+            .map(|(one, other)| self.python_equality(*one, *other))
+            .collect::<Option<Vec<_>>>()?;
+        let is_never = ones.len() != others.len() || items.contains(&ContainerEquality::Never);
+        Some(if is_never {
+            ContainerEquality::Never
+        } else {
+            ContainerEquality::Tuples(items)
+        })
+    }
+
+    /// How two dicts, each with keys and values of these types, compare.
+    fn dict_equality(
+        &self,
+        (left_key, left_value): (TypeId, TypeId),
+        (right_key, right_value): (TypeId, TypeId),
+    ) -> Option<ContainerEquality> {
+        let gives_copies = |key| self.dict_uses_js_key_map(key) || self.dict_uses_smelt_record(key);
+        let values = self.python_equality(left_value, right_value)?;
+        let keys = if left_key == right_key {
+            None
+        } else {
+            Some(Box::new(self.python_equality(left_key, right_key)?))
+        };
+        Some(ContainerEquality::Dicts {
+            keys,
+            values: Box::new(values),
+            gives_copies: [gives_copies(left_key), gives_copies(right_key)],
+        })
+    }
+
+    /// Writes the equality `rule` decides of `lhs` and `rhs`, or its negation.
+    pub(super) fn write_python_containers(
+        &self,
+        rule: &ContainerEquality,
+        lhs: &Operand,
+        rhs: &Operand,
+        negated: bool,
+    ) -> Result<RustExpr, EmitError> {
+        if *rule == ContainerEquality::Never {
+            return Ok(RustExpr::path(negated.to_string()));
+        }
+        let equal = self.write_container_equality(rule, "smelt_left", "smelt_right", 0)?;
+        let answer = if negated {
+            format!("!({equal})")
+        } else {
+            equal
+        };
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_left = &{}; let smelt_right = &{}; {answer} }}",
+            self.operand_borrow_expr(lhs)?.tight(),
+            self.operand_borrow_expr(rhs)?.tight(),
+        )))
+    }
+
+    /// `left == right` of the values two references are to, `depth` bindings deep.
+    fn write_container_equality(
+        &self,
+        rule: &ContainerEquality,
+        left: &str,
+        right: &str,
+        depth: usize,
+    ) -> Result<String, EmitError> {
+        let next = depth.saturating_add(1);
+        let held = format!("smelt_held_{depth}");
+        let (one, other) = (format!("smelt_one_{depth}"), format!("smelt_other_{depth}"));
+        Ok(match rule {
+            ContainerEquality::Never => "false".to_owned(),
+            ContainerEquality::Native => format!("{left} == {right}"),
+            ContainerEquality::Numbers(one_number, other_number) => {
+                self.write_number_equality((*one_number, left), (*other_number, right))?
+            }
+            ContainerEquality::Members {
+                side,
+                union,
+                members,
+            } => self.write_member_equality((*side, *union), members, (left, right), depth)?,
+            ContainerEquality::IsNone(side) => {
+                format!("{}.is_none()", side.pair(left, right).0)
+            }
+            ContainerEquality::Present(side, present) => {
+                let (optional, beside) = side.pair(left, right);
+                let equal = self.write_container_equality(present, &held, beside, next)?;
+                format!("{optional}.as_ref().is_some_and(|{held}| {equal})")
+            }
+            ContainerEquality::BothPresent(present) => {
+                if **present == ContainerEquality::Never {
+                    return Ok(format!("{left}.is_none() && {right}.is_none()"));
+                }
+                let beside = format!("smelt_present_{depth}");
+                let equal = self.write_container_equality(present, &held, &beside, next)?;
+                format!(
+                    "match ({left}, {right}) {{ (Some({held}), Some({beside})) => {equal}, (None, None) => true, _ => false }}"
+                )
+            }
+            ContainerEquality::Lists(items) => {
+                let Some(each) = sized(items, left, right) else {
+                    return Ok(both_empty(left, right));
+                };
+                let equal = self.write_container_equality(items, &one, &other, next)?;
+                format!(
+                    "{each}{left}.borrow().iter().zip({right}.borrow().iter()).all(|({one}, {other})| {equal})"
+                )
+            }
+            ContainerEquality::Tuples(items) => items
+                .iter()
+                .enumerate()
+                .map(|(index, item)| {
+                    let (own, opposite) =
+                        (format!("(&{left}.{index})"), format!("(&{right}.{index})"));
+                    let equal = self.write_container_equality(item, &own, &opposite, next)?;
+                    Ok(format!("({equal})"))
+                })
+                .collect::<Result<Vec<_>, EmitError>>()?
+                .join(" && "),
+            ContainerEquality::Sets(items) => {
+                let Some(each) = sized(items, left, right) else {
+                    return Ok(both_empty(left, right));
+                };
+                let (own, opposite) = (format!("(&{one})"), format!("(&{other})"));
+                let equal = self.write_container_equality(items, &own, &opposite, next)?;
+                format!("{each}{left}.iter().all(|{one}| {right}.iter().any(|{other}| {equal}))")
+            }
+            ContainerEquality::Dicts {
+                keys,
+                values,
+                gives_copies,
+            } => self.write_dict_equality(
+                (keys.as_deref(), values),
+                *gives_copies,
+                (left, right),
+                depth,
+            )?,
+        })
+    }
+
+    /// The equality of two dicts, by the rules of their keys and values.
+    fn write_dict_equality(
+        &self,
+        (keys, values): (Option<&ContainerEquality>, &ContainerEquality),
+        [left_copies, right_copies]: [bool; 2],
+        (left, right): (&str, &str),
+        depth: usize,
+    ) -> Result<String, EmitError> {
+        let next = depth.saturating_add(1);
+        let (one_key, one_value) = (
+            format!("smelt_one_key_{depth}"),
+            format!("smelt_one_value_{depth}"),
+        );
+        let (other_key, other_value) = (
+            format!("smelt_other_key_{depth}"),
+            format!("smelt_other_value_{depth}"),
+        );
+        // An `IndexMap` lends its entries; the other maps give a copy of each.
+        let entry = |copies: bool, name: &str| {
+            if copies {
+                format!("(&{name})")
+            } else {
+                name.to_owned()
+            }
+        };
+        let is_never = |rule: &ContainerEquality| *rule == ContainerEquality::Never;
+        if is_never(values) || keys.is_some_and(is_never) {
+            return Ok(both_empty(left, right));
+        }
+        let each = format!("{left}.len() == {right}.len() && ");
+        let same_value = self.write_container_equality(
+            values,
+            &entry(left_copies, &one_value),
+            &entry(right_copies, &other_value),
+            next,
+        )?;
+        let key = entry(left_copies, &one_key);
+        let Some(keys) = keys else {
+            return Ok(format!(
+                "{each}{left}.iter().all(|({one_key}, {one_value})| {right}.get({key}).is_some_and(|{other_value}| {same_value}))"
+            ));
+        };
+        let same_key =
+            self.write_container_equality(keys, &key, &entry(right_copies, &other_key), next)?;
+        Ok(format!(
+            "{each}{left}.iter().all(|({one_key}, {one_value})| {right}.iter().any(|({other_key}, {other_value})| ({same_key}) && ({same_value})))"
+        ))
+    }
+
+    /// The equality of the member a union holds and the value on the other side.
+    fn write_member_equality(
+        &self,
+        (side, union): (Side, TypeId),
+        members: &[ContainerEquality],
+        (left, right): (&str, &str),
+        depth: usize,
+    ) -> Result<String, EmitError> {
+        let (held, beside) = side.pair(left, right);
+        let name = self.union_name(union);
+        let binding = format!("smelt_member_{depth}");
+        let mut arms = String::new();
+        for (index, member) in members.iter().enumerate() {
+            if *member == ContainerEquality::Never {
+                continue;
+            }
+            let equal =
+                self.write_container_equality(member, &binding, beside, depth.saturating_add(1))?;
+            arms.push_str(&format!("{name}::M{index}({binding}) => {equal}, "));
+        }
+        Ok(format!(
+            "match {held} {{ {arms}#[allow(unreachable_patterns)] _ => false }}"
+        ))
     }
 
     /// The equality of two numbers of different types, exact as Python's is.
-    fn number_equality(&self, left: &Side, right: &Side) -> Option<Equality> {
-        let (one, other) = (self.number_of(left)?, self.number_of(right)?);
-        let ((low, low_text), (high, high_text)) = if one.0 <= other.0 {
+    fn write_number_equality(
+        &self,
+        left: (Number, &str),
+        right: (Number, &str),
+    ) -> Result<String, EmitError> {
+        // A member of an `IntEnum` is read as its number.
+        let read = |(number, text): (Number, &str)| {
+            let Number::Member(name) = number else {
+                return Ok((number, text.to_owned()));
+            };
+            self.mir
+                .class_named(name)
+                .and_then(|class| {
+                    crate::int_enums::number_text(self.mir, self.context, class, text)
+                })
+                .map(|value| (Number::Int, format!("(&{value})")))
+                .ok_or_else(|| EmitError::new("an enum member without a number"))
+        };
+        let (one, other) = (read(left)?, read(right)?);
+        let is_in_order = one.0 == Number::Bool || other.0 == Number::Float;
+        let ((low, low_text), (high, high_text)) = if is_in_order {
             (one, other)
         } else {
             (other, one)
         };
-        Some(Equality::Asks(match (low, high) {
+        Ok(match (low, high) {
             (Number::Bool, Number::Int) => {
                 format!("*{high_text} == SmeltPyInt::from(*{low_text})")
             }
@@ -209,203 +485,17 @@ impl FunctionEmitter<'_> {
             }
             (Number::Int, Number::Float) => format!("{low_text}.eq_f64(*{high_text})"),
             _ => format!("{low_text} == {high_text}"),
-        }))
-    }
-
-    /// The equality of `optional`, a `T | None`, and `other`.
-    fn unwrapped_equality(&self, optional: &Side, other: &Side, depth: usize) -> Option<Equality> {
-        let Some(&Type::Optional(inner, _)) = self.mir.types.get(optional.ty) else {
-            return None;
-        };
-        let held = Side::new(format!("smelt_held_{depth}"), inner);
-        let next = depth.saturating_add(1);
-        if let Some(&Type::Optional(other_inner, _)) = self.mir.types.get(other.ty) {
-            let present = Side::new(format!("smelt_present_{depth}"), other_inner);
-            return Some(Equality::Asks(
-                match self.python_equality(&held, &present, next)? {
-                    Equality::Never => {
-                        format!("{}.is_none() && {}.is_none()", optional.text, other.text)
-                    }
-                    Equality::Asks(equal) => format!(
-                        "match ({}, {}) {{ (Some({}), Some({})) => {equal}, (None, None) => true, _ => false }}",
-                        optional.text, other.text, held.text, present.text
-                    ),
-                },
-            ));
-        }
-        if self
-            .mir
-            .types
-            .get(other.ty)
-            .is_some_and(Type::is_bare_absent)
-        {
-            return Some(Equality::Asks(format!("{}.is_none()", optional.text)));
-        }
-        Some(match self.python_equality(&held, other, next)? {
-            Equality::Never => Equality::Never,
-            Equality::Asks(equal) => Equality::Asks(format!(
-                "{}.as_ref().is_some_and(|{}| {equal})",
-                optional.text, held.text
-            )),
         })
     }
+}
 
-    /// The equality of the member `union` holds and `other`.
-    fn member_equality(&self, union: &Side, other: &Side, depth: usize) -> Option<Equality> {
-        let members = self.concrete_union_members(union.ty)?;
-        let name = self.union_name(union.ty);
-        let binding = format!("smelt_member_{depth}");
-        let mut arms = String::new();
-        for (index, member) in members.iter().enumerate() {
-            let held = Side::new(binding.clone(), *member);
-            let equal = self.python_equality(&held, other, depth.saturating_add(1))?;
-            if let Equality::Asks(asked) = equal {
-                arms.push_str(&format!("{name}::M{index}({binding}) => {asked}, "));
-            }
-        }
-        if arms.is_empty() {
-            return Some(Equality::Never);
-        }
-        Some(Equality::Asks(format!(
-            "match {} {{ {arms}#[allow(unreachable_patterns)] _ => false }}",
-            union.text
-        )))
-    }
+/// The test that two containers have as many items, before the one of each
+/// item; `None` where no two items are equal, so that only empty ones are.
+fn sized(items: &ContainerEquality, left: &str, right: &str) -> Option<String> {
+    (*items != ContainerEquality::Never).then(|| format!("{left}.len() == {right}.len() && "))
+}
 
-    /// The equality of two lists, given with the types of their items.
-    fn list_equality(
-        &self,
-        (left, left_item): (&Side, TypeId),
-        (right, right_item): (&Side, TypeId),
-        depth: usize,
-    ) -> Option<Equality> {
-        let items = (
-            Side::new(format!("smelt_one_{depth}"), left_item),
-            Side::new(format!("smelt_other_{depth}"), right_item),
-        );
-        let equal = self.python_equality(&items.0, &items.1, depth.saturating_add(1))?;
-        Some(Self::sized_equality(left, right, equal, |asked| {
-            format!(
-                "{}.borrow().iter().zip({}.borrow().iter()).all(|({}, {})| {asked})",
-                left.text, right.text, items.0.text, items.1.text
-            )
-        }))
-    }
-
-    /// The equality of two containers: as many items, and `each` of them equal
-    /// by the given expression. Where no two items are, only empty ones are.
-    fn sized_equality(
-        left: &Side,
-        right: &Side,
-        items: Equality,
-        each: impl FnOnce(String) -> String,
-    ) -> Equality {
-        Equality::Asks(match items {
-            Equality::Never => format!("{}.len() == 0 && {}.len() == 0", left.text, right.text),
-            Equality::Asks(asked) => {
-                format!(
-                    "{}.len() == {}.len() && {}",
-                    left.text,
-                    right.text,
-                    each(asked)
-                )
-            }
-        })
-    }
-
-    /// The equality of two tuples, given with the types of their items.
-    fn tuple_equality(
-        &self,
-        (left, left_items): (&Side, &[TypeId]),
-        (right, right_items): (&Side, &[TypeId]),
-        depth: usize,
-    ) -> Option<Equality> {
-        let mut asked = Vec::new();
-        let mut never = left_items.len() != right_items.len();
-        for (index, (left_item, right_item)) in left_items.iter().zip(right_items).enumerate() {
-            let items = (
-                Side::new(format!("(&{}.{index})", left.text), *left_item),
-                Side::new(format!("(&{}.{index})", right.text), *right_item),
-            );
-            match self.python_equality(&items.0, &items.1, depth.saturating_add(1))? {
-                Equality::Never => never = true,
-                Equality::Asks(equal) => asked.push(format!("({equal})")),
-            }
-        }
-        Some(if never {
-            Equality::Never
-        } else {
-            Equality::Asks(asked.join(" && "))
-        })
-    }
-
-    /// The equality of two sets, given with the types of their items.
-    fn set_equality(
-        &self,
-        (left, left_item): (&Side, TypeId),
-        (right, right_item): (&Side, TypeId),
-        depth: usize,
-    ) -> Option<Equality> {
-        let names = (format!("smelt_one_{depth}"), format!("smelt_other_{depth}"));
-        let items = (
-            Side::new(format!("(&{})", names.0), left_item),
-            Side::new(format!("(&{})", names.1), right_item),
-        );
-        let equal = self.python_equality(&items.0, &items.1, depth.saturating_add(1))?;
-        Some(Self::sized_equality(left, right, equal, |asked| {
-            format!(
-                "{}.iter().all(|{}| {}.iter().any(|{}| {asked}))",
-                left.text, names.0, right.text, names.1
-            )
-        }))
-    }
-
-    /// The equality of two dicts, given with the types of their keys and values.
-    fn dict_equality(
-        &self,
-        (left, left_key, left_value): (&Side, TypeId, TypeId),
-        (right, right_key, right_value): (&Side, TypeId, TypeId),
-        depth: usize,
-    ) -> Option<Equality> {
-        // An `IndexMap` lends its entries; the other maps give a copy of each.
-        let entry = |key: TypeId, name: String| {
-            if self.dict_uses_js_key_map(key) || self.dict_uses_smelt_record(key) {
-                format!("(&{name})")
-            } else {
-                name
-            }
-        };
-        let [one_key, one_value, other_key, other_value] =
-            ["one_key", "one_value", "other_key", "other_value"]
-                .map(|part| format!("smelt_{part}_{depth}"));
-        let next = depth.saturating_add(1);
-        let key = Side::new(entry(left_key, one_key.clone()), left_key);
-        let values = self.python_equality(
-            &Side::new(entry(left_key, one_value.clone()), left_value),
-            &Side::new(entry(right_key, other_value.clone()), right_value),
-            next,
-        )?;
-        if left_key == right_key {
-            return Some(Self::sized_equality(left, right, values, |asked| {
-                format!(
-                    "{}.iter().all(|({one_key}, {one_value})| {}.get({}).is_some_and(|{other_value}| {asked}))",
-                    left.text, right.text, key.text
-                )
-            }));
-        }
-        let other = Side::new(entry(right_key, other_key.clone()), right_key);
-        let keys = self.python_equality(&key, &other, next)?;
-        let entries = match (keys, values) {
-            (Equality::Asks(same_key), Equality::Asks(same_value)) => {
-                Equality::Asks(format!("({same_key}) && ({same_value})"))
-            }
-            _ => Equality::Never,
-        };
-        Some(Self::sized_equality(left, right, entries, |asked| {
-            format!(
-                "{}.iter().all(|({one_key}, {one_value})| {}.iter().any(|({other_key}, {other_value})| {asked}))",
-                left.text, right.text
-            )
-        }))
-    }
+/// The test that two containers are empty.
+fn both_empty(left: &str, right: &str) -> String {
+    format!("{left}.len() == 0 && {right}.len() == 0")
 }

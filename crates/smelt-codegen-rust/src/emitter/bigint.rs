@@ -27,7 +27,19 @@
 use super::*;
 use crate::bigint_prelude::BIGINT_TYPE;
 use crate::emitter::call::RenderedCall;
+use crate::emitter::operators::Side;
 use crate::rust::RustExpr;
+
+/// How an operation with a `bigint` is computed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BigIntRule {
+    /// Both operands are one.
+    Pair,
+    /// The operand on this side is one, and the other a number.
+    BesideNumber(Side),
+    /// An operand is one or a number, which its value says: by the runtime.
+    ByValue,
+}
 
 /// What a match over the erased carrier reads out of the value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -169,304 +181,186 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// Renders an arithmetic, bitwise or shift operation whose operands are
-    /// only known at run time to be a bigint or a number.
+    /// The rule of an operation of which an operand is a `bigint`, or may be one;
+    /// `None` for any other.
     ///
-    /// `number | bigint` is the type of a value such as remeda's
-    /// `let out = typeof data[0] === "bigint" ? 0n : 0`, and `out += value`
-    /// has to add two bigints when both are bigints and two numbers when both
-    /// are numbers -- which arm is live is decided by the values, not by any
-    /// static type. Both operands are presented to the erased carrier through
-    /// their `IntoSmeltUnknown` adapters (a `number | bigint` union is a tagged
-    /// enum whose tag says which arm it holds) and `smelt_unknown_arithmetic`
-    /// dispatches on the tags, throwing the JavaScript `TypeError` for a mixed
-    /// pair; the result is recovered at the destination's own type. Narrowing
-    /// the union to its `number` member instead would panic on a bigint.
-    fn bigint_dynamic_arithmetic_expr(
+    /// A value of the type `number | bigint` (`let out = isBig ? 0n : 0`) is one
+    /// or the other by the values: `out += value` adds two bigints or two
+    /// numbers, and throws for a mix. An operand that is erased, or may be
+    /// absent, beside a `bigint` is left to the rules of those.
+    pub(super) fn bigint_rule(
         &self,
         op: smelt_hir::BinOp,
-        lhs: &Operand,
-        rhs: &Operand,
-        dest_ty: TypeId,
-    ) -> Result<Option<RustExpr>, EmitError> {
+        left: TypeId,
+        right: TypeId,
+    ) -> Option<BigIntRule> {
         use smelt_hir::BinOp;
-        if !self.context.needs_bigint() {
-            return Ok(None);
+        let may_be_one = |ty| !self.is_bigint_type(ty) && self.type_may_hold_bigint(ty);
+        let is_computed = !op.is_equality()
+            && !op.is_ordering()
+            && !matches!(op, BinOp::And | BinOp::Or | BinOp::IMul);
+        if self.context.needs_bigint() && is_computed && (may_be_one(left) || may_be_one(right)) {
+            return Some(BigIntRule::ByValue);
         }
-        if !matches!(
-            op,
-            BinOp::Add
-                | BinOp::Sub
-                | BinOp::Mul
-                | BinOp::Div
-                | BinOp::Rem
-                | BinOp::Shl
-                | BinOp::Shr
-                | BinOp::UShr
-                | BinOp::BitAnd
-                | BinOp::BitOr
-                | BinOp::BitXor
-        ) {
-            return Ok(None);
+        if matches!(op, BinOp::And | BinOp::Or | BinOp::IMul) {
+            return None;
         }
-        let op_text = smelt_hir::bin_op_text(op);
-        let lhs_ty = self.operand_ty(lhs)?;
-        let rhs_ty = self.operand_ty(rhs)?;
-        let unions = |ty: TypeId| !self.is_bigint_type(ty) && self.type_may_hold_bigint(ty);
-        if !unions(lhs_ty) && !unions(rhs_ty) {
-            return Ok(None);
-        }
-        let text = RustExpr::chain(format!(
-            "smelt_unknown_arithmetic({op_text:?}, {}, {})",
-            self.erase(lhs)?.delimited(),
-            self.erase(rhs)?.delimited()
-        ));
-        let unknown_ty = self.type_id(Type::Unknown)?;
-        if dest_ty == unknown_ty {
-            return Ok(Some(text));
-        }
-        Ok(Some(self.rendered_at_type(
-            &text,
-            unknown_ty,
-            dest_ty,
-            &self.render_scope(),
-        )?))
-    }
-
-    /// Renders a binary operation with a bigint operand, if this is one.
-    ///
-    /// Returns `None` unless one operand is a bigint and the other is a bigint
-    /// or a number; an erased or optional operand is left to the general
-    /// emitter, which erases both sides and lets `SmeltUnknown`'s own operators
-    /// decide at run time.
-    pub(super) fn bigint_binary_expr(
-        &self,
-        op: smelt_hir::BinOp,
-        lhs: &Operand,
-        rhs: &Operand,
-        dest_ty: TypeId,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        if let Some(text) = self.bigint_dynamic_arithmetic_expr(op, lhs, rhs, dest_ty)? {
-            return Ok(Some(text));
-        }
-        let lhs_ty = self.operand_ty(lhs)?;
-        let rhs_ty = self.operand_ty(rhs)?;
-        let lhs_big = self.is_bigint_type(lhs_ty);
-        let rhs_big = self.is_bigint_type(rhs_ty);
-        if !lhs_big && !rhs_big {
-            return Ok(None);
-        }
-        let numeric = |ty: TypeId| {
+        let is_number = |ty| {
             matches!(
                 self.mir.types.get(ty),
                 Some(Type::Float | Type::Int | Type::FixedInt(_))
             )
         };
-        let text = if lhs_big && rhs_big {
-            self.bigint_pair(op, lhs, rhs)?
-        } else if (lhs_big && numeric(rhs_ty)) || (rhs_big && numeric(lhs_ty)) {
-            self.bigint_mixed(op, lhs, rhs, lhs_big)?
-        } else {
-            return Ok(None);
-        };
-        let Some((rendered, result)) = text else {
-            return Ok(None);
-        };
-        // A result stored into an erased slot (a `bigint` flowing into an
-        // `unknown`) crosses the boundary through the ordinary erasure.
-        let result_ty = self.type_id(result)?;
-        if result_ty != dest_ty && self.mir.types.get(dest_ty) == Some(&Type::Unknown) {
-            return Ok(Some(
-                self.erase_rendered(&RustExpr::opaque(rendered), result_ty)?,
-            ));
+        match (self.is_bigint_type(left), self.is_bigint_type(right)) {
+            (true, true) => Some(BigIntRule::Pair),
+            (true, false) if is_number(right) => Some(BigIntRule::BesideNumber(Side::Left)),
+            (false, true) if is_number(left) => Some(BigIntRule::BesideNumber(Side::Right)),
+            _ => None,
         }
-        Ok(Some(RustExpr::from(rendered)))
     }
 
-    /// Renders an operation between two bigints and its result type.
+    /// Writes `lhs op rhs` as `rule` says.
+    pub(super) fn write_bigint_operation(
+        &self,
+        rule: BigIntRule,
+        op: smelt_hir::BinOp,
+        (lhs, rhs): (&Operand, &Operand),
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let text = match rule {
+            BigIntRule::ByValue => {
+                let computed = RustExpr::chain(format!(
+                    "smelt_unknown_arithmetic({:?}, {}, {})",
+                    smelt_hir::bin_op_text(op),
+                    self.erase(lhs)?.delimited(),
+                    self.erase(rhs)?.delimited()
+                ));
+                let unknown = self.type_id(Type::Unknown)?;
+                return if dest_ty == unknown {
+                    Ok(computed)
+                } else {
+                    self.rendered_at_type(&computed, unknown, dest_ty, &self.render_scope())
+                };
+            }
+            BigIntRule::Pair => self.bigint_pair(op, lhs, rhs)?,
+            BigIntRule::BesideNumber(big) => self.bigint_beside_number(op, lhs, rhs, big)?,
+        };
+        let is_comparison = op.is_equality() || op.is_ordering();
+        let result = self.type_id(if is_comparison {
+            Type::Bool
+        } else {
+            Type::BigInt
+        })?;
+        // A result stored into an erased slot crosses the boundary through the
+        // ordinary erasure.
+        if result != dest_ty && self.mir.types.get(dest_ty) == Some(&Type::Unknown) {
+            return self.erase_rendered(&RustExpr::opaque(text), result);
+        }
+        Ok(RustExpr::from(text))
+    }
+
+    /// Writes an operation between two bigints.
     fn bigint_pair(
         &self,
         op: smelt_hir::BinOp,
         lhs: &Operand,
         rhs: &Operand,
-    ) -> Result<Option<(String, Type)>, EmitError> {
+    ) -> Result<String, EmitError> {
         use smelt_hir::BinOp;
-        let lhs_ref = self.bigint_ref_expr(lhs)?;
-        let rhs_ref = self.bigint_ref_expr(rhs)?;
-        let text = match op {
-            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor => {
-                (
-                    format!(
-                        "{lhs_ref} {} {rhs_ref}",
-                        smelt_hir::bin_op_text(op),
-                        lhs_ref = lhs_ref.delimited(),
-                        rhs_ref = rhs_ref.delimited()
-                    ),
-                    Type::BigInt,
-                )
-            }
-            // Fallible: the frontend lowers bigint `/`, `%`, `<<` and `>>` to a
-            // builtin call (`BigIntOp::Div`/`Rem`/`Shl`/`Shr`), so a `BinOp`
-            // never carries them; render the same helpers here should a pass
-            // ever rebuild one, with the throw routed through the panic channel.
-            BinOp::Shl => (
-                format!(
-                    "smelt_bigint_shl({lhs_ref}, {rhs_ref}).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))",
-                    lhs_ref = lhs_ref.delimited(),
-                    rhs_ref = rhs_ref.delimited()
-                ),
-                Type::BigInt,
-            ),
-            BinOp::Shr => (
-                format!(
-                    "smelt_bigint_shr({lhs_ref}, {rhs_ref}).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))",
-                    lhs_ref = lhs_ref.delimited(),
-                    rhs_ref = rhs_ref.delimited()
-                ),
-                Type::BigInt,
-            ),
-            BinOp::Div => (
-                format!(
-                    "smelt_bigint_div({lhs_ref}, {rhs_ref}).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))",
-                    lhs_ref = lhs_ref.delimited(),
-                    rhs_ref = rhs_ref.delimited()
-                ),
-                Type::BigInt,
-            ),
-            BinOp::Rem => (
-                format!(
-                    "smelt_bigint_rem({lhs_ref}, {rhs_ref}).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))",
-                    lhs_ref = lhs_ref.delimited(),
-                    rhs_ref = rhs_ref.delimited()
-                ),
-                Type::BigInt,
-            ),
-            BinOp::UShr => (
+        let left = self.bigint_ref_expr(lhs)?;
+        let right = self.bigint_ref_expr(rhs)?;
+        let sign = smelt_hir::bin_op_text(op);
+        if op.is_equality() {
+            return Ok(format!(
+                "{} {sign} {}",
+                left.as_binary_operand(),
+                right.as_binary_operand()
+            ));
+        }
+        // Fallible: the frontend lowers bigint `/`, `%`, `<<` and `>>` to a
+        // builtin call (`BigIntOp::Div`/`Rem`/`Shl`/`Shr`), so an operator never
+        // carries them; the same helpers are written here should a pass ever
+        // rebuild one, with the throw routed through the panic channel.
+        let fallible = if op == BinOp::Shl {
+            "smelt_bigint_shl"
+        } else if op == BinOp::Shr {
+            "smelt_bigint_shr"
+        } else if op == BinOp::Div {
+            "smelt_bigint_div"
+        } else if op == BinOp::Rem {
+            "smelt_bigint_rem"
+        } else if op == BinOp::UShr {
+            return Ok(
                 "smelt_bigint_type_error(\"BigInts have no unsigned right shift, use >> instead\")"
                     .to_owned(),
-                Type::BigInt,
-            ),
-            BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte => (
-                format!(
-                    "{lhs_ref} {} {rhs_ref}",
-                    smelt_hir::bin_op_text(op),
-                    lhs_ref = lhs_ref.delimited(),
-                    rhs_ref = rhs_ref.delimited()
-                ),
-                Type::Bool,
-            ),
-            BinOp::Eq | BinOp::StrictEq | BinOp::JsStrictEq | BinOp::JsLooseEq => (
-                format!(
-                    "{lhs_ref} == {rhs_ref}",
-                    lhs_ref = lhs_ref.as_binary_operand(),
-                    rhs_ref = rhs_ref.as_binary_operand()
-                ),
-                Type::Bool,
-            ),
-            BinOp::NotEq | BinOp::StrictNotEq | BinOp::JsStrictNotEq | BinOp::JsLooseNotEq => (
-                format!(
-                    "{lhs_ref} != {rhs_ref}",
-                    lhs_ref = lhs_ref.as_binary_operand(),
-                    rhs_ref = rhs_ref.as_binary_operand()
-                ),
-                Type::Bool,
-            ),
-            BinOp::And | BinOp::Or | BinOp::IMul => return Ok(None),
+            );
+        } else {
+            return Ok(format!("{} {sign} {}", left.delimited(), right.delimited()));
         };
-        Ok(Some(text))
+        Ok(format!(
+            "{fallible}({}, {}).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))",
+            left.delimited(),
+            right.delimited()
+        ))
     }
 
-    /// Renders an operation between a bigint and a number.
+    /// Writes an operation between a bigint, on the side `big_side`, and a number.
     ///
     /// Comparisons are by mathematical value; `===` is `false` because the two
     /// are different types; arithmetic throws JavaScript's `TypeError`.
-    fn bigint_mixed(
+    fn bigint_beside_number(
         &self,
         op: smelt_hir::BinOp,
         lhs: &Operand,
         rhs: &Operand,
-        lhs_big: bool,
-    ) -> Result<Option<(String, Type)>, EmitError> {
+        big_side: Side,
+    ) -> Result<String, EmitError> {
         use smelt_hir::BinOp;
-        let (big, number) = if lhs_big { (lhs, rhs) } else { (rhs, lhs) };
-        let big_ref = self.bigint_ref_expr(big)?;
-        let number_text = if matches!(
+        let (big, number) = big_side.of(lhs, rhs);
+        let is_loose = matches!(
+            op,
+            BinOp::Eq | BinOp::NotEq | BinOp::JsLooseEq | BinOp::JsLooseNotEq
+        );
+        if op.is_equality() && !is_loose {
+            return Ok(op.is_negated_equality().to_string());
+        }
+        if !op.is_equality() && !op.is_ordering() {
+            return Ok("smelt_bigint_type_error(\"Cannot mix BigInt and other types, use explicit conversions\")".to_owned());
+        }
+        let number_text = self.operand_expr(number)?;
+        let number_at_float = if matches!(
             self.mir.types.get(self.operand_ty(number)?),
             Some(Type::Float)
         ) {
-            self.operand_expr(number)?
+            number_text
         } else {
-            RustExpr::cast(format!(
-                "{} as f64",
-                self.operand_expr(number)?.as_cast_operand()
-            ))
+            RustExpr::cast(format!("{} as f64", number_text.as_cast_operand()))
         };
         let ordering = format!(
-            "smelt_bigint_compare_number({big_ref}, {number_text})",
-            big_ref = big_ref.delimited(),
-            number_text = number_text.delimited()
+            "smelt_bigint_compare_number({}, {})",
+            self.bigint_ref_expr(big)?.delimited(),
+            number_at_float.delimited()
         );
+        // Loose `==` between a bigint and a number is this same comparison by
+        // mathematical value (ECMA-262 IsLooselyEqual, step 13).
+        if is_loose {
+            return Ok(format!(
+                "{}matches!({ordering}, Some(::std::cmp::Ordering::Equal))",
+                if op.is_negated_equality() { "!" } else { "" }
+            ));
+        }
         // The helper orders `bigint` against `number`; a `number < bigint`
         // comparison reads the same ordering from the other side.
-        let (less, greater) = if lhs_big {
-            ("Less", "Greater")
-        } else {
-            ("Greater", "Less")
-        };
-        let text = match op {
-            BinOp::Lt => format!("matches!({ordering}, Some(::std::cmp::Ordering::{less}))"),
-            BinOp::Gt => format!("matches!({ordering}, Some(::std::cmp::Ordering::{greater}))"),
-            BinOp::Lte => format!(
-                "matches!({ordering}, Some(::std::cmp::Ordering::{less} | ::std::cmp::Ordering::Equal))"
-            ),
-            BinOp::Gte => format!(
-                "matches!({ordering}, Some(::std::cmp::Ordering::{greater} | ::std::cmp::Ordering::Equal))"
-            ),
-            // Loose `==` between a bigint and a number is this same comparison
-            // by mathematical value (ECMA-262 IsLooselyEqual, step 13).
-            BinOp::Eq | BinOp::JsLooseEq => {
-                format!("matches!({ordering}, Some(::std::cmp::Ordering::Equal))")
+        let is_less = matches!(op, BinOp::Lt | BinOp::Lte) == (big_side == Side::Left);
+        Ok(format!(
+            "matches!({ordering}, Some(::std::cmp::Ordering::{}{}))",
+            if is_less { "Less" } else { "Greater" },
+            if matches!(op, BinOp::Lte | BinOp::Gte) {
+                " | ::std::cmp::Ordering::Equal"
+            } else {
+                ""
             }
-            BinOp::NotEq | BinOp::JsLooseNotEq => {
-                format!("!matches!({ordering}, Some(::std::cmp::Ordering::Equal))")
-            }
-            // A bigint is never strictly equal to (or the same value as) a number.
-            BinOp::JsStrictEq | BinOp::StrictEq => "false".to_owned(),
-            BinOp::JsStrictNotEq | BinOp::StrictNotEq => "true".to_owned(),
-            BinOp::Add
-            | BinOp::Sub
-            | BinOp::Mul
-            | BinOp::Div
-            | BinOp::Rem
-            | BinOp::Shl
-            | BinOp::Shr
-            | BinOp::UShr
-            | BinOp::BitAnd
-            | BinOp::BitOr
-            | BinOp::BitXor => {
-                return Ok(Some((
-                    "smelt_bigint_type_error(\"Cannot mix BigInt and other types, use explicit conversions\")"
-                        .to_owned(),
-                    Type::BigInt,
-                )));
-            }
-            BinOp::And | BinOp::Or | BinOp::IMul => return Ok(None),
-        };
-        Ok(Some((text, Type::Bool)))
-    }
-
-    /// Renders unary `-` over a bigint, if the operand is one.
-    pub(super) fn bigint_negation_expr(
-        &self,
-        operand: &Operand,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        if !self.is_bigint_type(self.operand_ty(operand)?) {
-            return Ok(None);
-        }
-        Ok(Some(RustExpr::loose(format!(
-            "-{}",
-            self.bigint_ref_expr(operand)?.tight()
-        ))))
+        ))
     }
 
     /// Renders a fallible bigint builtin call (`Rvalue::BigIntCall`).

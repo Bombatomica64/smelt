@@ -20,133 +20,119 @@
 //! `number` (`ToFloat`) and every proven store to the slot (`ToInt32`). An `i32`
 //! takes part in an operation only in a temporary of the range analysis.
 
+use smelt_hir::{BinOp, IntWidth};
+
 use super::*;
 use crate::rust::RustExpr;
 
+/// How an operation between integers of a proven width is computed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FixedIntRule {
+    /// Between counters or indexes: by Rust's operator.
+    Counters,
+    /// Between `i32`s, by Rust's operator.
+    Int32,
+    /// Between `i32`s, by the method that wraps.
+    WrappingInt32,
+}
+
 impl FunctionEmitter<'_> {
-    /// Renders an integer-closed binary operation over `FixedInt` operands.
+    /// The rule of `lhs op rhs` where at least one operand is an integer of a
+    /// proven width; `None` for any other operation.
     ///
-    /// Returns `None` unless at least one operand is a `FixedInt`; the other is
-    /// then a `FixedInt` of the same width or an integer constant (rendered
-    /// unsuffixed, so Rust infers the width). The range analysis only leaves an
-    /// operator between integers where Rust's own gives JavaScript's result.
-    pub(super) fn fixed_int_binary_expr(
+    /// The other operand is then of the same width or an integer constant
+    /// (written without a suffix, so Rust infers the width). The range analysis
+    /// only leaves an operator between integers where Rust's own gives
+    /// JavaScript's result.
+    pub(super) fn fixed_int_rule(
         &self,
-        op: smelt_hir::BinOp,
+        op: BinOp,
         lhs: &Operand,
         rhs: &Operand,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        if let Some(wrapped) = self.wrapping_int32_expr(op, lhs, rhs)? {
-            return Ok(Some(wrapped));
-        }
-        let counter = |ty: TypeId| {
-            matches!(
-                self.mir.types.get(ty),
-                Some(Type::FixedInt(
-                    smelt_hir::IntWidth::Usize | smelt_hir::IntWidth::I64
-                ))
-            )
+    ) -> Result<Option<FixedIntRule>, EmitError> {
+        let width = |operand: &Operand| -> Result<Option<IntWidth>, EmitError> {
+            Ok(match self.mir.types.get(self.operand_ty(operand)?) {
+                Some(Type::FixedInt(width)) => Some(*width),
+                _ => None,
+            })
         };
-        let lhs_fixed = counter(self.operand_ty(lhs)?);
-        let rhs_fixed = counter(self.operand_ty(rhs)?);
-        if !lhs_fixed && !rhs_fixed {
-            return Ok(None);
+        let (left, right) = (width(lhs)?, width(rhs)?);
+        if [left, right].contains(&Some(IntWidth::I32))
+            && let Some(rule) = Self::int32_rule(op, rhs)
+        {
+            return Ok(Some(rule));
         }
-        let integer_side = |operand: &Operand, fixed: bool| {
-            fixed || matches!(operand, Operand::Const(Constant::Int(_)))
+        let is_counter =
+            |held: Option<IntWidth>| matches!(held, Some(IntWidth::Usize | IntWidth::I64));
+        let is_integer = |operand: &Operand, held| {
+            is_counter(held) || matches!(operand, Operand::Const(Constant::Int(_)))
         };
-        if !integer_side(lhs, lhs_fixed) || !integer_side(rhs, rhs_fixed) {
-            return Ok(None);
-        }
-        if !matches!(
-            op,
-            smelt_hir::BinOp::Add
-                | smelt_hir::BinOp::Sub
-                | smelt_hir::BinOp::Mul
-                | smelt_hir::BinOp::Div
-                | smelt_hir::BinOp::Rem
-                | smelt_hir::BinOp::BitAnd
-                | smelt_hir::BinOp::BitOr
-                | smelt_hir::BinOp::BitXor
-                | smelt_hir::BinOp::Shl
-                | smelt_hir::BinOp::Shr
-                | smelt_hir::BinOp::Lt
-                | smelt_hir::BinOp::Lte
-                | smelt_hir::BinOp::Gt
-                | smelt_hir::BinOp::Gte
-                | smelt_hir::BinOp::Eq
-                | smelt_hir::BinOp::NotEq
-                | smelt_hir::BinOp::StrictEq
-                | smelt_hir::BinOp::StrictNotEq
-                | smelt_hir::BinOp::JsStrictEq
-                | smelt_hir::BinOp::JsStrictNotEq
-        ) {
-            return Ok(None);
-        }
-        Ok(Some(RustExpr::loose(format!(
-            "{} {} {}",
-            self.operand_expr(lhs)?.delimited(),
-            smelt_hir::bin_op_text(op),
-            self.operand_expr(rhs)?.delimited()
-        ))))
+        let has_rule = (is_counter(left) || is_counter(right))
+            && is_integer(lhs, left)
+            && is_integer(rhs, right)
+            && !matches!(
+                op,
+                BinOp::JsLooseEq
+                    | BinOp::JsLooseNotEq
+                    | BinOp::And
+                    | BinOp::Or
+                    | BinOp::UShr
+                    | BinOp::IMul
+            );
+        Ok(has_rule.then_some(FixedIntRule::Counters))
     }
 
-    /// Renders a bit operation between `i32`s, which wraps as JavaScript's does.
-    ///
-    /// Rust takes a constant count below 32 as it is; any other goes through the
-    /// shifts that use its low five bits.
-    fn wrapping_int32_expr(
+    /// The rule of a bit operation between `i32`s, which wraps as JavaScript's
+    /// does. Rust takes a constant count below 32 as it is; any other goes
+    /// through the shifts that use its low five bits.
+    fn int32_rule(op: BinOp, rhs: &Operand) -> Option<FixedIntRule> {
+        let is_small_count = matches!(rhs, Operand::Const(Constant::Int(0..=31)));
+        if matches!(op, BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor)
+            || (matches!(op, BinOp::Shl | BinOp::Shr) && is_small_count)
+        {
+            Some(FixedIntRule::Int32)
+        } else if matches!(op, BinOp::Shl | BinOp::Shr | BinOp::IMul) {
+            Some(FixedIntRule::WrappingInt32)
+        } else {
+            None
+        }
+    }
+
+    /// Writes `lhs op rhs` as `rule` says.
+    pub(super) fn write_fixed_int_operation(
         &self,
-        op: smelt_hir::BinOp,
+        rule: FixedIntRule,
+        op: BinOp,
         lhs: &Operand,
         rhs: &Operand,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        let is_int32 = |operand: &Operand| -> Result<bool, EmitError> {
-            Ok(matches!(
-                self.mir.types.get(self.operand_ty(operand)?),
-                Some(Type::FixedInt(smelt_hir::IntWidth::I32))
-            ))
+    ) -> Result<RustExpr, EmitError> {
+        // A method, and an operator that has to know its width, need a receiver
+        // whose type is known.
+        let left = match lhs {
+            Operand::Const(Constant::Int(value)) if rule != FixedIntRule::Counters => {
+                RustExpr::cast(format!("{value}_i32"))
+            }
+            Operand::Const(_) | Operand::Copy(_) | Operand::Move(_) => self.operand_expr(lhs)?,
         };
-        if !is_int32(lhs)? && !is_int32(rhs)? {
-            return Ok(None);
-        }
-        let is_plain = matches!(
-            op,
-            smelt_hir::BinOp::BitAnd | smelt_hir::BinOp::BitOr | smelt_hir::BinOp::BitXor
-        ) || (matches!(op, smelt_hir::BinOp::Shl | smelt_hir::BinOp::Shr)
-            && matches!(rhs, Operand::Const(Constant::Int(0..=31))));
-        let method = if is_plain {
-            None
-        } else if op == smelt_hir::BinOp::Shl {
-            Some("wrapping_shl")
-        } else if op == smelt_hir::BinOp::Shr {
-            Some("wrapping_shr")
-        } else if op == smelt_hir::BinOp::IMul {
-            Some("wrapping_mul")
-        } else {
-            return Ok(None);
-        };
-        // A method needs a receiver whose type is known.
-        let receiver = if let Operand::Const(Constant::Int(value)) = lhs {
-            RustExpr::cast(format!("{value}_i32"))
-        } else {
-            self.operand_expr(lhs)?
-        };
-        let argument = self.operand_expr(rhs)?;
-        Ok(Some(match method {
-            None => RustExpr::loose(format!(
+        let right = self.operand_expr(rhs)?;
+        if rule != FixedIntRule::WrappingInt32 {
+            return Ok(RustExpr::loose(format!(
                 "{} {} {}",
-                receiver.delimited(),
+                left.delimited(),
                 smelt_hir::bin_op_text(op),
-                argument.delimited()
-            )),
-            Some("wrapping_mul") => {
-                receiver.postfix(format!(".wrapping_mul({})", argument.delimited()))
-            }
-            Some(shift) => {
-                receiver.postfix(format!(".{shift}({} as u32)", argument.as_cast_operand()))
-            }
-        }))
+                right.delimited()
+            )));
+        }
+        Ok(if op == BinOp::IMul {
+            left.postfix(format!(".wrapping_mul({})", right.delimited()))
+        } else {
+            let method = if op == BinOp::Shl {
+                "wrapping_shl"
+            } else {
+                "wrapping_shr"
+            };
+            left.postfix(format!(".{method}({} as u32)", right.as_cast_operand()))
+        })
     }
 
     /// Renders a primitive conversion into or out of a `FixedInt`, if this is one.

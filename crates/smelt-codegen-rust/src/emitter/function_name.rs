@@ -18,7 +18,7 @@
 //! or `&dyn Fn` handle has no name storage of its own. An anonymous function
 //! answers the empty string.
 
-use super::binary_ops::FunctionKeyForm;
+use super::operators::FunctionKeyForm;
 use super::slot_function_names::{FunctionSlot, SlotFunctions};
 use super::*;
 use crate::rust::RustExpr;
