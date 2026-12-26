@@ -28,6 +28,9 @@ struct Instantiation {
     /// Parameters of a `T | None` that was passed a `None`, which says nothing
     /// about `T` while anything else does.
     absent: Vec<(Symbol, TypeId)>,
+    /// What the slot the result goes in says of a parameter, and whether that
+    /// slot takes no other type.
+    wanted: Vec<(Symbol, TypeId, bool)>,
 }
 
 impl Instantiation {
@@ -51,6 +54,46 @@ enum EvidencePosition {
     Exact,
     /// The type must accept the binding: a callback's parameter.
     Upper,
+}
+
+/// An argument of a call whose type parameters are being solved.
+#[derive(Clone)]
+enum CallArgument<'call> {
+    /// An expression that has a type of its own.
+    Lowered(smelt_hir::ExprId),
+    /// A lambda for a callable that mentions a parameter yet to be bound.
+    Lambda(&'call ruff_python_ast::ExprLambda),
+    /// A display with an empty container in it, typed by its slot alone.
+    Waiting(&'call Expr),
+    /// A class, builtin or method for such a callable.
+    Reference(Box<CallableReference>),
+}
+
+impl CallArgument<'_> {
+    /// The lowered expression, unless the argument is a waiting lambda.
+    const fn lowered(&self) -> Option<smelt_hir::ExprId> {
+        match self {
+            Self::Lowered(expr) => Some(*expr),
+            Self::Lambda(_) | Self::Waiting(_) | Self::Reference(_) => None,
+        }
+    }
+
+    /// The lambda still to be lowered.
+    const fn lambda(&self) -> Option<&ruff_python_ast::ExprLambda> {
+        match self {
+            Self::Lowered(_) | Self::Waiting(_) => None,
+            Self::Lambda(lambda) => Some(lambda),
+            Self::Reference(reference) => Some(&reference.lambda),
+        }
+    }
+
+    /// The types the callable declares that it takes.
+    fn takes(&self) -> Option<&[TypeId]> {
+        match self {
+            Self::Reference(reference) => reference.takes.as_deref(),
+            Self::Lowered(_) | Self::Waiting(_) | Self::Lambda(_) => None,
+        }
+    }
 }
 
 impl EvidencePosition {
@@ -255,6 +298,27 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Record what the slot of type `slot`, where a result declared `returned`
+    /// goes, says about the parameters. A slot of no static type says nothing.
+    fn collect_destination(&mut self, returned: TypeId, slot: TypeId, instantiation: &mut Instantiation) {
+        let mut said = Instantiation::new(instantiation.params.clone());
+        self.collect_type_evidence(returned, slot, EvidencePosition::Lower, &mut said);
+        for (param, position, ty) in said.found {
+            if !self.holds_python_value(ty) {
+                instantiation.wanted.push((param, ty, position == EvidencePosition::Exact));
+            }
+        }
+    }
+
+    /// The type the destination gives `param`: of an exact slot when every type
+    /// of `passed` goes into it, or of any slot when nothing was passed.
+    fn wanted_type(&mut self, param: Symbol, passed: &[TypeId], instantiation: &Instantiation) -> Option<TypeId> {
+        instantiation.wanted.iter().filter(|(name, ..)| *name == param).find_map(|&(_, ty, exact)| {
+            let fits = (exact || passed.is_empty()) && passed.iter().all(|given| self.is_value_of(*given, ty));
+            fits.then_some(ty)
+        })
+    }
+
     /// Bind each parameter the evidence speaks about.
     ///
     /// A mutable container fixes its element type; otherwise the binding is
@@ -272,31 +336,58 @@ impl ModuleBuilder<'_> {
                     .map(|(_, _, ty)| *ty)
                     .collect::<Vec<_>>()
             };
-            let absent = instantiation.absent.iter().find(|(name, _)| *name == param);
-            let binding = at(EvidencePosition::Exact)
-                .first()
-                .copied()
-                .or_else(|| self.common_type(&at(EvidencePosition::Lower)))
-                .or_else(|| at(EvidencePosition::Upper).first().copied())
-                .or_else(|| absent.map(|(_, ty)| *ty));
+            let exact = at(EvidencePosition::Exact).first().copied();
+            let lower = at(EvidencePosition::Lower);
+            let upper = at(EvidencePosition::Upper).first().copied();
+            let absent = instantiation.absent.iter().find(|(name, _)| *name == param).map(|(_, ty)| *ty);
+            let wanted = if exact.is_some() || lower.is_empty() && upper.is_some() {
+                None
+            } else {
+                self.wanted_type(param, &lower, instantiation)
+            };
+            let binding = exact.or(wanted).or_else(|| self.common_type(&lower)).or(upper).or(absent);
             if let Some(binding_ty) = binding {
                 instantiation.bound.insert(param, binding_ty);
             }
         }
     }
 
-    /// The one of `types` that every other is a value of: the base beside a
-    /// class extending it, `int | None` beside `int`. The first when there is
-    /// none, which the argument that disagrees with it then fails against.
+    /// The type every value of one of `types` keeps in: the one that accepts all the
+    /// others (the base beside a class extending it, `int | None` beside
+    /// `int`), else the union of those no other accepts, as a type checker
+    /// joins `1` and `"x"` to `int | str`.
     ///
-    /// `ty` would join `1` and `"x"` to the new union `int | str`; only a union
-    /// one of the arguments already has is found here.
+    /// An untyped value has no arm to be: the first type stands, and the
+    /// argument that disagrees with it then fails its check.
     fn common_type(&mut self, types: &[TypeId]) -> Option<TypeId> {
-        types
-            .iter()
-            .copied()
-            .find(|candidate| types.iter().all(|ty| self.is_value_of(*ty, *candidate)))
-            .or_else(|| types.first().copied())
+        let first = *types.first()?;
+        let mut arms: Vec<TypeId> = Vec::new();
+        for ty in types {
+            if arms.iter().any(|arm| self.is_kept_at(*ty, *arm)) {
+                continue;
+            }
+            arms.retain(|arm| !self.is_kept_at(*arm, *ty));
+            arms.push(*ty);
+        }
+        // `None` is the absence of the joined type, not an arm of it.
+        if arms.len() > 1
+            && let Some((absence, present)) = self.without_none(&arms)
+        {
+            let joined = self.common_type(&present)?;
+            return Some(smelt_hir::type_normalize::optional_with(&mut self.ctx.krate.types, joined, absence));
+        }
+        if let [only] = arms.as_slice() {
+            return Some(*only);
+        }
+        if arms.iter().any(|arm| matches!(self.ctx.krate.types.get(*arm), Some(Type::Unknown | Type::Never) | None)) {
+            return Some(first);
+        }
+        let union = self.intern_type(Type::Union(arms));
+        Some(smelt_hir::type_normalize::normalize_type(
+            &mut self.ctx.krate.types,
+            union,
+            smelt_hir::type_normalize::NormalizeOptions::default(),
+        ))
     }
 
     /// Whether a value of type `value` is one of type `target` with its own
@@ -325,8 +416,7 @@ impl ModuleBuilder<'_> {
             (Type::Optional(inner, _), _) => {
                 value_ty.is_bare_absent()
                     || self.is_value_of(value, *inner)
-                    || matches!(value_ty, Type::Optional(payload, _)
-                        if self.has_int_at_float(payload, *inner) && self.is_value_of(payload, *inner))
+                    || matches!(value_ty, Type::Optional(payload, _) if self.is_value_of(payload, *inner))
             }
             // A tuple is one when each of its items is. Asked before the next
             // arm, which one `int` at a `float` is enough for, whatever the
@@ -340,9 +430,27 @@ impl ModuleBuilder<'_> {
                 !widens && self.is_value_of(*arm, target)
             }),
             (Type::Union(arms), _) => arms.iter().any(|arm| self.is_value_of(value, *arm)),
+            // A call that never returns has a value of any type.
+            (_, Type::Never) => true,
+            // A callable that takes at least what it is given and returns at
+            // most what is read of it.
+            (Type::Function(wanted), Type::Function(given)) => {
+                wanted.params.len() == given.params.len()
+                    && wanted.is_async == given.is_async
+                    && wanted.rest == given.rest
+                    && wanted.params.iter().zip(&given.params).all(|(passed, taken)| self.is_value_of(*passed, *taken))
+                    && self.is_value_of(given.return_ty, wanted.return_ty)
+            }
             (Type::Class { name: base, args }, Type::Class { .. }) => self.arguments_at(value, *base).as_ref() == Some(args),
             _ => false,
         }
+    }
+
+    /// Whether a value of type `value` in a slot of type `target` is still the
+    /// object it was: a number in a `float` slot and an `IntEnum` member in an
+    /// `int` one are stored as another. An `int` keeps the `bool` it is given.
+    fn is_kept_at(&mut self, value: TypeId, target: TypeId) -> bool {
+        self.is_same_item(value, target) && !self.is_member_at_number(value, target)
     }
 
     /// Whether a value of type `value` equals an item of type `item` exactly

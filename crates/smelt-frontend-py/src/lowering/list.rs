@@ -865,8 +865,8 @@ impl ModuleBuilder<'_> {
                 return_ty: closure.return_ty,
             });
         }
-        if let Some(lambda) = self.builtin_callback_lambda(arg, expected_param_tys.len()) {
-            let closure = self.lambda_closure(&lambda, expected_param_tys, None, body)?;
+        if let Some(reference) = self.callable_reference(arg, expected_param_tys.len(), body) {
+            let closure = self.lambda_closure(&reference.lambda, expected_param_tys, None, body)?;
             return Ok(ClosureCallback {
                 expr: closure.expr,
                 return_ty: closure.return_ty,
@@ -895,53 +895,6 @@ impl ModuleBuilder<'_> {
             expr,
             return_ty: function.return_ty,
         })
-    }
-
-    /// A builtin function named as a callback (`sorted(xs, key=len)`), as the
-    /// lambda that calls it with the callback's parameters: `len` becomes
-    /// `lambda a: len(a)`, so the call lowers through the same builtin rules
-    /// (and the same refusals) as a written call, typed by the values the
-    /// callback receives. The synthesized nodes take `arg`'s source range, so
-    /// a diagnostic points at the name. An unbound builtin-type method
-    /// (`str.lower`) calls the method on the first parameter. `None` when
-    /// `arg` is neither, or the program binds the name.
-    fn builtin_callback_lambda(&self, arg: &Expr, arity: usize) -> Option<ruff_python_ast::ExprLambda> {
-        let params = (0..arity).map(|position| format!("__smelt_builtin_arg_{position}")).collect::<Vec<_>>();
-        let (source, range) = match arg {
-            Expr::Name(name) => {
-                let spelled = name.id.as_str();
-                if self.program_binds_name(spelled) || !ruff_python_stdlib::builtins::is_python_builtin(spelled, ruff_python_ast::PythonVersion::default().minor, false) {
-                    return None;
-                }
-                (format!("lambda {list}: {spelled}({list})", list = params.join(", ")), name.range)
-            }
-            // An unbound method of a builtin type (`key=str.lower`) is the
-            // lambda calling it on its first argument: `str.lower` is
-            // `lambda a: a.lower()`, and the method call lowers (and is
-            // refused) by the ordinary method rules for the item's type.
-            Expr::Attribute(attr) => {
-                let Expr::Name(owner) = attr.value.as_ref() else {
-                    return None;
-                };
-                let owner_name = owner.id.as_str();
-                if !matches!(owner_name, "str" | "int" | "float" | "list" | "dict" | "set" | "tuple") || self.program_binds_name(owner_name) {
-                    return None;
-                }
-                let (first, rest) = params.split_first()?;
-                (
-                    format!("lambda {list}: {first}.{method}({rest})", list = params.join(", "), method = attr.attr.as_str(), rest = rest.join(", ")),
-                    attr.range,
-                )
-            }
-            _ => return None,
-        };
-        let parsed = ruff_python_parser::parse_expression(&source).ok()?;
-        let mut expr = *parsed.into_syntax().body;
-        ruff_python_ast::relocate::relocate_expr(&mut expr, range);
-        match expr {
-            Expr::Lambda(lambda) => Some(lambda),
-            _ => None,
-        }
     }
 
     /// `value`, or the closure that forwards to it when it names a module
@@ -990,11 +943,8 @@ impl ModuleBuilder<'_> {
         let Some(Type::Function(function)) = self.ctx.krate.types.get(item_ty).cloned() else {
             return Err(SmeltError::unsupported(span, "only a function can be passed as a callback"));
         };
-        if function.rest.is_some() || function.is_async {
-            return Err(SmeltError::unsupported(
-                span,
-                "a callback function with a `*args` tail or an `async def` is not supported",
-            ));
+        if function.rest.is_some() {
+            return Err(SmeltError::unsupported(span, "a callback function with a `*args` tail is not supported"));
         }
         let (type_params, has_variadics) = match self.item_ref(item) {
             Item::Function(declared) => (

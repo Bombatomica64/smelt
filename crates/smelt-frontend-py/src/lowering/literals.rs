@@ -290,6 +290,13 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         self.note_operand_names(expr);
         self.note_none_use(expr);
+        if matches!(expr, Expr::Name(_) | Expr::Attribute(_) | Expr::Call(_))
+            && let Some(slot) = type_hint
+            && let Some(arity) = self.callable_type(slot).map(|callable| callable.params.len())
+            && let Some(reference) = self.callable_reference(expr, arity, body)
+        {
+            return self.lambda_expression(&reference.lambda, body, type_hint);
+        }
         match expr {
             // --- Literals ---
             Expr::NumberLiteral(n) => {
@@ -430,6 +437,9 @@ impl ModuleBuilder<'_> {
                 if let Some(error) = self.unmapped_import_use(expr, self.span(attr.range)) {
                     return Err(error);
                 }
+                if let Some(method) = self.bound_method_value(attr, body)? {
+                    return Ok(method);
+                }
                 if let Some(read) = self.narrowed_field_read(attr, body) {
                     return Ok(read);
                 }
@@ -504,6 +514,7 @@ impl ModuleBuilder<'_> {
             }
 
             // --- Collection literals ---
+            Expr::List(l) if l.elts.iter().any(Expr::is_starred_expr) => self.starred_list(l, type_hint, body),
             Expr::List(l) => {
                 let slot = self.display_slot(type_hint, 0);
                 let elts: Vec<_> = l
@@ -699,13 +710,19 @@ impl ModuleBuilder<'_> {
 
     /// An item of a display whose context wants it at `slot`: a tested value is
     /// read as what the test found, unless the slot is of its own type. A
-    /// display inside the display hands the slot on to its own items.
+    /// display inside the display hands the slot on to its own items, and a
+    /// callable takes its parameters from the slot.
     fn display_item(&mut self, item: &Expr, slot: Option<TypeId>, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let displays = matches!(
             item,
             Expr::List(_) | Expr::Set(_) | Expr::Tuple(_) | Expr::Dict(_) | Expr::ListComp(_) | Expr::SetComp(_) | Expr::DictComp(_)
         );
-        let value = if displays { self.callable_operand(item, body, slot)? } else { self.expression(item, body)? };
+        let calls = slot.is_some_and(|wanted| self.callable_type(wanted).is_some());
+        let value = if displays {
+            self.callable_operand(item, body, slot)?
+        } else {
+            self.expression_with_hint(item, body, slot.filter(|_| calls))?
+        };
         match slot {
             Some(slot) if !self.holds_free_type_param(slot) => {
                 let read = self.tested_read_for(value, slot, body);
@@ -883,9 +900,7 @@ impl ModuleBuilder<'_> {
                  (annotate the assignment target or call parameter)",
             ));
         };
-        // Where a callback may be absent, a lambda is the present one.
-        let (callable, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint);
-        let Some(Type::Function(function)) = self.ctx.krate.types.get(callable).cloned() else {
+        let Some(function) = self.callable_type(hint).cloned() else {
             return Err(SmeltError::unsupported(
                 self.span(lambda.range),
                 "lambda expressions require a `Callable[...]`/function-typed context",

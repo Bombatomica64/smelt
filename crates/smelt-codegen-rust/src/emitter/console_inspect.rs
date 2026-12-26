@@ -771,17 +771,18 @@ pub(crate) fn emit_console_inspect_support(
 
 impl FunctionEmitter<'_> {
     /// Whether `ty` is a concrete union the emitter gives a `SmeltPyRepr`
-    /// impl (`emit_union_definitions`): every member has Python text and one
-    /// of them only occurs in a Python crate (`is_python_only_type`), where
-    /// the trait is demanded.
+    /// impl (`emit_union_definitions`): every member has Python text, and
+    /// the program is Python's alone or one of them only occurs in a Python
+    /// crate (`is_python_only_type`), where the trait is demanded.
     pub(crate) fn union_has_py_repr(&self, ty: TypeId) -> bool {
         let Some(Type::Union(members)) = self.mir.types.get(ty) else {
             return false;
         };
         self.concrete_union_members(ty).is_some()
-            && members
-                .iter()
-                .any(|member| self.is_python_only_type(*member))
+            && (crate::stdlib::is_python(self.mir)
+                || members
+                    .iter()
+                    .any(|member| self.is_python_only_type(*member)))
             && members.iter().all(|member| {
                 !matches!(self.mir.types.get(*member), Some(Type::Union(_)))
                     && self.type_has_py_repr(*member)

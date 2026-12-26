@@ -56,7 +56,7 @@ fn smelt_py_collection_position(index: i64, len: usize) -> Option<usize> {
 }
 
 #[allow(dead_code)]
-impl<T: Clone + PartialEq> SmeltPyDeque<T> {
+impl<T: Clone> SmeltPyDeque<T> {
     //~ `deque(iterable, maxlen)`: the iterable's items appended in order, so a
     //~ bound keeps only the last `maxlen` of them. A negative bound is
     //~ `CPython`'s `ValueError`.
@@ -131,6 +131,23 @@ impl<T: Clone + PartialEq> SmeltPyDeque<T> {
         store.items[at] = item;
         Ok(())
     }
+    //~ `d.reverse()`, in place.
+    fn reverse(&self) { self.store.borrow_mut().items.make_contiguous().reverse(); }
+    //~ `d.copy()`: a new deque with the same items and bound.
+    fn copy(&self) -> Self {
+        let store = self.store.borrow();
+        Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPyDequeStore { items: store.items.clone(), maxlen: store.maxlen })) }
+    }
+    //~ `d.maxlen`: the bound, or `None`.
+    fn maxlen(&self) -> Option<SmeltPyInt> { self.store.borrow().maxlen.map(SmeltPyInt::from) }
+    //~ The items left to right, as the list a `for` loop walks. A snapshot, so
+    //~ a body that mutates the deque cannot invalidate the walk.
+    fn items(&self) -> SmeltList<T> { SmeltList::new(self.store.borrow().items.iter().cloned().collect()) }
+}
+
+//~ What compares the items.
+#[allow(dead_code)]
+impl<T: PartialEq> SmeltPyDeque<T> {
     //~ `x in d`.
     fn contains(&self, item: &T) -> bool { self.store.borrow().items.contains(item) }
     //~ `d.count(x)`.
@@ -146,18 +163,6 @@ impl<T: Clone + PartialEq> SmeltPyDeque<T> {
         store.items.remove(at);
         Ok(())
     }
-    //~ `d.reverse()`, in place.
-    fn reverse(&self) { self.store.borrow_mut().items.make_contiguous().reverse(); }
-    //~ `d.copy()`: a new deque with the same items and bound.
-    fn copy(&self) -> Self {
-        let store = self.store.borrow();
-        Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPyDequeStore { items: store.items.clone(), maxlen: store.maxlen })) }
-    }
-    //~ `d.maxlen`: the bound, or `None`.
-    fn maxlen(&self) -> Option<SmeltPyInt> { self.store.borrow().maxlen.map(SmeltPyInt::from) }
-    //~ The items left to right, as the list a `for` loop walks. A snapshot, so
-    //~ a body that mutates the deque cannot invalidate the walk.
-    fn items(&self) -> SmeltList<T> { SmeltList::new(self.store.borrow().items.iter().cloned().collect()) }
     //~ `d1 == d2`: same items in the same order (the bound is not compared).
     fn equals(&self, other: &Self) -> bool { self.store.borrow().items == other.store.borrow().items }
 }

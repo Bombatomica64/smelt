@@ -28,7 +28,7 @@ fields Point(x=1.0, y=5.0) 1.0
 members 1.0 2.0 1.0 3.0
 dial 6.0
 fields 6.0
-pair [1.0, 2.5] [2.5, 1.0] [1, 2]
+pair [1, 2.5] [2.5, 1] [1, 2]
 yielded [1.0, 2.5]
 argument 7.0
 no error 0

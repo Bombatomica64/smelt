@@ -10,7 +10,8 @@ impl ModuleBuilder<'_> {
     /// Record the type parameters of every class statement of `module`, before
     /// any annotation is lowered: one may name a class defined further down.
     fn collect_class_type_params(&mut self, module: &ModModule) {
-        for name in module.body.iter().filter_map(type_param_declaration_name) {
+        for (stmt, name) in module.body.iter().filter_map(|stmt| type_param_declaration_name(stmt).map(|name| (stmt, name))) {
+            self.type_var_facts.insert(name.to_owned(), TypeParamFacts::of_type_var(stmt));
             if !self.type_param_names.iter().any(|known| known == name) {
                 self.type_param_names.push(name.to_owned());
             }
@@ -30,6 +31,8 @@ impl ModuleBuilder<'_> {
             let symbols = params.iter().map(|param| self.intern_name(param)).collect();
             let class_symbol = self.intern_name(name);
             self.class_type_params.insert(class_symbol, symbols);
+            let facts = self.type_param_facts(&params, class.type_params.as_deref());
+            self.class_param_facts.insert(class_symbol, facts);
         }
         for stmt in &class.body {
             if let Stmt::ClassDef(inner) = stmt {
@@ -196,26 +199,25 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type arguments of a use of `class` that gives none (`b: Box`): each
-    /// one is of no static type. A protocol is matched by its members.
+    /// one is its default, else of no static type. A protocol is matched by its
+    /// members.
     fn unfilled_arguments(&mut self, class: Symbol, span: Span) -> Vec<TypeId> {
         let name = self.ctx.krate.symbols.get(class).unwrap_or_default().to_owned();
         if self.items.get(&name).is_some_and(|item| matches!(self.item_ref(*item), Item::Interface(_))) {
             return Vec::new();
         }
-        self.class_params(class)
-            .into_iter()
-            .map(|_| self.python_value(smelt_hir::ErasureReason::UnfilledGeneric, span, &name))
-            .collect()
+        self.completed_arguments(class, Vec::new(), span)
     }
 
     /// `class` at what `solved` binds its parameters to; one nothing binds
-    /// (`Stack()`) is of no static type.
+    /// (`Stack()`) is its default, else of no static type.
     fn solved_class_type(&mut self, class: Symbol, mut solved: Instantiation, span: Span) -> TypeId {
         let name = self.ctx.krate.symbols.get(class).unwrap_or_default().to_owned();
-        for param in self.class_params(class) {
+        for (index, param) in self.class_params(class).into_iter().enumerate() {
             if solved.binding(param).is_none() {
-                let unknown = self.python_value(smelt_hir::ErasureReason::UnfilledGeneric, span, &name);
-                solved.bound.insert(param, unknown);
+                let default = self.default_argument(class, index, &solved);
+                let filled = default.unwrap_or_else(|| self.python_value(smelt_hir::ErasureReason::UnfilledGeneric, span, &name));
+                solved.bound.insert(param, filled);
             }
         }
         let own = self.own_class_type(class);
