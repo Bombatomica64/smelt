@@ -286,7 +286,23 @@ fn a_union_takes_each_arm_to_its_own() {
             "Union(OutOf(Arms(",
         ),
         ("string | number", "unknown", "Erase"),
-        // An optional of a wider union: no arm goes through the erased value.
+        ("string | number", "Point", "ThroughErased"),
+        // It is present in every optional, whatever that holds.
+        (
+            "string | number",
+            "unknown | undefined",
+            "Optional(PresentConverted)",
+        ),
+        (
+            "string | number",
+            "Point | undefined",
+            "Optional(PresentConverted)",
+        ),
+        (
+            "string | number",
+            "string | undefined",
+            "Optional(PresentConverted)",
+        ),
         (
             "string | number",
             "string | number | boolean | undefined",

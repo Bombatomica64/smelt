@@ -336,10 +336,9 @@ impl FunctionEmitter<'_> {
             return Ok(Conversion::Recover);
         }
         if self.concrete_union_members(source).is_some() {
-            // One union at an optional of another: each arm goes to the other's.
-            let (wanted, ..) = smelt_hir::type_normalize::peel_optional(types, target);
-            let widens = wanted != target && self.concrete_union_members(wanted).is_some();
-            return Ok(if widens {
+            // A union with an absent arm has no enum: one that has is present
+            // in an optional, and only what the optional holds is converted.
+            return Ok(if is_optional {
                 Conversion::Optional(OptionalStep::PresentConverted)
             } else {
                 Conversion::ThroughErased

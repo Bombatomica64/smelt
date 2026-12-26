@@ -4,7 +4,9 @@
 //!
 //! - `value_at_type(op, target)` / `rendered_at_type(text, src, target)` —
 //!   coerce a value to a concrete target type (both endpoints are known and
-//!   interned). The general entry; it dispatches to erase/extract internally.
+//!   interned). The general entry. What the types decide is decided first, as
+//!   data ([`conversion`]), and written after; only what the operand itself
+//!   tells (a constant, a closure, an element read) is asked before that.
 //! - `erase(op)` / `erase_rendered(text, src)` — box a typed value into
 //!   `SmeltUnknown`. This direction is *target-free*: boxing needs no MIR type.
 //! - `extract(op, target)` / `extract_rendered(text, target)` — pull a typed

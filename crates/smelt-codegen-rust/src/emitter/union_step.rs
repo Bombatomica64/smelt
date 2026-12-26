@@ -1050,15 +1050,15 @@ impl FunctionEmitter<'_> {
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
         let value = RustExpr::path("value");
-        let carrier = self.mir.types.intern_late(Type::Unknown);
+        let is_erased = |ty| matches!(self.mir.types.get(ty), Some(Type::Unknown));
         if held == target {
             return Ok(value);
         }
-        if held == carrier || target == carrier {
+        if is_erased(held) || is_erased(target) {
             return self.rendered_at_type(&value, held, target, scope);
         }
-        let erased = self.rendered_at_type(&value, held, carrier, scope)?;
-        self.rendered_at_type(&erased, carrier, target, scope)
+        let erased = self.erase_rendered(&value, held)?;
+        self.extract_rendered(&erased, target, scope)
     }
 
     /// Whether the property `wanted` names, of `value` stored as `owner`, holds
