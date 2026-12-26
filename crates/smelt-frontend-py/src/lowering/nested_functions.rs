@@ -222,6 +222,20 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Refuse a text returned as a number, or a number as a text: the function
+    /// is annotated wrongly, and neither has a value of the other's type.
+    fn require_returned(&self, given: TypeId, declared: TypeId, span: Span) -> Result<(), SmeltError> {
+        let is_text = |ty: TypeId| match self.ctx.krate.types.get(ty) {
+            Some(Type::PyStr) => Some(true),
+            Some(Type::PyInt | Type::Float | Type::Bool) => Some(false),
+            _ => None,
+        };
+        match (is_text(given), is_text(declared)) {
+            (Some(one), Some(other)) if one != other => Err(SmeltError::unsupported(span, "the return type does not match the function's annotation")),
+            _ => Ok(()),
+        }
+    }
+
     /// The type of the closure a nested `def` becomes.
     fn nested_type(&mut self, signature: &NestedSignature<'_>, result: &NestedResult) -> TypeId {
         self.intern_type(Type::Function(FunctionType {

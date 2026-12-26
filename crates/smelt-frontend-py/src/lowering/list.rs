@@ -313,6 +313,9 @@ impl ModuleBuilder<'_> {
             return Ok(Some(listed));
         }
         let source_ty = Self::expr_ty(body, source);
+        if self.ctx.krate.types.get(source_ty) == Some(&Type::PyStr) {
+            return Ok(Some(self.iterable_as_list(source, body)));
+        }
         let (kind, ty) = match self.ctx.krate.types.get(source_ty) {
             Some(Type::List(_)) => (ExprKind::ListCopy { list: source }, source_ty),
             Some(Type::Set(item_type)) => {

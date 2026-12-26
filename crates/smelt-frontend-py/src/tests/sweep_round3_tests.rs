@@ -73,14 +73,19 @@ def f(items: list[int], name: str) -> None:
 }
 
 #[test]
-fn a_starred_target_needs_a_list_value() -> TestResult {
-    ensure_refused(
-        py!(r#"
+fn a_starred_target_takes_the_items_of_a_tuple() -> TestResult {
+    lower_module(py!(r#"
 def f(pair: tuple[int, str, str]) -> None:
     first, *rest = pair
     print(first, rest)
+"#), &mut HirCtx::new())?;
+    ensure_refused(
+        py!(r#"
+def f(count: int) -> None:
+    first, *rest = count
+    print(first, rest)
 "#),
-        "a starred assignment needs a list value",
+        "list(",
     )
 }
 

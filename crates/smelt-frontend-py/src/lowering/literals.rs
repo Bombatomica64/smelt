@@ -2719,7 +2719,9 @@ impl ModuleBuilder<'_> {
             }
             return Ok(contains);
         }
-        let listed = self.listed_tuple(searched, body);
+        // A tuple with items of the type asked for compares those.
+        let is_among = matches!(self.ctx.krate.types.get(Self::expr_ty(body, searched)), Some(Type::Tuple(items)) if items.contains(&Self::expr_ty(body, asked)));
+        let listed = if is_among { searched } else { self.listed_tuple(searched, body) };
         let searched_ty = Self::expr_ty(body, listed);
         let sought = match self.ctx.krate.types.get(searched_ty) {
             Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) => self.instance_beside(asked, item, body),

@@ -175,6 +175,9 @@ impl ModuleBuilder<'_> {
                     .as_deref()
                     .map(|v| self.expression_with_hint(v, body, self.scope.returned))
                     .transpose()?;
+                if let (Some(given), Some(declared)) = (value, self.scope.returned) {
+                    self.require_returned(Self::expr_ty(body, given), declared, self.span(ret.range))?;
+                }
                 body.push_stmt_to_block(block, HirStmt::Return(value));
                 Ok(())
             }
