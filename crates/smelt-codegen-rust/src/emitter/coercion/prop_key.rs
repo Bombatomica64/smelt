@@ -10,38 +10,11 @@
 use super::*;
 
 impl FunctionEmitter<'_> {
-    /// The conversion of `value_text` (of type `source`) to a property key, or
-    /// `None` when `target` is not [`Type::PropKey`] or no conversion is needed.
-    ///
-    /// A value whose runtime type implements `SmeltToPropKey` (a string,
-    /// number, boolean, symbol, key, an optional of one, or the erased
-    /// carrier, a key-bounded type parameter) converts directly. Anything else
-    /// -- a generated union such as `PropertyKey` itself, an unbounded type
-    /// parameter, an object -- is erased first
-    /// through the seam's own `erase_rendered`, and the carrier's conversion
-    /// applies `ToPropertyKey` to the tag it holds.
-    pub(super) fn prop_key_conversion(
-        &self,
-        value_text: &RustExpr,
-        source: TypeId,
-        target: TypeId,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        if source == target || self.mir.types.get(target) != Some(&Type::PropKey) {
-            return Ok(None);
-        }
-        let direct = self.converts_to_prop_key_directly(source);
-        let value = if direct {
-            value_text.to_owned()
-        } else {
-            self.erase_rendered(value_text, source)?
-        };
-        Ok(Some(RustExpr::chain(format!(
-            "SmeltToPropKey::smelt_to_prop_key(&({value}))",
-            value = value.delimited()
-        ))))
-    }
-
-    /// Whether `ty`'s Rust rendering implements `SmeltToPropKey` itself.
+    /// Whether `ty`'s Rust rendering implements `SmeltToPropKey` itself: a
+    /// string, number, boolean, symbol or key, an optional of one, a type
+    /// parameter bounded by keys, or the erased value. Anything else (a
+    /// generated union, an object) is erased first, and the erased value's
+    /// conversion applies `ToPropertyKey` to the tag it holds.
     pub(in crate::emitter) fn converts_to_prop_key_directly(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(
@@ -66,6 +39,22 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// Whether `ty` is a union of strings, numbers and symbols, with a symbol
+    /// among them: each value of it names one property.
+    pub(super) fn is_union_of_keys(&self, ty: TypeId) -> bool {
+        let kind = |member: &TypeId| self.mir.types.get(*member);
+        self.concrete_union_members(ty).is_some_and(|members| {
+            members.iter().all(|member| {
+                matches!(
+                    kind(member),
+                    Some(Type::String | Type::Float | Type::Int | Type::FixedInt(_) | Type::Symbol)
+                )
+            }) && members
+                .iter()
+                .any(|member| kind(member) == Some(&Type::Symbol))
+        })
+    }
+
     /// A `string | number | symbol` value at a `string` slot: each arm as the
     /// string key it names.
     ///
@@ -74,35 +63,16 @@ impl FunctionEmitter<'_> {
     /// ...getSymbols(o)] as Array<keyof T>`). A string-keyed record stores a
     /// number key as its canonical string and a symbol key under its reserved
     /// storage spelling, so that is what each arm becomes here: the value
-    /// still indexes the same property it named. A union with any other arm
-    /// is not a key union and keeps the ordinary rules (`None`).
-    pub(super) fn key_union_at_string(
+    /// still indexes the same property it named.
+    pub(super) fn key_of_union(
         &self,
         value_text: &RustExpr,
         source: TypeId,
-        target: TypeId,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        if self.mir.types.get(target) != Some(&Type::String) {
-            return Ok(None);
-        }
-        let Some(members) = self.concrete_union_members(source) else {
-            return Ok(None);
-        };
-        let key_arm = |member: &TypeId| {
-            matches!(
-                self.mir.types.get(*member),
-                Some(Type::String | Type::Float | Type::Int | Type::FixedInt(_) | Type::Symbol)
-            )
-        };
-        if !members.iter().all(key_arm)
-            || !members
-                .iter()
-                .any(|member| self.mir.types.get(*member) == Some(&Type::Symbol))
-        {
-            return Ok(None);
-        }
+    ) -> Result<RustExpr, EmitError> {
         let union_name = self.union_name(source);
-        let arms = members
+        let arms = self
+            .concrete_union_members(source)
+            .unwrap_or_default()
             .iter()
             .enumerate()
             .map(|(index, member)| {
@@ -114,10 +84,10 @@ impl FunctionEmitter<'_> {
                 ))
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
-        Ok(Some(RustExpr::atom(format!(
+        Ok(RustExpr::atom(format!(
             "match {value_text} {{ {} }}",
             arms.join(", "),
             value_text = value_text.delimited()
-        ))))
+        )))
     }
 }

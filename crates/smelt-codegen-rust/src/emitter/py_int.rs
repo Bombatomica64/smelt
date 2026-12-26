@@ -57,54 +57,6 @@ impl FunctionEmitter<'_> {
         )))
     }
 
-    /// The conversion of a rendered value between a Python `int` and the
-    /// machine scalars, or `None` when neither side is a Python `int`.
-    ///
-    /// * an `i64`, a fixed-width integer or a `bool` at a Python `int` is
-    ///   exact (`len(xs)`, a `str.find` position, `True + 1`). In a program
-    ///   where an `int` holds a `bool` (`Need::IntBools`), a `bool` stays one;
-    /// * a Python `int` at a `float` is the nearest double, infinite past its
-    ///   range: this is the crossing into a TypeScript `number`. A Python
-    ///   `float(n)` raises instead, and lowers through its own checked cast;
-    /// * a Python `int` at an `i64` is a machine position the frontend proved
-    ///   in range;
-    /// * a TypeScript `number` at a Python `int` (an argument of a Python
-    ///   function called from TypeScript, a write to a Python `int` field) is
-    ///   the `int` of its whole part, as Python's `int(x)` reads it. A `NaN`
-    ///   or an infinity has no `int`; this crossing reads it as `0`, the one
-    ///   lossy case of a boundary TypeScript's types cannot narrow.
-    pub(super) fn py_int_conversion(
-        &self,
-        value_text: &RustExpr,
-        source: TypeId,
-        target: TypeId,
-    ) -> Option<RustExpr> {
-        match (self.mir.types.get(source)?, self.mir.types.get(target)?) {
-            // A `bool` stored where an `int` is declared is still that `bool`.
-            // A program that stores none has no such arm, and takes one only as
-            // an operand, where it is its number.
-            (Type::Bool, Type::PyInt) if self.context.demand().has(Need::IntBools) => Some(
-                RustExpr::chain(format!("{PY_INT_TYPE}::Bool({})", value_text.delimited())),
-            ),
-            (Type::Int | Type::FixedInt(_) | Type::Bool, Type::PyInt) => Some(RustExpr::chain(
-                format!("{PY_INT_TYPE}::from({})", value_text.delimited()),
-            )),
-            (Type::Float, Type::PyInt) => Some(RustExpr::chain(format!(
-                "{PY_INT_TYPE}::from_f64({}).unwrap_or_default()",
-                value_text.delimited()
-            ))),
-            (Type::PyInt, Type::Float) => Some(RustExpr::chain(format!(
-                "({}).to_f64_lossy()",
-                value_text.delimited()
-            ))),
-            (Type::PyInt, Type::Int) => Some(RustExpr::chain(format!(
-                "({}).to_i64_saturating()",
-                value_text.delimited()
-            ))),
-            _ => None,
-        }
-    }
-
     /// Renders a raising Python numeric operation (`Rvalue::PyNumericCall`).
     ///
     /// Every runtime method answers a `Result` whose error is the raised

@@ -15,6 +15,7 @@
 //! See CONTEXT.md (## Coercion).
 
 mod at_type;
+mod conversion;
 mod erase;
 mod extract;
 mod function_adapter;
@@ -30,6 +31,7 @@ use crate::rust::RustExpr;
 
 use crate::erased_list_alias;
 use crate::rust::RustShape;
+use conversion::Conversion;
 pub(in crate::emitter) use extract::{
     ContainerAdoption, ErasedArrayLink, erased_to_bounded_list_expr,
 };
@@ -149,11 +151,9 @@ impl FunctionEmitter<'_> {
         )? {
             return Ok(wrapped);
         }
-        if let Some(key) = self.prop_key_conversion(&operand_expr, source_ty, target)? {
-            return Ok(key);
-        }
-        if let Some(converted) = self.py_int_conversion(&operand_expr, source_ty, target) {
-            return Ok(converted);
+        let conversion = self.convert(source_ty, target, scope)?;
+        if matches!(conversion, Conversion::Key { .. } | Conversion::PyInt(_)) {
+            return self.write_conversion(conversion, &operand_expr, (source_ty, target), scope);
         }
         // A function goes into an `Any` as the shared handle its type names.
         if source_ty != target
@@ -176,16 +176,12 @@ impl FunctionEmitter<'_> {
         {
             return Ok(Self::owned_python_value(&operand_expr));
         }
-        if let Some(converted) =
-            self.python_value_conversion(&operand_expr, source_ty, target, scope)?
-        {
-            return Ok(converted);
+        if let Conversion::Python(_) = conversion {
+            return self.write_conversion(conversion, &operand_expr, (source_ty, target), scope);
         }
         let _python_crossing = self.open_python_crossing(source_ty, target, scope);
-        if let Some(key) =
-            self.key_union_at_string(&operand_expr.cloned_value(), source_ty, target)?
-        {
-            return Ok(key);
+        if conversion == Conversion::KeyOfUnion {
+            return self.key_of_union(&operand_expr.cloned_value(), source_ty);
         }
         // A function operand renders as a borrow of its binding, and a union arm
         // owns its value: the binding may be read again after the injection.
@@ -470,179 +466,21 @@ impl FunctionEmitter<'_> {
             }
             return self.rendered_at_type(value_text, stored_source, stored_target, scope);
         }
-        if let Some(key) = self.prop_key_conversion(value_text, source, target)? {
-            return Ok(key);
-        }
-        if let Some(converted) = self.py_int_conversion(value_text, source, target) {
-            return Ok(converted);
-        }
-        if let Some(converted) = self.python_value_conversion(value_text, source, target, scope)? {
-            return Ok(converted);
-        }
-        let _python_crossing = self.open_python_crossing(source, target, scope);
-        if let Some(key) = self.key_union_at_string(value_text, source, target)? {
-            return Ok(key);
-        }
-        // A value asked for at `bool` is a TRUTHINESS test, not a cast: that is
-        // what JavaScript does wherever a boolean is expected, and it is the
-        // only reading of a class instance, a list, a string or a number in a
-        // boolean position. Without this the coercion fell through to the
-        // structural arms, which had no rule and handed the value back
-        // unchanged — `Option<Node<T>>` at `bool` emitted
-        // `.map_or(false, |value| value)`, and the generated crate did not
-        // compile (E0308, 48 sites in Hono's trie router alone). `Type::Unknown`
-        // keeps its own erased narrowing path below, which already answers
-        // truthiness for a tagged value. It runs before the union projection:
-        // a typed union read at `bool` (a predicate callback answering
-        // `x`, `Option<SmeltUnion>`) is its truthiness, not its `Bool` arm.
-        // For a union a guard narrowed to that arm, the two agree.
-        if matches!(self.mir.types.get(target), Some(Type::Bool))
-            && !matches!(
-                self.mir.types.get(source),
-                Some(Type::Bool | Type::Unknown | Type::TypeParam { .. })
-            )
-        {
-            return self.value_truthy_expr(value_text, source);
-        }
-        if let Some(container) =
-            self.container_from_instance(value_text, (source, target), scope)?
-        {
-            return Ok(container);
-        }
-        if let Some(injected) = self.inject_union_value(value_text, source, target, scope)? {
-            return Ok(injected);
-        }
-        if let Some(projected) = self.project_union_value(value_text, source, target)? {
-            return Ok(projected);
-        }
-        // A concrete union of callables called through the variadic erased
-        // signature (its arms take different arguments): the value crosses
-        // into the erased carrier through the union's own adapter, then is
-        // read back as the erased callable.
-        //
-        // A typed function value (a generic call's result at its bindings,
-        // `Fn(JsString, JsString) -> Option<JsString>`) reaching the same
-        // erased signature crosses the same way: its own erasure adapter
-        // builds the variadic erased callable.
-        let typed_function = matches!(
-            self.mir.types.get(source),
-            Some(Type::Function(function)) if !self.is_erased_unknown_rest_function(function)
-        );
-        if (self.concrete_union_members(source).is_some() || typed_function)
-            && let Some(Type::Function(function)) = self.mir.types.get(target)
-            && self.is_erased_unknown_rest_function(function)
-        {
-            let erased = self.erase_rendered(value_text, source)?;
-            return self.extract_rendered(&erased, target, scope);
-        }
-        if let Some(wrapped) =
-            self.callable_interface_from_function_expr(None, value_text, (source, target), scope)?
-        {
-            return Ok(wrapped);
-        }
-        // `value_text` is usually already an owned temporary (an operand render clones
-        // the local it reads), so take an owned copy rather than deep-copying it a
-        // second time.
-        let smelt_owned_value = value_text.cloned_value();
-        if source == target
-            && !matches!(self.mir.types.get(target), Some(Type::Function(_)))
-            && !self.call_rebinds(source)
-        {
-            return Ok(value_text.to_owned());
-        }
-        // A value of a type parameter that renders as a real Rust generic (a
-        // lifted `T`) into optional layers over that same `T`: present in
-        // every layer. It is a `T`, not the erased carrier, so it has no tag
-        // to inspect.
-        if matches!(self.mir.types.get(source), Some(Type::TypeParam { .. }))
-            && matches!(self.mir.types.get(target), Some(Type::Optional(..)))
-            && !self.renders_erased(source).unwrap_or(true)
-            && let (base, undefined, null) =
-                smelt_hir::type_normalize::peel_optional(&self.mir.types, target)
-            && base == source
-        {
-            let wrapped = if undefined && null {
-                format!("Some(Some({}))", smelt_owned_value.delimited())
-            } else {
-                format!("Some({})", smelt_owned_value.delimited())
-            };
-            return Ok(RustExpr::chain(wrapped));
-        }
-        // Text crossing between the two languages of a mixed crate: a
-        // JavaScript string is UTF-16 (`JsString`), a Python `str` is UTF-8
-        // (`String`). A frontend marks each crossing with a `TypeAssert` to the
-        // receiving language's view of the type; containers reach here per
-        // element through their own arms.
-        match (self.mir.types.get(source), self.mir.types.get(target)) {
-            (Some(Type::String), Some(Type::PyStr)) => {
-                return Ok(smelt_owned_value.postfix(".to_string_lossy()"));
-            }
-            (Some(Type::PyStr), Some(Type::String)) => {
-                return Ok(RustExpr::atom(format!(
-                    "JsString::from({smelt_owned_value})",
-                    smelt_owned_value = smelt_owned_value.delimited()
-                )));
-            }
-            _ => {}
-        }
-        // A Python exception (or its `args`) at a `str` slot is its `str`: the
-        // pytest `raises` lowering keeps the caught message as a string.
-        if (self.is_py_exception_type(source) || self.is_py_exception_args_type(source))
-            && matches!(self.mir.types.get(target), Some(Type::PyStr))
-        {
-            return Ok(value_text.postfix(".to_string()"));
-        }
-        if let Some(view) = self.match_array_view_expr(value_text, source, target, scope)? {
-            return Ok(view);
-        }
-        // A concrete host value cast to a RECORD or a COLLECTION goes through
-        // its erasure adapter first.
-        //
-        // `erased as { type: string }` reads fields off the host record, and the
-        // adapters below know how to walk a `SmeltUnknown` into a typed record —
-        // but they are reached only when the source is already erased. A
-        // concrete `SmeltBlob` therefore fell straight through and was assigned
-        // to a `SmeltRecord` (E0308).
-        //
-        // `instanceof` narrows an erased local: inside
-        // `x instanceof Blob ? (x as { type: string }) : ..` the operand is the
-        // concrete class rather than `unknown`, so this cast has a concrete source.
-        //
-        // Stated over `erases_through_adapter`, so it holds for every host class
-        // with an adapter rather than for the one that exposed it.
-        if self.host_value_reads_erased(source, target) {
-            let erased = RustExpr::atom(self.carrier_format(
-                self.carrier()?,
-                format_args!(
-                    "({smelt_owned_value}).into_smelt_unknown()",
-                    smelt_owned_value = smelt_owned_value.delimited()
-                ),
-            ));
-            return self.rendered_at_type(&erased, self.type_id(Type::Unknown)?, target, scope);
-        }
-        // A generated record (a struct of declared fields) at a DICT target is
-        // the dict of its own enumerable properties: TypeScript assigns an
-        // object type to `Record<K, V>` structurally, and JavaScript reads it
-        // through the same keys. It goes through the record's erasure (the
-        // object of its fields) and the dict extraction from an erased object,
-        // the two conversions an erased value of this shape already takes.
-        // Without it a struct passed to a `Record<K, V>` parameter
-        // (`invert({ a: "x", length: 2 })` under its own record type) did not
-        // compile (E0308).
-        if self.record_reads_as_dict(source, target) {
-            let erased = match self.map_view_of_instance(value_text, source, target)? {
-                Some(view) => view,
-                None => self.erase_rendered(value_text, source)?,
-            };
-            return self.rendered_at_type(&erased, self.type_id(Type::Unknown)?, target, scope);
-        }
-        if source == target && matches!(self.mir.types.get(target), Some(Type::Function(_))) {
-            if value_text.is_borrowed_callback() {
-                return self.borrowed_function_handle_expr(value_text, target);
-            }
-            return Ok(smelt_owned_value);
-        }
-        self.rendered_at_same_container(value_text, source, target, scope, smelt_owned_value)
+        let conversion = self.convert(source, target, scope)?;
+        // A conversion of one value says itself what it moves across the erased
+        // runtime; one with parts has a reason for all of them.
+        let _python_crossing = match conversion {
+            Conversion::Key { .. } | Conversion::PyInt(_) | Conversion::Python(_) => None,
+            Conversion::Same
+            | Conversion::KeyOfUnion
+            | Conversion::Truth
+            | Conversion::Number(_)
+            | Conversion::Text(_)
+            | Conversion::Present { .. }
+            | Conversion::ThroughErased
+            | Conversion::Undecided(_) => self.open_python_crossing(source, target, scope),
+        };
+        self.write_conversion(conversion, value_text, (source, target), scope)
     }
 }
 
