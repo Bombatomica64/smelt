@@ -72,7 +72,7 @@ pub(crate) struct CallAttributionOptions<'a> {
 /// Whose code a file is; see the module docs.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "kebab-case")]
-enum Origin {
+pub(crate) enum Origin {
     /// The program's own code, when it also takes in packages.
     Application,
     /// A package's code, or the measured library's.
@@ -83,7 +83,7 @@ enum Origin {
 
 impl Origin {
     /// The origin's name in a report.
-    const fn label(self) -> &'static str {
+    pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::Application => "application",
             Self::Library => "library",
@@ -342,7 +342,11 @@ fn attribute(
 }
 
 /// The line and column of an offset of a lowered source.
-fn line_column(sources: &LoweredSources, file: FileId, offset: u32) -> Option<(u32, u32)> {
+pub(crate) fn line_column(
+    sources: &LoweredSources,
+    file: FileId,
+    offset: u32,
+) -> Option<(u32, u32)> {
     smelt_hir::line_col(sources.text(file)?, offset)
 }
 
@@ -386,11 +390,11 @@ fn reconcile(
 }
 
 /// The names and origins of a crate's files, by the path MIR records.
-struct Files(BTreeMap<String, (String, Origin)>);
+pub(crate) struct Files(BTreeMap<String, (String, Origin)>);
 
 impl Files {
     /// Every file `lowered` was lowered from.
-    fn of(lowered: &LoweredCrate, base: &Path, packages: &[ResolvedPackage]) -> Self {
+    pub(crate) fn of(lowered: &LoweredCrate, base: &Path, packages: &[ResolvedPackage]) -> Self {
         // A package may live outside the manifest's directory, where a relative
         // path would name this machine's folders: its files are named by the
         // package.
@@ -435,14 +439,14 @@ impl Files {
     }
 
     /// The name `file` is shown under.
-    fn shown(&self, file: &str) -> String {
+    pub(crate) fn shown(&self, file: &str) -> String {
         self.0
             .get(file)
             .map_or_else(|| file.to_owned(), |(shown, _)| shown.clone())
     }
 
     /// Whose code `file` is.
-    fn origin(&self, file: &str) -> Origin {
+    pub(crate) fn origin(&self, file: &str) -> Origin {
         self.0
             .get(file)
             .map_or(Origin::Library, |(_, origin)| *origin)

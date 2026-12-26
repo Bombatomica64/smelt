@@ -4,6 +4,7 @@
 //! &Mir --SettledProgram::of--> SettledProgram --prepare--> PreparedProgram
 //!                                                             |- measure_typedness
 //!                                                             |- attribute_calls
+//!                                                             |- trace_erasure
 //!                                                             `- emit_crate_with_modules
 //! ```
 //!
@@ -39,6 +40,7 @@ use std::borrow::Cow;
 use smelt_mir::Mir;
 
 use crate::emitter::call_attribution::{self, CallAttributions};
+use crate::emitter::erasure_view::{self, ErasureView, Lowered};
 use crate::emitter::plan::RepresentationPlan;
 use crate::emitter::typedness::{self, TypednessMeasurement};
 use crate::{
@@ -185,6 +187,24 @@ impl<'mir> PreparedProgram<'mir> {
                 plan: self.plan.clone(),
             },
             erasures,
+        )
+    }
+
+    /// Trace every erased use of the program to where its type was lost first;
+    /// see [`crate::ErasureView`].
+    ///
+    /// # Errors
+    ///
+    /// Propagates an [`EmitError`] from rendering a type.
+    pub fn trace_erasure(&self, lowered: &Lowered<'_>) -> Result<ErasureView, EmitError> {
+        // A copy for the reason given in `attribute_calls`.
+        let copy = self.mir.clone();
+        erasure_view::trace(
+            &PreparedProgram {
+                mir: &copy,
+                plan: self.plan.clone(),
+            },
+            lowered,
         )
     }
 }

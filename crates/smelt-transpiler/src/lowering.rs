@@ -106,6 +106,11 @@ impl LoweredSources {
         }
     }
 
+    /// The text every file was lowered from.
+    pub(crate) const fn texts(&self) -> &HashMap<FileId, String> {
+        &self.texts
+    }
+
     /// The text the file `file` was lowered from.
     pub(crate) fn text(&self, file: FileId) -> Option<&str> {
         self.texts.get(&file).map(String::as_str)

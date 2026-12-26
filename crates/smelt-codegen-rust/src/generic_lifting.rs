@@ -395,6 +395,10 @@ fn return_only_params_bound_at_every_call_site(
     })
 }
 
+/// The refusal of a type parameter that some call gives an erased argument.
+pub(crate) const ERASED_ARGUMENT: &str =
+    "a call site passes an erased argument at a type-parameter position";
+
 /// Why the type parameter `name` of `function` does not lift to a Rust
 /// generic: the first check of [`signature_type_params`] it fails, as a stable
 /// label for the `erased-generic` record's detail (the demotion-reason
@@ -419,7 +423,7 @@ pub(crate) fn type_param_refusal(
         .iter()
         .find(|param| param.name == name)?;
     if called_with_erased_type_param_argument_memoized(mir, function, facts) {
-        return Some("a call site passes an erased argument at a type-parameter position");
+        return Some(ERASED_ARGUMENT);
     }
     if !callback_only_params_are_pinned_at_every_call_site(
         mir,

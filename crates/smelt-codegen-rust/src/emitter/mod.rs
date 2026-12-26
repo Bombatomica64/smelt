@@ -154,6 +154,7 @@ mod dict_entry_update;
 mod early_argument;
 pub(crate) mod emit_role;
 mod erased_index;
+pub(crate) mod erasure_view;
 /// Emission of the operations that can throw.
 mod fallible_op;
 mod fetch_types;

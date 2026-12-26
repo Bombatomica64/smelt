@@ -317,6 +317,11 @@ pub enum Command {
         /// source name (`Class.method` for a method). Repeatable.
         #[arg(long, value_name = "NAME", requires = "call_attribution")]
         function: Vec<String>,
+
+        /// Trace every erased use to the first place its type was lost, and
+        /// rank the causes. Lowers manifests and source files.
+        #[arg(long, conflicts_with_all = ["baseline", "call_attribution"])]
+        erasure_origins: bool,
     },
 
     /// Classify list-typed MIR locals as escaping, aliased, or frame-local
