@@ -406,10 +406,8 @@ impl ModuleBuilder<'_> {
                 solution.types.insert(name, ty);
             }
         }
-        if solution == CallSolution::default() {
-            return Ok(None);
-        }
-        if self.names_own_params(&solution) {
+        let needs_copy = solution != CallSolution::default() || self.lowered_per_call.contains_key(function.name.as_str());
+        if !needs_copy || self.names_own_params(&solution) {
             self.record_uncopied_call(function.name.as_str());
             return Ok(None);
         }
@@ -621,13 +619,18 @@ impl ModuleBuilder<'_> {
         found
     }
 
+    /// Whether a call of the function or method `key` may ask for a copy of it.
+    fn may_be_copied(&self, key: &str) -> bool {
+        match key.split_once(METHOD_OF) {
+            Some((method, class)) => self.function_of_method(class, method).is_some_and(|function| self.is_open_method(&function)),
+            None => self.generic_functions.get(key).is_some_and(|function| self.is_open_function(function)),
+        }
+    }
+
     /// Record that the function or method `key` does not lower on its own, when
     /// it is one a call makes a copy of: `error` is reported if none does.
     fn lowers_per_call(&mut self, key: &str, error: &SmeltError) -> bool {
-        let is_open = match key.split_once(METHOD_OF) {
-            Some((method, class)) => self.function_of_method(class, method).is_some_and(|function| self.is_open_method(&function)),
-            None => self.generic_functions.get(key).cloned().is_some_and(|function| self.is_open_function(&function)),
-        };
+        let is_open = self.may_be_copied(key);
         if is_open {
             self.lowered_per_call.insert(key.to_owned(), error.clone());
         }

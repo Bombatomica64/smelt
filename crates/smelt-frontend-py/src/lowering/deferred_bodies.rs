@@ -134,7 +134,7 @@ impl ModuleBuilder<'_> {
     fn lower_deferred_bodies(&mut self, errors: &mut Vec<SmeltError>) {
         // A body that only lowers for a call goes first, so a use of the
         // function as a value finds that out.
-        let (open, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.deferred_bodies).into_iter().partition(|job| self.is_open_function(&job.func));
+        let (open, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.deferred_bodies).into_iter().partition(|job| self.may_be_copied(&self.instance_key(&job.definition, job.func.name.as_str())));
         for job in open.into_iter().chain(others) {
             let Ok(index) = usize::try_from(job.body.0) else {
                 continue;

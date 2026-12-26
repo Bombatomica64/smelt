@@ -47,3 +47,11 @@ fn bounded_and_constrained_classes() -> TestResult {
 fn dict_keys_beside_a_generator() -> TestResult {
     verified_program("dict_keys_beside_a_generator").map(|_| ())
 }
+
+/// Behaviour, against `CPython`: `<` and the other orders of instances, by the
+/// methods their classes write: the left operand's, the reflected one of the
+/// right operand, and first that of a subclass on the right.
+#[test]
+fn orders_of_instances() -> TestResult {
+    verified_program("orders_of_instances").map(|_| ())
+}
