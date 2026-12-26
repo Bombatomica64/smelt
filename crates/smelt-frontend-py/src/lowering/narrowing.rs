@@ -144,6 +144,41 @@ enum InstanceTest {
     Dynamic(smelt_hir::ExprId),
 }
 
+/// The methods by which Python asks a value for its truth.
+const TRUTH_METHODS: &[&str] = &["__bool__", "__len__"];
+/// Those by which it asks for its text.
+const TEXT_METHODS: &[&str] = &["__str__", "__repr__", "__format__"];
+/// Those that a value is found by among others.
+const LOOKUP_METHODS: &[&str] = &["__eq__", "__hash__", "__contains__"];
+/// Those of an item of a value.
+const ITEM_METHODS: &[&str] = &["__getitem__", "__setitem__", "__delitem__", "__eq__", "__hash__"];
+/// Those of the arithmetic operators.
+const ARITHMETIC_METHODS: &[&str] = &[
+    "__add__", "__radd__", "__iadd__", "__sub__", "__rsub__", "__isub__", "__mul__", "__rmul__", "__imul__", "__truediv__", "__rtruediv__", "__itruediv__",
+];
+
+/// The methods that the comparison `op` asks its operands by.
+fn comparison_methods(op: CmpOp) -> &'static [&'static str] {
+    match op {
+        CmpOp::Is | CmpOp::IsNot => &[],
+        CmpOp::Eq | CmpOp::NotEq => &["__eq__", "__ne__"],
+        CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE => &["__lt__", "__le__", "__gt__", "__ge__"],
+        CmpOp::In | CmpOp::NotIn => LOOKUP_METHODS,
+    }
+}
+
+/// The methods that the builtin `callee` asks its argument by.
+fn builtin_methods(callee: &Expr) -> &'static [&'static str] {
+    match expr_simple_name(callee) {
+        Some("str" | "repr" | "format" | "print" | "ascii") => TEXT_METHODS,
+        Some("hash" | "set" | "dict" | "frozenset") => LOOKUP_METHODS,
+        Some("len" | "bool") => TRUTH_METHODS,
+        Some("sorted" | "min" | "max") => comparison_methods(CmpOp::Lt),
+        Some("sum") => ARITHMETIC_METHODS,
+        _ => &[],
+    }
+}
+
 impl ModuleBuilder<'_> {
     /// The names `func`'s body binds exactly once, counting its parameters as
     /// bindings: the locals an `isinstance` narrowing may name. Every store
@@ -1400,9 +1435,46 @@ impl ModuleBuilder<'_> {
     /// Whether other code of the program may run at `expr` itself.
     fn is_program_step(&self, expr: &Expr) -> bool {
         match expr {
-            Expr::Call(call) => self.may_run_program_code(call),
+            Expr::Call(call) => self.may_run_program_code(call) || self.is_written(builtin_methods(&call.func)),
             Expr::Await(_) | Expr::Yield(_) | Expr::YieldFrom(_) => true,
+            Expr::Compare(compare) => compare.ops.iter().any(|op| self.is_written(comparison_methods(*op))),
+            Expr::BinOp(_) => self.is_written(ARITHMETIC_METHODS),
+            Expr::UnaryOp(_) | Expr::BoolOp(_) | Expr::If(_) => self.is_written(TRUTH_METHODS),
+            Expr::FString(_) => self.is_written(TEXT_METHODS),
+            Expr::Subscript(_) => self.is_written(ITEM_METHODS),
             _ => false,
+        }
+    }
+
+    /// Whether a class of the program writes one of `methods`.
+    fn is_written(&self, methods: &[&str]) -> bool {
+        methods.iter().any(|method| self.program_classes.has_member(method))
+    }
+
+    /// Whether Python may ask a value of type `ty`, or one it holds, by one of
+    /// `methods` that the program writes.
+    fn may_answer_by(&self, ty: TypeId, methods: &[&str]) -> bool {
+        let Some(kind) = self.ctx.krate.types.get(ty) else {
+            return false;
+        };
+        match kind {
+            Type::PyValue | Type::TypeParam { .. } => self.is_written(methods),
+            Type::Function(_) => false,
+            Type::Class { name, .. } => {
+                let class = self.ctx.krate.symbols.get(*name).unwrap_or_default();
+                let below = self.program_classes.hierarchy().below(class);
+                let gives = |held: &str| methods.iter().any(|method| self.program_classes.function_giver(held, method).is_some());
+                gives(class) || below.iter().any(|held| gives(held)) || kind.children().any(|child| self.may_answer_by(child, methods))
+            }
+            _ => kind.children().any(|child| self.may_answer_by(child, methods)),
+        }
+    }
+
+    /// Notes that Python asked `values` by `methods`, which the program may
+    /// write for one of them.
+    fn special_methods_ran(&mut self, values: &[smelt_hir::ExprId], methods: &[&str], body: &Body) {
+        if values.iter().any(|value| self.may_answer_by(Self::expr_ty(body, *value), methods)) {
+            self.program_code_ran();
         }
     }
 
@@ -1420,7 +1492,8 @@ impl ModuleBuilder<'_> {
     /// Notes what the calls in `stmts` may store, where a loop runs them before
     /// its start is reached again and a handler after some of them.
     fn doubt_after_calls(&mut self, stmts: &[Stmt]) {
-        if ruff_python_ast::helpers::any_over_body(stmts, |expr| self.is_program_step(expr)) {
+        let tests_or_walks = || self.is_written(TRUTH_METHODS) || self.is_written(&["__iter__", "__next__", "__enter__", "__exit__"]);
+        if ruff_python_ast::helpers::any_over_body(stmts, |expr| self.is_program_step(expr)) || tests_or_walks() {
             self.scope.narrowed.doubt();
         }
     }

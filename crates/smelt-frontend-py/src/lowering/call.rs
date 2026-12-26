@@ -687,6 +687,7 @@ impl ModuleBuilder<'_> {
                 // one the type argument of a type parameter's value answers.
                 for arg in &mut args {
                     *arg = self.held(*arg, body);
+                    self.special_methods_ran(&[*arg], TEXT_METHODS, body);
                     if self.prints_through_text(Self::expr_ty(body, *arg)) {
                         let arg_span = Self::expr_span(body, *arg);
                         *arg = self.python_text_expr(*arg, false, arg_span, body)?;
