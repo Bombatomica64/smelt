@@ -1151,14 +1151,14 @@ fn main() {
     let _smelt_tmp_10: JsString = _smelt_tmp_8 + &JsString::from(_smelt_tmp_9.to_string());
     _smelt_tmp_10
     });
-    let triple = _smelt_tmp_6.clone();
+    let triple = { let _smelt_adapted_callback = _smelt_tmp_6.clone(); ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: f64, smelt_arg2: bool| (_smelt_adapted_callback)(smelt_arg0, smelt_arg1, smelt_arg2)) };
     let _smelt_tmp_7 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: f64| {
     let args: (JsString, f64) = (closure_arg_0, closure_arg_1);
     let __smelt_spread: (JsString, f64) = args;
     let _smelt_tmp_5: JsString = pair(__smelt_spread.0.clone(), Some(__smelt_spread.1));
     _smelt_tmp_5
     });
-    let handler = _smelt_tmp_7.clone();
+    let handler = { let _smelt_adapted_callback = _smelt_tmp_7.clone(); ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: f64| (_smelt_adapted_callback)(smelt_arg0, smelt_arg1)) };
     let _smelt_tmp_8 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: f64| {
     let args: (JsString, f64) = (closure_arg_0, closure_arg_1);
     let _smelt_tmp_4: f64 = 2 as f64;
@@ -1168,7 +1168,7 @@ fn main() {
     let _smelt_tmp_8: JsString = _smelt_tmp_6 + &_smelt_tmp_7;
     _smelt_tmp_8
     });
-    let forward = _smelt_tmp_8.clone();
+    let forward = { let _smelt_adapted_callback = _smelt_tmp_8.clone(); ::std::rc::Rc::new(move |smelt_arg0: JsString, smelt_arg1: f64| (_smelt_adapted_callback)(smelt_arg0, smelt_arg1)) };
     let values: (JsString, f64) = (JsString::from("z"), 2.0);
     let _smelt_tmp_10: JsString = pair(JsString::from("a"), None::<f64>);
     let _smelt_tmp_11: JsString = pair(JsString::from("b"), Some(3.0));

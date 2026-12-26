@@ -793,7 +793,7 @@ fn main() {
     let _smelt_tmp_4: JsString = _smelt_tmp_2 + &_smelt_tmp_3;
     _smelt_tmp_4
     });
-    let _smelt_tmp_2 = wrap(_smelt_tmp_1.clone()).clone();
+    let _smelt_tmp_2 = wrap(_smelt_tmp_1.clone());
     wrapped = _smelt_tmp_2.clone();
     _smelt_tmp_3 = ::std::rc::Rc::new(|| {
     JsString::from("z")
