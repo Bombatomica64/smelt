@@ -437,7 +437,20 @@ impl FunctionEmitter<'_> {
                 ".map(|smelt_value| {})",
                 mapped(inner(source), wanted)?.delimited()
             )),
-            _ => owned.postfix(format!(
+            OptionalStep::Flat
+            | OptionalStep::Same
+            | OptionalStep::BoundArm
+            | OptionalStep::OneAbsence
+            | OptionalStep::SettledLayers
+            | OptionalStep::ByAbsence
+            | OptionalStep::OneLayer
+            | OptionalStep::Payload
+            | OptionalStep::TagOfTwo
+            | OptionalStep::Tag
+            | OptionalStep::Present
+            | OptionalStep::PresentConverted
+            | OptionalStep::Unwrapped
+            | OptionalStep::UnwrappedConverted => owned.postfix(format!(
                 ".flatten().map(|smelt_value| {})",
                 mapped(held, wanted)?.delimited()
             )),

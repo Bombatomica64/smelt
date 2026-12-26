@@ -583,9 +583,9 @@ impl FunctionEmitter<'_> {
         let [moved, widened, upcast, entering, by_tag, others] = &mut groups;
         let mut excluded = Vec::new();
         for (from, declared, held, way) in ways {
-            let arm = |held, how| ProjectedArm {
+            let arm = |payload, how| ProjectedArm {
                 from,
-                held,
+                held: payload,
                 test: ArmTest::Always,
                 into: None,
                 how,

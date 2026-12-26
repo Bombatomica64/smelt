@@ -333,12 +333,6 @@ impl FunctionEmitter<'_> {
         {
             return Ok(read);
         }
-        // The extraction erases a union where it reads it.
-        if conversion == Conversion::ThroughErased
-            && self.concrete_union_members(source_ty).is_some()
-        {
-            return self.extract(operand, target, scope);
-        }
         self.rendered_at_type(&operand_expr, source_ty, target, scope)
     }
 

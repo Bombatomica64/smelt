@@ -1689,10 +1689,13 @@ fn called_instance(
     args: &[Operand],
     dest: LocalId,
 ) -> Option<smelt_hir::TypeId> {
-    match mir.function(function)?.origin {
-        HirOrigin::ClassConstructor { .. } => declared_local_type(locals, dest),
-        HirOrigin::ClassMethod { .. } => stored_type(mir, locals, args.first()?.place()?),
-        _ => None,
+    let origin = &mir.function(function)?.origin;
+    if matches!(origin, HirOrigin::ClassConstructor { .. }) {
+        declared_local_type(locals, dest)
+    } else if matches!(origin, HirOrigin::ClassMethod { .. }) {
+        stored_type(mir, locals, args.first()?.place()?)
+    } else {
+        None
     }
 }
 
@@ -1808,13 +1811,13 @@ pub(crate) fn for_each_operand_flow(
                     // container they write (see above).
                     smelt_mir::Callee::Builtin(_) | smelt_mir::Callee::Op(..) => (args, Vec::new()),
                 };
-                let owner = match callee {
-                    smelt_mir::Callee::Static(function, _) => {
-                        called_instance(mir, locals, *function, args, *dest)
-                            .map_or(SlotOwner::Declaration, |ty| SlotOwner::Instance(strip(ty)))
-                    }
-                    _ => SlotOwner::Declaration,
+                let instance = if let smelt_mir::Callee::Static(function, _) = callee {
+                    called_instance(mir, locals, *function, args, *dest)
+                } else {
+                    None
                 };
+                let owner =
+                    instance.map_or(SlotOwner::Declaration, |ty| SlotOwner::Instance(strip(ty)));
                 for (operand, slot) in handed.iter().zip(params) {
                     hand(operand, slot, owner);
                 }

@@ -390,9 +390,10 @@ impl FunctionEmitter<'_> {
             return Ok(Conversion::Host(HostStep::HeaderList));
         }
         if let Some(step) = self.optional_step(source, target, scope)? {
-            return Ok(match step {
-                OptionalStep::Same => Conversion::Same,
-                _ => Conversion::Optional(step),
+            return Ok(if step == OptionalStep::Same {
+                Conversion::Same
+            } else {
+                Conversion::Optional(step)
             });
         }
         if let Some(step) = self.cross_container_step(source, target, scope)? {

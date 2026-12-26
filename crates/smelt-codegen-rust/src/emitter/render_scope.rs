@@ -106,14 +106,6 @@ impl RenderScope {
     /// The correct scope for a value that crosses into a position whose Rust
     /// item declares no generics — a hoisted module-level item, or a callee the
     /// crate-wide gate demoted to an erased signature.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the erased render position is exercised by the unit tests; production value \
-                      renders currently reach it through an empty ambient scope instead"
-        )
-    )]
     pub(crate) fn erased() -> Self {
         Self {
             scope: OwnedTypeParamScope::DeliberatelyErased,
