@@ -80,7 +80,7 @@ console.log(add(1, 2), add(3)(4));
     for body in [first.body, last.body] {
         let body = body.ok_or("a kept overload has a body")?;
         ensure!(
-            !smelt_hir::static_calls::body_mentions_erased(&ctx.krate, body),
+            !smelt_hir::static_calls::body_mentions_erased(&ctx.krate, body, None),
             "a kept overload body holds an erased value"
         );
     }

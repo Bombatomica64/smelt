@@ -57,7 +57,7 @@ impl ModuleBuilder<'_> {
         let Some(id) = &function.id else {
             return;
         };
-        if let Ok(signature) = self.overload_signature(function) {
+        if let Ok(signature) = self.overload_signature(function, None) {
             let name = id.name.as_str();
             self.functions.push_overload(name.to_owned(), signature);
             let declared = self.functions.overloads(name).cloned().unwrap_or_default();
@@ -66,9 +66,13 @@ impl ModuleBuilder<'_> {
     }
 
     /// Lower a TypeScript overload declaration into callable metadata.
+    ///
+    /// A function with a body may write no return type: `inferred_return` is
+    /// the one its body was found to have.
     pub(in crate::lowering) fn overload_signature(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
+        inferred_return: Option<smelt_hir::TypeId>,
     ) -> Result<OverloadSignature, SmeltError> {
         let mut type_params = self.push_function_type_parameter_scope(
             function.type_parameters.as_deref(),
@@ -131,6 +135,7 @@ impl ModuleBuilder<'_> {
                     .as_ref()
                     .map(|annotation| self.overload_return_types(annotation))
                     .transpose()?
+                    .or_else(|| inferred_return.map(|inferred| (inferred, None)))
                     .ok_or_else(|| {
                         SmeltError::unsupported(
                             self.span(function.span.start, function.span.end),
@@ -163,7 +168,6 @@ impl ModuleBuilder<'_> {
                         _ => None,
                     })
                     .collect(),
-                body: None,
                 bindings: Vec::new(),
             })
         })();

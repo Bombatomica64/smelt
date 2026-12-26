@@ -57,83 +57,74 @@ use std::collections::{HashMap, HashSet};
 
 use crate::OverloadSignature;
 use crate::lowering::ModuleBuilder;
-use oxc::ast::ast::{BindingPattern, Declaration, Program, Statement};
-use smelt_hir::static_calls::WantedInstance;
-use smelt_hir::{
-    BindingInstance, BodyId, ExprId, ExprKind, Function, FunctionType, Item, ItemId, Span, Symbol,
-    Type, TypeId, static_calls,
+use oxc::ast::ast::{BindingPattern, Declaration as Declared, Program, Statement};
+use smelt_hir::instances::{
+    Binder, CallSignature, Declaration, InstanceId, InstanceKey, Outcome, Unresolved,
 };
-use smelt_ts_model::SpanKey;
+use smelt_hir::{
+    BodyId, ExprId, ExprKind, Function, FunctionType, Item, ItemId, Span, Symbol, Type, TypeId,
+    static_calls,
+};
 
-/// What an instantiated body answers.
+/// How to lower a requested instance (`smelt_hir::instances`).
 #[derive(Clone)]
-pub(in crate::lowering) enum Answers {
-    /// Every call of overload number `0`, at the overload's own signature.
-    Overload(usize),
-    /// These calls (path and span), at the signature the checker gave them.
-    Calls(Vec<(String, SpanKey)>),
-}
-
-/// A body dropped for want of instances of generic functions at bindings
-/// (`static_calls`, "return demand"), lowered again once they exist.
-pub(in crate::lowering) struct WaitingInstance {
+pub(in crate::lowering) struct RequestedBody {
     /// The function it instantiates.
     function: String,
     /// Its item name.
     name: String,
     /// The signature it is lowered at.
     signature: OverloadSignature,
-    /// What it answers.
-    answers: Answers,
-    /// The instances it wants.
-    instances: Vec<WantedInstance>,
+    /// What the signature claims and the body returns more than, and the type
+    /// that holds both, where a caught value is the reason.
+    kept: Option<(TypeId, TypeId)>,
 }
 
-/// How many times the bodies waiting for instances are lowered again: an
-/// instance may itself wait for another.
-const INSTANCE_ROUNDS: usize = 4;
+/// An instance to lower, and how.
+type Requested = (InstanceId, RequestedBody);
 
 impl ModuleBuilder<'_> {
-    /// Instantiate the implementation `function` (`name_text`) at its overloads
-    /// and its calls, or a generic `function` whose Rust definition cannot
-    /// carry its type parameters at its calls (see the module docs).
+    /// Instantiate the implementation `function` (`name_text`), the function
+    /// `item`, at its overloads and its calls, or a generic `function` whose
+    /// Rust definition cannot carry its type parameters at its calls (see the
+    /// module docs).
     pub(in crate::lowering) fn lower_overload_bodies(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
         name_text: &str,
-        implementation: &Function,
+        (item, implementation): (ItemId, &Function),
     ) {
         let overloads = self.functions.overloads(name_text).cloned();
         let Some(overloads) = overloads.filter(|list| !list.is_empty()) else {
-            self.lower_generic_instances(function, name_text, implementation);
+            self.lower_generic_instances(function, name_text, (item, implementation));
             return;
         };
         if !self.implementation_takes_overload_bodies(function, implementation) {
             return;
         }
-        let own = overloads
-            .iter()
-            .enumerate()
-            .filter(|(_, overload)| {
-                overload.rest.is_none()
-                    && overload.required_params == Some(overload.params.len())
-                    && overload.deferred_return.is_none()
-            })
-            .map(|(index, overload)| (overload.clone(), Answers::Overload(index)))
-            .collect();
+        self.declare_instances_of(function, (item, implementation));
         let recursive = self.calls_itself(function, &overloads);
-        let own = Self::named(name_text, own);
-        self.lower_instances(function, name_text, own, recursive);
-        let bodiless: Vec<_> = self
-            .functions
-            .overloads(name_text)
-            .cloned()
-            .unwrap_or_default()
+        let mut requested = Vec::new();
+        for (index, overload) in overloads.iter().enumerate() {
+            let takes_body = overload.rest.is_none()
+                && overload.required_params == Some(overload.params.len())
+                && overload.deferred_return.is_none();
+            if takes_body {
+                let name = format!("{name_text}_overload_{index}");
+                requested.extend(self.request_body(item, (name_text, name), overload));
+            }
+        }
+        self.lower_instances(function, requested, recursive);
+        let bodiless: Vec<_> = overloads
             .into_iter()
-            .filter(|overload| overload.body.is_none())
+            .filter(|overload| {
+                let key = self.instance_key(item, overload);
+                key.and_then(|key| self.ctx.krate.instances.body(&key))
+                    .is_none()
+            })
             .collect();
-        let wanted = Self::named(name_text, self.instances_at_calls(&bodiless));
-        self.lower_instances(function, name_text, wanted, recursive);
+        let requested = self.requests_of_calls(item, name_text, &bodiless);
+        self.lower_instances(function, requested, recursive);
     }
 
     /// Instantiate the generic `function` (`name_text`), lowered as
@@ -147,12 +138,21 @@ impl ModuleBuilder<'_> {
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
         name_text: &str,
-        implementation: &Function,
+        (item, implementation): (ItemId, &Function),
     ) {
+        if std::env::var_os("SMELT_C_TRACE").is_some() {
+            eprintln!(
+                "CTRACE {name_text} params {} takes {} holds {}",
+                implementation.type_params.len(),
+                Self::takes_instances(function),
+                self.holds_its_types(implementation)
+            );
+        }
         if implementation.type_params.is_empty() || !Self::takes_instances(function) {
             return;
         }
-        let spelled = ParameterTypeNames::of(function);
+        self.declare_instances_of(function, (item, implementation));
+        let spelled = TypeNames::of_parameters(function);
         let return_only: Vec<Span> = function
             .type_parameters
             .iter()
@@ -160,121 +160,216 @@ impl ModuleBuilder<'_> {
             .filter(|param| !spelled.contains(param.name.name.as_str()))
             .map(|param| self.span(param.span.start, param.span.end))
             .collect();
-        if self.type_params_named_at_each_call(implementation, &return_only) {
+        if self.type_params_named_at_each_call(implementation, &return_only)
+            && self.holds_its_types(implementation)
+        {
             return;
         }
-        let Ok(own) = self.overload_signature(function) else {
+        let Ok(own) = self.overload_signature(function, Some(implementation.return_ty)) else {
             return;
         };
+        self.ctx.generic_signatures.insert(item, own.clone());
         let own = [own];
         let recursive = self.calls_itself(function, &own);
-        let wanted = Self::named(name_text, self.instances_at_calls(&own));
-        self.lower_instances(function, name_text, wanted, recursive);
+        let requested = self.requests_of_calls(item, name_text, &own);
+        self.lower_instances(function, requested, recursive);
     }
 
-    /// Each body of `wanted` under its item name: `{f}_overload_{i}` for
-    /// overload `i`, `{f}_at_{n}` for the `n`th set of calls.
-    fn named(
-        name_text: &str,
-        wanted: Vec<(OverloadSignature, Answers)>,
-    ) -> Vec<(String, OverloadSignature, Answers)> {
-        wanted
-            .into_iter()
-            .enumerate()
-            .map(|(index, (signature, answers))| {
-                let name = match &answers {
-                    Answers::Overload(overload) => format!("{name_text}_overload_{overload}"),
-                    Answers::Calls(_) => format!("{name_text}_at_{index}"),
-                };
-                (name, signature, answers)
-            })
-            .collect()
-    }
-
-    /// One signature per distinct instantiation the checker resolved a call
-    /// of one of `signatures` to, with the calls it answers.
-    fn instances_at_calls(
+    /// Tell the registry that `function`, lowered as `implementation`, the
+    /// function `item`, can be lowered at other types.
+    fn declare_instances_of(
         &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+        (item, implementation): (ItemId, &Function),
+    ) {
+        let named = TypeNames::of_body(function);
+        let read: HashSet<Symbol> = function
+            .type_parameters
+            .iter()
+            .flat_map(|declaration| &declaration.params)
+            .filter(|param| named.contains(param.name.name.as_str()))
+            .map(|param| self.intern_declared_type_param(param))
+            .collect();
+        self.ctx.krate.instances.declare(Declaration {
+            item,
+            binders: implementation
+                .type_params
+                .iter()
+                .map(|param| Binder {
+                    name: param.name,
+                    is_read: read.contains(&param.name),
+                })
+                .collect(),
+            signature: CallSignature {
+                params: implementation.params.iter().map(|param| param.ty).collect(),
+                rest: implementation.rest,
+                required_params: implementation.required_params,
+                return_ty: implementation.return_ty,
+            },
+        });
+    }
+
+    /// What asks for `item` as `signature` says; `None` when it can have no
+    /// instance.
+    fn instance_key(&self, item: ItemId, signature: &OverloadSignature) -> Option<InstanceKey> {
+        let asked = CallSignature {
+            params: signature.params.clone(),
+            rest: signature.rest,
+            required_params: signature.required_params,
+            return_ty: signature.return_ty,
+        };
+        let krate = &self.ctx.krate;
+        krate
+            .instances
+            .key(&krate.types, item, &signature.bindings, &asked)
+    }
+
+    /// Ask for the body of `item`, the function `function`, at `signature`,
+    /// under `name`; `None` when it was asked for before.
+    fn request_body(
+        &mut self,
+        item: ItemId,
+        (function, name): (&str, String),
+        signature: &OverloadSignature,
+    ) -> Option<Requested> {
+        let key = self.instance_key(item, signature)?;
+        if self.ctx.krate.instances.find(&key).is_some() {
+            return None;
+        }
+        let id = self.ctx.krate.request_instance(key, None);
+        let body = RequestedBody {
+            function: function.to_owned(),
+            name,
+            signature: signature.clone(),
+            kept: None,
+        };
+        Some((id, body))
+    }
+
+    /// Ask for the body of `item` (`name_text`) at each signature the checker
+    /// resolved a call of one of `signatures` to.
+    fn requests_of_calls(
+        &mut self,
+        item: ItemId,
+        name_text: &str,
         signatures: &[OverloadSignature],
-    ) -> Vec<(OverloadSignature, Answers)> {
+    ) -> Vec<Requested> {
         let Some(facts) = self.ts_facts else {
             return Vec::new();
         };
-        let mut wanted: Vec<(OverloadSignature, Vec<(String, SpanKey)>)> = Vec::new();
+        let mut requested: Vec<Requested> = Vec::new();
         for declared in signatures {
+            if std::env::var_os("SMELT_C_TRACE").is_some() {
+                eprintln!(
+                    "CTRACE {name_text} calls {} declared {:?}",
+                    facts.calls_of_overload(&declared.declared_at).len(),
+                    declared
+                );
+            }
             for (path, span, call) in facts.calls_of_overload(&declared.declared_at) {
-                let Some(signature) = self.overload_at_call(
-                    declared,
-                    call,
-                    facts.instantiation(path, span.0, span.1),
-                ) else {
+                let instance = facts.instantiation(path, span.0, span.1);
+                let Some(signature) = self.overload_at_call(declared, call, instance) else {
+                    if std::env::var_os("SMELT_C_TRACE").is_some() {
+                        eprintln!(
+                            "CTRACE {name_text} no signature at {path} {span:?}: {:?} args {:?}",
+                            call.signature, call.arguments
+                        );
+                    }
                     continue;
                 };
-                let site = (path.to_owned(), span);
-                match wanted.iter_mut().find(|(known, _)| {
-                    known.params == signature.params && known.return_ty == signature.return_ty
-                }) {
-                    Some((_, sites)) => sites.push(site),
-                    None => wanted.push((signature, vec![site])),
+                let name = format!("{name_text}_at_{}", requested.len());
+                if std::env::var_os("SMELT_C_TRACE").is_some() {
+                    eprintln!(
+                        "CTRACE {name_text} key {:?} for {:?}",
+                        self.instance_key(item, &signature),
+                        signature
+                    );
+                }
+                requested.extend(self.request_body(item, (name_text, name), &signature));
+                if let Some(key) = self.instance_key(item, &signature) {
+                    self.ctx.probe_sites.insert((path.to_owned(), span), key);
                 }
             }
         }
-        wanted
-            .into_iter()
-            .map(|(signature, sites)| (signature, Answers::Calls(sites)))
-            .collect()
+        requested
     }
 
-    /// Lower one body per signature of `wanted` and have it answer its calls.
+    /// The body a call of `item` reaches: the one at the signature of the
+    /// overload it resolves to, or at what the checker instantiated that (or
+    /// the function's own signature) as there.
+    pub(in crate::lowering) fn instance_called(
+        &mut self,
+        item: ItemId,
+        overload: Option<&OverloadSignature>,
+        call: oxc::span::Span,
+    ) -> Option<ItemId> {
+        let declared = overload
+            .cloned()
+            .or_else(|| self.ctx.generic_signatures.get(&item).cloned())?;
+        let own = self.instance_key(item, &declared)?;
+        if let Some(body) = self.ctx.krate.instances.body(&own) {
+            return Some(body);
+        }
+        let facts = self.ts_facts?;
+        let resolved = facts.overload_call(&self.path, call.start, call.end)?;
+        let instance = facts.instantiation(&self.path, call.start, call.end);
+        let signature = self.overload_at_call(&declared, resolved, instance);
+        let key = signature.and_then(|signature| self.instance_key(item, &signature));
+        let old = self
+            .ctx
+            .probe_sites
+            .get(&(self.path.clone(), (call.start, call.end)));
+        if old != key.as_ref() {
+            eprintln!(
+                "KEYDIFF {} {:?} old {:?} new {:?}",
+                self.path,
+                call,
+                old.map(|k| (k, self.ctx.krate.instances.body(k))),
+                key
+            );
+        }
+        self.ctx.krate.instances.body(&key?)
+    }
+
+    /// Lower the body of each instance of `requested`.
     ///
     /// A function that calls itself is lowered again once every body has an
     /// item, so a recursive call reaches the body of its own signature; and
     /// again whenever one is dropped, because the others may have called it.
     ///
-    /// A body dropped because a call it returns would reach a generic
-    /// function of this module at a binding no instance exists for yet
-    /// (`static_calls`, "return demand") waits for that instance
-    /// ([`Self::lower_waiting_instances`]).
+    /// A body dropped because a call it returns would reach an instance of a
+    /// generic function that is not lowered yet (`static_calls`, "return
+    /// demand") waits for that instance ([`Self::lower_waiting_instances`]).
     fn lower_instances(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
-        name_text: &str,
-        wanted: Vec<(String, OverloadSignature, Answers)>,
+        requested: Vec<Requested>,
         recursive: bool,
     ) {
         let mut kept = Vec::new();
-        for (name, mut signature, answers) in wanted {
-            let Some((mut lowered, mut instances)) =
-                self.lower_instance(function, &name, &signature)
-            else {
-                continue;
-            };
-            if let Some(returned) = self.return_it_keeps(&lowered) {
-                signature.return_ty = returned;
-                let Some(widened) = self.lower_instance(function, &name, &signature) else {
+        for (id, mut body) in requested {
+            let lowered = self.lower_requested(function, &mut body);
+            let outcome = match lowered {
+                Some((lowered, _)) if self.settles(&lowered, body.kept) || recursive => {
+                    let item = self.ctx.krate.push_item(Item::Function(lowered));
+                    kept.push((id, body, item));
+                    Outcome::Body(item)
+                }
+                Some((_, wanted)) if !wanted.is_empty() => {
+                    self.wait_for(id, body, wanted);
                     continue;
-                };
-                (lowered, instances) = widened;
-            }
-            if self.settles(&lowered) || recursive {
-                let item = self.ctx.krate.push_item(Item::Function(lowered));
-                self.answer(name_text, &answers, Some(item));
-                kept.push((name, signature, answers, item));
-            } else if !instances.is_empty() {
-                self.waiting_instances.push(WaitingInstance {
-                    function: name_text.to_owned(),
-                    name,
-                    signature,
-                    answers,
-                    instances,
-                });
-            }
+                }
+                _ => Outcome::Unresolved(Unresolved::DoesNotSettle),
+            };
+            self.ctx.krate.instances.settle(id, outcome);
         }
         let mut again = recursive;
         while std::mem::take(&mut again) {
-            for (name, signature, answers, item) in std::mem::take(&mut kept) {
-                let lowered = self.lower_instance(function, &name, &signature);
-                if let Some((lowered, _)) = lowered.filter(|(lowered, _)| self.settles(lowered)) {
+            for (id, body, item) in std::mem::take(&mut kept) {
+                let lowered = self.lower_instance(function, &body);
+                if let Some((lowered, _)) =
+                    lowered.filter(|(lowered, _)| self.settles(lowered, body.kept))
+                {
                     if let Some(slot) = self
                         .ctx
                         .krate
@@ -283,15 +378,44 @@ impl ModuleBuilder<'_> {
                     {
                         *slot = Item::Function(lowered);
                     }
-                    kept.push((name, signature, answers, item));
+                    kept.push((id, body, item));
                 } else {
-                    self.answer(name_text, &answers, None);
-                    again = true;
+                    let dropped = Outcome::Unresolved(Unresolved::DoesNotSettle);
+                    again |= self.ctx.krate.instances.settle(id, dropped);
                 }
             }
         }
         self.overload_body_items
-            .extend(kept.into_iter().map(|(_, _, _, item)| item));
+            .extend(kept.into_iter().map(|(_, _, item)| item));
+    }
+
+    /// `body` lowered, at the return it keeps where its signature claims less
+    /// ([`Self::return_it_keeps`]).
+    fn lower_requested(
+        &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+        body: &mut RequestedBody,
+    ) -> Option<(Function, Vec<InstanceKey>)> {
+        let lowered = self.lower_instance(function, body)?;
+        let Some(returned) = self.return_it_keeps(&lowered.0) else {
+            return Some(lowered);
+        };
+        if self.type_holds_erased_part(returned) {
+            body.kept = Some(self.innermost_returns(body.signature.return_ty, returned));
+        }
+        body.signature.return_ty = returned;
+        self.lower_instance(function, body)
+    }
+
+    /// Leave the instance `id`, lowered as `body`, until those of `wanted` are
+    /// settled.
+    fn wait_for(&mut self, id: InstanceId, body: RequestedBody, wanted: Vec<InstanceKey>) {
+        let wanted: Vec<_> = wanted
+            .into_iter()
+            .map(|key| self.ctx.krate.request_instance(key, Some(id)))
+            .collect();
+        self.ctx.krate.instances.wait(id, wanted);
+        self.waiting_instances.insert(id, body);
     }
 
     /// Lower the generic functions of this module at the bindings the bodies
@@ -306,58 +430,57 @@ impl ModuleBuilder<'_> {
     /// Rust cannot infer `S`, so a port writes `partitionImplementation` at
     /// that binding, and the body calls it there.
     pub(in crate::lowering) fn lower_waiting_instances(&mut self, program: &Program<'_>) {
-        for _ in 0..INSTANCE_ROUNDS {
-            let waiting = std::mem::take(&mut self.waiting_instances);
-            let mut available = false;
-            for (generic, binding) in waiting.iter().flat_map(|body| body.instances.clone()) {
-                available |= self.lower_binding_instance(program, generic, binding);
+        // Another module's functions are lowered already.
+        let own: HashSet<ItemId> = self.items.values().copied().collect();
+        loop {
+            let foreign = |key: &InstanceKey| !own.contains(&key.declaration());
+            for id in self.ctx.krate.instances.pending(foreign) {
+                let closed = Outcome::Unresolved(Unresolved::ModuleIsLowered);
+                self.ctx.krate.instances.settle(id, closed);
             }
-            if !available {
-                return;
+            let Some(id) = self.ctx.krate.instances.next_ready(|_| true) else {
+                break;
+            };
+            let requested = self
+                .waiting_instances
+                .remove(&id)
+                .or_else(|| self.body_at_binding(program, id));
+            let function = requested
+                .as_ref()
+                .and_then(|body| module_function(program, &body.function));
+            match (requested, function) {
+                (Some(body), Some(function)) => {
+                    self.lower_instances(function, vec![(id, body)], false);
+                }
+                _ => {
+                    let dropped = Outcome::Unresolved(Unresolved::DoesNotSettle);
+                    self.ctx.krate.instances.settle(id, dropped);
+                }
             }
-            for body in waiting {
-                let Some(function) = module_function(program, &body.function) else {
-                    continue;
-                };
-                let wanted = vec![(body.name, body.signature, body.answers)];
-                self.lower_instances(function, &body.function, wanted, false);
-            }
+        }
+        // Those left wait for each other.
+        for id in self.ctx.krate.instances.pending(|_| true) {
+            let dropped = Outcome::Unresolved(Unresolved::DoesNotSettle);
+            self.ctx.krate.instances.settle(id, dropped);
         }
         self.waiting_instances.clear();
     }
 
-    /// Whether the generic function `generic` of this module has an instance
-    /// at `binding`, lowering it there when it has none yet; `false` when it
-    /// does not settle there.
-    fn lower_binding_instance(
-        &mut self,
-        program: &Program<'_>,
-        generic: ItemId,
-        binding: Vec<(Symbol, TypeId)>,
-    ) -> bool {
-        let known = &self.ctx.krate.binding_instances;
-        if known
-            .iter()
-            .any(|known| known.generic == generic && known.binding == binding)
-        {
-            return true;
-        }
-        let count = known
-            .iter()
-            .filter(|known| known.generic == generic)
-            .count();
-        let Some((name, function)) = self
+    /// How to lower `id`, an instance only a binding asks for.
+    fn body_at_binding(&mut self, program: &Program<'_>, id: InstanceId) -> Option<RequestedBody> {
+        let key = self.ctx.krate.instances.key_of(id)?.clone();
+        let generic = key.declaration();
+        let (name, function) = self
             .items
             .iter()
             .filter(|(_, item)| **item == generic)
-            .find_map(|(name, _)| Some((name.clone(), module_function(program, name)?)))
-        else {
-            return false;
+            .find_map(|(name, _)| Some((name.clone(), module_function(program, name)?)))?;
+        let inferred = match self.ctx.krate.items.get(usize::try_from(generic.0).ok()?) {
+            Some(Item::Function(function)) => Some(function.return_ty),
+            _ => None,
         };
-        let Ok(mut signature) = self.overload_signature(function) else {
-            return false;
-        };
-        let substitution = binding.iter().copied().collect::<HashMap<_, _>>();
+        let mut signature = self.overload_signature(function, inferred).ok()?;
+        let substitution = key.binding().iter().copied().collect::<HashMap<_, _>>();
         signature.params = signature
             .params
             .iter()
@@ -365,50 +488,18 @@ impl ModuleBuilder<'_> {
             .collect();
         signature.return_ty = self.substitute_type_params(signature.return_ty, &substitution);
         signature.type_params = Vec::new();
-        signature.bindings.clone_from(&binding);
-        let instance_name = format!("{name}_bound_{count}");
-        let Some((lowered, _)) = self.lower_instance(function, &instance_name, &signature) else {
-            return false;
-        };
-        if !self.settles(&lowered) {
-            return false;
-        }
-        let instance = self.ctx.krate.push_item(Item::Function(lowered));
-        self.overload_body_items.push(instance);
-        self.ctx.krate.binding_instances.push(BindingInstance {
-            generic,
-            binding,
-            instance,
-        });
-        true
-    }
-
-    /// Have the calls of `answers` reach `item`, or the implementation.
-    fn answer(&mut self, name_text: &str, answers: &Answers, item: Option<ItemId>) {
-        match answers {
-            Answers::Overload(index) => {
-                let mut overloads = self
-                    .functions
-                    .overloads(name_text)
-                    .cloned()
-                    .unwrap_or_default();
-                if let Some(overload) = overloads.get_mut(*index) {
-                    overload.body = item;
-                }
-                self.functions
-                    .set_overloads(name_text.to_owned(), overloads.clone());
-                let key = self.export_key(name_text);
-                self.ctx.overloads.write().insert(key, overloads);
-            }
-            Answers::Calls(sites) => {
-                for site in sites {
-                    match item {
-                        Some(item) => self.ctx.call_instances.insert(site.clone(), item),
-                        None => self.ctx.call_instances.remove(site),
-                    };
-                }
-            }
-        }
+        signature.bindings = key.binding().to_vec();
+        let instances = &self.ctx.krate.instances;
+        let count = instances
+            .bodies_of(generic)
+            .filter(|(known, _)| known.is_as_declared())
+            .count();
+        Some(RequestedBody {
+            name: format!("{name}_bound_{count}"),
+            function: name,
+            signature,
+            kept: None,
+        })
     }
 
     /// Whether the body of `function` calls itself through one of `signatures`.
@@ -428,23 +519,30 @@ impl ModuleBuilder<'_> {
             })
     }
 
-    /// The implementation lowered at `signature` under `name`, with its
+    /// The implementation lowered as `body` says, with its
     /// statically settling calls rewritten (`smelt_hir::static_calls`), and
     /// the instances of generic functions its returned calls would reach had
     /// they existed; `None` when it does not lower there.
     fn lower_instance(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
-        name: &str,
-        signature: &OverloadSignature,
-    ) -> Option<(Function, Vec<WantedInstance>)> {
+        body: &RequestedBody,
+    ) -> Option<(Function, Vec<InstanceKey>)> {
+        let (name, signature) = (&body.name, &body.signature);
         let erasures = self.ctx.krate.erasures.len();
         self.push_instance_scope(function, signature);
+        self.kept_return = body.kept;
         let lowered = self.lower_function_declaration(function, name, Some(signature));
+        self.kept_return = None;
         self.pop_type_parameter_scope();
         // A kept body holds no erased value, so what lowering it recorded
         // erased is not in the program.
         self.ctx.krate.erasures.truncate(erasures);
+        if let Err(error) = &lowered
+            && std::env::var_os("SMELT_C_TRACE").is_some()
+        {
+            eprintln!("CTRACE {name} does not lower: {error:?}");
+        }
         let lowered = lowered.ok()?.function;
         let (_, wanted) = static_calls::specialize_calls_in(
             &mut self.ctx.krate,
@@ -505,10 +603,57 @@ impl ModuleBuilder<'_> {
         let breaks = produced
             .iter()
             .any(|ty| !self.type_accepts_all_of(claim, *ty));
-        if !breaks || produced.iter().any(|ty| self.type_holds_erased_part(*ty)) {
+        if !breaks || self.produces_erased(claim, body) {
             return None;
         }
+        if std::env::var_os("SMELT_C_TRACE").is_some() {
+            let w = self.widened(claim, &produced);
+            eprintln!(
+                "CTRACE keeps claim {claim:?} {} produced {:?} -> {w:?} {}",
+                self.c_trace(claim),
+                produced
+                    .iter()
+                    .map(|t| self.c_trace(*t))
+                    .collect::<Vec<_>>(),
+                self.c_trace(w)
+            );
+        }
         Some(self.widened(claim, &produced))
+    }
+
+    /// Whether `body`, claimed to return `claim`, produces an erased value
+    /// other than one it caught ([`static_calls::erased_only_as_caught`]).
+    fn produces_erased(&mut self, claim: TypeId, body: BodyId) -> bool {
+        let claimed = match self.ctx.krate.types.get(claim) {
+            Some(Type::Function(claimed)) => Some(claimed.return_ty),
+            _ => None,
+        };
+        static_calls::produced_values(&self.ctx.krate, body)
+            .into_iter()
+            .any(|expr| {
+                let closure = self.expr_in(body, expr).and_then(|node| match &node.kind {
+                    ExprKind::Closure(closure) => Some(closure.body),
+                    _ => None,
+                });
+                if let (Some(claimed), Some(closure)) = (claimed, closure) {
+                    return self.produces_erased(claimed, closure);
+                }
+                self.value_type(body, expr)
+                    .is_none_or(|ty| self.type_holds_erased_part(ty))
+                    && !static_calls::erased_only_as_caught(&self.ctx.krate, body, expr)
+            })
+    }
+
+    /// `claim` and `kept`, or what the functions they are return, however far.
+    fn innermost_returns(&self, claim: TypeId, kept: TypeId) -> (TypeId, TypeId) {
+        let mut returns = (claim, kept);
+        while let (Some(Type::Function(claimed)), Some(Type::Function(widened))) = (
+            self.ctx.krate.types.get(returns.0),
+            self.ctx.krate.types.get(returns.1),
+        ) {
+            returns = (claimed.return_ty, widened.return_ty);
+        }
+        returns
     }
 
     /// `claim` widened to hold each of `produced`: a callable claim, when
@@ -532,7 +677,22 @@ impl ModuleBuilder<'_> {
                 }));
             }
         }
-        self.union_of_member_types(&[&[claim][..], produced].concat())
+        // An arm another holds all of says nothing (`[Error, undefined]` next
+        // to `[unknown, undefined]`).
+        let arms = match self.ctx.krate.types.get(claim) {
+            Some(Type::Union(arms)) => arms.clone(),
+            _ => vec![claim],
+        };
+        let arms: Vec<TypeId> = arms
+            .into_iter()
+            .filter(|arm| {
+                !produced
+                    .iter()
+                    .any(|ty| ty != arm && self.type_accepts_all_of(*ty, *arm))
+            })
+            .chain(produced.iter().copied())
+            .collect();
+        self.union_of_member_types(&arms)
     }
 
     /// The types of what `body` produces ([`static_calls::produced_values`])
@@ -586,14 +746,17 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type of the value `expr` of `body` holds: its own, except that a
-    /// tuple literal, typed at the tuple it was asked for, holds what its
-    /// elements hold (`[0, left]` asked for as `[bigint, bigint]` holds a
-    /// number first).
+    /// tuple literal, typed at the tuple it was asked for, or at a union of
+    /// tuples, holds what its elements hold (`[0, left]` asked for as
+    /// `[bigint, bigint]` holds a number first).
     fn value_type(&mut self, body: BodyId, expr: ExprId) -> Option<TypeId> {
         let node = self.expr_in(body, expr)?;
         let (ty, kind) = (node.ty, node.kind.clone());
-        let ExprKind::TupleLit(elements) = kind else {
-            return Some(ty);
+        let is_union = matches!(self.ctx.krate.types.get(ty), Some(Type::Union(_)));
+        let elements = match kind {
+            ExprKind::TupleLit(elements) => elements,
+            ExprKind::ListLit(elements) if is_union => elements,
+            _ => return Some(ty),
         };
         let held = elements
             .iter()
@@ -655,16 +818,37 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Whether the generic `function` as lowered has the types its source
+    /// states: nothing in its signature is erased, and it returns and stores
+    /// what its types say.
+    ///
+    /// `tryit<Return>(func: () => Return): Return extends Promise<any> ? ... :
+    /// ...` does not, as its return is a type only at a binding.
+    fn holds_its_types(&mut self, function: &Function) -> bool {
+        let slots = function.params.iter().map(|param| param.ty);
+        !slots.chain([function.return_ty]).any(|ty| {
+            self.type_holds_erased_part(ty) || self.names_foreign_type_param(ty, function)
+        }) && function.body.is_none_or(|body| {
+            self.produced_types(function.return_ty, body)
+                .into_iter()
+                .all(|ty| self.type_accepts_all_of(function.return_ty, ty))
+                && self.stores_only_accepted(body)
+        })
+    }
+
     /// Whether `instance` is kept: it holds no erased value, and it returns
     /// what its signature says. The body of one that is not is emptied.
-    fn settles(&mut self, instance: &Function) -> bool {
+    fn settles(&mut self, instance: &Function, caught: Option<(TypeId, TypeId)>) -> bool {
         let Some(id) = instance.body else {
             return false;
         };
+        // The type of a return that holds what the body caught.
+        let admitted = caught.map(|(_, kept)| kept);
         let slots = instance.params.iter().map(|param| param.ty);
         let erased = slots.chain([instance.return_ty]).any(|ty| {
-            self.type_holds_erased_part(ty) || self.names_foreign_type_param(ty, instance)
-        }) || static_calls::body_mentions_erased(&self.ctx.krate, id);
+            self.holds_erased_part_beside(ty, admitted)
+                || self.names_foreign_type_param(ty, instance)
+        }) || static_calls::body_mentions_erased(&self.ctx.krate, id, admitted);
         let kept = !erased
             && self
                 .produced_types(instance.return_ty, id)
@@ -673,6 +857,57 @@ impl ModuleBuilder<'_> {
             && self.stores_only_accepted(id)
             && self.asserts_only_related(id)
             && self.type_params_inferable_from_arguments(instance);
+        if !kept && std::env::var_os("SMELT_C_TRACE").is_some() {
+            let produced = self.produced_types(instance.return_ty, id);
+            let stores = self.stores_only_accepted(id);
+            let mut ids = vec![id];
+            while let Some(id) = ids.pop() {
+                let body = self.ctx.krate.bodies[id.0 as usize].clone();
+                for (i, local) in body.locals.iter().enumerate() {
+                    if self.type_holds_erased_part(local.ty) {
+                        eprintln!(
+                            "  B{} local {i} {:?} {}",
+                            id.0,
+                            self.ctx
+                                .krate
+                                .symbols
+                                .source(local.name.unwrap_or(instance.name)),
+                            self.c_trace(local.ty)
+                        );
+                    }
+                }
+                for (i, e) in body.exprs.iter().enumerate() {
+                    if let ExprKind::Closure(c) = &e.kind {
+                        ids.push(c.body);
+                    }
+                    if self.type_holds_erased_part(e.ty) {
+                        eprintln!("  B{} #{i} {} : {:?}", id.0, self.c_trace(e.ty), e.kind);
+                    }
+                }
+                eprintln!(
+                    "  B{} blocks {:?} stmts {:?}",
+                    id.0, body.blocks, body.stmts
+                );
+            }
+            eprintln!(
+                "CTRACE dropped {:?} erased {erased} body-erased {} stores {} asserts {} inferable {}\n  return {}\n  produced {:?}\n  params {:?}",
+                self.ctx.krate.symbols.source(instance.name),
+                static_calls::body_mentions_erased(&self.ctx.krate, id, admitted),
+                stores,
+                self.asserts_only_related(id),
+                self.type_params_inferable_from_arguments(instance),
+                self.c_trace(instance.return_ty),
+                produced
+                    .iter()
+                    .map(|ty| self.c_trace(*ty))
+                    .collect::<Vec<_>>(),
+                instance
+                    .params
+                    .iter()
+                    .map(|p| self.c_trace(p.ty))
+                    .collect::<Vec<_>>(),
+            );
+        }
         if !kept
             && let Some(slot) = self
                 .ctx
@@ -684,6 +919,21 @@ impl ModuleBuilder<'_> {
             slot.id = id;
         }
         kept
+    }
+
+    /// TEMPORARY.
+    fn c_trace(&self, ty: TypeId) -> String {
+        match self.ctx.krate.types.get(ty) {
+            Some(part) => {
+                let kids: Vec<_> = part.children().map(|c| self.c_trace(c)).collect();
+                let head: String = format!("{part:?}")
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric())
+                    .collect();
+                format!("{head}<{}>", kids.join(", "))
+            }
+            None => "?".into(),
+        }
     }
 
     /// Whether `ty` mentions a type parameter `instance` does not declare: the
@@ -702,6 +952,15 @@ impl ModuleBuilder<'_> {
     /// type name nothing in the program declares (a type-level computation such
     /// as `Merge<T, Source>`, which keeps its name and has no Rust type).
     pub(in crate::lowering) fn type_holds_erased_part(&self, ty: TypeId) -> bool {
+        self.holds_erased_part_beside(ty, None)
+    }
+
+    /// Whether `ty` holds a part that renders erased
+    /// ([`Self::type_holds_erased_part`]) anywhere but in the type `admitted`.
+    fn holds_erased_part_beside(&self, ty: TypeId, admitted: Option<TypeId>) -> bool {
+        if Some(ty) == admitted {
+            return false;
+        }
         match self.ctx.krate.types.get(ty) {
             Some(Type::Unknown | Type::Never) | None => true,
             Some(Type::Class { .. })
@@ -712,7 +971,7 @@ impl ModuleBuilder<'_> {
             }
             Some(other) => other
                 .children()
-                .any(|child| self.type_holds_erased_part(child)),
+                .any(|child| self.holds_erased_part_beside(child, admitted)),
         }
     }
 
@@ -895,7 +1154,7 @@ fn module_function<'p, 'a>(
         .filter_map(|statement| match statement {
             Statement::FunctionDeclaration(function) => Some(&**function),
             Statement::ExportDeclaration(export) => match &export.declaration {
-                Declaration::FunctionDeclaration(function) => Some(&**function),
+                Declared::FunctionDeclaration(function) => Some(&**function),
                 _ => None,
             },
             _ => None,
@@ -910,14 +1169,24 @@ fn module_function<'p, 'a>(
 /// `S`). A name an inner generic shadows still counts, which only keeps a
 /// function on the per-call ports.
 #[derive(Default)]
-struct ParameterTypeNames {
+struct TypeNames {
     /// The names found so far.
     names: HashSet<String>,
 }
 
-impl ParameterTypeNames {
+impl TypeNames {
+    /// The names the body of `function` spells.
+    fn of_body(function: &oxc::ast::ast::Function<'_>) -> HashSet<String> {
+        use oxc::ast_visit::Visit;
+        let mut collector = Self::default();
+        if let Some(body) = &function.body {
+            collector.visit_function_body(body);
+        }
+        collector.names
+    }
+
     /// The names `function`'s `this` and parameter annotations spell.
-    fn of(function: &oxc::ast::ast::Function<'_>) -> HashSet<String> {
+    fn of_parameters(function: &oxc::ast::ast::Function<'_>) -> HashSet<String> {
         use oxc::ast_visit::Visit;
         let mut collector = Self::default();
         if let Some(this_param) = &function.this_param {
@@ -928,7 +1197,7 @@ impl ParameterTypeNames {
     }
 }
 
-impl<'a> oxc::ast_visit::Visit<'a> for ParameterTypeNames {
+impl<'a> oxc::ast_visit::Visit<'a> for TypeNames {
     fn visit_ts_type_reference(&mut self, it: &oxc::ast::ast::TSTypeReference<'a>) {
         if let oxc::ast::ast::TSTypeName::IdentifierReference(name) = &it.type_name {
             self.names.insert(name.name.to_string());

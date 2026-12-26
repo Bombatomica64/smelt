@@ -133,10 +133,6 @@ pub struct OverloadSignature {
     pub is_async: bool,
     /// The source names of [`Self::params`], `None` for a destructured one.
     pub param_names: Vec<Option<String>>,
-    /// The implementation instantiated at this overload's own signature
-    /// (`decls/overload_bodies.rs`), which its calls reach. `None` until the
-    /// implementation is lowered, and for an overload it does not settle at.
-    pub body: Option<ItemId>,
     /// What each type parameter of the declaration stands for in a signature
     /// instantiated at a call (`overload_at_call`): the body lowered at it
     /// reads those names as these types. Empty for a declared signature.
@@ -554,9 +550,11 @@ pub struct HirCtx {
     pub enums: ExportTable<Rc<EnumFacts>>,
     /// Function overload signatures visible to later TypeScript modules.
     pub overloads: ExportTable<Vec<OverloadSignature>>,
-    /// The instantiated overload body each call (path and span) reaches, when
-    /// its overload has none at its own signature (`decls/overload_bodies.rs`).
-    pub call_instances: HashMap<(String, smelt_ts_model::SpanKey), ItemId>,
+    /// The declared signature of each generic function without overloads that is
+    /// lowered at its calls (`decls/overload_bodies.rs`).
+    pub generic_signatures: HashMap<ItemId, OverloadSignature>,
+    /// TEMPORARY
+    pub probe_sites: HashMap<(String, smelt_ts_model::SpanKey), smelt_hir::instances::InstanceKey>,
     /// Rest-parameter metadata visible to later TypeScript modules.
     pub function_rests: ExportTable<RestParam>,
     /// Functions whose source return contract is a JavaScript `Date` value.
@@ -918,7 +916,8 @@ impl HirCtx {
             const_collections: Published::default(),
             enums: Published::default(),
             overloads: Published::default(),
-            call_instances: HashMap::new(),
+            generic_signatures: HashMap::new(),
+            probe_sites: HashMap::new(),
             function_rests: Published::default(),
             date_returning_functions: HashSet::new(),
             type_alias_fields: Published::default(),

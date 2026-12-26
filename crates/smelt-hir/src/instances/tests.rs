@@ -41,10 +41,10 @@ fn key(
         .collect();
     let declaration = Declaration {
         item: ItemId(item),
-        binders: &binders,
-        signature: declared,
+        binders,
+        signature: declared.clone(),
     };
-    InstanceKey::new(types, declaration, binding, asked)
+    InstanceKey::new(types, &declaration, binding, Some(asked))
 }
 
 /// No record of these tests is one the compiler made.
@@ -153,13 +153,12 @@ fn a_parameter_nothing_names_makes_no_other_instance() {
     let text = types.intern(Type::String);
     let plain = signature(&[number], number);
     let at = |is_read: bool, bound: TypeId| {
-        let binders = [Binder { name: T, is_read }];
         let declaration = Declaration {
             item: ItemId(0),
-            binders: &binders,
-            signature: &plain,
+            binders: vec![Binder { name: T, is_read }],
+            signature: plain.clone(),
         };
-        InstanceKey::new(&types, declaration, &[(T, bound)], &plain)
+        InstanceKey::new(&types, &declaration, &[(T, bound)], Some(&plain))
     };
     assert_eq!(at(false, number), at(false, text));
     assert_ne!(at(true, number), at(true, text));

@@ -100,7 +100,12 @@ impl ModuleBuilder<'_> {
         }
         for name in overload.type_params.iter().map(|param| param.name) {
             if let Some(bound) = bindings.get(&name).copied() {
-                let bound = self.inferred_tuple_as_list(bound, false);
+                // The arguments a callback takes stay the tuple of them.
+                let bound = if self.ctx.argument_list_type_params.contains(&name) {
+                    bound
+                } else {
+                    self.inferred_tuple_as_list(bound, false)
+                };
                 if self.type_mentions_void(bound) {
                     return None;
                 }

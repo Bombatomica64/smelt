@@ -50,7 +50,7 @@ pub struct CallSignature {
 }
 
 /// A type parameter of a declaration, or of one that encloses it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Binder {
     /// The parameter.
     pub name: Symbol,
@@ -60,19 +60,19 @@ pub struct Binder {
 }
 
 /// A generic declaration, as its instances are asked for.
-#[derive(Debug, Clone, Copy)]
-pub struct Declaration<'a> {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Declaration {
     /// The declaration.
     pub item: ItemId,
     /// The type parameters in scope of its body, the outermost first.
-    pub binders: &'a [Binder],
+    pub binders: Vec<Binder>,
     /// The signature it declares.
-    pub signature: &'a CallSignature,
+    pub signature: CallSignature,
 }
 
 /// What makes two requests one instance.
 ///
-/// Built by [`InstanceKey::new`] only, which leaves out what makes no
+/// Built by [`Instances::key`] and [`Instances::key_at`] only, which leave out what makes no
 /// difference: a parameter nothing reads, and a signature that the binding
 /// already gives.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -87,13 +87,13 @@ pub struct InstanceKey {
 }
 
 impl InstanceKey {
-    /// The key of `declaration` at `binding`, called as `asked` says.
-    #[must_use]
-    pub fn new(
+    /// The key of `declaration` at `binding`, called as `asked` says, or as it
+    /// declares.
+    fn new(
         types: &TypeInterner,
-        declaration: Declaration<'_>,
+        declaration: &Declaration,
         binding: &[(Symbol, TypeId)],
-        asked: &CallSignature,
+        asked: Option<&CallSignature>,
     ) -> Self {
         let settled = |signature: &CallSignature| CallSignature {
             params: signature
@@ -108,7 +108,7 @@ impl InstanceKey {
             .iter()
             .map(|(name, ty)| (*name, types.settled(*ty)))
             .collect();
-        let declared = declaration.signature;
+        let declared = &declaration.signature;
         let slots = || declared.params.iter().chain([&declared.return_ty]);
         let binding = declaration
             .binders
@@ -118,17 +118,18 @@ impl InstanceKey {
             })
             .filter_map(|binder| Some((binder.name, *bound.get(&binder.name)?)))
             .collect();
-        let asked = settled(asked);
-        let is_declared = asked.rest == declared.rest
-            && asked.required_params == declared.required_params
-            && asked.params.len() == declared.params.len()
-            && slots()
-                .zip(asked.params.iter().chain([&asked.return_ty]))
-                .all(|(slot, ty)| is_instance(types, types.settled(*slot), &bound, *ty));
+        let is_declared = |asked: &CallSignature| {
+            asked.rest == declared.rest
+                && asked.required_params == declared.required_params
+                && asked.params.len() == declared.params.len()
+                && slots()
+                    .zip(asked.params.iter().chain([&asked.return_ty]))
+                    .all(|(slot, ty)| is_instance(types, types.settled(*slot), &bound, *ty))
+        };
         Self {
             declaration: declaration.item,
             binding,
-            asked: (!is_declared).then_some(asked),
+            asked: asked.map(settled).filter(|asked| !is_declared(asked)),
         }
     }
 
@@ -142,6 +143,12 @@ impl InstanceKey {
     #[must_use]
     pub fn binding(&self) -> &[(Symbol, TypeId)] {
         &self.binding
+    }
+
+    /// Whether it is called as the declaration says at [`Self::binding`].
+    #[must_use]
+    pub const fn is_as_declared(&self) -> bool {
+        self.asked.is_none()
     }
 
     /// The types that tell this instance from another of its declaration.
@@ -294,6 +301,8 @@ pub enum Unresolved {
     DoesNotSettle,
     /// The body asks for itself at ever larger types.
     ExpandingRecursion,
+    /// The module of the declaration was lowered before it was asked for.
+    ModuleIsLowered,
 }
 
 /// What a request came to.
@@ -326,36 +335,89 @@ struct Instance {
 
 /// Every instance of a program; see the module docs.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(from = "Vec<Instance>", into = "Vec<Instance>")]
+#[serde(from = "Stored", into = "Stored")]
 pub struct Instances {
+    /// The declarations that can have instances.
+    declared: HashMap<ItemId, Declaration>,
     /// The instances, in the order they were asked for.
     all: Vec<Instance>,
     /// Where each key is in `all`.
     by_key: HashMap<InstanceKey, InstanceId>,
 }
 
-impl From<Vec<Instance>> for Instances {
-    fn from(all: Vec<Instance>) -> Self {
-        let by_key = all
+/// [`Instances`] without what follows from the rest.
+#[derive(Serialize, Deserialize)]
+struct Stored {
+    /// The declarations, in the order of their items.
+    declared: Vec<Declaration>,
+    /// The instances, in the order they were asked for.
+    all: Vec<Instance>,
+}
+
+impl From<Stored> for Instances {
+    fn from(stored: Stored) -> Self {
+        let by_key = stored
+            .all
             .iter()
             .zip(0..)
             .map(|(instance, index)| (instance.key.clone(), InstanceId(index)))
             .collect();
-        Self { all, by_key }
+        let declared = stored.declared.into_iter();
+        Self {
+            declared: declared.map(|found| (found.item, found)).collect(),
+            all: stored.all,
+            by_key,
+        }
     }
 }
 
-impl From<Instances> for Vec<Instance> {
+impl From<Instances> for Stored {
     fn from(instances: Instances) -> Self {
-        instances.all
+        let mut declared: Vec<_> = instances.declared.into_values().collect();
+        declared.sort_by_key(|found| found.item.0);
+        Self {
+            declared,
+            all: instances.all,
+        }
     }
 }
 
 impl Instances {
-    /// Whether nothing was asked for.
+    /// Whether nothing can have an instance.
     #[must_use]
-    pub const fn is_empty(&self) -> bool {
-        self.all.is_empty()
+    pub fn is_empty(&self) -> bool {
+        self.declared.is_empty()
+    }
+
+    /// Say that `declaration` can be lowered at other types.
+    pub fn declare(&mut self, declaration: Declaration) {
+        self.declared.insert(declaration.item, declaration);
+    }
+
+    /// The key of `item` at `binding`, called as `asked` says; `None` when
+    /// `item` can have no instance.
+    #[must_use]
+    pub fn key(
+        &self,
+        types: &TypeInterner,
+        item: ItemId,
+        binding: &[(Symbol, TypeId)],
+        asked: &CallSignature,
+    ) -> Option<InstanceKey> {
+        let declaration = self.declared.get(&item)?;
+        Some(InstanceKey::new(types, declaration, binding, Some(asked)))
+    }
+
+    /// The key of `item` at `binding`, called as it declares.
+    #[must_use]
+    pub fn key_at(
+        &self,
+        types: &TypeInterner,
+        item: ItemId,
+        binding: &[(Symbol, TypeId)],
+    ) -> Option<InstanceKey> {
+        let declaration = self.declared.get(&item)?;
+        Some(InstanceKey::new(types, declaration, binding, None))
     }
 
     /// Ask for `key`, on behalf of the body lowered for `asked_by`. Asking
@@ -408,7 +470,7 @@ impl Instances {
 
     /// What `id` was asked for as.
     #[must_use]
-    pub fn key(&self, id: InstanceId) -> Option<&InstanceKey> {
+    pub fn key_of(&self, id: InstanceId) -> Option<&InstanceKey> {
         self.instance(id).map(|instance| &instance.key)
     }
 
@@ -473,12 +535,25 @@ impl Instances {
             .map(|(_, index)| InstanceId(index))
     }
 
-    /// The bodies lowered for `declaration`, in the order they were asked for.
-    pub fn bodies_of(&self, declaration: ItemId) -> impl Iterator<Item = ItemId> {
+    /// The pending instances `among` picks.
+    pub fn pending(&self, among: impl Fn(&InstanceKey) -> bool) -> Vec<InstanceId> {
+        self.all
+            .iter()
+            .zip(0..)
+            .filter(|(instance, _)| instance.outcome == Outcome::Pending && among(&instance.key))
+            .map(|(_, index)| InstanceId(index))
+            .collect()
+    }
+
+    /// The bodies lowered for `declaration`, in the order they were asked for,
+    /// with what each was asked for as.
+    pub fn bodies_of(&self, declaration: ItemId) -> impl Iterator<Item = (&InstanceKey, ItemId)> {
         self.all
             .iter()
             .filter_map(move |instance| match instance.outcome {
-                Outcome::Body(item) if instance.key.declaration == declaration => Some(item),
+                Outcome::Body(item) if instance.key.declaration == declaration => {
+                    Some((&instance.key, item))
+                }
                 Outcome::Pending | Outcome::Body(_) | Outcome::Unresolved(_) => None,
             })
     }

@@ -59,6 +59,8 @@ mod krate;
 pub mod op_field_types;
 /// The one table of operations HIR and MIR share.
 pub mod op_table;
+/// What a test of a value answers for every value of its type.
+pub mod type_tests;
 
 pub mod language_view;
 /// C3 method resolution order over class bases.
@@ -127,10 +129,10 @@ pub use item::{
     TypeAlias, TypeDecodeFacts, TypeParamDef, Visibility,
 };
 pub use krate::{
-    BindingInstance, CLASS_INDEX_STORE_FIELD, CONSOLE_ERROR_FORMAT_SYMBOL,
-    CONSOLE_ERROR_SPREAD_SYMBOL, CONSOLE_ERROR_SYMBOL, CONSOLE_ERROR_WRITE_SYMBOL,
-    CONSOLE_FORMAT_SYMBOL, CONSOLE_LOG_SYMBOL, CONSOLE_SPREAD_SYMBOL, CONSOLE_WRITE_SYMBOL, Crate,
-    Import, Language, Module, PANIC_THROW_SYMBOL, PlannedTest, SourceFile, TestPlan, TestScope,
+    CLASS_INDEX_STORE_FIELD, CONSOLE_ERROR_FORMAT_SYMBOL, CONSOLE_ERROR_SPREAD_SYMBOL,
+    CONSOLE_ERROR_SYMBOL, CONSOLE_ERROR_WRITE_SYMBOL, CONSOLE_FORMAT_SYMBOL, CONSOLE_LOG_SYMBOL,
+    CONSOLE_SPREAD_SYMBOL, CONSOLE_WRITE_SYMBOL, Crate, Import, Language, Module,
+    PANIC_THROW_SYMBOL, PlannedTest, SourceFile, TestPlan, TestScope,
 };
 pub use required_records::{collect_required_records, leads_back_to_itself};
 /// The stdlib element table, re-exported so MIR and codegen name the SAME

@@ -113,9 +113,8 @@ impl ModuleBuilder<'_> {
                 !Self::call_has_spread_arguments(call) && !self.call_suppresses_type_errors(call)
             })
             .and_then(|()| {
-                let site = (self.path.clone(), (call.span.start, call.span.end));
-                let own = self.ctx.call_instances.get(&site).copied();
-                self.item_callee(own.or_else(|| overload.as_ref()?.body)?)
+                let body = self.instance_called(callee.item, overload.as_ref(), call.span)?;
+                self.item_callee(body)
             });
         // A generic body's parameters, as the checker instantiated them for this
         // call: the type each argument is lowered at.

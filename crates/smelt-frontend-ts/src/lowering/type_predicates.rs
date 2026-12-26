@@ -47,6 +47,25 @@ pub(in crate::lowering) enum PredicateKind {
     Assertion,
 }
 
+/// Whether every value of the type `ty` is of one runtime kind that no object
+/// type shares.
+fn has_known_kind(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::String
+            | Type::Float
+            | Type::Bool
+            | Type::BigInt
+            | Type::Symbol
+            | Type::None(_)
+            | Type::Function(_)
+            | Type::Future(_)
+            | Type::List(_)
+            | Type::Set(_)
+            | Type::JsMap(..)
+    )
+}
+
 /// Return the plain (non-computed, non-private) name of a class member key.
 fn member_key_name<'a>(key: &'a PropertyKey<'a>) -> Option<Cow<'a, str>> {
     match key {
@@ -419,10 +438,15 @@ impl ModuleBuilder<'_> {
     /// Whether `ty` is the global `Object` type: the class `Object` with no
     /// declaration of that name in this lowering unit.
     fn type_is_global_object(&self, ty: TypeId) -> bool {
+        self.type_is_global_class(ty, "Object")
+    }
+
+    /// Whether `ty` is the global class `global`, which takes no arguments.
+    fn type_is_global_class(&self, ty: TypeId, global: &str) -> bool {
         matches!(
             self.ctx.krate.types.get(ty),
             Some(Type::Class { name, args }) if args.is_empty()
-                && self.ctx.krate.symbols.get(*name) == Some("Object")
+                && self.ctx.krate.symbols.get(*name) == Some(global)
                 && !self.symbol_names_concrete_nominal_type(*name)
         )
     }
@@ -436,7 +460,69 @@ impl ModuleBuilder<'_> {
         let Expression::CallExpression(call) = expression else {
             return None;
         };
-        self.call_type_predicate(call, body, PredicateKind::Guard)
+        let (name, target) = self.call_type_predicate(call, body, PredicateKind::Guard)?;
+        let proven = self.predicate_true_branch_type(&name, target, body);
+        Some((name, proven.unwrap_or(target)))
+    }
+
+    /// The type the local `name` keeps where a `value is target` predicate
+    /// answered `true`, where that says more than `target`: the arms of its own
+    /// type that are of `target`'s kind (`(key: K) => V` of `V | V[] | ((key:
+    /// K) => V)` for `Function`, `Promise<Order>` for `Promise<any>`).
+    ///
+    /// `None` when an arm may or may not be a `target`: an object can hold more
+    /// than its type declares.
+    fn predicate_true_branch_type(
+        &mut self,
+        name: &str,
+        target: TypeId,
+        body: &Body,
+    ) -> Option<TypeId> {
+        let is_function = self.type_is_global_function(target);
+        if !is_function && !self.type_holds_erased_part(target) {
+            return None;
+        }
+        let local = self.scope.lookup(name)?;
+        let ty = self
+            .narrowed_type(name)
+            .or_else(|| Self::local_ty_checked(body, local))?;
+        let types = &self.ctx.krate.types;
+        let arms = match types.get(ty)? {
+            Type::Union(arms) => arms.clone(),
+            _ => vec![ty],
+        };
+        let mut kept = Vec::new();
+        for arm in arms {
+            let kind = types.get(arm)?;
+            if !has_known_kind(kind) {
+                return None;
+            }
+            let is_of_kind = if is_function {
+                matches!(kind, Type::Function(_))
+            } else {
+                let target_kind = types.get(target)?;
+                if !has_known_kind(target_kind) {
+                    return None;
+                }
+                std::mem::discriminant(kind) == std::mem::discriminant(target_kind)
+            };
+            if is_of_kind {
+                if !is_function && !self.type_accepts_all_of(target, arm) {
+                    return None;
+                }
+                kept.push(arm);
+            }
+        }
+        match kept.as_slice() {
+            [] => None,
+            [only] => Some(*only),
+            _ => Some(self.ctx.krate.types.intern(Type::Union(kept))),
+        }
+    }
+
+    /// Whether `ty` is the global `Function` type.
+    fn type_is_global_function(&self, ty: TypeId) -> bool {
+        self.type_is_global_class(ty, "Function")
     }
 
     /// The type a local keeps where a `value is T` predicate answered `false`.
@@ -463,7 +549,8 @@ impl ModuleBuilder<'_> {
         let ty = self
             .narrowed_type(&name)
             .or_else(|| Self::local_ty_checked(body, local))?;
-        let remaining = self.predicate_false_branch_type(ty, target)?;
+        let proven = self.predicate_true_branch_type(&name, target, body);
+        let remaining = self.predicate_false_branch_type(ty, proven.unwrap_or(target))?;
         Some((name, remaining))
     }
 

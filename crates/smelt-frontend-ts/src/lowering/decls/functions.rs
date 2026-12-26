@@ -241,7 +241,7 @@ impl ModuleBuilder<'_> {
             self.ctx.krate.constructible_functions.push(item);
         }
         if let Item::Function(implementation) = self.item_ref(item).clone() {
-            self.lower_overload_bodies(function, name_text, &implementation);
+            self.lower_overload_bodies(function, name_text, (item, &implementation));
         }
         Ok(item)
     }

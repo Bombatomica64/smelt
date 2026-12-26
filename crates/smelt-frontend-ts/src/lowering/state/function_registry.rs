@@ -244,7 +244,6 @@ mod tests {
             deferred_return: None,
             is_async: false,
             param_names: Vec::new(),
-            body: None,
             bindings: Vec::new(),
         }
     }

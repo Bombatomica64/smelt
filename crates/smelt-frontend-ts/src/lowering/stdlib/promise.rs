@@ -624,6 +624,29 @@ impl ModuleBuilder<'_> {
         let Some(Type::Future(inner_ty)) = self.ctx.krate.types.get(receiver_ty).cloned() else {
             return Ok(None);
         };
+        // A local a guard narrowed to a promise (`isPromise(made)` on a `made:
+        // R`) still holds what it was declared as.
+        let is_held_otherwise = match body.exprs.get(receiver.0 as usize).map(|node| &node.kind) {
+            Some(ExprKind::Local(local)) => body.locals.get(local.0 as usize).is_some_and(|held| {
+                matches!(
+                    self.ctx.krate.types.get(held.ty),
+                    Some(Type::Unknown | Type::TypeParam { .. })
+                )
+            }),
+            _ => false,
+        };
+        let receiver = if is_held_otherwise {
+            body.push_expr(Expr {
+                kind: ExprKind::UnknownCast {
+                    value: receiver,
+                    target: receiver_ty,
+                },
+                ty: receiver_ty,
+                span: self.span(member.object.span().start, member.object.span().end),
+            })
+        } else {
+            receiver
+        };
         let [callback_arg, ..] = call.arguments.as_slice() else {
             return Ok(Some(receiver));
         };

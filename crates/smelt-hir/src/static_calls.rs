@@ -47,8 +47,8 @@
 //!   type parameter from the type a call's value is asked for. Rust cannot
 //!   infer that parameter, and the generic definition is erased there, so the
 //!   call reaches the function's instance at the binding
-//!   ([`crate::BindingInstance`]); a binding with no instance yet is reported
-//!   to the caller ([`WantedInstance`]), which lowers it and evaluates again.
+//!   ([`crate::instances`]); one that is not lowered yet is reported to the
+//!   caller, which lowers it and evaluates again.
 //!   The binding must be closed: no type parameter and no erased part.
 //!
 //! # When a call is rewritten
@@ -89,6 +89,8 @@
 
 use std::collections::HashMap;
 
+use crate::instances::{InstanceKey, Outcome};
+use crate::type_tests;
 use crate::{
     BinOp, Block, BlockId, Body, BodyId, CaptureMode, ClosureCapture, ClosureExpr, Crate, Expr,
     ExprId, ExprKind, FileId, FunctionLength, FunctionType, Item, ItemId, Language, Literal,
@@ -139,14 +141,34 @@ pub fn specialize_calls_in(
     body: BodyId,
     return_ty: TypeId,
     current: Option<FileId>,
-) -> (usize, Vec<WantedInstance>) {
+) -> (usize, Vec<InstanceKey>) {
     let files = typescript_files(krate, current);
-    settle_branches(krate, &files, body);
+    let mut settled = vec![body];
+    while let Some(body) = settled.pop() {
+        settle_branches(krate, &files, body);
+        settled.extend(closures_of(krate, body));
+    }
     specialize_body(krate, &files, body, return_ty)
 }
 
+/// The bodies of the closures the statements of `body` make.
+fn closures_of(krate: &Crate, body: BodyId) -> Vec<BodyId> {
+    let Some(body) = krate.bodies.get(body.0 as usize) else {
+        return Vec::new();
+    };
+    let reached = Reached::of(body).map_or_else(Vec::new, |reached| reached.exprs);
+    reached
+        .into_iter()
+        .filter_map(|expr| match &body.exprs.get(expr.0 as usize)?.kind {
+            ExprKind::Closure(closure) => Some(closure.body),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Keep only the branch a constant condition takes (`if (args.length === 2)`
-/// in the body of a two-argument overload), and nothing after a `return`.
+/// in the body of a two-argument overload), or a test whose answer the types
+/// of the body give ([`type_tests`]), and nothing after a `return`.
 fn settle_branches(krate: &mut Crate, typescript_files: &[FileId], id: BodyId) {
     let Some(slot) = krate.bodies.get_mut(id.0 as usize) else {
         return;
@@ -171,7 +193,7 @@ fn settle_branches(krate: &mut Crate, typescript_files: &[FileId], id: BodyId) {
         .collect::<HashMap<_, _>>();
     let mut constant = |expr: ExprId| match evaluator.expr(&source, expr, &env, MAX_DEPTH) {
         Some(Value::Const(Literal::Bool(taken), _)) => Some(taken),
-        _ => None,
+        _ => type_tests::decide(evaluator.krate, &source, expr),
     };
     for node in &mut body.exprs {
         while let ExprKind::Conditional {
@@ -242,16 +264,21 @@ fn typescript_files(krate: &Crate, current: Option<FileId>) -> Vec<FileId> {
 /// Counted are the expressions and locals of the statements the body runs,
 /// and the same in a closure it creates. Expressions no statement reaches any
 /// more (the arguments of a call this pass rewrote) are not counted.
+///
+/// Nor are the parameters of a function declared elsewhere that the body calls:
+/// what it takes as `any` is typed here.
+///
+/// Neither is what a `catch` binds, nor the type `admitted`, which holds that:
+/// anything can be thrown, so its type is not lost, it has none.
 #[must_use]
-pub fn body_mentions_erased(krate: &Crate, body: BodyId) -> bool {
+pub fn body_mentions_erased(krate: &Crate, body: BodyId, admitted: Option<TypeId>) -> bool {
     let Some(body) = krate.bodies.get(body.0 as usize) else {
         return true;
     };
-    if body
-        .locals
-        .iter()
-        .any(|local| mentions_unknown(krate, local.ty))
-    {
+    let caught = caught_locals(body);
+    if body.locals.iter().zip(0_u32..).any(|(local, id)| {
+        !caught.contains(&LocalId(id)) && mentions_unknown_beside(krate, local.ty, admitted)
+    }) {
         return true;
     }
     let Some(reached) = Reached::of(body) else {
@@ -260,21 +287,87 @@ pub fn body_mentions_erased(krate: &Crate, body: BodyId) -> bool {
     if reached
         .let_types
         .iter()
-        .any(|ty| mentions_unknown(krate, *ty))
+        .any(|ty| mentions_unknown_beside(krate, *ty, admitted))
     {
         return true;
     }
+    let callees = declared_callees(body, &reached.exprs);
     reached.exprs.iter().any(|expr| {
         let Some(node) = body.exprs.get(expr.0 as usize) else {
             return true;
         };
-        mentions_unknown(krate, node.ty)
+        let ty = match krate.types.get(node.ty) {
+            Some(Type::Function(callee)) if callees.contains(expr) => callee.return_ty,
+            _ => node.ty,
+        };
+        !is_caught(body, *expr, &caught) && mentions_unknown_beside(krate, ty, admitted)
             || match &node.kind {
-                ExprKind::Closure(closure) => body_mentions_erased(krate, closure.body),
+                ExprKind::Closure(closure) => body_mentions_erased(krate, closure.body, admitted),
                 ExprKind::Lambda { .. } => true,
                 _ => false,
             }
     })
+}
+
+/// Those of `exprs` that name a function declared elsewhere, where another
+/// calls it.
+fn declared_callees(body: &Body, exprs: &[ExprId]) -> Vec<ExprId> {
+    exprs
+        .iter()
+        .filter_map(|expr| match &body.exprs.get(expr.0 as usize)?.kind {
+            ExprKind::Call { callee, .. } | ExprKind::ClosureCall { callee, .. } => Some(*callee),
+            _ => None,
+        })
+        .filter(|callee| {
+            matches!(
+                body.exprs.get(callee.0 as usize).map(|node| &node.kind),
+                Some(ExprKind::Item(..) | ExprKind::GlobalGet { .. })
+            )
+        })
+        .collect()
+}
+
+/// The locals the `catch` clauses of `body` bind.
+fn caught_locals(body: &Body) -> Vec<LocalId> {
+    body.stmts
+        .iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::TryCatch { catch_binding, .. } => *catch_binding,
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether `expr` of `body` is one of the values `caught`, as it was thrown.
+fn is_caught(body: &Body, expr: ExprId, caught: &[LocalId]) -> bool {
+    match body.exprs.get(expr.0 as usize).map(|node| &node.kind) {
+        Some(ExprKind::Local(local)) => caught.contains(local),
+        Some(ExprKind::TypeAssert { value }) => is_caught(body, *value, caught),
+        _ => false,
+    }
+}
+
+/// Whether `expr` of `body` is a caught value, or an array or tuple of such
+/// and of typed values.
+#[must_use]
+pub fn erased_only_as_caught(krate: &Crate, body: BodyId, expr: ExprId) -> bool {
+    let Some(body) = krate.bodies.get(body.0 as usize) else {
+        return false;
+    };
+    let caught = caught_locals(body);
+    let mut pending = vec![expr];
+    while let Some(expr) = pending.pop() {
+        let Some(node) = body.exprs.get(expr.0 as usize) else {
+            return false;
+        };
+        match &node.kind {
+            ExprKind::ListLit(items) | ExprKind::TupleLit(items) => pending.extend(items),
+            _ if is_caught(body, expr, &caught) => {}
+            _ if mentions_unknown(krate, node.ty) => return false,
+            _ => {}
+        }
+    }
+    true
 }
 
 /// What the statements of a body reach: the expressions they evaluate and
@@ -459,11 +552,22 @@ fn drop_unread_tuple_lets(body: &mut Body) {
     }
 }
 
-/// Whether `ty` is or holds `unknown`.
+/// Whether `ty` mentions `unknown`.
 fn mentions_unknown(krate: &Crate, ty: TypeId) -> bool {
+    mentions_unknown_beside(krate, ty, None)
+}
+
+/// Whether `ty` mentions `unknown` anywhere but in the type `admitted`.
+#[must_use]
+fn mentions_unknown_beside(krate: &Crate, ty: TypeId, admitted: Option<TypeId>) -> bool {
+    if Some(ty) == admitted {
+        return false;
+    }
     match krate.types.get(ty) {
         Some(Type::Unknown) | None => true,
-        Some(other) => other.children().any(|child| mentions_unknown(krate, child)),
+        Some(other) => other
+            .children()
+            .any(|child| mentions_unknown_beside(krate, child, admitted)),
     }
 }
 
@@ -474,7 +578,7 @@ fn specialize_body(
     typescript_files: &[FileId],
     body_id: BodyId,
     return_ty: TypeId,
-) -> (usize, Vec<WantedInstance>) {
+) -> (usize, Vec<InstanceKey>) {
     let Some(slot) = krate.bodies.get_mut(body_id.0 as usize) else {
         return (0, Vec::new());
     };
@@ -795,12 +899,8 @@ struct Evaluator<'a> {
     demand_call: Option<ItemId>,
     /// Generic functions a direct call would reach at a binding of their type
     /// parameters no instance exists for yet.
-    wanted: Vec<WantedInstance>,
+    wanted: Vec<InstanceKey>,
 }
-
-/// A generic function a direct call would reach at `binding`, ordered by
-/// symbol, had it an instance there ([`crate::BindingInstance`]).
-pub type WantedInstance = (ItemId, Vec<(Symbol, TypeId)>);
 
 /// How a block of a callee ends.
 enum Flow {
@@ -1308,19 +1408,18 @@ impl Evaluator<'_> {
         {
             return None;
         }
-        let mut binding = binding.into_iter().collect::<Vec<_>>();
-        binding.sort_by_key(|(name, _)| name.0);
-        let instance = self
-            .krate
-            .binding_instances
-            .iter()
-            .find(|known| known.generic == item && known.binding == binding)
-            .map(|known| known.instance);
-        let Some(instance) = instance else {
-            if !self.wanted.contains(&(item, binding.clone())) {
-                self.wanted.push((item, binding));
+        let binding = binding.into_iter().collect::<Vec<_>>();
+        let instances = &self.krate.instances;
+        let key = instances.key_at(&self.krate.types, item, &binding)?;
+        let instance = match instances.find(&key).and_then(|id| instances.outcome(id)) {
+            Some(Outcome::Body(instance)) => instance,
+            Some(Outcome::Unresolved(_)) => return None,
+            Some(Outcome::Pending) | None => {
+                if !self.wanted.contains(&key) {
+                    self.wanted.push(key);
+                }
+                return None;
             }
-            return None;
         };
         self.demand_call = Some(instance);
         self.direct_call(instance, args)

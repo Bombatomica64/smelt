@@ -422,6 +422,12 @@ impl ModuleBuilder<'_> {
                 let lowered_item = self.ts_type_to_hir(item)?;
                 Ok(self.ctx.krate.types.intern(Type::Future(lowered_item)))
             }
+            ("Awaited", [item])
+                if !self.source_declares_type("Awaited")
+                    && let Some(awaited) = self.awaited_type(item) =>
+            {
+                Ok(awaited)
+            }
             // The lib's synchronous iterator interfaces are the object a
             // `for...of` drives: `next()` answering `IteratorResult<T, R>`,
             // and `return()` on early exit. Smelt's typed iterator is the
