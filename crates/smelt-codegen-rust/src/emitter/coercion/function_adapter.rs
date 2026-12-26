@@ -61,6 +61,7 @@ impl FunctionEmitter<'_> {
             params: to.params.clone(),
             result: to.return_ty,
             lasts_one_call: false,
+            takes_vector: false,
         };
         let plan = self.adapter_plan(wrapped, &wanted)?;
         let caller_scope = self.current_function_type_params();
@@ -137,6 +138,7 @@ impl FunctionEmitter<'_> {
                 .collect(),
             result: self.substituted_param_ty(to.return_ty, callee_bindings),
             lasts_one_call: lent,
+            takes_vector: false,
         };
         // The adapter's declarations spell the callee's types at what this call
         // fills them with, else at the caller's own parameters, which is how
@@ -198,20 +200,12 @@ impl FunctionEmitter<'_> {
         wanted: &Wanted<'_>,
         site: &AdapterSite<'_>,
     ) -> Result<RustExpr, EmitError> {
-        let arguments = plan
-            .arguments
-            .iter()
-            .map(|argument| self.write_adapter_argument(argument, wanted, site.scope))
-            .collect::<Result<Vec<_>, _>>()?
-            .join(", ");
-        let call = match wrapped.held {
-            Held::Borrowed => {
-                RustExpr::atom(format!("({})({arguments})", site.function.delimited()))
-            }
-            Held::Shared => RustExpr::atom(format!("({HELD_FUNCTION})({arguments})")),
-            Held::Erased => RustExpr::chain(format!("{HELD_FUNCTION}.call({arguments})")),
+        let held = RustExpr::path(HELD_FUNCTION);
+        let callee = match wrapped.held {
+            Held::Borrowed => site.function,
+            Held::Shared | Held::Erased | Held::Written => &held,
         };
-        let answer = self.write_adapter_answer(plan, &call, site.scope)?;
+        let answer = self.adapter_body(plan, (wrapped.held, callee), wanted, site.scope)?;
         let parameters = self
             .callback_arg_decls(wanted.abi, site.substitution, MutablePrefix::Apply)?
             .join(", ");
@@ -251,6 +245,81 @@ impl FunctionEmitter<'_> {
             }));
         }
         self.write_stored_adapter(plan.tie, &before, &closure, site)
+    }
+
+    /// The call of `callee`, held as it says, that `plan` describes, and what
+    /// the adapter answers for it.
+    fn adapter_body(
+        &self,
+        plan: &AdapterPlan,
+        (held, callee): (Held, &RustExpr),
+        wanted: &Wanted<'_>,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let arguments = plan
+            .arguments
+            .iter()
+            .map(|argument| self.write_adapter_argument(argument, wanted, scope))
+            .collect::<Result<Vec<_>, _>>()?
+            .join(", ");
+        let call = if held == Held::Erased {
+            callee.postfix(format!(".call({arguments})"))
+        } else {
+            RustExpr::atom(format!("({})({arguments})", callee.delimited()))
+        };
+        self.write_adapter_answer(plan, &call, scope)
+    }
+
+    /// The type of an erased callable, which answers a `Result` where it
+    /// `may_fail`.
+    fn erased_callable_type(&self, may_fail: bool) -> Result<FunctionType, EmitError> {
+        let unknown = self.type_id(Type::Unknown)?;
+        Ok(FunctionType {
+            params: vec![self.type_id(Type::List(unknown))?],
+            rest: Some(0),
+            required_params: None,
+            mutable_params: Vec::new(),
+            return_ty: unknown,
+            is_async: false,
+            may_throw: may_fail,
+        })
+    }
+
+    /// The body of the erased callable `|smelt_args: Vec<SmeltUnknown>| ..` that
+    /// calls `callee`, the function `wrapped`: its answer erased, in a `Result`
+    /// where it `may_fail`.
+    ///
+    /// # Errors
+    /// When an argument or the answer cannot be written.
+    pub(in crate::emitter) fn erased_callable_body(
+        &self,
+        wrapped: Wrapped<'_>,
+        callee: &RustExpr,
+        may_fail: bool,
+    ) -> Result<RustExpr, EmitError> {
+        let erased = self.erased_callable_type(may_fail)?;
+        let wanted = Wanted::erased(&erased);
+        let plan = self.adapter_plan(wrapped, &wanted)?;
+        self.adapter_body(&plan, (wrapped.held, callee), &wanted, &self.render_scope())
+    }
+
+    /// The arguments an erased call of the method `wrapped` passes to it.
+    ///
+    /// # Errors
+    /// When one cannot be written.
+    pub(in crate::emitter) fn erased_call_arguments(
+        &self,
+        wrapped: Wrapped<'_>,
+    ) -> Result<String, EmitError> {
+        let erased = self.erased_callable_type(true)?;
+        let wanted = Wanted::erased(&erased);
+        let arguments = self
+            .adapter_plan(wrapped, &wanted)?
+            .arguments
+            .iter()
+            .map(|argument| self.write_adapter_argument(argument, &wanted, &self.render_scope()))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(arguments.join(", "))
     }
 
     /// The adapter `closure` as a value of its own, tied to the function it
@@ -419,7 +488,12 @@ impl FunctionEmitter<'_> {
                 }
             }
             ArgumentSource::Element { list, offset, item } => {
-                self.element_argument(argument, (list, offset, item), scope)?
+                let read = if wanted.takes_vector {
+                    format!("smelt_args.get({offset}).cloned()")
+                } else {
+                    format!("smelt_arg{list}.get_index({offset})")
+                };
+                self.element_argument(argument, &RustExpr::chain(read), item, scope)?
             }
             ArgumentSource::Tail {
                 list,
@@ -427,7 +501,11 @@ impl FunctionEmitter<'_> {
                 item,
                 wanted: element,
             } => {
-                let taken = format!("smelt_arg{list}.to_vec().into_iter().skip({offset})");
+                let taken = if wanted.takes_vector {
+                    format!("smelt_args.iter().skip({offset}).cloned()")
+                } else {
+                    format!("smelt_arg{list}.to_vec().into_iter().skip({offset})")
+                };
                 let spread = self.spread_at(&taken, (item, element), scope)?;
                 RustExpr::chain(format!("{spread}.collect::<SmeltList<_>>()"))
             }
@@ -458,24 +536,29 @@ impl FunctionEmitter<'_> {
             return Ok(defaulted);
         }
         // Rust finds the type of a parameter that has no name here.
-        let is_erased = matches!(self.mir.types.get(given), Some(Type::Unknown | Type::Never));
-        if self.is_unspelled(argument.param) && (is_erased || self.is_unspelled(given)) {
+        if self.is_unspelled(argument.param) && self.is_erased_here(given) {
             return self.erased_argument_at_param_expr(value, argument.param);
         }
         self.rendered_at_type(value, given, argument.param, scope)
     }
 
-    /// The argument that is the element `offset` of the adapter's rest list
-    /// `list`, of type `item`: past the end, what the parameter holds for an
+    /// Whether a value of type `ty` is the erased one here: `unknown`, or a type
+    /// parameter that has no name here.
+    fn is_erased_here(&self, ty: TypeId) -> bool {
+        matches!(self.mir.types.get(ty), Some(Type::Unknown | Type::Never)) || self.is_unspelled(ty)
+    }
+
+    /// The argument that is an element of the arguments given, of type `item`,
+    /// which `read` reads: past the end, what the parameter holds for an
     /// argument that was not given.
     fn element_argument(
         &self,
         argument: &Argument,
-        (list, offset, item): (usize, usize, TypeId),
+        read: &RustExpr,
+        item: TypeId,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
         let element = RustExpr::path("smelt_value");
-        let read = RustExpr::chain(format!("smelt_arg{list}.get_index({offset})"));
         let held = self.held_absence(argument.param, smelt_hir::Absence::Undefined, scope)?;
         let absent = match held {
             Some(absent) => absent,
@@ -508,7 +591,11 @@ impl FunctionEmitter<'_> {
         scope: &RenderScope,
     ) -> Result<String, EmitError> {
         let item = RustExpr::path("smelt_value");
-        let converted = self.rendered_at_type(&item, from, to, scope)?;
+        let converted = if self.is_unspelled(to) && self.is_erased_here(from) {
+            self.erased_argument_at_param_expr(&item, to)?
+        } else {
+            self.rendered_at_type(&item, from, to, scope)?
+        };
         Ok(if converted == item {
             items.to_owned()
         } else {
@@ -638,97 +725,6 @@ impl FunctionEmitter<'_> {
             Some(Type::Optional(inner, _) | Type::List(inner)) => self.is_unspelled(*inner),
             _ => false,
         }
-    }
-
-    /// The typed list a rest parameter at `index` takes from an erased argument
-    /// vector: every argument from there on.
-    pub(in crate::emitter) fn erased_rest_list_text(
-        &self,
-        index: usize,
-        item_ty: TypeId,
-    ) -> Result<String, EmitError> {
-        let rest = format!("smelt_args.iter().skip({index}).cloned()");
-        if self.mir.types.get(item_ty) == Some(&Type::Unknown) {
-            return Ok(format!("{rest}.collect::<SmeltList<_>>()"));
-        }
-        let item = RustExpr::path("smelt_value");
-        let item_text = self.erased_argument_at_param_expr(&item, item_ty)?;
-        Ok(format!(
-            "{rest}.map(|smelt_value| {item_text}).collect::<SmeltList<_>>()",
-            item_text = item_text.delimited()
-        ))
-    }
-
-    /// Render concrete callback arguments extracted from an erased JS argument vector.
-    ///
-    /// `target_abi` says which ABI the callee behind `smelt_callback` was
-    /// rendered with, and it is not always the one `function` declares. A
-    /// callback reached through a DECLARED function type follows
-    /// [`Self::callback_param_is_shared_reference`], so a by-shared-reference
-    /// parameter is handed `&(..)`. A callback that is a closure this emitter
-    /// just rendered against a different contextual type — the erased-rest
-    /// wrapper in `closures.rs` synthesizes a `FunctionType` purely to describe
-    /// the closure's own parameter list — was rendered by value, and packing
-    /// `&(..)` for it would not type-check (E0308). The two sites disagree about
-    /// the callee, not about the rule, so the caller states which callee it has.
-    pub(in crate::emitter) fn function_args_from_smelt_args_text(
-        &self,
-        function: &FunctionType,
-        target_abi: ErasedCallTargetAbi,
-    ) -> Result<String, EmitError> {
-        function
-            .params
-            .iter()
-            .enumerate()
-            .map(|(index, param_ty)| {
-                if function.rest == Some(index)
-                    && let Some(Type::List(item_ty)) = self.mir.types.get(*param_ty)
-                {
-                    let by_ref = target_abi == ErasedCallTargetAbi::Declared
-                        && self.callback_param_is_shared_reference(function, index, *param_ty);
-                    let (open, close) = if by_ref { ("&(", ")") } else { ("", "") };
-                    let list = self.erased_rest_list_text(index, *item_ty)?;
-                    return Ok(format!("{open}{list}{close}"));
-                }
-                let item = RustExpr::chain(self.carrier_format(
-                    self.carrier()?,
-                    format_args!("smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Null)"),
-                ));
-                let value = self.erased_argument_at_param_expr(&item, *param_ty)?;
-                let may_be_omitted = function
-                    .required_params
-                    .is_some_and(|required_params| index >= required_params);
-                let arg = if may_be_omitted && self.is_unspelled(*param_ty) {
-                    let absent = RustExpr::chain(self.carrier_format(
-                        self.carrier()?,
-                        format_args!(
-                            "smelt_args.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
-                        ),
-                    ));
-                    self.erased_argument_at_param_expr(&absent, *param_ty)?
-                        .into_string()
-                } else if may_be_omitted {
-                    let default = self.default_value(*param_ty)?;
-                    format!(
-                        "if smelt_args.get({index}).is_some() {{ {value} }} else {{ {default} }}",
-                        value = value.delimited(),
-                        default = default.delimited()
-                    )
-                } else {
-                    value.into_string()
-                };
-                if self.param_passed_by_mut_ref(function, index) {
-                    Ok(format!("&mut ({arg})"))
-                } else if target_abi == ErasedCallTargetAbi::Declared
-                    && self.callback_param_is_shared_reference(function, index, *param_ty)
-                {
-                    Ok(format!("&({arg})"))
-                } else {
-                    Ok(arg)
-                }
-            })
-            .collect::<Result<Vec<_>, _>>()
-            .map(|args| args.join(", "))
     }
 
     /// Resolve a callee parameter type through this call site's bindings.
@@ -929,129 +925,40 @@ impl FunctionEmitter<'_> {
         Ok(Some(format!("__smelt_fn_typed_{key}_{ordinal}()")))
     }
 
-    /// Build the erased rest-forwarding closure for a function type.
-    ///
-    /// Emits `::std::rc::Rc::new(move |smelt_args| { .. })` that forwards the
-    /// erased `Vec<SmeltUnknown>` argument vector to a callback the caller has
-    /// bound as `smelt_callback: Rc<dyn Fn..>`, then erases the result back into
-    /// `SmeltUnknown`. The closure is self-contained: it references only
-    /// `smelt_callback` and `smelt_args`, never the original operand local, so it
-    /// can be reused both by `rest_vector_unknown_adapter` (owned callback
-    /// path) and by the function-item value accessor.
-    ///
-    /// This mirrors the `needs_owned_callback` branch of
-    /// `rest_vector_unknown_adapter`: the call is `smelt_callback.call(..)`
-    /// when the source already exposes the erased rest ABI and cannot throw, and
-    /// `(smelt_callback)(..)` otherwise. The `return_text` branches (None-return,
-    /// fieldless class, may-throw, ordinary erase) match that function exactly.
+    /// The erased callable that calls the function `smelt_callback`, of type
+    /// `source_ty`: it names nothing else, so it also stands in a module-level
+    /// accessor.
     fn erased_rest_forwarding_closure(&self, source_ty: TypeId) -> Result<RustExpr, EmitError> {
         let Some(Type::Function(source)) = self.mir.types.get(source_ty) else {
-            return Err(EmitError::new(
-                "erased rest forwarding closure requires a function type",
-            ));
+            return Err(EmitError::new("only a function is erased to a callable"));
         };
-        let args =
-            self.function_args_from_smelt_args_text(source, ErasedCallTargetAbi::Declared)?;
-        let source_is_erased = self.is_erased_unknown_rest_function(source) && !source.may_throw;
-        let call = if source_is_erased {
-            RustExpr::chain(format!("smelt_callback.call({args})"))
-        } else {
-            RustExpr::atom(format!("(smelt_callback)({args})"))
+        self.erased_callable(
+            source,
+            self.held(source, false),
+            &RustExpr::path("smelt_callback"),
+        )
+    }
+
+    /// The function `callee`, of type `source`, as an erased callable that may
+    /// fail.
+    fn erased_callable(
+        &self,
+        source: &FunctionType,
+        held: Held,
+        callee: &RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        let wrapped = Wrapped {
+            abi: source,
+            params: &source.params,
+            held,
         };
-        // `SmeltErasedFunction::call` answers `SmeltUnknown` whatever the source's
-        // DECLARED return type is, so the value is already erased and must not be
-        // erased again. Mirrors the same correction in
-        // `rest_vector_unknown_adapter`.
-        let source = &FunctionType {
-            return_ty: if source_is_erased {
-                self.type_id(Type::Unknown)?
-            } else {
-                source.return_ty
-            },
-            ..source.clone()
-        };
-        // A `never`-returning callback (one that always throws) is still CALLED:
-        // its throw is the whole point of invoking it, and erasing its "result"
-        // must not replace the call with a constant. It therefore takes the
-        // statement shape of a `void` callback, whose value is never observed.
-        let return_text = if let Some(returned) = match self.mir.types.get(source.return_ty) {
-            Some(Type::None(absence)) => Some(*absence),
-            Some(Type::Never) => Some(smelt_hir::Absence::Undefined),
-            _ => None,
-        } {
-            // A callback answering a bare absent value erased to a callable
-            // value returns that value's tag: a `void` one JavaScript
-            // `undefined`, not `null`.
-            let tag = Self::absent_tag(returned);
-            if source.may_throw {
-                self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "{{ {call}?; Ok::<SmeltUnknown, {ERROR_BOX}>({tag}) }}",
-                        call = call.tight()
-                    ),
-                )
-            } else {
-                self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "{{ {call}; Ok::<SmeltUnknown, {ERROR_BOX}>({tag}) }}",
-                        call = call.delimited()
-                    ),
-                )
-            }
-        } else if matches!(self.mir.types.get(source.return_ty), Some(Type::Future(_))) {
-            let value = self.erase_rendered(&call, source.return_ty)?;
-            self.carrier_format(
-                self.carrier()?,
-                format_args!(
-                    "Ok::<SmeltUnknown, {ERROR_BOX}>({value})",
-                    value = value.delimited()
-                ),
-            )
-        } else if self.is_erased_class_type(source.return_ty) {
-            // A return value skips erasure only when its Rust
-            // representation already IS `SmeltUnknown`
-            // (`is_erased_class_type`), not merely when the class declares no
-            // fields: a MODELED host class such as `Request` or `ArrayBuffer`
-            // declares none here yet renders as its own concrete struct. See
-            // the same seam in `coercion::erase_rendered`.
-            if source.may_throw {
-                call.into_string()
-            } else {
-                self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "Ok::<SmeltUnknown, {ERROR_BOX}>({call})",
-                        call = call.delimited()
-                    ),
-                )
-            }
-        } else if source.may_throw {
-            let value = self.erase_rendered(
-                &RustExpr::atom(format!("{call}?", call = call.tight())),
-                source.return_ty,
-            )?;
-            self.carrier_format(
-                self.carrier()?,
-                format_args!(
-                    "Ok::<SmeltUnknown, {ERROR_BOX}>({value})",
-                    value = value.delimited()
-                ),
-            )
-        } else {
-            let value = self.erase_rendered(&call, source.return_ty)?;
-            self.carrier_format(
-                self.carrier()?,
-                format_args!(
-                    "Ok::<SmeltUnknown, {ERROR_BOX}>({value})",
-                    value = value.delimited()
-                ),
-            )
-        };
+        let body = self.erased_callable_body(wrapped, callee, true)?;
         Ok(RustExpr::loose(self.carrier_format(
             self.carrier()?,
-            format_args!("::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {return_text})"),
+            format_args!(
+                "::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {})",
+                body.delimited()
+            ),
         )))
     }
 
@@ -1143,99 +1050,7 @@ impl FunctionEmitter<'_> {
                 inner = inner.delimited(),
             ))));
         }
-        // Non-owned (function-parameter) path: invoke the callback by its operand
-        // text directly, with no binding or extra parentheses. Kept inline so the
-        // emitted text remains byte-identical to the previous implementation.
-        let args =
-            self.function_args_from_smelt_args_text(source, ErasedCallTargetAbi::Declared)?;
-        let source_is_erased = self.is_erased_unknown_rest_function(source) && !source.may_throw;
-        let call = if source_is_erased {
-            function_text.postfix(format!(".call({args})"))
-        } else {
-            function_text.postfix(format!("({args})"))
-        };
-        // A `never`-returning callback (one that always throws) is still CALLED:
-        // its throw is the whole point of invoking it, and erasing its "result"
-        // must not replace the call with a constant. It therefore takes the
-        // statement shape of a `void` callback, whose value is never observed.
-        let return_text = if let Some(returned) = match self.mir.types.get(source.return_ty) {
-            Some(Type::None(absence)) => Some(*absence),
-            Some(Type::Never) => Some(smelt_hir::Absence::Undefined),
-            _ => None,
-        } {
-            // A callback answering a bare absent value erased to a callable
-            // value returns that value's tag: a `void` one JavaScript
-            // `undefined`, not `null`.
-            let tag = Self::absent_tag(returned);
-            if source.may_throw {
-                self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "{{ {call}?; Ok::<SmeltUnknown, {ERROR_BOX}>({tag}) }}",
-                        call = call.tight()
-                    ),
-                )
-            } else {
-                self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "{{ {call}; Ok::<SmeltUnknown, {ERROR_BOX}>({tag}) }}",
-                        call = call.delimited()
-                    ),
-                )
-            }
-        } else if matches!(self.mir.types.get(source.return_ty), Some(Type::Future(_))) {
-            let value = self.erase_rendered(&call, source.return_ty)?;
-            self.carrier_format(
-                self.carrier()?,
-                format_args!(
-                    "Ok::<SmeltUnknown, {ERROR_BOX}>({value})",
-                    value = value.delimited()
-                ),
-            )
-        } else if self.is_erased_class_type(source.return_ty) {
-            // A return value skips erasure only when its Rust
-            // representation already IS `SmeltUnknown`
-            // (`is_erased_class_type`), not merely when the class declares no
-            // fields: a MODELED host class such as `Request` or `ArrayBuffer`
-            // declares none here yet renders as its own concrete struct. See
-            // the same seam in `coercion::erase_rendered`.
-            if source.may_throw {
-                call.into_string()
-            } else {
-                self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "Ok::<SmeltUnknown, {ERROR_BOX}>({call})",
-                        call = call.delimited()
-                    ),
-                )
-            }
-        } else if source.may_throw {
-            let value = self.erase_rendered(
-                &RustExpr::atom(format!("{call}?", call = call.tight())),
-                source.return_ty,
-            )?;
-            self.carrier_format(
-                self.carrier()?,
-                format_args!(
-                    "Ok::<SmeltUnknown, {ERROR_BOX}>({value})",
-                    value = value.delimited()
-                ),
-            )
-        } else {
-            let value = self.erase_rendered(&call, source.return_ty)?;
-            self.carrier_format(
-                self.carrier()?,
-                format_args!(
-                    "Ok::<SmeltUnknown, {ERROR_BOX}>({value})",
-                    value = value.delimited()
-                ),
-            )
-        };
-        Ok(Some(RustExpr::loose(self.carrier_format(
-            self.carrier()?,
-            format_args!("::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {return_text})"),
-        ))))
+        self.erased_callable(source, Held::Borrowed, &function_text)
+            .map(Some)
     }
 }

@@ -114,8 +114,7 @@ impl StoredCallables {
         if arguments.is_empty() {
             return;
         }
-        let answers_function =
-            matches!(mir.types.get(callee.return_ty), Some(Type::Function(_)));
+        let answers_function = matches!(mir.types.get(callee.return_ty), Some(Type::Function(_)));
         self.visit(mir, callee.return_ty, &arguments, !answers_function);
         for local in callee.params.iter().filter_map(|param| {
             let at = usize::try_from(param.0).ok()?;

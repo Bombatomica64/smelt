@@ -670,6 +670,7 @@ impl FunctionEmitter<'_> {
             params: target_function.params.clone(),
             result: target_function.return_ty,
             lasts_one_call: false,
+            takes_vector: false,
         };
         let Ok(plan) = self.adapter_plan(wrapped, &wanted) else {
             return false;

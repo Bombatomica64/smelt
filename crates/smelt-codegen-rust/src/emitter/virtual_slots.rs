@@ -634,6 +634,7 @@ impl FunctionEmitter<'_> {
                         params: function_ty.params.clone(),
                         result: function_ty.return_ty,
                         lasts_one_call: false,
+                        takes_vector: false,
                     };
                     let argument = self.adapter_argument(wrapped, &slot, index, *param)?;
                     return self

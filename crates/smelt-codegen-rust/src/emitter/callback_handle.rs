@@ -262,58 +262,23 @@ impl FunctionEmitter<'_> {
             }
             Operand::Const(_) => false,
         };
-        let args =
-            self.function_args_from_smelt_args_text(source, ErasedCallTargetAbi::Declared)?;
-        let callback_text = if is_borrowed_param {
+        let wrapped = coercion::Wrapped {
+            abi: source,
+            params: &source.params,
+            held: if is_borrowed_param {
+                coercion::Held::Borrowed
+            } else {
+                coercion::Held::Shared
+            },
+        };
+        let callee = if is_borrowed_param {
             function_text.clone()
         } else {
             RustExpr::path("smelt_callback")
         };
-        let source_is_erased = self.is_erased_unknown_rest_function(source) && !source.may_throw;
-        let call = if source_is_erased {
-            callback_text.postfix(format!(".call({args})"))
-        } else if is_borrowed_param {
-            callback_text.postfix(format!("({args})"))
-        } else {
-            RustExpr::atom(format!(
-                "({callback_text})({args})",
-                callback_text = callback_text.delimited()
-            ))
-        };
-        // An async callback carries its throw path inside the returned future's
-        // `Result`; invoking the callback yields the future directly. Only a
-        // synchronous throwing callback returns a `Result` at this call site.
-        let source_returns_future =
-            matches!(self.mir.types.get(source.return_ty), Some(Type::Future(_)));
-        let call_value = if source.may_throw && !source_returns_future {
-            call.postfix(".unwrap_or_else(|error| smelt_panic_throw(error))")
-        } else {
-            call
-        };
-        let unknown_ty = self.type_id(Type::Unknown)?;
-        // A `never`-returning callback (one that always throws) is still CALLED:
-        // its throw is the whole point of invoking it, and erasing its "result"
-        // must not replace the call with a constant. It therefore takes the
-        // statement shape of a `void` callback, whose value is never observed.
-        let return_text = if matches!(
-            self.mir.types.get(source.return_ty),
-            Some(Type::None(_) | Type::Never)
-        ) {
-            let null_text = self.null_value()?;
-            format!(
-                "{{ {call_value}; {null_text} }}",
-                call_value = call_value.delimited(),
-                null_text = null_text.delimited()
-            )
-        } else {
-            self.rendered_at_type(
-                &call_value,
-                source.return_ty,
-                unknown_ty,
-                &self.render_scope(),
-            )?
-            .into_string()
-        };
+        let return_text = self
+            .erased_callable_body(wrapped, &callee, false)?
+            .into_string();
         let closure = self.carrier_format(
             self.carrier()?,
             format_args!("move |smelt_args: Vec<SmeltUnknown>| {return_text}"),

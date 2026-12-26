@@ -196,6 +196,9 @@ pub(in crate::emitter) enum Held {
     Shared,
     /// An erased function, called with one vector of erased arguments.
     Erased,
+    /// A closure or a method written with parameters it owns, whatever a
+    /// function type with the same parameters would say.
+    Written,
 }
 
 /// The function type an adapter has.
@@ -208,6 +211,22 @@ pub(in crate::emitter) struct Wanted<'a> {
     pub(in crate::emitter) result: TypeId,
     /// Whether the adapter is lent to one call, and dropped when that returns.
     pub(in crate::emitter) lasts_one_call: bool,
+    /// Whether its arguments arrive as the one vector of an erased call,
+    /// `smelt_args`, and not as parameters.
+    pub(in crate::emitter) takes_vector: bool,
+}
+
+impl<'a> Wanted<'a> {
+    /// The erased callable of type `erased`, called with one vector.
+    pub(in crate::emitter) fn erased(erased: &'a FunctionType) -> Self {
+        Self {
+            abi: erased,
+            params: erased.params.clone(),
+            result: erased.return_ty,
+            lasts_one_call: false,
+            takes_vector: true,
+        }
+    }
 }
 
 impl FunctionEmitter<'_> {
@@ -281,7 +300,7 @@ impl FunctionEmitter<'_> {
             return Tie::None;
         }
         match wrapped.held {
-            Held::Borrowed => Tie::None,
+            Held::Borrowed | Held::Written => Tie::None,
             Held::Erased if demand.has(Need::Unknown) => Tie::Erased,
             Held::Shared
                 if demand.has(Need::Unknown)
@@ -303,7 +322,12 @@ impl FunctionEmitter<'_> {
         index: usize,
         param: TypeId,
     ) -> Result<Argument, EmitError> {
-        let passing = self.parameter_passed(wrapped.abi, index, param);
+        let passing = match wrapped.held {
+            Held::Written => Passing::Value,
+            Held::Borrowed | Held::Shared | Held::Erased => {
+                self.parameter_passed(wrapped.abi, index, param)
+            }
+        };
         let from = self.argument_source(wrapped, wanted, (index, param))?;
         Ok(Argument {
             from,
@@ -356,7 +380,7 @@ impl FunctionEmitter<'_> {
             item_of(param)
         };
         match (collected, own_list) {
-            (Some(taken), Some((list, item))) if list < index => {
+            (Some(taken), Some((list, item))) if list < index || wanted.takes_vector => {
                 return Ok(ArgumentSource::Tail {
                     list,
                     offset: index.saturating_sub(list),
