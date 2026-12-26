@@ -41,6 +41,8 @@ enum StaticFunction<'m> {
     /// A closure definition (a function expression, an adapter, an item
     /// wrapper).
     Closure(&'m MirClosure),
+    /// What a module global holds.
+    Global(u32),
     /// A field read off a class instance (`k.m`): a method value, or a data
     /// field holding a function.
     Method {
@@ -177,6 +179,12 @@ impl FunctionEmitter<'_> {
     ) -> Result<Option<String>, EmitError> {
         Ok(match self.static_function_value(operand)? {
             Some(StaticFunction::Closure(closure)) => self.static_name_of(closure)?,
+            Some(StaticFunction::Global(global)) => {
+                match self.slot_closure(FunctionSlot::Global(global)) {
+                    Some(closure) => self.static_name_of(closure)?,
+                    None => None,
+                }
+            }
             Some(StaticFunction::Method { base, field }) => {
                 match self.method_value_name(base, field)? {
                     Some(name) => Some(name),
@@ -198,6 +206,12 @@ impl FunctionEmitter<'_> {
     ) -> Result<Option<usize>, EmitError> {
         Ok(match self.static_function_value(operand)? {
             Some(StaticFunction::Closure(closure)) => self.static_length_of(closure)?,
+            Some(StaticFunction::Global(global)) => {
+                match self.slot_closure(FunctionSlot::Global(global)) {
+                    Some(closure) => self.static_length_of(closure)?,
+                    None => None,
+                }
+            }
             Some(StaticFunction::Method { base, field }) => {
                 match self.field_slot_closure(base, field)? {
                     Some(closure) => self.static_length_of(closure)?,
@@ -251,14 +265,44 @@ impl FunctionEmitter<'_> {
                     place = source.clone();
                 }
                 Some(Rvalue::GlobalGet { global }) => {
-                    return Ok(self
-                        .slot_closure(FunctionSlot::Global(*global))
-                        .map(StaticFunction::Closure));
+                    return Ok(Some(StaticFunction::Global(*global)));
                 }
                 _ => return Ok(None),
             }
         }
         Ok(None)
+    }
+
+    /// Whether `operand` can only hold closures that `accepts` takes: the one it
+    /// is assigned, or those stored into the global or the class field it reads.
+    pub(super) fn only_holds(
+        &self,
+        operand: &Operand,
+        accepts: impl Fn(&MirClosure) -> bool,
+    ) -> Result<bool, EmitError> {
+        let slot = match self.static_function_value(operand)? {
+            Some(StaticFunction::Closure(closure)) => return Ok(accepts(closure)),
+            Some(StaticFunction::Global(global)) => FunctionSlot::Global(global),
+            Some(StaticFunction::Method { base, field })
+                if self.is_class_data_field(base, field)? =>
+            {
+                FunctionSlot::Field(field)
+            }
+            Some(StaticFunction::Method { .. }) | None => return Ok(false),
+        };
+        let stored = self
+            .context
+            .slot_functions
+            .get_or_init(|| SlotFunctions::of(self.mir))
+            .every_closure(slot);
+        Ok(stored.is_some_and(|closures| {
+            closures.iter().all(|id| {
+                usize::try_from(id.0)
+                    .ok()
+                    .and_then(|index| self.mir.closures.get(index))
+                    .is_some_and(&accepts)
+            })
+        }))
     }
 
     /// The closure every store into `slot` creates, when they agree on one
@@ -284,18 +328,22 @@ impl FunctionEmitter<'_> {
         base: LocalId,
         field: Symbol,
     ) -> Result<Option<&MirClosure>, EmitError> {
+        Ok(self
+            .is_class_data_field(base, field)?
+            .then(|| self.slot_closure(FunctionSlot::Field(field)))
+            .flatten())
+    }
+
+    /// Whether `field` of the local `base` is a data field a class declares.
+    fn is_class_data_field(&self, base: LocalId, field: Symbol) -> Result<bool, EmitError> {
         let base_ty = self.local_decl(base)?.ty;
         let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty) else {
-            return Ok(None);
+            return Ok(false);
         };
-        if !self.mir.has_class(*name)
-            || self.is_interface_record_type(base_ty)
-            || self.is_erased_class_type(base_ty)
-            || !self.class_has_named_field(base_ty, field)
-        {
-            return Ok(None);
-        }
-        Ok(self.slot_closure(FunctionSlot::Field(field)))
+        Ok(self.mir.has_class(*name)
+            && !self.is_interface_record_type(base_ty)
+            && !self.is_erased_class_type(base_ty)
+            && self.class_has_named_field(base_ty, field))
     }
 
     /// A closure's `Function.prototype.name` (`""` when anonymous).

@@ -78,6 +78,9 @@ enum SlotContents {
 pub(crate) struct SlotFunctions {
     /// Contents per slot; a slot never stored to is absent.
     slots: HashMap<FunctionSlot, SlotContents>,
+    /// Every closure stored into each slot, whatever its name; `None` for a slot
+    /// something else is stored into.
+    stored: HashMap<FunctionSlot, Option<Vec<ClosureId>>>,
 }
 
 impl SlotFunctions {
@@ -117,8 +120,21 @@ impl SlotFunctions {
         }
     }
 
+    /// Every closure the program stores into `slot`, when it stores nothing
+    /// else there.
+    pub(super) fn every_closure(&self, slot: FunctionSlot) -> Option<&[ClosureId]> {
+        self.stored.get(&slot)?.as_deref()
+    }
+
     /// Merge one store's `contents` into `slot`.
     fn record(&mut self, slot: FunctionSlot, contents: SlotContents) {
+        let stored = self.stored.entry(slot).or_insert_with(|| Some(Vec::new()));
+        match contents {
+            SlotContents::Closures(_, closure) => {
+                stored.iter_mut().for_each(|all| all.push(closure))
+            }
+            SlotContents::Unknown => *stored = None,
+        }
         let merged = match (self.slots.get(&slot), contents) {
             (None, first_store) => first_store,
             (Some(SlotContents::Closures(seen, first)), SlotContents::Closures(name, _))

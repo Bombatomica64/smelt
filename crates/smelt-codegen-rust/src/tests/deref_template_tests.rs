@@ -30,6 +30,8 @@ const REVIEWED: &[(&str, &str)] = &[
         "&*::std::cell::RefCell::borrow(self), formatter) }",
     ),
     ("console_inspect_prelude.rs", "&*{read}.value()"),
+    // A borrowed function, whose address is the adapter's.
+    ("counted_calls.rs", "&*{}).cast::<()>() as usize)"),
     // An `Rc` of a class's shared state, borrowed as the trait object.
     ("class_polymorphism.rs", "&*self.0)"),
     // An `Rc` of a record's cell, the receiver of a computed property's accessor.

@@ -129,8 +129,12 @@ export function later(): unknown { return convert(); }
         implementation.contains("data_or_options: Option<"),
         "{implementation}"
     );
+    // The body for the call that passes nothing has no parameter to fill.
     let later = emitted_function_body(&source, "fn later(");
-    assert!(later.contains("convert(None"), "{later}");
+    assert!(later.contains("convert_at_0()"), "{later}");
+    let instance = emitted_function_body(&source, "fn convert_at_0(");
+    println!("{instance}");
+    assert!(instance.contains("None"), "{instance}");
 }
 
 /// A slot that packs its trailing arguments into a rest list

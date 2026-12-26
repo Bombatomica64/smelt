@@ -1298,7 +1298,10 @@ impl RuntimeDemand {
         if crate::emitter::live_view::program_lends_sets(mir) {
             demand.add(Need::NestedContainers);
         }
-        if crate::emitter::counted_calls::program_counts_omitted(mir) {
+        if crate::emitter::counted_calls::program_counts_omitted(
+            mir,
+            &crate::emitter::counted_calls::counting_functions(mir),
+        ) {
             demand.add(Need::CountedCalls);
         }
         if smelt_mir::int_bools::int_holds_bool(mir) {

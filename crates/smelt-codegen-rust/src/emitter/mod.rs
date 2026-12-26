@@ -369,6 +369,8 @@ pub(crate) struct EmitContext {
     /// The closure each function-typed slot provably holds, computed on first
     /// ask ([`slot_function_names`]).
     slot_functions: std::cell::OnceCell<slot_function_names::SlotFunctions>,
+    /// See [`Self::counting_functions`].
+    counting_functions: Vec<counted_calls::CountingFunction>,
     /// See [`crate::generic_lifting::LiftingFacts`].
     lifting_facts: crate::generic_lifting::LiftingFacts,
     /// What this program demands of the runtime, computed once.
@@ -770,6 +772,7 @@ impl EmitContext {
             constructs_like: ::std::cell::OnceCell::new(),
             linked_functions: HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),
+            counting_functions: counted_calls::counting_functions(mir),
             lifting_facts: crate::generic_lifting::LiftingFacts::of(mir),
             generics: RefCell::default(),
             generic_candidates: std::rc::Rc::default(),
@@ -846,6 +849,11 @@ impl EmitContext {
     /// What this program demands of the runtime.
     pub(crate) const fn demand(&self) -> &RuntimeDemand {
         &self.demand
+    }
+
+    /// The functions of the program that count their arguments.
+    pub(crate) fn counting_functions(&self) -> &[counted_calls::CountingFunction] {
+        &self.counting_functions
     }
 
     /// The function types the program converts both ways because a linked list
