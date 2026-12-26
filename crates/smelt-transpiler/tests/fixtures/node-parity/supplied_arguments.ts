@@ -21,3 +21,4 @@ import "./undefined_defaults.ts";
 import "./overriding_rests.ts";
 import "./overload_defaults.ts";
 import "./function_rests.ts";
+import "./getter_receivers.ts";

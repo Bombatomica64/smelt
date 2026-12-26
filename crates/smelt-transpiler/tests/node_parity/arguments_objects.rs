@@ -76,6 +76,7 @@ fn a_record_keeps_the_argument_list_of_its_members() -> TestResult {
             "forwarders.ts",
             "open_lists.ts",
             "erased_views.ts",
+            "unnamed_lists.ts",
         ],
     )?;
     for signature in [
@@ -126,6 +127,7 @@ fn a_parameter_takes_the_argument_supplied_for_it() -> TestResult {
             "overriding_rests.ts",
             "overload_defaults.ts",
             "function_rests.ts",
+            "getter_receivers.ts",
         ],
     )?;
     for signature in [

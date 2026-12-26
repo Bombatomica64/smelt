@@ -539,6 +539,22 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// The adapter's rest parameter `list` as a list, which it is given erased
+    /// where it stands for a whole argument list of no known type.
+    fn received_rest(
+        &self,
+        wanted: &Wanted<'_>,
+        list: usize,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let unknown = self.type_id(Type::Unknown)?;
+        if wanted.params.get(list) != Some(&unknown) {
+            return Ok(RustExpr::path(format!("smelt_arg{list}")));
+        }
+        let items = self.mir.types.intern_late(Type::List(unknown));
+        self.rendered_at_type(&self.received_argument(wanted, list), unknown, items, scope)
+    }
+
     /// The text of `argument`, as the wrapped function takes it.
     ///
     /// # Errors
@@ -574,7 +590,8 @@ impl FunctionEmitter<'_> {
                 let read = if wanted.takes_vector {
                     format!("smelt_args.get({offset}).cloned()")
                 } else {
-                    format!("smelt_arg{list}.get_index({offset})")
+                    let rest = self.received_rest(wanted, list, scope)?;
+                    format!("{}.get_index({offset})", rest.tight())
                 };
                 self.element_argument(argument, &RustExpr::chain(read), item, scope)?
             }
@@ -587,7 +604,8 @@ impl FunctionEmitter<'_> {
                 let taken = if wanted.takes_vector {
                     format!("smelt_args.iter().skip({offset}).cloned()")
                 } else {
-                    format!("smelt_arg{list}.to_vec().into_iter().skip({offset})")
+                    let rest = self.received_rest(wanted, list, scope)?;
+                    format!("{}.to_vec().into_iter().skip({offset})", rest.tight())
                 };
                 let spread =
                     self.spread_at(&taken, (item, element), argument.is_inferred, scope)?;
