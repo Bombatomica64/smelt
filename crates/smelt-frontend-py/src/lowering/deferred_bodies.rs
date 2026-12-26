@@ -132,7 +132,10 @@ impl ModuleBuilder<'_> {
     /// Lower every queued body, in declaration order, recording a body that
     /// fails as a failed definition and its diagnostic in `errors`.
     fn lower_deferred_bodies(&mut self, errors: &mut Vec<SmeltError>) {
-        for job in std::mem::take(&mut self.deferred_bodies) {
+        // A body that only lowers for a call goes first, so a use of the
+        // function as a value finds that out.
+        let (open, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.deferred_bodies).into_iter().partition(|job| self.is_open_function(&job.func));
+        for job in open.into_iter().chain(others) {
             let Ok(index) = usize::try_from(job.body.0) else {
                 continue;
             };
@@ -155,7 +158,9 @@ impl ModuleBuilder<'_> {
             if let Some(lowered) = self.ctx.krate.bodies.get_mut(index) {
                 *lowered = fn_body;
             }
-            if let Err(err) = result {
+            if let Err(err) = result
+                && !self.lowers_per_call(&job.definition, &err)
+            {
                 self.failed_definitions.insert(job.definition);
                 if !err.is_cascade() {
                     errors.push(err);

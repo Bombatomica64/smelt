@@ -134,6 +134,10 @@ impl ModuleBuilder<'_> {
             }
             let ty = match annotation {
                 Some(annotation_expr) => match self.annotation_to_hir(annotation_expr) {
+                    Ok(ty) if self.module_single_binding.contains(name) => match self.literal_value_type(value) {
+                        Some(given) => self.open_variable_type(annotation_expr, ty, given),
+                        None => ty,
+                    },
                     Ok(ty) => ty,
                     Err(_) => continue,
                 },

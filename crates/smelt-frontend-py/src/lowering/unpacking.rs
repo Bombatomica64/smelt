@@ -66,13 +66,22 @@ impl ModuleBuilder<'_> {
         let before = star;
         let after = elements.len().saturating_sub(star).saturating_sub(1);
         let required = before.saturating_add(after);
-        let temp = format!("__smelt_unpack_{}", range.start().to_u32());
+        let mut temp = format!("__smelt_unpack_{}", range.start().to_u32());
 
         let mut binding = self.synthesized_stmt(&format!("{temp} = 0"), range)?;
         if let Stmt::Assign(assign) = &mut binding {
             *assign.value = value.clone();
         }
         self.statement_shape_in_block(&binding, body, block)?;
+        let bound_local = self.scope.locals.get(temp.as_str()).copied();
+        let is_list = bound_local.is_some_and(|local| matches!(self.ctx.krate.types.get(Self::local_ty(body, local)), Some(Type::List(_))));
+        if !is_list && !self.program_binds_name("list") {
+            // The targets take the items of a tuple, a `str` or another
+            // iterable from the list of them.
+            let listed = self.synthesized_stmt(&format!("{temp}_items = list({temp})"), range)?;
+            self.statement_shape_in_block(&listed, body, block)?;
+            temp.push_str("_items");
+        }
         let value_local = self.scope.locals.get(temp.as_str()).copied();
         if !value_local.is_some_and(|local| matches!(self.ctx.krate.types.get(Self::local_ty(body, local)), Some(Type::List(_)))) {
             return Err(SmeltError::unsupported(

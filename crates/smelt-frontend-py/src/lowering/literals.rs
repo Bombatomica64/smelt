@@ -37,6 +37,7 @@ impl ModuleBuilder<'_> {
     pub(crate) fn at_dynamic_slot(&mut self, given: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let value = self.held_for(given, slot, body);
         let ty = Self::expr_ty(body, value);
+        self.require_container(ty, slot, Self::expr_span(body, value))?;
         if ty == slot || self.holds_free_type_param(slot) {
             return Ok(value);
         }
@@ -455,7 +456,8 @@ impl ModuleBuilder<'_> {
                 if let Some(slice) = self.slice_subscript(sub, body)? {
                     return Ok(slice);
                 }
-                let receiver = self.expression(&sub.value, body)?;
+                let written = self.expression(&sub.value, body)?;
+                let receiver = self.indexed_receiver(written, &sub.slice, body)?;
                 if let Some(read) = self.py_collection_subscript_read(receiver, &sub.slice, self.span(sub.range), body)? {
                     return Ok(read);
                 }
@@ -516,6 +518,7 @@ impl ModuleBuilder<'_> {
             // --- Collection literals ---
             Expr::List(l) if l.elts.iter().any(Expr::is_starred_expr) => self.starred_list(l, type_hint, body),
             Expr::List(l) => {
+                let type_hint = self.container_hint(type_hint, |kind| matches!(kind, Type::List(_)));
                 let slot = self.display_slot(type_hint, 0);
                 let elts: Vec<_> = l
                     .elts
@@ -553,6 +556,7 @@ impl ModuleBuilder<'_> {
             }
 
             Expr::Set(s) => {
+                let type_hint = self.container_hint(type_hint, |kind| matches!(kind, Type::Set(_)));
                 let slot = self.display_slot(type_hint, 0);
                 let elts: Vec<_> = s
                     .elts
@@ -576,6 +580,7 @@ impl ModuleBuilder<'_> {
             }
 
             Expr::Dict(d) => {
+                let type_hint = self.container_hint(type_hint, |kind| matches!(kind, Type::Dict(..)));
                 let mut entries: Vec<(smelt_hir::ExprId, smelt_hir::ExprId)> = Vec::new();
                 for item in &d.items {
                     let key_expr = item.key.as_ref().ok_or_else(|| {
@@ -693,6 +698,16 @@ impl ModuleBuilder<'_> {
     /// its items give it, and goes into the slot as itself.
     fn display_hint(&self, type_hint: Option<TypeId>) -> Option<TypeId> {
         type_hint.filter(|&hint| self.dynamic_slot(hint).is_none())
+    }
+
+    /// `type_hint` for a display that `is_own` knows the type of: a slot of
+    /// another container (a dict given for an `Iterable`) does not type it.
+    fn container_hint(&self, type_hint: Option<TypeId>, is_own: impl Fn(&Type) -> bool) -> Option<TypeId> {
+        let present = match self.ctx.krate.types.get(type_hint?)? {
+            Type::Optional(inner, _) => self.ctx.krate.types.get(*inner)?,
+            other => other,
+        };
+        type_hint.filter(|_| is_own(present) || !matches!(present, Type::List(_) | Type::Set(_) | Type::Dict(..) | Type::Tuple(_)))
     }
 
     /// The type a display's context gives its item at `position`: a tuple's own
@@ -1555,6 +1570,7 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        self.require_known_operands([one, other], span, body)?;
         let (lhs, rhs) = (self.member_number(one, body), self.member_number(other, body));
         if let Some(counted) = self.py_counter_arithmetic(op, lhs, rhs, span, body) {
             return Ok(counted);
@@ -2560,6 +2576,9 @@ impl ModuleBuilder<'_> {
         } else {
             (left, right)
         };
+        if matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE) {
+            self.require_known_operands([lhs, rhs], span, body)?;
+        }
         let bin_op = match op {
             CmpOp::Eq => BinOp::Eq,
             CmpOp::NotEq => BinOp::NotEq,
@@ -2697,6 +2716,7 @@ impl ModuleBuilder<'_> {
             }
             return Ok(contains);
         }
+        let haystack = self.listed_tuple(haystack, body);
         let searched_ty = Self::expr_ty(body, haystack);
         let sought = match self.ctx.krate.types.get(searched_ty) {
             Some(&(Type::List(item) | Type::Set(item) | Type::Dict(item, _))) => self.instance_beside(asked, item, body),

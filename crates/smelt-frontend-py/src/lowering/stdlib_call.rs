@@ -23,6 +23,9 @@ impl ModuleBuilder<'_> {
             let imported = alias.name.as_str();
             let local = alias.asname.as_ref().map_or(imported, |name| name.as_str());
             self.import_aliases.insert(local.to_owned(), format!("{module}.{imported}"));
+            if (module, imported) == ("typing", "AnyStr") {
+                self.record_type_var(local, super::TypeParamFacts::of_any_str(stmt.range));
+            }
         }
     }
 

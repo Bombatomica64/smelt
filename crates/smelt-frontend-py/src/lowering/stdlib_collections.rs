@@ -14,7 +14,8 @@ impl ModuleBuilder<'_> {
         if attr.attr.as_str() != "count" {
             return Ok(None);
         }
-        let list = self.expression(&attr.value, body)?;
+        let receiver = self.expression(&attr.value, body)?;
+        let list = self.listed_tuple(receiver, body);
         let list_ty = Self::expr_ty(body, list);
         let Some(Type::List(list_element_ty)) = self.ctx.krate.types.get(list_ty) else {
             return Ok(None);

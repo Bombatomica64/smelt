@@ -288,6 +288,9 @@ impl ModuleBuilder<'_> {
         if let Some(error) = self.bare_py_collection_annotation(annotation) {
             return Err(error);
         }
+        if let Some(container) = self.abstract_collection_annotation(annotation)? {
+            return Ok(container);
+        }
         if let Expr::Name(name) = annotation {
             self.name_annotation(name.id.as_str(), name.range)
         } else if let Expr::StringLiteral(name) = annotation {
