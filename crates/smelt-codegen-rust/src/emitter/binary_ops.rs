@@ -371,14 +371,9 @@ impl FunctionEmitter<'_> {
         // absent value, so an erased `null` or `undefined` is its `None`.
         let lhs_absence = self.mir.types.get(lhs_ty).and_then(Type::bare_absence);
         let rhs_absence = self.mir.types.get(rhs_ty).and_then(Type::bare_absence);
-        let nullish_pattern = |operand_absence: Option<smelt_hir::Absence>| {
-            self.context.note_carrier_use();
-            match operand_absence {
-                Some(absence) if strict_nullish && self.indexes_utf16() => {
-                    Self::absent_tag(absence)
-                }
-                _ => "SmeltUnknown::Null | SmeltUnknown::Undefined",
-            }
+        let nullish_pattern = |operand_absence: Option<smelt_hir::Absence>| match operand_absence {
+            Some(absence) if strict_nullish && self.indexes_utf16() => Self::absent_tag(absence),
+            _ => "SmeltUnknown::Null | SmeltUnknown::Undefined",
         };
         let text = if lhs_is_none && rhs_is_none {
             // Two bare absent values are loosely equal, and strictly equal
@@ -800,7 +795,6 @@ impl FunctionEmitter<'_> {
         if self.optional_inner_preserves_erased_singletons(base)
             && self.renders_erased(base).unwrap_or(true)
         {
-            self.context.note_carrier_use();
             // `T | null | undefined` over an erased payload: each layer's
             // `None` is its own absence, and a present payload may carry
             // either tag.
@@ -827,7 +821,6 @@ impl FunctionEmitter<'_> {
             }
             // `T | null` over an erased payload: `None` is `null`, and a
             // present payload may be either tag.
-            self.context.note_carrier_use();
             let pattern = match (strict_nullish, literal) {
                 (false, _) => "SmeltUnknown::Null | SmeltUnknown::Undefined",
                 (true, smelt_hir::Absence::Null) => "SmeltUnknown::Null",
@@ -887,7 +880,6 @@ impl FunctionEmitter<'_> {
         {
             return Ok(option_text.postfix(".is_none()"));
         }
-        self.context.note_carrier_use();
         let pattern = if strict_nullish {
             if matches!(singleton, Operand::Const(Constant::Undefined)) {
                 "SmeltUnknown::Undefined"
@@ -2157,7 +2149,6 @@ impl FunctionEmitter<'_> {
                 typed
             }));
         }
-        self.context.note_carrier_use();
         let call = format!(
             "smelt_js_loose_eq(&{}, &{})",
             self.erase(lhs)?.tight(),

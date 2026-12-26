@@ -232,6 +232,18 @@ impl SummaryFacts {
         }
     }
 
+    /// Whether a handle on the argument at `index` may outlive the call
+    /// anywhere but in the call's own result. Anything that breaks the
+    /// positional mapping answers `true`.
+    pub(super) fn argument_is_published(&self, index: usize, arg_count: usize) -> bool {
+        self.packs_rest
+            || arg_count > self.params.len()
+            || self
+                .params
+                .get(index)
+                .is_none_or(|param| param.escapes_external)
+    }
+
     /// Whether the call never writes through its argument at `index` and
     /// keeps no handle on it except, possibly, as the call's own result.
     /// Anything that breaks the positional mapping answers `false`.

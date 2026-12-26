@@ -927,8 +927,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
 /// (`IntoSmeltUnknown + SmeltFromUnknown`) so its bodies can convert a `T` at a
 /// dynamic boundary. Most generic code never does, and in a program with no
 /// other erased value those bounds were the only reason the whole carrier was
-/// emitted. Whether a body converts a `T` is decided by the emitter (a demoted
-/// generic trial, an erased call boundary, a `console.log` of a `T`), not by a
+/// emitted. Whether a body converts a `T` is decided by the emitter (an
+/// erased call boundary, a `console.log` of a `T`), not by a
 /// MIR scan, so the carrier-free answer is SPECULATIVE: `crate_builder::emit_root`
 /// emits the program without the carrier, checks that the result names no part
 /// of it, and otherwise emits it again under [`Self::Always`]. The fallback is
@@ -999,41 +999,40 @@ fn raises_type_param_key(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock])
             value,
             Rvalue::PythonDictRead { key, .. } | Rvalue::DictPop { key, default: None, .. }
                 if reads_type_param(mir, locals, key)
+        ) || matches!(
+            value,
+            Rvalue::PyCollectionOp { method, args, .. }
+                if method.names_missing_key()
+                    && args.first().is_some_and(|key| reads_type_param(mir, locals, key))
         )
     })
 }
 
 /// Whether a Python body compares values that are, or hold, one of a type
 /// parameter: `==`, `is`, or the search `in` and `list.index` make.
-///
-/// Asked only of a program with a generic class, whose bodies always spell the
-/// parameter; a generic function that compares its `T` is erased.
 fn compares_type_param(mir: &Mir, locals: &[LocalDecl], blocks: &[BasicBlock]) -> bool {
     let holds_param = |operand: &Operand| reads_type_param(mir, locals, operand);
-    mir.classes
-        .iter()
-        .any(|class| !class.type_params.is_empty())
-        && assigned_values(blocks).any(|value| {
-            if let Rvalue::Binary { op, lhs, rhs } = value {
-                let read =
-                    |operand| crate::generic_inspection::inspected_type(mir, locals, operand);
-                let two_instantiations = read(lhs).zip(read(rhs)).is_some_and(|(left, right)| {
-                    crate::emitter::python_value::instantiates_one_class_twice(mir, left, right)
-                });
-                return crate::generic_inspection::is_equality(*op)
-                    && (holds_param(lhs) || holds_param(rhs) || two_instantiations);
-            }
-            if let Rvalue::ListContains { item, .. }
-            | Rvalue::ListCount { item, .. }
-            | Rvalue::ListIndex { item, .. }
-            | Rvalue::ListRemove { item, .. }
-            | Rvalue::ListSearch { item, .. }
-            | Rvalue::TupleContains { item, .. } = value
-            {
-                return holds_param(item);
-            }
-            false
-        })
+    assigned_values(blocks).any(|value| {
+        if let Rvalue::Binary { op, lhs, rhs } = value {
+            let read = |operand| crate::generic_inspection::inspected_type(mir, locals, operand);
+            let two_instantiations = read(lhs).zip(read(rhs)).is_some_and(|(left, right)| {
+                crate::emitter::python_value::instantiates_one_class_twice(mir, left, right)
+            });
+            return crate::generic_inspection::is_equality(*op)
+                && (holds_param(lhs) || holds_param(rhs) || two_instantiations);
+        }
+        if let Rvalue::ListContains { item, .. }
+        | Rvalue::ListCount { item, .. }
+        | Rvalue::ListIndex { item, .. }
+        | Rvalue::ListRemove { item, .. }
+        | Rvalue::ListSearch { item, .. }
+        | Rvalue::TupleContains { item, .. } = value
+        {
+            return holds_param(item);
+        }
+        matches!(value, Rvalue::PyCollectionOp { method, receiver, .. }
+                if method.compares_values() && holds_param(receiver))
+    })
 }
 
 /// Whether `operand` reads a value that is or holds one of a type parameter,
@@ -1313,7 +1312,14 @@ impl RuntimeDemand {
         if crate::int_enums::has_int_enum(mir) {
             demand.add(Need::PyIntEnum);
         }
-        if !crate::object_text::object_text_classes(mir).is_empty() {
+        // A union writes the text of the member it holds.
+        let has_python_union = crate::stdlib::is_python(mir)
+            && mir
+                .types
+                .all()
+                .iter()
+                .any(|ty| matches!(ty, Type::Union(_)));
+        if has_python_union || !crate::object_text::object_text_classes(mir).is_empty() {
             demand.add(Need::PyRepr);
         }
         // A class's `__str__`/`__repr__` is called through its `SmeltPyRepr`

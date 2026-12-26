@@ -12,7 +12,7 @@
 //!   and that every caller fills with a value the lifted parameter carries
 //!   as the erased carrier did ([`callers_pass_carriable_values`]) has its
 //!   local retyped to the type parameter, and the ordinary lifting decision
-//!   (`EmitContext::populate_generic_functions`) treats it like a declared one;
+//!   (`EmitContext::decide_generics`) treats it like a declared one;
 //! * every other one is dropped from the function's type parameters, so that
 //!   function is the program it was before this rule existed, byte for byte.
 //!   Its erasure is recorded as `explicit-any` at the annotation, the record
@@ -204,8 +204,11 @@ fn passes_through(mir: &Mir, function: &MirFunction, param: LocalId, param_ty: T
     let whole = |operand: &Operand| matches!(operand, Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) if *local == param);
     // The only value of the type parameter is the argument itself, which is
     // what the caller passed.
-    let inspected =
-        crate::generic_inspection::InspectedBody::of(&locals, &function.blocks, &|| false);
+    let inspected = crate::generic_inspection::InspectedBody::of(
+        &locals,
+        &function.blocks,
+        &crate::missing_elements::HeldMissing::default,
+    );
     for block in &function.blocks {
         for statement in &block.statements {
             match statement {

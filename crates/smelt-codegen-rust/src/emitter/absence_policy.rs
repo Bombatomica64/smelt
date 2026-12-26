@@ -280,9 +280,14 @@ impl AbsencePolicies {
         for_each_emitted_body(mir, context, |emitter, _| {
             for call in emitter.static_calls()? {
                 let pinned = emitter.call_monomorphization(call)?;
-                for name in context.absences.carried_by(call.function.id) {
-                    if let Some(TypeParamBinding::Concrete(ty)) =
-                        pinned.as_ref().and_then(|pins| pins.bindings.get(*name))
+                let carried = context.absences.carried_by(call.function.id);
+                if carried.is_empty() {
+                    continue;
+                }
+                let given = emitter.given_types(call, pinned.as_ref())?;
+                for (param, given_ty) in call.function.type_params.iter().zip(given) {
+                    if let Some(ty) = given_ty
+                        && carried.contains(&param.name)
                     {
                         emitter.absence_policy(ty, &mut defined)?;
                     }
@@ -297,21 +302,6 @@ impl AbsencePolicies {
         self.defined = defined;
         Ok(self)
     }
-}
-
-/// Whether `ty` has an erased part.
-fn holds_unknown(mir: &Mir, ty: TypeId) -> bool {
-    mir.types.get(ty).is_none_or(|kind| {
-        matches!(kind, Type::Unknown) || kind.children().any(|child| holds_unknown(mir, child))
-    })
-}
-
-/// Whether a slot typed `slot` takes a value at a type parameter: it spells one
-/// and has no erased part.
-fn keeps_type_param(mir: &Mir, slot: TypeId) -> bool {
-    let mut names = HashSet::new();
-    crate::generic_bindings::collect_type_param_occurrences(mir, slot, &mut names);
-    !names.is_empty() && !holds_unknown(mir, slot)
 }
 
 /// The Rust name of the policy of the type parameter `name`. The emitter's
@@ -666,6 +656,24 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// Whether `ty` has an erased part: `unknown`, or a union that no enum
+    /// stores (`T | number | null`).
+    fn holds_unknown(&self, ty: TypeId) -> bool {
+        self.mir.types.get(ty).is_none_or(|kind| {
+            matches!(kind, Type::Unknown)
+                || matches!(kind, Type::Union(_)) && self.concrete_union_members(ty).is_none()
+                || kind.children().any(|child| self.holds_unknown(child))
+        })
+    }
+
+    /// Whether a slot typed `slot` takes a value at a type parameter: it spells
+    /// one and has no erased part.
+    fn keeps_type_param(&self, slot: TypeId) -> bool {
+        let mut names = HashSet::new();
+        crate::generic_bindings::collect_type_param_occurrences(self.mir, slot, &mut names);
+        !names.is_empty() && !self.holds_unknown(slot)
+    }
+
     /// Whether `call`, which pins `pinned`, takes the argument of a parameter
     /// typed `slot` at its own type: each type parameter `slot` spells is given
     /// a type with no erased part, by the call or, for one of the class, by the
@@ -676,8 +684,8 @@ impl FunctionEmitter<'_> {
         pinned: Option<&call_generics::CallMonomorphization>,
         slot: TypeId,
     ) -> bool {
-        let settled = |ty: Option<TypeId>| ty.is_some_and(|known| !holds_unknown(self.mir, known));
-        if !keeps_type_param(self.mir, slot) {
+        let settled = |ty: Option<TypeId>| ty.is_some_and(|known| !self.holds_unknown(known));
+        if !self.keeps_type_param(slot) {
             return false;
         }
         // A constructor takes its class's parameters from the instance it builds.
@@ -764,10 +772,13 @@ impl FunctionEmitter<'_> {
         for call in self.static_calls()? {
             let pinned = self.call_monomorphization(call)?;
             let lifted = self.callee_free_function_type_params(call.function);
-            for name in &lifted {
-                if let Some(TypeParamBinding::Concrete(ty)) =
-                    pinned.as_ref().and_then(|pins| pins.bindings.get(*name))
-                {
+            let given = self.given_types(call, pinned.as_ref())?;
+            for (param, given_ty) in call.function.type_params.iter().zip(given) {
+                let name = &param.name;
+                if !lifted.contains(name) {
+                    continue;
+                }
+                if let Some(ty) = given_ty {
                     let target = (Owner::Function(call.function.id), *name);
                     if self.own_reading_differs(ty, 0) {
                         given_null.insert(target);
@@ -775,7 +786,11 @@ impl FunctionEmitter<'_> {
                     if self.can_be_absent(ty) {
                         given_absent.insert(target);
                     }
-                    handed.extend(mentions(ty).into_iter().map(|given| (given, target)));
+                    handed.extend(
+                        mentions(ty)
+                            .into_iter()
+                            .map(|own_param| (own_param, target)),
+                    );
                 } else {
                     // The call passes erased values.
                     given_absent.insert((Owner::Function(call.function.id), *name));
@@ -801,7 +816,7 @@ impl FunctionEmitter<'_> {
             self.function.return_ty,
             true,
             |operand, slot, _| {
-                if !keeps_type_param(self.mir, slot) {
+                if !self.keeps_type_param(slot) {
                     observe(self.operand_ty(operand).ok());
                 }
             },
@@ -822,14 +837,11 @@ impl FunctionEmitter<'_> {
                 }
                 let moves = if matches!(value, Rvalue::List(_) | Rvalue::Tuple(_)) {
                     // Each part takes the type the container has for it.
-                    dest.is_some_and(|ty| !holds_unknown(self.mir, ty))
-                } else if crate::generic_lifting::rvalue_preserves_opacity(value) {
-                    !read
-                        .iter()
-                        .chain(&dest)
-                        .any(|ty| holds_unknown(self.mir, *ty))
+                    dest.is_some_and(|ty| !self.holds_unknown(ty))
+                } else if crate::item_use::ItemUse::of(value).moves() {
+                    !read.iter().chain(&dest).any(|ty| self.holds_unknown(*ty))
                 } else {
-                    dest.is_some_and(|ty| keeps_type_param(self.mir, ty))
+                    dest.is_some_and(|ty| self.keeps_type_param(ty))
                 };
                 if !moves {
                     for ty in read {

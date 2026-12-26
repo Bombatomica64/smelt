@@ -273,7 +273,7 @@ impl FunctionEmitter<'_> {
             // needs its own emission.
             //
             // The read is the carrier's own (`&SmeltUnknown`), so a receiver
-            // typed `T` reaches it only erased: the generic trial counts it.
+            // typed `T` reaches it only erased.
             return Ok(RustExpr::chain(self.carrier_format(
                 self.carrier()?,
                 format_args!(
@@ -540,7 +540,6 @@ impl FunctionEmitter<'_> {
             class_item.type_params.iter().collect::<Vec<_>>(),
         );
         if !carried_params.is_empty() {
-            self.context.note_carrier_use();
             let args = carried_params
                 .iter()
                 .map(|param| {

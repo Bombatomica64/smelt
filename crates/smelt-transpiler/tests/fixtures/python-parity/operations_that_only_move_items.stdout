@@ -1,0 +1,16 @@
+True ['a', 'b']
+True ['a', 'b', 'd']
+0 set()
+[[1], [2], [3], [1], [2], [3]]
+[1, 10] [2, 11] True True
+[[3], [1, 10], [3], [2, 11]] True
+(0, 2, True)
+(0, 2, True)
+[[3], [1, 10], [2, 11]] True
+0 []
+{'own': [2, 11], 'other': [3], 'late': [2, 11]} True True True
+True True []
+['own', 'first'] True
+(3, 4, 2)
+1 [[3], [1, 10], [2, 11]] False
+True text 3

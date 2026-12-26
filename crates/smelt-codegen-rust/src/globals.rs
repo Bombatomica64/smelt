@@ -147,7 +147,6 @@ fn nullish_constant_at_type(
         Some(Type::Optional(..)) => Some(RustExpr::path("None")),
         Some(Type::Unknown) => {
             context.demand().carrier()?;
-            context.note_carrier_use();
             Some(RustExpr::path(if matches!(constant, Constant::Undefined) {
                 "SmeltUnknown::Undefined"
             } else {

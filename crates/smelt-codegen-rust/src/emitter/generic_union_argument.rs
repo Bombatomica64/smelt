@@ -165,17 +165,19 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         if !parameter.optional {
-            return self.wrapped_in_arm(value, actual, &parameter).map(Some);
+            return self
+                .wrapped_in_arm(value, actual, &parameter, bindings)
+                .map(Some);
         }
         Ok(Some(match self.mir.types.get(actual) {
             Some(Type::None(_)) => RustExpr::path("None"),
             Some(Type::Optional(present, _)) => {
-                let wrapped =
-                    self.wrapped_in_arm(&RustExpr::path("smelt_present"), *present, &parameter)?;
+                let held = RustExpr::path("smelt_present");
+                let wrapped = self.wrapped_in_arm(&held, *present, &parameter, bindings)?;
                 value.postfix(format!(".map(|smelt_present| {})", wrapped.delimited()))
             }
             _ => {
-                let wrapped = self.wrapped_in_arm(value, actual, &parameter)?;
+                let wrapped = self.wrapped_in_arm(value, actual, &parameter, bindings)?;
                 RustExpr::opaque(format!("Some({})", wrapped.delimited()))
             }
         }))
@@ -255,6 +257,7 @@ impl FunctionEmitter<'_> {
         value: &RustExpr,
         source: TypeId,
         parameter: &UnionArgument,
+        bindings: &CalleeTypeParamBindings,
     ) -> Result<RustExpr, EmitError> {
         let own = self.concrete_union_members(parameter.union_ty);
         if source == parameter.union_ty && own == Some(parameter.arms.as_slice()) {
@@ -265,7 +268,18 @@ impl FunctionEmitter<'_> {
             let (index, arm) = self.arm_entered(parameter, held_ty).ok_or_else(|| {
                 EmitError::new("an argument enters no arm of its callee's generic union")
             })?;
-            let converted = self.rendered_at_type(held, held_ty, arm, &self.render_scope())?;
+            let at_arm = self.rendered_at_type(held, held_ty, arm, &self.render_scope())?;
+            // A callback arm takes a bare `T` by reference (`Fn(&T)`), which
+            // its type at the bindings alone does not say.
+            let converted = match own.and_then(|arms| arms.get(index)) {
+                Some(declared) if !parameter.erased => {
+                    let caller_scope = self.current_function_type_params();
+                    let given = TypeSubstitution::lexical(&caller_scope);
+                    let slot = TypeSubstitution::lexical(&caller_scope).with_bindings(bindings);
+                    self.slot_abi_bridge(&at_arm, (arm, &given), (*declared, &slot))?
+                }
+                _ => at_arm,
+            };
             Ok::<_, EmitError>(format!("{enum_name}::M{index}({})", converted.delimited()))
         };
         if self.arm_entered(parameter, source).is_some() {

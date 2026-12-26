@@ -404,7 +404,7 @@ impl FunctionEmitter<'_> {
     /// Returns nothing in exactly the situations where
     /// [`Self::current_function_type_params`] returns an empty set for a free
     /// function: text destined for a hoisted module-level item may not spell a
-    /// type parameter, and a body-cleanliness trial that set
+    /// type parameter, and
     /// `OwnGenerics::Erased` has already forced the whole signature back to the
     /// erased shape.
     pub(super) fn callback_generic_params(&self) -> Result<Vec<(LocalId, String)>, EmitError> {

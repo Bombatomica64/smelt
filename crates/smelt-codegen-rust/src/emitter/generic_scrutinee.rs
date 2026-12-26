@@ -58,7 +58,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether `operand` reads a value typed as a lifted type parameter, or
-    /// an optional of one.
+    /// an optional of one (`T | null | undefined` nests two).
     ///
     /// Asked of the scope, not of a rendering: rendering an erased type
     /// parameter records its erasure, and this is only a question.
@@ -67,10 +67,7 @@ impl FunctionEmitter<'_> {
             return Ok(false);
         }
         let ty = self.operand_ty(operand)?;
-        let payload = match self.mir.types.get(ty) {
-            Some(Type::Optional(inner, _)) => *inner,
-            _ => ty,
-        };
+        let (payload, ..) = smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
         Ok(self.is_lifted_type_param(payload))
     }
 
