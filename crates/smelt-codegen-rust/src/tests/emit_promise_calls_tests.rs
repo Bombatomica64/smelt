@@ -21,7 +21,7 @@ export function callVoid(): unknown {
 
     assert!(
         source.contains(
-            "; Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Undefined) }"
+            "Ok::<_, Box<dyn std::error::Error>>({ (smelt_callback)(); SmeltUnknown::Undefined })"
         ),
         "void callback erasure must yield SmeltUnknown::Undefined, not Null"
     );

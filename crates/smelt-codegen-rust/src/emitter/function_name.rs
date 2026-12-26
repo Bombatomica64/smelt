@@ -134,28 +134,13 @@ impl FunctionEmitter<'_> {
         if !self.context.demand().has(Need::FunctionNames) {
             return Ok(None);
         }
-        if !self.is_shared_function_type(ty)? {
+        if !self.is_callable_handle(ty)? {
             return Ok(None);
         }
         Ok(Some(RustExpr::atom(format!(
             "smelt_typed_function_name(&*{})",
             text.tight()
         ))))
-    }
-
-    /// Whether a value of the function type `ty` is a shared `'static` handle,
-    /// the only one whose allocation can carry a length and a name.
-    ///
-    /// The type is looked at, not emitted, so an `unknown` in the signature is
-    /// no use of the erased carrier.
-    pub(super) fn is_shared_function_type(&self, ty: TypeId) -> Result<bool, EmitError> {
-        if !matches!(self.mir.types.get(ty), Some(Type::Function(_))) {
-            return Ok(false);
-        }
-        let shape = self
-            .without_erasure_records(|| self.lexical_rust_type(ty, false))?
-            .to_string();
-        Ok(shape.starts_with("::std::rc::Rc<") && !shape.contains('\''))
     }
 
     /// The name of the one function `operand` can hold, when that is known
@@ -413,6 +398,7 @@ impl FunctionEmitter<'_> {
                 .unwrap_or_else(|| signature.rest.unwrap_or(signature.params.len()))
         });
         let mut parts = Vec::new();
+        let mut reads_bound = false;
         // Every read is of one evaluation of a rendered value.
         let bound = RustExpr::path("smelt_function");
         for field in fields {
@@ -423,10 +409,13 @@ impl FunctionEmitter<'_> {
                         self.function_name_expr(operand, field.ty)?
                     }
                     FunctionValue::Text(_) => {
-                        self.registered_function_name(&bound, source)?.map_or_else(
-                            || RustExpr::js_string_literal(""),
-                            |name| RustExpr::atom(format!("JsString::from({})", name.delimited())),
-                        )
+                        match self.registered_function_name(&bound, source)? {
+                            Some(name) => {
+                                reads_bound = true;
+                                RustExpr::atom(format!("JsString::from({})", name.delimited()))
+                            }
+                            None => RustExpr::js_string_literal(""),
+                        }
                     }
                 }),
                 ("length", Some(Type::Float | Type::Int)) => Some(match value {
@@ -480,14 +469,16 @@ impl FunctionEmitter<'_> {
                 FunctionValue::Operand(operand) => {
                     self.function_identity_key_text(operand, FunctionKeyForm::Token)?
                 }
-                FunctionValue::Text(_) => self.function_reference_token(&bound, source)?,
+                FunctionValue::Text(_) => {
+                    reads_bound = true;
+                    self.function_reference_token(&bound, source)?
+                }
             };
             parts.push(format!(
                 "{}: {token}",
                 crate::function_identity::FUNCTION_IDENTITY_FIELD
             ));
         }
-        let reads_bound = parts.iter().any(|part| part.contains("smelt_function)"));
         let record = self.finish_record_literal(*class, args.len(), target, parts)?;
         Ok(Some(
             if let FunctionValue::Text(text) = value

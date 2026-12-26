@@ -1258,31 +1258,18 @@ fn compute_owned_callback_params(
     Ok(owned)
 }
 
-/// Return whether a callee parameter is a position that always stores an owned
-/// callback handle, so any callback argument passed into it must itself be owned.
+/// Whether the parameter `param` of `callee` holds an owned handle of a callback
+/// passed to it, so the caller has to own the callback too.
 ///
-/// An `Optional<fn(..)>` (and any container-wrapped function) parameter cannot be
-/// emitted as a borrowed `&dyn Fn`: it lowers to `Option<Rc<dyn Fn>>` (an owned,
-/// `'static` handle). Passing a borrowed callback parameter straight into such a
-/// sink forces codegen to wrap it in an escaping `Rc::new(move || borrowed(..))`
-/// adapter, and a non-`'static` borrow cannot satisfy the `Rc`'s `'static` bound
-/// (borrowck "lifetime may not live long enough"). Treating these sinks as
-/// ownership requirements propagates ownership back to the caller's parameter so
-/// it is emitted as an owned `Rc<dyn Fn>` in the first place. A bare `Type::Function`
-/// sink is handled separately through the `owned` set (it may still be borrowed).
+/// Only a parameter of a function type can borrow one, and the `owned` set says
+/// whether it does. Any other (`(() => void) | undefined`, `unknown`, a `T`, a
+/// union) holds a `'static` value: a borrowed callback cannot become one ("lifetime
+/// may not live long enough").
 fn callee_param_is_owned_callback_sink(mir: &Mir, callee: &MirFunction, param: LocalId) -> bool {
-    let Ok(index) = id_index(param.0, "local index does not fit usize") else {
-        return false;
-    };
-    let Some(local) = callee.locals.get(index) else {
-        return false;
-    };
-    match mir.types.get(local.ty) {
-        Some(Type::Optional(inner, _)) => {
-            matches!(mir.types.get(*inner), Some(Type::Function(_)))
-        }
-        _ => false,
-    }
+    callee
+        .locals
+        .get(param.index())
+        .is_some_and(|local| !matches!(mir.types.get(local.ty), Some(Type::Function(_))))
 }
 
 /// Whether the callback parameter `local` is an operand of an equality or of
@@ -2223,20 +2210,4 @@ pub(super) fn list_write_expr(list_text: &RustExpr) -> RustExpr {
         return list_text.clone();
     }
     list_text.postfix(".borrow_mut()")
-}
-
-/// Which ABI the callee behind an erased `smelt_args` adapter was rendered with.
-///
-/// See [`FunctionEmitter::function_args_from_smelt_args_text`]: the two callers
-/// of that ladder disagree about the callee, not about the by-shared-reference
-/// rule itself, so each states which callee it holds.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum ErasedCallTargetAbi {
-    /// The callee is reached through a declared function type, so its parameters
-    /// follow [`FunctionEmitter::callback_param_is_shared_reference`].
-    Declared,
-    /// The callee is a closure this emitter rendered against some other
-    /// contextual type, so every parameter is owned whatever the synthesized
-    /// `FunctionType` used to describe it would say.
-    ByValueClosure,
 }

@@ -162,15 +162,14 @@ fn a_type_parameter_is_present_in_each_absence_around_it() {
 fn a_function_is_converted_by_the_shape_wanted() {
     let typed = "(n: number) => number";
     assert_conversions(&[
-        (typed, typed, "Undecided(OwnCallable)"),
+        (typed, typed, "Callable(Handle)"),
+        (typed, "(text: string) => number", "Callable(Adapted)"),
+        (typed, "() => void", "Callable(Adapted)"),
+        ("Callable", typed, "Callable(Slot)"),
         (typed, "(...rest: unknown[]) => unknown", "ThroughErased"),
-        (typed, "Callable", "Undecided(CallableInterface)"),
-        (
-            typed,
-            "Callable | undefined",
-            "Undecided(CallableInterface)",
-        ),
-        (typed, "Point", "Undecided(FunctionObject)"),
+        (typed, "Callable", "Callable(Interface)"),
+        (typed, "Callable | undefined", "Callable(Interface)"),
+        (typed, "Point", "Callable(Properties)"),
         ("Point", "Record<string, number>", "Undecided(RecordAsDict)"),
     ]);
 }

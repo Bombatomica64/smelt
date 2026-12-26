@@ -11,6 +11,7 @@ mod absent_members;
 mod absent_object_parameters;
 mod absent_type_parameters;
 mod absent_values;
+mod adapted_functions;
 mod array_iterators;
 mod array_likes;
 mod asserted_literals;

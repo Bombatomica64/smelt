@@ -584,7 +584,7 @@ export function usePair(us: unknown[]): unknown[] {
         r"fn pair<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltList<T>) -> SmeltList<T>
 
 fn use_pair(us: SmeltList<SmeltUnknown>) -> SmeltList<SmeltUnknown> {
-let _smelt_tmp_1: SmeltList<SmeltUnknown> = smelt_alias_erased_generic_list(pair(Into::<SmeltList<_>>::into(us)).clone());
+let _smelt_tmp_1: SmeltList<SmeltUnknown> = smelt_alias_erased_generic_list(pair(Into::<SmeltList<_>>::into(us)));
 return _smelt_tmp_1;
 }"
     );
@@ -1056,8 +1056,8 @@ fn run(spy: SmeltUnknown) -> SmeltList<SmeltUnknown>"
     );
     let body = rust_fn(&source, "run");
     assert!(
-        body.contains("attempt(&mut {"),
-        "the call hands an adapter to the generic definition:\n{body}"
+        body.contains("attempt(&*_smelt_tmp_1)"),
+        "the call hands the callback to the generic definition:\n{body}"
     );
 }
 

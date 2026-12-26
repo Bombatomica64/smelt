@@ -1261,12 +1261,7 @@ impl FunctionEmitter<'_> {
     /// callable, or a generic one the erased ABI renders so), whose identity
     /// key is its inner callback.
     fn renders_erased_function(&self, operand: &Operand) -> Result<bool, EmitError> {
-        let ty = self.operand_ty(operand)?;
-        Ok(matches!(
-            self.mir.types.get(ty),
-            Some(Type::Function(function)) if self.is_erased_unknown_rest_function(function)
-        ) || (matches!(self.mir.types.get(ty), Some(Type::Function(_)))
-            && self.rendered_type(ty)?.to_string() == "SmeltErasedFunction"))
+        self.is_erased_callable(self.operand_ty(operand)?)
     }
 
     /// `===` of two function operands by their identity keys, when either one
@@ -1390,10 +1385,7 @@ impl FunctionEmitter<'_> {
         reference: &RustExpr,
         function_ty: TypeId,
     ) -> Result<String, EmitError> {
-        let erased = self
-            .rendered_type(function_ty)?
-            .to_string()
-            .starts_with("SmeltErasedFunction");
+        let erased = self.is_erased_callable(function_ty)?;
         Ok(if erased {
             format!(
                 "::std::rc::Rc::as_ptr(&{reference}.callback) as *const () as usize",
@@ -1442,10 +1434,7 @@ impl FunctionEmitter<'_> {
         text: &RustExpr,
         function_ty: TypeId,
     ) -> Result<String, EmitError> {
-        let erased = self
-            .rendered_type(function_ty)?
-            .to_string()
-            .starts_with("SmeltErasedFunction");
+        let erased = self.is_erased_callable(function_ty)?;
         Ok(format!(
             "{token}::of(&{text}{callback})",
             token = crate::function_identity::FUNCTION_TOKEN_TYPE,

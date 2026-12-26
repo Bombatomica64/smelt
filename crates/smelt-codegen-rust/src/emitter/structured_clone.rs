@@ -371,7 +371,7 @@ impl FunctionEmitter<'_> {
                 (text.starts_with("SmeltJsSet<") || text.starts_with("SmeltPrimSet<"))
                     && self.structured_cloneable_in(*item, records, visiting)?
             }
-            Type::Function(_) => rendered()?.starts_with("::std::rc::Rc<"),
+            Type::Function(_) => self.is_callable_handle(ty)?,
             Type::Union(members) if self.concrete_union_members(ty).is_some() => {
                 self.all_cloneable(members, records, visiting)?
             }

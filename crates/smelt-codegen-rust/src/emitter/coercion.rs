@@ -16,6 +16,7 @@
 //!
 //! See CONTEXT.md (## Coercion).
 
+mod adapter_plan;
 mod at_type;
 mod container_step;
 mod conversion;
@@ -35,12 +36,12 @@ use crate::rust::RustExpr;
 
 use crate::erased_list_alias;
 use crate::rust::RustShape;
+pub(in crate::emitter) use adapter_plan::{Held, Wanted, Wrapped};
 use conversion::Conversion;
 pub(in crate::emitter) use extract::{
     ContainerAdoption, ErasedArrayLink, erased_to_bounded_list_expr,
 };
 use extract::{SHARED_ITEM, SharedItemConversion, erased_to_list_expr};
-pub(in crate::emitter) use function_adapter::AdapterBody;
 use smelt_hir::FunctionType;
 
 impl FunctionEmitter<'_> {
@@ -383,6 +384,12 @@ impl FunctionEmitter<'_> {
         ))
     }
 
+    /// Whether the conversion of `source` to `target` is being written.
+    pub(super) fn is_type_expanding(&self, source: TypeId, target: TypeId) -> bool {
+        let expanding = self.conversions.type_expansion_stack.borrow();
+        expanding.contains(&(source, target))
+    }
+
     /// Coerces already-rendered Rust value text from a known source type to a destination type.
     ///
     /// `scope` is the render position's type-parameter environment
@@ -435,6 +442,7 @@ impl FunctionEmitter<'_> {
             | Conversion::Optional(_)
             | Conversion::Union(_)
             | Conversion::HeldContainer
+            | Conversion::Callable(_)
             | Conversion::Undecided(_) => self.open_python_crossing(source, target, scope),
         };
         self.write_conversion(conversion, value_text, (source, target), scope)

@@ -38,6 +38,7 @@
 
 use super::FunctionEmitter;
 use super::function_name::signature_length;
+use super::representation::Representation;
 use super::types::MutablePrefix;
 use crate::EmitError;
 use crate::generic_bindings::{CalleeTypeParamBindings, bind_record_instantiation};
@@ -95,14 +96,15 @@ impl FunctionEmitter<'_> {
         from_ty: TypeId,
         from_env: &TypeSubstitution<'_>,
     ) -> Result<(&'static str, String), EmitError> {
-        let from_text = self
-            .without_erasure_records(|| self.rust_type(from_ty, false, from_env))?
-            .into_string();
         let Some(Type::Function(from)) = self.mir.types.get(from_ty) else {
             return Ok(("", String::new()));
         };
         if !self.context.demand().has(Need::FunctionIdentity)
-            || !Self::is_shared_callable(value, &from_text)
+            || value.is_borrowed_callback()
+            || !matches!(
+                self.representation(from_ty, from_env)?,
+                Representation::Callable(_)
+            )
         {
             return Ok(("", String::new()));
         }

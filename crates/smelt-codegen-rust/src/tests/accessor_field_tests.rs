@@ -150,5 +150,5 @@ export function run(): string {
 ",
     );
     let run = emitted_function_body(&source, "fn run(");
-    assert!(run.contains("arg2.borrow().get(0)"), "{run}");
+    assert!(run.contains("smelt_arg2.get_index(0)"), "{run}");
 }

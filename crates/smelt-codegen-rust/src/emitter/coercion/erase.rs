@@ -1464,109 +1464,14 @@ impl FunctionEmitter<'_> {
                 ),
             ));
         }
-        let args =
-            self.function_args_from_smelt_args_text(function, ErasedCallTargetAbi::Declared)?;
-        let call_text = RustExpr::atom(format!("(smelt_function_value)({args})"));
-        let return_text = if let Some(&Type::None(absence)) = self.mir.types.get(function.return_ty)
-        {
-            // A callback answering a bare absent value erased to a callable
-            // value returns that value's tag (`undefined` for `void`, not
-            // `null`), so `!== undefined` guards on the result behave as in JS.
-            let tag = Self::absent_tag(absence);
-            if function.may_throw {
-                self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "{{ {call_text}?; Ok::<SmeltUnknown, {ERROR_BOX}>({tag}) }}",
-                        call_text = call_text.tight()
-                    ),
-                )
-            } else {
-                self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "{{ {call_text}; Ok::<SmeltUnknown, {ERROR_BOX}>({tag}) }}",
-                        call_text = call_text.delimited()
-                    ),
-                )
-            }
-        } else if matches!(
-            self.mir.types.get(function.return_ty),
-            Some(Type::Future(_))
-        ) {
-            // A SYNC function that returns a promise and can throw
-            // before it does yields `Result<Future, _>`, so the fallible
-            // call is unwrapped with `?` to recover the bare future
-            // before it is erased into a promise; erasing the `Result`
-            // directly would double-wrap it (the promise task would then
-            // await a `Result<Future, _>`).
-            //
-            // An ASYNC function carries its throw INSIDE the future
-            // (`Future<Output = Result<..>>`) and its call yields the
-            // future itself, so there is nothing to unwrap: a `?` there
-            // is applied to a `SmeltFuture`, which does not implement
-            // `Try` (radash's `async_test.rs`, whose callback became
-            // future-typed once a block-bodied callback's return type
-            // came from its own returns). This is the same rule
-            // `throwing_call_suffix` applies to a direct call.
-            let future_call = if function.may_throw && !function.is_async {
-                RustExpr::atom(format!("{call_text}?", call_text = call_text.tight()))
-            } else {
-                call_text
-            };
-            let erased_return = self.erase_rendered(&future_call, function.return_ty)?;
-            self.carrier_format(
-                self.carrier()?,
-                format_args!(
-                    "Ok::<SmeltUnknown, {ERROR_BOX}>({erased_return})",
-                    erased_return = erased_return.delimited()
-                ),
-            )
-        // A returned value skips the erasure step only when its Rust
-        // representation ALREADY IS `SmeltUnknown`. That is what
-        // `is_erased_class_type` answers. `class_has_no_known_fields` is a
-        // different question: it is true of every MODELED host class too,
-        // because a modeled class is not in `mir.classes`, yet a `Request`
-        // or an `ArrayBuffer` is a concrete `SmeltRequest` /
-        // `SmeltArrayBuffer` that must not reach `Ok::<SmeltUnknown, _>(..)`.
-        // The general arms below know how each class erases — a fetch
-        // runtime class through `into_smelt_unknown`, a `Date` through its
-        // identity, any other through its fields — and an erased class's
-        // own arm returns the text unchanged.
-        } else if self.is_erased_class_type(function.return_ty) {
-            if function.may_throw {
-                call_text.into_string()
-            } else {
-                self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "Ok::<SmeltUnknown, {ERROR_BOX}>({call_text})",
-                        call_text = call_text.delimited()
-                    ),
-                )
-            }
-        } else if function.may_throw {
-            let erased_return = self.erase_rendered(
-                &RustExpr::atom(format!("{call_text}?", call_text = call_text.tight())),
-                function.return_ty,
-            )?;
-            self.carrier_format(
-                self.carrier()?,
-                format_args!(
-                    "Ok::<SmeltUnknown, {ERROR_BOX}>({erased_return})",
-                    erased_return = erased_return.delimited()
-                ),
-            )
-        } else {
-            let erased_return = self.erase_rendered(&call_text, function.return_ty)?;
-            self.carrier_format(
-                self.carrier()?,
-                format_args!(
-                    "Ok::<SmeltUnknown, {ERROR_BOX}>({erased_return})",
-                    erased_return = erased_return.delimited()
-                ),
-            )
+        let wrapped = Wrapped {
+            abi: function,
+            params: &function.params,
+            held: Held::Shared,
         };
+        let return_text = self
+            .erased_callable_body(wrapped, &RustExpr::path("smelt_function_value"), true)?
+            .into_string();
         // Erasing a function value builds a fresh forwarding closure, so
         // the allocation address JavaScript `===` would compare is a new
         // one every time. The adapter and the typed callable it wraps are

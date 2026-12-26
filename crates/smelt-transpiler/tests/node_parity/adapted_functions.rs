@@ -1,0 +1,82 @@
+//! A function called through another function type, as a value of its own, lent
+//! to a call, or erased.
+
+use crate::common::{TestResult, ensure};
+use crate::{verified_program, verify_node_parity};
+
+/// Each argument reaches the parameter JavaScript binds it to, whichever side
+/// has a rest list: read from the slot's list, collected into the function's,
+/// or left out, where an optional parameter is `undefined` and a defaulted one
+/// its default. A function that throws is stored in a `void` slot, which keeps
+/// its own result type.
+///
+/// Planted, each alone: an element or a tail read from the start of the list, a
+/// list collected one argument late, a slot that takes the result type of the
+/// throwing function it holds (E0308).
+#[test]
+fn adapted_arguments_of_every_shape() -> TestResult {
+    verify_node_parity("adapted_arguments_of_every_shape")
+}
+
+/// The same for functions inside a list, a record and a dictionary, which are
+/// adapted one by one. They were left as they are and did not compile (E0308).
+#[test]
+fn adapted_rest_callbacks_in_containers() -> TestResult {
+    verify_node_parity("adapted_rest_callbacks_in_containers")
+}
+
+/// An erased call passes every argument it has, also to a function seen through
+/// a type with fewer parameters inside a list, which is still the same function.
+/// Planted: an adapter tied to the function by its identity only.
+#[test]
+fn adapted_narrowed_callback_called_erased() -> TestResult {
+    let program = verified_program("adapted_narrowed_callback_called_erased", &[])?;
+    ensure(
+        program.contains("smelt_register_narrowed_callable(&smelt_adapted"),
+        format!("the adapter names the whole function:\n{program}"),
+    )
+}
+
+/// Calling an async function starts it, also where its promise is dropped: its
+/// body runs to the first `await` before the call returns. An adapter that
+/// called it in a job did not compile where the slot keeps it (E0525), and
+/// started it a turn late where it is lent. That nobody handles its rejection
+/// is a row of `UNCAUGHT_PROGRAMS`, which an adapter that awaits the promise
+/// fails.
+#[test]
+fn adapted_async_callback_as_void() -> TestResult {
+    verify_node_parity("adapted_async_callback_as_void")
+}
+
+/// A callback inside a tuple that a generic function answers takes its argument
+/// the way the function wrote it, at every type the function is called at: no
+/// one adapts it on the way (`stored_callables`).
+#[test]
+fn adapted_callback_in_returned_tuple() -> TestResult {
+    verify_node_parity("adapted_callback_in_returned_tuple")
+}
+
+/// The same for the list of callbacks a generic function is given, which it
+/// adds to, and for one it may answer. Planted, for both tests: only classes
+/// store functions by reference (E0308).
+#[test]
+fn adapted_callbacks_of_generic_containers() -> TestResult {
+    verify_node_parity("adapted_callbacks_of_generic_containers")
+}
+
+/// An argument an erased call leaves out is `undefined`, and a callback a
+/// function passes on as `unknown` is one it owns. Planted, each alone: `null`
+/// for the argument left out, and a callback that is only borrowed.
+#[test]
+fn adapted_erased_calls() -> TestResult {
+    verify_node_parity("adapted_erased_calls")
+}
+
+/// An erased call of a generic method passes erased values: the call is what
+/// would fix the method's own type parameter, so nothing is left for Rust to
+/// find it by (E0283). A generic class has fixed its own. The other side, a
+/// function value whose type only Rust knows, is `members_through_erased_views`.
+#[test]
+fn adapted_generic_methods_called_erased() -> TestResult {
+    verify_node_parity("adapted_generic_methods_called_erased")
+}

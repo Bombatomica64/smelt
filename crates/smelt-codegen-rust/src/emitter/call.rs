@@ -508,8 +508,13 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let source_ty = self.call_emitted_source_ty(callee, args, dest_ty)?;
+        let answered = if matches!(callee, Callee::Static(..) | Callee::Indirect(_)) {
+            call_text.clone().answered()
+        } else {
+            call_text.clone()
+        };
         let bridged =
-            self.returned_callable_bridge(call_text, callee, args, (source_ty, dest_ty))?;
+            self.returned_callable_bridge(&answered, callee, args, (source_ty, dest_ty))?;
         let held = self.union_return(callee, args, (source_ty, dest_ty))?;
         let _elements = self.converts_for(dest_ty);
         let scope = self.render_scope().of_call(held);

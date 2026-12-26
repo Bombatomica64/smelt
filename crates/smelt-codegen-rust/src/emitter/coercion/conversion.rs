@@ -13,9 +13,9 @@
 //! # What is not decided here yet
 //!
 //! [`Undecided`] names the pairs whose rules still decide while they write:
-//! functions and records. When its rules answer a `Conversion` instead, the arm
-//! goes. Two of them may decline, and [`FunctionEmitter::convert_past_records`]
-//! then decides.
+//! those of records. When its rules answer a `Conversion` instead, the arm goes.
+//! [`Undecided::Record`] may decline, and
+//! [`FunctionEmitter::convert_past_records`] then decides.
 
 use smelt_hir::{Absence, IntWidth, Type, TypeId};
 
@@ -76,6 +76,9 @@ pub(in crate::emitter) enum Conversion {
     /// An instance of a class that extends a built-in container, as the
     /// container it holds.
     HeldContainer,
+    /// Between a function and a function, a record that can be called, or the
+    /// record of its properties.
+    Callable(CallableStep),
     /// Decided while it is written; see the module documentation.
     Undecided(Undecided),
 }
@@ -141,20 +144,26 @@ pub(in crate::emitter) enum HostStep {
     ErasedObject,
 }
 
+/// A function, or an object that can be called, as another value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::emitter) enum CallableStep {
+    /// The function itself, whose handle may be borrowed.
+    Handle,
+    /// A function at a record that can be called.
+    Interface,
+    /// A function at a type that is none: the record of its properties.
+    Properties,
+    /// The function an object is called through, at a function type.
+    Slot,
+    /// A function called through another function type.
+    Adapted,
+}
+
 /// The pairs whose rules decide while they write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::emitter) enum Undecided {
-    /// A function at a record that can be called.
-    CallableInterface,
     /// A record at a dictionary.
     RecordAsDict,
-    /// A function at its own type, whose handle may be borrowed.
-    OwnCallable,
-    /// A function, or an object that can be called, at a function type. These
-    /// rules may decline.
-    Callable,
-    /// A function at a type that is none: the record of its properties.
-    FunctionObject,
     /// Two records, a record and a dictionary, or two dictionaries. These rules
     /// may decline.
     Record,
@@ -228,20 +237,22 @@ impl FunctionEmitter<'_> {
         // A typed function, or a union of them whose arms take different
         // arguments, at the variadic erased signature: its own erasure builds
         // the variadic callable.
-        let typed_function = matches!(
-            types.get(source),
-            Some(Type::Function(function)) if !self.is_erased_unknown_rest_function(function)
-        );
-        if (typed_function || self.concrete_union_members(source).is_some())
-            && let Some(Type::Function(function)) = types.get(target)
+        if let Some(Type::Function(function)) = types.get(target)
             && self.is_erased_unknown_rest_function(function)
         {
-            return Ok(Conversion::ThroughErased);
+            // One that takes the same arguments and fails answers a `Result`,
+            // which the erased handle does not.
+            let is_typed = matches!(types.get(source), Some(Type::Function(from))
+                if !self.is_erased_unknown_rest_function(from)
+                    || from.may_throw && !function.may_throw);
+            if is_typed || self.concrete_union_members(source).is_some() {
+                return Ok(Conversion::ThroughErased);
+            }
         }
         if matches!(types.get(source), Some(Type::Function(_)))
             && self.is_callable_interface(target)?
         {
-            return Ok(Conversion::Undecided(Undecided::CallableInterface));
+            return Ok(Conversion::Callable(CallableStep::Interface));
         }
         let is_function = matches!(types.get(target), Some(Type::Function(_)));
         if source == target && !is_function && !self.call_rebinds(source, scope) {
@@ -269,7 +280,7 @@ impl FunctionEmitter<'_> {
             return Ok(Conversion::Undecided(Undecided::RecordAsDict));
         }
         if source == target && is_function {
-            return Ok(Conversion::Undecided(Undecided::OwnCallable));
+            return Ok(Conversion::Callable(CallableStep::Handle));
         }
         // Two spellings of one Rust type, as a type that names itself and its
         // expansion are, or a callee's erased `T` and an `unknown`.
@@ -282,11 +293,20 @@ impl FunctionEmitter<'_> {
                         == self.rendered_type(target)?,
                 )
             })?;
+        if is_function && from_function {
+            return Ok(Conversion::Callable(if is_one_callable {
+                CallableStep::Handle
+            } else {
+                CallableStep::Adapted
+            }));
+        }
+        // An object whose call answers one like it (`interface Curried { (a: A):
+        // Curried }`) is converted inside its own conversion.
         if is_function
-            && !is_one_callable
-            && (from_function || self.callable_interface_call_field_ty(source).is_some())
+            && self.callable_interface_call_field_ty(source).is_some()
+            && !self.is_type_expanding(source, target)
         {
-            return Ok(Conversion::Undecided(Undecided::Callable));
+            return Ok(Conversion::Callable(CallableStep::Slot));
         }
         if let Some(step) = self.dict_view_step(source, target, scope) {
             return Ok(Conversion::Container(step));
@@ -301,8 +321,8 @@ impl FunctionEmitter<'_> {
         self.convert_past_records(source, target, scope)
     }
 
-    /// [`Self::convert`] of a pair that the rules of [`Undecided::Callable`] and
-    /// [`Undecided::Record`] are not about, or decline.
+    /// [`Self::convert`] of a pair that the rules of [`Undecided::Record`] are
+    /// not about, or decline.
     ///
     /// # Errors
     /// As [`Self::convert`].
@@ -375,7 +395,7 @@ impl FunctionEmitter<'_> {
             )
             && !self.is_erased_class_type(payload)
         {
-            return Ok(Conversion::Undecided(Undecided::FunctionObject));
+            return Ok(Conversion::Callable(CallableStep::Properties));
         }
         let is_text = |ty| types.get(ty).is_some_and(Type::is_text);
         if is_text(source)
@@ -623,7 +643,40 @@ impl FunctionEmitter<'_> {
             Conversion::HeldContainer => self
                 .container_from_instance(value, ends, scope)?
                 .ok_or_else(|| EmitError::new("internal: the instance holds no container")),
+            Conversion::Callable(step) => self.write_callable_step(step, value, ends, scope),
             Conversion::Undecided(rules) => self.write_undecided(rules, value, ends, scope),
+        }
+    }
+
+    /// Write a function, or an object that can be called, as another value.
+    fn write_callable_step(
+        &self,
+        step: CallableStep,
+        value: &RustExpr,
+        ends: (TypeId, TypeId),
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let (source, target) = ends;
+        let undecided = || EmitError::new(format!("internal: {step:?} is of another type"));
+        match step {
+            CallableStep::Handle if value.is_borrowed_callback() => {
+                self.borrowed_function_handle_expr(value, target)
+            }
+            CallableStep::Handle => Ok(value.cloned_value()),
+            CallableStep::Interface => self
+                .callable_interface_from_function_expr(None, value, ends, scope)?
+                .ok_or_else(undecided),
+            CallableStep::Properties => {
+                let function = super::function_name::FunctionValue::Text(value);
+                match self.function_record_expr(function, source, target)? {
+                    Some(record) => Ok(record),
+                    None => self.default_value(target),
+                }
+            }
+            CallableStep::Slot => self
+                .callable_object_call_slot_expr(value, source, target, scope)?
+                .ok_or_else(undecided),
+            CallableStep::Adapted => self.adapted_function(value, ends, scope),
         }
     }
 
@@ -637,9 +690,6 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let (source, target) = ends;
         let written = match rules {
-            Undecided::CallableInterface => {
-                self.callable_interface_from_function_expr(None, value, ends, scope)?
-            }
             // The object of the record's fields, and the dictionary taken from
             // an erased object: the two conversions an erased value of this
             // shape takes.
@@ -650,34 +700,6 @@ impl FunctionEmitter<'_> {
                 };
                 let unknown = self.type_id(Type::Unknown)?;
                 Some(self.rendered_at_type(&erased, unknown, target, scope)?)
-            }
-            Undecided::OwnCallable if value.is_borrowed_callback() => {
-                Some(self.borrowed_function_handle_expr(value, target)?)
-            }
-            Undecided::OwnCallable => Some(value.cloned_value()),
-            Undecided::FunctionObject => Some(
-                match self.function_record_expr(
-                    super::function_name::FunctionValue::Text(value),
-                    source,
-                    target,
-                )? {
-                    Some(record) => record,
-                    None => self.default_value(target)?,
-                },
-            ),
-            Undecided::Callable => {
-                if let Some(slot) =
-                    self.callable_object_call_slot_expr(value, source, target, scope)?
-                {
-                    return Ok(slot);
-                }
-                if let Some(adapter) =
-                    self.rendered_function_shape_adapter(value, source, target, scope)?
-                {
-                    return Ok(adapter);
-                }
-                let rest = self.convert_past_records(source, target, scope)?;
-                return self.write_conversion(rest, value, ends, scope);
             }
             Undecided::Record => {
                 if let Some(record) = self.write_record(value, ends, scope)? {
