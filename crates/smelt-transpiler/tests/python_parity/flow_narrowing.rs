@@ -87,3 +87,10 @@ fn a_call_may_take_a_fact_back() -> TestResult {
 fn a_special_method_may_take_a_fact_back() -> TestResult {
     verified_program("facts_after_special_methods").map(drop)
 }
+
+/// A property, its setter, an operator and a function given to `sorted` or
+/// `map` may all store `None` to what a test proved present.
+#[test]
+fn a_property_may_take_a_fact_back() -> TestResult {
+    verified_program("facts_after_properties").map(drop)
+}

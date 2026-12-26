@@ -451,6 +451,8 @@ impl ModuleBuilder<'_> {
                     return Ok(read);
                 }
                 let receiver = self.expression(&attr.value, body)?;
+                // A property is a method the program writes.
+                self.special_methods_ran(&[receiver], &[attr.attr.as_str()], body);
                 self.attribute_expression(receiver, attr, body)
             }
 
@@ -1628,6 +1630,7 @@ impl ModuleBuilder<'_> {
         } else {
             (lhs, rhs)
         };
+        self.special_methods_ran(&[left, right], ARITHMETIC_METHODS, body);
         let lhs_ty = Self::expr_ty(body, left);
         match op {
             PythonArithmetic::Plain(plain_op) => {
@@ -2603,7 +2606,7 @@ impl ModuleBuilder<'_> {
         };
         self.require_one_function([left, right], span, body)?;
         let held_pair = self.tuples_compared(op, pair, body)?;
-        self.special_methods_ran(&[held_pair.0, held_pair.1], comparison_methods(op), body);
+        self.special_methods_ran(&<[_; 2]>::from(held_pair), comparison_methods(op), body);
         let orders = matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE);
         let (held_left, held_right) = if orders { (self.at_value_bound(held_pair.0, body), self.at_value_bound(held_pair.1, body)) } else { held_pair };
         let by_argument = orders && [held_left, held_right].into_iter().any(|operand| self.is_ordered_by_argument(Self::expr_ty(body, operand)));

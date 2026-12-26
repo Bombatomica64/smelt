@@ -346,6 +346,9 @@ impl ModuleBuilder<'_> {
             NarrowKey::Global(item) => !is_stored_variable(item),
             NarrowKey::GlobalField(item, field) => !is_stored_variable(item) && !symbols.get(*field).is_some_and(|name| attributes.contains(name)),
         });
+        if attributes.iter().any(|name| self.program_classes.writes_property(name)) {
+            self.program_code_ran();
+        }
     }
 
     /// The attributes `stmts` store to, of any object, nested functions aside.
@@ -1355,6 +1358,7 @@ impl ModuleBuilder<'_> {
             NarrowKey::Local(_) | NarrowKey::Tested(_) | NarrowKey::Global(_) => return None,
         };
         let read = self.attribute_read(receiver, field, span, body).ok()?;
+        self.special_methods_ran(&[receiver], &[attr.attr.as_str()], body);
         // The payload of the field itself, not a copy of it: a write through the
         // read reaches the object.
         if matches!(self.ctx.krate.types.get(Self::expr_ty(body, read)), Some(&Type::Optional(present, _)) if present == narrowed) {
@@ -1420,10 +1424,16 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether `call` may run the program's own code: every call but that of a
-    /// builtin, and of a method no class of the program has.
+    /// builtin given no function, and of a method no class of the program has.
     fn may_run_program_code(&self, call: &ruff_python_ast::ExprCall) -> bool {
+        // `sorted(xs, key=f)` calls the function it is given.
+        if call.arguments.find_keyword("key").is_some() {
+            return true;
+        }
         match call.func.as_ref() {
-            Expr::Name(name) => self.program_binds_name(name.id.as_str()),
+            Expr::Name(name) if self.program_binds_name(name.id.as_str()) || matches!(name.id.as_str(), "map" | "filter") => true,
+            // `list(map(f, xs))` runs `f`.
+            Expr::Name(_) => call.arguments.args.iter().any(|arg| matches!(arg, Expr::Call(inner) if self.may_run_program_code(inner))),
             Expr::Attribute(attribute) => {
                 let is_of_module = matches!(attribute.value.as_ref(), Expr::Name(name) if self.import_aliases.contains_key(name.id.as_str()));
                 is_of_module || self.program_classes.has_member(attribute.attr.as_str())
@@ -1442,6 +1452,7 @@ impl ModuleBuilder<'_> {
             Expr::UnaryOp(_) | Expr::BoolOp(_) | Expr::If(_) => self.is_written(TRUTH_METHODS),
             Expr::FString(_) => self.is_written(TEXT_METHODS),
             Expr::Subscript(_) => self.is_written(ITEM_METHODS),
+            Expr::Attribute(attribute) => self.program_classes.writes_property(attribute.attr.as_str()),
             _ => false,
         }
     }
