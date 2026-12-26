@@ -640,6 +640,15 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// The type the body yields its values at. A generator whose declared type
+    /// is erased yields erased values.
+    pub(super) fn body_yield_ty(&self) -> Result<TypeId, EmitError> {
+        match self.mir.types.get(self.function.return_ty) {
+            Some(Type::Generator { yield_ty, .. }) => Ok(*yield_ty),
+            _ => self.type_id(Type::Unknown),
+        }
+    }
+
     // Gets the entry block of the function.
 
     /// Find the ID of an already interned type.

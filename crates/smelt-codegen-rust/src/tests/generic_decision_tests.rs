@@ -158,6 +158,21 @@ fn a_group_that_calls_itself_around_is_decided_together() {
     assert_eq!(decided.generics(), ["outside<T>"]);
 }
 
+/// A `yield` hands a value out whole, whatever the caller may send back. One
+/// that yields the caller's list as an erased list would hand out a copy.
+#[test]
+fn a_generator_that_yields_its_parameter_is_generic() {
+    let decided = Decided::of(
+        "export function* some<T>(items: T[], n: number): Generator<T, number, boolean | undefined> {\n\
+         \x20 for (const item of items) { if (yield item) return n; }\n\
+         \x20 return 0;\n}\n\
+         export function* pairs<T>(items: T[]): Generator<T[]> { yield items.slice(0, 2); }\n\
+         export function* both<T>(items: T[]): Generator<T> { yield* some(items, 1); yield* items; }\n\
+         export function* loose<T>(items: T[]): Generator<unknown[]> { yield items; }\n",
+    );
+    assert_eq!(decided.generics(), ["both<T>", "pairs<T>", "some<T>"]);
+}
+
 /// Each use is recorded for the parameter it is of, in the body it is in, with
 /// the operand to blame: an unrelated erased value erases nothing.
 #[test]

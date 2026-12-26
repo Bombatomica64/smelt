@@ -811,6 +811,8 @@ impl BodyWalk<'_> {
     fn reads_only_the_container(&self, value: &Rvalue) -> bool {
         match value {
             Rvalue::TupleIndex { .. }
+            // A step read at no `T` gives what the generator returned.
+            | Rvalue::GeneratorValue { .. }
             | Rvalue::DictProjection {
                 op: smelt_hir::DictProjectionOp::Keys,
                 ..

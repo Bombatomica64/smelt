@@ -227,6 +227,25 @@ impl PyCollectionMethod {
         )
     }
 
+    /// Whether the call only stores, moves or counts items: it asks nothing of
+    /// one, neither whether it equals another nor its text.
+    #[must_use]
+    pub const fn moves_items(self) -> bool {
+        matches!(
+            self,
+            Self::Append
+                | Self::AppendLeft
+                | Self::Extend
+                | Self::ExtendLeft
+                | Self::Rotate
+                | Self::Clear
+                | Self::Len
+                | Self::SetIndex
+                | Self::Reverse
+                | Self::MaxLen
+        )
+    }
+
     /// Whether the call passes its first argument by reference (a key or
     /// item the method only reads, or another container).
     #[must_use]

@@ -614,6 +614,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
         }
         self.callback_arguments(value, at);
         self.put_in(value, at);
+        self.yielded(value, at);
         let erases = self.types.erases(dest_ty);
         // A copy only copied again or measured is never seen as a container of
         // its own.
@@ -641,6 +642,17 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
         }
     }
 
+    /// The seam of a `yield`: the value goes out at the type the generator
+    /// yields.
+    fn yielded(&self, value: &Rvalue, at: &mut Site<'_>) {
+        if let Rvalue::GeneratorYield { value: given, .. } = value
+            && let Ok(slot) = self.emitter.body_yield_ty()
+            && let Some(source) = self.source(given)
+        {
+            self.stored(source, slot, at);
+        }
+    }
+
     /// The seams of `place = value`, for a place that is no local of its own.
     fn placed(&self, place: &Place, value: &Rvalue, at: &mut Site<'_>) {
         let locals = &self.emitter.function.locals;
@@ -652,6 +664,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
         }
         self.callback_arguments(value, at);
         self.put_in(value, at);
+        self.yielded(value, at);
         for source in self.result_sources(value, slot) {
             self.stored(source, slot, at);
         }
@@ -721,8 +734,13 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
     /// list the operation makes itself is its own, so what it was made FROM
     /// counts by its elements.
     fn result_sources(&self, value: &Rvalue, dest_ty: TypeId) -> Vec<Source> {
-        // A push gives the new length; what it stores is judged by `put_in`.
-        if matches!(value, Rvalue::ListPush { .. }) {
+        // A push gives the new length; what it stores is judged by `put_in`. A
+        // `yield` gives what the caller sends back; what goes out is judged by
+        // `yielded`.
+        if matches!(
+            value,
+            Rvalue::ListPush { .. } | Rvalue::GeneratorYield { delegate: None, .. }
+        ) {
             return Vec::new();
         }
         let elements = |operand: &Operand| {

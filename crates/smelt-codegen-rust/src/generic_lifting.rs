@@ -247,6 +247,9 @@ pub(crate) fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
             // complete), never the `T` it carries: `for (const x of xs)` over
             // a `Generator<T>` tests it before every element.
             | Rvalue::GeneratorDone { .. }
+            // A `yield` hands its value to the caller as it is. What the caller
+            // sends back fills a slot of the type the generator declares.
+            | Rvalue::GeneratorYield { .. }
             // A function's name reads its metadata, never a value it holds.
             | Rvalue::FunctionName { .. }
             // Handing a `T` to a callback moves it into the callee. Whether that
@@ -277,6 +280,7 @@ pub(crate) fn rvalue_preserves_opacity(rvalue: &Rvalue) -> bool {
         // its values reach the general destination rule.
         Rvalue::Dict(entries) if entries.is_empty()
     ) || matches!(rvalue, Rvalue::Set(items) if items.is_empty())
+        || matches!(rvalue, Rvalue::PyCollectionOp { method, .. } if method.moves_items())
 }
 
 /// The type parameters of `function` that its signature and its call sites let
