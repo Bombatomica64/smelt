@@ -702,7 +702,7 @@ impl FunctionEmitter<'_> {
             } else {
                 let policies = self.context.absences.carried_by_record(name).len();
                 let listed = declared_params.saturating_add(policies);
-                let placeholder = RustType::raw("_");
+                let placeholder = RustType::inferred();
                 Ok(RustType::generic_class(
                     type_name,
                     std::iter::repeat_n(&placeholder, listed),

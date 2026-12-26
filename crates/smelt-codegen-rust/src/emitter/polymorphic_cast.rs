@@ -9,6 +9,14 @@ use crate::class_polymorphism::{
 use crate::rust::RustExpr;
 use std::collections::HashMap;
 
+/// The classes that make an instance of a class one of a class below it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Downcast {
+    /// Each concrete class, with the argument of the class below that each of its
+    /// own type parameters is.
+    classes: Vec<(Symbol, Vec<usize>)>,
+}
+
 impl FunctionEmitter<'_> {
     /// The handle type `ty` (a class type) as a constructor path with its
     /// arguments as a turbofish (`Base::<JsString>`), so building it from a
@@ -31,33 +39,40 @@ impl FunctionEmitter<'_> {
         .then_some((*from, *to))
     }
 
+    /// Whether `source` is a class type and `target` a polymorphic strict ancestor
+    /// of it, at the type arguments `source` has for it.
+    pub(super) fn is_upcast(&self, source: TypeId, target: TypeId) -> bool {
+        self.reference_class_pair(source, target)
+            .is_some_and(|(from, to)| {
+                self.context.is_polymorphic_class(to)
+                    && self.has_ancestor(from, to)
+                    && self.upcast_keeps_type_arguments(source, target)
+            })
+    }
+
+    /// Whether `ancestor` is a polymorphic ancestor of the class `class`.
+    fn has_ancestor(&self, class: Symbol, ancestor: Symbol) -> bool {
+        polymorphic_ancestors(self.mir, self.context.polymorphic_classes(), class)
+            .contains(&ancestor)
+    }
+
     /// `value` (of class type `source`) viewed as its polymorphic ancestor
-    /// `target`: the same `Rc`, unsized into the ancestor's cell trait object
-    /// (or re-viewed through a polymorphic source's upcast method). `None`
-    /// when `target` is not a polymorphic strict ancestor of `source`.
-    pub(super) fn polymorphic_upcast_expr(
+    /// `target` ([`Self::is_upcast`]): the same `Rc`, unsized into the ancestor's
+    /// cell trait object, or re-viewed through a polymorphic source's upcast
+    /// method.
+    pub(super) fn write_upcast(
         &self,
         value: &RustExpr,
         source: TypeId,
         target: TypeId,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        let Some((from, to)) = self.reference_class_pair(source, target) else {
-            return Ok(None);
-        };
-        if !self.context.is_polymorphic_class(to)
-            || !polymorphic_ancestors(self.mir, self.context.polymorphic_classes(), from)
-                .contains(&to)
-            || !self.upcast_keeps_type_arguments(source, target)
-        {
-            return Ok(None);
-        }
+    ) -> Result<RustExpr, EmitError> {
         let constructor = self.handle_constructor_path(target)?;
-        let cell = self.upcast_cell_text(value, source, from, to)?;
-        Ok(Some(RustExpr::atom(format!("{constructor}({cell})"))))
+        let cell = self.upcast_cell_text(value, source, target)?;
+        Ok(RustExpr::atom(format!("{constructor}({cell})")))
     }
 
-    /// The `Rc` of `value` (of class type `source`, class `from`) as a cell of
-    /// its polymorphic ancestor `to`: the same `Rc` unsized, or re-viewed
+    /// The `Rc` of `value` (of class type `source`) as a cell of the class of its
+    /// polymorphic ancestor `target`: the same `Rc` unsized, or re-viewed
     /// through a polymorphic source's upcast method. A widened source that
     /// may be a placeholder (`crate::class_widening`) is upcast through its
     /// view, which upcasts the object it stands for.
@@ -65,9 +80,11 @@ impl FunctionEmitter<'_> {
         &self,
         value: &RustExpr,
         source: TypeId,
-        from: Symbol,
-        to: Symbol,
+        target: TypeId,
     ) -> Result<String, EmitError> {
+        let (from, to) = self
+            .reference_class_pair(source, target)
+            .ok_or_else(|| EmitError::new("internal: an upcast between no two classes"))?;
         let target_type = self.type_rust_name(to)?;
         let method = crate::class_polymorphism::upcast_method_name(&target_type);
         let direct = if self.context.is_polymorphic_class(from) {
@@ -87,55 +104,62 @@ impl FunctionEmitter<'_> {
         )
     }
 
-    /// `value` (of class type `source`) as the widened class type `target`
-    /// at other type arguments (`crate::class_widening`): the same object,
-    /// first viewed as `target`'s class at the arguments it has
-    /// (an upcast of a subclass), then retargeted, which hands out the same
-    /// cell when it is at `target`'s arguments and a converting view of it
-    /// otherwise. `None` when `target` is not widened or the arguments do not
-    /// change.
-    pub(super) fn widened_retarget_expr(
+    /// Whether `target` is a widened class type (`crate::class_widening`) and
+    /// `source` its class, or one below it, at other type arguments.
+    pub(super) fn is_widened_elsewhere(
+        &self,
+        source: TypeId,
+        target: TypeId,
+    ) -> Result<bool, EmitError> {
+        let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, .. })) =
+            (self.mir.types.get(source), self.mir.types.get(target))
+        else {
+            return Ok(false);
+        };
+        if !self.context.is_widened_class(*to) {
+            return Ok(false);
+        }
+        // An argument left to inference (`Node<_>` from `new Node()`) is the
+        // target's own: the handle is taken as it is.
+        let (held, wanted) = self.without_erasure_records(|| {
+            Ok::<_, EmitError>((self.rendered_type(source)?, self.rendered_type(target)?))
+        })?;
+        Ok(!held.is_inferred()
+            && !wanted.is_inferred()
+            && if from == to {
+                held.differs_from(&wanted)
+            } else {
+                self.has_ancestor(*from, *to) && !self.upcast_keeps_type_arguments(source, target)
+            })
+    }
+
+    /// `value` (of class type `source`) as the widened class type `target` at
+    /// other type arguments ([`Self::is_widened_elsewhere`]): the same object,
+    /// first viewed as `target`'s class at the arguments it has (an upcast of a
+    /// subclass), then retargeted, which hands out the same cell when it is at
+    /// `target`'s arguments and a converting view of it otherwise.
+    pub(super) fn write_widened(
         &self,
         value: &RustExpr,
         source: TypeId,
         target: TypeId,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, .. })) =
-            (self.mir.types.get(source), self.mir.types.get(target))
-        else {
-            return Ok(None);
-        };
-        let (source_text, target_text) = (
-            self.rendered_type(source)?.as_str().to_owned(),
-            self.rendered_type(target)?.as_str().to_owned(),
-        );
-        // An argument left to inference (`Node<_>` from `new Node()`) is the
-        // target's own: the handle is taken as it is.
-        if !self.context.is_widened_class(*to)
-            || crate::class_widening::renders_placeholder(&source_text)
-            || crate::class_widening::renders_placeholder(&target_text)
-            || (from == to && source_text == target_text)
-            || (from != to && self.upcast_keeps_type_arguments(source, target))
-        {
-            return Ok(None);
-        }
+    ) -> Result<RustExpr, EmitError> {
         let constructor = self.handle_constructor_path(target)?;
-        let to_type = self.type_rust_name(*to)?;
-        let kept = if from == to {
-            value.cloned_value().into_string()
-        } else if polymorphic_ancestors(self.mir, self.context.polymorphic_classes(), *from)
-            .contains(to)
-        {
-            format!(
-                "{to_type}({})",
-                self.upcast_cell_text(value, source, *from, *to)?
-            )
-        } else {
-            return Ok(None);
+        let kept = match self.mir.types.get(target) {
+            Some(Type::Class { name, .. })
+                if self.reference_class_pair(source, target).is_some() =>
+            {
+                format!(
+                    "{}({})",
+                    self.type_rust_name(*name)?,
+                    self.upcast_cell_text(value, source, target)?
+                )
+            }
+            _ => value.cloned_value().into_string(),
         };
-        Ok(Some(RustExpr::atom(format!(
+        Ok(RustExpr::atom(format!(
             "{constructor}::smelt_retarget({kept})"
-        ))))
+        )))
     }
 
     /// Whether viewing `source` (a class type) as its ancestor `target` keeps
@@ -189,107 +213,98 @@ impl FunctionEmitter<'_> {
             })
     }
 
-    /// The checked downcast of the handle bound to `smelt_struct_value` (of
-    /// polymorphic class type `source`) to its descendant `target`: an
-    /// `Option` holding the same object when its cell is one of `target`'s
-    /// concrete classes. `None` (no expression) when the pair is not a
-    /// downcast of a polymorphic handle.
+    /// The classes an instance held at the polymorphic class type `source` may be
+    /// of when it is a `target`, a class below; `None` for any other pair.
     ///
     /// A concrete class whose type arguments do not follow from `target`'s
     /// (`descendant_binding`), or that fixes one of them to a type other than
-    /// `target`'s, cannot be the class of a `target` instance and is skipped.
-    pub(super) fn polymorphic_downcast_expr(
-        &self,
-        source: TypeId,
-        target: TypeId,
-    ) -> Result<Option<String>, EmitError> {
-        let Some((from, to)) = self.reference_class_pair(source, target) else {
-            return Ok(None);
-        };
+    /// `target`'s, cannot be the class of a `target` instance and is left out.
+    pub(super) fn downcast(&self, source: TypeId, target: TypeId) -> Option<Downcast> {
+        let (from, to) = self.reference_class_pair(source, target)?;
         let polymorphic = self.context.polymorphic_classes();
-        if !self.context.is_polymorphic_class(from)
-            || !polymorphic_ancestors(self.mir, polymorphic, to).contains(&from)
-        {
-            return Ok(None);
+        if !self.context.is_polymorphic_class(from) || !self.has_ancestor(to, from) {
+            return None;
         }
         let Some(Type::Class { args, .. }) = self.mir.types.get(target) else {
-            return Ok(None);
+            return None;
         };
-        let target_args = self.listed_args_here(to, args)?;
-        let constructor = self.handle_constructor_path(target)?;
-        let mut arms = Vec::new();
-        for concrete in concrete_classes(self.mir, polymorphic, to) {
-            let concrete_args = if concrete == to {
-                self.context
-                    .type_param_elision()
-                    .retain_carried(to, target_args.clone())
-            } else {
-                let Some(binding) = descendant_binding(self.mir, concrete, to) else {
-                    continue;
-                };
-                if binding
+        let classes: Vec<_> = concrete_classes(self.mir, polymorphic, to)
+            .into_iter()
+            .filter_map(|concrete| {
+                if concrete == to {
+                    return Some((concrete, (0..args.len()).collect()));
+                }
+                let binding = descendant_binding(self.mir, concrete, to)?;
+                let follows = binding
                     .fixed
                     .iter()
-                    .any(|(index, ty)| args.get(*index) != Some(ty))
-                {
-                    continue;
-                }
-                let Some(bound) = binding
-                    .param_sources
-                    .iter()
-                    .map(|index| target_args.get(*index).cloned())
-                    .collect::<Option<Vec<_>>>()
-                else {
-                    continue;
-                };
-                self.context
-                    .type_param_elision()
-                    .retain_carried(concrete, bound)
-            };
+                    .all(|(index, ty)| args.get(*index) == Some(ty))
+                    && binding
+                        .param_sources
+                        .iter()
+                        .all(|index| *index < args.len());
+                follows.then_some((concrete, binding.param_sources))
+            })
+            .collect();
+        (!classes.is_empty()).then_some(Downcast { classes })
+    }
+
+    /// The handle bound to `smelt_struct_value` as an `Option` of its `downcast`
+    /// to `target`: the same object when its cell is one of those classes.
+    pub(super) fn write_downcast(
+        &self,
+        downcast: &Downcast,
+        target: TypeId,
+    ) -> Result<String, EmitError> {
+        let Some(Type::Class { name, args }) = self.mir.types.get(target) else {
+            return Err(EmitError::new("internal: a downcast to no class"));
+        };
+        let target_args = self.listed_args_here(*name, args)?;
+        let constructor = self.handle_constructor_path(target)?;
+        let mut body = String::from("let smelt_any = smelt_struct_value.0.clone().smelt_any(); ");
+        for (concrete, sources) in &downcast.classes {
+            let bound = sources
+                .iter()
+                .filter_map(|index| target_args.get(*index).cloned())
+                .collect::<Vec<_>>();
+            let concrete_args = self
+                .context
+                .type_param_elision()
+                .retain_carried(*concrete, bound);
             let generics = if concrete_args.is_empty() {
                 String::new()
             } else {
                 format!("<{}>", concrete_args.join(", "))
             };
-            let inner = format!("{}Inner{generics}", self.type_rust_name(concrete)?);
-            arms.push(format!(
-                "match smelt_any.downcast::<::std::cell::RefCell<{inner}>>() {{ Ok(smelt_cell) => return Some({constructor}(smelt_cell)), Err(smelt_other) => smelt_other }}"
+            let inner = format!("{}Inner{generics}", self.type_rust_name(*concrete)?);
+            body.push_str(&format!(
+                "let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{inner}>>() {{ Ok(smelt_cell) => return Some({constructor}(smelt_cell)), Err(smelt_other) => smelt_other }}; "
             ));
         }
-        if arms.is_empty() {
-            return Ok(None);
-        }
-        let mut body = String::from("let smelt_any = smelt_struct_value.0.clone().smelt_any(); ");
-        for arm in arms {
-            body.push_str(&format!("let smelt_any = {arm}; "));
-        }
         body.push_str("let _ = smelt_any; None");
-        Ok(Some(format!("(|| {{ {body} }})()")))
+        Ok(format!("(|| {{ {body} }})()"))
     }
 
-    /// The cast of an instance of `source` to `target`, two classes of one
-    /// polymorphic hierarchy that no object is an instance of both of; `None`
-    /// for any other pair.
+    /// Whether `source` and `target` are two classes of one polymorphic hierarchy
+    /// that no object is an instance of both of.
     ///
-    /// It is written where a base method narrows `this` to one of the base's
-    /// subclasses and a sibling of that subclass inherits the method: in the
-    /// sibling's copy the test never holds, so the narrowed branch never runs.
-    pub(super) fn sibling_cast_expr(&self, source: TypeId, target: TypeId) -> Option<RustExpr> {
-        let (from, to) = self.reference_class_pair(source, target)?;
+    /// Such a cast is written where a base method narrows `this` to one of the
+    /// base's subclasses and a sibling of that subclass inherits the method: in
+    /// the sibling's copy the test never holds, so the narrowed branch never
+    /// runs.
+    pub(super) fn share_no_instance(&self, source: TypeId, target: TypeId) -> bool {
+        let Some((from, to)) = self.reference_class_pair(source, target) else {
+            return false;
+        };
         let polymorphic = self.context.polymorphic_classes();
         let above_target = polymorphic_ancestors(self.mir, polymorphic, to);
-        let shares_an_ancestor = polymorphic_ancestors(self.mir, polymorphic, from)
-            .iter()
-            .any(|ancestor| above_target.contains(ancestor));
         let below_target = concrete_classes(self.mir, polymorphic, to);
-        let shares_an_instance = concrete_classes(self.mir, polymorphic, from)
+        polymorphic_ancestors(self.mir, polymorphic, from)
             .iter()
-            .any(|class| below_target.contains(class));
-        (shares_an_ancestor && !shares_an_instance).then(|| {
-            RustExpr::atom(
-                "panic!(\"a narrowed value is not an instance of its narrowed class\")".to_owned(),
-            )
-        })
+            .any(|ancestor| above_target.contains(ancestor))
+            && !concrete_classes(self.mir, polymorphic, from)
+                .iter()
+                .any(|class| below_target.contains(class))
     }
 
     /// The concrete class name of the polymorphic handle `value` (an
@@ -653,7 +668,7 @@ impl FunctionEmitter<'_> {
             } else if self.is_fixed_type(own_ty, target_ty, &types.fixed, scope) {
                 let given = format!("{name}.clone()");
                 args.push(self.at_fixed_type(&given, target_ty)?);
-            } else if self.polymorphic_downcast_expr(own_ty, target_ty)?.is_none()
+            } else if self.downcast(own_ty, target_ty).is_none()
                 && own_params_mentioned
                     .iter()
                     .any(|mentioned| scope.spells(*mentioned))

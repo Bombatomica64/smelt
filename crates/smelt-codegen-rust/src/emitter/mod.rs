@@ -158,6 +158,7 @@ mod erased_index;
 mod fallible_op;
 mod fetch_types;
 mod field_access;
+mod field_entry;
 mod fixed_int;
 mod flow_state;
 mod function_identity_eq;

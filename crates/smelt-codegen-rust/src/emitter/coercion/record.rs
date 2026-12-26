@@ -1062,10 +1062,21 @@ pub(crate) fn missing_required_field_throw(
     field: &str,
     ty: TypeId,
 ) -> Option<String> {
+    is_required_field(mir, field, ty).then(|| missing_field_throw(mir, record, field, ty))
+}
+
+/// [`missing_required_field_throw`] of a field that is required.
+pub(crate) fn missing_field_throw(mir: &Mir, record: &str, field: &str, ty: TypeId) -> String {
+    let expected = crate::emitter::json_decode::ts_type_text(mir, ty);
+    format!("smelt_throw_missing_record_field({expected:?}, {record:?}, {field:?})")
+}
+
+/// Whether the field `field` of type `ty` has no value for its own absence.
+pub(crate) fn is_required_field(mir: &Mir, field: &str, ty: TypeId) -> bool {
     // The call slot of a callable record is not a source property; a call of
     // an absent one throws instead (`smelt_not_callable_slot`).
     if field == "__smelt_call" {
-        return None;
+        return false;
     }
     let holds_absence = |candidate: TypeId| {
         matches!(
@@ -1079,12 +1090,8 @@ pub(crate) fn missing_required_field_throw(
             ) | None
         )
     };
-    let can_be_absent = holds_absence(ty)
-        || matches!(mir.types.get(ty), Some(Type::Union(members)) if members.iter().any(|member| holds_absence(*member)));
-    (!can_be_absent).then(|| {
-        let expected = crate::emitter::json_decode::ts_type_text(mir, ty);
-        format!("smelt_throw_missing_record_field({expected:?}, {record:?}, {field:?})")
-    })
+    !holds_absence(ty)
+        && !matches!(mir.types.get(ty), Some(Type::Union(members)) if members.iter().any(|member| holds_absence(*member)))
 }
 
 /// Recovers a value of type `ty` from a `SmeltUnknown` expression.

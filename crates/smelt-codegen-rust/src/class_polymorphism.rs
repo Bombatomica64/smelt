@@ -1014,16 +1014,12 @@ fn instantiated_args(
         if *name != class || !open.is_empty() {
             continue;
         }
-        let handle = crate::emitter::FunctionEmitter::type_text_for_with_scoped_type_params(
+        let handle = crate::emitter::FunctionEmitter::rust_type_with_scoped_type_params(
             mir, context, id, &scope,
         )?;
-        if !crate::class_widening::renders_placeholder(&handle) {
-            let args_text = handle
-                .find('<')
-                .and_then(|start| handle.get(start..))
-                .unwrap_or_default();
+        if !handle.is_inferred() {
             found
-                .entry(args_text.to_owned())
+                .entry(handle.argument_list())
                 .or_insert_with(|| args.clone());
         }
     }

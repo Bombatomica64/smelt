@@ -3,7 +3,7 @@
 //!
 //! Two coercions hoist their body into a module-level helper
 //! (`FunctionEmitter::hoisted_record_conversion`,
-//! `FunctionEmitter::hoisted_record_adapter_call`). The helper is RESERVED —
+//! `FunctionEmitter::hoisted_record_copy`). The helper is RESERVED —
 //! registered under its key with a placeholder body — before the body is
 //! rendered, because a record that reaches its own type again converts that
 //! inner value by calling the same helper and needs its ordinal. Rendering the

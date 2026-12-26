@@ -31,15 +31,19 @@ impl FunctionEmitter<'_> {
         };
         let conversion_entry =
             helper_reservation::push_entry(&self.conversions.record_conversion_stack, target);
-        let adapter_result = self.string_dict_record_adapter(
-            &RustExpr::path("smelt_record_map"),
-            string_ty,
-            unknown_ty,
-            target,
-            scope,
-        );
+        let adapted = self
+            .can_extract_unknown_object_record(target)
+            .then(|| {
+                self.record_of_entries(
+                    &RustExpr::path("smelt_record_map"),
+                    (string_ty, unknown_ty),
+                    target,
+                    scope,
+                )
+            })
+            .transpose();
         drop(conversion_entry);
-        if let Some(adapter) = adapter_result? {
+        if let Some(adapter) = adapted? {
             // The adapter reads the erased object's fields through a record
             // view that SHARES its store: each field is one keyed read of
             // the object, as JavaScript reads it (a getter's `this` is the
@@ -455,9 +459,10 @@ impl FunctionEmitter<'_> {
         if (source_undefined, source_null) != absences || absences == (true, true) {
             return Ok(None);
         }
-        let Some(downcast) = self.polymorphic_downcast_expr(held, asked)? else {
+        let Some(classes) = self.downcast(held, asked) else {
             return Ok(None);
         };
+        let downcast = self.write_downcast(&classes, asked)?;
         let checked = format!(
             "match {downcast} {{ Some(smelt_downcast) => smelt_downcast, None => panic!(\"a narrowed value is not an instance of its narrowed class\") }}"
         );
@@ -529,9 +534,10 @@ impl FunctionEmitter<'_> {
             return self.rendered_at_type(&checked, target, dest_ty, &self.render_scope());
         }
         if self.is_value_of_a_base(source, target)
-            && let Some(rebuilt) =
-                self.structural_record_adapter(&value_text, source, target, &self.render_scope())?
+            && let Some(step) = self.record_step(source, target, &self.render_scope())?
         {
+            let ends = (source, target);
+            let rebuilt = self.write_record_step(step, &value_text, ends, &self.render_scope())?;
             return self.rendered_at_type(&rebuilt, target, dest_ty, &self.render_scope());
         }
         let cast_text = if self.renders_erased(target)? {
