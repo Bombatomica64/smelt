@@ -278,7 +278,7 @@ pub(crate) struct WidenedField {
 }
 
 /// How a callable slot takes one parameter.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum SlotPassing {
     /// By value (`T`).
     Value,

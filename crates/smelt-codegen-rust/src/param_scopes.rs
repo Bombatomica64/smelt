@@ -181,7 +181,9 @@ pub(crate) fn given_arguments<'mir>(
         let mut walk = ArgumentWalk::new(mir, classes, |name| {
             params.iter().find(|param| param.name == name)
         });
-        fields.iter().for_each(|field| walk.visit(field.ty));
+        for field in fields {
+            walk.visit(field.ty);
+        }
         found.append(&mut walk.found);
     }
     for class in &mir.classes {
@@ -198,10 +200,15 @@ pub(crate) fn given_arguments<'mir>(
 
 /// A walk of the types one scope spells.
 struct ArgumentWalk<'mir, 'scope, F> {
+    /// The program.
     mir: &'mir Mir,
+    /// The classes whose arguments are looked at.
     classes: &'scope HashSet<Symbol>,
+    /// The declaration of a type parameter in scope.
     declaration: F,
+    /// The types already walked.
     seen: HashSet<TypeId>,
+    /// What was found so far.
     found: Vec<GivenArgument<'mir>>,
 }
 
@@ -209,6 +216,7 @@ impl<'mir, 'scope, F> ArgumentWalk<'mir, 'scope, F>
 where
     F: Fn(Symbol) -> Option<&'mir TypeParamDef>,
 {
+    /// A walk that has seen nothing yet.
     fn new(mir: &'mir Mir, classes: &'scope HashSet<Symbol>, declaration: F) -> Self {
         Self {
             mir,
@@ -235,7 +243,9 @@ where
                 });
             }
         }
-        args.iter().for_each(|ty| self.visit(*ty));
+        for ty in args {
+            self.visit(*ty);
+        }
     }
 
     /// Record the arguments `ty` and its parts give.

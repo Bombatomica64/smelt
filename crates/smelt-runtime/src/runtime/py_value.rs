@@ -566,7 +566,7 @@ fn smelt_py_member_number(value: &SmeltPyValue) -> Option<SmeltPyInt> { match va
 //~ A `bool` is an `int`, and an `int` stands where a `float` is declared.
 impl SmeltPyTyped for SmeltPyInt {
     // @smelt:if py_value_ops
-    fn smelt_arithmetic(&self, op: SmeltPyArithmetic, other: &Self) -> Result<Self, Box<dyn ::std::error::Error>> { match op { SmeltPyArithmetic::Add => Ok(self + other), SmeltPyArithmetic::Sub => Ok(self - other), SmeltPyArithmetic::Mul => Ok(self * other), _ => smelt_py_value_read(&smelt_py_arithmetic(op, &self.clone().into_py_value(), &other.clone().into_py_value())?) } }
+    fn smelt_arithmetic(&self, op: SmeltPyArithmetic, other: &Self) -> Result<Self, Box<dyn ::std::error::Error>> { match op { SmeltPyArithmetic::Add => Ok(self + other), SmeltPyArithmetic::Sub => Ok(self - other), SmeltPyArithmetic::Mul => Ok(self * other), SmeltPyArithmetic::Div => smelt_py_value_read(&smelt_py_arithmetic(op, &self.clone().into_py_value(), &other.clone().into_py_value())?) } }
     fn smelt_order(&self, order: SmeltPyOrder, other: &Self) -> Result<bool, Box<dyn ::std::error::Error>> { Ok(order.holds(Some(self.cmp(other)))) }
     // @smelt:end
     fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
@@ -597,7 +597,7 @@ impl SmeltPyTyped for i64 {
 }
 impl SmeltPyTyped for f64 {
     // @smelt:if py_value_ops
-    fn smelt_arithmetic(&self, op: SmeltPyArithmetic, other: &Self) -> Result<Self, Box<dyn ::std::error::Error>> { match op { SmeltPyArithmetic::Add => Ok(self + other), SmeltPyArithmetic::Sub => Ok(self - other), SmeltPyArithmetic::Mul => Ok(self * other), _ => smelt_py_value_read(&smelt_py_arithmetic(op, &self.clone().into_py_value(), &other.clone().into_py_value())?) } }
+    fn smelt_arithmetic(&self, op: SmeltPyArithmetic, other: &Self) -> Result<Self, Box<dyn ::std::error::Error>> { match op { SmeltPyArithmetic::Add => Ok(self + other), SmeltPyArithmetic::Sub => Ok(self - other), SmeltPyArithmetic::Mul => Ok(self * other), SmeltPyArithmetic::Div => smelt_py_value_read(&smelt_py_arithmetic(op, &(*self).into_py_value(), &(*other).into_py_value())?) } }
     fn smelt_order(&self, order: SmeltPyOrder, other: &Self) -> Result<bool, Box<dyn ::std::error::Error>> { Ok(order.holds(self.partial_cmp(other))) }
     // @smelt:end
     fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
@@ -979,7 +979,12 @@ smelt_py_typed_function!(4: A smelt_a, B smelt_b, C smelt_c, D smelt_d);
 /// A function held in a dynamic slot, which takes exactly `count` arguments.
 #[allow(dead_code)]
 fn smelt_py_callable<F: ?Sized + 'static>(function: ::std::rc::Rc<F>, count: usize, call: impl Fn(Vec<SmeltPyValue>) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> + 'static) -> SmeltPyValue {
+    // @smelt:if function_identity
+    //~ An adapter between two callable types is the function it was made from.
+    let address = smelt_canonical_function_identity(&function).key();
+    // @smelt:else
     let address = ::std::rc::Rc::as_ptr(&function).cast::<()>().addr();
+    // @smelt:end
     SmeltPyValue::Callable(SmeltPyCallable {
         typed: ::std::rc::Rc::new(function),
         address,

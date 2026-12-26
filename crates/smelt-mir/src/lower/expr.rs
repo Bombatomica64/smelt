@@ -1390,10 +1390,10 @@ impl LoweringCtx<'_> {
                     .then_some(descriptor.setter)
                     .flatten()
             }) {
-                return match self.hir_item(setter).ok()? {
-                    smelt_hir::Item::Function(function) => Some((setter, function)),
-                    _ => None,
+                let smelt_hir::Item::Function(function) = self.hir_item(setter).ok()? else {
+                    return None;
                 };
+                return Some((setter, function));
             }
             if class_item.fields.iter().any(|item| item.name == field) {
                 return None;
@@ -1504,10 +1504,10 @@ impl LoweringCtx<'_> {
     /// getter, which each class may define again and which can raise.
     pub(super) fn bound_read(&self, receiver: Operand, bound: Symbol, field: Symbol) -> Rvalue {
         let getter = self.getter_of_class(bound, field).and_then(|getter| {
-            match self.hir_item(getter).ok()? {
-                smelt_hir::Item::Function(function) => Some(function.name),
-                _ => None,
-            }
+            let smelt_hir::Item::Function(function) = self.hir_item(getter).ok()? else {
+                return None;
+            };
+            Some(function.name)
         });
         match getter {
             Some(method) => Rvalue::BoundMethod {
