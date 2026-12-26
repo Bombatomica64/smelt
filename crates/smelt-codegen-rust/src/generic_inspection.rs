@@ -27,8 +27,7 @@
 //! [`crate::item_use::Answer::Asks`]: `Number.isNaN(x)`, `x instanceof Date`,
 //! `Object.prototype.toString.call(x)`. A copy of an object is a handle to that
 //! object, so two copies are identical where the two values are, and a
-//! `valueOf` that writes to its object writes to the caller's. They answer in
-//! Python for a parameter that keys a dict, which has no erased form.
+//! `valueOf` that writes to its object writes to the caller's.
 //!
 //! A hand port writes the same thing: the function stays generic and the one
 //! place that needs the dynamic answer converts a clone.
@@ -355,13 +354,14 @@ pub(crate) fn is_scalar_inspection(
     if let Rvalue::InstanceOf { value, .. } = rvalue {
         return tells_union_arm(mir, locals, value);
     }
+    // Which arm a union is in is told by its tag, whatever the arms hold.
+    if let Rvalue::UnionArmTest { .. } = rvalue {
+        return true;
+    }
     // Python's class tests are methods of a bound the parameter carries
     // (`SmeltPyTyped`), so the type argument answers them.
-    if let Rvalue::PyValueInstance { value, .. }
-    | Rvalue::PyValueTypeName { value }
-    | Rvalue::PyValueRead { value, .. } = rvalue
-    {
-        return bare(value);
+    if let Rvalue::PyValueInstance { value, .. } | Rvalue::PyValueTypeName { value } = rvalue {
+        return bare(value) || tells_union_arm(mir, locals, value);
     }
     if let Rvalue::PrimitiveCast {
         op:

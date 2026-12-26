@@ -690,6 +690,11 @@ impl Body<'_> {
         let slot = Scoped::plain(dest);
         match value {
             Rvalue::Use(operand) => self.hand(operand, slot, upcasts),
+            Rvalue::BoundValue { .. } => {
+                for (held, bound) in crate::bound_traits::upcast_flows(mir, value) {
+                    upcasts.flow(Scoped::plain(held), Scoped::plain(bound), 0);
+                }
+            }
             Rvalue::List(items) | Rvalue::Set(items) | Rvalue::Tuple(items) => {
                 self.sequence(items, dest, upcasts);
             }
