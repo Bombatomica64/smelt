@@ -1056,8 +1056,8 @@ fn run(spy: SmeltUnknown) -> SmeltList<SmeltUnknown>"
     );
     let body = rust_fn(&source, "run");
     assert!(
-        body.contains("attempt(&mut {"),
-        "the call hands an adapter to the generic definition:\n{body}"
+        body.contains("attempt(&*_smelt_tmp_1)"),
+        "the call hands the callback to the generic definition:\n{body}"
     );
 }
 

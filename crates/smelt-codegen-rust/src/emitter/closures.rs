@@ -2,7 +2,6 @@
 
 use super::bound_functions::BoundTarget;
 use super::catch_region::RegionStart;
-use super::representation::Representation;
 use super::*;
 use crate::rust::RustExpr;
 
@@ -368,10 +367,7 @@ impl FunctionEmitter<'_> {
                 // Only a closure stored as a shared `Rc<dyn Fn(..)>` handle can
                 // be held by a heap value; one passed as a generic `F` is not
                 // an `Rc` at all.
-                if matches!(
-                    self.representation(dest_ty, &self.render_scope().substitution())?,
-                    Representation::Callable(_)
-                ) {
+                if self.is_callable_handle(dest_ty)? {
                     return Ok(RustExpr::atom(cycle_capture::registered_closure(
                         &cycle_edges,
                         callback_text.as_str(),

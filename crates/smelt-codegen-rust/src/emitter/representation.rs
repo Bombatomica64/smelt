@@ -190,6 +190,26 @@ const fn host_type(class: StdlibClass) -> Option<&'static str> {
 }
 
 impl<'emit> FunctionEmitter<'emit> {
+    /// Whether a value of type `ty` is the callable that takes and gives erased
+    /// values.
+    pub(in crate::emitter) fn is_erased_callable(&self, ty: TypeId) -> Result<bool, EmitError> {
+        let names = self.current_function_type_params();
+        Ok(matches!(
+            self.representation(ty, &TypeSubstitution::lexical(&names))?,
+            Representation::ErasedCallable
+        ))
+    }
+
+    /// Whether a value of type `ty` is a handle on a typed callable, the only one
+    /// whose allocation can carry an identity, a length and a name.
+    pub(in crate::emitter) fn is_callable_handle(&self, ty: TypeId) -> Result<bool, EmitError> {
+        let names = self.current_function_type_params();
+        Ok(matches!(
+            self.representation(ty, &TypeSubstitution::lexical(&names))?,
+            Representation::Callable(_)
+        ))
+    }
+
     /// How a value of type `ty` is stored where `scope` is what can be named.
     ///
     /// # Errors

@@ -295,7 +295,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(value);
         }
-        if !self.is_shared_function_type(dest_ty)? {
+        if !self.is_callable_handle(dest_ty)? {
             return Ok(value);
         }
         // Read before the closure takes the target it may be read off.
@@ -344,9 +344,7 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
         made: RustExpr,
     ) -> Result<RustExpr, EmitError> {
-        if !self.context.demand().has(Need::FunctionNames)
-            || !self.is_shared_function_type(dest_ty)?
-        {
+        if !self.context.demand().has(Need::FunctionNames) || !self.is_callable_handle(dest_ty)? {
             return Ok(made);
         }
         let closure = self.mir_closure(id)?;
@@ -431,7 +429,7 @@ impl FunctionEmitter<'_> {
         // A local typed closure may borrow a parameter (`compare: &dyn Fn`), so
         // it is marked where it is erased instead (`coercion::erase`).
         if is_function_expression && self.context.demand().has(Need::Unknown) {
-            let mark = if self.rendered_type(dest_ty)?.to_string() == "SmeltErasedFunction" {
+            let mark = if self.is_erased_callable(dest_ty)? {
                 "smelt_mark_constructor(&smelt_value.callback);"
             } else if matches!(self.mir.types.get(dest_ty), Some(Type::Function(_))) {
                 if !escapes {

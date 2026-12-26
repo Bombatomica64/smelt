@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::emitter::local_binding::LocalBinding;
-use crate::emitter::representation::Representation;
 use crate::rust::RustExpr;
 use smelt_hir::FunctionType;
 
@@ -205,12 +204,9 @@ impl FunctionEmitter<'_> {
             && self.context.demand().has(Need::Unknown)
             && !self.is_function_parameter_place(place)?
         {
-            let held = self.place_ty(place)?;
-            let is_handle = matches!(
-                self.representation(held, &self.render_scope().substitution())?,
-                Representation::Callable(_)
-            );
-            if is_handle && !self.place_expr(place)?.is_borrowed_callback() {
+            if self.is_callable_handle(self.place_ty(place)?)?
+                && !self.place_expr(place)?.is_borrowed_callback()
+            {
                 // The function may know another length than its type.
                 let own_length = if self.context.demand().has(Need::FunctionLengths) {
                     format!(

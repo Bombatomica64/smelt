@@ -393,7 +393,7 @@ impl FunctionEmitter<'_> {
                 let settled =
                     self.write_answer_value(plan.answer, &RustExpr::path("smelt_value"), scope)?;
                 RustExpr::atom(format!(
-                    "match {} {{ Ok(smelt_value) => {}, Err(smelt_error) => SmeltFuture::rejected(&*smelt_error) }}",
+                    "match {} {{ Ok(smelt_value) => {}, Err(smelt_error) => SmeltFuture::rejected(smelt_error.as_ref()) }}",
                     call.delimited(),
                     settled.delimited()
                 ))
@@ -453,7 +453,7 @@ impl FunctionEmitter<'_> {
             Some(Passing::Mutable) => {
                 RustExpr::loose(format!("*{}", parameter.tight())).cloned_value()
             }
-            Some(Passing::Value) | None => parameter,
+            Some(Passing::Value | Passing::Arguments) | None => parameter,
         }
     }
 
@@ -468,6 +468,11 @@ impl FunctionEmitter<'_> {
         scope: &RenderScope,
     ) -> Result<String, EmitError> {
         let param = argument.param;
+        let list_type = if argument.passing == Passing::Arguments {
+            "Vec"
+        } else {
+            "SmeltList"
+        };
         let value = match argument.from {
             ArgumentSource::Lent { index } => return Ok(format!("smelt_arg{index}")),
             ArgumentSource::Own {
@@ -507,17 +512,17 @@ impl FunctionEmitter<'_> {
                     format!("smelt_arg{list}.to_vec().into_iter().skip({offset})")
                 };
                 let spread = self.spread_at(&taken, (item, element), scope)?;
-                RustExpr::chain(format!("{spread}.collect::<SmeltList<_>>()"))
+                RustExpr::chain(format!("{spread}.collect::<{list_type}<_>>()"))
             }
             ArgumentSource::Collected {
                 from,
                 wanted: element,
-            } => self.collected_arguments(wanted, from, element, scope)?,
+            } => self.collected_arguments(wanted, (from, element), list_type, scope)?,
             ArgumentSource::Missing => self.default_value(param)?,
         };
         // A borrowed temporary lives to the end of the call it is an argument of.
         Ok(match argument.passing {
-            Passing::Value => value.into_string(),
+            Passing::Value | Passing::Arguments => value.into_string(),
             Passing::Shared => format!("&({})", value.delimited()),
             Passing::Mutable => format!("&mut ({})", value.delimited()),
         })
@@ -560,27 +565,35 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let element = RustExpr::path("smelt_value");
         let held = self.held_absence(argument.param, smelt_hir::Absence::Undefined, scope)?;
-        let absent = match held {
-            Some(absent) => absent,
-            None if argument.may_be_omitted => self.default_value(argument.param)?,
-            // The program is wrong about its length: it reads what the list
-            // reads past its end.
-            None => {
-                let missing = self.element_missing_value(item)?;
-                let owned = read.postfix(format!(".unwrap_or_else(|| {})", missing.delimited()));
-                return self.argument_converted(argument, &owned, item, scope);
-            }
-        };
+        if held.is_none() && !argument.may_be_omitted {
+            // The program is wrong about the arguments given: it reads what a
+            // list reads past its end.
+            let missing = self.element_missing_value(item)?;
+            let owned = read.postfix(if self.is_erased_here(item) {
+                format!(".unwrap_or({})", missing.delimited())
+            } else {
+                format!(".unwrap_or_else(|| {})", missing.delimited())
+            });
+            return self.argument_converted(argument, &owned, item, scope);
+        }
         let converted = self.argument_converted(argument, &element, item, scope)?;
-        Ok(if converted == element {
-            read.postfix(format!(".unwrap_or_else(|| {})", absent.delimited()))
-        } else {
-            read.postfix(format!(
-                ".map_or_else(|| {}, |smelt_value| {})",
-                absent.delimited(),
-                converted.delimited()
-            ))
-        })
+        let is_same = converted == element;
+        let present = converted.delimited();
+        Ok(read.postfix(match held {
+            Some(absent) if is_same => format!(".unwrap_or({})", absent.delimited()),
+            Some(absent) => format!(".map_or({}, |smelt_value| {present})", absent.delimited()),
+            None => {
+                let default = self.default_value(argument.param)?;
+                if is_same {
+                    format!(".unwrap_or_else(|| {})", default.delimited())
+                } else {
+                    format!(
+                        ".map_or_else(|| {}, |smelt_value| {present})",
+                        default.delimited()
+                    )
+                }
+            }
+        }))
     }
 
     /// The iterator `items`, of values of type `from`, as one of type `to`.
@@ -603,13 +616,13 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// The list of the adapter's parameters after `from`, of type `element`,
-    /// its rest list spread.
+    /// The adapter's parameters after `from`, each at the type `element`, its rest
+    /// list spread, as a `list_type`: a `Vec` or a `SmeltList`.
     fn collected_arguments(
         &self,
         wanted: &Wanted<'_>,
-        from: usize,
-        element: TypeId,
+        (from, element): (usize, TypeId),
+        list_type: &str,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
         let mut single = Vec::new();
@@ -630,16 +643,24 @@ impl FunctionEmitter<'_> {
             }
         }
         let single_items = single.join(", ");
-        Ok(match spread {
+        let vector = match spread {
             Some(items) if single.is_empty() => {
-                RustExpr::chain(format!("{items}.collect::<SmeltList<_>>()"))
+                return Ok(RustExpr::chain(format!(
+                    "{items}.collect::<{list_type}<_>>()"
+                )));
             }
-            Some(items) => RustExpr::atom(format!(
-                "{{ let mut smelt_rest_items = vec![{single_items}]; smelt_rest_items.extend({items}); SmeltList::from(smelt_rest_items) }}"
-            )),
-            None if single.is_empty() => RustExpr::atom("SmeltList::new(Vec::new())"),
-            None => RustExpr::atom(format!("SmeltList::from(vec![{single_items}])")),
-        })
+            Some(items) => format!(
+                "{{ let mut smelt_rest_items = vec![{single_items}]; smelt_rest_items.extend({items}); smelt_rest_items }}"
+            ),
+            // The element type of an empty one has nothing to be found by.
+            None if single.is_empty() => "Vec::new()".to_owned(),
+            None => format!("vec![{single_items}]"),
+        };
+        Ok(RustExpr::atom(match (list_type, single.is_empty()) {
+            ("Vec", true) => "Vec::<SmeltUnknown>::new()".to_owned(),
+            ("Vec", false) => vector,
+            _ => format!("{list_type}::new({vector})"),
+        }))
     }
 
     /// The statements that make the callable `adapted` the JavaScript function

@@ -120,6 +120,8 @@ pub(in crate::emitter) enum Passing {
     Shared,
     /// By mutable reference.
     Mutable,
+    /// As the arguments of an erased call, which takes a vector of them.
+    Arguments,
 }
 
 /// What becomes of an error the wrapped function answers.
@@ -324,9 +326,8 @@ impl FunctionEmitter<'_> {
     ) -> Result<Argument, EmitError> {
         let passing = match wrapped.held {
             Held::Written => Passing::Value,
-            Held::Borrowed | Held::Shared | Held::Erased => {
-                self.parameter_passed(wrapped.abi, index, param)
-            }
+            Held::Erased => Passing::Arguments,
+            Held::Borrowed | Held::Shared => self.parameter_passed(wrapped.abi, index, param),
         };
         let from = self.argument_source(wrapped, wanted, (index, param))?;
         Ok(Argument {
@@ -412,7 +413,7 @@ impl FunctionEmitter<'_> {
         let taken = self.parameter_passed(wrapped.abi, index, param);
         let is_lent = given == taken
             && match given {
-                Passing::Value => false,
+                Passing::Value | Passing::Arguments => false,
                 Passing::Shared => declared == param,
                 Passing::Mutable => self.rendered_type(declared)? == self.rendered_type(param)?,
             };

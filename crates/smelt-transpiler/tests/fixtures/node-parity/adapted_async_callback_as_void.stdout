@@ -1,0 +1,9 @@
+start 1
+start 2
+after each
+start 3
+inline 3
+after emit
+end 1
+end 2
+end 3
