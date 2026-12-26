@@ -46,6 +46,15 @@ impl AbstractCollection {
     }
 }
 
+/// What an expression is lowered for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LoweringPurpose {
+    /// The program, which evaluates it.
+    Program,
+    /// Its type alone: it is lowered again where it is evaluated.
+    Type,
+}
+
 /// A parameter and the argument a call gives it.
 struct GivenArgument {
     /// The parameter.
@@ -145,7 +154,7 @@ impl ModuleBuilder<'_> {
         let Expr::Tuple(_) = written else {
             return self.expression_with_hint(written, body, Some(declared));
         };
-        let hint = Some(declared).filter(|_| !self.is_open_annotation(annotation));
+        let hint = (!self.is_open_annotation(annotation)).then_some(declared);
         self.expression_with_hint(written, body, hint)
     }
 
@@ -238,8 +247,8 @@ impl ModuleBuilder<'_> {
 
     /// Take out of `branches` those a value of a known type never takes. The
     /// statements of the one it always takes, when none before it is left.
-    fn settle_branches(&mut self, branches: &mut ruff_python_ast::StmtIf, known: &HashMap<String, TypeId>) -> Option<Vec<Stmt>> {
-        let first = ruff_python_ast::ElifElseClause { range: branches.range, node_index: ruff_python_ast::AtomicNodeIndex::NONE, test: Some(*branches.test.clone()), body: std::mem::take(&mut branches.body) };
+    fn settle_branches(&mut self, branches: &mut StmtIf, known: &HashMap<String, TypeId>) -> Option<Vec<Stmt>> {
+        let first = ElifElseClause { range: branches.range, node_index: ruff_python_ast::AtomicNodeIndex::NONE, test: Some(*branches.test.clone()), body: std::mem::take(&mut branches.body) };
         let mut kept = Vec::new();
         for mut clause in std::iter::once(first).chain(std::mem::take(&mut branches.elif_else_clauses)) {
             let answer = clause.test.as_ref().map_or(Some(true), |test| self.settled_test(test, known));
@@ -548,14 +557,14 @@ impl ModuleBuilder<'_> {
             return Some(*known);
         }
         let hint = argument.declared.filter(|declared| self.type_params_in(*declared).is_empty());
-        let is_nested = std::mem::replace(&mut self.is_typing_argument, true);
+        let enclosing = std::mem::replace(&mut self.purpose, LoweringPurpose::Type);
         // One that the hint does not fit is typed by itself.
         let hinted = self.expression_with_hint(&argument.value, body, hint);
         let lowered = hinted.or_else(|_unfit| self.expression(&argument.value, body)).ok();
-        self.is_typing_argument = is_nested;
+        self.purpose = enclosing;
         let ty = Self::expr_ty(body, lowered?);
         // An argument inside another one is typed again with each of them.
-        if is_nested {
+        if enclosing == LoweringPurpose::Type {
             self.argument_types.insert(key, ty);
         } else {
             self.argument_types.clear();

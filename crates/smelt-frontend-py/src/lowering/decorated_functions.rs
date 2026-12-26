@@ -225,7 +225,7 @@ fn typed_decorated<'a>(stmt: &'a Stmt, functions: &ModuleFunctions) -> Vec<&'a S
 /// The method `method` of `class` as a function of its instance, which is what
 /// its decorators take. `None` for a class with type parameters, and for a
 /// method whose body depends on where it stands (`super()`, `self.__x`).
-fn method_function(class: &ruff_python_ast::StmtClassDef, method: &StmtFunctionDef) -> Option<StmtFunctionDef> {
+fn method_function(class: &StmtClassDef, method: &StmtFunctionDef) -> Option<StmtFunctionDef> {
     let is_generic = class.type_params.is_some() || class.bases().iter().any(Expr::is_subscript_expr);
     if method.decorator_list.is_empty() || is_generic || depends_on_its_class(method) {
         return None;
@@ -373,7 +373,7 @@ impl ModuleBuilder<'_> {
     /// The statements that `class` with its decorated methods is: the class,
     /// whose methods call what the decorators answered, and after it each
     /// method as a function with its decorators applied.
-    fn decorated_methods(&self, class: &ruff_python_ast::StmtClassDef) -> Vec<Stmt> {
+    fn decorated_methods(&self, class: &StmtClassDef) -> Vec<Stmt> {
         let mut rewritten = class.clone();
         let mut after = Vec::new();
         for stmt in &mut rewritten.body {

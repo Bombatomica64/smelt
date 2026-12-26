@@ -102,8 +102,8 @@ impl ModuleBuilder<'_> {
 
     /// Record that the body being lowered calls `callee` itself, not a copy.
     fn record_uncopied_call(&mut self, callee: &str) {
-        let caller = self.lowering_body.clone().unwrap_or_default();
-        self.uncopied_calls.insert((caller, callee.to_owned()));
+        let within = self.lowering_body.clone().unwrap_or_default();
+        self.uncopied_calls.insert((within, callee.to_owned()));
     }
 
     /// Whether `solution` only passes on type parameters of the caller, so that

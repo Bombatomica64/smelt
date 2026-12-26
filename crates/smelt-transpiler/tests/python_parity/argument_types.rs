@@ -36,9 +36,16 @@ fn bounded_and_constrained_functions() -> TestResult {
 /// with a bound or constraints, called through subclasses, from each other and
 /// from generic functions; methods with parameters of an abstract collection
 /// type; overrides that call `super()`; bound methods.
+///
+/// Types: a method runs as a function of the instance at the class passed, and
+/// no value of the program is of no static type.
 #[test]
 fn bounded_and_constrained_classes() -> TestResult {
-    verified_program("bounded_and_constrained_classes").map(|_| ())
+    let program = verified_program("bounded_and_constrained_classes")?;
+    ensure(
+        program.contains("(self_: CageBc2<DogBc2>) -> String") && !program.contains("SmeltUnknown"),
+        format!("a method of `Cage[Dog]` is not one of `Cage<Dog>`:\n{program}"),
+    )
 }
 
 /// Behaviour, against `CPython`: the keys of a `dict[int, V]` walked in a

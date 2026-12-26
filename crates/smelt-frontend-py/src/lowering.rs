@@ -154,8 +154,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     abstract_containers: HashSet<TypeId>,
     /// The type of the last value refused in the place of one.
     refused_container: Option<TypeId>,
-    /// Whether an argument is being lowered for its type alone.
-    is_typing_argument: bool,
+    /// What expressions are being lowered for.
+    purpose: LoweringPurpose,
     /// The global of each shared default value, with where the default is
     /// written ([`Self::default_touches`]).
     shared_defaults: Vec<(TextRange, ItemId)>,
@@ -563,7 +563,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             argument_types: HashMap::new(),
             abstract_containers: HashSet::new(),
             refused_container: None,
-            is_typing_argument: false,
+            purpose: LoweringPurpose::Program,
             shared_defaults: Vec::new(),
             class_methods,
             class_static_methods,
