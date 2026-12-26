@@ -762,6 +762,13 @@ impl FunctionEmitter<'_> {
             ),
             Rvalue::ListPop { list, .. } => self.python_list_pop_call(list)?,
             Rvalue::PyListPopAt { list, index } => self.python_list_pop_at_call(list, index)?,
+            Rvalue::PyCallBinding {
+                step,
+                args: bound_args,
+            } => (
+                RenderedCall::propagating(self.py_call_binding_expr(step, bound_args)?),
+                self.type_id(Type::UNDEFINED)?,
+            ),
             Rvalue::PyCollectionNew {
                 ctor,
                 args: ctor_args,

@@ -760,6 +760,33 @@ impl<K: SmeltPyTyped + SmeltJsKeyEq, V: SmeltPyTyped> SmeltPyTyped for SmeltJsMa
 }
 // @smelt:end
 
+// @smelt:if py_tuple
+impl<T: SmeltPyTyped> SmeltPyTyped for SmeltPyTuple<T> {
+    // @smelt:if py_value_ops
+    fn smelt_len(&self) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> { Ok(SmeltPyInt::from(self.items.borrow().len())) }
+    // @smelt:end
+    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Tuple) }
+    fn py_type_name() -> &'static str { "tuple" }
+    fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::container(SmeltPyContainer {
+            value: self,
+            name: "tuple",
+            parts: |tuple| SmeltPyParts::Tuple(tuple.items.borrow().iter().cloned().map(SmeltPyTyped::into_py_value).collect()),
+            shown: None,
+            identity: |_| None,
+            // @smelt:if py_value_ops
+            change: None,
+            // @smelt:end
+        })
+    }
+    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
+        value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Tuple(items) => items.iter().map(T::from_py_value).collect::<Option<Vec<T>>>().map(|items| Self::new(items.into())), _ => None })
+    }
+    fn from_py_key(value: &SmeltPyValue) -> Option<Self> {
+        value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Tuple(items) => items.iter().map(T::from_py_key).collect::<Option<Vec<T>>>().map(|items| Self::new(items.into())), _ => None })
+    }
+}
+// @smelt:end
+
 //~ `collections`' types keep their own `repr` and are read back as themselves.
 //~ The three mappings are dicts: they equal one with the same entries, and a
 //~ `dict` slot reads one as a new dict.

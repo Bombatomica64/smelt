@@ -702,6 +702,17 @@ fn ts_return_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
     }
 }
 
+/// The item type of a Python tuple of any length (`tuple[T, ...]`).
+fn any_length_tuple_item(
+    krate: &Crate,
+    name: smelt_hir::Symbol,
+    args: &[smelt_hir::TypeId],
+) -> Option<smelt_hir::TypeId> {
+    args.first()
+        .copied()
+        .filter(|_| symbol_name(krate, name) == smelt_stdlib::PY_TUPLE_CLASS_NAME)
+}
+
 /// Render a HIR type as TypeScript.
 fn ts_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
     match krate.types.get(ty) {
@@ -717,6 +728,11 @@ fn ts_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
             "unknown".to_owned()
         }
         Some(Type::Never) => "never".to_owned(),
+        Some(Type::Class { name, args })
+            if let Some(item) = any_length_tuple_item(krate, *name, args) =>
+        {
+            format!("ReadonlyArray<{}>", ts_type(krate, item))
+        }
         Some(Type::TypeParam { name } | Type::Class { name, .. }) => {
             symbol_name(krate, *name).to_owned()
         }
@@ -814,6 +830,11 @@ fn py_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
             "typing.Any".to_owned()
         }
         Some(Type::Never) => "typing.NoReturn".to_owned(),
+        Some(Type::Class { name, args })
+            if let Some(item) = any_length_tuple_item(krate, *name, args) =>
+        {
+            format!("tuple[{}, ...]", py_type(krate, item))
+        }
         Some(Type::TypeParam { name } | Type::Class { name, .. }) => {
             symbol_name(krate, *name).to_owned()
         }

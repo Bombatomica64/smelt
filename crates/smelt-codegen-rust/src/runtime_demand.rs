@@ -331,6 +331,12 @@ declare_needs! {
     PySort,
     /// Python's `collections` containers (`py_collections.rs`).
     PyCollections,
+    /// Python's order of two lists.
+    ListOrder,
+    /// A Python tuple of any length (`py_tuple.rs`).
+    PyTuple,
+    /// The checks of a Python call bound at run time (`py_call_binding.rs`).
+    PyCallBinding,
     /// The unbounded store of Python's `@functools.cache` (`SmeltPyCache`).
     PyMemo,
     /// A Python value of no static type, `SmeltPyValue`: what an `Any` or an
@@ -624,6 +630,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         ],
     ),
     (Need::SmeltList, &[Need::ObjectIds]),
+    (Need::ListOrder, &[Need::SmeltList]),
     // The key index hashes with the record store's hasher.
     (Need::JsKeyed, &[Need::ObjectIds, Need::Record]),
     (Need::OptionalKeys, &[Need::JsKeyed]),
@@ -682,6 +689,19 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::PythonDictRead,
             Need::SmeltList,
         ],
+    ),
+    (
+        Need::PyTuple,
+        &[
+            Need::PyException,
+            Need::PyInt,
+            Need::PyRepr,
+            Need::SmeltList,
+        ],
+    ),
+    (
+        Need::PyCallBinding,
+        &[Need::PyException, Need::PyInt, Need::SmeltList],
     ),
     (Need::PyJsonLoads, &[Need::PyException, Need::PyInt]),
     // `format` of an `int` reads a `SmeltPyInt`, of a `float` its `repr`.
@@ -2039,6 +2059,7 @@ impl RuntimeDemand {
             ClassRuntime::Headers => self.add(Need::Headers),
             ClassRuntime::PyException => self.add(Need::PyException),
             ClassRuntime::PyCollections => self.add(Need::PyCollections),
+            ClassRuntime::PyTuple => self.add(Need::PyTuple),
             ClassRuntime::Response => self.add(Need::Response),
             ClassRuntime::Request => self.add(Need::Request),
             ClassRuntime::EventEmitter => self.add(Need::EventEmitter),
@@ -2180,6 +2201,7 @@ impl RuntimeDemand {
     ) {
         self.scan_rvalue(value);
         self.scan_loose_equality(mir, locals, value);
+        self.scan_list_order(mir, locals, value);
         if let Rvalue::ExternalClassInstance { class, args } = value
             && regexp_literal(mir, *class, args).is_some()
         {
@@ -2786,7 +2808,33 @@ pub(crate) fn py_order_is_partial(types: &smelt_hir::TypeInterner, ty: smelt_hir
     }
 }
 
+/// Whether a value of type `ty` is a list, or a tuple that holds one.
+fn holds_list(types: &smelt_hir::TypeInterner, ty: smelt_hir::TypeId) -> bool {
+    match types.get(ty) {
+        Some(Type::List(_)) => true,
+        Some(Type::Tuple(items)) => items.iter().any(|item| holds_list(types, *item)),
+        _ => false,
+    }
+}
+
 impl RuntimeDemand {
+    /// Python's `<` of two values that are, or hold, a list orders the lists.
+    fn scan_list_order(&mut self, mir: &Mir, locals: &[LocalDecl], rvalue: &Rvalue) {
+        if let Rvalue::Binary {
+            op:
+                smelt_hir::BinOp::Lt
+                | smelt_hir::BinOp::Lte
+                | smelt_hir::BinOp::Gt
+                | smelt_hir::BinOp::Gte,
+            lhs: Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)),
+            ..
+        } = rvalue
+            && local_type(locals, *local).is_some_and(|ty| holds_list(&mir.types, ty))
+        {
+            self.add(Need::ListOrder);
+        }
+    }
+
     /// A JavaScript `==`/`!=` demands the erased carrier unless both operands
     /// are typed primitives the emitter compares arm by arm
     /// ([`crate::loose_equality`]). An operand whose type this scan cannot

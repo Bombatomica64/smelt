@@ -424,6 +424,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::DataViewAccess { .. }
             | Rvalue::BigIntCall { .. }
             | Rvalue::UrlNew { .. }
+            | Rvalue::PyCallBinding { .. }
             | Rvalue::PyListPopAt { .. }
             | Rvalue::PyListDeleteAt { .. }
             | Rvalue::PyFormat { .. }

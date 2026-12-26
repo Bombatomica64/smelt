@@ -156,6 +156,8 @@ mod runtime {
     include!("runtime/py_exception.rs");
     include!("runtime/py_int.rs");
     include!("runtime/py_memo.rs");
+    include!("runtime/py_call_binding.rs");
+    include!("runtime/py_tuple.rs");
     include!("runtime/py_value.rs");
     include!("runtime/py_value_ops.rs");
     include!("runtime/py_str.rs");

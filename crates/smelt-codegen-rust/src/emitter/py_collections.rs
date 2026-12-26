@@ -1,5 +1,6 @@
 //! Emission of Python's `collections` containers (`deque`, `Counter`,
-//! `defaultdict`, `OrderedDict`).
+//! `defaultdict`, `OrderedDict`) and of a tuple of any length, which renders as
+//! `SmeltPyTuple<T>` (`py_tuple.rs`).
 //!
 //! Each container is a concrete generic runtime type (`smelt-runtime`'s
 //! `py_collections.rs`): `deque[T]` renders as `SmeltPyDeque<T>`, `Counter[K]`
@@ -11,7 +12,7 @@
 //! A fallible method returns `Result` and is rendered as a propagating call by
 //! the fallible-op path; the rest are plain assignments.
 
-use smelt_hir::{PyCollectionCtor, PyCollectionMethod, Symbol, Type, TypeId};
+use smelt_hir::{PyCallStep, PyCollectionCtor, PyCollectionMethod, Symbol, Type, TypeId};
 use smelt_mir::Operand;
 use smelt_stdlib::StdlibClass;
 
@@ -19,7 +20,7 @@ use super::{EmitError, FunctionEmitter, RustExpr};
 
 impl FunctionEmitter<'_> {
     /// The runtime type a `collections` class symbol renders as, if `name` is
-    /// one of the four containers.
+    /// one of the four containers or a tuple of any length.
     pub(super) fn py_collection_rust_name(
         &self,
         name: Symbol,
@@ -29,8 +30,17 @@ impl FunctionEmitter<'_> {
             Some(StdlibClass::PyCounter) => Some("SmeltPyCounter"),
             Some(StdlibClass::PyDefaultDict) => Some("SmeltPyDefaultDict"),
             Some(StdlibClass::PyOrderedDict) => Some("SmeltPyOrderedDict"),
+            Some(StdlibClass::PyTuple) => Some("SmeltPyTuple"),
             _ => None,
         })
+    }
+
+    /// The item type of `ty`, when it is a Python tuple of any length.
+    pub(super) fn py_tuple_item(&self, ty: TypeId) -> Option<TypeId> {
+        match self.py_collection_class(ty) {
+            Ok((StdlibClass::PyTuple, args)) => args.first().copied(),
+            _ => None,
+        }
     }
 
     /// The class and type arguments of a `collections` container type.
@@ -43,12 +53,13 @@ impl FunctionEmitter<'_> {
                     | StdlibClass::PyCounter
                     | StdlibClass::PyDefaultDict
                     | StdlibClass::PyOrderedDict
+                    | StdlibClass::PyTuple
             )
         {
             return Ok((class, args.clone()));
         }
         Err(EmitError::new(
-            "internal: a Python collection operation needs a deque, Counter, defaultdict or OrderedDict receiver",
+            "internal: a Python collection operation needs a deque, Counter, defaultdict, OrderedDict or tuple receiver",
         ))
     }
 
@@ -107,6 +118,41 @@ impl FunctionEmitter<'_> {
         ))
     }
 
+    /// The call of the runtime function that checks a Python call bound at run
+    /// time.
+    pub(super) fn py_call_binding_expr(
+        &self,
+        step: &PyCallStep,
+        args: &[Operand],
+    ) -> Result<RustExpr, EmitError> {
+        let mut rendered = Vec::with_capacity(args.len().saturating_add(1));
+        let function = match step {
+            PyCallStep::Keywords { callee } => {
+                rendered.push(format!("{callee:?}"));
+                "smelt_py_add_keywords"
+            }
+            PyCallStep::Arguments(shape) => {
+                rendered.push(format!(
+                    "&SmeltPyCallShape {{ callee: {:?}, parameters: &{:?}, positional_only: {}, positional: {}, takes_items: {}, takes_names: {} }}",
+                    shape.callee,
+                    shape.parameters,
+                    shape.positional_only,
+                    shape.positional,
+                    shape.takes_items,
+                    shape.takes_names,
+                ));
+                "smelt_py_bind_arguments"
+            }
+        };
+        for arg in args {
+            rendered.push(format!("&{}", self.operand_borrow_expr(arg)?.tight()));
+        }
+        Ok(RustExpr::atom(format!(
+            "{function}({})",
+            rendered.join(", ")
+        )))
+    }
+
     /// `receiver.method(args)` for one container method, and the type the
     /// call answers.
     pub(super) fn py_collection_op_expr(
@@ -130,7 +176,7 @@ impl FunctionEmitter<'_> {
             });
         }
         // A value of a type parameter compares by its type argument.
-        let compared = if class == StdlibClass::PyDeque {
+        let compared = if matches!(class, StdlibClass::PyDeque | StdlibClass::PyTuple) {
             items.first()
         } else if method == PyCollectionMethod::Equals && class != StdlibClass::PyCounter {
             items.get(1)
@@ -218,7 +264,9 @@ impl FunctionEmitter<'_> {
             PyCollectionMethod::MaxLen => {
                 self.type_id(Type::Optional(py_int, smelt_hir::Absence::Undefined))?
             }
-            PyCollectionMethod::Items if class == StdlibClass::PyDeque => {
+            PyCollectionMethod::Items
+                if matches!(class, StdlibClass::PyDeque | StdlibClass::PyTuple) =>
+            {
                 self.type_id(Type::List(first))?
             }
             PyCollectionMethod::Items | PyCollectionMethod::MostCommon => {

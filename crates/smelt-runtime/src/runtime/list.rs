@@ -167,6 +167,12 @@ impl<T: Clone> From<SmeltList<T>> for Vec<T> { fn from(list: SmeltList<T>) -> Se
 
 // @smelt:item-end
 
+// Python orders two lists by their first items that differ. An array of
+// JavaScript has no order of its own.
+// @smelt:item impl_PartialOrd_for_SmeltList when list_order
+impl<T: PartialOrd> PartialOrd for SmeltList<T> { fn partial_cmp(&self, other: &Self) -> Option<::std::cmp::Ordering> { /*@if linked_lists*/smelt_list_sync(&self.values, false); smelt_list_sync(&other.values, false);/*@end*/self.values.borrow().partial_cmp(&other.values.borrow()) } }
+// @smelt:item-end
+
 #[cfg(test)]
 mod list_tests {
     use super::SmeltList;

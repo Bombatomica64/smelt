@@ -3455,6 +3455,18 @@ macro_rules! op_group_transcribed {
                 fallible(method.fallible())
                 call(format!("@py_collection_{method}"))
                 => (format!("py_collection_{method} {receiver}{}", tail(", ", ", ", &args)));
+            /// One check of a Python call whose argument count only the run
+            /// tells (`f(*xs, **extra)`): nothing, or `CPython`'s `TypeError`.
+            PyCallBinding {
+                /// The check.
+                step: [$crate::PyCallStep],
+                /// The operands [`crate::PyCallStep`] documents.
+                args: many @READ,
+            }
+                side_effect(true)
+                fallible(true)
+                call(format!("@py_call_{}", step.text()))
+                => (format!("py_call_binding {} [{}]", step.text(), args.join(", ")));
             /// The exception a `raise` of an instance of a user exception class
             /// raises: the runtime's `SmeltPyException` carrying the instance.
             PyExceptionFromInstance {
