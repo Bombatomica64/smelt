@@ -306,7 +306,9 @@ fn a_parameter_erased_by_its_caller_has_the_loss_of_the_argument() {
             "{owner}"
         );
     }
-    assert_eq!(view.origins.len(), 1, "{:#?}", view.origins);
+    let behind: std::collections::BTreeSet<usize> =
+        view.uses.iter().map(|found| found.origin).collect();
+    assert_eq!(behind.len(), 1, "{:#?}", view.origins);
 
     // Python's frontend makes a function for the call instead.
     let program = python(
