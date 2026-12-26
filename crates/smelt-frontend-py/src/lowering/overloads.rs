@@ -24,10 +24,14 @@ fn is_overload_form(function: &StmtFunctionDef) -> bool {
     })
 }
 
+/// Between the name of a function and the number of one of its overloads:
+/// `parse$form1`, which no Python name is.
+const FORM: &str = "$form";
+
 /// `implementation` with the types of `form`, one of its overloads.
 fn with_overload_form(implementation: &StmtFunctionDef, form: &StmtFunctionDef, index: usize) -> StmtFunctionDef {
     let mut typed = implementation.clone();
-    typed.name.id = format!("{}{METHOD_OF}{index}", implementation.name).into();
+    typed.name.id = format!("{}{FORM}{}", implementation.name, index.saturating_add(1)).into();
     typed.returns.clone_from(&form.returns);
     typed.type_params.clone_from(&form.type_params);
     let mut positional = form.parameters.posonlyargs.iter().chain(&form.parameters.args);

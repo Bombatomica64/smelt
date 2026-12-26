@@ -35,7 +35,8 @@ impl ModuleBuilder<'_> {
     /// cannot hold: `CPython` checks nothing here and fails later, where the
     /// value is used.
     pub(crate) fn at_dynamic_slot(&mut self, given: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let value = self.held_for(given, slot, body);
+        let held = self.held_for(given, slot, body);
+        let value = self.at_class_bound(held, slot, body);
         let ty = Self::expr_ty(body, value);
         self.require_container(ty, slot, Self::expr_span(body, value))?;
         if ty == slot || self.holds_free_type_param(slot) {
@@ -52,7 +53,7 @@ impl ModuleBuilder<'_> {
         let kind = if self.holds_python_value(slot) || smelt_hir::bools_at_ints(&self.ctx.krate.types, ty, slot) {
             ExprKind::TypeAssert { value }
         } else if self.holds_python_value(ty) {
-            ExprKind::PyValueRead { value, target: slot }
+            ExprKind::PyValueRead { value, target: slot, can_fail: true }
         } else {
             return Ok(value);
         };
@@ -740,7 +741,8 @@ impl ModuleBuilder<'_> {
         };
         match slot {
             Some(slot) if !self.holds_free_type_param(slot) => {
-                let read = self.tested_read_for(value, slot, body);
+                let held = self.at_class_bound(value, slot, body);
+                let read = self.tested_read_for(held, slot, body);
                 self.number_parts_at_slot(read, slot, body)
             }
             _ => Ok(value),
@@ -1570,8 +1572,12 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        self.require_known_operands([one, other], span, body)?;
-        let (lhs, rhs) = (self.member_number(one, body), self.member_number(other, body));
+        let [left, right] = [one, other].map(|operand| self.at_value_bound(operand, body));
+        if let Some(answer) = self.arithmetic_by_argument(op, false, left, right, span, body) {
+            return Ok(answer);
+        }
+        self.require_known_operands([left, right], span, body)?;
+        let (lhs, rhs) = (self.member_number(left, body), self.member_number(right, body));
         if let Some(counted) = self.py_counter_arithmetic(op, lhs, rhs, span, body) {
             return Ok(counted);
         }
@@ -1714,6 +1720,9 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Option<smelt_hir::ExprId> {
         use smelt_hir::PyValueOp;
+        if let Some(answer) = self.arithmetic_by_argument(op, in_place, lhs, rhs, span, body) {
+            return Some(answer);
+        }
         if !self.is_python_value(Self::expr_ty(body, lhs)) && !self.is_python_value(Self::expr_ty(body, rhs)) {
             return None;
         }
@@ -2576,8 +2585,15 @@ impl ModuleBuilder<'_> {
         } else {
             (left, right)
         };
-        let (held_left, held_right) = self.tuples_compared(op, pair, body)?;
-        if matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE) {
+        let compared = self.tuples_compared(op, pair, body)?;
+        let orders = matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE);
+        let (held_left, held_right) = if orders { (self.at_value_bound(compared.0, body), self.at_value_bound(compared.1, body)) } else { compared };
+        let by_argument = orders && [held_left, held_right].into_iter().any(|operand| self.is_ordered_by_argument(Self::expr_ty(body, operand)));
+        if by_argument {
+            // The method may be one the program writes.
+            self.program_code_ran();
+        }
+        if orders && !by_argument {
             if let Some(answer) = self.order_by_method(op, (held_left, held_right), span, body)? {
                 return Ok(answer);
             }
@@ -2609,7 +2625,8 @@ impl ModuleBuilder<'_> {
         // values the two are.
         let (lhs_ty, rhs_ty) = (Self::expr_ty(body, lhs), Self::expr_ty(body, rhs));
         let ordering = matches!(bin_op, BinOp::Lt | BinOp::Lte | BinOp::Gt | BinOp::Gte);
-        if self.is_python_value(lhs_ty)
+        if by_argument
+            || self.is_python_value(lhs_ty)
             || self.is_python_value(rhs_ty)
             || ((ordering || lhs_ty != rhs_ty) && (self.holds_python_value(lhs_ty) || self.holds_python_value(rhs_ty)))
         {

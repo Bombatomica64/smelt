@@ -47,8 +47,11 @@ fn bounded_and_constrained_functions() -> TestResult {
 /// from generic functions; methods with parameters of an abstract collection
 /// type; overrides that call `super()`; bound methods.
 ///
-/// Types: a method runs as a function of the instance at the class passed, and
-/// no value of the program is of no static type.
+/// Types: a class with a bound, and a function over it, stay generic with the
+/// trait of the bound, and no value of the program is of no static type.
+///
+/// Corrected expectation (bounds): each method was a function of `Cage<Dog>`,
+/// one per class passed.
 #[test]
 fn bounded_and_constrained_classes() -> TestResult {
     let crate_text = verified_program("bounded_and_constrained_classes")?;
@@ -58,8 +61,13 @@ fn bounded_and_constrained_classes() -> TestResult {
         .find(|file| file.contains("// source: src/main.py"))
         .unwrap_or_default();
     ensure(
-        program.contains("(self_: CageBc2<DogBc2>) -> String") && !program.contains("SmeltUnknown"),
-        format!("a method of `Cage[Dog]` is not one of `Cage<Dog>`:\n{program}"),
+        crate_text.contains("impl<A: AnBc2Like + ")
+            && program.contains("fn loud_bc2<A: AnBc2Like + ")
+            && !program.contains("self_: CageBc2<")
+            && !program
+                .replace("IntoSmeltUnknown", "")
+                .contains("SmeltUnknown"),
+        format!("`Cage` is not generic over the bound's trait:\n{program}"),
     )
 }
 
@@ -95,15 +103,37 @@ fn generic_and_callable_protocols() -> TestResult {
 /// signatures, chosen by the number, the names, the types and the literal
 /// values of the arguments, and parameters that take a value or a function.
 ///
-/// Types: a form is a function of its own types.
+/// Types: a form is a function of its own types, and one that tells an `int` from
+/// a function over `T` keeps `T`.
 ///
 /// Planted defects (2026-12-26, restored after): the first signature
 /// taken always, and a literal argument ignored, each fail this test.
 #[test]
 fn overloaded_functions() -> TestResult {
     let program = verified_program("overloaded_functions")?;
+    // `at: int | Callable[[T], bool]`: which one it is asks nothing of a `T`.
+    for name in ["pick_ov1", "pick_ov2"] {
+        ensure(
+            program.contains(&format!("fn {name}<T: ")),
+            format!("`{name}` lost its type parameter:\n{program}"),
+        )?;
+    }
     ensure(
         program.contains("row: SmeltPyInt, col: ()) -> Result<SmeltList<T>"),
         format!("`cell(row)` is not a function that answers a list:\n{program}"),
+    )
+}
+
+/// Behaviour, against `CPython`: overloads told apart by how many arguments
+/// they take, positional and keyword.
+///
+/// Types: a parameter that an overload does not have is `None` in its copy.
+#[test]
+fn overloads_of_fewer_parameters() -> TestResult {
+    let program = verified_program("overloads_of_fewer_parameters")?;
+    ensure(
+        program.contains("fn cut_form1(text: String, sep: ()) -> SmeltPyInt")
+            && program.contains("fn area_form1(side: SmeltPyInt, name: ()) -> SmeltPyInt"),
+        format!("the short overloads have no copy of their own:\n{program}"),
     )
 }

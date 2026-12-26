@@ -494,6 +494,9 @@ impl LoweringCtx<'_> {
             self.switch_to(next);
             return Ok(());
         }
+        if self.lower_bound_setter(target, value, early_value.as_ref())? {
+            return Ok(());
+        }
         if early_value.is_none() && self.lower_late_checked_assign(target, value)? {
             return Ok(());
         }
@@ -527,6 +530,44 @@ impl LoweringCtx<'_> {
         // temporary to root the place; commit it back or the write is
         // lost for every value representation. See `PlaceWritebacks`.
         self.commit_assignment(&place, writebacks)
+    }
+
+    /// Lower a store to a property of a type parameter's bound: a call of its setter,
+    /// which each class may define again. Answers whether `target` is one; `early`
+    /// is the value where it was evaluated already.
+    fn lower_bound_setter(
+        &mut self,
+        target: ExprId,
+        value: ExprId,
+        early: Option<&Operand>,
+    ) -> Result<bool, LowerError> {
+        let ExprKind::Field { receiver, field } = self.hir_expr(target)?.kind else {
+            return Ok(false);
+        };
+        let Some(bound) = self.type_param_bound(self.hir_expr(receiver)?.ty) else {
+            return Ok(false);
+        };
+        let Some((method, returned)) = self
+            .setter_of_class(bound, field)
+            .map(|(_, setter)| (setter.name, setter.return_ty))
+        else {
+            return Ok(false);
+        };
+        let receiver_operand = self.lower_expr(receiver)?;
+        let given = match early {
+            Some(lowered) => lowered.clone(),
+            None => self.lower_assigned_value(target, value)?,
+        };
+        let span = self.hir_expr(value)?.span;
+        let store = Rvalue::BoundMethod {
+            receiver: receiver_operand,
+            bound,
+            method,
+            type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
+            args: vec![given],
+        };
+        self.place_source_call_op(returned, span, store)?;
+        Ok(true)
     }
 
     /// Whether an inlined `finally` clause can be trusted not to change `operand`.

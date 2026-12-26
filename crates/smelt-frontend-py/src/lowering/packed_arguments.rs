@@ -84,8 +84,14 @@ impl ModuleBuilder<'_> {
         let ty = self.intern_type(Type::List(item));
         match packed {
             PackedArguments::Items(items) => {
-                let numbers = items.into_iter().map(|arg| self.numbers_at_slot(arg, item, body)).collect::<Result<Vec<_>, _>>()?;
-                Ok(body.push_expr(HirExpr { kind: ExprKind::ListLit(numbers), ty, span }))
+                let held = items
+                    .into_iter()
+                    .map(|arg| {
+                        let given = self.at_class_bound(arg, item, body);
+                        self.numbers_at_slot(given, item, body)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(body.push_expr(HirExpr { kind: ExprKind::ListLit(held), ty, span }))
             }
             PackedArguments::Spread(list, _) if Self::expr_ty(body, list) == ty => Ok(list),
             PackedArguments::Spread(_, display) => self.expression_with_hint(&display, body, Some(ty)),

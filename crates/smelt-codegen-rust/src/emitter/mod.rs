@@ -219,6 +219,8 @@ mod py_memo;
 mod py_str;
 pub(crate) mod py_text_protocol;
 mod python_equality;
+mod python_operators;
+mod python_ordering;
 pub(crate) mod python_value;
 mod receiver_bound_slot;
 mod record_slot_abi;
@@ -393,7 +395,7 @@ pub(crate) struct EmitContext {
     startup: Vec<crate::startup::StartupBody>,
     /// The generated traits of class- and interface-bounded type parameters
     /// (see [`crate::bound_traits`]).
-    bound_traits: crate::bound_traits::BoundTraitPlan,
+    pub(crate) bound_traits: crate::bound_traits::BoundTraitPlan,
     /// Runtime state every emitted native test resets before its body.
     test_runtime_resets: TestRuntimeResets,
     /// Every declared item's Rust name (see [`crate::names`]).

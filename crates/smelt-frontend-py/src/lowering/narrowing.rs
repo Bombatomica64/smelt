@@ -1171,6 +1171,13 @@ impl ModuleBuilder<'_> {
         Some(self.intern_type(ty))
     }
 
+    /// The type a value of `local`, a type parameter's or an `Any`, is known to
+    /// be of: what an enclosing `isinstance` found, or the builtin type that
+    /// bounds the parameter.
+    fn found_type(&self, local: smelt_hir::LocalId, body: &Body) -> Option<TypeId> {
+        self.scope.narrowed.get(NarrowKey::Tested(local)).or_else(|| self.value_bound(Self::local_ty(body, local)))
+    }
+
     /// `value`, a read of a local, at the type an enclosing `isinstance` found
     /// in it (`NarrowKey::Tested`); any other value as it is.
     fn tested_read(&self, value: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
@@ -1178,10 +1185,11 @@ impl ModuleBuilder<'_> {
         let Some(&HirExpr { kind: ExprKind::Local(local), span, .. }) = body.exprs.get(index) else {
             return value;
         };
-        let Some(target) = self.scope.narrowed.get(NarrowKey::Tested(local)) else {
+        let Some(target) = self.found_type(local, body) else {
             return value;
         };
-        body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value, target }, ty: target, span })
+        let can_fail = self.may_differ_from(Self::expr_ty(body, value), target);
+        body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value, target, can_fail }, ty: target, span })
     }
 
     /// `value` for a slot of type `slot`: a slot that takes any value takes it

@@ -74,6 +74,19 @@ pub(crate) fn class_name_text(
     Ok(context.names().type_name(class.name)?.as_str().to_owned())
 }
 
+/// The bounds of the type parameter `param` in the `impl`s of the class or
+/// record `owner`: the generated set, after the trait of its declared bound.
+fn class_param_bounds(context: &EmitContext, owner: Symbol, param: Symbol) -> String {
+    let generated = generated_type_param_bounds(context.demand());
+    context
+        .bound_traits
+        .class_param_trait(owner, param)
+        .map_or_else(
+            || generated.to_owned(),
+            |planned| format!("{} + {generated}", planned.trait_name),
+        )
+}
+
 /// Render the generic parameter declaration suffix for a class, such as `<T>`.
 ///
 /// The returned text is empty for non-generic classes so callers can append it
@@ -247,9 +260,9 @@ pub(crate) fn default_impl_generics_text(
     owner: Symbol,
     type_params: impl Iterator<Item = Symbol>,
 ) -> Result<String, EmitError> {
-    let bounds = generated_type_param_bounds(context.demand());
     let params = type_params
         .map(|name| {
+            let bounds = class_param_bounds(context, owner, name);
             let ident = mir
                 .symbols
                 .get(name)
@@ -262,7 +275,7 @@ pub(crate) fn default_impl_generics_text(
                     &format!("{bounds} + {}", crate::record_keys::KEY_BOUNDS),
                 )
             } else {
-                bounded_param(&listed, bounds)
+                bounded_param(&listed, &bounds)
             })
         })
         .collect::<Result<Vec<_>, EmitError>>()?;
@@ -284,7 +297,7 @@ pub(crate) fn class_impl_generics_text(
     let params = type_param_idents(mir, &class.type_params, "class")?
         .into_iter()
         .map(|(name, ident)| {
-            let mut bound = generated_type_param_bounds(context.demand()).to_owned();
+            let mut bound = class_param_bounds(context, class.name, name);
             let keys_a_map = class_type_param_used_as_map_key(mir, class, name);
             if let Some(key_bounds) = map_key_bounds(context, keys_a_map, name) {
                 bound.push_str(" + ");

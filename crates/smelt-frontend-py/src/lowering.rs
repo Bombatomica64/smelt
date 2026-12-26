@@ -120,6 +120,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// lowered (its PEP 695 `[T]`, and the module `TypeVar`s its annotations
     /// name): inside it, such a name is a [`Type::TypeParam`].
     function_type_params: Vec<String>,
+    /// The bounds of the type parameters in scope, by name
+    /// (`lowering/type_param_bounds.rs`).
+    param_bounds: ParamBounds,
     /// Top-level bindings lowered as module globals, by name; see
     /// `lowering/module_variables.rs`.
     module_variables: HashMap<String, ModuleVariable>,
@@ -274,6 +277,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// Declared functions and methods whose statements lower once every
     /// module-level declaration exists, in declaration order.
     deferred_bodies: Vec<DeferredBody>,
+    /// The errors of the bodies lowered so far.
+    body_errors: Vec<SmeltError>,
     /// The store of each `@lru_cache` / `@cache` function of this module, by
     /// the hidden name its wrapper's template passes to the `PyMemo*`
     /// operations (`lowering/functools.rs`).
@@ -560,6 +565,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             exports: HashMap::new(),
             module_variables: HashMap::new(),
             function_type_params: Vec::new(),
+            param_bounds: ParamBounds::new(),
             pending_module_items: Vec::new(),
             generic_functions: HashMap::new(),
             module_slot: 0,
@@ -613,6 +619,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_awaits: false,
             defer_bodies: BodyLowering::Eager,
             deferred_bodies: Vec::new(),
+            body_errors: Vec::new(),
             memo_stores: HashMap::new(),
         }
     }
@@ -956,6 +963,8 @@ include!("lowering/pytest.rs");
 include!("lowering/types.rs");
 // Instantiating a generic declaration at one use of it.
 include!("lowering/type_bindings.rs");
+// What a value of a type parameter with a bound can do.
+include!("lowering/type_param_bounds.rs");
 include!("lowering/statement.rs");
 // Starred assignment targets (`first, *rest = xs`).
 include!("lowering/unpacking.rs");

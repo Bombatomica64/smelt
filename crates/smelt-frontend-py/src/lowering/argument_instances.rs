@@ -121,14 +121,18 @@ fn given_arguments(function: &StmtFunctionDef, call: &ruff_python_ast::ExprCall)
 }
 
 impl ModuleBuilder<'_> {
+    /// The path of what `annotation` names in the standard library.
+    fn standard_path(&self, annotation: &Expr) -> Option<String> {
+        match annotation {
+            Expr::Name(name) => self.qualified_import_path(name.id.as_str(), &[]),
+            Expr::Attribute(attribute) => self.qualified_attribute(attribute),
+            _ => None,
+        }
+    }
+
     /// The abstract collection that `annotation` names, without its arguments.
     fn abstract_collection_of(&self, annotation: &Expr) -> Option<AbstractCollection> {
-        let path = match annotation {
-            Expr::Name(name) => self.qualified_import_path(name.id.as_str(), &[])?,
-            Expr::Attribute(attribute) => self.qualified_attribute(attribute)?,
-            _ => return None,
-        };
-        AbstractCollection::from_qualified(&path)
+        AbstractCollection::from_qualified(&self.standard_path(annotation)?)
     }
 
     /// The container that `Sequence[int]` or another abstract collection stands
@@ -448,6 +452,8 @@ impl ModuleBuilder<'_> {
         };
         let fixed = self.fixed_type_params(function);
         let params = self.function_type_param_names(function);
+        self.lower_queued_body(function.name.as_str());
+        let runs_per_call = self.needs_copies(function.name.as_str());
         self.with_type_params(params.clone(), |this| {
             for argument in &mut given {
                 argument.declared = this.annotation_to_hir(&argument.annotation).ok().filter(|_| !is_class_annotation(&argument.annotation));
@@ -476,11 +482,16 @@ impl ModuleBuilder<'_> {
             let facts = fixed.iter().find(|(param, _)| *param == name).map(|(_, facts)| facts);
             let symbol = self.intern_name(&name);
             let found = evidence.binding(symbol);
+            // A parameter made concrete says the type it is given.
+            let is_in_slot = given.iter().any(|argument| solution.slots.contains_key(&argument.name) && mentions_one_of(&argument.annotation, [name.as_str()]));
+            if !runs_per_call && !is_in_slot && facts.is_some_and(|known| self.keeps_its_bound(known, found)) {
+                continue;
+            }
             if let Some(ty) = self.solved_type(found, facts)? {
                 solution.types.insert(name, ty);
             }
         }
-        let needs_copy = solution != CallSolution::default() || self.runs_per_call(function.name.as_str()).is_some();
+        let needs_copy = solution != CallSolution::default() || runs_per_call;
         if !needs_copy || self.names_own_params(&solution) {
             self.record_uncopied_call(function.name.as_str());
             return Ok(None);
@@ -495,6 +506,22 @@ impl ModuleBuilder<'_> {
         Ok(Some(rewritten))
     }
 
+    /// Whether `name` runs only as its copies: it does not lower on its own, or it
+    /// hands its own type parameters to a function that does not.
+    fn needs_copies(&self, name: &str) -> bool {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut pending = vec![name];
+        while let Some(called) = pending.pop() {
+            if self.runs_per_call(called).is_some() {
+                return true;
+            }
+            if seen.insert(called) {
+                pending.extend(self.uncopied_calls.iter().filter(|(caller, _)| caller == called).map(|(_, callee)| callee.as_str()));
+            }
+        }
+        false
+    }
+
     /// The type that a type parameter with `facts` has where `found` was passed
     /// for it: one of its constraints, or its bound when nothing was.
     fn solved_type(&mut self, found: Option<TypeId>, facts: Option<&TypeParamFacts>) -> Result<Option<TypeId>, SmeltError> {
@@ -502,7 +529,13 @@ impl ModuleBuilder<'_> {
             return Ok(found);
         };
         let constraints = known.constraints.iter().map(|constraint| self.annotation_to_hir(constraint)).collect::<Result<Vec<_>, _>>()?;
-        let Some(ty) = found else {
+        // An `Any` given for a builtin type is read at it, as a parameter of
+        // that type reads it.
+        let given = found.filter(|ty| {
+            let is_any = self.ctx.krate.types.get(*ty) == Some(&Type::PyValue);
+            !is_any || !known.bound.as_ref().is_some_and(|bound| matches!(self.carried_bound(bound), Some(CarriedBound::Value(_))))
+        });
+        let Some(ty) = given else {
             return known.bound.as_ref().map(|bound| self.annotation_to_hir(bound)).transpose();
         };
         let chosen = constraints.iter().find(|constraint| **constraint == ty).or_else(|| constraints.iter().find(|constraint| self.is_kept_at(ty, **constraint)));
@@ -717,6 +750,7 @@ impl ModuleBuilder<'_> {
     /// What calls one of them without asking for a copy, because the types are
     /// its own type parameters, does not lower on its own either.
     fn finish_per_call_functions(&mut self, module: &mut Module, errors: &mut Vec<SmeltError>) {
+        self.write_constraint_copies();
         let calls = std::mem::take(&mut self.uncopied_calls);
         let mut pending = self.lowered_per_call.clone().into_iter().collect::<Vec<_>>();
         let imported = calls.iter().map(|(_, callee)| callee).filter(|callee| written_elsewhere(callee).is_some());

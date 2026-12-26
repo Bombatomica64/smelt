@@ -3258,10 +3258,23 @@ macro_rules! op_group_transcribed {
                 value: one,
                 /// The slot's type.
                 target: (ty),
+                /// Whether the value may be of another type. One of a type
+                /// parameter bounded by `int` or `str` is not.
+                can_fail: [bool],
             }
-                fallible(true)
+                fallible(*can_fail)
                 call("@py_value_read".to_owned())
-                => (format!("py_value_read {value} as {target}"));
+                => (format!("py_value_read {value} as {target}{}", if *can_fail { "" } else { ", its bound" }));
+            /// A value of a type parameter where its class or interface bound is
+            /// wanted (`show(a)` with `a: A`, `A: Animal` and
+            /// `def show(animal: Animal)`): the same object, held as the bound.
+            BoundValue {
+                /// The value, whose static type is the bounded type parameter.
+                value: one,
+                /// The bound's class or interface.
+                bound: (sym "class"),
+            }
+                => (format!("bound_value {value} as {bound}"));
             /// A Python operator on a dynamic value (see [`crate::PyValueOp`]).
             /// An operand of a static type is taken as the dynamic value it is.
             PyValueCall {
@@ -3275,6 +3288,18 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call(format!("@py_value {}", op.name()))
                 => (format!("py_value {left} {} {right}", op.name()));
+            /// Python's `len(value)` or `abs(value)` of a value that a type
+            /// parameter or a dynamic slot holds (see
+            /// [`crate::PyValueMeasure`]).
+            PyValueMeasured {
+                /// What is asked.
+                measure: [$crate::PyValueMeasure],
+                /// The value.
+                value: one,
+            }
+                fallible(true)
+                call(format!("@py_value {}", measure.name()))
+                => (format!("py_value_{} {value}", measure.name()));
             /// Python's `type(value).__name__` of a dynamic value: the class of
             /// what it holds.
             PyValueTypeName {
@@ -3490,6 +3515,45 @@ macro_rules! op_group_transcribed {
                     {
                         let key_text = if key.is_some() { " <key>" } else { "" };
                         format!("python_list_{op} {list}{key_text}")
+                    }
+                );
+            /// Python's `sorted(iterable)` where the values compared answer `<`
+            /// themselves: values of a type parameter, or instances of a class
+            /// with `__lt__`. A new list; what the comparison raises, it raises.
+            PySorted {
+                /// The list to copy and sort.
+                list: one @RECV,
+                /// Optional key closure: maps one item to the value compared.
+                key: opt @CALLED,
+                /// Whether to sort in descending order.
+                reverse: [bool],
+            }
+                fallible(true)
+                call("@py_sorted".to_owned())
+                fresh(true)
+                => (
+                    {
+                        let key_text = if key.is_some() { " <key>" } else { "" };
+                        let reverse_text = if *reverse { " reverse" } else { "" };
+                        format!("py_sorted {list}{key_text}{reverse_text}")
+                    }
+                );
+            /// Python's `min(iterable)` / `max(iterable)` where the values
+            /// compared answer `<` and `>` themselves (see `PySorted`).
+            PyExtremum {
+                /// Which extremum.
+                op: [$crate::NumericExtremaOp],
+                /// The list of items.
+                list: one,
+                /// Optional key closure: maps one item to the value compared.
+                key: opt @CALLED,
+            }
+                fallible(true)
+                call("@py_extremum".to_owned())
+                => (
+                    {
+                        let key_text = if key.is_some() { " <key>" } else { "" };
+                        format!("py_{op} {list}{key_text}")
                     }
                 );
             /// Python's `xs[start:end:step]` on a `list` or `str` with an explicit

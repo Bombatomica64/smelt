@@ -499,6 +499,7 @@ pub(crate) mod helpers;
 pub(crate) mod lowering;
 pub(crate) mod name_resolution;
 pub(crate) mod package_shims;
+pub(crate) mod param_bounds;
 pub(crate) mod protocol_accessors;
 #[doc(hidden)]
 pub mod test_support;

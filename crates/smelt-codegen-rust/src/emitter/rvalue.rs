@@ -285,11 +285,20 @@ impl FunctionEmitter<'_> {
                 args,
                 ..
             } => self.bound_method_expr(receiver, *bound, *method, args, dest_ty),
+            Rvalue::PyValueRead {
+                value,
+                target,
+                can_fail: false,
+            } => {
+                let known = self.python_bound_read_text(value, *target)?;
+                self.rendered_at_type(&known, *target, dest_ty, &self.render_scope())
+            }
             Rvalue::BoundField {
                 receiver,
                 bound,
                 field,
             } => self.bound_field_expr(receiver, *bound, *field, dest_ty),
+            Rvalue::BoundValue { value, bound } => self.bound_value_expr(value, *bound, dest_ty),
             Rvalue::AbortSignalOp { op, args } => self.abort_signal_op_expr(*op, args, dest_ty),
             Rvalue::CryptoOp { op, args } => self.crypto_op_expr(*op, args, dest_ty),
             Rvalue::HostModuleCall { op, args } => self.host_module_rvalue_expr(*op, args),
@@ -385,6 +394,9 @@ impl FunctionEmitter<'_> {
             | Rvalue::PythonDictRead { .. }
             | Rvalue::PyValueRead { .. }
             | Rvalue::PyValueCall { .. }
+            | Rvalue::PyValueMeasured { .. }
+            | Rvalue::PySorted { .. }
+            | Rvalue::PyExtremum { .. }
             | Rvalue::BindingCheck { .. }
             | Rvalue::ListCheck { .. }
             | Rvalue::PropertyWriteCheck { .. }

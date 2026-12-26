@@ -6,6 +6,7 @@
 
 mod argument_types;
 mod bool_in_an_int;
+mod bounds;
 mod changed_lists;
 mod class_attribute_defaults;
 mod class_construction;

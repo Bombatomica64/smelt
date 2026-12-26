@@ -122,6 +122,7 @@ mod module_map;
 pub(crate) mod names;
 mod object_text;
 mod options;
+pub(crate) mod param_scopes;
 pub(crate) mod place_types;
 mod prepared;
 mod presence_storage;

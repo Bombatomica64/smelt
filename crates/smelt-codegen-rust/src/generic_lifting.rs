@@ -688,9 +688,9 @@ fn constraint_admits_lift(
 /// 2. the parameter occurs in value parameters only bare (`a: A`), so each call
 ///    site's argument type IS the instantiation (`A[]` or a callback would
 ///    need the trait on a type inferred through a container);
-/// 3. no place projects a field or index off a value of the parameter's type
-///    (a write `a.legs = 1` has no trait setter, and a raw place read would
-///    render the erased member lookup against a generic `A`);
+/// 3. no place projects a field or index off a value of the parameter's type,
+///    except a write `a.legs = 1` of a field the trait writes (a raw place read
+///    would render the erased member lookup against a generic `A`);
 /// 4. every static call — from a function or a closure — passes, in each bare
 ///    position, a type that implements the trait, the function's own `A`
 ///    (recursion), or a type parameter of the calling free function bounded
@@ -848,7 +848,7 @@ fn binds_through_containers(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
         Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => {
             binds_through_containers(mir, *item, name)
         }
-        Some(Type::Tuple(items)) => items
+        Some(Type::Tuple(items) | Type::Class { args: items, .. }) => items
             .iter()
             .all(|item| binds_through_containers(mir, *item, name)),
         Some(Type::Dict(key, value)) => {
@@ -897,6 +897,21 @@ fn bind_type_param(
                     bind_type_param(mir, *param_item, *arg_item, name, bindings)
                 })
         }
+        (
+            Some(Type::Class {
+                name: wanted,
+                args: param_args,
+            }),
+            Some(Type::Class {
+                name: given,
+                args: given_args,
+            }),
+        ) if wanted == given && param_args.len() == given_args.len() => param_args
+            .iter()
+            .zip(given_args)
+            .all(|(param_arg, given_arg)| {
+                bind_type_param(mir, *param_arg, *given_arg, name, bindings)
+            }),
         (Some(Type::Dict(_, param_value)), Some(Type::Dict(_, arg_value))) => {
             bind_type_param(mir, *param_value, *arg_value, name, bindings)
         }
@@ -958,7 +973,9 @@ fn body_uses_bound_only_through_trait(
             let value = match statement {
                 Statement::Assign { value, .. } => value,
                 Statement::AssignPlace { place, value } => {
-                    if projects(place) {
+                    let is_stored = matches!(place, Place::Field { field, .. }
+                        if bound_use.planned.is_some_and(|planned| planned.store(*field).is_some()));
+                    if projects(place) && !is_stored {
                         return false;
                     }
                     value
@@ -1006,6 +1023,14 @@ fn body_uses_bound_only_through_trait(
                     || bound_use
                         .planned
                         .is_none_or(|planned| planned.member(*member).is_none()))
+            {
+                return false;
+            }
+            if let Rvalue::BoundValue { value: held, .. } = value
+                && operand_is_param(held)
+                && bound_use
+                    .planned
+                    .is_none_or(|planned| planned.upcast().is_none())
             {
                 return false;
             }

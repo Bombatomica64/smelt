@@ -115,9 +115,13 @@ impl ModuleBuilder<'_> {
     /// The type arguments a value of type `value` gives `class`, its class or a
     /// base of it; `None` when it is no instance of `class`.
     fn arguments_at(&mut self, value: TypeId, class: Symbol) -> Option<Vec<TypeId>> {
-        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(value) else {
+        let Some(Type::Class { name, args }) = self.ctx.krate.types.get(value) else {
             return None;
         };
+        // Its own, which is all a container of the library has (`OrderedDict[K, V]`).
+        if *name == class {
+            return Some(args.clone());
+        }
         if !self.class_extends(*name, class) {
             return None;
         }

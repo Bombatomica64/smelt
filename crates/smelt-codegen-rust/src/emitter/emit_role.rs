@@ -77,6 +77,9 @@ pub(crate) struct ClosureScope {
     /// The enclosing function's type parameters whose value can be absent itself
     /// (`FunctionEmitter::absent_params`).
     pub(crate) absent_params: HashSet<Symbol>,
+    /// The type parameters in scope that carry their bound's trait, with the
+    /// bound (`FunctionEmitter::stated_bounds`).
+    pub(crate) stated_bounds: HashMap<Symbol, Symbol>,
     /// The declaring base's type parameters mapped into the receiving class's
     /// scope, when the closure is inside an inherited or base-initializer copy.
     /// Applied both to the closure's own types and handed on to its closures.

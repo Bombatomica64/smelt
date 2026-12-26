@@ -55,6 +55,25 @@ struct CallSolution {
     classes: std::collections::BTreeMap<String, String>,
 }
 
+/// How many types the name of a copy says.
+const COPY_NAME_WORDS: usize = 3;
+
+/// `name`, of a class or a function, as the words of a Rust function's name:
+/// `HttpClient` is `http_client`.
+fn snake_name(name: &str) -> String {
+    let own = name.rsplit('.').next().unwrap_or(name);
+    let mut words = String::new();
+    let mut after_lower = false;
+    for letter in own.chars() {
+        if letter.is_uppercase() && after_lower {
+            words.push('_');
+        }
+        after_lower = letter.is_lowercase() || letter.is_ascii_digit();
+        words.extend(letter.to_lowercase());
+    }
+    words
+}
+
 /// The names an instance uses for the types a call found.
 struct InstanceNames<'a> {
     /// The function's name.
@@ -579,8 +598,7 @@ impl ModuleBuilder<'_> {
         if spec.is_some() && solution.pack.is_none() {
             return Err(SmeltError::type_constraint(span, format!("the parameters `{}` stands for are not known at this call of '{}'", spec.unwrap_or_default(), function.name)));
         }
-        let name = format!("__smelt_{}_{}", function.name, self.program_classes.copies.get());
-        self.program_classes.copies.set(self.program_classes.copies.get().saturating_add(1));
+        let name = self.copy_name(function.name.as_str(), solution);
         self.function_instances.insert(key.clone(), name.clone());
         let mut instance = function.clone();
         instance.name.id = name.as_str().into();
@@ -603,6 +621,78 @@ impl ModuleBuilder<'_> {
         self.pending_module_items.push(lowered?);
         self.exports.remove(&name);
         Ok(name)
+    }
+
+    /// A name for the copy of `function` that `solution` asks for: `label$dog`,
+    /// which no Python name is, and `label_dog` in the generated code.
+    fn copy_name(&self, function: &str, solution: &CallSolution) -> String {
+        let written = function.trim_start_matches("__smelt_");
+        let base = written.split_once(METHOD_OF).map_or_else(|| written.to_owned(), |(method, owner)| {
+            let (class, form) = owner.split_at(owner.find('$').unwrap_or(owner.len()));
+            format!("{}_{method}{form}", snake_name(class))
+        });
+        let packed = solution.pack.iter().flatten().map(|parameter| parameter.ty);
+        let types = solution.types.values().chain(solution.slots.values()).copied().chain(packed);
+        let mut words = types.map(|ty| self.type_word(ty)).chain(solution.classes.values().map(|class| snake_name(class))).collect::<Vec<_>>();
+        words.dedup();
+        words.truncate(COPY_NAME_WORDS);
+        let stem = std::iter::once(base).chain(words).collect::<Vec<_>>().join("$");
+        let mut copies = self.program_classes.copies.borrow_mut();
+        let name = if copies.contains(&stem) { (2_usize..).map(|count| format!("{stem}${count}")).find(|name| !copies.contains(name)).unwrap_or(stem) } else { stem };
+        copies.insert(name.clone());
+        name
+    }
+
+    /// The word for `ty` in the name of a copy.
+    fn type_word(&self, ty: TypeId) -> String {
+        let of = |outer: &str, inner: TypeId| format!("{outer}_{}", self.type_word(inner));
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::PyInt) => "int".to_owned(),
+            Some(Type::Float) => "float".to_owned(),
+            Some(Type::PyStr) => "str".to_owned(),
+            Some(Type::Bool) => "bool".to_owned(),
+            Some(Type::None(_)) => "none".to_owned(),
+            Some(Type::List(item)) => of("list", *item),
+            Some(Type::Set(item)) => of("set", *item),
+            Some(Type::Dict(key, _)) => of("dict", *key),
+            Some(Type::Tuple(_)) => "tuple".to_owned(),
+            Some(Type::Optional(inner, _)) => of("optional", *inner),
+            Some(Type::Generator { yield_ty, .. }) => of("generator", *yield_ty),
+            Some(Type::Function(_)) => "function".to_owned(),
+            Some(Type::Class { name, .. } | Type::TypeParam { name }) => snake_name(self.ctx.krate.symbols.source(*name).unwrap_or("class")),
+            Some(Type::Union(_)) => "union".to_owned(),
+            _ => "any".to_owned(),
+        }
+    }
+
+    /// Make the copies of each function with constraints that does not lower on
+    /// its own: one for every type it is written for, called or not.
+    fn write_constraint_copies(&mut self) {
+        let mut names = self.lowered_per_call.keys().cloned().collect::<Vec<_>>();
+        names.sort_unstable();
+        for name in names {
+            let Some(function) = self.definition(&name) else {
+                continue;
+            };
+            let fixed = self.fixed_type_params(&function);
+            if fixed.is_empty() || self.param_spec_of(&function).is_some() || fixed.iter().any(|(_, facts)| facts.constraints.is_empty()) {
+                continue;
+            }
+            let mut solutions = vec![CallSolution::default()];
+            for (param, facts) in fixed {
+                let types = facts.constraints.iter().filter_map(|constraint| self.annotation_to_hir(constraint).ok()).collect::<Vec<_>>();
+                let extended = |known: &CallSolution, ty: TypeId| {
+                    let mut solution = known.clone();
+                    solution.types.insert(param.clone(), ty);
+                    solution
+                };
+                solutions = solutions.iter().flat_map(|known| types.iter().map(|ty| extended(known, *ty)).collect::<Vec<_>>()).collect();
+            }
+            for solution in solutions {
+                // A type nothing calls it with refuses nothing.
+                drop(self.function_instance(&function, &solution));
+            }
+        }
     }
 
     /// Lower `instance` with the types `names` gives its type parameters.
@@ -651,10 +741,11 @@ impl ModuleBuilder<'_> {
         let own = instance.type_params.iter().flat_map(|params| params.iter()).filter(|param| !matches!(param, ruff_python_ast::TypeParam::ParamSpec(_)) && !names.types.contains_key(param.name().as_str())).cloned().collect::<Vec<_>>();
         let added = free.into_iter().filter(|name| !own.iter().any(|param| param.name().as_str() == name)).collect::<Vec<_>>();
         let declared = synthesized_statements(&format!("def f[{}](): pass", added.join(", ")), instance.range).pop();
-        let extra = match declared {
+        let mut extra = match declared {
             Some(Stmt::FunctionDef(function)) => function.type_params.map_or_else(Vec::new, |params| params.type_params.into_iter().collect()),
             _ => Vec::new(),
         };
+        self.write_bounds(&mut extra);
         let all = own.into_iter().chain(extra).collect::<Vec<_>>();
         instance.type_params = (!all.is_empty()).then(|| {
             Box::new(ruff_python_ast::TypeParams { range: instance.range, node_index: ruff_python_ast::AtomicNodeIndex::NONE, type_params: all.into_iter().collect() })

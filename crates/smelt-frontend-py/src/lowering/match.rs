@@ -487,7 +487,7 @@ impl ModuleBuilder<'_> {
                     body.push_expr(HirExpr { kind: ExprKind::UnknownCast { value: read, target }, ty: target, span })
                 }
                 SubjectStep::DynamicRead(target) => {
-                    body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value: read, target }, ty: target, span })
+                    body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value: read, target, can_fail: true }, ty: target, span })
                 }
                 SubjectStep::OnlyItem(ty) => body.push_expr(HirExpr { kind: ExprKind::TupleIndex { tuple: read, index: 0 }, ty, span }),
                 SubjectStep::Field(field, ty) => {

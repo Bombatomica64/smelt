@@ -27,6 +27,14 @@ crate-name = "python_modules"
 build = false
 "#;
 
+/// Behaviour, against `CPython`: a function copied for a type at a call from
+/// another module reads and writes the variables of its own module, where the
+/// caller has variables of the same names and other types.
+#[test]
+fn a_copied_function_uses_the_variables_of_its_module() -> TestResult {
+    verified_modules("variables_of_the_module_called")
+}
+
 /// Behaviour, against `CPython`: the names in an inherited class method are
 /// those of the module that wrote it (its functions, constants, imported
 /// aliases, exceptions, module state and default objects), whatever the module
@@ -61,6 +69,11 @@ fn cls_is_a_class_of_another_module() -> TestResult {
 /// Build the program `name`, and check that it prints its `stdout`, as
 /// `python3` does.
 pub(super) fn verified_modules(name: &str) -> TestResult {
+    verified_modules_sources(name).map(|_| ())
+}
+
+/// [`verified_modules`], answering the generated sources, one after another.
+pub(super) fn verified_modules_sources(name: &str) -> TestResult<String> {
     let fixture = workspace_root()?
         .join("crates/smelt-transpiler/tests/fixtures/python-modules")
         .join(name);
@@ -76,7 +89,12 @@ pub(super) fn verified_modules(name: &str) -> TestResult {
         &stdout.as_str(),
         &expected.as_str(),
         format!("{name}: generated Rust stdout"),
-    )
+    )?;
+    let mut sources = String::new();
+    for entry in fs::read_dir(root.join("dist/src"))? {
+        sources.push_str(&fs::read_to_string(entry?.path())?);
+    }
+    Ok(sources)
 }
 
 /// Copy the Python files of `from`, and of the packages in it, to `to`.

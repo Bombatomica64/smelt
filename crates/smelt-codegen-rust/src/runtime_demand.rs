@@ -1058,7 +1058,11 @@ fn asks_python_class(blocks: &[BasicBlock]) -> bool {
             value,
             Rvalue::PyValueInstance { .. }
                 | Rvalue::PyValueTypeName { .. }
+                | Rvalue::PyValueCall { .. }
+                | Rvalue::PyValueMeasured { .. }
                 | Rvalue::PyValueRead { .. }
+                | Rvalue::PySorted { .. }
+                | Rvalue::PyExtremum { .. }
         )
     })
 }
