@@ -285,6 +285,31 @@ fn a_chain_of_callers_is_one_origin() {
     );
 }
 
+/// HIR has a type for the result kept between calls, and optimized MIR has not:
+/// the variable says that MIR lost it, and so does what the closure captures.
+#[test]
+fn a_type_hir_has_and_optimized_mir_does_not_is_lost_there() {
+    let program = typescript(
+        "function once<F extends (() => any) | ((...args: any[]) => void)>(func: F): F {\n  \
+         let called = false;\n  let cache: ReturnType<F>;\n  \
+         return function (...args: Parameters<F>): ReturnType<F> {\n    \
+         if (!called) {\n      called = true;\n      cache = func(...args);\n    }\n    \
+         return cache;\n  } as F;\n}\n\
+         export function wrap(func: unknown): unknown {\n  return once(func as any);\n}\n",
+    );
+    let view = program.traced();
+    for (kind, owner) in [
+        (UseKind::Value, "once"),
+        (UseKind::Capture, "closure#0 in once"),
+    ] {
+        assert_eq!(
+            lost(&program, origin(&view, kind, (owner, "cache"))),
+            (LossStage::Mir, "erased-generic", "cache"),
+            "{owner}"
+        );
+    }
+}
+
 /// A bounded type parameter is erased for the erased argument one call passes:
 /// what is behind it is that argument, however far it was handed on.
 #[test]
