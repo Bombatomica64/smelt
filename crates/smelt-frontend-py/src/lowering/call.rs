@@ -223,6 +223,12 @@ impl ModuleBuilder<'_> {
                     _ => None,
                 }
             }
+            // `lib.app`, a variable of another module.
+            Expr::Attribute(attr) if let Some(item) = self.module_member_item(attr) => match self.item_ref(item) {
+                Item::MutableGlobal(global) => Some(global.ty),
+                Item::Const(constant) => Some(constant.ty),
+                _ => None,
+            },
             Expr::Attribute(attr) => {
                 let owner = self.static_receiver_type(&attr.value, body)?;
                 let field = self.intern_name(attr.attr.as_str());

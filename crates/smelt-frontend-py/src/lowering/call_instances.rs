@@ -486,10 +486,18 @@ impl ModuleBuilder<'_> {
         Ok(())
     }
 
-    /// The parameters and the type of a callable that `arg` names.
+    /// The parameters and the type of a callable that `arg` names, or that the
+    /// call `arg` of a function answers.
     fn named_callable(&mut self, arg: &Expr, body: &Body) -> Option<(Vec<PackedParameter>, TypeId)> {
         let Expr::Name(name) = arg else {
-            return None;
+            let Expr::Call(call) = arg else {
+                return None;
+            };
+            let Item::Function(made) = self.item_ref(*self.items.get(call.func.as_name_expr()?.id.as_str())?) else {
+                return None;
+            };
+            let ty = Some(made.return_ty).filter(|_| made.type_params.is_empty() && !made.is_async)?;
+            return self.callable_type(ty).is_some().then(|| (self.packed_of(ty, &[], None), ty));
         };
         if let Some(&local) = self.scope.locals.get(name.id.as_str()) {
             let callback = self.scope.local_callbacks.get(name.id.as_str());

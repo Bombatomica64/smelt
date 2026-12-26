@@ -494,6 +494,7 @@ impl ModuleBuilder<'_> {
             annotations.into_iter().any(|annotation| ruff_python_ast::helpers::any_over_expr(annotation, |part| unpacks(part, param)))
         };
         let mut dropped = Vec::new();
+        let mut moved = std::collections::BTreeMap::new();
         for class in module.body.iter().filter_map(Stmt::as_class_def_stmt) {
             let Some(known) = self.tuple_classes.get(class.name.as_str()) else {
                 continue;
@@ -501,6 +502,7 @@ impl ModuleBuilder<'_> {
             for method in class.body.iter().filter_map(Stmt::as_function_def_stmt).filter(|method| needs_items(method, &known.param)) {
                 if let Some(function) = self.function_of_method(class.name.as_str(), method.name.as_str()) {
                     dropped.push((method.range, function));
+                    moved.entry(class.name.to_string()).or_insert_with(Vec::new).push(method.name.to_string());
                 }
             }
         }
@@ -509,6 +511,9 @@ impl ModuleBuilder<'_> {
         }
         for (_, function) in &dropped {
             self.declare_tuple_function(function);
+        }
+        for (class, methods) in &moved {
+            self.without_built_methods(class, methods);
         }
         let mut kept = module.clone();
         for class in kept.body.iter_mut().filter_map(Stmt::as_class_def_stmt_mut) {

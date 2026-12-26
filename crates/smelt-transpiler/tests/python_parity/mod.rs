@@ -50,6 +50,7 @@ mod text_walks;
 mod tuple_keys;
 mod tuple_loops;
 mod type_parameter_text;
+mod type_var_tuples;
 mod union_type_arguments;
 mod unset_attributes;
 mod value_positions;

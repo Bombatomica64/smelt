@@ -214,7 +214,8 @@ impl ModuleBuilder<'_> {
     /// and is dropped, so the source annotation (or the explicit-annotation
     /// requirement) decides instead of a guess.
     fn resolved_spelling_to_hir(&mut self, spelling: &str) -> Option<TypeId> {
-        let parsed = ruff_python_parser::parse_expression(spelling).ok()?;
+        let written = with_parameter_lists_written(spelling);
+        let parsed = ruff_python_parser::parse_expression(written.as_deref().unwrap_or(spelling)).ok()?;
         let expr = parsed.syntax().body.as_ref();
         if self.mentions_nested_class_short_name(expr) || self.mentions_builtin_iterator_class(expr) {
             return None;
@@ -223,6 +224,11 @@ impl ModuleBuilder<'_> {
         if !self.tuple_classes.is_empty() {
             let grouping = TupleClasses { classes: &self.tuple_classes, aliases: &self.tuple_aliases, param: None };
             ruff_python_ast::visitor::transformer::Transformer::visit_expr(&grouping, &mut spelled);
+        }
+        if !self.spec_classes.is_empty() {
+            let classes = self.spec_classes.keys().cloned().collect();
+            let packing = SpecClasses { classes: &classes, spec: None, packed: HashSet::new() };
+            ruff_python_ast::visitor::transformer::Transformer::visit_expr(&packing, &mut spelled);
         }
         self.annotation_to_hir(&spelled).ok()
     }
@@ -875,4 +881,71 @@ fn is_float_like(ty: &Type) -> bool {
 fn relocated_annotation(mut expr: Expr, range: TextRange) -> Expr {
     ruff_python_ast::relocate::relocate_expr(&mut expr, range);
     expr
+}
+
+/// `spelling` with each parameter list that `ty` spells for a `ParamSpec`
+/// (`Counted[(a: int, /, b: str = "x"), bool]`) as the list an annotation
+/// writes. `None` when it has none, or one that a list cannot say.
+fn with_parameter_lists_written(spelling: &str) -> Option<String> {
+    let mut written = String::with_capacity(spelling.len());
+    let mut rest = spelling;
+    let mut is_changed = false;
+    while let Some((before, after)) = rest.split_once('(') {
+        let end = closing_bracket(after)?;
+        let (listed, remaining) = (after.get(..end)?, after.get(end..)?.strip_prefix(')')?);
+        // `(int, /) -> str` is a callable, and `(A | B)` a group.
+        let is_argument = before.trim_end().ends_with(['[', ',']) && !remaining.trim_start().starts_with("->");
+        if !is_argument {
+            return None;
+        }
+        let params = split_at_commas(listed).into_iter().filter(|param| *param != "/").map(written_parameter).collect::<Option<Vec<_>>>()?;
+        written.push_str(before);
+        written.push_str(&format!("[{}]", params.join(", ")));
+        rest = remaining;
+        is_changed = true;
+    }
+    written.push_str(rest);
+    is_changed.then_some(written)
+}
+
+/// The type of the parameter that `ty` spells as `param`. `None` for one
+/// passed by name only, and for `*args` and `**kwargs`.
+fn written_parameter(param: &str) -> Option<String> {
+    if param.starts_with('*') {
+        return None;
+    }
+    let named = param.split_once(": ").filter(|(name, _)| name.chars().all(|letter| letter == '_' || letter.is_alphanumeric()));
+    let typed = named.map_or(param, |(_, ty)| ty);
+    if typed.contains('(') {
+        return None;
+    }
+    Some(typed.split_once(" = ").map_or_else(|| typed.to_owned(), |(ty, _)| format!("{SYNTHESIZED_OMITTABLE}[{ty}]")))
+}
+
+/// Where the bracket that `text` starts inside of closes.
+fn closing_bracket(text: &str) -> Option<usize> {
+    let mut depth = 0_u32;
+    for (index, letter) in text.char_indices() {
+        match letter {
+            '(' | '[' => depth = depth.saturating_add(1),
+            ')' | ']' if depth == 0 => return Some(index),
+            ')' | ']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The parts of `text` between its commas, those inside brackets aside.
+fn split_at_commas(text: &str) -> Vec<&str> {
+    let mut depth = 0_i32;
+    let parts = text.split(|letter| {
+        match letter {
+            '(' | '[' => depth = depth.saturating_add(1),
+            ')' | ']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        letter == ',' && depth == 0
+    });
+    parts.map(str::trim).filter(|part| !part.is_empty()).collect()
 }

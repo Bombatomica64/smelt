@@ -67,6 +67,8 @@ pub struct ProgramClasses {
     names_equality: bool,
     /// The name by which the program imports each module, by its path.
     module_names: std::collections::BTreeMap<String, String>,
+    /// What each module's decorators may name.
+    decorators: ProgramDecorators,
     /// How the classes are related, worked out when first asked.
     hierarchy: std::cell::OnceCell<ClassHierarchy>,
     /// The answer of [`Self::method_init_classes`].
@@ -103,6 +105,13 @@ impl ProgramClasses {
     #[must_use]
     pub fn with_module_names(mut self, names: impl IntoIterator<Item = (String, String)>) -> Self {
         self.module_names = names.into_iter().collect();
+        self
+    }
+
+    /// The same program, with what its decorators may name.
+    #[must_use]
+    pub fn with_decorators(mut self, decorators: ProgramDecorators) -> Self {
+        self.decorators = decorators;
         self
     }
 

@@ -128,6 +128,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     pending_module_items: Vec<ItemId>,
     /// The module-level functions, by name (`lowering/call_instances.rs`).
     generic_functions: HashMap<String, std::rc::Rc<StmtFunctionDef>>,
+    /// What the module's decorators may name (`lowering/program_decorators.rs`).
+    decorators: ModuleDecorators,
     /// The place of the module whose names are in use among the program's.
     module_slot: usize,
     /// The `@overload` signatures of each function and method, by the name a
@@ -571,6 +573,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             function_type_params: Vec::new(),
             pending_module_items: Vec::new(),
             generic_functions: HashMap::new(),
+            decorators: ModuleDecorators::default(),
             module_slot: 0,
             overloads: HashMap::new(),
             undescribed_call: None,
@@ -1013,6 +1016,7 @@ include!("lowering/callable_protocols.rs");
 // Functions and methods with `@overload` signatures.
 include!("lowering/overloads.rs");
 include!("lowering/decorated_functions.rs");
+include!("lowering/program_decorators.rs");
 include!("lowering/closure.rs");
 include!("lowering/nested_functions.rs");
 // Generic functions declared inside functions, moved to the module.

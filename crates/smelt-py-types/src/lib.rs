@@ -254,9 +254,21 @@ struct TypeCollector<'a, 'db> {
 impl TypeCollector<'_, '_> {
     /// Record the value type of every single-name assignment of the module's
     /// own code, in a loop or a branch too, so
-    /// the frontend can type a module global whose value is not a literal.
+    /// the frontend can type a module global whose value is not a literal; and
+    /// what each decorated function is after its decorators.
     fn collect_module_bindings<'ast>(&mut self, stmts: impl IntoIterator<Item = &'ast Stmt>) {
         for stmt in stmts {
+            if let Stmt::FunctionDef(func) = stmt {
+                if !func.decorator_list.is_empty()
+                    && let Some(ty) = func.inferred_type(self.model)
+                    && let Some(spelling) = displayable_type(self.db, self.environment, ty)
+                {
+                    self.resolved
+                        .module_bindings
+                        .insert(stmt.start().to_u32(), spelling);
+                }
+                continue;
+            }
             let Stmt::Assign(assign) = stmt else {
                 self.collect_module_bindings(child_stmts(stmt));
                 continue;

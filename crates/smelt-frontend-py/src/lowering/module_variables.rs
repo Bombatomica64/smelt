@@ -162,9 +162,15 @@ impl ModuleBuilder<'_> {
         // A global's value lowers in its own initializer, which sees globals,
         // items and builtins but not the module body's locals. So a
         // candidate whose value reads a module-level name that stays a local
-        // stays a local itself, until no candidate changes.
+        // stays a local itself, until no candidate changes. An instance made
+        // once (`app = App()`) is an item.
+        let constants = module.body.iter().filter_map(|stmt| match stmt {
+            Stmt::Assign(assign) if self.is_class_constant(assign, &classes) => Some(Self::constructed_constant_shape(assign)?.0),
+            _ => None,
+        });
+        let constants = constants.collect::<HashSet<_>>();
         loop {
-            let globals = candidates.iter().map(|(name, ..)| *name).collect::<HashSet<_>>();
+            let globals = candidates.iter().map(|(name, ..)| *name).chain(constants.iter().copied()).collect::<HashSet<_>>();
             let before = candidates.len();
             candidates.retain(|(_, _, value, literal, _)| {
                 literal.is_some() || {

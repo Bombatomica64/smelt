@@ -87,8 +87,23 @@ pub(crate) fn read_program_classes(sources: &[&ManifestSource]) -> PyProgramClas
         smelt_frontend_py::ProgramClasses::read(
             sources.iter().map(|source| source.source.as_str()),
         )
-        .with_module_names(module_names(sources)),
+        .with_module_names(module_names(sources))
+        .with_decorators(program_decorators(sources)),
     )
+}
+
+/// Reads what the decorators of the Python modules `sources` may name.
+#[cfg(feature = "python")]
+pub(crate) fn program_decorators(sources: &[&ManifestSource]) -> ProgramDecorators {
+    let names = module_names(sources);
+    ProgramDecorators::read(sources.iter().filter_map(|source| {
+        let is_package = source
+            .canonical
+            .file_stem()
+            .is_some_and(|stem| stem == "__init__");
+        let name = names.get(&source.path.display().to_string())?;
+        Some((name.clone(), is_package, source.source.as_str()))
+    }))
 }
 
 /// Lowers one Python manifest entry, threading cross-file Python state through.
@@ -404,17 +419,16 @@ pub(crate) struct ProgramDecorators;
 
 #[cfg(not(feature = "python"))]
 impl ProgramDecorators {
-    /// Reads nothing.
-    pub(crate) fn read<'source>(
-        _sources: impl IntoIterator<Item = (String, bool, &'source str)>,
-    ) -> Self {
-        Self
-    }
-
     /// `source` as it is.
     pub(crate) fn without_typed(&self, _name: Option<&str>, source: &str) -> String {
         source.to_owned()
     }
+}
+
+/// Without the Python frontend no decorator is read.
+#[cfg(not(feature = "python"))]
+pub(crate) const fn program_decorators(_sources: &[&ManifestSource]) -> ProgramDecorators {
+    ProgramDecorators
 }
 
 /// Without the Python frontend no Python class is read.
