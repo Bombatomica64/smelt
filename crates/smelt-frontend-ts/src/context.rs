@@ -137,6 +137,13 @@ pub struct OverloadSignature {
     /// instantiated at a call (`overload_at_call`): the body lowered at it
     /// reads those names as these types. Empty for a declared signature.
     pub bindings: Vec<(smelt_hir::Symbol, TypeId)>,
+    /// Whether a body lowered at it takes the parameters as the source declares
+    /// them, with their defaults, at [`Self::bindings`]; else one parameter for
+    /// each argument of the call.
+    pub keeps_arity: bool,
+    /// The parameters whose default such a body leaves out, as every call it is
+    /// for gives them.
+    pub given: Vec<usize>,
 }
 
 /// One source module's identity as a key of the crate-wide export tables.

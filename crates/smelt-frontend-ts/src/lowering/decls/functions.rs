@@ -253,7 +253,8 @@ impl ModuleBuilder<'_> {
     /// signatures it lowers the implementation AT that overload
     /// (`decls/overload_bodies.rs`): each parameter takes the overload's type
     /// at its position, a rest parameter the tuple of the overload's remaining
-    /// parameters, and the return the overload's declared return.
+    /// parameters, and the return the overload's declared return. One that
+    /// keeps the declared arity leaves the parameters as they are written.
     pub(in crate::lowering) fn lower_function_declaration(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
@@ -267,6 +268,8 @@ impl ModuleBuilder<'_> {
             ));
         };
         let name = self.intern_source_name(name_text);
+        // The signature that says what the parameters are.
+        let shaped = overload.filter(|overload| !overload.keeps_arity);
         // Retain the declared type parameters so a generic free function such as
         // `function identity<T>(x: T): T` lowers to real Rust generics instead
         // of erasing `T` to `SmeltUnknown`. The scope is popped on every exit
@@ -369,7 +372,7 @@ impl ModuleBuilder<'_> {
                 {
                     // The `Optional<T>` ABI of a defaulted parameter and its body
                     // prelude follow `function_parameter_abi`; see there.
-                    let (ty, default_initializer) = if let Some(overload) = overload {
+                    let (ty, default_initializer) = if let Some(overload) = shaped {
                         let ty = overload.params.get(index).copied().ok_or_else(|| {
                             SmeltError::unsupported(
                                 this.span(param.span.start, param.span.end),
@@ -377,6 +380,8 @@ impl ModuleBuilder<'_> {
                             )
                         })?;
                         (ty, None)
+                    } else if overload.is_some_and(|overload| overload.given.contains(&index)) {
+                        (this.function_parameter_type(param)?, None)
                     } else {
                         let (ty, default_initializer) = this.function_parameter_abi(param)?;
                         (this.overload_omitted_param_type(name_text, index, param, ty), default_initializer)
@@ -439,7 +444,7 @@ impl ModuleBuilder<'_> {
                             "destructured rest parameters need rest binding lowering",
                         ));
                     };
-                    let ty = if let Some(overload) = overload {
+                    let ty = if let Some(overload) = shaped {
                         let elements = overload
                             .params
                             .get(function.params.items.len()..)
@@ -476,12 +481,12 @@ impl ModuleBuilder<'_> {
                                 binding.name.as_str(),
                                 ty,
                                 &elements,
-                                if overload.is_some() {
+                                if shaped.is_some() {
                                     None
                                 } else {
                                     crate::lowering::tuple_rest::tuple_rest_required(rest.type_annotation.as_deref())
                                 },
-                                overload.map(|overload| overload_rest_names(overload, function.params.items.len())),
+                                shaped.map(|overload| overload_rest_names(overload, function.params.items.len())),
                                 span,
                                 &mut body,
                             )
@@ -522,9 +527,11 @@ impl ModuleBuilder<'_> {
                 } else {
                     None
                 };
-                let required_params = overload.map_or_else(
+                let required_params = shaped.map_or_else(
                     || {
+                        let given = overload.and_then(|overload| overload.given.last());
                         Self::required_parameter_count(&function.params)
+                            .max(given.map_or(0, |last| last.saturating_add(1)))
                     },
                     |overload| overload.params.len(),
                 );

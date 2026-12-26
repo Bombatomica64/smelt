@@ -98,6 +98,9 @@ impl ModuleBuilder<'_> {
             }
             spelled.push(ty);
         }
+        if overload.keeps_arity {
+            self.bind_as_inferred(&overload.type_params, instance, &mut bindings);
+        }
         for name in overload.type_params.iter().map(|param| param.name) {
             if let Some(bound) = bindings.get(&name).copied() {
                 // The arguments a callback takes stay the tuple of them.
@@ -129,6 +132,21 @@ impl ModuleBuilder<'_> {
             types.push(if closed { bound } else { checker_ty? });
         }
         let return_ty = types.pop()?;
+        if overload.keeps_arity {
+            let given = self.params_given(overload, arguments);
+            let params = overload.params.iter();
+            return Some(OverloadSignature {
+                type_params: Vec::new(),
+                params: params
+                    .map(|param| self.substitute_type_params(*param, &bindings))
+                    .collect(),
+                return_ty,
+                deferred_return: None,
+                bindings: bindings.into_iter().collect(),
+                given,
+                ..overload.clone()
+            });
+        }
         Some(OverloadSignature {
             type_params: Vec::new(),
             param_names: (0..types.len())
@@ -142,6 +160,57 @@ impl ModuleBuilder<'_> {
             bindings: bindings.into_iter().collect(),
             ..overload.clone()
         })
+    }
+
+    /// The parameters of `overload` a type parameter types that `arguments`
+    /// gives a value, never `undefined`. A default such a parameter has is of
+    /// one type (`value: T = 0 as T`), and a call that gives the parameter does
+    /// not run it.
+    fn params_given(&mut self, overload: &OverloadSignature, arguments: &[TsTypeId]) -> Vec<usize> {
+        (0..overload.params.len().min(arguments.len()))
+            .filter(|index| {
+                let declared = overload.params.get(*index).copied();
+                let argument = arguments.get(*index).copied();
+                declared.is_some_and(|ty| self.mentions_type_params(ty, &overload.type_params))
+                    && argument
+                        .and_then(|argument| self.checker_type_spelled(argument))
+                        .is_some_and(|ty| self.is_never_undefined(ty))
+            })
+            .collect()
+    }
+
+    /// Whether no value of type `ty` is `undefined`.
+    fn is_never_undefined(&self, ty: TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Union(arms)) => arms.iter().all(|arm| self.is_never_undefined(*arm)),
+            Some(Type::Optional(..) | Type::None(_) | Type::Unknown | Type::TypeParam { .. })
+            | None => false,
+            Some(_) => true,
+        }
+    }
+
+    /// Bind each of `type_params` no argument binds to what the checker inferred
+    /// it as: the `T = number` of a call that leaves out the parameter of type
+    /// `T`.
+    fn bind_as_inferred(
+        &mut self,
+        type_params: &[smelt_hir::TypeParamDef],
+        instance: Option<&Instantiation>,
+        bindings: &mut HashMap<smelt_hir::Symbol, TypeId>,
+    ) {
+        for param in type_params {
+            if bindings.contains_key(&param.name) {
+                continue;
+            }
+            let inferred = self.ctx.krate.symbols.get(param.name).and_then(|source| {
+                let arguments = &instance?.arguments;
+                let (_, inferred) = arguments.iter().find(|(name, _)| name.as_str() == source)?;
+                Some(*inferred)
+            });
+            if let Some(ty) = inferred.and_then(|inferred| self.checker_type_spelled(inferred)) {
+                bindings.insert(param.name, ty);
+            }
+        }
     }
 
     /// Bind each type parameter that extends one bound to a dictionary to that

@@ -245,6 +245,8 @@ mod tests {
             is_async: false,
             param_names: Vec::new(),
             bindings: Vec::new(),
+            keeps_arity: false,
+            given: Vec::new(),
         }
     }
 

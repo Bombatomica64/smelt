@@ -148,7 +148,10 @@ impl ModuleBuilder<'_> {
                 self.holds_its_types(implementation)
             );
         }
-        if implementation.type_params.is_empty() || !Self::takes_instances(function) {
+        if implementation.type_params.is_empty()
+            || function.r#async
+            || Self::function_reads_arguments(function)
+        {
             return;
         }
         self.declare_instances_of(function, (item, implementation));
@@ -165,14 +168,28 @@ impl ModuleBuilder<'_> {
         {
             return;
         }
-        let Ok(own) = self.overload_signature(function, Some(implementation.return_ty)) else {
+        let Some(mut own) = self.signature_of_lowered(function, implementation) else {
             return;
         };
+        own.keeps_arity = !Self::takes_instances(function);
         self.ctx.generic_signatures.insert(item, own.clone());
         let own = [own];
         let recursive = self.calls_itself(function, &own);
         let requested = self.requests_of_calls(item, name_text, &own);
         self.lower_instances(function, requested, recursive);
+    }
+
+    /// The signature `function`, lowered as `lowered`, declares. What it erases
+    /// is recorded with the declaration.
+    fn signature_of_lowered(
+        &mut self,
+        function: &oxc::ast::ast::Function<'_>,
+        lowered: &Function,
+    ) -> Option<OverloadSignature> {
+        let erasures = self.ctx.krate.erasures.len();
+        let signature = self.overload_signature(function, Some(lowered));
+        self.ctx.krate.erasures.truncate(erasures);
+        signature.ok()
     }
 
     /// Tell the registry that `function`, lowered as `implementation`, the
@@ -211,9 +228,24 @@ impl ModuleBuilder<'_> {
 
     /// What asks for `item` as `signature` says; `None` when it can have no
     /// instance.
-    fn instance_key(&self, item: ItemId, signature: &OverloadSignature) -> Option<InstanceKey> {
+    ///
+    /// One that keeps the declared arity takes `undefined` where the
+    /// declaration does, but for the parameters it leaves the default of out.
+    fn instance_key(&mut self, item: ItemId, signature: &OverloadSignature) -> Option<InstanceKey> {
+        let mut params = signature.params.clone();
+        if signature.keeps_arity {
+            let declared = self.ctx.krate.instances.signature_of(item)?.params.clone();
+            for (index, (slot, declared)) in params.iter_mut().zip(declared).enumerate() {
+                let types = &mut self.ctx.krate.types;
+                if let Some(Type::Optional(_, absence)) = types.get(declared).cloned()
+                    && !signature.given.contains(&index)
+                {
+                    *slot = smelt_hir::type_normalize::optional_with(types, *slot, absence);
+                }
+            }
+        }
         let asked = CallSignature {
-            params: signature.params.clone(),
+            params,
             rest: signature.rest,
             required_params: signature.required_params,
             return_ty: signature.return_ty,
@@ -475,11 +507,16 @@ impl ModuleBuilder<'_> {
             .iter()
             .filter(|(_, item)| **item == generic)
             .find_map(|(name, _)| Some((name.clone(), module_function(program, name)?)))?;
-        let inferred = match self.ctx.krate.items.get(usize::try_from(generic.0).ok()?) {
-            Some(Item::Function(function)) => Some(function.return_ty),
-            _ => None,
+        let Item::Function(lowered) = self
+            .ctx
+            .krate
+            .items
+            .get(usize::try_from(generic.0).ok()?)?
+            .clone()
+        else {
+            return None;
         };
-        let mut signature = self.overload_signature(function, inferred).ok()?;
+        let mut signature = self.signature_of_lowered(function, &lowered)?;
         let substitution = key.binding().iter().copied().collect::<HashMap<_, _>>();
         signature.params = signature
             .params
@@ -488,6 +525,7 @@ impl ModuleBuilder<'_> {
             .collect();
         signature.return_ty = self.substitute_type_params(signature.return_ty, &substitution);
         signature.type_params = Vec::new();
+        signature.keeps_arity = !Self::takes_instances(function);
         signature.bindings = key.binding().to_vec();
         let instances = &self.ctx.krate.instances;
         let count = instances
@@ -588,6 +626,12 @@ impl ModuleBuilder<'_> {
     /// an empty `bigint[]` returns the number `0` behind a `bigint` claim, and
     /// a port says `bigint | number`.
     fn return_it_keeps(&mut self, instance: &Function) -> Option<TypeId> {
+        if matches!(
+            self.ctx.krate.types.get(instance.return_ty),
+            Some(Type::Generator { .. })
+        ) {
+            return None;
+        }
         self.type_it_keeps(instance.return_ty, instance.body?)
     }
 
@@ -735,6 +779,32 @@ impl ModuleBuilder<'_> {
             .collect()
     }
 
+    /// The type of each value `body` gives its caller, after the type the
+    /// return `returned` claims for it: what it returns, and what a generator
+    /// yields.
+    fn given_types(&mut self, returned: TypeId, body: BodyId) -> Vec<(TypeId, TypeId)> {
+        let Some(&Type::Generator {
+            yield_ty,
+            return_ty,
+            ..
+        }) = self.ctx.krate.types.get(returned)
+        else {
+            let produced = self.produced_types(returned, body);
+            return produced.into_iter().map(|ty| (returned, ty)).collect();
+        };
+        let produced = self.produced_types(return_ty, body);
+        let yielded = static_calls::yielded_values(&self.ctx.krate, body);
+        let yielded: Vec<TypeId> = yielded
+            .into_iter()
+            .filter_map(|expr| self.value_type(body, expr))
+            .collect();
+        produced
+            .into_iter()
+            .map(|ty| (return_ty, ty))
+            .chain(yielded.into_iter().map(|ty| (yield_ty, ty)))
+            .collect()
+    }
+
     /// The expression `expr` of `body`.
     fn expr_in(&self, body: BodyId, expr: ExprId) -> Option<&smelt_hir::Expr> {
         self.ctx
@@ -823,9 +893,9 @@ impl ModuleBuilder<'_> {
         };
         !is_erased
             && !self
-                .produced_types(function.return_ty, body)
+                .given_types(function.return_ty, body)
                 .into_iter()
-                .any(|ty| self.puts_another_type_in_a_param(function.return_ty, ty))
+                .any(|(claim, ty)| self.puts_another_type_in_a_param(claim, ty))
             && !self
                 .stored_types(body)
                 .into_iter()
@@ -877,9 +947,9 @@ impl ModuleBuilder<'_> {
         }) || static_calls::body_mentions_erased(&self.ctx.krate, id, admitted);
         let kept = !erased
             && self
-                .produced_types(instance.return_ty, id)
+                .given_types(instance.return_ty, id)
                 .into_iter()
-                .all(|ty| self.type_accepts_all_of(instance.return_ty, ty))
+                .all(|(claim, ty)| self.type_accepts_all_of(claim, ty))
             && self.stores_only_accepted(id)
             && self.asserts_only_related(id)
             && self.type_params_inferable_from_arguments(instance);
@@ -989,6 +1059,14 @@ impl ModuleBuilder<'_> {
         }
         match self.ctx.krate.types.get(ty) {
             Some(Type::Unknown | Type::Never) | None => true,
+            // What `next(..)` is given, the caller has typed.
+            Some(Type::Generator {
+                yield_ty,
+                return_ty,
+                ..
+            }) => [*yield_ty, *return_ty]
+                .into_iter()
+                .any(|part| self.holds_erased_part_beside(part, admitted)),
             Some(Type::Class { .. })
                 if self.stdlib_class_of_type(ty).is_none()
                     && self.class_type_erases_to_unknown(ty) =>

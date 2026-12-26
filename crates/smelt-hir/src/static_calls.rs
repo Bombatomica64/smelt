@@ -174,6 +174,7 @@ fn settle_branches(krate: &mut Crate, typescript_files: &[FileId], id: BodyId) {
         return;
     };
     let mut body = std::mem::replace(slot, Body::new(None, Span::new(FileId(0), 0, 0)));
+    assert_once(krate, &mut body);
     let source = body.clone();
     let mut evaluator = Evaluator {
         krate,
@@ -245,6 +246,38 @@ fn settle_branches(krate: &mut Crate, typescript_files: &[FileId], id: BodyId) {
     }
 }
 
+/// Assert `x as unknown as V` about `x` itself. An assertion does nothing at
+/// run time, and the way through `unknown` is what TypeScript asks for where
+/// the two types are not related.
+fn assert_once(krate: &Crate, body: &mut Body) {
+    let operands: Vec<_> = body
+        .exprs
+        .iter()
+        .map(|node| (node.kind.clone(), node.ty))
+        .collect();
+    let operand_of = |expr: ExprId| match operands.get(expr.0 as usize) {
+        Some((ExprKind::TypeAssert { value }, ty))
+            if krate.types.get(*ty) == Some(&Type::Unknown) =>
+        {
+            Some(*value)
+        }
+        _ => None,
+    };
+    for node in &mut body.exprs {
+        let (ExprKind::TypeAssert { value } | ExprKind::UnknownCast { value, .. }) = node.kind
+        else {
+            continue;
+        };
+        let mut asserted = value;
+        while let Some(operand) = operand_of(asserted) {
+            asserted = operand;
+        }
+        if asserted != value {
+            node.kind = ExprKind::TypeAssert { value: asserted };
+        }
+    }
+}
+
 /// The files of the crate's TypeScript modules, with `current`.
 fn typescript_files(krate: &Crate, current: Option<FileId>) -> Vec<FileId> {
     let mut files = krate
@@ -266,7 +299,8 @@ fn typescript_files(krate: &Crate, current: Option<FileId>) -> Vec<FileId> {
 /// more (the arguments of a call this pass rewrote) are not counted.
 ///
 /// Nor are the parameters of a function declared elsewhere that the body calls:
-/// what it takes as `any` is typed here.
+/// what it takes as `any` is typed here. Nor what a `yield` gives that nothing
+/// reads.
 ///
 /// Neither is what a `catch` binds, nor the type `admitted`, which holds that:
 /// anything can be thrown, so its type is not lost, it has none.
@@ -292,21 +326,62 @@ pub fn body_mentions_erased(krate: &Crate, body: BodyId, admitted: Option<TypeId
         return true;
     }
     let callees = declared_callees(body, &reached.exprs);
-    reached.exprs.iter().any(|expr| {
-        let Some(node) = body.exprs.get(expr.0 as usize) else {
-            return true;
-        };
-        let ty = match krate.types.get(node.ty) {
-            Some(Type::Function(callee)) if callees.contains(expr) => callee.return_ty,
-            _ => node.ty,
-        };
-        !is_caught(body, *expr, &caught) && mentions_unknown_beside(krate, ty, admitted)
-            || match &node.kind {
-                ExprKind::Closure(closure) => body_mentions_erased(krate, closure.body, admitted),
-                ExprKind::Lambda { .. } => true,
-                _ => false,
-            }
-    })
+    let discarded = discarded_yields(body);
+    reached
+        .exprs
+        .iter()
+        .filter(|expr| !discarded.contains(expr))
+        .any(|expr| {
+            let Some(node) = body.exprs.get(expr.0 as usize) else {
+                return true;
+            };
+            let ty = match krate.types.get(node.ty) {
+                Some(Type::Function(callee)) if callees.contains(expr) => callee.return_ty,
+                _ => node.ty,
+            };
+            !is_caught(body, *expr, &caught) && mentions_unknown_beside(krate, ty, admitted)
+                || match &node.kind {
+                    ExprKind::Closure(closure) => {
+                        body_mentions_erased(krate, closure.body, admitted)
+                    }
+                    ExprKind::Lambda { .. } => true,
+                    _ => false,
+                }
+        })
+}
+
+/// The `yield`s of `body` whose value nothing reads.
+fn discarded_yields(body: &Body) -> Vec<ExprId> {
+    body.stmts
+        .iter()
+        .filter_map(|stmt| match stmt {
+            Stmt::Expr(expr) => Some(*expr),
+            _ => None,
+        })
+        .filter(|expr| {
+            matches!(
+                body.exprs.get(expr.0 as usize).map(|node| &node.kind),
+                Some(ExprKind::GeneratorYield { .. })
+            )
+        })
+        .collect()
+}
+
+/// The values `body` yields where it can be reached.
+#[must_use]
+pub fn yielded_values(krate: &Crate, body: BodyId) -> Vec<ExprId> {
+    let Some(body) = krate.bodies.get(body.0 as usize) else {
+        return Vec::new();
+    };
+    let reached = Reached::of(body).map_or_else(Vec::new, |reached| reached.exprs);
+    reached
+        .into_iter()
+        .filter_map(|expr| match body.exprs.get(expr.0 as usize)?.kind {
+            ExprKind::GeneratorYield { value }
+            | ExprKind::GeneratorYieldDelegated { value, .. } => Some(value),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The type assertions `body` and the closures it makes run: the type of what

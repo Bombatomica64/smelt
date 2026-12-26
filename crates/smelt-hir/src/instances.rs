@@ -394,6 +394,12 @@ impl Instances {
         self.declared.insert(declaration.item, declaration);
     }
 
+    /// The signature `item` declares; `None` when it can have no instance.
+    #[must_use]
+    pub fn signature_of(&self, item: ItemId) -> Option<&CallSignature> {
+        Some(&self.declared.get(&item)?.signature)
+    }
+
     /// The key of `item` at `binding`, called as `asked` says; `None` when
     /// `item` can have no instance.
     #[must_use]

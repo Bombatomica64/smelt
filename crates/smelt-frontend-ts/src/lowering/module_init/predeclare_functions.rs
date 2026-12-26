@@ -67,12 +67,13 @@ impl ModuleBuilder<'_> {
 
     /// Lower a TypeScript overload declaration into callable metadata.
     ///
-    /// A function with a body may write no return type: `inferred_return` is
-    /// the one its body was found to have.
+    /// A function with a body may leave out the type of a parameter that has a
+    /// default, and the return type: `lowered` is that function, with those its
+    /// body was found to have.
     pub(in crate::lowering) fn overload_signature(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
-        inferred_return: Option<smelt_hir::TypeId>,
+        lowered: Option<&smelt_hir::Function>,
     ) -> Result<OverloadSignature, SmeltError> {
         let mut type_params = self.push_function_type_parameter_scope(
             function.type_parameters.as_deref(),
@@ -87,7 +88,13 @@ impl ModuleBuilder<'_> {
         }
         let result = (|| {
             let mut params = Vec::new();
-            for param in &function.params.items {
+            for (index, param) in function.params.items.iter().enumerate() {
+                if param.type_annotation.is_none()
+                    && let Some(found) = lowered.and_then(|lowered| lowered.params.get(index))
+                {
+                    params.push(found.ty);
+                    continue;
+                }
                 let annotation = param.type_annotation.as_ref().ok_or_else(|| {
                     SmeltError::unsupported(
                         self.span(param.span.start, param.span.end),
@@ -135,7 +142,7 @@ impl ModuleBuilder<'_> {
                     .as_ref()
                     .map(|annotation| self.overload_return_types(annotation))
                     .transpose()?
-                    .or_else(|| inferred_return.map(|inferred| (inferred, None)))
+                    .or_else(|| lowered.map(|lowered| (lowered.return_ty, None)))
                     .ok_or_else(|| {
                         SmeltError::unsupported(
                             self.span(function.span.start, function.span.end),
@@ -169,6 +176,8 @@ impl ModuleBuilder<'_> {
                     })
                     .collect(),
                 bindings: Vec::new(),
+                keeps_arity: false,
+                given: Vec::new(),
             })
         })();
         self.pop_type_parameter_scope();
