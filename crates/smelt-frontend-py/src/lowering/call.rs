@@ -671,6 +671,12 @@ impl ModuleBuilder<'_> {
                 return Ok(Some(expr));
             }
             if name.id.as_str() == "print"
+                && let Some((held, block)) = self.held_print(call, body)?
+            {
+                let printed = self.expression(&Expr::Call(held), body)?;
+                return Self::block_result(Some(block), printed, body).map(Some);
+            }
+            if name.id.as_str() == "print"
                 && let Some(spread) = self.spread_print(call, body)
             {
                 return self.expression(&Expr::Call(spread), body).map(Some);

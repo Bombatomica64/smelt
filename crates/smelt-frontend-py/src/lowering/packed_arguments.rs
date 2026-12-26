@@ -38,30 +38,59 @@ impl ModuleBuilder<'_> {
         Some(spread)
     }
 
+    /// `call`, a `print`, with its arguments held in the block that comes with
+    /// it, when it computes its `sep` or `end`: one runs once, after the
+    /// arguments, however many places of the text it takes.
+    fn held_print(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<(ruff_python_ast::ExprCall, smelt_hir::BlockId)>, SmeltError> {
+        let is_computed = |keyword: &ruff_python_ast::Keyword| {
+            let is_text = keyword.arg.as_ref().is_some_and(|name| matches!(name.as_str(), "sep" | "end"));
+            is_text && !keyword.value.is_literal_expr() && !keyword.value.is_name_expr()
+        };
+        if !call.arguments.keywords.iter().any(is_computed) {
+            return Ok(None);
+        }
+        let mut held = call.clone();
+        let block = body.push_block(self.span(call.range()));
+        for arg in &mut held.arguments.args {
+            let value = if let Expr::Starred(starred) = arg { starred.value.as_mut() } else { arg };
+            self.hold_in_place(value, body, block)?;
+        }
+        for keyword in held.arguments.keywords.iter_mut().filter(|keyword| is_computed(keyword)) {
+            self.hold_in_place(&mut keyword.value, body, block)?;
+        }
+        Ok(Some((held, block)))
+    }
+
+    /// Evaluate `value` in `block`, and leave the name that reads it in its place.
+    fn hold_in_place(&mut self, value: &mut Expr, body: &mut Body, block: smelt_hir::BlockId) -> Result<(), SmeltError> {
+        let lowered = self.expression(value, body)?;
+        *value = name_expr(&self.held_argument(lowered, body, block), value.range());
+        Ok(())
+    }
+
     /// `print(a, *xs, sep=s)` as `print(s.join([str(a), *[str(x) for x in xs]]))`,
-    /// when the call has a `*xs`. `None` too where `sep` is no name or literal:
-    /// it would run before the arguments.
+    /// when the call has a `*xs`.
     fn spread_print(&mut self, call: &ruff_python_ast::ExprCall, body: &Body) -> Option<ruff_python_ast::ExprCall> {
         const PART: &str = "__smelt_part";
         let mut spread = self.spread_tuples(call, body)?;
+        let range = call.range();
         if !spread.arguments.args.iter().any(Expr::is_starred_expr) {
             return Some(spread);
         }
-        let mut separator = synthesized_expression("' '", call.range())?;
+        let mut separator = synthesized_expression("' '", range)?;
         let mut others = Vec::new();
         for keyword in &spread.arguments.keywords {
             match (keyword.arg.as_ref().map(ruff_python_ast::Identifier::as_str), &keyword.value) {
                 (Some("sep"), Expr::NoneLiteral(_)) => {}
-                (Some("sep"), Expr::Name(_) | Expr::StringLiteral(_)) => separator = keyword.value.clone(),
-                (Some("sep"), _) => return None,
+                (Some("sep"), _) => separator = keyword.value.clone(),
                 _ => others.push(keyword.clone()),
             }
         }
         let mut texts = Vec::with_capacity(spread.arguments.args.len());
         for arg in &spread.arguments.args {
-            let range = arg.range();
+            let at = arg.range();
             texts.push(if let Expr::Starred(starred) = arg {
-                let mut each = synthesized_expression(&format!("[*[str({PART}) for {PART} in {PART}]]"), range)?;
+                let mut each = synthesized_expression(&format!("[*[str({PART}) for {PART} in {PART}]]"), at)?;
                 let Expr::List(outer) = &mut each else { return None };
                 let mut part = outer.elts.pop()?;
                 let Expr::Starred(inner) = &mut part else { return None };
@@ -69,17 +98,17 @@ impl ModuleBuilder<'_> {
                 copy.generators.first_mut()?.iter = starred.value.as_ref().clone();
                 part
             } else {
-                let mut text = synthesized_expression(&format!("str({PART})"), range)?;
+                let mut text = synthesized_expression(&format!("str({PART})"), at)?;
                 let Expr::Call(shown) = &mut text else { return None };
                 *shown.arguments.args.first_mut()? = arg.clone();
                 text
             });
         }
-        let mut joined = synthesized_expression(&format!("{PART}.join({PART})"), call.range())?;
+        let mut joined = synthesized_expression(&format!("{PART}.join({PART})"), range)?;
         let Expr::Call(join) = &mut joined else { return None };
         let Expr::Attribute(method) = join.func.as_mut() else { return None };
         *method.value = separator;
-        *join.arguments.args.first_mut()? = Self::list_display(texts, call.range());
+        *join.arguments.args.first_mut()? = Self::list_display(texts, range);
         spread.arguments.args = vec![joined].into();
         spread.arguments.keywords = others.into();
         Some(spread)

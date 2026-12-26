@@ -10,13 +10,16 @@
 //
 // Python evaluates every argument once, in source order, before formatting,
 // whether a field names it zero or several times; so each argument is bound
-// to a temporary in a block whose tail is the formatted text.
+// to a temporary in a block whose tail is the formatted text. How many a
+// `*xs` or `**names` passes is known when the call runs: a field reads the
+// list or the dictionary, and raises what `CPython` does when it has no such
+// item.
 //
 // Refused, with a diagnostic: a non-literal format string, a field naming an
 // attribute or an item (`{0.x}`, `{0[1]}`), a nested field in a spec
 // (`{:{w}}`), and format strings `CPython` itself rejects at run time
 // (mixed automatic and manual numbering, an index past the arguments, an
-// unknown keyword, an unmatched brace), as well as `*args` / `**kwargs`.
+// unknown keyword, an unmatched brace).
 
 /// One literal-text or lowered piece of a formatted string.
 enum TextSegment {
@@ -132,7 +135,100 @@ fn parse_format_string(text: &str) -> Result<Vec<FormatPiece>, String> {
     Ok(pieces)
 }
 
+/// The arguments of a `str.format` call, each held in a local.
+#[derive(Default)]
+struct FormatArguments {
+    /// The names that read the positional ones before any `*xs`.
+    positional: Vec<String>,
+    /// The name of the list of the others, when there is a `*xs`.
+    items: Option<String>,
+    /// The name that reads each keyword.
+    keywords: HashMap<String, String>,
+    /// The names of the dictionaries passed as `**extra`.
+    unpacked: Vec<String>,
+}
+
+impl FormatArguments {
+    /// The Python expression that reads what the field `field` names.
+    fn source(&self, field: &FormatArgRef) -> Result<String, String> {
+        match field {
+            FormatArgRef::Positional(index) => match (self.positional.get(*index), &self.items) {
+                (Some(held), _) => Ok(held.clone()),
+                (None, Some(items)) => Ok(format!("{items}[{}]", index.saturating_sub(self.positional.len()))),
+                (None, None) => Err(format!("replacement index {index} out of range for positional args tuple")),
+            },
+            FormatArgRef::Keyword(name) => {
+                if let Some(held) = self.keywords.get(name) {
+                    return Ok(held.clone());
+                }
+                let (last, others) = self.unpacked.split_last().ok_or_else(|| format!("format field `{name}` names no keyword argument"))?;
+                let reads = others.iter().map(|dict| format!("{dict}[{name:?}] if {name:?} in {dict} else ")).collect::<String>();
+                Ok(format!("({reads}{last}[{name:?}])"))
+            }
+        }
+    }
+}
+
 impl ModuleBuilder<'_> {
+    /// Evaluate the arguments of `call`, a `str.format`, in `block`, and check
+    /// there that a `*xs` has the items `fields` ask for.
+    fn format_arguments<'field>(
+        &mut self,
+        call: &ruff_python_ast::ExprCall,
+        fields: impl Iterator<Item = &'field FormatArgRef>,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> Result<FormatArguments, SmeltError> {
+        let (args, range, span) = (&call.arguments.args, call.range(), self.span(call.range()));
+        let mut bound = FormatArguments::default();
+        let start = args.iter().position(Expr::is_starred_expr).unwrap_or(args.len());
+        for arg in args.iter().take(start) {
+            let value = self.expression(arg, body)?;
+            bound.positional.push(self.held_argument(value, body, block));
+        }
+        let rest = args.get(start..).unwrap_or_default();
+        if !rest.is_empty() {
+            let list = self.expression(&Self::list_display(rest.to_vec(), range), body)?;
+            bound.items = Some(self.held_argument(list, body, block));
+        }
+        let string = self.intern_type(Type::PyStr);
+        let strings = self.intern_type(Type::List(string));
+        let may_repeat = call.arguments.keywords.len() > 1 && call.arguments.keywords.iter().any(|keyword| keyword.arg.is_none());
+        let mut passed = PassedNames::default();
+        for keyword in &call.arguments.keywords {
+            let value = self.expression(&keyword.value, body)?;
+            let ty = Self::expr_ty(body, value);
+            let held = self.held_argument(value, body, block);
+            let added = if let Some(name) = &keyword.arg {
+                bound.keywords.insert(name.to_string(), held);
+                let text = self.string_literal_expr(name.as_str(), keyword.range, body);
+                body.push_expr(HirExpr { kind: ExprKind::ListLit(vec![text]), ty: strings, span })
+            } else {
+                if !matches!(self.ctx.krate.types.get(ty), Some(Type::Dict(key, _)) if *key == string) {
+                    return Err(SmeltError::unsupported(self.span(keyword.range), "the argument after `**` must be a dictionary with string keys"));
+                }
+                let names = self.argument_expression(&format!("list({held})"), range, body)?;
+                bound.unpacked.push(held);
+                names
+            };
+            if may_repeat {
+                self.pass_names(&mut passed, added, "str.format", body, block);
+            }
+        }
+        if let Some(items) = &bound.items {
+            for field in fields {
+                if let FormatArgRef::Positional(index) = field
+                    && let Some(at) = index.checked_sub(bound.positional.len())
+                {
+                    let check = format!("if len({items}) <= {at}:\n    raise IndexError(\"Replacement index {index} out of range for positional args tuple\")");
+                    let checked = self.synthesized_stmt(&check, range)?;
+                    self.statement_in_block(&checked, body, block)?;
+                }
+            }
+        }
+        Ok(bound)
+    }
+
     /// Lower `"<literal>".format(args)` (see the file header), or `None`
     /// when `call` is not a `format` call on a string literal.
     fn str_format_call_expression(
@@ -152,52 +248,26 @@ impl ModuleBuilder<'_> {
         let span = self.span(call.range());
         let pieces = parse_format_string(format_literal.value.to_str())
             .map_err(|reason| SmeltError::unsupported(self.span(format_literal.range), reason))?;
-        if call.arguments.args.iter().any(|arg| matches!(arg, Expr::Starred(_)))
-            || call.arguments.keywords.iter().any(|keyword| keyword.arg.is_none())
-        {
-            return Err(SmeltError::unsupported(span, "str.format with `*args` or `**kwargs` is not supported"));
-        }
+        let spread = self.spread_tuples(call, body);
+        let displayed = Self::spread_displays(spread.as_ref().unwrap_or(call));
+        let given = displayed.as_ref().or(spread.as_ref()).unwrap_or(call);
 
         // Every argument once, in source order, into a temporary.
         let block = body.push_block(span);
-        let mut positional = Vec::new();
-        let mut keywords: HashMap<String, (smelt_hir::LocalId, TypeId)> = HashMap::new();
-        for (index, argument) in call.arguments.iter_source_order().enumerate() {
-            let (value_expr, keyword) = match argument {
-                ruff_python_ast::ArgOrKeyword::Arg(value) => (value, None),
-                ruff_python_ast::ArgOrKeyword::Keyword(keyword) => (&keyword.value, keyword.arg.as_ref().map(|arg| arg.as_str().to_owned())),
-            };
-            let value = self.expression(value_expr, body)?;
-            let ty = Self::expr_ty(body, value);
-            let name = self.intern_synthesized_name(&format!("__smelt_format_arg_{index}"));
-            let local = body.push_local(LocalDecl { name: Some(name), ty, mutable: false, span });
-            let pat = body.push_pattern(HirPattern::Binding(local));
-            body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
-            match keyword {
-                None => positional.push((local, ty)),
-                Some(keyword_name) => {
-                    keywords.insert(keyword_name, (local, ty));
-                }
-            }
-        }
+        let fields = pieces.iter().filter_map(|piece| match piece {
+            FormatPiece::Field { arg, .. } => Some(arg),
+            FormatPiece::Text(_) => None,
+        });
+        let bound = self.format_arguments(given, fields, body, block)?;
 
         let mut segments = Vec::new();
-        for piece in pieces {
+        for piece in &pieces {
             match piece {
-                FormatPiece::Text(text) => segments.push(TextSegment::Literal(text)),
+                FormatPiece::Text(text) => segments.push(TextSegment::Literal(text.clone())),
                 FormatPiece::Field { arg, conversion, spec } => {
-                    let bound = match &arg {
-                        FormatArgRef::Positional(index) => positional.get(*index).copied().ok_or_else(|| {
-                            SmeltError::unsupported(span, format!("replacement index {index} out of range for positional args tuple"))
-                        })?,
-                        FormatArgRef::Keyword(name) => keywords
-                            .get(name)
-                            .copied()
-                            .ok_or_else(|| SmeltError::unsupported(span, format!("format field `{name}` names no keyword argument")))?,
-                    };
-                    let (local, ty) = bound;
-                    let read = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span });
-                    let text = self.interpolation_text(read, conversion, spec, span, body)?;
+                    let source = bound.source(arg).map_err(|reason| SmeltError::unsupported(span, reason))?;
+                    let read = self.argument_expression(&source, call.range(), body)?;
+                    let text = self.interpolation_text(read, *conversion, spec.clone(), span, body)?;
                     segments.push(TextSegment::Expr(text));
                 }
             }

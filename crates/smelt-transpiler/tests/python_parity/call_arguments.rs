@@ -124,3 +124,17 @@ fn exit_receives_three_arguments() -> TestResult {
 fn a_dataclass_of_functions_is_compared_as_any() -> TestResult {
     verified_program("functions_held_as_any").map(drop)
 }
+
+/// Behaviour, against `CPython`: a computed `sep` or `end` of `print` runs once,
+/// after the arguments, however many the text has.
+#[test]
+fn print_computes_its_separator_once() -> TestResult {
+    verified_program("print_computed_separator").map(drop)
+}
+
+/// Behaviour, against `CPython`: `"{}{a}".format(*xs, **names)` formats what the
+/// run passes, and raises `IndexError`, `KeyError` or `TypeError` as it does.
+#[test]
+fn format_takes_items_and_names_known_at_run_time() -> TestResult {
+    verified_program("format_items_spread").map(drop)
+}
