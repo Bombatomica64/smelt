@@ -75,9 +75,10 @@ fn polymorphic_protocol(class: &StmtClassDef, vars: &HashSet<String>) -> Option<
     Some(made)
 }
 
-/// The type parameters that the bases of `class` list: `Protocol[A, B]`.
+/// The type parameters of `class`: its own `[A, B]`, which may have the name of
+/// a type variable of the module, and those its bases list, `Protocol[A, B]`.
 fn listed_params(class: &StmtClassDef) -> Vec<String> {
-    let mut names = Vec::new();
+    let mut names = ModuleBuilder::declared_type_param_names(class.type_params.as_deref());
     for base in class.arguments.iter().flat_map(|arguments| &arguments.args) {
         if let Expr::Subscript(subscript) = base {
             let listed = subscript.slice.as_tuple_expr().map_or_else(|| std::slice::from_ref(subscript.slice.as_ref()), |tuple| &tuple.elts);

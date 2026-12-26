@@ -299,6 +299,7 @@ impl ModuleBuilder<'_> {
         }
         if matches!(expr, Expr::Name(_) | Expr::Attribute(_) | Expr::Call(_))
             && let Some(slot) = type_hint
+            && !self.packs_as_described(expr, slot)
             && let Some(arity) = self.callable_type(slot).map(|callable| callable.params.len())
             && let Some(reference) = self.callable_reference(expr, arity, body)
         {
