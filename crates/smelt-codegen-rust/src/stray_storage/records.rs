@@ -95,7 +95,7 @@ impl<'text> Held<'text> {
             Vec::new()
         };
         Ok(std::iter::once(self.text.to_owned())
-            .chain(further.into_iter().map(|(handle, _)| handle))
+            .chain(further.into_iter().map(|origin| origin.handle))
             .collect())
     }
 }

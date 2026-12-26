@@ -1197,7 +1197,7 @@ pub(crate) fn instantiation_origins(
     context: &crate::emitter::EmitContext,
     class: &MirClass,
     target: &str,
-) -> Result<Vec<(String, String)>, crate::EmitError> {
+) -> Result<Vec<crate::class_polymorphism::SubclassOrigin>, crate::EmitError> {
     let binder = crate::class_polymorphism::SUBCLASS_ORIGIN_BINDER;
     let none = HashSet::new();
     let mut seen = HashSet::new();
@@ -1241,7 +1241,11 @@ pub(crate) fn instantiation_origins(
         } else {
             crate::class_polymorphism::upcast_handle_expr(context, *name, class.name, binder)?
         };
-        origins.push((handle, format!("{target}::smelt_retarget({viewed})")));
+        origins.push(crate::class_polymorphism::SubclassOrigin {
+            handle,
+            upcast: format!("{target}::smelt_retarget({viewed})"),
+            is_checked: false,
+        });
     }
     Ok(origins)
 }

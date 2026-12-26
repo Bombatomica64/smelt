@@ -1,0 +1,4 @@
+Ints(3)
+[Ints(1), Ints(2), Pair(5, x)]
+rex rex
+[Ints(3), Pair(5, x)] 3 True True
