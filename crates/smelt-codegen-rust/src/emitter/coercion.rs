@@ -194,22 +194,16 @@ impl FunctionEmitter<'_> {
         } else {
             operand_expr.clone()
         };
-        if let Some(injected) = self.inject_union_value(&owned_text, source_ty, target, scope)? {
-            return Ok(injected);
+        if let Conversion::Union(_) = conversion {
+            return self.write_conversion(conversion, &owned_text, (source_ty, target), scope);
         }
-        if let Some(projected) =
-            self.project_union_value(&operand_expr, source_ty, target, scope)?
-        {
-            return Ok(projected);
-        }
-        // See `rendered_at_type`: a concrete union of callables at the
-        // variadic erased signature crosses through its own adapter.
+        // A concrete union of callables at the variadic erased signature
+        // crosses through its own adapter.
         if self.concrete_union_members(source_ty).is_some()
-            && let Some(Type::Function(function)) = self.mir.types.get(target)
-            && self.is_erased_unknown_rest_function(function)
+            && conversion == Conversion::ThroughErased
+            && matches!(self.mir.types.get(target), Some(Type::Function(_)))
         {
-            let erased = self.erase_rendered(&operand_expr, source_ty)?;
-            return self.extract_rendered(&erased, target, scope);
+            return self.write_conversion(conversion, &operand_expr, (source_ty, target), scope);
         }
         // A tuple at a DIFFERENT tuple type (`[n, accept] as [number, Accept]`
         // returned as `[number, Accept | undefined]`) is coerced element by
@@ -461,11 +455,8 @@ impl FunctionEmitter<'_> {
         let stored_source = self.mir.types.stored(source);
         let stored_target = self.mir.types.stored(target);
         if (stored_source, stored_target) != (source, target) {
-            if let Some(injected) = self.inject_union_value(value_text, source, target, scope)? {
-                return Ok(injected);
-            }
-            if let Some(projected) = self.project_union_value(value_text, source, target, scope)? {
-                return Ok(projected);
+            if let Some(step) = self.union_step(source, target, scope)? {
+                return self.write_union_step(&step, value_text, (source, target), scope);
             }
             return self.rendered_at_type(value_text, stored_source, stored_target, scope);
         }
@@ -487,6 +478,8 @@ impl FunctionEmitter<'_> {
             | Conversion::Host(_)
             | Conversion::Container(_)
             | Conversion::Optional(_)
+            | Conversion::Union(_)
+            | Conversion::HeldContainer
             | Conversion::Undecided(_) => self.open_python_crossing(source, target, scope),
         };
         self.write_conversion(conversion, value_text, (source, target), scope)

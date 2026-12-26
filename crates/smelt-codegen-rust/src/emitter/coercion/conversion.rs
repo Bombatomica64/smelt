@@ -12,16 +12,17 @@
 //!
 //! # What is not decided here yet
 //!
-//! [`Undecided`] names the pairs whose rules still decide while they write. Each
-//! arm is one entry point of [`super`]; when its rules answer a `Conversion`
-//! instead, the arm goes. `Undecided::Union` is first of them: its rules may
-//! decline, and [`FunctionEmitter::convert_past_unions`] then decides.
+//! [`Undecided`] names the pairs whose rules still decide while they write:
+//! functions and records. When its rules answer a `Conversion` instead, the arm
+//! goes. Two of them may decline, and [`FunctionEmitter::convert_past_records`]
+//! then decides.
 
 use smelt_hir::{Absence, IntWidth, Type, TypeId};
 
 use super::super::FunctionEmitter;
 use super::super::python_value::PythonStep;
 use super::super::render_scope::RenderScope;
+use super::super::union_step::UnionStep;
 use super::container_step::ContainerStep;
 use super::optional_step::OptionalStep;
 use crate::EmitError;
@@ -30,7 +31,7 @@ use crate::rust::RustExpr;
 use crate::type_substitution::TypeSubstitution;
 
 /// How a value of one type becomes one of another.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(in crate::emitter) enum Conversion {
     /// It is one already.
     Same,
@@ -70,6 +71,11 @@ pub(in crate::emitter) enum Conversion {
     Container(ContainerStep),
     /// Into, out of or between values that may be absent.
     Optional(OptionalStep),
+    /// Into or out of a union with an enum.
+    Union(UnionStep),
+    /// An instance of a class that extends a built-in container, as the
+    /// container it holds.
+    HeldContainer,
     /// Decided while it is written; see the module documentation.
     Undecided(Undecided),
 }
@@ -138,9 +144,6 @@ pub(in crate::emitter) enum HostStep {
 /// The pairs whose rules decide while they write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::emitter) enum Undecided {
-    /// One side is a union with an enum, or the source is an instance of a
-    /// class that extends the container wanted. These rules may decline.
-    Union,
     /// A function at a record that can be called.
     CallableInterface,
     /// A record at a dictionary.
@@ -202,17 +205,16 @@ impl FunctionEmitter<'_> {
         if source != target && arms.is_some() && arms == self.concrete_union_members(target) {
             return Ok(Conversion::Same);
         }
-        if arms.is_some()
-            || self.concrete_union_members(target).is_some()
-            || self.enters_as_container(source, target)
-        {
-            return Ok(Conversion::Undecided(Undecided::Union));
+        if self.enters_as_container(source, target) {
+            return Ok(Conversion::HeldContainer);
+        }
+        if let Some(step) = self.union_step(source, target, scope)? {
+            return Ok(Conversion::Union(step));
         }
         self.convert_past_unions(source, target, scope)
     }
 
-    /// [`Self::convert`] of a pair that the rules of [`Undecided::Union`] are
-    /// not about, or decline.
+    /// [`Self::convert`] of a pair that no arm of a union decides.
     ///
     /// # Errors
     /// As [`Self::convert`].
@@ -558,6 +560,10 @@ impl FunctionEmitter<'_> {
             Conversion::Host(step) => self.write_host_step(step, value, ends, scope),
             Conversion::Container(step) => self.write_container_step(step, value, ends, scope),
             Conversion::Optional(step) => self.write_optional_step(step, value, ends, scope),
+            Conversion::Union(step) => self.write_union_step(&step, value, ends, scope),
+            Conversion::HeldContainer => self
+                .container_from_instance(value, ends, scope)?
+                .ok_or_else(|| EmitError::new("internal: the instance holds no container")),
             Conversion::Undecided(rules) => self.write_undecided(rules, value, ends, scope),
         }
     }
@@ -572,19 +578,6 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let (source, target) = ends;
         let written = match rules {
-            Undecided::Union => {
-                if let Some(entered) = self.container_from_instance(value, ends, scope)? {
-                    return Ok(entered);
-                }
-                if let Some(injected) = self.inject_union_value(value, source, target, scope)? {
-                    return Ok(injected);
-                }
-                if let Some(projected) = self.project_union_value(value, source, target, scope)? {
-                    return Ok(projected);
-                }
-                let rest = self.convert_past_unions(source, target, scope)?;
-                return self.write_conversion(rest, value, ends, scope);
-            }
             Undecided::CallableInterface => {
                 self.callable_interface_from_function_expr(None, value, ends, scope)?
             }
