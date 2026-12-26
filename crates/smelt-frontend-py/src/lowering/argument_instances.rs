@@ -357,14 +357,23 @@ impl ModuleBuilder<'_> {
     /// call of its copy for the types given here. `None` when the function
     /// itself takes them.
     fn call_by_argument_types(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<ruff_python_ast::ExprCall>, SmeltError> {
-        let Some(function) = self.called_function(call).filter(|function| self.is_open_function(function)) else {
+        if let Some(function) = self.called_function(call).filter(|function| self.is_open_function(function)) {
+            return self.call_of_copy(&function, call, body);
+        }
+        match self.called_method(call, body) {
+            Some((method, direct)) => self.call_of_copy(&method, &direct, body),
+            None => Ok(None),
+        }
+    }
+
+    /// `call` of `function` as the call of its copy for the types given here,
+    /// when it asks for one.
+    fn call_of_copy(&mut self, function: &StmtFunctionDef, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<ruff_python_ast::ExprCall>, SmeltError> {
+        let Some(mut given) = given_arguments(function, call) else {
             return Ok(None);
         };
-        let Some(mut given) = given_arguments(&function, call) else {
-            return Ok(None);
-        };
-        let fixed = self.fixed_type_params(&function);
-        let params = self.function_type_param_names(&function);
+        let fixed = self.fixed_type_params(function);
+        let params = self.function_type_param_names(function);
         self.with_type_params(params.clone(), |this| {
             for argument in &mut given {
                 argument.declared = this.annotation_to_hir(&argument.annotation).ok().filter(|_| !is_class_annotation(&argument.annotation));
@@ -375,7 +384,7 @@ impl ModuleBuilder<'_> {
         let mut evidence = Instantiation::new(params.iter().map(|name| self.intern_name(name)).collect());
         for argument in &given {
             if is_class_annotation(&argument.annotation) {
-                self.solve_class(argument, &function, (&mut solution, &mut evidence));
+                self.solve_class(argument, function, (&mut solution, &mut evidence));
             } else if self.is_open_annotation(&argument.annotation) || argument.declared.is_none() {
                 self.solve_slot(argument, &params, (&mut solution, &mut open), body);
             }
@@ -400,7 +409,11 @@ impl ModuleBuilder<'_> {
         if solution == CallSolution::default() {
             return Ok(None);
         }
-        let name = self.function_instance(&function, &solution)?;
+        if self.names_own_params(&solution) {
+            self.record_uncopied_call(function.name.as_str());
+            return Ok(None);
+        }
+        let name = self.function_instance(function, &solution)?;
         let mut rewritten = call.clone();
         rewritten.func = Box::new(name_expr(&name, call.func.range()));
         let dropped = |param: Option<&str>| param.is_some_and(|known| solution.classes.contains_key(known));
@@ -440,7 +453,7 @@ impl ModuleBuilder<'_> {
         };
         let name = class.id.as_str();
         let is_builtin = matches!(name, "int" | "str" | "float" | "bool") && !self.program_binds_name(name);
-        let is_class = is_builtin || !self.scope.locals.contains_key(name) && self.items.get(name).is_some_and(|item| matches!(self.item_ref(*item), Item::Class(_)));
+        let is_class = is_builtin || self.class_named(name);
         if !is_class || !Self::single_binding_names(&[argument.name.as_str()], &function.body).contains(argument.name.as_str()) {
             return;
         }
@@ -608,19 +621,39 @@ impl ModuleBuilder<'_> {
         found
     }
 
-    /// Record that `function` does not lower on its own, when it is one a call
-    /// makes a copy of: `error` is reported if none does.
-    fn lowers_per_call(&mut self, name: &str, error: &SmeltError) -> bool {
-        let is_open = self.generic_functions.get(name).cloned().is_some_and(|function| self.is_open_function(&function));
+    /// Record that the function or method `key` does not lower on its own, when
+    /// it is one a call makes a copy of: `error` is reported if none does.
+    fn lowers_per_call(&mut self, key: &str, error: &SmeltError) -> bool {
+        let is_open = match key.split_once(METHOD_OF) {
+            Some((method, class)) => self.function_of_method(class, method).is_some_and(|function| self.is_open_method(&function)),
+            None => self.generic_functions.get(key).cloned().is_some_and(|function| self.is_open_function(&function)),
+        };
         if is_open {
-            self.lowered_per_call.insert(name.to_owned(), error.clone());
+            self.lowered_per_call.insert(key.to_owned(), error.clone());
         }
         is_open
     }
 
-    /// Report each function that neither lowers on its own nor is called, and
-    /// take the items of the others out of `module`.
+    /// Report each function and method that neither lowers on its own nor is
+    /// called, and take the items of the others out of `module`.
+    ///
+    /// What calls one of them without asking for a copy, because the types are
+    /// its own type parameters, does not lower on its own either.
     fn finish_per_call_functions(&mut self, module: &mut Module, errors: &mut Vec<SmeltError>) {
+        let calls = std::mem::take(&mut self.uncopied_calls);
+        let mut pending = self.lowered_per_call.clone().into_iter().collect::<Vec<_>>();
+        while let Some((callee, error)) = pending.pop() {
+            for (caller, _) in calls.iter().filter(|(_, called)| *called == callee) {
+                if self.lowered_per_call.contains_key(caller) {
+                    continue;
+                }
+                if self.lowers_per_call(caller, &error) {
+                    pending.push((caller.clone(), error.clone()));
+                } else {
+                    errors.push(error.clone());
+                }
+            }
+        }
         for (name, error) in std::mem::take(&mut self.lowered_per_call) {
             if !self.function_instances.keys().any(|(function, _)| *function == name) {
                 self.failed_definitions.insert(name.clone());
@@ -629,6 +662,7 @@ impl ModuleBuilder<'_> {
             if let Some(item) = self.items.get(&name).copied() {
                 module.items.retain(|kept| *kept != item);
             }
+            self.drop_body(module, &name);
         }
     }
 

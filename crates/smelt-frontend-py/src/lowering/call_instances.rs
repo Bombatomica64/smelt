@@ -198,6 +198,31 @@ impl ruff_python_ast::visitor::transformer::Transformer for InstanceNames<'_> {
     }
 }
 
+/// Writes each quoted annotation (`"Cage[A]"`) as the type it names, so what a
+/// copy replaces in annotations is seen in it.
+struct QuotedAnnotations;
+
+impl ruff_python_ast::visitor::transformer::Transformer for QuotedAnnotations {
+    fn visit_annotation(&self, annotation: &mut Expr) {
+        match annotation {
+            Expr::StringLiteral(text) => {
+                if let Some(named) = synthesized_expression(text.value.to_str(), text.range) {
+                    *annotation = named;
+                    self.visit_annotation(annotation);
+                }
+            }
+            Expr::Subscript(subscript) if expr_type_name(&subscript.value) != Some("Literal") => self.visit_annotation(&mut subscript.slice),
+            Expr::Tuple(tuple) => tuple.elts.iter_mut().for_each(|item| self.visit_annotation(item)),
+            Expr::List(list) => list.elts.iter_mut().for_each(|item| self.visit_annotation(item)),
+            Expr::BinOp(union) => {
+                self.visit_annotation(&mut union.left);
+                self.visit_annotation(&mut union.right);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The name an instance gives the parameter `name` of the packed list.
 fn packed_name(name: Option<&str>, position: usize) -> String {
     name.map_or_else(|| format!("__smelt_packed_{position}"), |known| format!("__smelt_packed_{known}"))
@@ -227,8 +252,14 @@ impl ModuleBuilder<'_> {
     /// Collect the generic functions of the module, which a call may make
     /// concrete, and its `ParamSpec`s.
     fn collect_generic_functions(&mut self, module: &ModModule) {
-        self.generic_functions = undecorated_functions(&module.body);
+        let mut statements = module.body.clone();
+        for stmt in &mut statements {
+            ruff_python_ast::visitor::transformer::Transformer::visit_stmt(&QuotedAnnotations, stmt);
+        }
+        self.generic_functions = undecorated_functions(&statements);
         self.param_specs = declared_param_specs(module);
+        let classes = statements.into_iter().filter_map(|stmt| if let Stmt::ClassDef(class) = stmt { Some(class) } else { None });
+        self.module_classes = classes.map(|class| (class.name.to_string(), std::rc::Rc::new(class))).collect();
     }
 
     /// The `ParamSpec` that `function` is generic over.

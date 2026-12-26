@@ -128,6 +128,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     pending_module_items: Vec<ItemId>,
     /// The module-level functions, by name (`lowering/call_instances.rs`).
     generic_functions: HashMap<String, std::rc::Rc<StmtFunctionDef>>,
+    /// The module-level classes, by name (`lowering/method_instances.rs`).
+    module_classes: HashMap<String, std::rc::Rc<StmtClassDef>>,
     /// The classes generic over a `ParamSpec`, with its name
     /// (`lowering/param_spec_classes.rs`).
     spec_classes: std::collections::BTreeMap<String, String>,
@@ -138,6 +140,13 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// The functions that lower only as a copy for a call, with why
     /// (`lowering/argument_instances.rs`).
     lowered_per_call: std::collections::BTreeMap<String, SmeltError>,
+    /// The body of each function and method the module defines, by the name a
+    /// copy of it is made under (`lowering/method_instances.rs`).
+    own_bodies: std::collections::BTreeMap<String, smelt_hir::BodyId>,
+    /// The definition whose body is being lowered, by the same name.
+    lowering_body: Option<String>,
+    /// Which definition calls which without asking for a copy.
+    uncopied_calls: std::collections::BTreeSet<(String, String)>,
     /// The types of the arguments inside the one being typed, by where they are
     /// written and the types of the locals they name.
     argument_types: HashMap<(TextRange, Vec<TypeId>), TypeId>,
@@ -543,10 +552,14 @@ impl<'ctx> ModuleBuilder<'ctx> {
             function_type_params: Vec::new(),
             pending_module_items: Vec::new(),
             generic_functions: HashMap::new(),
+            module_classes: HashMap::new(),
             spec_classes: std::collections::BTreeMap::new(),
             param_specs: std::collections::BTreeSet::new(),
             function_instances: HashMap::new(),
             lowered_per_call: std::collections::BTreeMap::new(),
+            own_bodies: std::collections::BTreeMap::new(),
+            lowering_body: None,
+            uncopied_calls: std::collections::BTreeSet::new(),
             argument_types: HashMap::new(),
             abstract_containers: HashSet::new(),
             refused_container: None,
@@ -955,6 +968,8 @@ include!("lowering/packed_arguments.rs");
 include!("lowering/call_instances.rs");
 // Functions made concrete for the types of their arguments.
 include!("lowering/argument_instances.rs");
+// The same for the methods of a class.
+include!("lowering/method_instances.rs");
 include!("lowering/decorated_functions.rs");
 include!("lowering/closure.rs");
 include!("lowering/nested_functions.rs");

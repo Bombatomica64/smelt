@@ -148,10 +148,14 @@ impl ModuleBuilder<'_> {
             let enclosing_scope = std::mem::replace(&mut self.scope, job.scope);
             let enclosing_type = self.type_aliases.get("Self").cloned();
             self.set_own_type(job.own_type);
+            let key = self.instance_key(&job.definition, job.func.name.as_str());
+            self.own_bodies.insert(key.clone(), job.body);
+            self.lowering_body = Some(key.clone());
             let result = match &job.written_beside {
                 Some((giver, class)) => self.with_names_of(giver, class, |this| this.lower_function_statements(&job.func, &mut fn_body)),
                 None => self.lower_function_statements(&job.func, &mut fn_body),
             };
+            self.lowering_body = None;
             self.set_own_type(enclosing_type);
             self.scope = enclosing_scope;
             self.function_type_params = enclosing_params;
@@ -159,7 +163,7 @@ impl ModuleBuilder<'_> {
                 *lowered = fn_body;
             }
             if let Err(err) = result
-                && !self.lowers_per_call(&job.definition, &err)
+                && !self.lowers_per_call(&key, &err)
             {
                 self.failed_definitions.insert(job.definition);
                 if !err.is_cascade() {
