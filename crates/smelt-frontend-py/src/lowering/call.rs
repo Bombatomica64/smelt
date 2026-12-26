@@ -775,7 +775,7 @@ impl ModuleBuilder<'_> {
             .map(|param| self.ctx.krate.symbols.get(param.name).unwrap_or("").to_owned())
             .collect::<Vec<_>>();
         let packed = self.packed_member_call(call, &param_names, &params, body)?;
-        let given = packed.as_ref().unwrap_or(call);
+        let given = packed.as_ref().map_or(call, |made| &made.call);
         let named = param_names.iter().cloned().zip(declared.iter().map(|param| param.ty)).collect::<Vec<_>>();
         let unpacking = self.unpacking_call(given, &named, &params, body);
         let direct = unpacking.as_ref().unwrap_or(given);
@@ -791,7 +791,7 @@ impl ModuleBuilder<'_> {
                 defaulted.then(|| body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: *param, span }))
             })
             .collect::<Vec<_>>();
-        self.instantiated_call_args(
+        let (mut args, instantiation) = self.instantiated_call_args(
             direct,
             body,
             &CallableCallSignature {
@@ -804,7 +804,13 @@ impl ModuleBuilder<'_> {
                 type_params: &type_params,
                 destination: None,
             },
-        )
+        )?;
+        if let Some(block) = packed.as_ref().and_then(|made| made.held)
+            && let Some(first) = args.first_mut()
+        {
+            *first = Self::block_result(Some(block), *first, body)?;
+        }
+        Ok((args, instantiation))
     }
 
     /// How many leading parameters of `function` no source argument binds: the

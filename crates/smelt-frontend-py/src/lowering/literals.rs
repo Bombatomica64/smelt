@@ -1744,6 +1744,7 @@ impl ModuleBuilder<'_> {
             | PythonArithmetic::Shift(_)
             | PythonArithmetic::Bitwise(_) => return None,
         };
+        self.special_methods_ran(&[lhs, rhs], ARITHMETIC_METHODS, body);
         let ty = self.intern_type(Type::PyValue);
         let kind = ExprKind::PyValueCall { op: if in_place { updating } else { plain }, left: lhs, right: rhs };
         Some(body.push_expr(HirExpr { kind, ty, span }))
@@ -2561,10 +2562,10 @@ impl ModuleBuilder<'_> {
         if let Some(compared) = self.exact_class_comparison(c, body)? {
             return Ok(compared);
         }
-        // `a < b < c` is `a < b and b < c` with `b` evaluated once and `c`
         if let Some(found) = self.item_method_contains(c, body)? {
             return Ok(found);
         }
+        // `a < b < c` is `a < b and b < c` with `b` evaluated once and `c`
         // only when `a < b` holds: each comparison reads the operand the one
         // before it lowered, and the conjunction short-circuits.
         let mut lhs = self.expression(c.first_operand(), body)?;
@@ -2596,13 +2597,10 @@ impl ModuleBuilder<'_> {
             (left, right)
         };
         let held_pair = self.tuples_compared(op, pair, body)?;
+        self.special_methods_ran(&[held_pair.0, held_pair.1], comparison_methods(op), body);
         let orders = matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE);
         let (held_left, held_right) = if orders { (self.at_value_bound(held_pair.0, body), self.at_value_bound(held_pair.1, body)) } else { held_pair };
         let by_argument = orders && [held_left, held_right].into_iter().any(|operand| self.is_ordered_by_argument(Self::expr_ty(body, operand)));
-        if by_argument {
-            // The method may be one the program writes.
-            self.program_code_ran();
-        }
         if orders && !by_argument {
             if let Some(answer) = self.order_by_method(op, (held_left, held_right), span, body)? {
                 return Ok(answer);

@@ -910,13 +910,14 @@ fn with_parameter_lists_written(spelling: &str) -> Option<String> {
     is_changed.then_some(written)
 }
 
-/// The names in the parameter list that `spelling`, an instance generic over a
-/// `ParamSpec`, starts its arguments with. `None` when one has no name.
+/// The names in the parameter list among the type arguments of `spelling`, an
+/// instance generic over a `ParamSpec`. `None` when one has no name.
 fn spelled_parameter_names(spelling: &str) -> Option<Vec<String>> {
-    let (class, after) = spelling.split_once('(')?;
-    let listed = after.get(..closing_bracket(after)?)?;
+    let (_, after) = spelling.split_once('[')?;
+    let arguments = split_at_commas(after.get(..closing_bracket(after)?)?);
+    let listed = arguments.iter().find_map(|argument| argument.strip_prefix('(')?.strip_suffix(')'))?;
     let params = split_at_commas(listed);
-    let is_plain = class.ends_with('[') && params.iter().all(|param| !param.starts_with('*') && *param != "/");
+    let is_plain = params.iter().all(|param| !param.starts_with('*') && *param != "/");
     let names = params.iter().map(|param| Some(param.split_once(": ")?.0.to_owned())).collect::<Option<Vec<_>>>();
     names.filter(|_| is_plain)
 }

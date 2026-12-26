@@ -46,8 +46,6 @@ struct ImportedDefinition {
     is_tuple_param: bool,
     /// The `ParamSpec` of the class.
     spec_class: Option<String>,
-    /// The names of its `ParamSpec`'s parameters, when it is a variable of one.
-    packed_names: Option<Vec<String>>,
     /// The `TypeVarTuple` of the class.
     tuple_class: Option<TupleClass>,
     /// The type alias generic over a `TypeVarTuple`.
@@ -191,7 +189,6 @@ impl ModuleBuilder<'_> {
         if definition.is_tuple_param {
             self.tuple_params.insert(local.to_owned());
         }
-        self.packed_names.extend(definition.packed_names.map(|names| (local.to_owned(), names)));
         self.spec_classes.extend(definition.spec_class.map(|spec| (local.to_owned(), spec)));
         self.tuple_aliases.extend(definition.tuple_alias.map(|alias| (local.to_owned(), alias)));
         self.tuple_classes.extend(definition.tuple_class.map(|class| (local.to_owned(), class)));
@@ -215,7 +212,6 @@ impl ModuleBuilder<'_> {
             is_param_spec: self.param_specs.contains(name),
             is_tuple_param: self.tuple_params.contains(name),
             spec_class: self.spec_classes.get(name).cloned(),
-            packed_names: self.packed_names.get(name).cloned(),
             tuple_class: self.tuple_classes.get(name).cloned(),
             ..ImportedDefinition::default()
         };
@@ -462,7 +458,7 @@ impl TypeParamFacts {
 impl WrittenNames {
     /// The names that another module may take over.
     fn definitions(&self) -> Vec<String> {
-        let mut names = self.generic_functions.keys().chain(self.type_aliases.keys()).chain(self.module_classes.keys()).chain(self.packed_names.keys()).filter(|name| !name.contains(IN_MODULE) && !name.contains('.')).cloned().collect::<Vec<_>>();
+        let mut names = self.generic_functions.keys().chain(self.type_aliases.keys()).chain(self.module_classes.keys()).filter(|name| !name.contains(IN_MODULE) && !name.contains('.')).cloned().collect::<Vec<_>>();
         names.sort_unstable();
         names.dedup();
         names

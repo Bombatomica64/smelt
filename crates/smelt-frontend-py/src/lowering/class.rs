@@ -1396,7 +1396,7 @@ impl ModuleBuilder<'_> {
                     _ => None,
                 };
                 Ok(self
-                    .constructor_value_type(assign.value.as_ref(), param_types)
+                    .given_value_type(assign.value.as_ref(), target.range(), param_types)
                     .or(class_variable_value)
                     .or_else(|| class_variable_types.get(field_name).copied())
                     .map(|field_ty| (field_name.to_owned(), field_ty)))

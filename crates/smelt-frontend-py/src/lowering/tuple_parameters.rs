@@ -656,7 +656,7 @@ impl ModuleBuilder<'_> {
     /// `call` of a function or method generic over a `TypeVarTuple`, as the call
     /// of its form for the items given here. `None` when it is not one, or when
     /// a method is called where the items are not known.
-    fn call_with_items(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<ruff_python_ast::ExprCall>, SmeltError> {
+    fn call_with_items(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<PackedCall>, SmeltError> {
         let is_generic = |this: &Self, function: &StmtFunctionDef| !this.tuple_params_of(function).is_empty();
         let named = self.called_function(call).filter(|function| is_generic(self, function));
         let (function, direct, is_method) = if let Some(function) = named {
@@ -680,13 +680,14 @@ impl ModuleBuilder<'_> {
         }
         let form = self.with_item_count(&function, &counts);
         let positional = form.parameters.posonlyargs.iter().chain(&form.parameters.args).map(|param| param.name().to_string()).collect::<Vec<_>>();
-        let given = self.packed_member_call(&direct, &positional, &[], body)?.unwrap_or(direct);
+        let packed = self.packed_member_call(&direct, &positional, &[], body)?;
+        let PackedCall { call: given, held } = packed.unwrap_or(PackedCall { call: direct, held: None });
         let unpacking = if is_method { self.unpacking_form_call(&function, &given, body) } else { None };
         let mut rewritten = unpacking.unwrap_or(given);
         if self.is_open_function(&form)
             && let Some(copied) = self.call_of_copy(&form, &rewritten, body)?
         {
-            return Ok(Some(copied));
+            return Ok(Some(PackedCall { call: copied, held }));
         }
         let name = match self.function_instance(&form, &CallSolution::default()) {
             Ok(name) => name,
@@ -694,11 +695,11 @@ impl ModuleBuilder<'_> {
             // for each list of them.
             Err(error) => {
                 self.concrete_forms.insert(form.name.to_string());
-                return self.call_of_copy(&form, &rewritten, body)?.map_or(Err(error), |copied| Ok(Some(copied)));
+                return self.call_of_copy(&form, &rewritten, body)?.map_or(Err(error), |copied| Ok(Some(PackedCall { call: copied, held })));
             }
         };
         rewritten.func = Box::new(name_expr(&name, call.func.range()));
-        Ok(Some(rewritten))
+        Ok(Some(PackedCall { call: rewritten, held }))
     }
 
     /// `call` of the method `function` of a class generic over a `TypeVarTuple`,
@@ -798,7 +799,8 @@ impl ModuleBuilder<'_> {
             let Some(rewritten) = self.call_with_items(call, body)? else {
                 return Ok(None);
             };
-            return self.call_expression_with_hint(&rewritten, body, type_hint).map(Some);
+            let result = self.call_expression_with_hint(&rewritten.call, body, type_hint)?;
+            return Self::block_result(rewritten.held, result, body).map(Some);
         }
         let taken = self.static_receiver_type(&call.func, body).and_then(|ty| self.callable_type(ty)).map_or_else(Vec::new, |callable| callable.params.clone());
         let block = body.push_block(self.span(call.range()));

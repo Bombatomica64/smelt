@@ -101,6 +101,9 @@ pub struct ResolvedModuleTypes {
     /// Attribute target start offset (`self.name = value`) → resolved type
     /// spelling of what it is given.
     attribute_stores: HashMap<u32, String>,
+    /// Start offset of the arguments of a call that passes some by name → the
+    /// resolved type spelling of the object called, or whose member is.
+    keyword_receivers: HashMap<u32, String>,
 }
 
 impl ResolvedModuleTypes {
@@ -144,6 +147,16 @@ impl ResolvedModuleTypes {
     #[must_use]
     pub fn attribute_store_type_at(&self, offset: u32) -> Option<&str> {
         self.attribute_stores.get(&offset).map(String::as_str)
+    }
+
+    /// Return the resolved type spelling of `t` for the call `t(..)` or
+    /// `t.member(..)` whose arguments start at byte `offset`, if it passes some
+    /// by name and `ty` resolved one.
+    ///
+    /// `offset` is a plain `u32` byte offset; see [`Self::return_type_at`].
+    #[must_use]
+    pub fn keyword_receiver_type_at(&self, offset: u32) -> Option<&str> {
+        self.keyword_receivers.get(&offset).map(String::as_str)
     }
 }
 
@@ -358,7 +371,8 @@ impl TypeCollector<'_, '_> {
     }
 }
 
-/// Records what every attribute target of the module is given. An augmented
+/// Records what every attribute target of the module is given, and what each
+/// call that passes arguments by name is made of. An augmented
 /// assignment's target is read first, so its type is not that of a new value.
 impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
     fn visit_stmt(&mut self, stmt: &'ast Stmt) {
@@ -376,6 +390,24 @@ impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
             self.resolved
                 .attribute_stores
                 .insert(expr.start().to_u32(), spelling);
+        }
+        if let Expr::Call(call) = expr
+            && !call.arguments.keywords.is_empty()
+        {
+            let called = call.func.inferred_type(self.model);
+            let receiver = match call.func.as_ref() {
+                Expr::Attribute(member) if matches!(called, Some(Type::BoundMethod(_))) => {
+                    member.value.inferred_type(self.model)
+                }
+                _ => called,
+            };
+            if let Some(ty) = receiver
+                && let Some(spelling) = displayable_type(self.db, self.environment, ty)
+            {
+                self.resolved
+                    .keyword_receivers
+                    .insert(call.arguments.start().to_u32(), spelling);
+            }
         }
         walk_expr(self, expr);
     }

@@ -78,8 +78,6 @@ struct WrittenNames {
     module_classes: HashMap<String, std::rc::Rc<StmtClassDef>>,
     /// Its classes generic over a `ParamSpec`.
     spec_classes: std::collections::BTreeMap<String, String>,
-    /// The names of its variables' `ParamSpec` parameters.
-    packed_names: HashMap<String, Vec<String>>,
     /// Its `ParamSpec`s.
     param_specs: std::collections::BTreeSet<String>,
     /// Its `TypeVarTuple`s.
@@ -161,7 +159,6 @@ impl ModuleBuilder<'_> {
         std::mem::swap(&mut self.callable_protocols, &mut names.callable_protocols);
         std::mem::swap(&mut self.module_classes, &mut names.module_classes);
         std::mem::swap(&mut self.spec_classes, &mut names.spec_classes);
-        std::mem::swap(&mut self.packed_names, &mut names.packed_names);
         std::mem::swap(&mut self.param_specs, &mut names.param_specs);
         std::mem::swap(&mut self.tuple_params, &mut names.tuple_params);
         std::mem::swap(&mut self.tuple_classes, &mut names.tuple_classes);

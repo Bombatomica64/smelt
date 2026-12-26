@@ -131,6 +131,14 @@ impl SpecClasses<'_> {
     }
 }
 
+/// A call with the arguments of a `ParamSpec` as one tuple.
+struct PackedCall {
+    /// The call.
+    call: ruff_python_ast::ExprCall,
+    /// Evaluates its arguments first, in the order written.
+    held: Option<smelt_hir::BlockId>,
+}
+
 /// The `ParamSpec` that `class` is generic over, with the module's in
 /// `declared`.
 fn class_param_spec(class: &StmtClassDef, declared: &std::collections::BTreeSet<String>) -> Option<String> {
@@ -189,7 +197,7 @@ impl ModuleBuilder<'_> {
     /// `call` of a member whose last parameter takes the tuple of a
     /// `ParamSpec`'s arguments, with that tuple made. `types` are those of the
     /// parameters.
-    fn packed_member_call(&mut self, call: &ruff_python_ast::ExprCall, names: &[String], types: &[TypeId], body: &mut Body) -> Result<Option<ruff_python_ast::ExprCall>, SmeltError> {
+    fn packed_member_call(&mut self, call: &ruff_python_ast::ExprCall, names: &[String], types: &[TypeId], body: &mut Body) -> Result<Option<PackedCall>, SmeltError> {
         let Some(position) = names.iter().rposition(|name| name.starts_with(PACKED_TUPLE))else {
             return Ok(None);
         };
@@ -206,7 +214,7 @@ impl ModuleBuilder<'_> {
             if let Some(last) = passed.arguments.args.last_mut() {
                 *last = Expr::clone(&starred.value);
             }
-            return Ok(Some(passed));
+            return Ok(Some(PackedCall { call: passed, held: None }));
         }
         if let Some([only]) = call.arguments.args.get(position..)
             && let Some(ty) = self.static_receiver_type(only, body)
@@ -214,11 +222,12 @@ impl ModuleBuilder<'_> {
         {
             return Ok(None);
         }
-        let given = self.by_position(call, position);
-        let call = given.as_ref().unwrap_or(call);
+        let given = self.by_position(call, position, body)?;
+        let held = given.as_ref().and_then(|ordered| ordered.held);
+        let call = given.as_ref().map_or(call, |ordered| &ordered.call);
         let is_own = |keyword: &ruff_python_ast::Keyword| keyword.arg.as_ref().is_some_and(|name| names.iter().any(|own| own == name.as_str()));
         if let Some(other) = call.arguments.keywords.iter().find(|keyword| !is_own(keyword)) {
-            return Err(SmeltError::unsupported(self.span(other.range), "a `ParamSpec`'s argument passed by keyword to a method is not supported yet; pass it by position"));
+            return Err(SmeltError::unsupported(self.span(other.range), "nothing here says which parameter of the `ParamSpec` this keyword names; pass it by position"));
         }
         let mut packed = call.clone();
         let mut args = call.arguments.args.to_vec();
@@ -245,59 +254,50 @@ impl ModuleBuilder<'_> {
             args.extend(tuple);
         }
         packed.arguments.args = args.into();
-        Ok(Some(packed))
+        Ok(Some(PackedCall { call: packed, held }))
     }
 
-    /// `call` of a member of a module's variable (`add(a=1, b=2)`) with the
-    /// arguments of the `ParamSpec` that it passes by name after the others, of
-    /// which `position` come first. `None` when it passes none, or their names
-    /// are not known.
-    fn by_position(&self, call: &ruff_python_ast::ExprCall, position: usize) -> Option<ruff_python_ast::ExprCall> {
-        let Expr::Attribute(attribute) = call.func.as_ref() else {
-            return None;
-        };
-        let receiver = dotted_name(&attribute.value)?;
-        let root = receiver.split('.').next().unwrap_or_default();
-        let names = self.packed_names.get(&receiver).filter(|_| !self.scope.locals.contains_key(root))?;
-        let mut ordered = call.clone();
-        let mut args = call.arguments.args.to_vec();
-        let first = args.len().checked_sub(position)?;
-        let mut keywords = call.arguments.keywords.to_vec();
-        if keywords.is_empty() {
-            return None;
+    /// `call` of a member (`task.run(a=1, b=2)`) with the arguments of the
+    /// `ParamSpec` that it passes by name after the others, of which `position`
+    /// come first. The block evaluates them, in the order written, when that is
+    /// another one. `None` when it passes none, or their names are not known.
+    fn by_position(&mut self, call: &ruff_python_ast::ExprCall, position: usize, body: &mut Body) -> Result<Option<PackedCall>, SmeltError> {
+        if call.arguments.keywords.is_empty() {
+            return Ok(None);
         }
+        let Some(names) = self.resolved_types.keyword_receiver_type_at(call.arguments.start()).and_then(spelled_parameter_names) else {
+            return Ok(None);
+        };
+        let Some(first) = call.arguments.args.len().checked_sub(position) else {
+            return Ok(None);
+        };
+        let mut args = call.arguments.args.to_vec();
+        let mut keywords = call.arguments.keywords.to_vec();
+        let place = |keyword: &ruff_python_ast::Keyword| names.iter().position(|name| keyword.arg.as_ref().is_some_and(|known| known.as_str() == name));
+        let held = if keywords.is_sorted_by_key(place) || keywords.iter().filter(|keyword| !runs_nothing(&keyword.value)).count() < 2 {
+            None
+        } else {
+            let block = body.push_block(self.span(call.range()));
+            for value in args.iter_mut().chain(keywords.iter_mut().map(|keyword| &mut keyword.value)) {
+                self.hold_argument(value, block, body)?;
+            }
+            Some(block)
+        };
         for name in names.iter().skip(first) {
             if keywords.is_empty() {
                 break;
             }
             let passed = keywords.iter().position(|keyword| keyword.arg.as_ref().is_some_and(|known| known.as_str() == name));
-            args.push(match passed {
-                Some(index) => keywords.remove(index).value,
+            args.extend(match passed {
+                Some(index) => Some(keywords.remove(index).value),
                 // One left out has its default.
-                None => synthesized_expression("None", call.range())?,
+                None => synthesized_expression("None", call.range()),
             });
         }
+        let mut ordered = call.clone();
         ordered.arguments.args = args.into();
         ordered.arguments.keywords = keywords.into();
-        Some(ordered)
-    }
-
-    /// Keep what `ty` says the parameters of each module variable's
-    /// `ParamSpec` are called.
-    fn collect_packed_names(&mut self, module: &ModModule) {
-        for stmt in &module.body {
-            let name = match stmt {
-                Stmt::Assign(assign) => match assign.targets.as_slice() {
-                    [Expr::Name(target)] => target.id.to_string(),
-                    _ => continue,
-                },
-                Stmt::FunctionDef(function) if !function.decorator_list.is_empty() => function.name.to_string(),
-                _ => continue,
-            };
-            if let Some(names) = self.resolved_types.module_binding_type_at(stmt.start()).and_then(spelled_parameter_names) {
-                self.packed_names.insert(name, names);
-            }
-        }
+        Ok(Some(PackedCall { call: ordered, held }))
     }
 
     /// `call` of a member whose parameters are declared as `declared` and have

@@ -162,6 +162,24 @@ impl ResolvedTypes {
             None
         }
     }
+
+    /// Return the `ty`-resolved type spelling of the object that a call made
+    /// with keywords calls, or whose member it calls, if any. The arguments
+    /// start at `offset`.
+    #[must_use]
+    pub(crate) fn keyword_receiver_type_at(&self, offset: TextSize) -> Option<&str> {
+        #[cfg(feature = "ty")]
+        {
+            self.inner
+                .as_ref()?
+                .keyword_receiver_type_at(offset.to_u32())
+        }
+        #[cfg(not(feature = "ty"))]
+        {
+            let _ = (self, offset);
+            None
+        }
+    }
 }
 
 /// The innermost directory that all of `paths` are in.

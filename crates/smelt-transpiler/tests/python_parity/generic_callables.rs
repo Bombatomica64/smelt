@@ -201,3 +201,17 @@ fn a_generic_call_lends_every_argument_it_changes() -> TestResult {
         "a changed argument is not lent",
     )
 }
+
+/// Behaviour, against `CPython`: the arguments of a class's `ParamSpec` passed
+/// by name to its methods and to the instance, from a module, a function, an
+/// attribute and a call, with defaults left out, each evaluated as written.
+///
+/// Types: the class keeps its parameters, the arguments as one tuple.
+#[test]
+fn param_spec_arguments_by_name() -> TestResult {
+    let program = verified_program("param_spec_arguments_by_name")?;
+    ensure(
+        program.contains("struct Task<P") && program.contains("struct Keyed<R"),
+        format!("a class lost its type parameters:\n{program}"),
+    )
+}
