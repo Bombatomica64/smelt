@@ -5,7 +5,6 @@ use smelt_hir::{BinOp, Type, TypeId};
 use smelt_mir::Operand;
 
 use super::super::FunctionEmitter;
-use super::super::primitive_cast::string_to_number_call;
 use super::Operation;
 use crate::EmitError;
 use crate::rust::RustExpr;
@@ -20,10 +19,8 @@ pub(in crate::emitter) enum Reading {
     /// The machine number it holds, as this one: beside a comparison sign, so a
     /// conversion is delimited (`x as f64 < y` opens a list of type arguments).
     Number(TypeId),
-    /// `ToNumber` of an object that may convert itself, which the runtime asks.
-    Converted,
-    /// `ToNumber` of an erased value that may be absent.
-    ErasedOptional,
+    /// JavaScript's `ToNumber` of it ([`super::cast::NumberOf`]).
+    ToNumber,
     /// The present number at `target`, `0` for an absent one.
     OrZero {
         /// The type of the present value.
@@ -31,8 +28,6 @@ pub(in crate::emitter) enum Reading {
         /// The type it is read at.
         target: TypeId,
     },
-    /// `ToNumber` of a string.
-    TextNumber,
     /// Whether it is truthy.
     Truth,
 }
@@ -102,11 +97,24 @@ const fn is_arithmetic(op: BinOp) -> bool {
 
 impl FunctionEmitter<'_> {
     /// How an operand of type `ty` is read by an operator that takes its number.
+    ///
+    /// JavaScript converts what is no number: `null` is `0`, `undefined` is
+    /// `NaN`, and a string, a list or an erased value is what `Number` makes of
+    /// it.
     pub(super) fn number_reading(&self, ty: TypeId) -> Result<Reading, EmitError> {
-        Ok(if self.may_convert_itself(ty) {
-            Reading::Converted
-        } else {
-            Reading::At(self.type_id(Type::Float)?)
+        let is_converted = self.has_dynamic_shape(ty)
+            || self.is_text_type(ty)
+            || self.optional_inner_ty(ty).is_some();
+        if self.indexes_utf16() && is_converted {
+            return Ok(Reading::ToNumber);
+        }
+        let float = self.type_id(Type::Float)?;
+        Ok(match self.optional_inner_ty(ty) {
+            Some(held) if self.is_numeric_type(held) => Reading::OrZero {
+                held,
+                target: float,
+            },
+            _ => Reading::At(float),
         })
     }
 
@@ -134,20 +142,9 @@ impl FunctionEmitter<'_> {
             && !is_text(left, left_held)
             && !is_text(right, right_held)
         {
-            let read = |ty, held: Option<TypeId>| -> Result<Reading, EmitError> {
-                Ok(match held {
-                    _ if self.may_convert_itself(ty) => Reading::Converted,
-                    Some(inner) if self.has_dynamic_shape(inner) => Reading::ErasedOptional,
-                    Some(inner) => Reading::OrZero {
-                        held: inner,
-                        target: self.type_id(Type::Float)?,
-                    },
-                    None => Reading::At(self.type_id(Type::Float)?),
-                })
-            };
             return Ok(Some(Infix::grouped(
-                read(left, left_held)?,
-                read(right, right_held)?,
+                self.number_reading(left)?,
+                self.number_reading(right)?,
             )));
         }
         // A number beside one that may be absent.
@@ -215,7 +212,7 @@ impl FunctionEmitter<'_> {
             if self.is_numeric_type(beside) {
                 let read = |is_text| {
                     if is_text {
-                        Reading::TextNumber
+                        Reading::ToNumber
                     } else {
                         Reading::At(float)
                     }
@@ -321,13 +318,7 @@ impl FunctionEmitter<'_> {
                 ty,
                 &self.render_scope(),
             ),
-            Reading::Converted => self.write_converted_number(operand),
-            Reading::ErasedOptional => self.rendered_at_type(
-                &self.erase(operand)?,
-                self.type_id(Type::Unknown)?,
-                self.type_id(Type::Float)?,
-                &self.render_scope(),
-            ),
+            Reading::ToNumber => self.to_number(operand),
             Reading::OrZero { held, target } => {
                 let value = self.operand_expr(operand)?;
                 let present = match self.mir.types.get(held) {
@@ -336,10 +327,6 @@ impl FunctionEmitter<'_> {
                     _ => value,
                 };
                 self.rendered_at_type(&present, held, target, &self.render_scope())
-            }
-            Reading::TextNumber => {
-                let is_js = self.mir.types.get(self.operand_ty(operand)?) == Some(&Type::String);
-                Ok(string_to_number_call(&self.operand_expr(operand)?, is_js))
             }
             Reading::Truth => self.truthy_operand_expr(operand),
         }

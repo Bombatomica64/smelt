@@ -40,6 +40,7 @@ mod equality;
 mod function_keys;
 mod identity;
 mod loose;
+mod number_test;
 mod optional_pair;
 mod truth;
 mod unary;
@@ -226,7 +227,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether `ty` is a Rust number: `i64` or `f64`.
-    fn is_numeric_type(&self, ty: TypeId) -> bool {
+    pub(super) fn is_numeric_type(&self, ty: TypeId) -> bool {
         matches!(self.mir.types.get(ty), Some(Type::Int | Type::Float))
     }
 

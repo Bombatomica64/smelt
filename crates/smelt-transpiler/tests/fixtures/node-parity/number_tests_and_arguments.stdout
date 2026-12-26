@@ -1,0 +1,17 @@
+true true false true
+false true false false
+false false true false
+false false false false
+false false false false
+false false false false
+false false false false
+false false false false
+true true false false
+false true true false
+false false true false
+true false false true true true false
+7 3 7 -Infinity 2 9
+8 0
+false true false 7 3 7 1.7320508075688772 5 2187 0 21
+3 3 6 2 true 0 NaN NaN
+5 5 1

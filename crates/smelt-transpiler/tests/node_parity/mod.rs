@@ -90,6 +90,7 @@ mod nullable_instances;
 mod number_text;
 mod object_to_primitive;
 mod one_type_argument_per_call;
+mod operand_conversions;
 mod operand_order;
 mod optional_calls;
 mod optional_chains;

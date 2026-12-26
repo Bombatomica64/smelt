@@ -5,9 +5,7 @@
 
 use smelt_hir::{Absence, PrimitiveCastOp, Type, TypeId};
 use smelt_mir::Operand;
-use smelt_stdlib::runtime_symbols::markers::SMELT_DATE;
 
-use super::super::bigint::TagReading;
 use super::super::primitive_cast::string_to_number_call;
 use super::super::{AbsentSpelling, FunctionEmitter};
 use crate::EmitError;
@@ -84,8 +82,6 @@ pub(in crate::emitter) enum NumberOf {
     Absent(Absence),
     /// An erased value: by its tag.
     Tag {
-        /// Whether a string in it is JavaScript's.
-        is_js: bool,
         /// Whether it is a union, erased for the reading.
         union: Option<TypeId>,
     },
@@ -314,18 +310,16 @@ impl FunctionEmitter<'_> {
         if let Some(arms) = self.number_arms(ty)? {
             return Ok(Some(arms));
         }
-        let is_js = self.indexes_utf16();
         Ok(Some(match self.mir.types.get(ty) {
             Some(Type::String | Type::PyStr) => NumberOf::Text,
             Some(Type::Union(_)) => NumberOf::Tag {
-                is_js,
                 union: self.concrete_union_members(ty).is_some().then_some(ty),
             },
             Some(
                 Type::Unknown | Type::TypeParam { .. } | Type::IndexedAccess { .. } | Type::Never,
-            ) if !self.is_date(ty) => NumberOf::Tag { is_js, union: None },
+            ) if !self.is_date(ty) => NumberOf::Tag { union: None },
             Some(Type::Class { .. }) if self.is_erased_class_type(ty) => {
-                NumberOf::Tag { is_js, union: None }
+                NumberOf::Tag { union: None }
             }
             Some(Type::Optional(inner, _)) => {
                 match self.js_number(self.mir.types.stored(*inner))? {
@@ -373,7 +367,6 @@ impl FunctionEmitter<'_> {
             return Ok(Some(NumberOf::Time));
         }
         let tag = NumberOf::Tag {
-            is_js: true,
             union: self.concrete_union_members(ty).is_some().then_some(ty),
         };
         Ok(Some(match self.mir.types.get(ty) {
@@ -554,6 +547,56 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// JavaScript's `ToNumber` of `operand`.
+    ///
+    /// # Errors
+    /// When the operand cannot be written, or its type has no number.
+    pub(super) fn to_number(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
+        let ty = self.mir.types.stored(self.operand_ty(operand)?);
+        let rule = self
+            .js_number(ty)?
+            .ok_or_else(|| EmitError::new("internal: the number of a type that has none"))?;
+        self.write_operand_number(&rule, operand)
+    }
+
+    /// `operand` as the machine number `target` a numeric builtin takes:
+    /// JavaScript converts an argument that is no number.
+    ///
+    /// # Errors
+    /// When the operand cannot be written.
+    pub(in crate::emitter) fn number_argument(
+        &self,
+        operand: &Operand,
+        target: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        if self.indexes_utf16() && !self.is_numeric_type(self.operand_ty(operand)?) {
+            self.to_number(operand)
+        } else {
+            self.value_at_type(operand, target)
+        }
+    }
+
+    /// [`Self::number_argument`] of `value`, an item of a list of `ty`.
+    ///
+    /// # Errors
+    /// When the item cannot be converted.
+    pub(in crate::emitter) fn number_item(
+        &self,
+        value: &RustExpr,
+        ty: TypeId,
+        target: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let rule = if self.indexes_utf16() && !self.is_numeric_type(ty) {
+            self.js_number(self.mir.types.stored(ty))?
+        } else {
+            None
+        };
+        match rule {
+            Some(number) => self.write_number(&number, value, ty),
+            None => self.rendered_at_type(value, ty, target, &self.render_scope()),
+        }
+    }
+
     /// The number of `operand`.
     fn write_operand_number(
         &self,
@@ -571,11 +614,7 @@ impl FunctionEmitter<'_> {
             NumberOf::Tag { .. } | NumberOf::Optional(..) => {
                 // A `T` is read by the tag of its erased copy.
                 if let Some(copy) = self.lifted_param_copy(operand)? {
-                    let is_js = match rule {
-                        NumberOf::Tag { is_js, .. } => *is_js,
-                        _ => self.indexes_utf16(),
-                    };
-                    return self.write_tag_number(is_js, &copy);
+                    return self.write_tag_number(&copy);
                 }
             }
             NumberOf::Itself
@@ -635,20 +674,14 @@ impl FunctionEmitter<'_> {
                 string_to_number_call(&text, self.indexes_utf16())
             }
             NumberOf::Absent(absence) => RustExpr::path(absent_number(*absence)),
-            NumberOf::Tag { is_js, union } => {
+            NumberOf::Tag { union } => {
                 let erased = match union {
                     Some(union_ty) => self.erase_concrete_union_expr(value, *union_ty)?,
                     None => value.clone(),
                 };
-                self.write_tag_number(*is_js, &erased)?
+                self.write_tag_number(&erased)?
             }
-            NumberOf::Asked => {
-                let erased = self.erase_rendered(value, ty)?;
-                RustExpr::chain(self.carrier_format(
-                    self.carrier()?,
-                    format_args!("smelt_unknown_to_number(&{})", erased.tight()),
-                ))
-            }
+            NumberOf::Asked => self.write_tag_number(&self.erase_rendered(value, ty)?)?,
             NumberOf::Optional(absence, inner, present) => {
                 let absent = absent_number(*absence);
                 if **present == NumberOf::Itself {
@@ -708,14 +741,14 @@ impl FunctionEmitter<'_> {
     }
 
     /// The number of the erased `value`, by its tag.
-    fn write_tag_number(&self, is_js: bool, value: &RustExpr) -> Result<RustExpr, EmitError> {
-        Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-            "match {} {{ {}SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }}, SmeltUnknown::String(smelt_value) => {}, SmeltUnknown::Bool(smelt_value) => if smelt_value {{ 1.0 }} else {{ 0.0 }}, {}SmeltUnknown::Null => 0.0, SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}",
-            value.delimited(),
-            self.boxed_primitive_arm(TagReading::Number),
-            string_to_number_call(&RustExpr::path("smelt_value"), is_js).delimited(),
-            self.optional_tag_arms(TagReading::Number),
-        ))))
+    fn write_tag_number(&self, value: &RustExpr) -> Result<RustExpr, EmitError> {
+        Ok(RustExpr::chain(self.carrier_format(
+            self.carrier()?,
+            format_args!(
+                "smelt_unknown_to_number({})",
+                value.borrowed_value().delimited()
+            ),
+        )))
     }
 }
 

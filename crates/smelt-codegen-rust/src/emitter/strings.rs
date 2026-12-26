@@ -1218,6 +1218,17 @@ impl FunctionEmitter<'_> {
             Some(Type::String | Type::PyStr) => {
                 return Ok(Some("smelt_union_arm.clone()".to_owned()));
             }
+            // The text of a `T` is that of its erased copy.
+            Some(Type::TypeParam { .. }) => {
+                let copy =
+                    self.erase_rendered(&RustExpr::path("smelt_union_arm").cloned_value(), member)?;
+                let text = self.js_string_coercion_match_expr(
+                    &copy,
+                    self.absent_spelling(),
+                    self.indexes_utf16(),
+                )?;
+                return Ok(Some(text.into_string()));
+            }
             Some(Type::Bool | Type::BigInt) => "smelt_union_arm.to_string()".to_owned(),
             Some(Type::Int | Type::FixedInt(_)) => {
                 format!("{number_to_string}(*smelt_union_arm as f64)")
