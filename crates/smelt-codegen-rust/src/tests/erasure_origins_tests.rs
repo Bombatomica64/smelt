@@ -285,6 +285,45 @@ fn a_chain_of_callers_is_one_origin() {
     );
 }
 
+/// A bounded type parameter is erased for the erased argument one call passes:
+/// what is behind it is that argument, however far it was handed on.
+#[test]
+fn a_parameter_erased_by_its_caller_has_the_loss_of_the_argument() {
+    let program = typescript(
+        "function inner<T extends object>(value: T): T {\n  return value;\n}\n\
+         function middle<T extends object>(value: T): T {\n  return inner(value);\n}\n\
+         export function outer(text: string): boolean {\n  return middle(JSON.parse(text)) === null;\n}\n",
+    );
+    let view = program.traced();
+    for owner in ["inner", "middle"] {
+        assert_eq!(
+            lost(&program, origin(&view, UseKind::Value, (owner, "value"))),
+            (
+                LossStage::Source,
+                "external-type",
+                "middle(JSON.parse(text))"
+            ),
+            "{owner}"
+        );
+    }
+    assert_eq!(view.origins.len(), 1, "{:#?}", view.origins);
+
+    // Python's frontend makes a function for the call instead.
+    let program = python(
+        "from typing import Any, Hashable, TypeVar\n\nT = TypeVar(\"T\", bound=Hashable)\n\n\n\
+         def inner(value: T) -> T:\n    return value\n\n\n\
+         def outer(value: Any) -> bool:\n    return inner(value) is None\n",
+    );
+    let view = program.traced();
+    for owner in ["outer", "inner$any"] {
+        assert_eq!(
+            lost(&program, origin(&view, UseKind::Value, (owner, "value"))),
+            (LossStage::Source, "explicit-any", "Any"),
+            "{owner}"
+        );
+    }
+}
+
 /// The call that reaches an implementation is what makes its loss a cause of
 /// the caller. When it is gone, so are the uses behind it.
 #[test]

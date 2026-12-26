@@ -279,8 +279,8 @@ fn a_program_of_both_languages_is_traced_whole() -> TestResult {
 fn a_comparison_tells_a_gain_from_a_use_that_has_another_cause_now() -> TestResult {
     let program = |line: &str, value: &str| {
         format!(
-            "{line}export function use(value: {value}, other: any): boolean {{\n  \
-             const both = other ? value : other;\n  return both === value;\n}}\n"
+            "{line}export function use(value: {value}, text: string): boolean {{\n  \
+             const both = text ? value : JSON.parse(text);\n  return both === value;\n}}\n"
         )
     };
     let project = project(&[("a.ts", &program("", "unknown"))])?;
@@ -315,7 +315,7 @@ fn a_comparison_tells_a_gain_from_a_use_that_has_another_cause_now() -> TestResu
     let moved = at(&changed, "/moved/0");
     same(
         &serde_json::json!([at(moved, "/from/reason"), at(moved, "/to/reason")]),
-        &serde_json::json!(["source-unknown", "explicit-any"]),
+        &serde_json::json!(["source-unknown", "external-type"]),
     )
 }
 

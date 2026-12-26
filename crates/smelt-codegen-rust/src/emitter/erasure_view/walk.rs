@@ -825,8 +825,11 @@ impl<'run> Walk<'run> {
                 return Expansion::Lost(origin);
             }
             // A literal, a closure or an empty collection has the type of the
-            // place it is made for.
-            let made_for = self.consumers.get(&(owner, local));
+            // place it is made for. What a call gives has its own.
+            let is_called = definitions
+                .iter()
+                .any(|definition| matches!(definition, Definition::Call(..)));
+            let made_for = self.consumers.get(&(owner, local)).filter(|_| !is_called);
             sources = made_for.map_or_default(|handed| self.erased(handed.iter().copied()));
         }
         let otherwise = if defined_by_erased {
@@ -1075,13 +1078,32 @@ impl<'run> Walk<'run> {
         {
             return Expansion::Lost(origin);
         }
-        // A callback without annotations has the types its consumer gives it.
+        let otherwise = self.lost_at_signature(owner, slot, "a parameter");
         let handed = match owner {
+            // A callback without annotations has the types its consumer gives it.
             BodyOwner::Closure(id) => self.consumers_of(id),
+            // A function made for the types of one call has those of its
+            // arguments, whatever its source declares.
+            BodyOwner::Function(id) if !self.is_explained(otherwise) => self.passed_to(id, slot),
             BodyOwner::Function(_) => Vec::new(),
         };
-        let otherwise = self.lost_at_signature(owner, slot, "a parameter");
         Self::from_or(handed, otherwise)
+    }
+
+    /// The erased places the calls of `function` pass for its parameter `slot`.
+    fn passed_to(&self, function: FuncId, slot: Slot) -> Vec<Slot> {
+        let position = self.slots.mir.function(function).and_then(|callee| {
+            let is_slot =
+                |param: &LocalId| Slot::Local(BodyOwner::Function(function), *param) == slot;
+            callee.params.iter().position(is_slot)
+        });
+        self.callers
+            .get(&function)
+            .into_iter()
+            .flatten()
+            .filter_map(|(owner, args)| Some((*owner, args.get(position?)?)))
+            .flat_map(|(owner, argument)| self.sources_of(owner, argument))
+            .collect()
     }
 
     /// The origin of an erased parameter or result nothing declares erased.
@@ -1128,6 +1150,7 @@ impl<'run> Walk<'run> {
                 ErasureReason::TypeLevel,
                 "a rest parameter typed by a type parameter",
             ),
+            Slot::Local(..) if self.records.annotated_part(span).is_some() => return None,
             Slot::Local(..) if self.records.parameter_rest(span).is_none() => (
                 ErasureReason::MissingAnnotation,
                 "a parameter without a declared type",
