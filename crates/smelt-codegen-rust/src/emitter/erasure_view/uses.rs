@@ -387,10 +387,6 @@ impl<'run> Inventory<'run> {
     ) {
         match statement {
             Statement::Assign { dest, value } => match value {
-                Rvalue::Use(operand) => found.push(Handoff {
-                    operand,
-                    slot: Slot::Local(owner, *dest),
-                }),
                 Rvalue::Struct { class, fields } => {
                     found.extend(fields.iter().map(|(field, operand)| Handoff {
                         operand,
@@ -401,19 +397,17 @@ impl<'run> Inventory<'run> {
                     operand: set,
                     slot: Slot::Global(*global),
                 }),
-                _ => {}
+                other => found.extend(kept_operand(other).map(|operand| Handoff {
+                    operand,
+                    slot: Slot::Local(owner, *dest),
+                })),
             },
-            Statement::AssignPlace {
-                place,
-                value: Rvalue::Use(operand),
-            } => {
-                if let Some(slot) = self.walk.stored_slot(owner, place) {
-                    found.push(Handoff { operand, slot });
-                }
-            }
-            Statement::AssignPlace { .. }
-            | Statement::DictEntryUpdate { .. }
-            | Statement::StorageLive(_) => {}
+            Statement::AssignPlace { place, value } => found.extend(
+                kept_operand(value)
+                    .zip(self.walk.stored_slot(owner, place))
+                    .map(|(operand, slot)| Handoff { operand, slot }),
+            ),
+            Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => {}
         }
     }
 
@@ -443,6 +437,14 @@ impl<'run> Inventory<'run> {
                     slot: Slot::Local(BodyOwner::Function(*function), *param),
                 }));
             }
+            Terminator::Call {
+                callee: Callee::Op(value, _),
+                dest,
+                ..
+            } => found.extend(kept_operand(value).map(|operand| Handoff {
+                operand,
+                slot: Slot::Local(owner, *dest),
+            })),
             Terminator::Call { .. }
             | Terminator::Goto(_)
             | Terminator::Await { .. }
@@ -556,5 +558,20 @@ impl<'run> Inventory<'run> {
             let file = self.walk.slots.file_of(span);
             self.slot(&file, UseKind::Slot, slot);
         }
+    }
+}
+
+/// The value an operation keeps as it is, at another type at most.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "recognises the operations that only convert; every other one computes"
+)]
+const fn kept_operand(value: &Rvalue) -> Option<&Operand> {
+    match value {
+        Rvalue::Use(operand)
+        | Rvalue::UnknownCast { value: operand, .. }
+        | Rvalue::BoxPrimitive { value: operand }
+        | Rvalue::PyValueRead { value: operand, .. } => Some(operand),
+        _ => None,
     }
 }

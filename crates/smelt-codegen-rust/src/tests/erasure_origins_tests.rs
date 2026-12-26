@@ -111,8 +111,8 @@ fn lost<'text>(
 fn a_type_lost_before_hir_is_traced_to_its_declaration() {
     let program = typescript(
         "type Swap<T> = T extends string ? number : string;\n\
-         declare function swap<T>(value: T): Swap<T>;\n\
-         export function use(): string {\n  const swapped = swap('a');\n  return String(swapped);\n}\n",
+         function swap<T>(value: T, made: Swap<T>): Swap<T> {\n  return made;\n}\n\
+         export function use(text: string): string {\n  const swapped = swap(text, 1);\n  return String(swapped);\n}\n",
     );
     let view = program.traced();
     let found = origin(&view, UseKind::Value, ("use", "swapped"));
@@ -306,8 +306,8 @@ fn an_implementation_no_longer_reached_leaves_no_use() {
 #[test]
 fn a_second_loss_behind_a_use_is_named() {
     let program = typescript(
-        "export function use(a: unknown, b: any, flag: boolean) {\n  \
-         const both = flag ? a : b;\n  const one = flag ? a : a;\n  return [both, one];\n}\n",
+        "export function use(a: unknown, text: string, flag: boolean) {\n  \
+         const both = flag ? a : JSON.parse(text);\n  const one = flag ? a : a;\n  return [both, one];\n}\n",
     );
     let view = program.traced();
     let both = uses(&view, UseKind::Value, ("use", "both"));
@@ -318,7 +318,7 @@ fn a_second_loss_behind_a_use_is_named() {
     let mut causes = vec![spelled(found.origin)];
     causes.extend(found.also.map(spelled));
     causes.sort_unstable();
-    assert_eq!(causes, ["any", "unknown"], "{found:#?}");
+    assert_eq!(causes, ["JSON.parse(text)", "unknown"], "{found:#?}");
     let one = uses(&view, UseKind::Value, ("use", "one"));
     assert!(one.iter().all(|found| found.also.is_none()), "{one:#?}");
 }
