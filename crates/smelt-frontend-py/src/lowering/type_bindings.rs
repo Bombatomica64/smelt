@@ -286,6 +286,15 @@ impl ModuleBuilder<'_> {
                 }
                 self.collect_type_evidence(declared_fn.return_ty, supplied_fn.return_ty, position, instantiation);
             }
+            // A value that no arm without parameters takes is of the one arm
+            // of its kind: a function given for `str | Callable[[T], bool]`.
+            (Type::Union(arms), _) if !matches!(supplied_ty, Type::Union(_)) && !arms.contains(&supplied) => {
+                let is_of_kind = |arm: &&TypeId| self.ctx.krate.types.get(**arm).is_some_and(|ty| std::mem::discriminant(ty) == std::mem::discriminant(&supplied_ty));
+                let mut alike = arms.iter().filter(is_of_kind).copied();
+                if let (Some(arm), None) = (alike.next(), alike.next()) {
+                    self.collect_type_evidence(arm, supplied, position, instantiation);
+                }
+            }
             // An instance can store what a parameter of its class types, as a
             // list can.
             (Type::Class { name, args }, Type::Class { .. }) => {

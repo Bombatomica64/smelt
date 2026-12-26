@@ -689,7 +689,9 @@ impl<'ctx> ModuleBuilder<'ctx> {
         let implemented = described.as_ref().unwrap_or(run);
         let memoized = self.memoized_module(implemented)?;
         let moved = with_nested_generics_moved(memoized.as_ref().unwrap_or(implemented));
-        let undecorated = moved.as_ref().or(memoized.as_ref()).unwrap_or(implemented);
+        let named = moved.as_ref().or(memoized.as_ref()).unwrap_or(implemented);
+        let protocols = self.with_polymorphic_protocols_written(named);
+        let undecorated = protocols.as_ref().unwrap_or(named);
         self.collect_imported_definitions(parsed);
         let unpacked = self.with_tuple_classes_written(undecorated);
         let itemized = unpacked.as_ref().unwrap_or(undecorated);
@@ -1028,6 +1030,7 @@ include!("lowering/argument_instances.rs");
 include!("lowering/method_instances.rs");
 // Protocols that say how a function is called.
 include!("lowering/callable_protocols.rs");
+include!("lowering/polymorphic_protocols.rs");
 // Functions and methods with `@overload` signatures.
 include!("lowering/overloads.rs");
 include!("lowering/decorated_functions.rs");

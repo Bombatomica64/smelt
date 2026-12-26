@@ -215,3 +215,28 @@ fn param_spec_arguments_by_name() -> TestResult {
         format!("a class lost its type parameters:\n{program}"),
     )
 }
+
+/// Behaviour, against `CPython`: a function generic on its own, returned,
+/// stored, listed and passed as a protocol whose `__call__` is generic.
+/// Types: the protocol holds the function, and each call has a type of its own.
+#[test]
+fn protocols_of_generic_functions() -> TestResult {
+    verified_program("returned_generic_function")?;
+    let program = verified_program("protocols_of_generic_functions")?;
+    ensure(
+        program.contains("fn pick(is_loud: bool) -> Same") && program.contains("struct Tagged<K"),
+        format!("a protocol lost its type in:\n{program}"),
+    )
+}
+
+/// Behaviour, against `CPython`: a function given for a union of a callable, a
+/// lambda given to a class, and a function of a constrained type variable given
+/// as a value.
+#[test]
+fn functions_at_declared_types() -> TestResult {
+    let program = verified_program("functions_at_declared_types")?;
+    ensure(
+        program.contains("struct Rule<T") && program.contains("struct Source<T"),
+        format!("a class lost its type parameter in:\n{program}"),
+    )
+}

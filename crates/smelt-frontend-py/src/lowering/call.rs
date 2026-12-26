@@ -193,6 +193,12 @@ impl ModuleBuilder<'_> {
     /// variable, a call of a class constructor, or a field of one of those.
     /// `None` for any other expression, whose type only lowering it tells.
     fn static_receiver_type(&mut self, receiver: &Expr, body: &Body) -> Option<TypeId> {
+        // A test may have proved more of a module variable or an attribute.
+        if let Some(key @ (NarrowKey::Global(_) | NarrowKey::Field(..) | NarrowKey::GlobalField(..))) = self.narrowing_key(receiver)
+            && let Some(proved) = self.scope.narrowed.get(key)
+        {
+            return Some(proved);
+        }
         match receiver {
             Expr::Name(name) => {
                 if let Some(&local) = self.scope.locals.get(name.id.as_str()) {
@@ -751,8 +757,14 @@ impl ModuleBuilder<'_> {
             found.params.iter().any(|param| self.mentions_unbound(param.ty, &open))
         });
         if call.arguments.keywords.is_empty() && !is_generic {
-            let mut args = call.arguments.args.iter().map(|arg| self.expression(arg, body)).collect::<Result<Vec<_>, _>>()?;
-            for (arg, param) in args.iter_mut().zip(self.parameter_types(callee)) {
+            let types = self.parameter_types(callee);
+            let mut args = Vec::with_capacity(call.arguments.args.len());
+            for (position, arg) in call.arguments.args.iter().enumerate() {
+                // A function has no type of its own that says what it takes.
+                let slot = types.get(position).copied().filter(|ty| self.takes_functions(*ty));
+                args.push(self.expression_with_hint(arg, body, slot)?);
+            }
+            for (arg, param) in args.iter_mut().zip(types) {
                 let held = self.at_class_bound(*arg, param, body);
                 *arg = self.float_at_slot(held, param, body)?;
             }

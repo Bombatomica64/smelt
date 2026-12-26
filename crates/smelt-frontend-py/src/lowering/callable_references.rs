@@ -41,6 +41,13 @@ impl ModuleBuilder<'_> {
                     let passed = binding.positional.iter().cloned().chain(params.iter().cloned()).chain(keywords).collect::<Vec<_>>();
                     return Self::reference_lambda(&format!("lambda {list}: {}({})", binding.callee, passed.join(", ")), name.range, None);
                 }
+                if self.may_be_copied(spelled) {
+                    // One that lowers per call has no value of its own.
+                    self.lower_queued_body(spelled);
+                    if self.needs_copies(spelled) {
+                        return Self::reference_lambda(&format!("lambda {list}: {spelled}({list})"), name.range, None);
+                    }
+                }
                 let takes = match self.items.get(spelled).map(|item| self.item_ref(*item)) {
                     Some(Item::Class(class)) => {
                         let constructor = class.constructor;

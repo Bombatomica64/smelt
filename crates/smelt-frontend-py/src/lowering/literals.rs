@@ -292,6 +292,11 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         self.note_operand_names(expr);
         self.note_none_use(expr);
+        if let Some(slot) = type_hint
+            && let Some(wrapper) = self.polymorphic_wrapper(expr, slot, body)
+        {
+            return self.call_expression_with_hint(&wrapper, body, type_hint);
+        }
         if matches!(expr, Expr::Name(_) | Expr::Attribute(_) | Expr::Call(_))
             && let Some(slot) = type_hint
             && let Some(arity) = self.callable_type(slot).map(|callable| callable.params.len())
@@ -737,7 +742,7 @@ impl ModuleBuilder<'_> {
             item,
             Expr::List(_) | Expr::Set(_) | Expr::Tuple(_) | Expr::Dict(_) | Expr::ListComp(_) | Expr::SetComp(_) | Expr::DictComp(_)
         );
-        let calls = slot.is_some_and(|wanted| self.callable_type(wanted).is_some());
+        let calls = slot.is_some_and(|wanted| self.takes_functions(wanted));
         let value = if displays {
             self.callable_operand(item, body, slot)?
         } else {
@@ -2596,6 +2601,7 @@ impl ModuleBuilder<'_> {
         } else {
             (left, right)
         };
+        self.require_one_function([left, right], span, body)?;
         let held_pair = self.tuples_compared(op, pair, body)?;
         self.special_methods_ran(&[held_pair.0, held_pair.1], comparison_methods(op), body);
         let orders = matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE);
