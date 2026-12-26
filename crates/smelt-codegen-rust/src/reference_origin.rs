@@ -66,6 +66,7 @@
     reason = "crate-visible helpers are shared with the prelude emitter and the emitter shards"
 )]
 
+use crate::class_polymorphism::SubclassOrigin;
 use crate::rust::RustExpr;
 
 /// Stamp `handle` (an expression yielding the typed reference handle) as the
@@ -91,7 +92,7 @@ pub(crate) fn with_origin_expr(object_ctor: &str, handle: &str) -> RustExpr {
 pub(crate) fn restore_subclass_or_rebuild_expr(
     record: &RustExpr,
     rebuild: &RustExpr,
-    subclass_origins: &[(String, String)],
+    subclass_origins: &[SubclassOrigin],
     adopt: bool,
 ) -> RustExpr {
     let view = record.parenthesized_if_needed();
@@ -103,10 +104,22 @@ pub(crate) fn restore_subclass_or_rebuild_expr(
     } else {
         fresh.to_owned()
     };
-    for (subclass, upcast) in subclass_origins.iter().rev() {
-        fallback = format!(
-            "match {view}.smelt_origin::<{subclass}>() {{ Some(smelt_subclass_origin) => {upcast}, None => {fallback} }}"
-        );
+    for SubclassOrigin {
+        handle: subclass,
+        upcast,
+        is_checked,
+    } in subclass_origins.iter().rev()
+    {
+        let origin = format!("{view}.smelt_origin::<{subclass}>()");
+        fallback = if *is_checked {
+            format!(
+                "match {origin}.and_then(|smelt_subclass_origin| (&{upcast} as &dyn ::std::any::Any).downcast_ref().cloned()) {{ Some(smelt_kept) => smelt_kept, None => {fallback} }}"
+            )
+        } else {
+            format!(
+                "match {origin} {{ Some(smelt_subclass_origin) => {upcast}, None => {fallback} }}"
+            )
+        };
     }
     RustExpr::atom(format!(
         "match {view}.smelt_origin() {{ Some(smelt_origin) => smelt_origin, None => {fallback} }}"
@@ -281,7 +294,7 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
     impl_generics: &str,
     type_args: &str,
     fields: &[smelt_mir::MirField],
-    subclass_origins: &[(String, String)],
+    subclass_origins: &[SubclassOrigin],
     live: bool,
     view_accessors: Option<
         &std::collections::HashMap<smelt_hir::Symbol, crate::structural_views::AccessorNames>,
@@ -459,10 +472,10 @@ pub(crate) fn emit_reference_from_smelt_unknown_impl(
                 fn_writer.line("if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }");
                 // A polymorphic handle also takes back an erased instance of a
                 // subclass, as the same object (`crate::class_polymorphism`).
-                for (subclass, upcast) in subclass_origins {
+                for SubclassOrigin { handle: subclass, upcast, is_checked } in subclass_origins {
                     // A generic view target is recovered at arguments only the
                     // running program knows (`crate::structural_views`).
-                    let answer = if view_accessors.is_some() && !type_args.is_empty() {
+                    let answer = if *is_checked || (view_accessors.is_some() && !type_args.is_empty()) {
                         format!("let smelt_view: Box<dyn ::std::any::Any> = Box::new({upcast}); if let Ok(smelt_view) = smelt_view.downcast::<Self>() {{ return *smelt_view; }}")
                     } else {
                         format!("return {upcast};")

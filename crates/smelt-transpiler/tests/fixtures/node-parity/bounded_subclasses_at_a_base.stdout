@@ -1,0 +1,21 @@
+kennel rex
+tag 4
+rex x
+kennel rex
+kennel rex
+tag 4
+tag 4
+rex x 3 3
+kennel rex
+rex 4 true
+kennel rex
+rex true false
+4
+Kennel {
+  items: [
+    Dog { name: 'rex' },
+    Dog { name: 'ann' },
+    Dog { name: 'rex' },
+    Dog { name: 'bob' }
+  ]
+} Stack { items: [] } Stack { items: [ 3 ] }

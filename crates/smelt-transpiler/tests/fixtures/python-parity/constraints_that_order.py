@@ -98,3 +98,13 @@ number = number + 5
 print(number, kept(True) + 1)
 print(least(True, 2.5), least(1, 0.5), least(2, True))
 print(joined([1.5], 2)[1] + 0.25, joined([1], True))
+
+
+def smallest[N: (int, float)](items: list[N], start: N) -> N:
+    for item in items:
+        if item < start:
+            start = item
+    return start
+
+
+print(smallest([3, 1], 2), smallest([2.5], 9.5), smallest([], 4))

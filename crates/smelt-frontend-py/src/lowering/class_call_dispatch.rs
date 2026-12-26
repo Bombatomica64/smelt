@@ -165,20 +165,48 @@ impl ModuleBuilder<'_> {
     /// `class` with its copies of the class methods it inherits from classes of
     /// this module, or `None` when it has none. Those of another module's are
     /// lowered with that one's names (`written_names.rs`).
-    fn with_class_method_copies(&self, class: &StmtClassDef, class_name: &str) -> Option<StmtClassDef> {
-        let copied = self.program_classes.copied_methods(class_name).into_iter().filter(|(giver, _)| self.defines_class(giver)).collect::<Vec<_>>();
+    fn with_class_method_copies(&mut self, class: &StmtClassDef, class_name: &str, class_ty: TypeId) -> Option<StmtClassDef> {
+        let program = std::rc::Rc::clone(&self.program_classes);
+        let copied = program.copied_methods(class_name).into_iter().filter(|(giver, _)| self.defines_class(giver)).collect::<Vec<_>>();
         if copied.is_empty() {
             return None;
         }
         let mut extended = class.clone();
-        for (index, (_, function)) in copied.into_iter().enumerate() {
-            let mut copy = function.clone();
+        for (index, (giver, function)) in copied.into_iter().enumerate() {
+            let mut copy = self.at_arguments_of(class_ty, giver, function);
             // Methods are told apart by where they start.
             let back = ruff_text_size::TextSize::try_from(index.saturating_add(1)).unwrap_or_default();
             copy.range = TextRange::empty(class.range.end().checked_sub(back).unwrap_or_default());
             extended.body.push(Stmt::FunctionDef(copy));
         }
         Some(extended)
+    }
+
+    /// `function`, which the class `giver` writes, with that class's type
+    /// parameters what the class `class_ty` below it gives them: `cls([x])` in
+    /// `of(cls, x: T)` of `Seq[T]` takes an `int` in a `Nums(Seq[int])`.
+    fn at_arguments_of(&mut self, class_ty: TypeId, giver: &str, function: &StmtFunctionDef) -> StmtFunctionDef {
+        let copy = function.clone();
+        let above = self.intern_name(bare_class_name(giver));
+        let arguments = self.arguments_at(class_ty, above).unwrap_or_default();
+        let params = self.class_params(above);
+        let mut fixed = Vec::new();
+        for (param, argument) in params.into_iter().zip(arguments) {
+            let is_itself = matches!(self.ctx.krate.types.get(argument), Some(Type::TypeParam { name }) if *name == param);
+            if let Some(spelled) = self.ctx.krate.symbols.get(param).filter(|_| !is_itself) {
+                fixed.push((spelled.to_owned(), self.type_named(argument)));
+            }
+        }
+        if !fixed.is_empty() {
+            let types = fixed.iter().map(|(param, ty)| (param.as_str(), ty.clone())).collect();
+            let substituted = InstanceNames { function: function.name.as_str(), spec: None, pack: Vec::new(), types, packed: HashSet::new(), range: function.range };
+            let mut stmt = Stmt::FunctionDef(copy);
+            // `-> "Seq[T]"` names the parameter too.
+            ruff_python_ast::visitor::transformer::Transformer::visit_stmt(&QuotedAnnotations, &mut stmt);
+            ruff_python_ast::visitor::transformer::Transformer::visit_stmt(&substituted, &mut stmt);
+            return stmt.function_def_stmt().unwrap_or_else(|| function.clone());
+        }
+        copy
     }
 
     /// `CPython`'s message for constructing `class` with the arguments of
@@ -286,6 +314,10 @@ impl ModuleBuilder<'_> {
     /// Give each of `calls`, reserved above, its parameters and its body, now
     /// that the function it calls has its own.
     fn finish_class_calls(&mut self, calls: &[(ItemId, ItemId)], class_ty: TypeId, span: Span) {
+        let own_params = match self.ctx.krate.types.get(class_ty) {
+            Some(&Type::Class { name, .. }) => self.class_params(name),
+            _ => Vec::new(),
+        };
         for &(item, called) in calls {
             let Item::Function(found) = self.item_ref(called) else {
                 continue;
@@ -317,7 +349,8 @@ impl ModuleBuilder<'_> {
                 method.params = params;
                 method.required_params = function.required_params;
                 method.return_ty = function.return_ty;
-                method.type_params = function.type_params;
+                // Through an instance, a parameter of the class is the instance's.
+                method.type_params = function.type_params.into_iter().filter(|param| !own_params.contains(&param.name)).collect();
                 method.body = Some(body_id);
             }
         }

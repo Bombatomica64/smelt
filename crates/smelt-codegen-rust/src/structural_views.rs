@@ -2497,7 +2497,7 @@ pub(crate) fn implementor_origins(
     mir: &Mir,
     context: &crate::emitter::EmitContext,
     target: Symbol,
-) -> Result<Vec<(String, String)>, crate::EmitError> {
+) -> Result<Vec<crate::class_polymorphism::SubclassOrigin>, crate::EmitError> {
     let views = context.structural_views();
     let mut origins = Vec::new();
     for implementor in views.implementors(target) {
@@ -2505,14 +2505,18 @@ pub(crate) fn implementor_origins(
             continue;
         }
         let handle = context.names().type_name(*implementor)?.as_str().to_owned();
-        let view = upcast_handle_expr(
+        let upcast = upcast_handle_expr(
             context,
             *implementor,
             target,
             &instance_args_text(mir, context, *implementor, target)?,
             crate::class_polymorphism::SUBCLASS_ORIGIN_BINDER,
         )?;
-        origins.push((handle, view));
+        origins.push(crate::class_polymorphism::SubclassOrigin {
+            handle,
+            upcast,
+            is_checked: false,
+        });
     }
     Ok(origins)
 }

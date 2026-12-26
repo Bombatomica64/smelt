@@ -428,6 +428,8 @@ impl ModuleBuilder<'_> {
             this.call_post_init((class_sym, self_local), (members, &values), span, &mut fn_body)?;
             Ok::<_, SmeltError>((fn_body, params))
         })?;
+        let taken = |argument: MemberArgument| members.iter().filter(move |member| member.argument == argument);
+        let required = taken(MemberArgument::Positional).chain(taken(MemberArgument::Keyword)).take_while(|member| matches!(member.default, MemberDefault::Required)).count();
         let body_id = self.ctx.krate.push_body(fn_body);
         let init_sym = self.intern_name("__init__");
         let owner = if method_init { FunctionOwner::ClassMethod { class: class_sym, method: init_sym } } else { FunctionOwner::Constructor { class: class_sym } };
@@ -438,7 +440,7 @@ impl ModuleBuilder<'_> {
             type_params: Vec::new(),
             params,
             rest: None,
-            required_params: None,
+            required_params: Some(required.saturating_add(usize::from(method_init))),
             length: None,
             return_ty: none_ty,
             is_async: false,

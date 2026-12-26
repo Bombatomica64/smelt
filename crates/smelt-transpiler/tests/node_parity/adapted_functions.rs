@@ -93,6 +93,7 @@ fn callbacks_at_the_callee_type() -> TestResult {
     let program = verified_program("callbacks_at_the_callee_type", &[])?;
     for name in [
         "end_a",
+        "end_c",
         "end_default",
         "end_many",
         "end_maybe",
@@ -104,4 +105,35 @@ fn callbacks_at_the_callee_type() -> TestResult {
         )?;
     }
     Ok(())
+}
+
+/// Behaviour, against Node: a recursion that calls a generic function at a type
+/// built from its own parameter ends, as it does in JavaScript.
+///
+/// Types: such a parameter is erased, and one the recursion passes on as it is
+/// stays generic.
+#[test]
+fn growing_recursions() -> TestResult {
+    let program = verified_program("growing_recursions", &[])?;
+    ensure(
+        program.contains("fn last<T") && !program.contains("fn depth<"),
+        format!("wrong type parameters in:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a callback whose parameter is of the bound and
+/// whose result is of a class under it, and one of that class alone.
+#[test]
+fn callbacks_of_a_bounded_parameter() -> TestResult {
+    verify_node_parity("callbacks_of_a_bounded_parameter")
+}
+
+/// Behaviour, against Node: `class Kennel<D extends Dog> extends Stack<D>` held
+/// at a `Stack<T>`, erased, taken back and printed is the same `Kennel`.
+///
+/// Rule: where the class above is named at a parameter without the bound, such a
+/// subclass is named at the types the program gives it.
+#[test]
+fn bounded_subclasses_at_a_base() -> TestResult {
+    verified_program("bounded_subclasses_at_a_base", &[]).map(drop)
 }

@@ -41,6 +41,13 @@ impl ModuleBuilder<'_> {
                     let passed = binding.positional.iter().cloned().chain(params.iter().cloned()).chain(keywords).collect::<Vec<_>>();
                     return Self::reference_lambda(&format!("lambda {list}: {}({})", binding.callee, passed.join(", ")), name.range, None);
                 }
+                if self.may_be_copied(spelled) {
+                    // One that lowers per call has no value of its own.
+                    self.lower_queued_body(spelled);
+                    if self.needs_copies(spelled) {
+                        return Self::reference_lambda(&format!("lambda {list}: {spelled}({list})"), name.range, None);
+                    }
+                }
                 let takes = match self.items.get(spelled).map(|item| self.item_ref(*item)) {
                     Some(Item::Class(class)) => {
                         let constructor = class.constructor;
@@ -298,7 +305,12 @@ impl ModuleBuilder<'_> {
     /// Evaluate `value` in `block` and make it the local that holds the result.
     /// The name of the local and its type.
     fn hold_value(&mut self, value: &mut Expr, block: smelt_hir::BlockId, body: &mut Body) -> Result<(String, TypeId), SmeltError> {
-        let held = self.expression(value, body)?;
+        self.hold_typed(value, None, block, body)
+    }
+
+    /// [`Self::hold_value`] of a value that goes in a slot of type `type_hint`.
+    fn hold_typed(&mut self, value: &mut Expr, type_hint: Option<TypeId>, block: smelt_hir::BlockId, body: &mut Body) -> Result<(String, TypeId), SmeltError> {
+        let held = self.expression_with_hint(value, body, type_hint)?;
         let (ty, span) = (Self::expr_ty(body, held), Self::expr_span(body, held));
         let local = body.push_local(LocalDecl { name: None, ty, mutable: false, span });
         let pat = body.push_pattern(HirPattern::Binding(local));

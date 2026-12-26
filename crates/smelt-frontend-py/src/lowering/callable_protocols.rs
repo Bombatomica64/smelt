@@ -9,8 +9,16 @@
 // parameters are called and which may be left out. It is an alias of the
 // function's type; a parameter of that type is called with what else it says.
 
-/// The `__call__` of `class`, when it is a protocol with no other member.
+/// The `__call__` of `class` that is one function's type, when it is a protocol
+/// with no other member.
 fn callable_protocol_method(class: &StmtClassDef) -> Option<&StmtFunctionDef> {
+    // A method generic on its own is called at a type of its own each time
+    // (`lowering/polymorphic_protocols.rs`).
+    lone_call_method(class).filter(|method| method.type_params.is_none())
+}
+
+/// The `__call__` of `class`, when it is a protocol with no other member.
+fn lone_call_method(class: &StmtClassDef) -> Option<&StmtFunctionDef> {
     let bases = class.arguments.as_ref()?.args.iter().map(|base| expr_type_name(ruff_python_ast::helpers::map_subscript(base))).collect::<Vec<_>>();
     if !bases.contains(&Some("Protocol")) || !bases.iter().all(|base| matches!(base, Some("Protocol" | "Generic"))) {
         return None;
@@ -19,8 +27,7 @@ fn callable_protocol_method(class: &StmtClassDef) -> Option<&StmtFunctionDef> {
     let (Some(Stmt::FunctionDef(method)), None) = (members.next(), members.next()) else {
         return None;
     };
-    // A method generic on its own is called at a type of its own each time.
-    let is_plain = method.name.as_str() == "__call__" && method.decorator_list.is_empty() && method.type_params.is_none();
+    let is_plain = method.name.as_str() == "__call__" && method.decorator_list.is_empty();
     let names_itself = method.parameters.iter().filter_map(|param| param.annotation()).chain(method.returns.as_deref()).any(|annotation| mentions_one_of(annotation, [class.name.as_str()]));
     (is_plain && !names_itself).then_some(method)
 }
@@ -68,6 +75,36 @@ impl ModuleBuilder<'_> {
         }
         let result = self.nested_result(function)?;
         Ok((self.nested_type(&signature, &result), signature.callback))
+    }
+
+    /// Whether `function` is one with `*args` or `**kwargs` where `slot`, the
+    /// type of a protocol with them, is expected: it packs them as the calls of
+    /// the slot do. A `Callable[[list[int]], None]` passes a list as one item.
+    fn packs_as_described(&mut self, function: &Expr, slot: TypeId) -> bool {
+        let Expr::Name(name) = function else {
+            return false;
+        };
+        let spelled = name.id.as_str();
+        if !self.function_variadics.contains_key(spelled) || self.scope.locals.contains_key(spelled) {
+            return false;
+        }
+        let Some(Item::Function(item)) = self.items.get(spelled).map(|item| self.item_ref(*item)) else {
+            return false;
+        };
+        if !self.callable_type(slot).is_some_and(|wanted| wanted.params.iter().copied().eq(item.params.iter().map(|param| param.ty))) {
+            return false;
+        }
+        let packing = self.callable_protocols.iter().filter(|(_, callback)| callback.vararg.is_some() || callback.kwarg.is_some());
+        let described = packing.filter_map(|(protocol, _)| self.type_aliases.get(protocol)).map(|alias| (alias.ty, alias.params.clone())).collect::<Vec<_>>();
+        for (ty, params) in described {
+            let mut given = Instantiation::new(params);
+            self.collect_type_evidence(ty, slot, EvidencePosition::Lower, &mut given);
+            self.solve_type_evidence(&mut given);
+            if self.instantiate(ty, &given) == slot {
+                return true;
+            }
+        }
+        false
     }
 
     /// Call the parameter `name`, annotated `annotation`, as the protocol it is

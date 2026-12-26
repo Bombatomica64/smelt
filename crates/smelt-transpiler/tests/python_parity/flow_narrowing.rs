@@ -78,3 +78,19 @@ fn a_call_may_take_a_fact_back() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against `CPython`: a test of an attribute no longer holds after a
+/// method Python calls itself, which may store `None` there: `==`, `hash`,
+/// `str`, `len`, `in` and truth, of an instance and of a value of unknown type,
+/// `with`, and any of them later in a loop.
+#[test]
+fn a_special_method_may_take_a_fact_back() -> TestResult {
+    verified_program("facts_after_special_methods").map(drop)
+}
+
+/// A property, its setter, an operator and a function given to `sorted` or
+/// `map` may all store `None` to what a test proved present.
+#[test]
+fn a_property_may_take_a_fact_back() -> TestResult {
+    verified_program("facts_after_properties").map(drop)
+}

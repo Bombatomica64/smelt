@@ -1,0 +1,16 @@
+loud 1
+loud a
+loud [1, 2]
+2 A 1
+loud 4
+loud 4
+4 5 6
+None y 5
+True
+('a', 1) ('b', 2) 2
+loud 2.5
+[2.5, 2.5, 2.5] 3
+k
+6
+loud [1]
+[1, 2]

@@ -209,14 +209,7 @@ fn detection_inputs(sources: &[&ManifestSource]) -> Vec<ModuleInput> {
         .filter(|source| source_language(source.lang) == Some(HostLanguage::Python))
         .collect::<Vec<_>>();
     let names = crate::python::module_names(&python);
-    let decorators = crate::python::ProgramDecorators::read(python.iter().filter_map(|source| {
-        let is_package = source
-            .canonical
-            .file_stem()
-            .is_some_and(|stem| stem == "__init__");
-        let name = names.get(&source.path.display().to_string())?;
-        Some((name.clone(), is_package, source.source.as_str()))
-    }));
+    let decorators = crate::python::program_decorators(&python);
     sources
         .iter()
         .filter_map(|source| {

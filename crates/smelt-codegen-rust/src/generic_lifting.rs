@@ -841,7 +841,7 @@ fn bounded_type_param_liftable(
 
 /// Whether every occurrence of type parameter `name` in `ty` sits where a call
 /// site's argument type binds it structurally: `ty` is `name` itself, or a
-/// list, set, optional, tuple or dict (in its value) built from such
+/// list, set, optional, tuple, dict (in its value) or function built from such
 /// positions. See [`bind_type_param`].
 fn binds_through_containers(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
     if !generic_bindings::type_param_occurs(mir, ty, name) {
@@ -859,6 +859,9 @@ fn binds_through_containers(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
             !generic_bindings::type_param_occurs(mir, *key, name)
                 && binds_through_containers(mir, *value, name)
         }
+        Some(Type::Function(function)) => std::iter::once(&function.return_ty)
+            .chain(&function.params)
+            .all(|part| binds_through_containers(mir, *part, name)),
         _ => false,
     }
 }
@@ -918,6 +921,20 @@ fn bind_type_param(
             }),
         (Some(Type::Dict(_, param_value)), Some(Type::Dict(_, arg_value))) => {
             bind_type_param(mir, *param_value, *arg_value, name, bindings)
+        }
+        // A function is of one Rust type, so everywhere in it `T` is one type.
+        (Some(Type::Function(wanted)), Some(Type::Function(given)))
+            if wanted.params.len() == given.params.len() =>
+        {
+            let mut found = Vec::new();
+            let binds = std::iter::once((&wanted.return_ty, &given.return_ty))
+                .chain(wanted.params.iter().zip(&given.params))
+                .all(|(part, given_part)| {
+                    bind_type_param(mir, *part, *given_part, name, &mut found)
+                });
+            let is_one = found.windows(2).all(|pair| pair.first() == pair.last());
+            bindings.extend(found);
+            binds && is_one
         }
         _ => false,
     }
