@@ -662,7 +662,7 @@ impl ModuleBuilder<'_> {
             .unwrap_or(value))
     }
 
-    /// Lower `...items` as an argument of a call: a `Set` or a synchronous
+    /// Lower `...items` as an argument of a call: a `Set`, a string or a synchronous
     /// iterator (`f(...xs.values())`) as the list of what it yields, which is
     /// what the callee receives, and any other operand as it is.
     pub(in crate::lowering) fn spread_argument_value(
@@ -685,6 +685,7 @@ impl ModuleBuilder<'_> {
             self.ctx.krate.types.get(Self::expr_ty(body, value)),
             Some(
                 Type::Set(_)
+                    | Type::String
                     | Type::Generator {
                         is_async: false,
                         ..

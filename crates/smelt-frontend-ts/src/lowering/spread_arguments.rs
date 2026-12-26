@@ -178,13 +178,8 @@ impl ModuleBuilder<'_> {
             arguments.extend(after);
             return Ok(arguments);
         }
-        let operand_local =
-            if let Some(&ExprKind::Local(local)) = body.expr_at(operand).map(|expr| &expr.kind) {
-                local
-            } else {
-                let spread_name = self.intern_synthesized_name("__smelt_spread");
-                self.capture_bind_value(operand, operand_ty, spread_name, span, body)
-            };
+        let first = arguments.len();
+        let (operand_local, held) = self.held_spread_list(operand, span, body);
         let index_ty = self.ctx.krate.types.intern(Type::Int);
         for offset in 0..covered {
             if argument_list_at == Some(offset) {
@@ -222,8 +217,36 @@ impl ModuleBuilder<'_> {
                 span,
             })));
         }
+        if let Some(CallArg::Lowered(read)) = arguments.get_mut(first) {
+            *read = Self::block_value(held, *read, span, body);
+        }
         arguments.extend(after);
         Ok(arguments)
+    }
+
+    /// The local that holds the spread list `list`, and the block that binds
+    /// it.
+    ///
+    /// The list is read once per parameter and evaluated once, after the
+    /// arguments written before the spread: the caller puts the block where the
+    /// first read stands ([`Self::block_value`]). A list a local already holds
+    /// needs no binding, and leaves the block empty.
+    fn held_spread_list(
+        &mut self,
+        list: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> (smelt_hir::LocalId, smelt_hir::BlockId) {
+        let held = body.push_block(span);
+        if let Some(&ExprKind::Local(local)) = body.expr_at(list).map(|expr| &expr.kind) {
+            return (local, held);
+        }
+        let name = self.intern_synthesized_name("__smelt_spread");
+        let ty = Self::expr_ty(body, list);
+        let local = self.with_stmt_block(held, |this| {
+            this.capture_bind_value(list, ty, name, span, body)
+        });
+        (local, held)
     }
 
     /// The list or tuple under a type assertion, or `expr` itself.
@@ -519,6 +542,17 @@ impl ModuleBuilder<'_> {
         let operand = self.spread_argument_value(spread, body)?;
         let operand = Self::peel_assertion_of_list(operand, body, &self.ctx.krate.types);
         let operand = self.shared_tuple_elements(operand, spread.argument.span(), body);
+        Ok(self.tuple_arguments(operand, span, body))
+    }
+
+    /// The arguments a spread of `operand` contributes, when its type is a tuple
+    /// or an optional one ([`Self::spread_argument_elements`]).
+    fn tuple_arguments(
+        &mut self,
+        operand: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> Option<Vec<smelt_hir::ExprId>> {
         let operand_ty = Self::expr_ty(body, operand);
         let resolved = self.type_param_constraint_or_self(operand_ty);
         let (tuple_ty, optional) = match self.ctx.krate.types.get(resolved).cloned() {
@@ -534,10 +568,10 @@ impl ModuleBuilder<'_> {
             }
             // Not statically widthed: hand it back unexpanded rather than
             // rejecting it. See `CallArg::UnexpandedSpread`.
-            _ => return Ok(None),
+            _ => return None,
         };
         let Some(Type::Tuple(items)) = self.ctx.krate.types.get(tuple_ty).cloned() else {
-            return Ok(None);
+            return None;
         };
 
         let spread_name = self.intern_synthesized_name("__smelt_spread");
@@ -583,7 +617,7 @@ impl ModuleBuilder<'_> {
         if let Some(first) = expanded.first_mut() {
             *first = Self::block_value(held, *first, span, body);
         }
-        Ok(Some(expanded))
+        Some(expanded)
     }
 
     /// Emit `if (spread == null) throw new TypeError(..)` before an optional
@@ -646,7 +680,13 @@ impl ModuleBuilder<'_> {
         self.push_stmt_to_sink(body, stmt);
     }
 
-    /// Expand a JavaScript spread call into fixed function parameters plus rest.
+    /// The arguments of a call with a spread, for a callee with a rest
+    /// parameter: one value for each fixed parameter, then the rest list.
+    ///
+    /// Up to the first list, an argument stands at a position the source fixes
+    /// (a tuple's elements included). From there on the list's run-time length
+    /// decides: the fixed parameters still open read the list `[...xs, after..]`,
+    /// each `undefined` past its end, and the rest is what follows them.
     pub(in crate::lowering) fn spread_closure_call_arguments(
         &mut self,
         function: &FunctionType,
@@ -660,8 +700,6 @@ impl ModuleBuilder<'_> {
                 "spread closure calls require a rest-like list parameter",
             )
         })?;
-        let fixed_param_count = rest.index;
-        let mut args = Vec::new();
         // The list has the type the call resolves: `last(...items)` on the
         // caller's `T[]` is that list, not one of the callee's own parameter.
         let call_span = self.span(source_span.start, source_span.end);
@@ -669,143 +707,163 @@ impl ModuleBuilder<'_> {
             .resolved_at_call(rest.item_ty, call_span)
             .unwrap_or(rest.item_ty);
         let rest_ty = self.ctx.krate.types.intern(Type::List(item_ty));
-        let mut rest_items = Vec::new();
-        let mut rest_list = None;
-        let mut fixed_index = 0;
+        let mut args = Vec::with_capacity(rest.index.saturating_add(1));
+        let mut pieces = Vec::new();
         for argument in arguments {
-            if fixed_index < fixed_param_count {
-                let Argument::SpreadElement(spread) = argument else {
-                    args.push(self.argument(argument, body)?);
-                    fixed_index += 1;
-                    continue;
-                };
-                // The fixed parameters read the list as written: only what lands in
-                // the rest takes the rest's element type, and `predicate` of
-                // `f(...args)` is not an element of `(n, predicate, ...rest: number[])`.
-                let written = self.spread_argument_value(spread, body)?;
-                let spread_list = if matches!(
-                    self.ctx.krate.types.get(Self::expr_ty(body, written)),
-                    Some(Type::List(_))
-                ) {
-                    written
+            let Argument::SpreadElement(spread) = argument else {
+                let value = self.argument(argument, body)?;
+                if pieces.is_empty() && args.len() < rest.index {
+                    args.push(value);
                 } else {
-                    self.rest_spread_list_value(written, rest_ty, spread.span, body)
-                };
-                let consumed = fixed_param_count - fixed_index;
-                for offset in 0..consumed {
-                    let index = self.usize_float_literal(
-                        offset,
-                        self.span(spread.span.start, spread.span.end),
-                        body,
-                    )?;
-                    let ty = function
-                        .params
-                        .get(fixed_index + offset)
-                        .copied()
-                        .unwrap_or_else(|| {
-                            self.index_type(Self::expr_ty(body, spread_list))
-                                .unwrap_or(item_ty)
-                        });
-                    let kind = if matches!(self.ctx.krate.types.get(ty), Some(Type::Optional(..))) {
-                        ExprKind::OptionalIndex {
-                            receiver: spread_list,
-                            index,
-                            from_end: false,
-                        }
-                    } else {
-                        ExprKind::Index {
-                            receiver: spread_list,
-                            index,
-                        }
-                    };
-                    args.push(body.push_expr(Expr {
-                        kind,
-                        ty,
-                        span: self.span(spread.span.start, spread.span.end),
-                    }));
+                    pieces.push(SpreadPiece::Item(value));
                 }
-                fixed_index = fixed_param_count;
-                let spread_rest = if consumed == 0 {
-                    self.rest_spread_list_value(spread_list, rest_ty, spread.span, body)
-                } else {
-                    let start = self.usize_float_literal(
-                        consumed,
-                        self.span(spread.span.start, spread.span.end),
-                        body,
-                    )?;
-                    let tail = body.push_expr(Expr {
-                        kind: ExprKind::ListSlice {
-                            list: spread_list,
-                            start: Some(start),
-                            end: None,
-                        },
-                        ty: Self::expr_ty(body, spread_list),
-                        span: self.span(spread.span.start, spread.span.end),
-                    });
-                    self.rest_spread_list_value(tail, rest_ty, spread.span, body)
-                };
-                rest_list = Some(rest_list.map_or(spread_rest, |left| {
-                    body.push_expr(Expr {
-                        kind: ExprKind::ListConcat {
-                            left,
-                            right: spread_rest,
-                        },
-                        ty: rest_ty,
-                        span: self.span(spread.span.start, spread.span.end),
-                    })
-                }));
                 continue;
+            };
+            let operand = self.spread_argument_value(spread, body)?;
+            let span = self.span(spread.span.start, spread.span.end);
+            let Some(elements) = self.tuple_arguments(operand, span, body) else {
+                pieces.push(SpreadPiece::Spread(operand, spread.span));
+                continue;
+            };
+            for element in elements {
+                if pieces.is_empty() && args.len() < rest.index {
+                    args.push(element);
+                } else {
+                    pieces.push(SpreadPiece::Item(element));
+                }
             }
-            match argument {
-                Argument::SpreadElement(spread) => {
-                    Self::flush_rest_items(
-                        &mut rest_items,
-                        &mut rest_list,
-                        rest_ty,
-                        body,
-                        self.span(spread.span.start, spread.span.end),
-                    );
-                    let spread_list = self.rest_spread_list_expression(
-                        &spread.argument,
-                        rest_ty,
-                        spread.span,
-                        body,
-                    )?;
-                    rest_list = Some(rest_list.map_or(spread_list, |left| {
+        }
+        let open = rest.index.saturating_sub(args.len());
+        if open == 0 || pieces.is_empty() {
+            Self::fill_omitted_arguments(
+                &mut args,
+                function.params.get(..rest.index),
+                call_span,
+                body,
+            );
+            args.push(self.rest_list_from_pieces(pieces, rest_ty, call_span, body));
+            return Ok(args);
+        }
+        // The fixed parameters read the list as written: only what lands in the
+        // rest takes the rest's element type, and `predicate` of `f(...args)` is
+        // not an element of `(n, predicate, ...rest: number[])`.
+        let list = match pieces.as_slice() {
+            [SpreadPiece::Spread(only, span)] => {
+                if self.list_item_type(Self::expr_ty(body, *only)).is_some() {
+                    *only
+                } else {
+                    self.rest_spread_list_value(*only, rest_ty, *span, body)
+                }
+            }
+            _ => self.list_from_spread_pieces(&pieces, None, source_span, body)?,
+        };
+        let list_ty = Self::expr_ty(body, list);
+        let element_ty = self.list_item_type(list_ty).unwrap_or(item_ty);
+        let (local, held) = self.held_spread_list(list, call_span, body);
+        let first = args.len();
+        for offset in 0..open {
+            let receiver = body.push_expr(Expr {
+                kind: ExprKind::Local(local),
+                ty: list_ty,
+                span: call_span,
+            });
+            let index = self.usize_float_literal(offset, call_span, body)?;
+            let admits_absence = function
+                .params
+                .get(args.len())
+                .is_some_and(|param| self.is_optional_or_erased(*param));
+            // The list's own element, or `undefined` past its end, which the
+            // call converts to the parameter.
+            let (kind, ty) = if admits_absence {
+                (
+                    ExprKind::OptionalIndex {
+                        receiver,
+                        index,
+                        from_end: false,
+                    },
+                    smelt_hir::type_normalize::admit_undefined(
+                        &mut self.ctx.krate.types,
+                        element_ty,
+                    ),
+                )
+            } else {
+                (ExprKind::Index { receiver, index }, element_ty)
+            };
+            args.push(body.push_expr(Expr {
+                kind,
+                ty,
+                span: call_span,
+            }));
+        }
+        if let Some(read) = args.get_mut(first) {
+            *read = Self::block_value(held, *read, call_span, body);
+        }
+        let receiver = body.push_expr(Expr {
+            kind: ExprKind::Local(local),
+            ty: list_ty,
+            span: call_span,
+        });
+        let start = self.usize_float_literal(open, call_span, body)?;
+        let tail = body.push_expr(Expr {
+            kind: ExprKind::ListSlice {
+                list: receiver,
+                start: Some(start),
+                end: None,
+            },
+            ty: list_ty,
+            span: call_span,
+        });
+        args.push(self.rest_spread_value_at_span(tail, rest_ty, call_span, body));
+        Ok(args)
+    }
+
+    /// The element type of the list type `ty`.
+    fn list_item_type(&self, ty: smelt_hir::TypeId) -> Option<smelt_hir::TypeId> {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::List(item)) => Some(*item),
+            _ => None,
+        }
+    }
+
+    /// Whether a value of type `ty` can be `undefined`.
+    fn is_optional_or_erased(&self, ty: smelt_hir::TypeId) -> bool {
+        matches!(self.ctx.krate.types.get(ty), Some(Type::Optional(..))) || self.holds_undefined(ty)
+    }
+
+    /// The rest list a call's `pieces` make, each at the rest's own type.
+    fn rest_list_from_pieces(
+        &self,
+        pieces: Vec<SpreadPiece>,
+        rest_ty: smelt_hir::TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let mut items = Vec::new();
+        let mut list = None;
+        for piece in pieces {
+            match piece {
+                SpreadPiece::Item(item) => items.push(item),
+                SpreadPiece::Spread(value, spread_span) => {
+                    Self::flush_rest_items(&mut items, &mut list, rest_ty, body, span);
+                    let right = self.rest_spread_list_value(value, rest_ty, spread_span, body);
+                    list = Some(list.map_or(right, |left| {
                         body.push_expr(Expr {
-                            kind: ExprKind::ListConcat {
-                                left,
-                                right: spread_list,
-                            },
+                            kind: ExprKind::ListConcat { left, right },
                             ty: rest_ty,
-                            span: self.span(spread.span.start, spread.span.end),
+                            span,
                         })
                     }));
                 }
-                _ => rest_items.push(self.argument(argument, body)?),
             }
         }
-        if fixed_index < fixed_param_count {
-            return Err(SmeltError::unsupported(
-                self.span(source_span.start, source_span.end),
-                "spread closure call does not provide enough fixed parameters",
-            ));
-        }
-        Self::flush_rest_items(
-            &mut rest_items,
-            &mut rest_list,
-            rest_ty,
-            body,
-            self.span(source_span.start, source_span.end),
-        );
-        args.push(rest_list.unwrap_or_else(|| {
+        Self::flush_rest_items(&mut items, &mut list, rest_ty, body, span);
+        list.unwrap_or_else(|| {
             body.push_expr(Expr {
                 kind: ExprKind::ListLit(Vec::new()),
                 ty: rest_ty,
-                span: call_span,
+                span,
             })
-        }));
-        Ok(args)
+        })
     }
 
     /// Convert an array spread argument to the statically required rest-list type.
@@ -814,19 +872,6 @@ impl ModuleBuilder<'_> {
     /// when their source constraint is an array. A rest call still needs their
     /// array payload for concatenation, so extract that payload before building
     /// the packed argument vector.
-    pub(in crate::lowering) fn rest_spread_list_expression(
-        &mut self,
-        expression: &Expression<'_>,
-        rest_ty: smelt_hir::TypeId,
-        span: oxc::span::Span,
-        body: &mut Body,
-    ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let value = self.expression(expression, body)?;
-        let value = self.iterated_argument_value(value, span, body)?;
-        Ok(self.rest_spread_list_value(value, rest_ty, span, body))
-    }
-
-    /// [`Self::rest_spread_list_expression`] for an already lowered `value`.
     fn rest_spread_list_value(
         &self,
         value: smelt_hir::ExprId,
