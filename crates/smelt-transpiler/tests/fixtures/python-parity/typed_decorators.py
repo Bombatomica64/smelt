@@ -317,3 +317,27 @@ def named_after(k: int) -> str:
 
 
 print(named_after(2))
+
+
+# answers another type than the function's own
+def beside[T, R](tag: T) -> Callable[[Callable[[T], R]], Callable[[T], tuple[T, R]]]:
+    def deco(f: Callable[[T], R]) -> Callable[[T], tuple[T, R]]:
+        def run(x: T) -> tuple[T, R]:
+            return (tag, f(x))
+
+        return run
+
+    return deco
+
+
+@beside(7)
+def spelled(n: int) -> str:
+    return str(n)
+
+
+@beside("k")
+def measured(s: str) -> float:
+    return len(s) * 0.5
+
+
+print(spelled(5), measured("abc"))

@@ -500,7 +500,8 @@ impl ModuleBuilder<'_> {
         if let [Stmt::AnnAssign(assign), Stmt::FunctionDef(forward)] = stmts.as_mut_slice() {
             assign.value = Some(Box::new(value));
             last.annotate(&mut assign.annotation);
-            forward.range = function.range;
+            // Where `function` starts, ty's answer is what its own body returns.
+            forward.range = TextRange::new(range.start(), function.range.end());
             forward.name.range = function.name.range;
             *forward.parameters = last.parameters.clone();
             forward.returns = Some(Box::new(last.returns.clone()));

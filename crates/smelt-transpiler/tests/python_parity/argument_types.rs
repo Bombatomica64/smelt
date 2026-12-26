@@ -9,6 +9,10 @@ use crate::verified_program;
 /// `collections.abc` and `typing` (`Sequence`, `Iterable`, `Mapping`, `Sized`
 /// and the others), given lists, tuples, sets, dicts, text, ranges and
 /// generators; what the function reads and stores is the value passed.
+///
+/// Planted defects (2026-12-26, restored after): the branch for another
+/// collection than the one passed, and a method chosen by the declared class
+/// where a subclass overrides it, each fail this test.
 #[test]
 fn abstract_collection_parameters() -> TestResult {
     verified_program("abstract_collection_parameters").map(|_| ())
@@ -16,6 +20,9 @@ fn abstract_collection_parameters() -> TestResult {
 
 /// Behaviour, against `CPython`: the builtins and list methods that take any
 /// iterable, over tuples, text, dicts, sets and generators.
+///
+/// Planted defect (2026-12-26, restored after): a container copied where the
+/// one passed is read fails this test.
 #[test]
 fn builtins_over_any_iterable() -> TestResult {
     verified_program("builtins_over_any_iterable").map(|_| ())
@@ -27,6 +34,9 @@ fn builtins_over_any_iterable() -> TestResult {
 ///
 /// Types: a copy takes the class passed, so its result has that class's
 /// members.
+///
+/// Planted defect (2026-12-26, restored after): the bound taken for the class
+/// passed fails this test.
 #[test]
 fn bounded_and_constrained_functions() -> TestResult {
     verified_program("bounded_and_constrained_functions").map(|_| ())
@@ -68,6 +78,10 @@ fn orders_of_instances() -> TestResult {
 ///
 /// Types: a protocol of functions is a function, so no value of the program is
 /// of no static type.
+///
+/// Planted defects (2026-12-26, restored after): the names of the
+/// protocol's parameters ignored, the type of its `*args` lost, and its `self`
+/// kept as a parameter each fail this test.
 #[test]
 fn generic_and_callable_protocols() -> TestResult {
     let program = verified_program("generic_and_callable_protocols")?;
@@ -82,6 +96,9 @@ fn generic_and_callable_protocols() -> TestResult {
 /// values of the arguments, and parameters that take a value or a function.
 ///
 /// Types: a form is a function of its own types.
+///
+/// Planted defects (2026-12-26, restored after): the first signature
+/// taken always, and a literal argument ignored, each fail this test.
 #[test]
 fn overloaded_functions() -> TestResult {
     let program = verified_program("overloaded_functions")?;
