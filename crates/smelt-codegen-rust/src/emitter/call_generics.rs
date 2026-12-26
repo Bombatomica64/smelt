@@ -5,7 +5,7 @@ use super::static_call_args::StaticArgumentKind;
 use super::*;
 use crate::destination_instances::{DestinedCall, KeptInstance, instance_at_destination};
 use crate::generic_bindings::{
-    CalleeTypeParamBindings, bind_class_type_params, collect_bindings_from_types,
+    CalleeTypeParamBindings, TypeParamBinding, bind_class_type_params, collect_bindings_from_types,
     substituted_type_id, substitution_matches, type_param_occurs,
 };
 use crate::rust::RustExpr;
@@ -439,8 +439,7 @@ impl FunctionEmitter<'_> {
             .collect();
         from_arguments.settle_conflicts_with(&evidence(&containers));
         // A lifted parameter only the return spells is bound from the call's
-        // destination, which holds the instance the checker resolved. The lift
-        // required every call's destination to bind it.
+        // destination, which holds the instance the checker resolved.
         let return_only: Vec<Symbol> =
             crate::generic_lifting::return_only_type_params(self.mir, function)
                 .into_iter()
@@ -455,6 +454,7 @@ impl FunctionEmitter<'_> {
                 &caller_generics,
             ));
         }
+        let named = self.named_type_params(function);
         // The destination's wider types come before the ones the call states.
         let widened = self.widened_type_arguments(call).unwrap_or_default();
         if !widened.is_empty() {
@@ -462,6 +462,7 @@ impl FunctionEmitter<'_> {
             for (name, ty) in self.stated_type_arguments(call).into_iter().chain(widened) {
                 bindings.state(name, ty);
             }
+            self.name_open_params(&named, &mut bindings)?;
             let site = PinnedSite {
                 function,
                 own_params: &own_params,
@@ -476,6 +477,8 @@ impl FunctionEmitter<'_> {
         for (name, ty) in self.stated_type_arguments(call) {
             stated.state(name, ty);
         }
+        self.name_open_params(&named, &mut stated)?;
+        self.name_open_params(&named, &mut from_arguments)?;
         let site = PinnedSite {
             function,
             own_params: &own_params,
@@ -491,6 +494,33 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         self.pin_call(&site, from_arguments)
+    }
+
+    /// The type parameters of `function` a call names
+    /// ([`crate::generic_lifting::named_type_params`]).
+    fn named_type_params(&self, function: &MirFunction) -> Vec<Symbol> {
+        crate::generic_lifting::named_type_params(
+            self.mir,
+            function,
+            &self.context.owned_callback_params,
+            self.context.type_param_elision(),
+        )
+    }
+
+    /// Bind each of `named` that nothing binds to the erased value, which is
+    /// what the call names it as.
+    fn name_open_params(
+        &self,
+        named: &[Symbol],
+        bindings: &mut CalleeTypeParamBindings,
+    ) -> Result<(), EmitError> {
+        for name in named {
+            if matches!(bindings.get(*name), Some(known) if !matches!(known, TypeParamBinding::Concrete(_)))
+            {
+                bindings.state(*name, self.type_id(Type::Unknown)?);
+            }
+        }
+        Ok(())
     }
 
     /// Whether `call` states a type argument no Rust generic can be instantiated
@@ -1746,12 +1776,9 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// The `::<..>` a call of `function` names its generics with, when the
-    /// call binds a parameter only the callee's return spells
-    /// (`return_only_type_params`): no argument lets rustc infer it, so the
-    /// call states it (`take::<f64>(2.0)`). Every other generic stays `_`,
-    /// inferred from its argument as it would be without the turbofish. Empty
-    /// for any other call.
+    /// The `::<..>` a call names its callee's generics with, when rustc cannot
+    /// infer them all from the arguments ([`Self::named_type_params`]). Every
+    /// other generic stays `_`. Empty for any other call.
     pub(super) fn call_turbofish(
         &self,
         call: StaticCall<'_>,
@@ -1760,40 +1787,41 @@ impl FunctionEmitter<'_> {
         let function = call.function;
         let given = self.given_types(call, monomorphization)?;
         let absences = self.absence_arguments(function, &given)?;
-        if absences.is_empty() {
-            if monomorphization.is_none() {
-                return Ok(String::new());
-            }
-            let return_only = crate::generic_lifting::return_only_type_params(self.mir, function);
-            let liftable = self.context.lifted_type_params(function.id);
-            if !return_only.iter().any(|name| liftable.contains(name)) {
-                return Ok(String::new());
-            }
+        let liftable = self.context.lifted_type_params(function.id);
+        let names_one = || {
+            self.named_type_params(function)
+                .iter()
+                .any(|name| liftable.contains(name))
+        };
+        if absences.is_empty() && !names_one() {
+            return Ok(String::new());
         }
         self.turbofish(function, &given, absences)
     }
 
     /// The type arguments of a call that enters `function`, given `given` for
     /// each type parameter in declaration order: `_` for one the arguments
-    /// decide, the type itself for one only the return spells, then `absences`.
+    /// decide, the type itself for one the call names, then `absences`.
     pub(super) fn turbofish(
         &self,
         function: &MirFunction,
         given: &[Option<TypeId>],
         absences: Vec<String>,
     ) -> Result<String, EmitError> {
-        let return_only = crate::generic_lifting::return_only_type_params(self.mir, function);
+        let named = self.named_type_params(function);
         let liftable = self.context.lifted_type_params(function.id);
         let mut parts = Vec::new();
         for (index, type_param) in function.type_params.iter().enumerate() {
             if !liftable.contains(&type_param.name) {
                 continue;
             }
-            parts.push(match given.get(index) {
-                Some(Some(ty)) if return_only.contains(&type_param.name) => {
-                    self.rendered_type(*ty)?.into_string()
+            parts.push(if named.contains(&type_param.name) {
+                match given.get(index) {
+                    Some(Some(ty)) => self.rendered_type(*ty)?.into_string(),
+                    _ => "SmeltUnknown".to_owned(),
                 }
-                _ => "_".to_owned(),
+            } else {
+                "_".to_owned()
             });
         }
         parts.extend(

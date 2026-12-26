@@ -189,9 +189,8 @@ pub(crate) fn type_mentions_erasure(mir: &Mir, ty: TypeId, own: Symbol) -> bool 
 /// - **a bound that renders**: a constrained parameter needs a generated trait
 ///   that every use and every call site can go through
 ///   ([`bounded_type_param_liftable`]);
-/// - **an inference source**: it appears in a plain value parameter (`T`,
-///   `T[]`, `Option<T>`), in a callback emitted as `&F{n}`, or only in the
-///   return, where every call names it. A parameter nothing names is `E0283`;
+/// - **a source**: Rust infers it from an argument ([`is_inferable`]), or each
+///   call names it ([`is_named_by_calls`]). A parameter with neither is `E0283`;
 /// - **callbacks the renderer can express**
 ///   ([`callback_occurrences_are_liftable`]).
 ///
@@ -210,17 +209,6 @@ pub(crate) fn signature_type_params(
         return HashSet::new();
     }
 
-    let param_types: Vec<TypeId> = function
-        .params
-        .iter()
-        .filter_map(|param| {
-            function
-                .locals
-                .get(id_index(param.0, "local index does not fit usize").ok()?)
-                .map(|local| local.ty)
-        })
-        .collect();
-
     if called_with_erased_type_param_argument_memoized(mir, function, facts)
         || !callback_only_params_are_pinned_at_every_call_site(
             mir,
@@ -232,9 +220,6 @@ pub(crate) fn signature_type_params(
         return HashSet::new();
     }
 
-    let return_only = return_only_type_params(mir, function);
-    let return_only_pinned = return_only.is_empty()
-        || return_only_params_bound_at_every_call_site(mir, function, &return_only);
     function
         .type_params
         .iter()
@@ -246,37 +231,9 @@ pub(crate) fn signature_type_params(
                 return false;
             }
             let name = type_param.name;
-            // The parameter must have an inference source in the emitted signature.
-            // Either a direct value parameter position ...
-            let directly = param_types.iter().any(|&param_ty| {
-                type_param_preserved_in_emitted_type(mir, elision, param_ty, name)
-            });
-            // ... or a position of a callback emitted as `&F{n}` with an
-            // `F{n}: Fn(..) + ?Sized` bound, which rustc infers through from the
-            // closure's own type. The disjunct deliberately calls the renderer's own
-            // eligibility predicate rather than a second copy of it, so a parameter
-            // can only be declared inferable through a callback that really will
-            // carry an `Fn` bound.
-            (directly
-                || type_param_inferable_through_callback(
-                    mir,
-                    function,
-                    owned_callback_params,
-                    elision,
-                    name,
-                )
-                .is_some()
-                || type_param_inferable_through_argument_list_callback(
-                    mir,
-                    function,
-                    owned_callback_params,
-                    elision,
-                    name,
-                )
-                // ... or, for a parameter only the return spells, the
-                // destination of every call, which the call site names in a
-                // turbofish (`return_only_type_params`).
-                || (return_only_pinned && return_only.contains(&name)))
+            // Rust infers the parameter from an argument, or the call names it.
+            (is_inferable(mir, function, owned_callback_params, elision, name)
+                || is_named_by_calls(mir, function, name))
                 // ... and every callback position it *also* occupies must be one
                 // the renderer can express (§4.4). This stays ANDed onto BOTH
                 // branches: it is the renderability rule and applies to every
@@ -287,16 +244,84 @@ pub(crate) fn signature_type_params(
         .collect()
 }
 
+/// Whether rustc infers the type parameter `name` of `function` from the
+/// arguments of a call: it is in a plain value parameter (`T`, `T[]`,
+/// `Option<T>`), or in a callback emitted as `&F{n}` with an `F{n}: Fn(..) +
+/// ?Sized` bound, which rustc infers through from the closure's own type.
+///
+/// The callback half calls the renderer's own eligibility predicate, so a
+/// parameter is only inferable through a callback that really carries an `Fn`
+/// bound.
+fn is_inferable(
+    mir: &Mir,
+    function: &MirFunction,
+    owned: &HashSet<(FuncId, LocalId)>,
+    elision: &TypeParamElision,
+    name: Symbol,
+) -> bool {
+    let directly = function.params.iter().any(|param| {
+        id_index(param.0, "local index does not fit usize")
+            .ok()
+            .and_then(|index| function.locals.get(index))
+            .is_some_and(|local| type_param_preserved_in_emitted_type(mir, elision, local.ty, name))
+    });
+    directly
+        || type_param_inferable_through_callback(mir, function, owned, elision, name).is_some()
+        || type_param_inferable_through_argument_list_callback(mir, function, owned, elision, name)
+}
+
+/// Whether a call of `function` can name its type parameter `name`
+/// (`gather::<Parcel>(..)`): `function` is called by its path, and its
+/// signature spells the parameter.
+fn is_named_by_calls(mir: &Mir, function: &MirFunction, name: Symbol) -> bool {
+    let has_path = matches!(
+        function.origin,
+        smelt_mir::HirOrigin::Body(_) | smelt_mir::HirOrigin::ClassStaticMethod { .. }
+    );
+    let in_params = || {
+        function.params.iter().any(|param| {
+            id_index(param.0, "local index does not fit usize")
+                .ok()
+                .and_then(|index| function.locals.get(index))
+                .is_some_and(|local| generic_bindings::type_param_occurs(mir, local.ty, name))
+        })
+    };
+    has_path && (generic_bindings::type_param_occurs(mir, function.return_ty, name) || in_params())
+}
+
+/// The type parameters of `function` that every call has to name
+/// (`take::<f64>(2.0)`), since rustc cannot infer them from its arguments
+/// ([`is_inferable`]).
+///
+/// A call names what the source's checker resolved there
+/// (`smelt_hir::TypeArguments`), or its destination holds. One that knows
+/// neither names the erased value, for itself alone: a caller that does not
+/// know the type takes nothing from the callers that do.
+pub(crate) fn named_type_params(
+    mir: &Mir,
+    function: &MirFunction,
+    owned: &HashSet<(FuncId, LocalId)>,
+    elision: &TypeParamElision,
+) -> Vec<Symbol> {
+    function
+        .type_params
+        .iter()
+        .map(|type_param| type_param.name)
+        .filter(|name| {
+            is_named_by_calls(mir, function, *name)
+                && !is_inferable(mir, function, owned, elision, *name)
+        })
+        .collect()
+}
+
 /// The type parameters of the free function or static method `function` that only its return
 /// type spells: no parameter mentions them, and the return does
 /// (`take(n: number): <T>(items: T[]) => T[]`, whose `T` the frontend hoists
 /// from the returned signature, or `empty<T>(): T[]`).
 ///
-/// Rust cannot infer such a parameter from an argument, so a hand-written port
-/// names it at the call: `take::<f64>(2.0)`. The call's destination holds the
-/// instance the checker resolved (the frontend binds it from the call's type),
-/// so the call site binds it from there ([`return_only_bindings`]) and renders
-/// the turbofish.
+/// The call's destination holds the instance the checker resolved (the frontend
+/// binds it from the call's type), so a call that states no argument for one is
+/// bound from there ([`return_only_bindings`]).
 pub(crate) fn return_only_type_params(mir: &Mir, function: &MirFunction) -> Vec<Symbol> {
     let receiver_free = matches!(
         function.origin,
@@ -363,38 +388,6 @@ fn impl_type_params(mir: &Mir, function: &MirFunction) -> HashSet<Symbol> {
         .map_or_default(|found| found.type_params.iter().map(|param| param.name).collect())
 }
 
-/// Whether every call of `function`, in every function and closure body, has
-/// a destination that binds each of `names` concretely. One that does not (a
-/// destination left erased, or typed by a type parameter the caller itself may
-/// erase) gives the call nothing to name in its turbofish, so the parameters
-/// erase, as they did before this source of inference existed. A function referenced as a
-/// value is reached through a closure that calls it, so that call is checked
-/// here too.
-fn return_only_params_bound_at_every_call_site(
-    mir: &Mir,
-    function: &MirFunction,
-    names: &[Symbol],
-) -> bool {
-    mir.bodies().all(|body| {
-        body.blocks.iter().all(|block| match &block.terminator {
-            Some(Terminator::Call {
-                callee: smelt_mir::Callee::Static(target, _),
-                dest,
-                ..
-            }) if *target == function.id => body.local_decl(*dest).is_some_and(|local| {
-                let spelled = match body.owner {
-                    smelt_mir::BodyOwner::Function(id) => mir
-                        .function(id)
-                        .map_or_default(|caller| impl_type_params(mir, caller)),
-                    smelt_mir::BodyOwner::Closure(_) => HashSet::new(),
-                };
-                return_only_bindings(mir, function, names, local.ty, &spelled).all_concrete()
-            }),
-            _ => true,
-        })
-    })
-}
-
 /// The refusal of a type parameter that some call gives an erased argument.
 pub(crate) const ERASED_ARGUMENT: &str =
     "a call site passes an erased argument at a type-parameter position";
@@ -436,36 +429,10 @@ pub(crate) fn type_param_refusal(
     if !constraint_admits_lift(mir, function, type_param, bounds) {
         return Some("bounded parameter without a liftable bound trait");
     }
-    let directly = function.params.iter().any(|param| {
-        id_index(param.0, "local index does not fit usize")
-            .ok()
-            .and_then(|index| function.locals.get(index))
-            .is_some_and(|local| type_param_preserved_in_emitted_type(mir, elision, local.ty, name))
-    });
-    if !directly
-        && type_param_inferable_through_callback(
-            mir,
-            function,
-            owned_callback_params,
-            elision,
-            name,
-        )
-        .is_none()
-        && !type_param_inferable_through_argument_list_callback(
-            mir,
-            function,
-            owned_callback_params,
-            elision,
-            name,
-        )
+    if !is_inferable(mir, function, owned_callback_params, elision, name)
+        && !is_named_by_calls(mir, function, name)
     {
-        let return_only = return_only_type_params(mir, function);
-        if !return_only.contains(&name) {
-            return Some("no inference source in the emitted signature");
-        }
-        if !return_only_params_bound_at_every_call_site(mir, function, &return_only) {
-            return Some("a call site's destination leaves a return-only type parameter open");
-        }
+        return Some("no inference source in the emitted signature");
     }
     if !callback_occurrences_are_liftable(mir, function, owned_callback_params, name) {
         return Some("a callback position the renderer cannot express");
@@ -1828,10 +1795,9 @@ fn callback_occurrences_are_liftable(
         // A callback that is one arm of a union parameter (`test: ((item: T)
         // => boolean) | T`) is stored as that arm of the generic enum,
         // `SmeltUnionN<T>::Mk(Rc<dyn Fn(&T) -> bool>)`, never as an `&F{n}`
-        // bound. A call site builds the enum at the instance another
-        // argument pins (`items: T[]`): `type_param_preserved_in_emitted_type`
-        // never counts a union as that source, so the lift still needs one.
-        if let Some(Type::Union(arms)) = mir.types.get(local.ty) {
+        // bound, and so it is in a list of such unions or an optional one. A
+        // call site builds the enum at the type it gives `T`.
+        if let Some(Type::Union(arms)) = mir.types.get(held_type(mir, local.ty)) {
             if arms
                 .iter()
                 .all(|arm| union_arm_callback_is_liftable(mir, *arm, name))
@@ -1871,6 +1837,15 @@ fn callback_occurrences_are_liftable(
         }
     }
     true
+}
+
+/// What a parameter of type `ty` holds one or more of, or nothing: the element
+/// of its lists, past any absence.
+fn held_type(mir: &Mir, ty: TypeId) -> TypeId {
+    match mir.types.get(ty) {
+        Some(Type::Optional(inner, _) | Type::List(inner)) => held_type(mir, *inner),
+        _ => ty,
+    }
 }
 
 /// Whether one arm of a union parameter carries `name` in a callback the

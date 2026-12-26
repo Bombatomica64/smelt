@@ -830,15 +830,14 @@ impl ModuleBuilder<'_> {
     /// Whether every part of the union payload `ty` has a statically known
     /// shape, so the backend carries the union as its own enum and the
     /// projected arm is a concrete value. This is the structural half of the
-    /// backend's `union_member_is_concrete`: a part that is `unknown`, a type
-    /// parameter, a mapped or indexed-access type, `never` or nullish answers
-    /// `false` here, even where the backend could still lift it to a generic
-    /// (the projection is then left out and the read keeps its erased reader).
+    /// backend's `union_member_is_concrete`, for which a type parameter is an
+    /// arm of a generic enum: a part that is `unknown`, a mapped or
+    /// indexed-access type, `never` or nullish answers `false` here (the
+    /// projection is then left out and the read keeps its erased reader).
     fn union_payload_is_concrete(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(
                 Type::Unknown
-                | Type::TypeParam { .. }
                 | Type::Mapped(_)
                 | Type::IndexedAccess { .. }
                 | Type::Never
