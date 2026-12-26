@@ -89,3 +89,10 @@ fn generic_argument_order() -> TestResult {
 fn generators_and_deques_hand_items_on() -> TestResult {
     typed_program("generic_generators_and_deques", &[])
 }
+
+/// Recursions that call a generic function at a type built from its own
+/// parameter, alone and in turns: rustc would copy them without end.
+#[test]
+fn growing_recursions() -> TestResult {
+    typed_program("growing_recursions", &["depth", "even", "odd"])
+}

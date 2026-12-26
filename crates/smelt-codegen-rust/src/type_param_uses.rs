@@ -81,6 +81,9 @@ pub(crate) enum UseReason {
     Claimed,
     /// A caller forwards its own bounded parameter without keeping it generic.
     ForwardedErased,
+    /// A recursion calls the function with ever larger types built from the
+    /// parameter ([`crate::growing_instances`]).
+    GrowsInRecursion,
 }
 
 impl UseReason {
@@ -103,6 +106,7 @@ impl UseReason {
             Self::ForwardedErased => {
                 "a caller forwards it a bounded parameter that caller does not lift"
             }
+            Self::GrowsInRecursion => "a recursion instantiates it without end",
         }
     }
 }

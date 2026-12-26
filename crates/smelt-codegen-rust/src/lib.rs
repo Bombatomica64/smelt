@@ -108,6 +108,7 @@ pub(crate) mod generic_elision;
 pub(crate) mod generic_inspection;
 pub(crate) mod generic_lifting;
 pub(crate) mod globals;
+mod growing_instances;
 mod implicit_generics;
 pub(crate) mod int_enums;
 pub(crate) mod item_use;
