@@ -25,6 +25,7 @@ use super::super::render_scope::RenderScope;
 use crate::EmitError;
 use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
+use crate::type_substitution::TypeSubstitution;
 
 /// How a value of one type becomes one of another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -310,8 +311,13 @@ impl FunctionEmitter<'_> {
         let types = &self.mir.types;
         if !matches!(types.get(source), Some(Type::TypeParam { .. }))
             || !matches!(types.get(target), Some(Type::Optional(..)))
-            || self.renders_erased(source).unwrap_or(true)
         {
+            return None;
+        }
+        // Asked without recording an erasure: only what is written is one.
+        let names = self.current_function_type_params();
+        let erased = self.erased_at(source, &TypeSubstitution::lexical(&names));
+        if !matches!(erased, Ok(None)) {
             return None;
         }
         let (base, undefined, null) = smelt_hir::type_normalize::peel_optional(types, target);
