@@ -298,3 +298,31 @@ def inv[K, V](m: Mapping[K, V]) -> dict[V, K]:
 print(last([1, 2]), last("ab"), last((1.5, 2.5)))
 print(firsts([1, 2, 3], 2), firsts("abc", 1), firsts({"k": 1}, 5), firsts(range(9), 2))
 print(inv({"a": 1}))
+
+
+def shape(xs: Iterable[int]) -> str:
+    if isinstance(xs, tuple):
+        return f"tuple of {len(xs)}"
+    if isinstance(xs, list):
+        return f"list of {len(xs)}"
+    return "other"
+
+
+print(shape((1, 2)), shape([1]), shape({1}))
+
+
+class Totals:
+    def total(self, xs: Iterable[int]) -> int:
+        return sum(xs)
+
+
+class DoubleTotals(Totals):
+    def total(self, xs: Iterable[int]) -> int:
+        return 2 * sum(xs)
+
+
+def both_totals(b: Totals) -> int:
+    return b.total((1, 2)) + b.total([3])
+
+
+print(both_totals(Totals()), both_totals(DoubleTotals()))

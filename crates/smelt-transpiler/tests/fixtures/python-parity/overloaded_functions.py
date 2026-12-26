@@ -162,3 +162,16 @@ def get[T](items: list[T], i: int, default: T | None = None) -> T | None:
 
 
 print(get([1, 2], 0) + 1, get(["a"], 5, "z").upper())
+
+
+@overload
+def labelled(a: int) -> str: ...
+@overload
+def labelled(a: int, b: str) -> list[str]: ...
+def labelled(a: int, b: str | None = None) -> str | list[str]:
+    if b is None:
+        return str(a)
+    return [b] * a
+
+
+print(labelled(3), labelled(2, "z"))

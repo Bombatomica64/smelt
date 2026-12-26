@@ -294,3 +294,26 @@ class C:
 
 
 print(name("a", n=2), name("b"), C("x").say("y"))
+
+
+def one_more(f: Callable[[int], int]) -> Callable[[int], int]:
+    def run(n: int) -> int:
+        return f(n) + 1
+
+    return run
+
+
+@one_more
+def plain_number(n: int) -> int:
+    return n
+
+
+def named_after(k: int) -> str:
+    @wraps(plain_number)
+    def inner(n: int) -> int:
+        return n * k
+
+    return inner.__name__
+
+
+print(named_after(2))

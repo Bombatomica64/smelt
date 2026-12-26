@@ -33,3 +33,5 @@ True
 2 b 2.5
 [1, 2] ['a'] ['k'] [0, 1]
 {1: 'a'}
+tuple of 2 list of 1 other
+6 12

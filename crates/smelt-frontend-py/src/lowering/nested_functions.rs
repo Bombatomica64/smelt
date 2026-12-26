@@ -114,8 +114,20 @@ impl ModuleBuilder<'_> {
     /// Lower a nested `def`: with decorators of the program, the statements
     /// that `@d` over `def f` is, `f = d(f)`.
     fn nested_function(&mut self, func: &StmtFunctionDef, body: &mut Body, block: smelt_hir::BlockId) -> Result<(), SmeltError> {
+        if let [only] = func.decorator_list.as_slice()
+            && let Some(bound) = self.nested_memo_bound(&only.expression)?
+        {
+            let stmts = self.nested_memoized_function(func, bound)?;
+            self.declare_forward_functions(&stmts, body)?;
+            return stmts.iter().try_for_each(|stmt| self.statement_in_block(stmt, body, block));
+        }
         let mut applied = func.clone();
         applied.decorator_list = func.decorator_list.iter().filter(|decorator| self.is_program_decorator(&decorator.expression)).cloned().collect();
+        let changes = |decorator: &&ruff_python_ast::Decorator| !self.is_program_decorator(&decorator.expression) && self.wrapped_function(&decorator.expression).is_none() && !self.is_note(&decorator.expression);
+        if let Some(unknown) = func.decorator_list.iter().find(changes) {
+            let name = dotted_name(if let Expr::Call(call) = &unknown.expression { &call.func } else { &unknown.expression }).unwrap_or_default();
+            return Err(SmeltError::unsupported(self.span(unknown.range), format!("the decorator `{name}` on a function inside a function")));
+        }
         if applied.decorator_list.is_empty() {
             return self.nested_function_closure(func, body, block);
         }
@@ -129,14 +141,22 @@ impl ModuleBuilder<'_> {
         if let Some(Stmt::FunctionDef(undecorated)) = stmts.first_mut() {
             undecorated.decorator_list = kept.into_iter().collect();
         }
+        self.declare_forward_functions(&stmts, body)?;
         stmts.iter().try_for_each(|stmt| self.statement_in_block(stmt, body, block))
     }
 
-    /// Whether the decorator `expr` is a function of the program, or a call of
-    /// one.
+    /// Whether the decorator `expr` only tells a type checker something, and
+    /// answers the function it is given (`typing.final`, `typing.override`).
+    fn is_note(&self, expr: &Expr) -> bool {
+        self.qualified_reference(expr).is_some_and(|name| name.starts_with("typing.") || name.starts_with("typing_extensions."))
+    }
+
+    /// Whether the decorator `expr` is a function, a class or an instance of
+    /// the program, a method of one, or a call of either.
     fn is_program_decorator(&self, expr: &Expr) -> bool {
         match expr {
             Expr::Call(call) => self.is_program_decorator(&call.func),
+            Expr::Attribute(attribute) => self.is_program_decorator(&attribute.value),
             Expr::Name(name) => self.scope.locals.contains_key(name.id.as_str()) || self.items.contains_key(name.id.as_str()) || self.generic_functions.contains_key(name.id.as_str()),
             _ => false,
         }
