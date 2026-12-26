@@ -538,22 +538,44 @@ impl ModuleBuilder<'_> {
         result
     }
 
-    /// Record that a `type[T]` parameter is given a class by name: the copy
-    /// names the class itself.
-    fn solve_class(&mut self, argument: &GivenArgument, function: &StmtFunctionDef, (solution, evidence): (&mut CallSolution, &mut Instantiation)) {
-        let (Expr::Name(class), Expr::Subscript(annotation)) = (&argument.value, &argument.annotation) else {
-            return;
+    /// The name of the class that `value` is, `Item` or `lib.Item`. A class only
+    /// its module names is known here by both names together.
+    fn class_argument(&mut self, value: &Expr) -> Option<String> {
+        if let Expr::Attribute(member) = value {
+            let name = dotted_name(value)?;
+            let root = name.split_once('.').map_or(name.as_str(), |(root, _)| root);
+            let item = self.module_member_item(member).filter(|_| !self.scope.locals.contains_key(root))?;
+            if !matches!(self.item_ref(item), Item::Class(_)) {
+                return None;
+            }
+            let own = member.attr.as_str();
+            if self.class_named(own) && self.items.get(own) == Some(&item) {
+                return Some(own.to_owned());
+            }
+            self.items.insert(name.clone(), item);
+            return Some(name);
+        }
+        let Expr::Name(class) = value else {
+            return None;
         };
         let name = class.id.as_str();
         let is_builtin = matches!(name, "int" | "str" | "float" | "bool") && !self.program_binds_name(name);
-        let is_class = is_builtin || self.class_named(name);
-        if !is_class || !Self::single_binding_names(&[argument.name.as_str()], &function.body).contains(argument.name.as_str()) {
+        (is_builtin || self.class_named(name)).then(|| name.to_owned())
+    }
+
+    /// Record that a `type[T]` parameter is given a class by name: the copy
+    /// names the class itself.
+    fn solve_class(&mut self, argument: &GivenArgument, function: &StmtFunctionDef, (solution, evidence): (&mut CallSolution, &mut Instantiation)) {
+        let (Some(name), Expr::Subscript(annotation)) = (self.class_argument(&argument.value), &argument.annotation) else {
+            return;
+        };
+        if !Self::single_binding_names(&[argument.name.as_str()], &function.body).contains(argument.name.as_str()) {
             return;
         }
         let Ok(ty) = self.annotation_to_hir(&argument.value) else {
             return;
         };
-        solution.classes.insert(argument.name.clone(), name.to_owned());
+        solution.classes.insert(argument.name.clone(), name);
         if let Expr::Name(param) = annotation.slice.as_ref() {
             let symbol = self.intern_name(param.id.as_str());
             if evidence.params.contains(&symbol) {
