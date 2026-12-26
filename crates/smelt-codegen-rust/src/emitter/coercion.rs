@@ -194,38 +194,15 @@ impl FunctionEmitter<'_> {
         } else {
             operand_expr.clone()
         };
+        // An operand at `bool` that a guard narrowed to the boolean arm of its
+        // union is that arm, and says so when the guard was wrong.
+        if conversion == Conversion::Truth
+            && let Some(step) = self.union_step(source_ty, target, scope)?
+        {
+            return self.write_union_step(&step, &owned_text, (source_ty, target), scope);
+        }
         if let Conversion::Union(_) = conversion {
             return self.write_conversion(conversion, &owned_text, (source_ty, target), scope);
-        }
-        // A concrete union of callables at the variadic erased signature
-        // crosses through its own adapter.
-        if self.concrete_union_members(source_ty).is_some()
-            && conversion == Conversion::ThroughErased
-            && matches!(self.mir.types.get(target), Some(Type::Function(_)))
-        {
-            return self.write_conversion(conversion, &operand_expr, (source_ty, target), scope);
-        }
-        // A tuple at a DIFFERENT tuple type (`[n, accept] as [number, Accept]`
-        // returned as `[number, Accept | undefined]`) is coerced element by
-        // element; the operand ladder below has no tuple rule and handed the
-        // value back unchanged (E0308).
-        if source_ty != target
-            && let (Some(Type::Tuple(source_items)), Some(Type::Tuple(target_items))) =
-                (self.mir.types.get(source_ty), self.mir.types.get(target))
-            && source_items.len() == target_items.len()
-        {
-            return self.rendered_at_type(&operand_expr, source_ty, target, scope);
-        }
-        // A tuple at a LIST type (`[] as []` or `[a, b] as [A, B]` passed to a
-        // `T[]` parameter, which TypeScript accepts) collects its elements into
-        // a list. The text entry point owns that rule; the operand ladder below
-        // has none and passed the tuple through unchanged (`()` where a
-        // `SmeltList` was expected, E0308).
-        if matches!(
-            (self.mir.types.get(source_ty), self.mir.types.get(target)),
-            (Some(Type::Tuple(_)), Some(Type::List(_)))
-        ) {
-            return self.rendered_at_type(&operand_expr, source_ty, target, scope);
         }
         let target_is_erased = matches!(
             self.mir.types.get(target),
@@ -253,27 +230,6 @@ impl FunctionEmitter<'_> {
         {
             return self.write_dict_entries(&operand_expr, (source_ty, target), scope);
         }
-        // A concrete host value used at a RECORD or COLLECTION type goes
-        // through its erasure adapter first. Same rule as in
-        // `rendered_at_type`, which this delegates to so the two spellings
-        // of the coercion cannot disagree; the operand entry point is the one
-        // an ordinary assignment reaches.
-        if self.host_value_reads_erased(source_ty, target) {
-            return self.rendered_at_type(&operand_expr, source_ty, target, scope);
-        }
-        // `Future<A>` -> `Future<B>` is a coercion of the AWAITED value, so it
-        // needs the awaiting adapter the text-based entry point already builds
-        // (`smelt_source_future.await?`, then the item coercion). Falling through
-        // to the unchanged operand instead emitted a future of the wrong item
-        // type at its declared type -- an E0308 that only appears once the
-        // program actually keeps the future, which is why a `return` of a
-        // promise-returning call whose declared item is erased did not type-check
-        // (radash's `_.try(async () => _.parallel(..))`).
-        if matches!(self.mir.types.get(source_ty), Some(Type::Future(_)))
-            && matches!(self.mir.types.get(target), Some(Type::Future(_)))
-        {
-            return self.rendered_at_type(&operand_expr, source_ty, target, scope);
-        }
         if let Some(Type::TypeParam { name }) = self.mir.types.get(target)
             && scope.spells(*name)
         {
@@ -295,7 +251,7 @@ impl FunctionEmitter<'_> {
                 );
                 return Ok(operand_expr.postfix(format!(".unwrap_or_else(|| {absent})")));
             }
-            return self.extract(operand, target, scope);
+            return self.rendered_at_type(&operand_expr, source_ty, target, scope);
         }
         if matches!(
             self.mir.types.get(target),
@@ -370,15 +326,12 @@ impl FunctionEmitter<'_> {
                 .unwrap_or(smelt_hir::Absence::Undefined);
             return self.absent_value_at(target, absence);
         }
-        if let Some(slot) = self.callable_object_call_slot_expr(
-            &self.operand_expr(operand)?,
-            source_ty,
-            target,
-            scope,
-        )? {
-            return Ok(slot);
+        if let Some(read) =
+            self.operand_at_optional_or_callable(operand, &conversion, (source_ty, target), scope)?
+        {
+            return Ok(read);
         }
-        self.value_at_optional(operand, target, scope, source_ty, &operand_expr)
+        self.rendered_at_type(&operand_expr, source_ty, target, scope)
     }
 
     /// The erased tag of the absent value `operand` is written as, `null` or
@@ -501,17 +454,14 @@ type TypeExpansionGuard<'emit> = helper_reservation::StackEntryGuard<'emit, (Typ
 impl FunctionEmitter<'_> {
     /// Converts a statically typed operand into a tagged `SmeltUnknown` value.
     ///
-    /// The operand-shaped twin of [`Self::erase_value`]; the two must agree
-    /// about every `Type`, because the same MIR value reaches one or the other
-    /// depending only on whether the caller already had it rendered.
+    /// [`Self::erase_value`] is the rule; the arms here are what only the
+    /// operand can tell: the constant it is, a dictionary nobody else has seen
+    /// yet, and the closure a function is.
     pub(in crate::emitter) fn erase(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
         if matches!(operand, Operand::Const(Constant::Undefined)) {
             return Ok(self.carrier_expr(self.carrier()?, &RustExpr::undefined()));
         }
         let text = self.operand_expr(operand)?;
-        // `text` is usually already an owned temporary (an operand render clones the local
-        // it reads), so take an owned copy rather than deep-copying it a second time.
-        let smelt_owned_text = text.cloned_value();
         let ty = self.operand_ty(operand)?;
         if self.keeps_python_kind(ty) {
             return self.erase_value(&RenderedValue::new(text, ty));
@@ -520,167 +470,37 @@ impl FunctionEmitter<'_> {
             Some(Type::TypeParam { name }) if !self.current_function_has_type_param(*name) => {
                 Ok(text)
             }
-            // A bare absent value erases to its own tag, but the expression
-            // that produced it still has to RUN: `text` is routinely a call
-            // (`let r: unknown = setter(k, v)`), and answering the bare
-            // constant deleted the call and its side effects from the program.
-            Some(Type::None(absence)) if text.is_unit() => {
-                Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom(Self::absent_tag(*absence))))
-            }
-            Some(Type::None(absence)) => Ok(RustExpr::atom(self.carrier_format(
-                self.carrier()?,
-                format_args!(
-                    "{{ let _ = {text}; {tag} }}",
-                    text = text.delimited(),
-                    tag = Self::absent_tag(*absence)
-                ),
-            ))),
-            Some(Type::List(item))
-                if !self.list_items_render_as_unknown(ty, &self.render_scope())
-                    && self.list_erases_live(*item) =>
-            {
-                // Genuine dynamic boundary: the live view IS the erased array.
-                let method = self.list_live_erasure(*item)?;
-                Ok(RustExpr::atom(self.carrier_format(
-                    self.carrier()?,
-                    format_args!("SmeltList::clone(&{text}){method}", text = text.delimited()),
-                )))
-            }
-            Some(Type::List(item))
-                if !self.list_items_render_as_unknown(ty, &self.render_scope()) =>
-            {
-                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
-                // The typed list carries its own JS reference id (`SmeltList`),
-                // so erasing to `SmeltUnknown::Array` reuses it directly — this is
-                // what preserves `===`/`.toBe` identity across an erase/extract
-                // round-trip (e.g. `tap`/`forEach` returning their input).
-                //
-                // The adapter (`IntoSmeltUnknown`, or `SmeltIntoUnknownWith`
-                // handed `{value_wrap}`) is implemented for the owned list and
-                // for a `&SmeltList<_>`, which is what a by-reference callback
-                // parameter renders as (see `callback_param_is_shared_reference`):
-                // the owned list moves its backing storage out, the borrowed one
-                // clones it, which erasing to an owned `SmeltArray` requires anyway.
-                let adapter = self.typed_container_adapter(*item, &value_wrap);
-                Ok(text.postfix(self.carrier_format(self.carrier()?, format_args!("{adapter}"))))
-            }
-            // A dictionary is one object: its erasure is a live view of it
-            // (`dict_erases_live`), where the value type converts back.
+            // A dictionary written here has no other holder to stay live with.
             Some(Type::Dict(key, item))
-                if self.mir.types.get(*key) == Some(&Type::String)
-                    && self.dict_erases_live_at(operand, *item) =>
+                if (self.mir.types.get(*key).is_some_and(Type::is_text)
+                    || self.is_prop_key_record_key(*key))
+                    && self.mir.types.get(*item) != Some(&Type::Unknown)
+                    && self.dict_erases_live(*item)
+                    && !self.dict_erases_live_at(operand, *item) =>
             {
                 let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
-                Ok(smelt_owned_text.postfix(self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        ".into_live_smelt_unknown_with({})",
-                        Self::dict_live_erase_closure(&value_wrap)
-                    ),
-                )))
-            }
-            Some(Type::Dict(key, item))
-                if self.mir.types.get(*key).is_some_and(Type::is_text)
-                    && self.mir.types.get(*item) != Some(&Type::Unknown) =>
-            {
-                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
-                let adapter = self.typed_container_adapter(*item, &value_wrap);
-                Ok(smelt_owned_text
-                    .postfix(self.carrier_format(self.carrier()?, format_args!("{adapter}"))))
-            }
-            // A property-key record is an object: an `unknown`-valued one
-            // erases to a second handle on its own store (one JavaScript
-            // object, as the string-keyed record does above); any other is
-            // copied with its id, each value erased.
-            Some(Type::Dict(key, item)) if self.is_prop_key_record_key(*key) => {
-                if self.mir.types.get(*item) == Some(&Type::Unknown) {
-                    return Ok(text.postfix(".share_unknown()"));
-                }
-                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
-                if self.dict_erases_live_at(operand, *item) {
-                    return Ok(text.postfix(self.carrier_format(
-                        self.carrier()?,
-                        format_args!(
-                            ".into_live_smelt_unknown_with({})",
-                            Self::dict_live_erase_closure(&value_wrap)
-                        ),
+                if self.is_prop_key_record_key(*key) {
+                    return Ok(text.postfix(format!(
+                        ".to_unknown_with(|smelt_value| {})",
+                        value_wrap.delimited()
                     )));
                 }
-                Ok(text.postfix(format!(
-                    ".to_unknown_with(|smelt_value| {value_wrap})",
-                    value_wrap = value_wrap.delimited()
-                )))
-            }
-            Some(Type::Dict(key, item))
-                if self
-                    .mir
-                    .types
-                    .get(*key)
-                    .is_none_or(|candidate| !candidate.is_text()) =>
-            {
-                let key_wrap =
-                    self.property_key_to_string_expr(&RustExpr::path("smelt_key"), *key)?;
-                let value_wrap = self.erase_rendered(&RustExpr::path("smelt_value"), *item)?;
-                Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "SmeltUnknown::Object(SmeltObject::new({text}.into_iter().map(|(smelt_key, smelt_value)| ({key_wrap}, {value_wrap})).collect()))", text = text.tight(), key_wrap = key_wrap.delimited(), value_wrap = value_wrap.delimited()
-                ))))
-            }
-            Some(Type::Set(item)) => {
-                // Every Set erases through its `IntoSmeltUnknown` adapter, which
-                // stamps the `__smelt_set` marker and keeps the set's object id, so
-                // `instanceof Set`, `toString`, inspection and snapshots recognize
-                // the erased value and `SmeltFromUnknown` round-trips it. The
-                // adapter is the live one when the members can be rebuilt
-                // (`Self::container_erasure_method`).
-                let method = self
-                    .container_erasure_with(&self.container_erasure_method(&[*item])?, &[*item])?;
-                Ok(smelt_owned_text
-                    .postfix(self.carrier_format(self.carrier()?, format_args!("{method}"))))
-            }
-            Some(Type::Optional(inner, _)) => {
-                if let Some(erased) = self.erased_absences(&smelt_owned_text, ty)? {
-                    return Ok(erased);
-                }
-                let value_wrap =
-                    self.erase_rendered(&RustExpr::path("smelt_value").given_up(), *inner)?;
-                let absent = self.optional_absent_value(ty, *inner);
-                Ok(smelt_owned_text.postfix(self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        ".map_or({absent}, |smelt_value| {value_wrap})",
-                        value_wrap = value_wrap.delimited()
-                    ),
-                )))
+                let adapter = self.typed_container_adapter(*item, &value_wrap);
+                Ok(text
+                    .cloned_value()
+                    .postfix(self.carrier_format(self.carrier()?, format_args!("{adapter}"))))
             }
             Some(Type::Function(_)) => {
                 let erased = self.erase_function_operand(operand)?;
                 self.mark_erased_inline_constructor(operand, erased)
             }
-            // A generated union erases through `into_smelt_unknown()`, which
-            // takes `self` BY VALUE. Every other consuming arm of this match
-            // hands it an owned copy (`smelt_owned_text`); this one passed the
-            // raw operand text, so erasing a place read moved out of it and the
-            // next read of the same local was a use-after-move (E0382). The
-            // rendered-value twin `erase_concrete_union_expr` has always owned
-            // its source for exactly this reason — erasing a value is an
-            // INSPECTION and must not consume it.
-            Some(Type::Union(_))
-                if self
-                    .concrete_union_members(self.operand_ty(operand)?)
-                    .is_some() =>
-            {
-                self.erased_union(ty, &smelt_owned_text)
+            // Both erasures take their value whole, and erasing is looking: the
+            // place keeps it. A future is a handle, so the erased one is the
+            // same promise.
+            Some(Type::Union(_) | Type::Future(_)) => {
+                self.erase_value(&RenderedValue::new(text.cloned_value(), ty))
             }
-            // A `SmeltFuture` is a shared handle, so erasing it takes another
-            // handle on the same promise rather than moving the local: the
-            // erased view shares its settled result and keeps one identity
-            // per source promise (`SmeltFuture::smelt_promise_with`).
-            Some(Type::Future(item)) => self.promise_future_unknown_expr(&smelt_owned_text, *item),
-            Some(Type::Never) | None => {
-                Ok(self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Null")))
-            }
-            // The rest has nothing to read from the operand itself.
-            Some(_) => self.erase_value(&RenderedValue::new(text, ty)),
+            _ => self.erase_value(&RenderedValue::new(text, ty)),
         }
     }
 

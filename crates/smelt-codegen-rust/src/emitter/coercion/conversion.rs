@@ -247,7 +247,7 @@ impl FunctionEmitter<'_> {
         if source == target && !is_function && !self.call_rebinds(source, scope) {
             return Ok(Conversion::Same);
         }
-        if let Some(layers) = self.layers_over_parameter(source, target) {
+        if let Some(layers) = self.layers_over_own_value(source, target) {
             return Ok(Conversion::Present { layers });
         }
         if let Some(step) = self.number_step(source, target) {
@@ -488,23 +488,25 @@ impl FunctionEmitter<'_> {
     }
 
     /// The layers of `Option` that `target` puts around `source`, a type
-    /// parameter the function declares: a value of it is present in every one.
-    /// It is no erased value, so it has no tag to look at.
-    fn layers_over_parameter(&self, source: TypeId, target: TypeId) -> Option<u8> {
+    /// parameter the function declares or a union with an enum: a value of
+    /// either is present in every one. It is no erased value, so it has no tag
+    /// to look at.
+    fn layers_over_own_value(&self, source: TypeId, target: TypeId) -> Option<u8> {
         let types = &self.mir.types;
-        if !matches!(types.get(source), Some(Type::TypeParam { .. }))
-            || !matches!(types.get(target), Some(Type::Optional(..)))
-        {
-            return None;
-        }
-        // Asked without recording an erasure: only what is written is one.
-        let names = self.current_function_type_params();
-        let erased = self.erased_at(source, &TypeSubstitution::lexical(&names));
-        if !matches!(erased, Ok(None)) {
+        if !matches!(types.get(target), Some(Type::Optional(..))) {
             return None;
         }
         let (base, undefined, null) = smelt_hir::type_normalize::peel_optional(types, target);
-        (base == source).then_some(if undefined && null { 2 } else { 1 })
+        let is_own_value = if matches!(types.get(source), Some(Type::TypeParam { .. })) {
+            // Asked without recording an erasure: only what is written is one.
+            let names = self.current_function_type_params();
+            let erased = self.erased_at(source, &TypeSubstitution::lexical(&names));
+            base == source && matches!(erased, Ok(None))
+        } else {
+            let arms = self.concrete_union_members(source);
+            arms.is_some() && arms == self.concrete_union_members(base)
+        };
+        is_own_value.then_some(if undefined && null { 2 } else { 1 })
     }
 
     /// Write `conversion`, which is [`Self::convert`] of `ends`, of the value

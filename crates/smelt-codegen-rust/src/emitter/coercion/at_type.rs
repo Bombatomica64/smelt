@@ -6,8 +6,8 @@
 //! container-to-container projection. Nested crossings re-enter through the
 //! seam's verbs, never through a sibling adapter's internals.
 
+use super::optional_step::OptionalStep;
 use super::*;
-use crate::emitter::absent_value::PRESENT_AFTER_NARROWING;
 use crate::rust::RustType;
 
 impl FunctionEmitter<'_> {
@@ -59,153 +59,81 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// Optional rules of [`Self::value_at_type_in`].
-    pub(super) fn value_at_optional(
+    /// The rules of [`Self::value_at_type_in`] about a value at an optional
+    /// slot or at a function type that read the operand itself: an element read,
+    /// which keeps its own absence, and a function, whose closure is known.
+    /// `None` leaves the operand to the conversion its types decide.
+    pub(super) fn operand_at_optional_or_callable(
+        &self,
+        operand: &Operand,
+        conversion: &Conversion,
+        (source, target): (TypeId, TypeId),
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        match (self.mir.types.get(source), self.mir.types.get(target)) {
+            (_, Some(Type::Optional(inner, _)))
+                if !matches!(self.mir.types.get(source), Some(Type::Optional(..))) =>
+            {
+                // `last<T>(arr: T[]): T | undefined` answers `undefined` for an
+                // empty array, not the element type's missing value.
+                if let Some(read) = self.optional_element_read_expr(operand, *inner)? {
+                    return Ok(Some(read));
+                }
+                // What is present in the slot is still the operand.
+                let is_present = matches!(
+                    conversion,
+                    Conversion::Optional(OptionalStep::Present | OptionalStep::PresentConverted)
+                );
+                is_present
+                    .then(|| {
+                        let present = self.value_at_type_in(operand, *inner, scope)?;
+                        Ok(RustExpr::chain(format!("Some({})", present.delimited())))
+                    })
+                    .transpose()
+            }
+            // An operand is a primary or postfix expression, so its cast needs
+            // no parentheses of its own.
+            (Some(Type::Int), Some(Type::Float)) => Ok(Some(RustExpr::cast(format!(
+                "{} as f64",
+                self.operand_expr(operand)?.as_cast_operand()
+            )))),
+            (Some(Type::Float), Some(Type::Int)) => Ok(Some(RustExpr::loose(format!(
+                "({} as f64).trunc() as i64",
+                self.operand_expr(operand)?.as_cast_operand()
+            )))),
+            (Some(Type::Function(_)), Some(Type::Function(_))) => {
+                self.function_operand_at(operand, target).map(Some)
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// A function operand at the function type `target`.
+    fn function_operand_at(
         &self,
         operand: &Operand,
         target: TypeId,
-        scope: &RenderScope,
-        source_ty: TypeId,
-        operand_expr: &RustExpr,
     ) -> Result<RustExpr, EmitError> {
-        if let Some(step) = self.layer_step(source_ty, target, scope) {
-            return self.write_optional_step(step, operand_expr, (source_ty, target), scope);
+        if let Some(adapter) = self.erased_rest_function_value(operand, target)? {
+            return Ok(adapter);
         }
-        if let (Some(Type::Optional(source_inner, _)), Some(Type::Optional(target_inner, _))) = (
-            self.mir.types.get(self.operand_ty(operand)?),
-            self.mir.types.get(target),
-        ) {
-            let value_text = self.operand_expr(operand)?;
-            if self.mir.types.get(*source_inner)
-                == Some(&Type::Optional(
-                    *target_inner,
-                    smelt_hir::Absence::Undefined,
-                ))
-            {
-                return Ok(value_text.cloned_value().postfix(".flatten()"));
-            }
-            if source_inner == target_inner {
-                return Ok(value_text);
-            }
-            return self.optional_value_map_expr(&value_text, *source_inner, *target_inner, scope);
+        if let Some(adapter) = self.rest_vector_function_adapter(operand, target, false)? {
+            return Ok(adapter);
         }
-        // A union asserted to be one of its arms (`raw as string`) fills the
-        // slot with that arm.
-        if let Some(projected) = self.optional_union_cast_expr(
-            &self.operand_expr(operand)?,
-            self.operand_ty(operand)?,
-            target,
-            scope,
-        )? {
-            return Ok(projected);
+        if let Some(adapter) = self.function_shape_adapter(operand, target, false, None)? {
+            return Ok(adapter);
         }
-        // A property that holds an erased value may hold an absence as its tag.
-        // One whose type is the slot's own payload, stored typed, is present.
-        if let Some(Type::Optional(slot, _)) = self.mir.types.get(target)
-            && (self.operand_ty(operand)? != *slot || self.is_carrier_payload(*slot, scope))
-            && matches!(
-                operand,
-                Operand::Copy(Place::Field { .. }) | Operand::Move(Place::Field { .. })
-            )
-            && (matches!(
-                self.mir.types.get(self.operand_ty(operand)?),
-                Some(Type::Unknown | Type::TypeParam { .. })
-            ) || self.is_erased_union(self.operand_ty(operand)?)
-                || self.is_erased_class_type(self.operand_ty(operand)?))
-        {
-            return self.extract(operand, target, scope);
+        let text = self.operand_expr(operand)?;
+        let is_parameter = match operand {
+            Operand::Copy(place) | Operand::Move(place) => {
+                self.is_function_parameter_place(place)?
+            }
+            _ => false,
+        };
+        if is_parameter || text.is_borrowed_callback() {
+            return self.borrowed_function_handle_expr(&text, target);
         }
-        if let Some(Type::Optional(inner, _)) = self.mir.types.get(target) {
-            // A JS element read flowing into an optional slot keeps its own
-            // fallibility instead of being made total and then re-wrapped in
-            // `Some(..)`. Without this, `last<T>(arr: T[]): T | undefined`
-            // returned `Some(Default::default())` for an empty array.
-            if let Some(read) = self.optional_element_read_expr(operand, *inner)? {
-                return Ok(read);
-            }
-            let operand_ty = self.operand_ty(operand)?;
-            if matches!(self.mir.types.get(operand_ty), Some(Type::Optional(source_inner, _)) if matches!(self.mir.types.get(*source_inner), Some(Type::Unknown)))
-                && (self.has_dynamic_shape(*inner))
-            {
-                return self.operand_expr(operand);
-            }
-            if let Some(absence) = self.mir.types.get(operand_ty).and_then(Type::bare_absence) {
-                return self.absent_value_at(target, absence);
-            }
-            // A union with a `null`/`undefined` arm is stored erased, and its
-            // nullish values are the slot's ABSENT case. Wrapping the whole
-            // value in `Some(..)` sent `null` into the inner type's
-            // reconstruction instead, which picked whichever arm accepts it:
-            // `new Response(null as Data | null)` built a
-            // `URLSearchParams` body and answered a 204 with
-            // `content-type: application/x-www-form-urlencoded`. `extract`
-            // tests for nullish first.
-            if matches!(
-                self.mir.types.get(operand_ty),
-                Some(Type::Union(items)) if items.iter().any(|item| matches!(self.mir.types.get(*item), Some(Type::None(_))))
-            ) {
-                return self.extract(operand, target, scope);
-            }
-            // An erased value carries its own tag: the slot's absence is its
-            // `None` (`extract_optional`). A generic callee's `is_none()`
-            // reads exactly that, also when the slot's payload is erased
-            // (`isDefined<T>(data: T | undefined)` at `T = unknown`).
-            if matches!(self.mir.types.get(operand_ty), Some(Type::Unknown)) {
-                return self.extract(operand, target, scope);
-            }
-            // An erased value into `T | null | undefined` carries its own tag:
-            // each absence lands on its own layer (see `rendered_at_optional`).
-            if matches!(self.mir.types.get(*inner), Some(Type::Optional(..)))
-                && matches!(self.mir.types.get(operand_ty), Some(Type::Unknown))
-            {
-                return self.rendered_at_type(
-                    &self.operand_expr(operand)?.cloned_value(),
-                    operand_ty,
-                    target,
-                    scope,
-                );
-            }
-            // A present value into `T | null | undefined` (`Option<Option<T>>`)
-            // is present in both layers.
-            if operand_ty == *inner
-                || (matches!(self.mir.types.get(*inner), Some(Type::Optional(..)))
-                    && !matches!(self.mir.types.get(operand_ty), Some(Type::Optional(..))))
-            {
-                return Ok(RustExpr::chain(format!(
-                    "Some({})",
-                    self.value_at_type_in(operand, *inner, scope)?.delimited()
-                )));
-            }
-            if self.can_coerce_to_optional_inner(operand_ty, *inner)
-                || self.is_payload_value(operand_ty, *inner)?
-            {
-                return Ok(RustExpr::chain(format!(
-                    "Some({})",
-                    self.value_at_type_in(operand, *inner, scope)?.delimited()
-                )));
-            }
-            if self.has_dynamic_shape(*inner) {
-                return Ok(RustExpr::chain(format!(
-                    "Some({})",
-                    self.value_at_type_in(operand, *inner, scope)?.delimited()
-                )));
-            }
-            if matches!(self.mir.types.get(*inner), Some(Type::Function(_)))
-                && matches!(self.mir.types.get(operand_ty), Some(Type::Function(_)))
-            {
-                return Ok(RustExpr::chain(format!(
-                    "Some({})",
-                    self.value_at_type_in(operand, *inner, scope)?.delimited()
-                )));
-            }
-            if matches!(
-                self.mir.types.get(operand_ty),
-                Some(Type::List(_) | Type::Dict(_, _) | Type::Set(_) | Type::Tuple(_))
-            ) {
-                return Ok(RustExpr::path("None"));
-            }
-        }
-        self.value_at_callable_or_list(operand, target, scope, source_ty, operand_expr)
+        Ok(text.cloned_value())
     }
 
     /// Whether a value of type `source` already has the Rust type of an optional
@@ -222,157 +150,6 @@ impl FunctionEmitter<'_> {
                 Some(Type::Optional(..) | Type::None(_))
             )
             && self.rendered_type(source)? == self.rendered_type(payload)?)
-    }
-
-    /// Scalar, function and list rules of [`Self::value_at_type_in`].
-    fn value_at_callable_or_list(
-        &self,
-        operand: &Operand,
-        target: TypeId,
-        scope: &RenderScope,
-        source_ty: TypeId,
-        operand_expr: &RustExpr,
-    ) -> Result<RustExpr, EmitError> {
-        // A generated union at `bool` is its truthiness (`on && id` as a
-        // condition), and no `SmeltUnknown` for the extraction below to match.
-        if self.mir.types.get(target) == Some(&Type::Bool)
-            && self.concrete_union_members(source_ty).is_some()
-        {
-            return self.value_truthy_expr(operand_expr, source_ty);
-        }
-        if matches!(
-            self.mir.types.get(self.operand_ty(operand)?),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
-        ) || self.is_erased_class_type(self.operand_ty(operand)?)
-        {
-            return self.extract(operand, target, scope);
-        }
-        if self.mir.types.get(target) == Some(&Type::Float)
-            && self.mir.types.get(self.operand_ty(operand)?) == Some(&Type::Int)
-        {
-            // `operand_expr` is always a primary/postfix expression (an
-            // identifier, literal, `.clone()`, field, or index), so the cast
-            // never reassociates against a surrounding operator and needs no
-            // defensive wrapping. Emitting it bare avoids the `unused_parens`
-            // warning it drew in every argument/return/let position. The only
-            // context that would need parentheses is a following method call,
-            // which no consumer of this seam appends to a coercion result.
-            return Ok(RustExpr::cast(format!(
-                "{} as f64",
-                self.operand_expr(operand)?.as_cast_operand()
-            )));
-        }
-        if self.mir.types.get(target) == Some(&Type::Int)
-            && self.mir.types.get(self.operand_ty(operand)?) == Some(&Type::Float)
-        {
-            // Keep the inner parentheses around the `as f64` cast: `.trunc()` is a
-            // method call whose receiver must be grouped.
-            return Ok(RustExpr::loose(format!(
-                "({} as f64).trunc() as i64",
-                self.operand_expr(operand)?.as_cast_operand()
-            )));
-        }
-        if matches!(self.mir.types.get(target), Some(Type::Function(_)))
-            && matches!(
-                self.mir.types.get(self.operand_ty(operand)?),
-                Some(Type::Function(_))
-            )
-        {
-            if let Some(adapter) = self.erased_rest_function_value(operand, target)? {
-                return Ok(adapter);
-            }
-            if let Some(adapter) = self.rest_vector_function_adapter(operand, target, false)? {
-                return Ok(adapter);
-            }
-            if let Some(adapter) = self.function_shape_adapter(operand, target, false, None)? {
-                return Ok(adapter);
-            }
-            let text = self.operand_expr(operand)?;
-            if let Operand::Copy(place) | Operand::Move(place) = operand
-                && self.is_function_parameter_place(place)?
-            {
-                return self.borrowed_function_handle_expr(&text, target);
-            }
-            if text.is_borrowed_callback() {
-                return self.borrowed_function_handle_expr(&text, target);
-            }
-            // `text` already renders an owned value here; a second clone would
-            // deep-copy the temporary for nothing.
-            return Ok(text.cloned_value());
-        }
-        if let Some(Type::Optional(inner, _)) = self.mir.types.get(self.operand_ty(operand)?)
-            && *inner == target
-        {
-            let absence = self.optional_absence(self.operand_ty(operand)?);
-            let owned = self.operand_expr(operand)?;
-            return Ok(match self.held_absence(target, absence, scope)? {
-                Some(absent) => owned.postfix(format!(".unwrap_or({})", absent.delimited())),
-                None => owned.postfix(PRESENT_AFTER_NARROWING),
-            });
-        }
-        if let Some(Type::Optional(inner, _)) = self.mir.types.get(self.operand_ty(operand)?) {
-            let absence = self.optional_absence(self.operand_ty(operand)?);
-            let owned = self.operand_expr(operand)?;
-            return self.converted_payload(&owned, (*inner, absence), target, scope);
-        }
-        if matches!(self.mir.types.get(target), Some(Type::Function(_))) {
-            return self.default_value(target);
-        }
-        if source_ty != target
-            && matches!(self.mir.types.get(source_ty), Some(Type::List(_)))
-            && matches!(self.mir.types.get(target), Some(Type::List(_)))
-        {
-            return self.rendered_at_type(operand_expr, source_ty, target, scope);
-        }
-        if let Some(Type::List(target_item)) = self.mir.types.get(target)
-            && matches!(
-                self.mir.types.get(*target_item),
-                Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
-            )
-            && !matches!(
-                self.mir.types.get(self.operand_ty(operand)?),
-                Some(Type::List(_) | Type::Dict(_, _) | Type::Set(_) | Type::Tuple(_))
-            )
-        {
-            return Ok(RustExpr::atom(format!(
-                "SmeltList::from(vec![{}])",
-                self.value_at_type_in(operand, *target_item, scope)?
-                    .delimited()
-            ))
-            .smelt_list());
-        }
-        if let (Some(Type::Function(source)), Some(Type::Function(target_function))) = (
-            self.mir.types.get(self.operand_ty(operand)?),
-            self.mir.types.get(target),
-        ) && (source.params.len() < target_function.params.len()
-            || (source.may_throw || self.operand_closure_can_throw(operand)?)
-                != target_function.may_throw
-            || matches!(
-                self.mir.types.get(target_function.return_ty),
-                Some(Type::Unknown)
-            ))
-        {
-            return self
-                .function_shape_adapter(operand, target, false, None)?
-                .ok_or_else(|| EmitError::new("function adapter was unexpectedly unavailable"));
-        }
-        // A value asked for at `bool` is a TRUTHINESS test — the same rule
-        // `rendered_at_type` states, reached here because this operand entry
-        // point has its own arms and then falls through to the raw operand.
-        // A `&&` chain whose middle operand is a string is the case that found
-        // it: `nextP === undefined && p && …` lowers the chain's value into a
-        // `bool` local, and the branch handed back `p.clone()` (E0308, hono's
-        // trie-router `insert`). Stated last so it only catches the
-        // fallthrough; every arm above already answered for its own shape.
-        if matches!(self.mir.types.get(target), Some(Type::Bool))
-            && !matches!(
-                self.mir.types.get(source_ty),
-                Some(Type::Bool | Type::Unknown | Type::TypeParam { .. })
-            )
-        {
-            return self.value_truthy_expr(operand_expr, source_ty);
-        }
-        self.rendered_at_type(operand_expr, source_ty, target, scope)
     }
 
     /// Wrap a function value into a callable-interface record.
