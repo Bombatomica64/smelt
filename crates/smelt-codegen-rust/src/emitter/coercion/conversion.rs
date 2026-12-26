@@ -283,14 +283,16 @@ impl FunctionEmitter<'_> {
             return Ok(Conversion::Callable(CallableStep::Handle));
         }
         // Two spellings of one Rust type, as a type that names itself and its
-        // expansion are, or a callee's erased `T` and an `unknown`.
+        // expansion are, or a callee's erased `T` and an `unknown`. The value is
+        // written with this function's type parameters, the slot with those of
+        // its own signature.
         let from_function = matches!(types.get(source), Some(Type::Function(_)));
         let is_one_callable = is_function
             && from_function
             && self.without_erasure_records(|| {
                 Ok::<_, EmitError>(
-                    self.rust_type(source, false, &scope.substitution())?
-                        == self.rendered_type(target)?,
+                    self.rendered_type(source)?
+                        == self.rust_type(target, false, &scope.substitution())?,
                 )
             })?;
         if is_function && from_function {
