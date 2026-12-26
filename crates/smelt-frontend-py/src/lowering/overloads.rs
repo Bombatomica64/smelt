@@ -94,18 +94,18 @@ impl ModuleBuilder<'_> {
     /// `call` of a function or method with overloads, as a call of the form its
     /// arguments fit. `None` when it has none, or when they may fit several.
     fn overloaded_call(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body, type_hint: Option<TypeId>) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        if self.overloads.is_empty() || self.undescribed_call == Some(call.range()) {
+        if self.overloads.is_empty() && !self.program_classes.has_overloads() || self.undescribed_call == Some(call.range()) {
             return Ok(None);
         }
         let called = self.called_function(call).map(|function| (StmtFunctionDef::clone(&function), call.clone()));
         let Some((function, direct)) = called.or_else(|| self.called_method(call, body)) else {
             return Ok(None);
         };
-        let Some(forms) = self.overloads.get(function.name.as_str()).cloned() else {
+        let Some(forms) = self.overload_forms(function.name.as_str()) else {
             return Ok(None);
         };
         for (index, form) in forms.iter().enumerate() {
-            let described = self.described_form(&function, form, index);
+            let described = with_overload_form(&function, form, index);
             if !fits_parameters(form, &direct) || !self.fits_types(&described, &direct, body) {
                 continue;
             }
@@ -114,18 +114,34 @@ impl ModuleBuilder<'_> {
         Ok(None)
     }
 
-    /// `function` as `form`, one of its overloads, describes it.
-    fn described_form(&self, function: &StmtFunctionDef, form: &StmtFunctionDef, index: usize) -> StmtFunctionDef {
-        let mut unquoted = form.clone();
-        let method = function.name.as_str().split_once(METHOD_OF).and_then(|(_, class)| self.module_classes.get(class));
-        if let Some(class) = method {
-            unquoted = self.with_receiver(form, class).unwrap_or(unquoted);
+    /// The overloads of the function or method `name`, a method's as functions
+    /// of its instance.
+    fn overload_forms(&mut self, name: &str) -> Option<Vec<StmtFunctionDef>> {
+        if let Some((slot, own)) = written_elsewhere(name) {
+            let spelled = self.in_module(slot, |this| Some(this.overload_forms(&own)?.iter().map(|form| this.spelled_out(form)).collect::<Vec<_>>()))?;
+            return Some(spelled.into_iter().map(|(form, named)| {
+                self.take_names(named);
+                form
+            }).collect());
         }
-        let mut stmt = Stmt::FunctionDef(unquoted);
-        ruff_python_ast::visitor::transformer::Transformer::visit_stmt(&QuotedAnnotations, &mut stmt);
-        match &stmt {
-            Stmt::FunctionDef(described) => with_overload_form(function, described, index),
-            _ => with_overload_form(function, form, index),
+        let forms = self.overloads.get(name)?;
+        let class = name.split_once(METHOD_OF).and_then(|(_, class)| self.module_classes.get(class));
+        Some(forms.iter().map(|form| {
+            let described = class.and_then(|of| self.with_receiver(form, of)).unwrap_or_else(|| form.clone());
+            let mut stmt = Stmt::FunctionDef(described);
+            ruff_python_ast::visitor::transformer::Transformer::visit_stmt(&QuotedAnnotations, &mut stmt);
+            match stmt {
+                Stmt::FunctionDef(unquoted) => unquoted,
+                _ => form.clone(),
+            }
+        }).collect())
+    }
+
+    /// Whether the function or method `name` has overloads.
+    fn has_overload_forms(&self, name: &str) -> bool {
+        match written_elsewhere(name) {
+            Some((slot, own)) => self.program_classes.modules.borrow().get(slot).is_some_and(|written| written.names.overloads.contains_key(&own)),
+            None => self.overloads.contains_key(name),
         }
     }
 

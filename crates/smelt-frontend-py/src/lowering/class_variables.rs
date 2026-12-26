@@ -77,8 +77,10 @@ pub struct ProgramClasses {
     unset: std::cell::RefCell<HashMap<(String, String), bool>>,
     /// What each dataclass lowered so far declares itself, by its class.
     dataclass_members: std::cell::RefCell<HashMap<Symbol, Vec<DataclassMember>>>,
-    /// What the names of each module lowered so far mean in it.
-    written_names: std::cell::RefCell<Vec<WrittenNames>>,
+    /// The modules lowered so far, and what the names of each mean in it.
+    modules: std::cell::RefCell<Vec<WrittenModule>>,
+    /// How many copies of functions the program has.
+    copies: std::cell::Cell<usize>,
 }
 
 impl ProgramClasses {
@@ -278,13 +280,12 @@ impl ModuleBuilder<'_> {
     fn collect_class_attribute_stores(&mut self, module: &ModModule) {
         let mut stores = ClassAttributeStores::of(module);
         self.module_class_bases = std::mem::take(&mut stores.class_bases);
-        self.program_classes = std::rc::Rc::clone(&self.ctx.program_classes);
         // A module lowered by itself is the whole program.
-        if self.program_classes.sketches.is_empty() {
+        if self.program_classes.sketches.is_empty() && self.program_classes.module_names.is_empty() {
             let mut program = ProgramClasses::default();
             program.add(stores);
             program.add_copied_stores();
-            self.program_classes = std::rc::Rc::new(program);
+            self.enter_program(std::rc::Rc::new(program));
         }
     }
 

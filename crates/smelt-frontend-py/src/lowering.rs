@@ -128,6 +128,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     pending_module_items: Vec<ItemId>,
     /// The module-level functions, by name (`lowering/call_instances.rs`).
     generic_functions: HashMap<String, std::rc::Rc<StmtFunctionDef>>,
+    /// The place of the module whose names are in use among the program's.
+    module_slot: usize,
     /// The `@overload` signatures of each function and method, by the name a
     /// copy of it is made under (`lowering/overloads.rs`).
     overloads: HashMap<String, Vec<StmtFunctionDef>>,
@@ -560,6 +562,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             function_type_params: Vec::new(),
             pending_module_items: Vec::new(),
             generic_functions: HashMap::new(),
+            module_slot: 0,
             overloads: HashMap::new(),
             undescribed_call: None,
             callable_protocols: HashMap::new(),
@@ -654,15 +657,19 @@ impl<'ctx> ModuleBuilder<'ctx> {
         as_entry: bool,
     ) -> Result<ModuleId, Vec<SmeltError>> {
         self.is_entry = as_entry;
+        self.enter_program(std::rc::Rc::clone(&self.ctx.program_classes));
         // `@lru_cache` / `@cache` functions are rewritten before anything is
         // declared (`lowering/functools.rs`).
-        let described = self.without_overload_forms(parsed);
-        let implemented = described.as_ref().unwrap_or(parsed);
+        let running = without_checker_blocks(parsed);
+        let run = running.as_ref().unwrap_or(parsed);
+        let described = self.without_overload_forms(run);
+        let implemented = described.as_ref().unwrap_or(run);
         let memoized = self.memoized_module(implemented)?;
         let moved = with_nested_generics_moved(memoized.as_ref().unwrap_or(implemented));
         let undecorated = moved.as_ref().or(memoized.as_ref()).unwrap_or(implemented);
         let packed = self.with_spec_classes_packed(undecorated);
         let written = packed.as_ref().unwrap_or(undecorated);
+        self.collect_imported_definitions(parsed);
         self.collect_generic_functions(written);
         let decorated = self.decorated_module(written);
         let module = decorated.as_ref().unwrap_or(written);
@@ -896,6 +903,7 @@ include!("lowering/default_params.rs");
 include!("lowering/specialization.rs");
 // What names mean in the module that wrote a method.
 include!("lowering/written_names.rs");
+include!("lowering/imported_definitions.rs");
 // Attributes a method stores: the fields a class has without declaring them.
 include!("lowering/stored_attributes.rs");
 include!("lowering/class.rs");

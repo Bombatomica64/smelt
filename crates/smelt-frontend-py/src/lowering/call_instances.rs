@@ -256,8 +256,8 @@ impl ModuleBuilder<'_> {
         for stmt in &mut statements {
             ruff_python_ast::visitor::transformer::Transformer::visit_stmt(&QuotedAnnotations, stmt);
         }
-        self.generic_functions = undecorated_functions(&statements);
-        self.param_specs = declared_param_specs(module);
+        self.generic_functions.extend(undecorated_functions(&statements));
+        self.param_specs.extend(declared_param_specs(module));
         let classes = statements.into_iter().filter_map(|stmt| if let Stmt::ClassDef(class) = stmt { Some(class) } else { None });
         self.module_classes = classes.map(|class| (class.name.to_string(), std::rc::Rc::new(class))).collect();
     }
@@ -284,10 +284,10 @@ impl ModuleBuilder<'_> {
         }
         let named = if let Expr::Call(inner) = call.func.as_ref() { inner } else { call };
         if self.called_generic(named).is_none() {
-            return match self.call_by_argument_types(call, body)? {
-                Some(rewritten) => self.call_expression_with_hint(&rewritten, body, type_hint).map(Some),
-                None => Ok(None),
+            let Some(rewritten) = self.call_by_argument_types(call, body)? else {
+                return Ok(None);
             };
+            return self.call_expression_with_hint(&rewritten, body, type_hint).map(Some);
         }
         let block = body.push_block(self.span(call.range()));
         let mut held = Vec::new();
@@ -387,10 +387,9 @@ impl ModuleBuilder<'_> {
 
     /// The function of this module that `call` names.
     fn called_function(&self, call: &ruff_python_ast::ExprCall) -> Option<std::rc::Rc<StmtFunctionDef>> {
-        let Expr::Name(name) = call.func.as_ref() else {
-            return None;
-        };
-        self.generic_functions.get(name.id.as_str()).filter(|_| !self.scope.locals.contains_key(name.id.as_str())).cloned()
+        let name = dotted_name(&call.func)?;
+        let root = name.split_once('.').map_or(name.as_str(), |(root, _)| root);
+        self.generic_functions.get(&name).filter(|_| !self.scope.locals.contains_key(root)).cloned()
     }
 
     /// The generic function of this module that `call` names.
@@ -510,6 +509,9 @@ impl ModuleBuilder<'_> {
 
     /// The name of `function` at `solution`, lowered when first asked for.
     fn function_instance(&mut self, function: &StmtFunctionDef, solution: &CallSolution) -> Result<String, SmeltError> {
+        if let Some((slot, written)) = written_elsewhere(function.name.as_str()) {
+            return self.instance_elsewhere((slot, &written), solution);
+        }
         let key = (function.name.to_string(), solution.clone());
         if let Some(known) = self.function_instances.get(&key) {
             return Ok(known.clone());
@@ -519,7 +521,8 @@ impl ModuleBuilder<'_> {
         if spec.is_some() && solution.pack.is_none() {
             return Err(SmeltError::type_constraint(span, format!("the parameters `{}` stands for are not known at this call of '{}'", spec.unwrap_or_default(), function.name)));
         }
-        let name = format!("__smelt_{}_{}", function.name, self.function_instances.len());
+        let name = format!("__smelt_{}_{}", function.name, self.program_classes.copies.get());
+        self.program_classes.copies.set(self.program_classes.copies.get().saturating_add(1));
         self.function_instances.insert(key.clone(), name.clone());
         let mut instance = function.clone();
         instance.name.id = name.as_str().into();

@@ -2576,6 +2576,7 @@ impl ModuleBuilder<'_> {
         } else {
             (left, right)
         };
+        let (held_left, held_right) = self.tuples_compared(op, (held_left, held_right), body)?;
         if matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE) {
             if let Some(answer) = self.order_by_method(op, (held_left, held_right), span, body)? {
                 return Ok(answer);

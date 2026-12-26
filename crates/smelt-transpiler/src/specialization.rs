@@ -203,6 +203,20 @@ fn refuse_cross_language_candidates(
 
 /// Converts the resolved source graph into centralized detector inputs.
 fn detection_inputs(sources: &[&ManifestSource]) -> Vec<ModuleInput> {
+    let python = sources
+        .iter()
+        .copied()
+        .filter(|source| source_language(source.lang) == Some(HostLanguage::Python))
+        .collect::<Vec<_>>();
+    let names = crate::python::module_names(&python);
+    let decorators = crate::python::ProgramDecorators::read(python.iter().filter_map(|source| {
+        let is_package = source
+            .canonical
+            .file_stem()
+            .is_some_and(|stem| stem == "__init__");
+        let name = names.get(&source.path.display().to_string())?;
+        Some((name.clone(), is_package, source.source.as_str()))
+    }));
     sources
         .iter()
         .filter_map(|source| {
@@ -212,7 +226,8 @@ fn detection_inputs(sources: &[&ManifestSource]) -> Vec<ModuleInput> {
                 language,
                 source: match language {
                     HostLanguage::Python => {
-                        smelt_frontend_py::without_typed_decorators(&source.source)
+                        let name = names.get(&source.path.display().to_string());
+                        decorators.without_typed(name.map(String::as_str), &source.source)
                     }
                     HostLanguage::TypeScript => source.source.clone(),
                 },
