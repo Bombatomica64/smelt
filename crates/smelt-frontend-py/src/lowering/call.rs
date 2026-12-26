@@ -257,9 +257,12 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(call.range());
         let (target, return_ty, receiver) = self.super_target(method, span, body)?;
-        let args = self.member_call_args(call, MemberCallee { item: target, label: &format!("super().{method}()"), is_bound: true, receiver: None }, body)?;
         let own_class = Self::expr_ty(body, receiver);
-        let answer = self.super_alias_call((receiver, span), (method, args), return_ty, body)?;
+        let callee = MemberCallee { item: target, label: &format!("super().{method}()"), is_bound: true, receiver: Some(own_class) };
+        let (args, solution) = self.bound_member_args(call, callee, body)?;
+        // What the arguments say of the method's own type parameters.
+        let answered = self.instantiate(return_ty, &solution);
+        let answer = self.super_alias_call((receiver, span), (method, args), answered, body)?;
         Ok(self.super_at_own_class(answer, own_class, method, body))
     }
 
@@ -285,7 +288,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// What `super().method` reaches from the class whose body is being
-    /// lowered: the definition, its return type, and `self` as the receiver.
+    /// lowered: the definition, its return type at the arguments this class gives
+    /// the one that wrote it, and `self` as the receiver.
     fn super_target(
         &mut self,
         method: &str,
@@ -321,7 +325,13 @@ impl ModuleBuilder<'_> {
             })
         });
         let return_ty = match target.map(|found| self.item_ref(found)) {
-            Some(Item::Function(function)) => function.return_ty,
+            Some(Item::Function(function)) => {
+                let written = function.return_ty;
+                match function.owner {
+                    FunctionOwner::ClassMethod { class, .. } => self.member_type(class_ty, class, written),
+                    _ => written,
+                }
+            }
             _ if method == "__init__" => self.intern_type(Type::UNDEFINED),
             _ => {
                 let (kind, member) = method
