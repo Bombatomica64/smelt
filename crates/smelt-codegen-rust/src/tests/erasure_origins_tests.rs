@@ -6,6 +6,12 @@
 //! implementation, the same assertion has to fail; the tests that take them
 //! away say so.
 
+#![expect(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "a test fails fast on a program that does not lower or an origin that is not there"
+)]
+
 use std::collections::HashMap;
 
 use super::*;
@@ -99,8 +105,8 @@ fn lost<'text>(
     origin: &'text Origin,
 ) -> (LossStage, &'text str, &'text str) {
     let at = origin.span.map_or("", |span| {
-        let range = usize::try_from(span.start).unwrap()..usize::try_from(span.end).unwrap();
-        &program.text[range]
+        let offset = |at: u32| usize::try_from(at).expect("an offset of the text");
+        &program.text[offset(span.start)..offset(span.end)]
     });
     (origin.stage, origin.reason.as_str(), at)
 }
@@ -336,15 +342,18 @@ fn a_parameter_erased_by_its_caller_has_the_loss_of_the_argument() {
     assert_eq!(behind.len(), 1, "{:#?}", view.origins);
 
     // Python's frontend makes a function for the call instead.
-    let program = python(
+    let specialized = python(
         "from typing import Any, Hashable, TypeVar\n\nT = TypeVar(\"T\", bound=Hashable)\n\n\n\
          def inner(value: T) -> T:\n    return value\n\n\n\
          def outer(value: Any) -> bool:\n    return inner(value) is None\n",
     );
-    let view = program.traced();
+    let python_view = specialized.traced();
     for owner in ["outer", "inner$any"] {
         assert_eq!(
-            lost(&program, origin(&view, UseKind::Value, (owner, "value"))),
+            lost(
+                &specialized,
+                origin(&python_view, UseKind::Value, (owner, "value"))
+            ),
             (LossStage::Source, "explicit-any", "Any"),
             "{owner}"
         );
@@ -386,7 +395,7 @@ fn a_second_loss_behind_a_use_is_named() {
     causes.sort_unstable();
     assert_eq!(causes, ["JSON.parse(text)", "unknown"], "{found:#?}");
     let one = uses(&view, UseKind::Value, ("use", "one"));
-    assert!(one.iter().all(|found| found.also.is_none()), "{one:#?}");
+    assert!(one.iter().all(|once| once.also.is_none()), "{one:#?}");
 }
 
 /// Every kind of place that keeps a value is one of the uses.

@@ -1,6 +1,11 @@
 //! CLI tests for `smelt typedness-report --erasure-origins`
 //! (docs/erasure-origins.md).
 
+#![expect(
+    clippy::indexing_slicing,
+    reason = "indexing a JSON value gives null where there is nothing"
+)]
+
 use crate::common;
 
 use std::{fs, path::Path, process::Command};
@@ -17,8 +22,11 @@ fn same<T: PartialEq + std::fmt::Debug>(actual: &T, expected: &T) -> TestResult 
     )
 }
 
-/// Run the report in `dir`: success, stdout, stderr.
-fn run(dir: &Path, args: &[&str]) -> TestResult<(bool, String, String)> {
+/// Whether a run succeeded, its stdout and its stderr.
+type Ran = (bool, String, String);
+
+/// Run the report in `dir`.
+fn run(dir: &Path, args: &[&str]) -> TestResult<Ran> {
     let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
         .current_dir(dir)
         .args(["typedness-report", "--erasure-origins"])
@@ -193,12 +201,12 @@ fn a_run_adds_up_with_the_metric_the_manifest_and_the_emitted_rust() -> TestResu
     }
     same(
         at(input, "/intake/files"),
-        &serde_json::json!({"found": 3, "library": 1, "test": 1, "unreached": 1}),
+        &serde_json::json!({"found": 3_i32, "library": 1_i32, "test": 1_i32, "unreached": 1_i32}),
     )?;
-    same(at(input, "/intake/test_cases"), &Value::from(1))?;
+    same(at(input, "/intake/test_cases"), &Value::from(1_i32))?;
     same(at(input, "/intake/stopped"), &Value::Null)?;
     same(at(input, "/emitted/differ"), &serde_json::json!([]))?;
-    same(at(input, "/emitted/absent"), &Value::from(0))?;
+    same(at(input, "/emitted/absent"), &Value::from(0_i32))?;
     let helper = at(input, "/emitted/helpers/0");
     same(
         &serde_json::json!([helper["operation"], helper["target"], helper["used_in"]]),
@@ -235,14 +243,14 @@ fn an_input_that_stops_is_reported_beside_the_others() -> TestResult {
     )?;
     let rejected = &report["inputs"]["rejected.py"];
     same(at(rejected, "/intake/stopped/stage"), &Value::from("lower"))?;
-    same(at(rejected, "/intake/rejected/0/line"), &Value::from(5))?;
+    same(at(rejected, "/intake/rejected/0/line"), &Value::from(5_i32))?;
     same(at(rejected, "/sections"), &serde_json::json!({}))?;
     let missing = &report["inputs"]["missing.ts"];
     same(
         at(missing, "/intake/missing_packages"),
         &serde_json::json!({"no-such-package": ["missing.ts"]}),
     )?;
-    same(at(missing, "/intake/checker/TS2322"), &Value::from(1))
+    same(at(missing, "/intake/checker/TS2322"), &Value::from(1_i32))
 }
 
 /// A program of both languages is one input: the TypeScript side's loss and the
@@ -311,7 +319,7 @@ fn a_comparison_tells_a_gain_from_a_use_that_has_another_cause_now() -> TestResu
                 .find(|change| change["reason"] == "source-unknown")
         })
         .ok_or_else(|| changed.to_string())?;
-    same(&cause["after"], &Value::from(0))?;
+    same(&cause["after"], &Value::from(0_i32))?;
     let moved = at(&changed, "/moved/0");
     same(
         &serde_json::json!([at(moved, "/from/reason"), at(moved, "/to/reason")]),

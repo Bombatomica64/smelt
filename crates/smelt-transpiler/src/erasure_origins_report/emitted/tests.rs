@@ -1,5 +1,7 @@
 //! Reading emitted Rust, on text written here: no plan is behind it.
 
+#![expect(clippy::expect_used, reason = "a test fails fast on its own fixture")]
+
 use super::*;
 
 /// A plan for `name` with so many erased parameters and that result.

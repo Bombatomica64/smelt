@@ -671,8 +671,8 @@ mod tests {
             ),
             ("a: bool = 1 < 2, b)", ": bool = 1 < 2"),
         ] {
-            let end = declaration_end(text, 1).and_then(|end| usize::try_from(end).ok());
-            assert_eq!(end.and_then(|end| text.get(1..end)), Some(rest), "{text}");
+            let end = declaration_end(text, 1).and_then(|at| usize::try_from(at).ok());
+            assert_eq!(end.and_then(|at| text.get(1..at)), Some(rest), "{text}");
         }
     }
 }
