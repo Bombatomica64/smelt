@@ -285,6 +285,12 @@ impl FunctionEmitter<'_> {
                 .and_then(|params| params.get(index).copied())
                 .unwrap_or(substituted)
         };
+        let packs_from = match slot_callee {
+            Some(callee) => self.slot_packs_arguments_from(callee)?,
+            None => None,
+        };
+        // An argument inside a packed list is an element of a tuple.
+        let is_packed = |index: usize| packs_from.is_some_and(|from| index >= from);
         let mut rendered_args = args
             .iter()
             .enumerate()
@@ -309,16 +315,18 @@ impl FunctionEmitter<'_> {
                                 Ok,
                             ),
                     }
-                } else if self.with_declared_slot_abi(
-                    slot_callee.is_some_and(|callee| self.callee_is_nested_slot(callee)),
-                    || {
-                        self.callback_param_is_shared_reference(
-                            function,
-                            index,
-                            abi_param(index, target_ty),
-                        )
-                    },
-                ) {
+                } else if !is_packed(index)
+                    && self.with_declared_slot_abi(
+                        slot_callee.is_some_and(|callee| self.callee_is_nested_slot(callee)),
+                        || {
+                            self.callback_param_is_shared_reference(
+                                function,
+                                index,
+                                abi_param(index, target_ty),
+                            )
+                        },
+                    )
+                {
                     // The parameter is `&T` (see `callback_param_is_shared_reference`).
                     match zero_defaulted {
                         Some(value) => Ok(RustExpr::loose(format!("&({})", value.delimited()))),
@@ -355,14 +363,23 @@ impl FunctionEmitter<'_> {
             // A padded argument is a fresh temporary, so a by-shared-reference
             // parameter borrows it in place. The ABI question takes the
             // declaration's parameter here too, for the reason above.
-            rendered_args.push(self.callback_call_arg_expr(
-                function,
-                index,
-                abi_param(index, target_ty),
-                self.closure_value_padding_expr(target_ty)?.into_string(),
-            ));
+            let padding = self.closure_value_padding_expr(target_ty)?;
+            rendered_args.push(if is_packed(index) {
+                padding
+            } else {
+                self.callback_call_arg_expr(
+                    function,
+                    index,
+                    abi_param(index, target_ty),
+                    padding.into_string(),
+                )
+            });
         }
-        Ok(rendered_args.join(", "))
+        let taken = match slot_callee {
+            Some(callee) => self.arguments_as_slot_takes_them(callee, rendered_args)?,
+            None => rendered_args,
+        };
+        Ok(taken.join(", "))
     }
 
     /// The call of `smelt_function`, the present value of an optional callee

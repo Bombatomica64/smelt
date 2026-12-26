@@ -60,6 +60,40 @@ fn an_optional_argument_is_counted_when_it_is_given() -> TestResult {
     Ok(())
 }
 
+/// A record whose member takes `...args: A` keeps `A` as its own type
+/// parameter, the tuple of the arguments, when every use of the record says
+/// which; a record that holds another passes its own on, and so does a generic
+/// function that hands its callback to another. A list some use leaves open has
+/// the arguments packed.
+#[test]
+fn a_record_keeps_the_argument_list_of_its_members() -> TestResult {
+    let program = verified_program(
+        "argument_list_records",
+        &[
+            "handles.ts",
+            "relays.ts",
+            "nested.ts",
+            "forwarders.ts",
+            "open_lists.ts",
+        ],
+    )?;
+    for signature in [
+        "    call: ::std::rc::Rc<dyn Fn(A) -> ()>,",
+        "    send: ::std::rc::Rc<dyn Fn(A) -> JsString>,",
+        "    alter: ::std::rc::Rc<dyn Fn(JsString, A) -> JsString>,",
+        "    first: Sender<A>,",
+        "(cb: ::std::rc::Rc<dyn Fn(A) -> ()>) -> Handle<A> {",
+        "(f: ::std::rc::Rc<dyn Fn(A) -> JsString>) -> Pair<A> {",
+        "(f: ::std::rc::Rc<dyn Fn(A) -> JsString>) -> ::std::rc::Rc<dyn Fn(A) -> JsString> {",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("no `{signature}` in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// Spreads, `Reflect`, rest callbacks, patterns with defaults and generators
 /// give each parameter the argument JavaScript would, evaluated once and in
 /// source order; an overload has a body for each number of arguments.
@@ -90,14 +124,15 @@ fn a_parameter_takes_the_argument_supplied_for_it() -> TestResult {
             "undefined_defaults.ts",
             "overriding_rests.ts",
             "overload_defaults.ts",
+            "function_rests.ts",
         ],
     )?;
     for signature in [
-        "fn sum_at_1(d_1: SmeltList<f64>, fn_: Option<::std::rc::Rc<dyn Fn(f64, f64) -> f64>>) -> f64",
-        "fn sum_at_2(d_1: SmeltList<f64>, fn_: ::std::rc::Rc<dyn Fn(f64, f64) -> f64>) -> f64",
-        "fn two(a_1: JsString, b: Option<f64>, c: Option<f64>) -> JsString",
+        "fn sum_at_1(d: SmeltList<f64>, fn_: Option<::std::rc::Rc<dyn Fn(f64, f64) -> f64>>) -> f64",
+        "fn sum_at_2(d: SmeltList<f64>, fn_: ::std::rc::Rc<dyn Fn(f64, f64) -> f64>) -> f64",
+        "fn two(a: JsString, b: Option<f64>, c_1: Option<f64>) -> JsString",
         "-> SmeltGenerator<f64, JsString, SmeltUnknown>",
-        "fn area_overload_0(w: f64) -> JsString",
+        "fn area_overload_0(w_1: f64) -> JsString",
     ] {
         ensure(
             program.contains(signature),

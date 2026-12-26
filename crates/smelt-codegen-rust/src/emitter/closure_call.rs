@@ -185,7 +185,7 @@ impl FunctionEmitter<'_> {
             // each argument is bridged across that seam as it is forwarded
             // (`apply: (fn: (value: T) => T) => T` at `T = number` wants
             // `Fn(&f64)` callbacks, the wrapper receives `Fn(f64)` ones).
-            let forwarded_args = function
+            let bridged_args = function
                 .params
                 .iter()
                 .enumerate()
@@ -196,9 +196,10 @@ impl FunctionEmitter<'_> {
                         *param,
                         RustExpr::path(format!("smelt_bound_arg_{index}")),
                     )
-                    .map(RustExpr::into_string)
                 })
-                .collect::<Result<Vec<_>, EmitError>>()?
+                .collect::<Result<Vec<_>, EmitError>>()?;
+            let forwarded_args = self
+                .arguments_as_slot_takes_them(callee, bridged_args)?
                 .join(", ");
             let direct_call = RustExpr::atom(format!("(smelt_bound_callee)({forwarded_args})"));
             let forwarded = if self.declared_slot_return_is_erased(callee, &function) {
@@ -805,7 +806,9 @@ impl FunctionEmitter<'_> {
         {
             rendered_args.clear();
         }
-        let args_text = rendered_args.join(", ");
+        let args_text = self
+            .arguments_as_slot_takes_them(callee, rendered_args)?
+            .join(", ");
         let callee_is_erased_rest = matches!(
             self.mir.types.get(callee_ty),
             Some(Type::Function(function))

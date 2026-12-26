@@ -7,6 +7,7 @@ use crate::SmeltError;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::state::interface_registry::LoweredInterface;
 use crate::lowering::support::source_spelling;
+use crate::lowering::ty::element_params::RecordMembers;
 use crate::lowering::{InterfaceHeritageRef, ModuleBuilder};
 use oxc::ast::ast::{
     BindingPattern, Declaration, Statement, TSNamespaceDeclarationBody, TSSignature,
@@ -76,7 +77,10 @@ impl ModuleBuilder<'_> {
                 oxc::ast::ast::TSType::TSTypeLiteral(_)
             ) || Self::ts_type_is_callable_object_surface(&alias.type_annotation);
         let type_params = if becomes_interface {
-            self.push_type_parameter_scope(alias.type_parameters.as_deref())?
+            self.push_record_type_parameter_scope(
+                alias.type_parameters.as_deref(),
+                RecordMembers::Alias(&alias.type_annotation),
+            )?
         } else {
             self.push_alias_type_parameter_scope(
                 alias.type_parameters.as_deref(),
@@ -264,7 +268,10 @@ impl ModuleBuilder<'_> {
         {
             self.classes.mark_array_like(name);
         }
-        let type_params = self.push_type_parameter_scope(interface.type_parameters.as_deref())?;
+        let type_params = self.push_record_type_parameter_scope(
+            interface.type_parameters.as_deref(),
+            RecordMembers::Interface(interface),
+        )?;
         let mut declared = StructuralMembers::default();
 
         let mut heritage_refs = Vec::new();
