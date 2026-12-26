@@ -2577,7 +2577,7 @@ impl ModuleBuilder<'_> {
             (left, right)
         };
         if matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE) {
-            self.require_known_operands([lhs, rhs], span, body)?;
+            self.require_known_operands([held_left, held_right], span, body)?;
         }
         let bin_op = match op {
             CmpOp::Eq => BinOp::Eq,

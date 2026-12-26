@@ -292,6 +292,12 @@ impl ModuleBuilder<'_> {
         if value.is_literal_expr() || value.is_lambda_expr() {
             return Ok(());
         }
+        self.hold_value(value, block, body).map(|_| ())
+    }
+
+    /// Evaluate `value` in `block` and make it the local that holds the result.
+    /// The name of the local and its type.
+    fn hold_value(&mut self, value: &mut Expr, block: smelt_hir::BlockId, body: &mut Body) -> Result<(String, TypeId), SmeltError> {
         let held = self.expression(value, body)?;
         let (ty, span) = (Self::expr_ty(body, held), Self::expr_span(body, held));
         let local = body.push_local(LocalDecl { name: None, ty, mutable: false, span });
@@ -300,7 +306,7 @@ impl ModuleBuilder<'_> {
         let name = format!("__smelt_held_{}", local.0);
         self.scope.locals.insert(name.clone(), local);
         *value = name_expr(&name, value.range());
-        Ok(())
+        Ok((name, ty))
     }
 
     /// What the method `member` of an instance of type `receiver` takes, when

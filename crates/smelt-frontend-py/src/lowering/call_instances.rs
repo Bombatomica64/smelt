@@ -407,15 +407,7 @@ impl ModuleBuilder<'_> {
         let (given, ty) = if let Some(found) = self.named_callable(arg, body) {
             found
         } else {
-            let value = self.expression(arg, body)?;
-            let ty = Self::expr_ty(body, value);
-            let span = Self::expr_span(body, value);
-            let local = body.push_local(LocalDecl { name: None, ty, mutable: false, span });
-            let pat = body.push_pattern(HirPattern::Binding(local));
-            body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
-            let name = format!("__smelt_held_{}", local.0);
-            self.scope.locals.insert(name.clone(), local);
-            *arg = name_expr(&name, arg.range());
+            let (name, ty) = self.hold_value(arg, block, body)?;
             held.push(name);
             (self.packed_of(ty, &[], None), ty)
         };
