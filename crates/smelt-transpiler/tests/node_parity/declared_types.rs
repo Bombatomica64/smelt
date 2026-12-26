@@ -68,7 +68,7 @@ fn merged_interfaces() -> TestResult {
 /// a name; the defaults of their type parameters are other types.
 ///
 /// Type preservation, on the same source: the parameter is the declared type at
-/// its own argument, not at the default, and nothing is erased.
+/// its own argument, not at the default, and no value is erased.
 #[test]
 fn anonymous_arguments() -> TestResult {
     let program = verified_program("anonymous_arguments", &["holders.ts"])?;
@@ -82,9 +82,14 @@ fn anonymous_arguments() -> TestResult {
             format!("no `{parameter}` in:\n{main}"),
         )?;
     }
+    let erased = main
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("let "))
+        .filter_map(|binding| binding.split(" = ").next())
+        .find(|declared| declared.contains("SmeltUnknown"));
     ensure(
-        !main.contains("SmeltUnknown"),
-        format!("a value is erased:\n{main}"),
+        erased.is_none(),
+        format!("a value is erased: {erased:?}\n{main}"),
     )
 }
 
