@@ -89,6 +89,7 @@ fn a_parameter_takes_the_argument_supplied_for_it() -> TestResult {
             "curried.ts",
             "undefined_defaults.ts",
             "overriding_rests.ts",
+            "overload_defaults.ts",
         ],
     )?;
     for signature in [
@@ -96,6 +97,7 @@ fn a_parameter_takes_the_argument_supplied_for_it() -> TestResult {
         "fn sum_at_2(d_1: SmeltList<f64>, fn_: ::std::rc::Rc<dyn Fn(f64, f64) -> f64>) -> f64",
         "fn two(a_1: JsString, b: Option<f64>, c: Option<f64>) -> JsString",
         "-> SmeltGenerator<f64, JsString, SmeltUnknown>",
+        "fn area_overload_0(w: f64) -> JsString",
     ] {
         ensure(
             program.contains(signature),

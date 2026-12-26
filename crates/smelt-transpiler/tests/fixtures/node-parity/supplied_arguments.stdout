@@ -151,6 +151,9 @@ s3:a,b,a n4 XYX b4/2
 s1:a n1 X b4/2
 { value: 2, done: false } { value: 'done', done: true } [ 9 ]
 [ 2, 2 ]
+2|21|u21 2|3|m 3|32|u32 2
+[ 1, 2 ] [ 'a' ] [ true, false ] []
+4|43|u43 4|5|k [ 7 ] [ 7, 8 ] 3
 then 1
 aa
 5
