@@ -4,11 +4,13 @@
 //! canonical tagged enum. Truly dynamic members (`unknown`, unscoped type
 //! parameters, or erased host shapes) continue to use `SmeltUnknown`.
 
+use super::render_scope::UnionReturn;
 use super::*;
 use crate::rust::RustExpr;
 use crate::rust::RustType;
 use crate::union_arm_fit::{ArmFit, LiteralTest};
 use smelt_hir::{Absence, type_normalize::peel_optional};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 /// The method of a generated enum that names the arm it holds.
@@ -450,11 +452,9 @@ impl FunctionEmitter<'_> {
     /// being converted (`call_result_at`): its type parameters, bare or
     /// inside the arm (`Some<a>` of `Option<a>`), are the bound types.
     /// `member` itself outside such a conversion.
-    fn call_bound_member(&self, member: TypeId) -> TypeId {
-        self.context
-            .union_return
-            .borrow()
-            .as_ref()
+    fn call_bound_member(&self, member: TypeId, scope: &RenderScope) -> TypeId {
+        scope
+            .call()
             .and_then(|call| {
                 crate::generic_bindings::substituted_type_id_interning(
                     self.mir,
@@ -470,44 +470,37 @@ impl FunctionEmitter<'_> {
     /// types than its declaration spells. `either(b, a)` inside `turned<A,
     /// B>` returns `A | B` at `A = B, B = A`: the caller's `A | B` is the
     /// same MIR type and another Rust type, so its arms still convert.
-    pub(super) fn call_rebinds(&self, ty: TypeId) -> bool {
+    pub(super) fn call_rebinds(&self, ty: TypeId, scope: &RenderScope) -> bool {
         match self.mir.types.get(ty) {
             Some(Type::Union(members)) => members
                 .iter()
-                .any(|member| self.call_bound_member(*member) != *member),
+                .any(|member| self.call_bound_member(*member, scope) != *member),
             Some(kind) => {
                 crate::generic_bindings::converts_element_by_element(kind)
-                    && kind.children().any(|child| self.call_rebinds(child))
+                    && kind.children().any(|child| self.call_rebinds(child, scope))
             }
             None => false,
         }
     }
 
-    /// Renders part `index` of `container`, a part of the call result being
-    /// converted: outside the call's bindings when the callee declares no
-    /// generic union there. In `(T, T | int)` at `T = T | int` both parts are
-    /// one MIR type, the first the caller's union and the second the callee's.
-    pub(super) fn at_call_part(
+    /// The scope of part `index` of `container`, a part of the value `scope`
+    /// is for: outside the call's bindings when the callee declares no generic
+    /// union there. In `(T, T | int)` at `T = T | int` both parts are one MIR
+    /// type, the first the caller's union and the second the callee's.
+    pub(super) fn part_scope<'scope>(
         &self,
         container: TypeId,
         index: usize,
-        render: impl FnOnce() -> Result<RustExpr, EmitError>,
-    ) -> Result<RustExpr, EmitError> {
-        let callers = self
-            .context
-            .union_return
-            .borrow()
-            .as_ref()
-            .is_some_and(|call| {
-                self.declares_union_at(call, call.declared, container, index) == Some(false)
-            });
-        if !callers {
-            return render();
+        scope: &'scope RenderScope,
+    ) -> Cow<'scope, RenderScope> {
+        let callers = scope.call().is_some_and(|call| {
+            self.declares_union_at(call, call.declared, container, index) == Some(false)
+        });
+        if callers {
+            Cow::Owned(scope.outside_call())
+        } else {
+            Cow::Borrowed(scope)
         }
-        let call = self.context.union_return.replace(None);
-        let rendered = render();
-        self.context.union_return.replace(call);
-        rendered
     }
 
     /// Whether the callee declares a generic union in part `index` of the
@@ -542,10 +535,10 @@ impl FunctionEmitter<'_> {
 
     /// Whether the call whose result converts binds an arm of the generic
     /// union `ty` to an optional.
-    pub(super) fn binds_optional_arm(&self, ty: TypeId) -> bool {
+    pub(super) fn binds_optional_arm(&self, ty: TypeId, scope: &RenderScope) -> bool {
         self.concrete_union_members(ty).is_some_and(|members| {
             members.iter().any(|member| {
-                let bound = self.call_bound_member(*member);
+                let bound = self.call_bound_member(*member, scope);
                 bound != *member && matches!(self.mir.types.get(bound), Some(Type::Optional(..)))
             })
         })
@@ -560,12 +553,13 @@ impl FunctionEmitter<'_> {
         value_text: &RustExpr,
         source: TypeId,
         target: TypeId,
+        scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
         let Some(members) = self.concrete_union_members(source) else {
             return Ok(None);
         };
         let layered = members.iter().any(|member| {
-            let bound = self.call_bound_member(*member);
+            let bound = self.call_bound_member(*member, scope);
             bound != *member
                 && matches!(
                     self.mir.types.get(bound),
@@ -575,7 +569,7 @@ impl FunctionEmitter<'_> {
         if !layered
             || members
                 .iter()
-                .any(|member| self.call_arm_erased_ty(*member).is_some())
+                .any(|member| self.call_arm_erased_ty(*member, scope).is_some())
             || (self.concrete_union_members(target).is_none()
                 && !matches!(self.mir.types.get(target), Some(Type::Optional(..))))
         {
@@ -583,21 +577,17 @@ impl FunctionEmitter<'_> {
         }
         let bound = members
             .iter()
-            .map(|member| self.call_bound_member(*member))
+            .map(|member| self.call_bound_member(*member, scope))
             .collect::<Vec<_>>();
         // The arms hold the caller's types: the call's bindings say nothing
         // about a parameter these spell.
-        let call = self.context.union_return.replace(None);
+        let caller = self.render_scope();
         let arms = bound
             .iter()
             .enumerate()
             .map(|(index, member)| {
-                let converted = self.rendered_at_type(
-                    &RustExpr::path("value"),
-                    *member,
-                    target,
-                    &self.render_scope(),
-                )?;
+                let converted =
+                    self.rendered_at_type(&RustExpr::path("value"), *member, target, &caller)?;
                 Ok(format!(
                     "{}::M{index}(value) => {}",
                     self.union_name(source),
@@ -605,7 +595,6 @@ impl FunctionEmitter<'_> {
                 ))
             })
             .collect::<Result<Vec<_>, EmitError>>();
-        self.context.union_return.replace(call);
         Ok(Some(RustExpr::atom(format!(
             "match {} {{ {} }}",
             value_text.delimited(),
@@ -623,9 +612,8 @@ impl FunctionEmitter<'_> {
     /// may be any member of the destination, so it converts into the
     /// destination by its run-time tag; it is never an arm the program
     /// narrowed away.
-    fn call_arm_erased_ty(&self, member: TypeId) -> Option<TypeId> {
-        let held = self.context.union_return.borrow();
-        let bindings = &held.as_ref()?.bindings;
+    fn call_arm_erased_ty(&self, member: TypeId, scope: &RenderScope) -> Option<TypeId> {
+        let bindings = &scope.call()?.bindings;
         let mut names = HashSet::new();
         crate::generic_bindings::collect_type_param_occurrences(self.mir, member, &mut names);
         let erased = names.iter().any(|name| {
@@ -654,13 +642,13 @@ impl FunctionEmitter<'_> {
     /// (`Array.isArray`, `typeof`) never rules it out statically; its run-time
     /// value is converted to the narrowed type instead (`T & any[]` read at the
     /// `[keyof T, unknown]` arm). `None` for an arm a guard can exclude.
-    fn arm_read_by_value(&self, member: TypeId) -> Option<TypeId> {
+    fn arm_read_by_value(&self, member: TypeId, scope: &RenderScope) -> Option<TypeId> {
         // A call's bindings decide what the arm holds (`T` bound to `f64`
         // is an `f64` arm a guard can exclude); only a parameter still free
         // after them may be any kind.
-        self.call_arm_erased_ty(member).or_else(|| {
+        self.call_arm_erased_ty(member, scope).or_else(|| {
             // A mapped arm (`Partial<T>`) holds `T`'s values.
-            let held = self.mir.types.stored(self.call_bound_member(member));
+            let held = self.mir.types.stored(self.call_bound_member(member, scope));
             matches!(self.mir.types.get(held), Some(Type::TypeParam { .. })).then_some(held)
         })
     }
@@ -669,21 +657,25 @@ impl FunctionEmitter<'_> {
     /// type parameter, [`Self::call_arm_erased_ty`]) at `target`: a bare
     /// erased value is recovered at `target` directly, any other one crosses
     /// the carrier, so that its run-time tag picks the target's arm.
-    fn erased_arm_at(&self, arm_ty: TypeId, target: TypeId) -> Result<RustExpr, EmitError> {
+    fn erased_arm_at(
+        &self,
+        arm_ty: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
         let value = RustExpr::path("value");
-        let scope = self.render_scope();
         let carrier = self.mir.types.intern_late(Type::Unknown);
         if arm_ty == target {
             return Ok(value);
         }
         if arm_ty == carrier {
-            return self.rendered_at_type(&value, carrier, target, &scope);
+            return self.rendered_at_type(&value, carrier, target, scope);
         }
-        let erased = self.rendered_at_type(&value, arm_ty, carrier, &scope)?;
+        let erased = self.rendered_at_type(&value, arm_ty, carrier, scope)?;
         if target == carrier {
             return Ok(erased);
         }
-        self.rendered_at_type(&erased, carrier, target, &scope)
+        self.rendered_at_type(&erased, carrier, target, scope)
     }
 
     /// The name of the generated enum that stores the union `ty`.
@@ -1096,7 +1088,12 @@ impl FunctionEmitter<'_> {
 
     /// `value`, an instance of the class `member`, at the class `target` above
     /// it; `None` when `target` is not one.
-    fn upcast_member(&self, member: TypeId, target: TypeId) -> Result<Option<RustExpr>, EmitError> {
+    fn upcast_member(
+        &self,
+        member: TypeId,
+        target: TypeId,
+        scope: &RenderScope,
+    ) -> Result<Option<RustExpr>, EmitError> {
         let (Some(Type::Class { name: from, .. }), Some(Type::Class { name: to, .. })) =
             (self.mir.types.get(member), self.mir.types.get(target))
         else {
@@ -1106,7 +1103,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let value = RustExpr::path("value");
-        self.rendered_at_type(&value, member, target, &self.render_scope())
+        self.rendered_at_type(&value, member, target, scope)
             .map(Some)
     }
 
@@ -1116,6 +1113,7 @@ impl FunctionEmitter<'_> {
         &self,
         member: TypeId,
         targets: &[TypeId],
+        scope: &RenderScope,
     ) -> Result<Option<(usize, RustExpr)>, EmitError> {
         let Some(Type::Class { name, .. }) = self.mir.types.get(member) else {
             return Ok(None);
@@ -1123,7 +1121,7 @@ impl FunctionEmitter<'_> {
         for ancestor in self.mir.class_mro(*name) {
             for (index, target) in targets.iter().enumerate() {
                 if matches!(self.mir.types.get(*target), Some(Type::Class { name: above, .. }) if *above == ancestor)
-                    && let Some(upcast) = self.upcast_member(member, *target)?
+                    && let Some(upcast) = self.upcast_member(member, *target, scope)?
                 {
                     return Ok(Some((index, upcast)));
                 }
@@ -1210,6 +1208,7 @@ impl FunctionEmitter<'_> {
         &self,
         (source_name, index, member): (&str, usize, TypeId),
         entered: &[EnteredArm],
+        scope: &RenderScope,
         wrap: impl Fn(&ArmFit, &str) -> String,
     ) -> Result<String, EmitError> {
         let value = RustExpr::path("value");
@@ -1226,8 +1225,7 @@ impl FunctionEmitter<'_> {
                 } else {
                     format!(" if {}", tests.join(" && "))
                 };
-                let converted =
-                    self.rendered_at_type(&value, member, fit.arm, &self.render_scope())?;
+                let converted = self.rendered_at_type(&value, member, fit.arm, scope)?;
                 Ok(format!(
                     "{source_name}::M{index}(value){guard} => {}",
                     wrap(fit, converted.delimited())
@@ -1456,6 +1454,7 @@ impl FunctionEmitter<'_> {
         &self,
         member: TypeId,
         arm: TypeId,
+        scope: &RenderScope,
     ) -> Result<Option<(Option<String>, RustExpr)>, EmitError> {
         let value = RustExpr::path("value");
         let types = &self.mir.types;
@@ -1486,7 +1485,7 @@ impl FunctionEmitter<'_> {
             (Some(Type::List(held)), Some(Type::List(wanted))) => {
                 if !self.elements_may_agree(*held, *wanted) {
                     let item = self
-                        .rust_type(*wanted, false, &self.render_scope().substitution())?
+                        .rust_type(*wanted, false, &scope.substitution())?
                         .into_string();
                     return Ok(Some((
                         Some("value.is_empty()".to_owned()),
@@ -1499,7 +1498,7 @@ impl FunctionEmitter<'_> {
             }
             _ => return Ok(None),
         };
-        let converted = self.rendered_at_type(&value, member, arm, &self.render_scope())?;
+        let converted = self.rendered_at_type(&value, member, arm, scope)?;
         Ok(Some((guard, converted)))
     }
 
@@ -1531,8 +1530,10 @@ impl FunctionEmitter<'_> {
         value_text: &RustExpr,
         source: TypeId,
         target: TypeId,
+        slot: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
-        if source == target && !self.call_rebinds(source) {
+        let scope = &self.render_scope().within(slot);
+        if source == target && !self.call_rebinds(source, scope) {
             return Ok(None);
         }
         let Some(source_members) = self.concrete_union_members(source) else {
@@ -1558,11 +1559,10 @@ impl FunctionEmitter<'_> {
                 .iter()
                 .enumerate()
                 .map(|(index, member)| {
-                    let scope = self.render_scope();
                     let future = if matches!(self.mir.types.get(*member), Some(Type::Future(_))) {
-                        self.rendered_at_type(&held, *member, target, &scope)?
+                        self.rendered_at_type(&held, *member, target, scope)?
                     } else {
-                        let value = self.rendered_at_type(&held, *member, awaited, &scope)?;
+                        let value = self.rendered_at_type(&held, *member, awaited, scope)?;
                         RustExpr::chain(format!(
                             "SmeltFuture::<{}>::resolved({})",
                             self.rendered_type(awaited)?,
@@ -1581,7 +1581,7 @@ impl FunctionEmitter<'_> {
                 value_text = value_text.delimited()
             ))));
         }
-        if let Some(flattened) = self.flattened_arms(value_text, source, target)? {
+        if let Some(flattened) = self.flattened_arms(value_text, source, target, scope)? {
             return Ok(Some(flattened));
         }
         if let Some(target_members) = self.concrete_union_members(target) {
@@ -1598,7 +1598,7 @@ impl FunctionEmitter<'_> {
             // Arms of which only some values are taken.
             let mut guarded = Vec::new();
             for (source_index, declared_member) in source_members.iter().enumerate() {
-                let member = &self.call_bound_member(*declared_member);
+                let member = &self.call_bound_member(*declared_member, scope);
                 // One enum stores both unions, at two arguments: a variant stays
                 // the variant it is, and what it holds converts.
                 if one_enum && let Some(target_member) = target_members.get(source_index) {
@@ -1606,7 +1606,7 @@ impl FunctionEmitter<'_> {
                         &RustExpr::path("value"),
                         *member,
                         *target_member,
-                        &self.render_scope(),
+                        scope,
                     )?;
                     arms.push(format!(
                         "{source_name}::M{source_index}(value) => {target_name}::M{source_index}({converted})",
@@ -1626,13 +1626,13 @@ impl FunctionEmitter<'_> {
                 // An arm mentioning a type parameter the call binds `Erased`,
                 // or a bare type-parameter arm (`T` may be any kind, so no
                 // guard excludes it): its run-time value picks the target arm.
-                if let Some(arm_ty) = self.arm_read_by_value(*declared_member) {
-                    if self.call_arm_erased_ty(*declared_member).is_none() {
+                if let Some(arm_ty) = self.arm_read_by_value(*declared_member, scope) {
+                    if self.call_arm_erased_ty(*declared_member, scope).is_none() {
                         free_param_reads.push((arms.len(), source_index, arm_ty));
                         arms.push(String::new());
                         continue;
                     }
-                    let converted = self.erased_arm_at(arm_ty, target)?;
+                    let converted = self.erased_arm_at(arm_ty, target, scope)?;
                     arms.push(format!(
                         "{source_name}::M{source_index}(value) => {converted}",
                         converted = converted.delimited()
@@ -1651,7 +1651,7 @@ impl FunctionEmitter<'_> {
                         &RustExpr::path("value"),
                         *member,
                         target_member,
-                        &self.render_scope(),
+                        scope,
                     )?;
                     arms.push(format!(
                         "{source_name}::M{source_index}(value) => {target_name}::M{target_index}({converted})", converted = converted.delimited()
@@ -1661,7 +1661,7 @@ impl FunctionEmitter<'_> {
                 // A subclass arm where the target has a class above it: the
                 // instance is one of that class.
                 if let Some((target_index, upcast)) =
-                    self.upcast_into_a_member(*member, target_members)?
+                    self.upcast_into_a_member(*member, target_members, scope)?
                 {
                     arms.push(format!(
                         "{source_name}::M{source_index}(value) => {target_name}::M{target_index}({upcast})",
@@ -1683,12 +1683,8 @@ impl FunctionEmitter<'_> {
                 // discriminants. Any other unmatched arm is one the program
                 // narrowed away and stays excluded.
                 if matches!(self.mir.types.get(*member), Some(Type::Dict(key, _)) if matches!(self.mir.types.get(*key), Some(Type::String | Type::PyStr)))
-                    && let Some(injected) = self.inject_union_value(
-                        &RustExpr::path("value"),
-                        *member,
-                        target,
-                        &self.render_scope(),
-                    )?
+                    && let Some(injected) =
+                        self.inject_union_value(&RustExpr::path("value"), *member, target, scope)?
                 {
                     arms.push(format!(
                         "{source_name}::M{source_index}(value) => {injected}",
@@ -1707,7 +1703,7 @@ impl FunctionEmitter<'_> {
                 }
                 for (target_index, target_member) in target_members.iter().enumerate() {
                     let Some((guard, converted)) =
-                        self.value_as_another(*member, *target_member)?
+                        self.value_as_another(*member, *target_member, scope)?
                     else {
                         continue;
                     };
@@ -1748,6 +1744,7 @@ impl FunctionEmitter<'_> {
                 let converted = self.converted_arms(
                     (&source_name, source_index, member),
                     &entered,
+                    scope,
                     |fit, value| format!("{target_name}::M{index}({value})", index = fit.index),
                 )?;
                 if let Some(arm) = arms.get_mut(slot) {
@@ -1755,7 +1752,7 @@ impl FunctionEmitter<'_> {
                 }
             }
             for (slot, source_index, arm_ty) in free_param_reads {
-                let converted = self.erased_arm_at(arm_ty, target)?;
+                let converted = self.erased_arm_at(arm_ty, target, scope)?;
                 if let Some(arm) = arms.get_mut(slot) {
                     *arm = format!(
                         "{source_name}::M{source_index}(value) => {converted}",
@@ -1797,12 +1794,8 @@ impl FunctionEmitter<'_> {
                 .iter()
                 .enumerate()
                 .map(|(index, member)| {
-                    let converted = self.rendered_at_type(
-                        &RustExpr::path("value"),
-                        *member,
-                        target,
-                        &self.render_scope(),
-                    )?;
+                    let converted =
+                        self.rendered_at_type(&RustExpr::path("value"), *member, target, scope)?;
                     Ok(format!(
                         "{source_name}::M{index}(value) => {converted}",
                         converted = converted.delimited()
@@ -1821,14 +1814,15 @@ impl FunctionEmitter<'_> {
         let matching = source_members
             .iter()
             .enumerate()
-            .filter(|(_, member)| self.call_bound_member(**member) == target)
+            .filter(|(_, member)| self.call_bound_member(**member, scope) == target)
             .map(|(index, _)| index)
             .collect::<Vec<_>>();
         // An arm of a class below the target is the target too.
         let mut upcasts = Vec::new();
         for (index, member) in source_members.iter().enumerate() {
             if !matching.contains(&index)
-                && let Some(upcast) = self.upcast_member(self.call_bound_member(*member), target)?
+                && let Some(upcast) =
+                    self.upcast_member(self.call_bound_member(*member, scope), target, scope)?
             {
                 upcasts.push((index, upcast));
             }
@@ -1841,10 +1835,10 @@ impl FunctionEmitter<'_> {
             .filter(|(index, member)| {
                 !matching.contains(index)
                     && !is_upcast(*index)
-                    && self.arm_read_by_value(**member).is_none()
+                    && self.arm_read_by_value(**member, scope).is_none()
             })
             .map(|(index, declared)| {
-                let member = self.call_bound_member(*declared);
+                let member = self.call_bound_member(*declared, scope);
                 Ok((index, member, self.entered_arms(member, &[target])?))
             })
             .filter(|found| !matches!(found, Ok((_, _, entered)) if entered.is_empty()))
@@ -1870,7 +1864,7 @@ impl FunctionEmitter<'_> {
             && !all_enter
             && source_members
                 .iter()
-                .all(|member| self.call_arm_erased_ty(*member).is_none())
+                .all(|member| self.call_arm_erased_ty(*member, scope).is_none())
         {
             return Ok(None);
         }
@@ -1887,9 +1881,9 @@ impl FunctionEmitter<'_> {
                 !matching.contains(index)
                     && !is_upcast(*index)
                     && if target_erased {
-                        self.call_arm_erased_ty(**member).is_some()
+                        self.call_arm_erased_ty(**member, scope).is_some()
                     } else {
-                        self.arm_read_by_value(**member).is_some()
+                        self.arm_read_by_value(**member, scope).is_some()
                     }
             })
             .map(|(index, _)| index)
@@ -1907,11 +1901,14 @@ impl FunctionEmitter<'_> {
         };
         let recovered = |index: usize| -> Result<String, EmitError> {
             let member = source_members.get(index).copied().unwrap_or(target);
-            let arm_ty = match self.arm_read_by_value(member) {
+            let arm_ty = match self.arm_read_by_value(member, scope) {
                 Some(arm_ty) => arm_ty,
-                None => self.call_bound_member(member),
+                None => self.call_bound_member(member, scope),
             };
-            Ok(self.erased_arm_at(arm_ty, target)?.delimited().to_owned())
+            Ok(self
+                .erased_arm_at(arm_ty, target, scope)?
+                .delimited()
+                .to_owned())
         };
         // Python's numeric tower at a `float` slot: an `int | float` value
         // stored where a `float` is declared holds a `float`, its `int`
@@ -1931,9 +1928,12 @@ impl FunctionEmitter<'_> {
             .iter()
             .filter(|(index, ..)| !erased.contains(index))
             .map(|(index, member, entered)| {
-                self.converted_arms((&source_name, *index, *member), entered, |_, value| {
-                    value.to_owned()
-                })
+                self.converted_arms(
+                    (&source_name, *index, *member),
+                    entered,
+                    scope,
+                    |_, value| value.to_owned(),
+                )
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
         let erased_arms = erased
@@ -1959,7 +1959,7 @@ impl FunctionEmitter<'_> {
                 continue;
             }
             if let Some((guard, converted)) =
-                self.value_as_another(self.call_bound_member(*member), target)?
+                self.value_as_another(self.call_bound_member(*member, scope), target, scope)?
             {
                 if guard.is_none() {
                     always_other.push(index);

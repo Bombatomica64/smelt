@@ -386,6 +386,7 @@ impl FunctionEmitter<'_> {
         value: &RustExpr,
         source: TypeId,
         target: TypeId,
+        scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
         let peel = |ty| smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
         let (union, source_undefined, source_null) = peel(source);
@@ -402,7 +403,7 @@ impl FunctionEmitter<'_> {
         } else {
             value.clone()
         };
-        let Some(arm_value) = self.project_union_value(&held, union, arm)? else {
+        let Some(arm_value) = self.project_union_value(&held, union, arm, scope)? else {
             return Ok(None);
         };
         let projected = arm_value.delimited();
@@ -484,10 +485,14 @@ impl FunctionEmitter<'_> {
         if let Some(collected) = self.generator_items_expr(&value_text, source, target)? {
             return self.rendered_at_type(&collected, target, dest_ty, &self.render_scope());
         }
-        if let Some(projected) = self.project_union_value(&value_text, source, target)? {
+        if let Some(projected) =
+            self.project_union_value(&value_text, source, target, &self.render_scope())?
+        {
             return self.rendered_at_type(&projected, target, dest_ty, &self.render_scope());
         }
-        if let Some(projected) = self.optional_union_cast_expr(&value_text, source, target)? {
+        if let Some(projected) =
+            self.optional_union_cast_expr(&value_text, source, target, &self.render_scope())?
+        {
             return self.rendered_at_type(&projected, target, dest_ty, &self.render_scope());
         }
         if let Some(present) = self.single_absence_cast(&value_text, source, target) {

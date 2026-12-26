@@ -15,10 +15,12 @@
 //! See CONTEXT.md (## Coercion).
 
 mod at_type;
+mod container_step;
 mod conversion;
 mod erase;
 mod extract;
 mod function_adapter;
+mod optional_step;
 mod prop_key;
 pub(crate) mod record;
 mod record_adapter;
@@ -195,7 +197,9 @@ impl FunctionEmitter<'_> {
         if let Some(injected) = self.inject_union_value(&owned_text, source_ty, target, scope)? {
             return Ok(injected);
         }
-        if let Some(projected) = self.project_union_value(&operand_expr, source_ty, target)? {
+        if let Some(projected) =
+            self.project_union_value(&operand_expr, source_ty, target, scope)?
+        {
             return Ok(projected);
         }
         // See `rendered_at_type`: a concrete union of callables at the
@@ -251,10 +255,9 @@ impl FunctionEmitter<'_> {
         }
         if (self.is_fresh_empty_dict(operand)
             || self.is_fresh_record_at(operand, source_ty, target))
-            && let Some(rebuilt) =
-                self.dict_entries_rebuilt(&operand_expr, source_ty, target, scope)?
+            && self.rebuilds_entries(source_ty, target, scope)
         {
-            return Ok(rebuilt);
+            return self.write_dict_entries(&operand_expr, (source_ty, target), scope);
         }
         // A concrete host value used at a RECORD or COLLECTION type goes
         // through its erasure adapter first. Same rule as in
@@ -461,7 +464,7 @@ impl FunctionEmitter<'_> {
             if let Some(injected) = self.inject_union_value(value_text, source, target, scope)? {
                 return Ok(injected);
             }
-            if let Some(projected) = self.project_union_value(value_text, source, target)? {
+            if let Some(projected) = self.project_union_value(value_text, source, target, scope)? {
                 return Ok(projected);
             }
             return self.rendered_at_type(value_text, stored_source, stored_target, scope);
@@ -478,6 +481,12 @@ impl FunctionEmitter<'_> {
             | Conversion::Text(_)
             | Conversion::Present { .. }
             | Conversion::ThroughErased
+            | Conversion::Erase
+            | Conversion::Recover
+            | Conversion::Absent(_)
+            | Conversion::Host(_)
+            | Conversion::Container(_)
+            | Conversion::Optional(_)
             | Conversion::Undecided(_) => self.open_python_crossing(source, target, scope),
         };
         self.write_conversion(conversion, value_text, (source, target), scope)

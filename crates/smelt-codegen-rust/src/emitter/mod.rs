@@ -323,15 +323,6 @@ impl FreeFunctionVisibility {
     }
 }
 
-/// A call returning its callee's own generic unions, while the result converts.
-#[derive(Debug, Clone)]
-pub(crate) struct UnionReturn {
-    /// The callee's declared return, which says where its unions are.
-    pub(crate) declared: TypeId,
-    /// What the call binds the callee's type parameters to.
-    pub(crate) bindings: CalleeTypeParamBindings,
-}
-
 /// Program-wide facts and memos shared by every function emitter of one crate.
 pub(crate) struct EmitContext {
     /// Everything a body render writes into the context (see
@@ -369,10 +360,6 @@ pub(crate) struct EmitContext {
     initializes_again: std::cell::OnceCell<bool>,
     /// The value type that stores the records of each ([`crate::record_storage`]).
     record_storages: std::cell::OnceCell<HashMap<TypeId, TypeId>>,
-    /// The generic call whose union-typed result is being converted to its
-    /// destination (`FunctionEmitter::call_result_at`): the callee's own
-    /// type-parameter arms resolve through its bindings.
-    pub(crate) union_return: RefCell<Option<UnionReturn>>,
     /// Whether the program builds through `new value.constructor()` anywhere
     /// (`Rvalue::ConstructLike`), which is what a class's erased `constructor`
     /// entry is for; computed on first ask.
@@ -772,7 +759,6 @@ impl EmitContext {
             super_calls: std::cell::OnceCell::new(),
             initializes_again: std::cell::OnceCell::new(),
             record_storages: std::cell::OnceCell::new(),
-            union_return: ::std::cell::RefCell::default(),
             constructs_like: ::std::cell::OnceCell::new(),
             linked_functions: HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),

@@ -324,7 +324,9 @@ impl FunctionEmitter<'_> {
         let Some((member_ty, item_ty)) = surface else {
             return Ok(None);
         };
-        let Some(projected) = self.project_union_value(&text, inner_ty, member_ty)? else {
+        let Some(projected) =
+            self.project_union_value(&text, inner_ty, member_ty, &self.render_scope())?
+        else {
             return Ok(None);
         };
         Ok(Some((
