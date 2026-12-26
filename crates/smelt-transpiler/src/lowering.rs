@@ -780,9 +780,13 @@ pub(crate) fn module_run_order(
     order
 }
 
-/// Which sources import which, resolved once for every walk of the program.
+/// Which sources evaluate which, resolved once for every walk of the program.
+///
+/// An `import type` is no edge: it leaves nothing in the program, so the module
+/// it names is evaluated where a value import first reaches it, or never.
 struct ImportGraph {
-    /// The positions of the sources each source imports, in source order.
+    /// The positions of the sources each source evaluates before itself, in
+    /// source order.
     imports: Vec<Vec<usize>>,
 }
 
@@ -793,8 +797,8 @@ impl ImportGraph {
         let imports = sources
             .iter()
             .map(|source| {
-                let dependencies = &source.borrow().dependencies;
-                dependencies
+                let imports = &source.borrow().evaluated_imports;
+                imports
                     .iter()
                     .filter_map(|dependency| index.get(dependency.as_path()).copied())
                     .collect()
