@@ -577,9 +577,37 @@ impl FunctionEmitter<'_> {
             let taken_params: Vec<TypeId> =
                 taken.params.iter().map(|ty| in_owner_scope(*ty)).collect();
             let given = self.receiver_bound_type(self.function, own_throws)?;
+            // A type parameter the override fixes (`T` where it takes `number`)
+            // is that type only at run time: its values cross erased.
+            let mut kept = HashSet::new();
+            for ty in &taken_params {
+                crate::generic_bindings::collect_type_param_occurrences(self.mir, *ty, &mut kept);
+            }
+            let mut fixed = HashSet::new();
+            for ty in &given.params {
+                crate::generic_bindings::collect_type_param_occurrences(self.mir, *ty, &mut fixed);
+            }
+            fixed.retain(|param| !kept.contains(param));
+            let crossing = if fixed.is_empty() {
+                given.params.clone()
+            } else {
+                let unknown = self.type_id(Type::Unknown)?;
+                let erased =
+                    CalleeTypeParamBindings::stated(fixed.iter().map(|param| (*param, unknown)));
+                given
+                    .params
+                    .iter()
+                    .map(|ty| {
+                        crate::generic_bindings::substituted_type_id_interning(
+                            self.mir, *ty, &erased,
+                        )
+                        .unwrap_or(*ty)
+                    })
+                    .collect()
+            };
             let wanted = Wanted {
                 abi: &given,
-                params: given.params.clone(),
+                params: crossing.clone(),
                 result: given.return_ty,
                 lasts_one_call: false,
                 takes_vector: false,
@@ -591,7 +619,14 @@ impl FunctionEmitter<'_> {
             };
             for (index, param) in own_params.iter().enumerate() {
                 let name = self.local_name(*param)?;
-                bound.push_str(&format!("let smelt_arg{index} = {name}.clone(); "));
+                let own = RustExpr::path(name.as_ref()).cloned_value();
+                let value = match (given.params.get(index), crossing.get(index)) {
+                    (Some(from), Some(to)) if from != to => {
+                        self.rendered_at_type(&own, *from, *to, scope)?
+                    }
+                    _ => own,
+                };
+                bound.push_str(&format!("let smelt_arg{index} = {}; ", value.delimited()));
             }
             for argument in self.adapter_plan(wrapped, &wanted)?.arguments {
                 args.push(self.write_adapter_argument(&argument, &wanted, scope)?);
@@ -657,7 +692,7 @@ impl FunctionEmitter<'_> {
             if target_throws { "?" } else { "" }
         );
         let target_return_ty = in_owner_scope(target.return_ty);
-        let value = if target_return_ty == self.function.return_ty {
+        let answer = if target_return_ty == self.function.return_ty {
             call
         } else {
             self.rendered_at_type(
@@ -669,9 +704,9 @@ impl FunctionEmitter<'_> {
             .into_string()
         };
         let value = if own_throws {
-            format!("Ok({value})")
+            format!("Ok({answer})")
         } else {
-            value
+            answer
         };
         Ok(Some(if bound.is_empty() {
             value
