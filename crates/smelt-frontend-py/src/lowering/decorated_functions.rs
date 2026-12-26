@@ -358,6 +358,14 @@ impl ModuleBuilder<'_> {
         // What such a decorator prints, it prints when the program runs.
         if let Some(specialization) = self.specialization.as_mut() {
             specialization.outputs.retain(|output| !output.offset.is_some_and(|offset| decorated.iter().any(|range| range.contains(offset.into()))));
+            // Nor is the method it makes one the class is built with.
+            for record in &mut specialization.module.definitions {
+                let class = module.body.iter().find(|stmt| matches!(stmt, Stmt::ClassDef(class) if class.name.as_str() == record.binding_name));
+                if let (Some(stmt), smelt_specialize::Definition::Class(built)) = (class, &mut record.definition) {
+                    let typed = typed_decorated(stmt, &self.generic_functions);
+                    built.methods.retain(|method| !typed.iter().any(|function| function.name.as_str() == method.name));
+                }
+            }
         }
         let mut rewritten = module.clone();
         rewritten.body = module.body.iter().flat_map(|stmt| match stmt {

@@ -1788,7 +1788,9 @@ fn captures_of_identified_closures(mir: &Mir, function: &MirFunction) -> HashSet
             };
             if let Rvalue::Len { operand }
             | Rvalue::FunctionName { operand }
-            | Rvalue::FunctionNamedAs { source: operand, .. } = value
+            | Rvalue::FunctionNamedAs {
+                source: operand, ..
+            } = value
             {
                 function_type(operand).is_some()
             } else if let Rvalue::Use(operand) = value {

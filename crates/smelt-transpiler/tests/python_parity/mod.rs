@@ -35,6 +35,7 @@ mod literal_types;
 mod loops;
 mod method_arguments;
 mod module_values;
+mod nested_and_decorated;
 mod object_text;
 mod operand_order;
 mod printed_text;
