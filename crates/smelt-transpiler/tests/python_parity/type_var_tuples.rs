@@ -1,7 +1,7 @@
 //! Functions, classes and aliases generic over a `TypeVarTuple`, and the
 //! starred tuples their bodies are written with.
 
-use smelt_test_support::{TestResult, ensure};
+use crate::common::{TestResult, ensure};
 
 use super::class_methods_across_modules::verified_modules;
 use crate::verified_program;
