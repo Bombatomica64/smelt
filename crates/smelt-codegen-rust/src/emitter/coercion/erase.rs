@@ -484,19 +484,11 @@ impl FunctionEmitter<'_> {
             // The operand twin (`erase`) has to gate the same conversion on
             // scope because it must not perturb the erased spelling's bytes.
             //
-            // A lifted `T` takes the twin's bound conversion
-            // (`EmitContext::bound_conversion`): the two entries must agree
-            // about every `Type`, and which one a whole `T` reaches depends
-            // only on whether its caller had it rendered already. The same
-            // arm erases a `T` element inside a container rebuild; the
-            // boundary records the conversion, and the generic decision then
-            // requires every erased seam to keep identity, which is what
-            // rejects such a rebuild.
+            // The same arm erases a `T` element inside a container rebuild,
+            // which the generic decision allows only where nobody can tell the
+            // copy (`super::type_param_seams`).
             Some(Type::TypeParam { name }) => {
                 self.context.note_emitted_need(Need::SharedContainers);
-                let _bound_conversion = self
-                    .current_function_has_type_param(*name)
-                    .then(|| self.context.bound_conversion());
                 if let Some(erased) = self.erased_by_policy(*name, value_text)? {
                     return Ok(erased);
                 }

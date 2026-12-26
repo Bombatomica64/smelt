@@ -1339,12 +1339,12 @@ impl ModuleBuilder<'_> {
     /// callable, with what this call binds the callee's type parameters to.
     fn instantiated_call_args(
         &mut self,
-        call: &ruff_python_ast::ExprCall,
+        written: &ruff_python_ast::ExprCall,
         body: &mut Body,
         signature: &CallableCallSignature<'_>,
     ) -> Result<(Vec<smelt_hir::ExprId>, Instantiation), SmeltError> {
-        let spread = self.spread_tuples(call, body);
-        let call = spread.as_ref().unwrap_or(call);
+        let spread = self.spread_tuples(written, body);
+        let call = spread.as_ref().unwrap_or(written);
         let mut instantiation = Instantiation::new(signature.type_params.to_vec());
         if let Some((returned, slot)) = signature.destination {
             self.collect_destination(returned, slot, &mut instantiation);

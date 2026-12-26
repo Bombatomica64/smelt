@@ -8,7 +8,8 @@
 //! instantiation of `K` is a record key, `dict[K, V]` is a `SmeltRecord<K, V>`
 //! and `K` carries the bounds a record key needs ([`KEY_BOUNDS`]), which each of
 //! those instantiations meets. A `K` that also stands for another type keeps the
-//! `SmeltJsMap` a generic key has everywhere else.
+//! `SmeltJsMap` a generic key has everywhere else. A `Counter[K]`, a
+//! `defaultdict[K, V]` and an `OrderedDict[K, V]` ask the same of their keys.
 //!
 //! JavaScript spells its objects and its `Map`s differently, so only a program
 //! written in Python is planned.
@@ -21,9 +22,11 @@ use std::collections::HashSet;
 
 use smelt_hir::{Language, Symbol, Type, TypeId, TypeInterner};
 use smelt_mir::shared_storage::{dict_key_uses_js_key_map, dict_key_uses_smelt_record};
-use smelt_mir::{Callee, Mir, Terminator};
+use smelt_mir::{Callee, Mir, Operand, Terminator};
 
-use crate::generic_bindings::{TypeParamBinding, collect_bindings_from_types_in_scope};
+use crate::generic_bindings::{
+    TypeParamBinding, collect_bindings_from_types_in_scope, literal_type,
+};
 use crate::reachable_types::ReachableTypes;
 
 /// The Rust bounds of a type parameter that keys a `SmeltRecord`.
@@ -48,6 +51,11 @@ impl RecordKeys {
         for ty in mir.types.all() {
             if let Type::Dict(key, _) = ty {
                 key_params(&mir.types, *key, &mut keys);
+            }
+            if let Type::Class { name, args } = ty
+                && let Some(key) = crate::map_key_params::python_key(mir, *name, args)
+            {
+                key_params(&mir.types, key, &mut keys);
             }
         }
         if !in_python || keys.is_empty() {
@@ -152,7 +160,7 @@ impl Instantiations {
         mir: &Mir,
         target: smelt_mir::FuncId,
         body: &smelt_mir::MirBody<'_>,
-        args: &[smelt_mir::Operand],
+        args: &[Operand],
         dest: smelt_mir::LocalId,
     ) {
         let Some(function) = mir.function(target) else {
@@ -168,7 +176,13 @@ impl Instantiations {
             .collect();
         let slots = function.params.iter().zip(args).filter_map(|(param, arg)| {
             let slot = function.as_mir_body().local_decl(*param)?.ty;
-            Some((slot, smelt_mir::int_bools::operand_ty(mir, *body, arg)))
+            let given = match arg {
+                Operand::Const(literal) => literal_type(mir, Language::Python, literal),
+                Operand::Copy(_) | Operand::Move(_) => {
+                    smelt_mir::int_bools::operand_ty(mir, *body, arg)
+                }
+            };
+            Some((slot, given))
         });
         let (declared, actual): (Vec<_>, Vec<_>) = slots
             .chain([(

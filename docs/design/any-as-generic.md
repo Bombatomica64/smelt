@@ -71,7 +71,7 @@ the candidate, so each `any` keeps exactly one record while it stays erased.
 so it reports every candidate as the `explicit-any` its annotation wrote.
 
 A lifted candidate is an ordinary type parameter from then on: the crate-wide
-lifting decision (`liftable_type_params`, the body trial) treats it like a
+lifting decision (`signature_type_params`, `type_param_uses`) treats it like a
 declared one, with one difference. A caller that passes an erased value at an
 implicit parameter does not demote the function
 (`called_with_erased_type_param_argument`): the caller passed an `any`, and

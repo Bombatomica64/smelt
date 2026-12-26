@@ -175,7 +175,7 @@ impl FunctionEmitter<'_> {
     /// the only one whose allocation can carry a length and a name.
     ///
     /// The type is looked at, not emitted, so an `unknown` in the signature is
-    /// no use of the erased carrier: the generic trial must not count it.
+    /// no use of the erased carrier.
     pub(super) fn is_shared_function_type(&self, ty: TypeId) -> Result<bool, EmitError> {
         if !matches!(self.mir.types.get(ty), Some(Type::Function(_))) {
             return Ok(false);

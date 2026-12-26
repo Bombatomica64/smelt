@@ -157,29 +157,11 @@ impl FunctionEmitter<'_> {
             // request in Hono's router), and a `move` — the optional's last
             // use (`MoveOnLastUse`) — unwraps the place itself with no copy.
             //
-            // An optional PARAMETER asserted at a type parameter the function
-            // carries as a real `T` is where the lifted render and the erased
-            // one part: the caller may omit the argument, and the erased
-            // carrier hands that absence on as `undefined` (above), which no
-            // `T` can hold (`defaultValue as TDefault`), so the function stays
-            // erased whatever else its render touched. A read a presence test
-            // proves (`v === null ? other : v`) never sees the absence.
             // An optional LOCAL is the function's own state, filled before
             // the source asserts it (`let result: R | undefined` of a
-            // memoizing wrapper), and unwraps as a hand port would.
-            if matches!(self.mir.types.get(dest_ty), Some(Type::TypeParam { .. }))
-                && let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) =
-                    operand
-                && matches!(self.local_decl(*local)?.kind, LocalKind::Param { .. })
-                && (self.function.id == FuncId::SYNTHETIC
-                    || self.context.asserts_optional(
-                        self.mir,
-                        BodyOwner::Function(self.function.id),
-                        *local,
-                    ))
-            {
-                self.context.request_trial_demotion();
-            }
+            // memoizing wrapper), and unwraps as a hand port would. One that
+            // may be absent where a lifted `T` is asserted keeps the `T`
+            // erased (`super::type_param_seams`).
             return Ok(self
                 .operand_expr(operand)?
                 .postfix(absent_value::PRESENT_AFTER_NARROWING));
@@ -722,7 +704,7 @@ impl FunctionEmitter<'_> {
                 operand,
                 typed: false,
                 ..
-            } => self.erased_structured_clone_expr(operand),
+            } => self.erased_structured_clone_expr(operand, dest_ty),
             Rvalue::StructuredClone {
                 operand, can_throw, ..
             } => self.typed_structured_clone_expr(operand, *can_throw),

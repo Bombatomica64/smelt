@@ -7,7 +7,7 @@ use std::{fs, process::Command};
 use common::{TempProject, TestResult, ensure_eq};
 
 /// The decisions `smelt build` makes for `source`, in order: the lines
-/// `SMELT_GENERIC_TRIAL_TRACE` prints, without their counts.
+/// `SMELT_GENERIC_DECISION_TRACE` prints, without their counts.
 fn decisions(source: &str) -> TestResult<Vec<String>> {
     let project = TempProject::new()?;
     let dir = project.path();
@@ -21,30 +21,29 @@ fn decisions(source: &str) -> TestResult<Vec<String>> {
     let output = Command::new(env!("CARGO_BIN_EXE_smelt"))
         .current_dir(dir)
         .arg("build")
-        .env("SMELT_GENERIC_TRIAL_TRACE", "1")
+        .env("SMELT_GENERIC_DECISION_TRACE", "1")
         .output()?;
     let stderr = String::from_utf8(output.stderr)?;
     common::ensure(output.status.success(), stderr.clone())?;
     Ok(stderr
         .lines()
-        .filter_map(|line| line.strip_prefix("generic-trial decision: "))
+        .filter_map(|line| line.strip_prefix("generic decision: "))
         .map(|decision| decision.split(',').next().unwrap_or(decision).to_owned())
         .collect())
 }
 
 /// The typedness sidecar, the crate and its erasure records come from one
-/// decision. An inspected `T` needs the erased runtime, which the first attempt
+/// decision. A list of `T` written as text needs the erased runtime, which the first attempt
 /// to plan without it finds out before it answers.
 #[test]
 fn a_build_decides_representation_once() -> TestResult {
     let moved = "function id<T>(value: T): T {\n  return value;\n}\nconsole.log(id(1));\n";
     ensure_eq(&decisions(moved)?, &vec!["final".to_owned()], "a moved `T`")?;
-    let erased =
-        "function show<T>(value: T): string {\n  return typeof value;\n}\nconsole.log(show(1));\n";
+    let erased = "function text<T>(items: T[]): string {\n  return items.join();\n}\nconsole.log(text([1, 2]));\n";
     ensure_eq(
         &decisions(erased)?,
         &vec!["abandoned".to_owned(), "final".to_owned()],
-        "an inspected `T`",
+        "a list of `T` as text",
     )?;
     let carried = "function id<T>(value: T): T {\n  return value;\n}\n\
                    const held: unknown = id(1);\nconsole.log(typeof held);\n";

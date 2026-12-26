@@ -42,7 +42,7 @@ BUILD_PROFILE = {
 
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
-              "views", "handles", "tuples", "keys", "seen", "plain")
+              "views", "handles", "tuples", "keys", "seen", "plain", "generics")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -58,6 +58,8 @@ NAMED_STEPS = 4
 CAPTURE_ANSWERS = ("copied", "shared")
 SEEN_ANSWERS = ("viewed", "copied")
 PLAIN_ANSWERS = ("printed", "formatted")
+GENERIC_ANSWERS = ("generic", "erased")
+GENERIC_STEPS = ("read", "push", "inspect", "keep")
 CAPTURE_STEPS = ("assign", "start", "other")
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
 # The operations of int32.json, by what follows `left`.
@@ -542,6 +544,26 @@ def render_handle(case):
             f"{places[case['ask']]} ≡ Handles.{HANDLE_READS[case['answer']]}")
 
 
+def render_generic(case):
+    """The AnTT type of one case of generics.json."""
+    only_keys(case, ("name", "does", "ask", "answer"))
+    if case["answer"] not in GENERIC_ANSWERS:
+        raise CaseError(f"unknown answer `{case['answer']}`")
+    functions = {name: number for number, name in enumerate(case["does"])}
+    if case["ask"] not in functions:
+        raise CaseError(f"unknown function `{case['ask']}`")
+    entries = []
+    for name, steps in case["does"].items():
+        for step in steps:
+            if isinstance(step, list) and len(step) == 1 and step[0] in functions:
+                step = f"pass {functions[step[0]]}"
+            elif step not in GENERIC_STEPS:
+                raise CaseError(f"unknown step `{step}`")
+            entries.append(f"({functions[name]}, Generics.{step})")
+    return (f"Generics.plan {len(functions)} [ {', '.join(entries)} ] {functions[case['ask']]} "
+            f"≡ Generics.{case['answer']}")
+
+
 def render_tuple(case):
     """The AnTT type of one case of tuples.json."""
     only_keys(case, ("name", "places", "flows", "writes", "ask", "answer"))
@@ -653,6 +675,7 @@ from smelt.Default use field, storage
 use smelt.Default
 from smelt.Differ use apart, cuts, halves, shrinks, steps, walked
 use smelt.Differ
+use smelt.Generics
 use smelt.Handles
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
 use native.Bool as Bool
@@ -678,11 +701,11 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Seen.runs Tuples.runs View.runs
+  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Seen.runs Tuples.runs View.runs
 """
 
 
-def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts):
+def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -690,7 +713,8 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("captures", captures, render_captures), ("int32", int32s, render_int32), ("integers", integers, render_integers),
              ("cycle", cycles, render_cycle), ("default", defaults, render_default),
              ("view", views, render_view), ("handle", handles, render_handle), ("tuple", tuples, render_tuple),
-             ("keys", keys, render_keys), ("seen", seen_as, render_seen), ("plain", texts, render_plain))
+             ("keys", keys, render_keys), ("seen", seen_as, render_seen), ("plain", texts, render_plain),
+             ("generic", generics, render_generic))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -728,6 +752,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(PLAIN_ANSWERS) - {case["answer"] for case in texts}
     if missing:
         raise CaseError(f"no plain case expects {sorted(missing)}")
+    missing = set(GENERIC_ANSWERS) - {case["answer"] for case in generics}
+    if missing:
+        raise CaseError(f"no generic case expects {sorted(missing)}")
     return "\n".join(text)
 
 

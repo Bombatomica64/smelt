@@ -103,12 +103,12 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 | examples, 190 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9367 | 196 | 57 | 0.6% |
 |  | reads | 1016 | 50 | 20 | 1.8% |
 |  | calls | 2621 | 17 | 2 | 0.1% |
-| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14573 | 470 | 6247 | 29.3% |
-|  | reads | 397 | 58 | 940 | 67.4% |
-|  | calls | 2325 | 77 | 1042 | 30.3% |
-| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 14979 | 520 | 6316 | 29.0% |
-|  | reads | 334 | 33 | 783 | 68.1% |
-|  | calls | 2860 | 65 | 1667 | 36.3% |
+| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14589 | 533 | 6122 | 28.8% |
+|  | reads | 396 | 67 | 924 | 66.6% |
+|  | calls | 2328 | 85 | 1028 | 29.9% |
+| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 14974 | 563 | 6249 | 28.7% |
+|  | reads | 339 | 44 | 764 | 66.6% |
+|  | calls | 2861 | 69 | 1662 | 36.2% |
 | hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 13649 | 332 | 3999 | 22.2% |
 |  | reads | 2180 | 113 | 682 | 22.9% |
 |  | calls | 2065 | 19 | 1500 | 41.9% |
@@ -135,8 +135,8 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 | Corpus (baseline file) | Files | Runtime prelude | Legitimate boundary | Avoidable erasure | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
 | examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 191 | 160393 | 7726 | 0 | blocking, must stay 0 |
-| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2762 | 30122 | 11869 | blocking, may only fall |
-| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2414 | 48943 | 11990 | blocking, may only fall |
+| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 681 | 3188 | 28590 | 11336 | blocking, may only fall |
+| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 353 | 2681 | 48442 | 11752 | blocking, may only fall |
 | hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 55 | 2730 | 33084 | 7356 | blocking, may only fall |
 <!-- results:unknown:end -->
 
@@ -372,28 +372,30 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 84.85% |
-| Lines | 87.30% |
-| Regions | 81.57% |
-| Branches | 77.67% |
+| Functions | 84.84% |
+| Lines | 87.43% |
+| Regions | 81.68% |
+| Branches | 77.88% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 94.13% | 90.53% | 81.29% |
-| `smelt-frontend-py` | 91.11% | 85.74% | 76.06% |
-| `smelt-frontend-ts` | 94.30% | 89.63% | 79.07% |
-| `smelt-hir` | 91.19% | 85.36% | 77.34% |
-| `smelt-mir` | 95.65% | 94.83% | 84.71% |
-| `smelt-py-types` | 83.78% | 93.58% | 82.26% |
-| `smelt-runtime` | 37.86% | 44.40% | 45.61% |
-| `smelt-specialize` | 71.88% | 79.74% | 61.95% |
+| `smelt-codegen-rust` | 94.26% | 90.74% | 81.70% |
+| `smelt-frontend-py` | 92.03% | 86.90% | 77.11% |
+| `smelt-frontend-ts` | 94.33% | 89.71% | 79.19% |
+| `smelt-hir` | 91.23% | 85.30% | 77.26% |
+| `smelt-mir` | 95.75% | 94.88% | 84.85% |
+| `smelt-py-types` | 84.42% | 93.85% | 83.33% |
+| `smelt-runtime` | 36.96% | 43.52% | 44.97% |
+| `smelt-specialize` | 71.88% | 79.64% | 61.95% |
 | `smelt-stdlib` | 89.20% | 86.10% | 94.38% |
-| `smelt-transpiler` | 83.87% | 81.65% | 71.15% |
-| `smelt-ts-model` | 96.36% | 96.31% | 85.00% |
-| `smelt-ts-types` | 94.42% | 95.67% | 90.32% |
+| `smelt-transpiler` | 84.01% | 81.74% | 71.00% |
+| `smelt-ts-model` | 96.61% | 96.27% | 84.62% |
+| `smelt-ts-types` | 94.82% | 95.88% | 90.65% |
 <!-- COVERAGE:END -->
+
+
 
 
 

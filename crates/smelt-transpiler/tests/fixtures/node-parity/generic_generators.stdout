@@ -1,0 +1,9 @@
+1,2 2 [ null, undefined, 0 ]
+{ value: 'a', done: false } { value: 'b', done: false } { value: -1, done: true }
+{ value: 1, done: false } { value: 1, done: true }
+10,20
+[[1,2],[3]] [["a"]]
+xyxy 2
+[ 1, 'late' ]
+1 two { value: 3, done: true }
+closed

@@ -143,7 +143,6 @@ impl FunctionEmitter<'_> {
         if op.converts_objects() {
             // The answer is read off the erased value, which a typed `T` that
             // is missing does not have.
-            self.context.note_carrier_use();
             let primitive = RustExpr::chain(format!(
                 "smelt_erased_to_primitive({value}, \"{hint}\")",
                 value = self.converted_operand_expr(operand)?.delimited(),
@@ -286,7 +285,22 @@ impl FunctionEmitter<'_> {
         operand: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let operand_ty = self.operand_ty(operand)?;
+        // A lifted type parameter value converts as its erased copy does
+        // (`emitter::generic_scrutinee`). One bounded by `Date` has the handle.
+        let declared_ty = self.operand_ty(operand)?;
+        let is_date = self
+            .date_handle_expr(&RustExpr::path("smelt_date"), declared_ty)
+            .is_some();
+        let copy = if is_date {
+            None
+        } else {
+            self.lifted_param_copy(operand)?
+        };
+        let operand_ty = if copy.is_some() {
+            self.type_id(Type::Unknown)?
+        } else {
+            declared_ty
+        };
         let operand_type = self
             .mir
             .types
@@ -306,8 +320,10 @@ impl FunctionEmitter<'_> {
         // discriminants. Project a concrete-union operand back to its erased value
         // so those arms see the `SmeltUnknown` shape they expect. Non-concrete
         // unions are already stored erased, so this is a no-op for them.
-        let operand_expr =
-            self.erase_concrete_union_expr(&self.operand_expr(operand)?, operand_ty)?;
+        let operand_expr = match copy {
+            Some(erased) => erased,
+            None => self.erase_concrete_union_expr(&self.operand_expr(operand)?, operand_ty)?,
+        };
         if let Some(text) = self.fixed_int_cast_expr(op, dest_type, operand_type, &operand_expr) {
             return Ok(text);
         }

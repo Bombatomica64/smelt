@@ -68,7 +68,7 @@ pub fn emit_source_with_allocator(
 /// result is kept when it names no part of the carrier and no runtime symbol it
 /// does not define; otherwise, or when that emission fails, the program is
 /// emitted again with the carrier demanded, under the plan decided with it.
-/// A plan whose trials needed the carrier skips the attempt.
+/// A plan whose calls needed the carrier skips the attempt.
 pub(crate) fn emit_root(
     program: &PreparedProgram<'_>,
     allocator: GeneratedAllocator,

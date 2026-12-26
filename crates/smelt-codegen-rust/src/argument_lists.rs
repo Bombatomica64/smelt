@@ -245,9 +245,7 @@ fn unlifted_type_params(
             }
             let name = mir.symbols.get(param.name).unwrap_or("?");
             let owner = mir.symbols.get(function.name).unwrap_or("<anonymous>");
-            let reason = plan
-                .type_param_refusal(function, param.name)
-                .unwrap_or("the body-cleanliness trial demoted the function");
+            let reason = plan.type_param_refusal(function, param.name);
             records.push(ErasureRecord::new(
                 ErasureReason::ErasedGeneric,
                 param.span,

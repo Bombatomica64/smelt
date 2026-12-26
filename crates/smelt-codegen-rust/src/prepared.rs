@@ -122,7 +122,7 @@ impl<'mir> SettledProgram<'mir> {
     ///
     /// # Errors
     ///
-    /// Propagates an [`EmitError`] from a trial render.
+    /// Propagates an [`EmitError`] from a type or a call that cannot be decided.
     pub fn prepare(&self) -> Result<PreparedProgram<'_>, EmitError> {
         debug_assert!(
             smelt_mir::validate(&self.mir).is_empty(),

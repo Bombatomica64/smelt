@@ -23,14 +23,15 @@
 //! source value it is rendering. The record is attributed to the function
 //! being emitted: the span of its entry block, which MIR lowering sets to the
 //! function body. The detail names the erased construct (the type parameter,
-//! the class, the union's arm count). Trial renders (a generic function's
-//! body-cleanliness probe) can record the same decision twice; the consumer
+//! the class, the union's arm count). Two places of
+//! one function can record the same decision; the consumer
 //! deduplicates by span, reason and detail with
 //! [`smelt_hir::normalize_erasures`].
 
 use smelt_hir::{ErasureReason, ErasureRecord, Span, Symbol};
 use smelt_mir::{Mir, MirFunction};
 
+use crate::type_param_uses::UseReason;
 use crate::type_substitution::TypeSubstitution;
 
 use super::call_attribution::CauseStage;
@@ -43,36 +44,27 @@ impl EmitContext {
     }
 
     /// Which stage kept `function` from declaring its own type parameter
-    /// `name` as a Rust generic, and why: the lift gate's refusal, else what
-    /// the body trial found, else the caller that forwards it a bounded
-    /// parameter it does not lift.
-    ///
-    /// More precise than the `erased-generic` record's detail
-    /// ([`FunctionEmitter::erased_generic_detail`]), whose text the erasure
-    /// sidecar keeps stable.
-    pub(super) fn own_param_demotion(
+    /// `name` as a Rust generic, and why: the lift gate's refusal, else the
+    /// first use of it that needs more than an opaque value.
+    pub(crate) fn own_param_demotion(
         &self,
         mir: &Mir,
         function: &MirFunction,
         name: Symbol,
-    ) -> (CauseStage, String) {
+    ) -> (CauseStage, &'static str) {
         if let Some(refusal) = self.type_param_refusal(mir, function, name) {
-            return (CauseStage::LiftGate, refusal.to_owned());
+            return (CauseStage::LiftGate, refusal);
         }
-        let demotions = self.generic_demotions.borrow();
-        if let Some(demotion) = demotions.by_trial.get(&function.id) {
-            return (CauseStage::BodyTrial, demotion.fallback.to_owned());
-        }
-        if !demotions.converged {
-            return (
-                CauseStage::BodyTrial,
-                "the trials did not settle and their first answer was kept".to_owned(),
-            );
-        }
-        (
-            CauseStage::Forwarding,
-            "a caller forwards it a bounded parameter that caller does not lift".to_owned(),
-        )
+        let generics = self.generics.borrow();
+        let Some(used) = generics.uses().first(function.id, name) else {
+            return (CauseStage::BodyUse, "nothing keeps it erased");
+        };
+        let stage = if used.reason == UseReason::ForwardedErased {
+            CauseStage::Forwarding
+        } else {
+            CauseStage::BodyUse
+        };
+        (stage, used.reason.label())
     }
 }
 
@@ -141,8 +133,7 @@ impl FunctionEmitter<'_> {
     /// here (the demotion-reason report, `docs/erasure-reasons.md`).
     ///
     /// - The emitted function's own parameter: named with the function and
-    ///   the lift gate's refusal ([`EmitContext::type_param_refusal`]), or
-    ///   the body-cleanliness trial when the gate itself lifted it.
+    ///   what keeps it erased ([`EmitContext::own_param_demotion`]).
     /// - A callee's parameter at a call site: the binding matcher left it
     ///   unpinned, so the callee is rendered erased there.
     /// - Inside a closure: the enclosing function's parameter, which that
@@ -166,10 +157,9 @@ impl FunctionEmitter<'_> {
                 .symbols
                 .get(self.function.name)
                 .unwrap_or("<anonymous>");
-            let reason = self
+            let (_, reason) = self
                 .context
-                .type_param_refusal(self.mir, self.function, name)
-                .unwrap_or("the body-cleanliness trial demoted the function");
+                .own_param_demotion(self.mir, self.function, name);
             return format!("{param} of {function}: {reason}");
         }
         if substitution.has_bindings() {
