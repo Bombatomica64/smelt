@@ -27,6 +27,7 @@ mod generic_callables;
 mod generic_classes;
 mod generic_programs;
 mod generic_union_containers;
+mod imported_definitions;
 mod init_on_the_instance;
 mod instance_tests;
 mod int_enums;

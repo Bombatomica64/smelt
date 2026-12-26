@@ -58,10 +58,7 @@ type ModuleFunctions = HashMap<String, std::rc::Rc<StmtFunctionDef>>;
 /// The annotation of what the decorator `expr` takes and of what it answers,
 /// with the function that declares them.
 fn decorator_types<'a>(expr: &Expr, functions: &'a ModuleFunctions) -> Option<(&'a StmtFunctionDef, &'a Expr, &'a Expr)> {
-    let named = |callee: &Expr| match callee {
-        Expr::Name(name) => functions.get(name.id.as_str()).map(std::rc::Rc::as_ref).filter(|function| !function.is_async && function.decorator_list.is_empty()),
-        _ => None,
-    };
+    let named = |callee: &Expr| functions.get(&dotted_name(callee)?).map(std::rc::Rc::as_ref).filter(|function| !function.is_async && function.decorator_list.is_empty());
     if let Expr::Call(call) = expr {
         let factory = named(&call.func)?;
         let (Expr::List(list), answers) = callable_parts(factory.returns.as_deref()?)? else {
@@ -248,26 +245,115 @@ fn depends_on_its_class(method: &StmtFunctionDef) -> bool {
     })
 }
 
-/// `source` without the decorators that lower as ordinary code, for the check
-/// of what has to run when the program is built. Every other character keeps
-/// its place.
-#[must_use]
-pub fn without_typed_decorators(source: &str) -> String {
-    let Ok(parsed) = ruff_python_parser::parse_module(source) else {
-        return source.to_owned();
-    };
-    let body = &parsed.syntax().body;
-    let functions = undecorated_functions(body);
-    let mut kept = source.to_owned();
-    let mut nested = NestedDecorators::default();
-    ruff_python_ast::visitor::Visitor::visit_body(&mut nested, body);
-    let typed = body.iter().flat_map(|stmt| typed_decorated(stmt, &functions)).flat_map(|function| &function.decorator_list).map(|decorator| decorator.range);
-    for decorator in typed.chain(nested.ranges) {
-        let range = std::ops::Range::<usize>::from(decorator);
-        let blank = source.get(range.clone()).unwrap_or_default().chars().map(|character| if character == '\n' { "\n".to_owned() } else { " ".repeat(character.len_utf8()) }).collect::<String>();
-        kept.replace_range(range, &blank);
+/// The functions that each module of a program may use as decorators, for the
+/// check of what has to run when the program is built.
+#[derive(Default)]
+pub struct ProgramDecorators {
+    /// The modules, by the name each is imported by.
+    modules: HashMap<String, DecoratorModule>,
+}
+
+/// A module, as far as its decorators go.
+struct DecoratorModule {
+    /// The functions it writes.
+    functions: ModuleFunctions,
+    /// Its imports.
+    imports: Vec<Stmt>,
+    /// Whether it is a package's `__init__`.
+    is_package: bool,
+}
+
+impl ProgramDecorators {
+    /// Read the modules, each the name it is imported by, whether it is a
+    /// package's `__init__`, and its source. One that does not parse is
+    /// skipped: its own lowering reports the error.
+    #[must_use]
+    pub fn read<'source>(sources: impl IntoIterator<Item = (String, bool, &'source str)>) -> Self {
+        let modules = sources.into_iter().filter_map(|(name, is_package, source)| {
+            let parsed = ruff_python_parser::parse_module(source).ok()?;
+            let body = &parsed.syntax().body;
+            let imports = import_statements(body).into_iter().cloned().collect();
+            Some((name, DecoratorModule { functions: undecorated_functions(body), imports, is_package }))
+        });
+        Self { modules: modules.collect() }
     }
-    kept
+
+    /// `source`, the module `name`, without the decorators that lower as
+    /// ordinary code. Every other character keeps its place.
+    #[must_use]
+    pub fn without_typed(&self, name: Option<&str>, source: &str) -> String {
+        let Ok(parsed) = ruff_python_parser::parse_module(source) else {
+            return source.to_owned();
+        };
+        let body = &parsed.syntax().body;
+        let mut functions = name.map_or_else(HashMap::new, |module| self.imported(module));
+        functions.extend(undecorated_functions(body));
+        let mut kept = source.to_owned();
+        let mut nested = NestedDecorators::default();
+        ruff_python_ast::visitor::Visitor::visit_body(&mut nested, body);
+        let typed = body.iter().flat_map(|stmt| typed_decorated(stmt, &functions)).flat_map(|function| &function.decorator_list).map(|decorator| decorator.range);
+        for decorator in typed.chain(nested.ranges) {
+            let range = std::ops::Range::<usize>::from(decorator);
+            let blank = source.get(range.clone()).unwrap_or_default().chars().map(|character| if character == '\n' { "\n".to_owned() } else { " ".repeat(character.len_utf8()) }).collect::<String>();
+            kept.replace_range(range, &blank);
+        }
+        kept
+    }
+
+    /// The functions that the module `name` imports, by what it calls them.
+    fn imported(&self, name: &str) -> ModuleFunctions {
+        let mut found = ModuleFunctions::new();
+        let Some(module) = self.modules.get(name) else {
+            return found;
+        };
+        for (source, member, local) in module.imports.iter().flat_map(|stmt| imported_names(stmt, name, module.is_package)) {
+            let named = member.as_ref().and_then(|imported| self.function(&source, imported, &mut Vec::new()));
+            found.extend(named.map(|function| (local.clone(), function)));
+            let whole = member.map_or_else(|| source.clone(), |imported| format!("{source}.{imported}"));
+            if let Some(other) = self.modules.get(&whole) {
+                found.extend(other.functions.iter().map(|(own, function)| (format!("{local}.{own}"), std::rc::Rc::clone(function))));
+            }
+        }
+        found
+    }
+
+    /// The function that `member` of the module `name` is, there or where that
+    /// module imports it from. `seen` are the places looked at.
+    fn function(&self, name: &str, member: &str, seen: &mut Vec<(String, String)>) -> Option<std::rc::Rc<StmtFunctionDef>> {
+        let place = (name.to_owned(), member.to_owned());
+        if seen.contains(&place) {
+            return None;
+        }
+        seen.push(place);
+        let module = self.modules.get(name)?;
+        module.functions.get(member).cloned().or_else(|| {
+            let mut imports = module.imports.iter().flat_map(|stmt| imported_names(stmt, name, module.is_package));
+            imports.find_map(|(source, imported, local)| imported.filter(|_| local == member).and_then(|written| self.function(&source, &written, seen)))
+        })
+    }
+}
+
+/// What `stmt` imports in the module `within`: of each name the module it comes
+/// from, the member of it when it is one, and what it is called.
+fn imported_names(stmt: &Stmt, within: &str, is_package: bool) -> Vec<(String, Option<String>, String)> {
+    match stmt {
+        Stmt::ImportFrom(import) => {
+            let written = import.module.as_ref().map_or("", |name| name.as_str());
+            let source = if import.level == 0 { written.to_owned() } else { relative_module(within, is_package, written, import.level) };
+            import.names.iter().map(|alias| (source.clone(), Some(alias.name.to_string()), alias.asname.as_ref().unwrap_or(&alias.name).to_string())).collect()
+        }
+        Stmt::Import(import) => import.names.iter().map(|alias| (alias.name.to_string(), None, alias.asname.as_ref().unwrap_or(&alias.name).to_string())).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The module that `written`, after `level` dots, names in the module `within`.
+/// One dot is the module's own package, each further one the package around it.
+fn relative_module(within: &str, is_package: bool, written: &str, level: u32) -> String {
+    let above = usize::try_from(level).unwrap_or(usize::MAX).saturating_sub(usize::from(is_package));
+    let kept = within.split('.').count().saturating_sub(above);
+    let named = within.split('.').take(kept).chain(Some(written)).filter(|part| !part.is_empty());
+    named.collect::<Vec<_>>().join(".")
 }
 
 /// The decorators of functions declared inside functions. Each runs when the

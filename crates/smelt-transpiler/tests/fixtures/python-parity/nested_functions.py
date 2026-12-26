@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from typing import TypeVar
 
 
@@ -523,3 +523,21 @@ print(options("a", "b"), options("a", upper=True, n=1), options(upper=True))
 xs = [4, 5]
 print(pick(3, *xs, last=6))
 outer_ko1()
+
+
+# taking any sequence
+def grow[T](xs: Sequence[T]) -> list[T]:
+    def again(more: Sequence[T]) -> list[T]:
+        return [m for m in more]
+
+    return again(xs) + list(xs)
+
+
+def summed(n: int) -> int:
+    def add(xs: Sequence[int]) -> int:
+        return sum(xs) + n
+
+    return add([1]) + add((1, 2))
+
+
+print(grow("ab"), grow((1, 2)), summed(3))

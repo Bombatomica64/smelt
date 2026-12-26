@@ -100,24 +100,15 @@ impl ModuleBuilder<'_> {
     }
 
     /// Convert relative import metadata to the package/module key stored by previous files.
-    ///
-    /// One leading dot is the module's own package, each further one the
-    /// package around it.
     fn resolve_import_from_module(&self, module: &str, level: u32) -> String {
         if level == 0 {
             return module.to_owned();
         }
-        let package = self.program_module_name().map_or_else(
-            || package_name_from_path(&self.path),
-            |name| {
-                let is_package = Path::new(&self.path).file_stem().is_some_and(|stem| stem == "__init__");
-                let above = usize::try_from(level).unwrap_or(usize::MAX).saturating_sub(usize::from(is_package));
-                let parts: Vec<&str> = name.split('.').collect();
-                let kept = parts.len().saturating_sub(above);
-                Some(parts.into_iter().take(kept).collect::<Vec<_>>().join(".")).filter(|package| !package.is_empty())
-            },
-        );
-        match (package, module.is_empty()) {
+        if let Some(name) = self.program_module_name() {
+            let is_package = Path::new(&self.path).file_stem().is_some_and(|stem| stem == "__init__");
+            return relative_module(&name, is_package, module, level);
+        }
+        match (package_name_from_path(&self.path), module.is_empty()) {
             (Some(package_name), true) => package_name,
             (Some(package_name), false) => format!("{package_name}.{module}"),
             (None, _) => module.to_owned(),

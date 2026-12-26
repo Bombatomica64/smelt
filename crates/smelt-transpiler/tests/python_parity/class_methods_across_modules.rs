@@ -14,7 +14,7 @@ use crate::common::{
 use smelt_specialize::prereq::missing_prerequisite;
 
 /// The manifest of a program whose entry is `src/main.py`.
-const MANIFEST: &str = r#"[project]
+pub(super) const MANIFEST: &str = r#"[project]
 name = "python-modules"
 version = "0.1.0"
 
@@ -60,7 +60,7 @@ fn cls_is_a_class_of_another_module() -> TestResult {
 
 /// Build the program `name`, and check that it prints its `stdout`, as
 /// `python3` does.
-fn verified_modules(name: &str) -> TestResult {
+pub(super) fn verified_modules(name: &str) -> TestResult {
     let fixture = workspace_root()?
         .join("crates/smelt-transpiler/tests/fixtures/python-modules")
         .join(name);
@@ -68,16 +68,7 @@ fn verified_modules(name: &str) -> TestResult {
     ensure_python_prints(name, &fixture, &expected)?;
     let project = TempProject::new()?;
     let root = project.path();
-    fs::create_dir_all(root.join("src"))?;
-    for entry in fs::read_dir(&fixture)? {
-        let path = entry?.path();
-        if let Some(file) = path
-            .file_name()
-            .filter(|_| path.extension().is_some_and(|kind| kind == "py"))
-        {
-            fs::copy(&path, root.join("src").join(file))?;
-        }
-    }
+    copy_modules(&fixture, &root.join("src"))?;
     fs::write(root.join("Smelt.toml"), MANIFEST)?;
     smelt_in(root, &["build"])?;
     let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
@@ -86,6 +77,23 @@ fn verified_modules(name: &str) -> TestResult {
         &expected.as_str(),
         format!("{name}: generated Rust stdout"),
     )
+}
+
+/// Copy the Python files of `from`, and of the packages in it, to `to`.
+fn copy_modules(from: &Path, to: &Path) -> TestResult {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let path = entry?.path();
+        let Some(name) = path.file_name() else {
+            continue;
+        };
+        if path.is_dir() {
+            copy_modules(&path, &to.join(name))?;
+        } else if path.extension().is_some_and(|kind| kind == "py") {
+            fs::copy(&path, to.join(name))?;
+        }
+    }
+    Ok(())
 }
 
 /// Check that `python3` prints `expected` for the program in `fixture`.

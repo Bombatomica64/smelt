@@ -376,13 +376,14 @@ impl ModuleBuilder<'_> {
         /// Whether an expression is unambiguously a *type* expression.
         ///
         /// Only the forms that cannot appear as ordinary program data: a
-        /// `Union[..]`/`Optional[..]`/`Callable[..]`/`Literal[..]` subscript, or a PEP 604 `A | B` chain of
+        /// `Union[..]`/`Optional[..]`/`Callable[..]`/`Literal[..]` subscript,
+        /// one of a builtin container (`dict[str, int]`), or a PEP 604 `A | B` chain of
         /// type names.
         fn is_type_expression(value: &Expr) -> bool {
             match value {
                 Expr::Subscript(subscript) => matches!(
                     expr_type_name(&subscript.value),
-                    Some("Union" | "Optional" | "Callable" | "Literal")
+                    Some("Union" | "Optional" | "Callable" | "Literal" | "list" | "dict" | "set" | "frozenset" | "tuple" | "type")
                 ),
                 Expr::BinOp(binary) => {
                     binary.op == Operator::BitOr
@@ -616,7 +617,8 @@ impl ModuleBuilder<'_> {
             }
             other => {
                 // Unknown → assume a class type (will be resolved later).
-                let sym = self.intern_name(other);
+                let class = self.class_spelled(other);
+                let sym = self.intern_name(class.as_deref().unwrap_or(other));
                 let args = self.unfilled_arguments(sym, span);
                 Ok(self.intern_type(Type::Class { name: sym, args }))
             }

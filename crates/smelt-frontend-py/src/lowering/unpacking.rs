@@ -79,11 +79,11 @@ impl ModuleBuilder<'_> {
             Some(Type::Tuple(items)) if items.len() >= required => Some(items.len()),
             _ => None,
         });
-        if let Some(length) = length {
-            let taken = length.saturating_sub(required);
+        if let Some(count) = length {
+            let taken = count.saturating_sub(required);
             let first_after = before.saturating_add(taken);
             for (index, element) in elements.iter().enumerate() {
-                let (target, source) = match element {
+                let (receiver, part) = match element {
                     Expr::Starred(starred) => {
                         let items = (before..first_after).map(|at| format!("{temp}[{at}]")).collect::<Vec<_>>().join(", ");
                         (starred.value.as_ref(), format!("[{items}]"))
@@ -91,7 +91,7 @@ impl ModuleBuilder<'_> {
                     before_star if index < star => (before_star, format!("{temp}[{index}]")),
                     after_star => (after_star, format!("{temp}[{}]", index.saturating_add(taken).saturating_sub(1))),
                 };
-                self.assign_synthesized((target, &source, range), body, block)?;
+                self.assign_synthesized((receiver, &part, range), body, block)?;
             }
             return Ok(());
         }

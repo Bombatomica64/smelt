@@ -2,7 +2,7 @@
 // Included into lowering.rs via include!, so this file uses plain comments.
 //
 // A closure has no type parameters in Rust, and one value of it has one type.
-// A generic `def` inside a function is therefore written as a function of the
+// A generic `def` inside a function, or one that takes a `Sequence`, is therefore written as a function of the
 // module, which each call makes concrete:
 //
 //     def outer(n: int, tag: str) -> str:
@@ -20,6 +20,8 @@
 struct NestedGenerics<'a> {
     /// The names of the module's `TypeVar`s.
     type_vars: &'a HashSet<String>,
+    /// The names of the abstract collections the module imports.
+    collections: &'a HashSet<String>,
     /// The type parameters of the class and the functions around.
     around: Vec<ruff_python_ast::TypeParam>,
     /// The functions moved, to stand before the statement they come from.
@@ -100,8 +102,10 @@ impl NestedGenerics<'_> {
         let of_outer = outer.parameters.iter().filter_map(|param| param.annotation()).chain(outer.returns.as_deref()).collect::<Vec<_>>();
         let own_vars = self.type_vars.iter().map(String::as_str).filter(|var| !of_outer.iter().any(|annotation| mentions_one_of(annotation, [*var])));
         let is_generic = inner.type_params.is_some() || signature().any(|annotation| mentions_one_of(annotation, own_vars.clone()));
+        // Or takes several Rust types, as a function with a `Sequence` does.
+        let is_open = inner.parameters.iter().filter_map(|param| param.annotation()).any(|annotation| mentions_one_of(annotation, self.collections.iter().map(String::as_str)));
         let has_plain_defaults = inner.parameters.iter_non_variadic_params().filter_map(|param| param.default.as_deref()).all(Expr::is_literal_expr);
-        if !is_generic || !has_plain_defaults || !inner.decorator_list.is_empty() {
+        if !(is_generic || is_open) || !has_plain_defaults || !inner.decorator_list.is_empty() {
             return None;
         }
         let (stores, _) = ModuleBuilder::name_stores_in(&outer.body, true);
@@ -168,6 +172,12 @@ impl NestedGenerics<'_> {
     }
 }
 
+/// What `module` calls the abstract collections it imports by name.
+fn abstract_collection_names(module: &ModModule) -> HashSet<String> {
+    let imports = import_statements(&module.body).into_iter().flat_map(|stmt| imported_names(stmt, "", false));
+    imports.filter(|(source, member, _)| member.as_ref().is_some_and(|name| AbstractCollection::from_qualified(&format!("{source}.{name}")).is_some())).map(|(_, _, local)| local).collect()
+}
+
 /// The function `name` declared directly in the body of `outer`.
 fn nested_named<'a>(outer: &'a StmtFunctionDef, name: &str) -> Option<&'a StmtFunctionDef> {
     outer.body.iter().find_map(|stmt| match stmt {
@@ -180,11 +190,12 @@ fn nested_named<'a>(outer: &'a StmtFunctionDef, name: &str) -> Option<&'a StmtFu
 /// has none to move.
 fn with_nested_generics_moved(module: &ModModule) -> Option<ModModule> {
     let type_vars = module.body.iter().filter_map(type_param_declaration_name).map(str::to_owned).collect::<HashSet<_>>();
+    let collections = abstract_collection_names(module);
     let mut rewritten = module.clone();
     let mut body = Vec::with_capacity(module.body.len());
     let mut is_changed = false;
     for mut stmt in std::mem::take(&mut rewritten.body) {
-        let mut nested = NestedGenerics { type_vars: &type_vars, around: Vec::new(), moved: Vec::new() };
+        let mut nested = NestedGenerics { type_vars: &type_vars, collections: &collections, around: Vec::new(), moved: Vec::new() };
         match &mut stmt {
             Stmt::FunctionDef(function) => {
                 let path = function.name.to_string();

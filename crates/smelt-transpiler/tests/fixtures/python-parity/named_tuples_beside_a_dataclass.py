@@ -68,3 +68,14 @@ class PSlotsGen[T]:
 
 
 print(PSlotsGen(1).get() + 1, PSlotsGen("a").get())
+
+
+# beside a plain tuple
+class Spot(NamedTuple):
+    x: int
+    y: int
+
+
+spot = Spot(3, 4)
+print(spot == (3, 4), (3, 4) == spot, spot != (3, 4), spot == (3, 5))
+print(spot < (3, 5), (4, 0) > spot, spot == (3, 4, 5), [spot] == [Spot(3, 4)])

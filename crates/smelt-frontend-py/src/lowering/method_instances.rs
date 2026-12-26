@@ -66,7 +66,7 @@ impl ModuleBuilder<'_> {
     /// ask for a copy of it.
     fn is_open_method(&self, function: &StmtFunctionDef) -> bool {
         let given = function.parameters.iter().skip(1).filter_map(|param| param.annotation());
-        self.overloads.contains_key(function.name.as_str()) || !self.fixed_type_params(function).is_empty() || given.into_iter().any(|annotation| self.is_open_annotation(annotation) || is_class_annotation(annotation))
+        self.has_overload_forms(function.name.as_str()) || !self.fixed_type_params(function).is_empty() || given.into_iter().any(|annotation| self.is_open_annotation(annotation) || is_class_annotation(annotation))
     }
 
     /// The method that `call` runs, as a function of its instance, and the call
@@ -77,7 +77,7 @@ impl ModuleBuilder<'_> {
         };
         let name = attribute.attr.as_str();
         let is_candidate = |class: &StmtClassDef| class.body.iter().any(|stmt| matches!(stmt, Stmt::FunctionDef(function) if function.name.as_str() == name));
-        if !self.module_classes.values().any(|class| is_candidate(class)) || matches!(attribute.value.as_ref(), Expr::Name(root) if self.class_named(root.id.as_str())) {
+        if !self.module_classes.values().any(|class| is_candidate(class)) && !self.program_classes.writes_method(name) || matches!(attribute.value.as_ref(), Expr::Name(root) if self.class_named(root.id.as_str())) {
             return None;
         }
         let receiver = GivenArgument { name: String::new(), annotation: Expr::clone(&attribute.value), declared: None, value: Expr::clone(&attribute.value), is_rest: false };
@@ -88,7 +88,8 @@ impl ModuleBuilder<'_> {
         let class = self.ctx.krate.symbols.source(*held)?.to_owned();
         let program = std::rc::Rc::clone(&self.program_classes);
         let givers = program.givers(&class, name);
-        let mut functions = givers.iter().filter_map(|giver| self.function_of_method(giver, name)).filter(|function| self.is_open_method(function)).collect::<Vec<_>>();
+        let mut functions = givers.iter().filter_map(|giver| self.method_of_program(giver, name)).collect::<Vec<_>>();
+        functions.retain(|function| self.is_open_method(function));
         if givers.len() != 1 {
             for function in functions {
                 self.record_uncopied_call(function.name.as_str());

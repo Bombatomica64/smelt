@@ -403,6 +403,7 @@ impl ModuleBuilder<'_> {
     /// Whether `name` is a generic class of the program.
     fn is_generic_class(&self, name: &str) -> bool {
         self.items.get(name).is_some_and(|item| matches!(self.item_ref(*item), Item::Class(class) if !self.class_params(class.name).is_empty()))
+            || self.program_classes.modules.borrow().iter().any(|written| written.generic_classes.contains(name))
     }
 
     /// The type parameters of `function` that are always the type of the call:
@@ -479,7 +480,7 @@ impl ModuleBuilder<'_> {
                 solution.types.insert(name, ty);
             }
         }
-        let needs_copy = solution != CallSolution::default() || self.lowered_per_call.contains_key(function.name.as_str());
+        let needs_copy = solution != CallSolution::default() || self.runs_per_call(function.name.as_str()).is_some();
         if !needs_copy || self.names_own_params(&solution) {
             self.record_uncopied_call(function.name.as_str());
             return Ok(None);
@@ -718,6 +719,8 @@ impl ModuleBuilder<'_> {
     fn finish_per_call_functions(&mut self, module: &mut Module, errors: &mut Vec<SmeltError>) {
         let calls = std::mem::take(&mut self.uncopied_calls);
         let mut pending = self.lowered_per_call.clone().into_iter().collect::<Vec<_>>();
+        let imported = calls.iter().map(|(_, callee)| callee).filter(|callee| written_elsewhere(callee).is_some());
+        pending.extend(imported.filter_map(|callee| Some((callee.clone(), self.runs_per_call(callee)?))));
         while let Some((callee, error)) = pending.pop() {
             for (caller, _) in calls.iter().filter(|(_, called)| *called == callee) {
                 if self.lowered_per_call.contains_key(caller) {
@@ -730,8 +733,9 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
-        for (name, error) in std::mem::take(&mut self.lowered_per_call) {
-            if !self.function_instances.keys().any(|(function, _)| *function == name) {
+        // Another module may still call what this one does not.
+        for (name, error) in self.lowered_per_call.clone() {
+            if self.is_entry && !self.function_instances.keys().any(|(function, _)| *function == name) {
                 self.failed_definitions.insert(name.clone());
                 errors.push(error);
             }
