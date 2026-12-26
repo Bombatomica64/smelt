@@ -542,6 +542,7 @@ impl ModuleBuilder<'_> {
         let Some(name) = expr_type_name(&sub.value) else {
             return Ok(None);
         };
+        self.declare_callable_protocol(name);
         let Some(alias) = self.type_aliases.get(name).cloned() else {
             return Ok(None);
         };
@@ -579,6 +580,7 @@ impl ModuleBuilder<'_> {
             return Ok(self.intern_type(Type::TypeParam { name: symbol }));
         }
         // A module-level type alias resolves to the type it names.
+        self.declare_callable_protocol(name);
         if let Some(alias) = self.type_aliases.get(name).cloned() {
             let bare = Instantiation::new(alias.params.clone());
             return Ok(self.instantiate_alias(&alias, bare));

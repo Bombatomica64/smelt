@@ -128,6 +128,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     pending_module_items: Vec<ItemId>,
     /// The module-level functions, by name (`lowering/call_instances.rs`).
     generic_functions: HashMap<String, std::rc::Rc<StmtFunctionDef>>,
+    /// How a function of each protocol that describes one is called, by name
+    /// (`lowering/callable_protocols.rs`).
+    callable_protocols: HashMap<String, LocalCallback>,
     /// The module-level classes, by name (`lowering/method_instances.rs`).
     module_classes: HashMap<String, std::rc::Rc<StmtClassDef>>,
     /// The classes generic over a `ParamSpec`, with its name
@@ -552,6 +555,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             function_type_params: Vec::new(),
             pending_module_items: Vec::new(),
             generic_functions: HashMap::new(),
+            callable_protocols: HashMap::new(),
             module_classes: HashMap::new(),
             spec_classes: std::collections::BTreeMap::new(),
             param_specs: std::collections::BTreeSet::new(),
@@ -970,6 +974,8 @@ include!("lowering/call_instances.rs");
 include!("lowering/argument_instances.rs");
 // The same for the methods of a class.
 include!("lowering/method_instances.rs");
+// Protocols that say how a function is called.
+include!("lowering/callable_protocols.rs");
 include!("lowering/decorated_functions.rs");
 include!("lowering/closure.rs");
 include!("lowering/nested_functions.rs");

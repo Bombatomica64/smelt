@@ -307,6 +307,7 @@ impl ModuleBuilder<'_> {
                 });
                 fn_body.params.push(local);
                 this.scope.locals.insert(param_name_str.to_owned(), local);
+                this.bind_described_callback(param_name_str, p.annotation.as_deref(), &mut fn_body);
                 params.push(Param {
                     name: param_name,
                     local,

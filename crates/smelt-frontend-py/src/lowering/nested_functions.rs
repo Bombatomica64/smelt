@@ -339,6 +339,9 @@ impl ModuleBuilder<'_> {
             this.scope.local_callbacks = callbacks;
             this.scope.returned = Some(result.returned);
             this.scope.generator = result.generator;
+            for param in func.parameters.iter_non_variadic_params() {
+                this.bind_described_callback(param.name().as_str(), param.annotation(), &mut closure_body);
+            }
             this.lower_function_statements(func, &mut closure_body)
         });
         self.enclosing_loops = loops;

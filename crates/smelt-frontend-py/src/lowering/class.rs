@@ -1583,7 +1583,7 @@ impl ModuleBuilder<'_> {
     fn abstract_method_sig(&mut self, func: &StmtFunctionDef) -> Result<MethodSig, SmeltError> {
         let span = self.span(func.range);
         let mut params = Vec::new();
-        for param in func.parameters.args.iter().skip(1) {
+        for param in func.parameters.posonlyargs.iter().chain(&func.parameters.args).skip(1) {
             let annotation = param.parameter.annotation.as_deref().ok_or_else(|| {
                 SmeltError::unsupported(
                     span,
@@ -1681,8 +1681,9 @@ impl ModuleBuilder<'_> {
                     sig.is_async = func.is_async;
                     sig.required_params = Some(
                         func.parameters
-                            .args
+                            .posonlyargs
                             .iter()
+                            .chain(&func.parameters.args)
                             .skip(1)
                             .filter(|param| param.default.is_none())
                             .count(),
@@ -1690,7 +1691,7 @@ impl ModuleBuilder<'_> {
                     // A defaulted parameter is an optional, as the methods of
                     // the classes that conform declare it: a call that leaves
                     // it out passes `None`, and the method reads its default.
-                    let defaulted = func.parameters.args.iter().skip(1).map(|param| param.default.is_some()).collect::<Vec<_>>();
+                    let defaulted = func.parameters.posonlyargs.iter().chain(&func.parameters.args).skip(1).map(|param| param.default.is_some()).collect::<Vec<_>>();
                     for (param, has_default) in sig.params.iter_mut().zip(defaulted) {
                         if has_default && !self.type_admits_none(param.ty) {
                             param.ty = self.intern_type(Type::Optional(param.ty, smelt_hir::Absence::Undefined));
@@ -2439,6 +2440,7 @@ impl ModuleBuilder<'_> {
                 });
                 fn_body.params.push(local);
                 this.scope.locals.insert(param_name_str.to_owned(), local);
+                this.bind_described_callback(param_name_str, p.annotation.as_deref(), &mut fn_body);
                 params.push(Param {
                     name: param_sym,
                     local,
