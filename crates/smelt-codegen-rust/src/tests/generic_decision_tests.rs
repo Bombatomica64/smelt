@@ -158,13 +158,28 @@ fn a_group_that_calls_itself_around_is_decided_together() {
     assert_eq!(decided.generics(), ["outside<T>"]);
 }
 
+/// A `yield` hands a value out whole, whatever the caller may send back. One
+/// that yields the caller's list as an erased list would hand out a copy.
+#[test]
+fn a_generator_that_yields_its_parameter_is_generic() {
+    let decided = Decided::of(
+        "export function* some<T>(items: T[], n: number): Generator<T, number, boolean | undefined> {\n\
+         \x20 for (const item of items) { if (yield item) return n; }\n\
+         \x20 return 0;\n}\n\
+         export function* pairs<T>(items: T[]): Generator<T[]> { yield items.slice(0, 2); }\n\
+         export function* both<T>(items: T[]): Generator<T> { yield* some(items, 1); yield* items; }\n\
+         export function* loose<T>(items: T[]): Generator<unknown[]> { yield items; }\n",
+    );
+    assert_eq!(decided.generics(), ["both<T>", "pairs<T>", "some<T>"]);
+}
+
 /// Each use is recorded for the parameter it is of, in the body it is in, with
 /// the operand to blame: an unrelated erased value erases nothing.
 #[test]
 fn a_use_is_recorded_for_the_parameter_it_is_of() {
     let decided = Decided::of(
         "export function mixed<A, B, C>(a: A, bs: B[], c: C, loose: unknown): C {\n\
-         \x20 const same = (other: A): boolean => other === a;\n\
+         \x20 const same = (other: A): boolean => [other, a].join() === \"\";\n\
          \x20 console.log(typeof loose, same(a), bs.length);\n\
          \x20 return c;\n}\n",
     );
@@ -175,8 +190,8 @@ fn a_use_is_recorded_for_the_parameter_it_is_of() {
         panic!("no operand: {uses:?}");
     };
     assert_eq!((owner.as_str(), *reason), ("mixed.A", UseReason::Inspected));
-    assert!(*in_closure, "the comparison is in the arrow: {uses:?}");
-    assert!(operand.contains("TypeParam"), "{operand}");
+    assert!(*in_closure, "the text is written in the arrow: {uses:?}");
+    assert!(operand.starts_with("List("), "the joined list: {operand}");
 }
 
 /// One program per reason a container or an absent value of `T` can be lost
@@ -276,13 +291,13 @@ export function firstOf<T>(items: T[], size: number): T[] {
     assert!(source.contains("items: SmeltList<T>"), "{source}");
 }
 
-/// A body that compares two `T` values inspects them and loses its generics.
+/// A body that writes the text of a list of `T` reads its items and loses its
+/// generics.
 ///
-/// The body used to be `value === null`. An absence test of ONE `T` value is
-/// now a scalar inspection answered on an erased copy, which keeps `T`
-/// generic (`crate::generic_inspection`; pinned by
-/// `scalar_inspection_of_a_type_param_keeps_it_generic`), so this test asks
-/// with a comparison no single erased copy answers.
+/// The body used to be `value === null`, then `value === other`. Erased copies
+/// of the values answer both and keep `T` generic (`crate::generic_inspection`;
+/// pinned by `scalar_inspection_of_a_type_param_keeps_it_generic`), so this
+/// test asks what no copy of a bare value answers.
 #[test]
 fn inspecting_a_type_parameter_still_demotes_the_function() {
     let source = source_for(
@@ -290,9 +305,13 @@ fn inspecting_a_type_parameter_still_demotes_the_function() {
 export function isSame<T>(value: T, other: T): boolean {
     return value === other;
 }
+export function textOf<T>(values: T[]): string {
+    return values.join();
+}
 ",
     );
-    assert!(!source.contains("fn is_same<T"), "{source}");
+    assert!(source.contains("fn is_same<T"), "{source}");
+    assert!(source.contains("fn text_of("), "{source}");
 }
 
 #[test]
@@ -404,7 +423,7 @@ fn case_function(name: &str, steps: &serde_json::Value) -> String {
         .map(|step| match step.as_str() {
             Some("read") => "    size += items.length;\n".to_owned(),
             Some("push") => "    items.push(items[0]);\n".to_owned(),
-            Some("inspect") => "    if (items[0] === items[1]) size += 1;\n".to_owned(),
+            Some("inspect") => "    size += items.join().length;\n".to_owned(),
             Some("keep") => "    kept.push(items);\n".to_owned(),
             _ => format!("    {}(items);\n", step[0].as_str().unwrap_or_default()),
         })

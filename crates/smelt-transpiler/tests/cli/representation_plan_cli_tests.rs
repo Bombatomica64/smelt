@@ -33,17 +33,17 @@ fn decisions(source: &str) -> TestResult<Vec<String>> {
 }
 
 /// The typedness sidecar, the crate and its erasure records come from one
-/// decision. A compared `T` needs the erased runtime, which the first attempt
+/// decision. A list of `T` written as text needs the erased runtime, which the first attempt
 /// to plan without it finds out before it answers.
 #[test]
 fn a_build_decides_representation_once() -> TestResult {
     let moved = "function id<T>(value: T): T {\n  return value;\n}\nconsole.log(id(1));\n";
     ensure_eq(&decisions(moved)?, &vec!["final".to_owned()], "a moved `T`")?;
-    let erased = "function same<T>(one: T, two: T): boolean {\n  return one === two;\n}\nconsole.log(same(1, 2));\n";
+    let erased = "function text<T>(items: T[]): string {\n  return items.join();\n}\nconsole.log(text([1, 2]));\n";
     ensure_eq(
         &decisions(erased)?,
         &vec!["abandoned".to_owned(), "final".to_owned()],
-        "a compared `T`",
+        "a list of `T` as text",
     )?;
     let carried = "function id<T>(value: T): T {\n  return value;\n}\n\
                    const held: unknown = id(1);\nconsole.log(typeof held);\n";

@@ -838,7 +838,7 @@ impl FunctionEmitter<'_> {
                 let moves = if matches!(value, Rvalue::List(_) | Rvalue::Tuple(_)) {
                     // Each part takes the type the container has for it.
                     dest.is_some_and(|ty| !self.holds_unknown(ty))
-                } else if crate::generic_lifting::rvalue_preserves_opacity(value) {
+                } else if crate::item_use::ItemUse::of(value).moves() {
                     !read.iter().chain(&dest).any(|ty| self.holds_unknown(*ty))
                 } else {
                     dest.is_some_and(|ty| self.keeps_type_param(ty))

@@ -115,11 +115,7 @@ impl FunctionEmitter<'_> {
         // The value takes the type the generator yields. One whose declared
         // return type is erased (`unknown`) pins every protocol channel to
         // `SmeltUnknown` (see the erased-slot construction in `closures.rs`).
-        let yielded_ty = match self.mir.types.get(self.function.return_ty) {
-            Some(Type::Generator { yield_ty, .. }) => *yield_ty,
-            _ => self.type_id(Type::Unknown)?,
-        };
-        let yield_text = self.value_at_type(value, yielded_ty)?;
+        let yield_text = self.value_at_type(value, self.body_yield_ty()?)?;
         if let Some(delegate_operand) = delegate {
             // Without a catch around the step, the delegate's throw ends this
             // generator with it: returned as its `Err` (the step makes the

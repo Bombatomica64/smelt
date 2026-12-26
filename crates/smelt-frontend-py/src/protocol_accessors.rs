@@ -166,21 +166,21 @@ fn call_asked_methods(krate: &mut Crate, asked: &AskedAttributes) {
         _ => None,
     });
     let parents = extended.collect::<HashMap<_, _>>();
+    let bounds = crate::param_bounds::ParamBounds::of(krate);
     let mut bodies = std::mem::take(&mut krate.bodies);
-    for body in &mut bodies {
+    for (at, body) in bodies.iter_mut().enumerate() {
         let named = (0..body.exprs.len()).filter_map(|index| {
             let expr = body.exprs.get(index)?;
             let ExprKind::Field { receiver, field } = expr.kind else {
                 return None;
             };
             let receiver_ty = body.exprs.get(usize::try_from(receiver.0).ok()?)?.ty;
-            let Some(&Type::Class { name, .. }) = krate.types.get(receiver_ty) else {
-                return None;
-            };
+            let (name, is_bound) = bounds.attributes_of(&krate.types, at, receiver_ty)?;
             Some((
                 index,
                 AttributeUse {
                     receiver,
+                    is_bound,
                     accessors: accessors_of(asked, &parents, (name, field))?,
                     ty: expr.ty,
                     span: expr.span,
@@ -215,6 +215,9 @@ fn accessors_of(
 struct AttributeUse {
     /// The value of the protocol type.
     receiver: ExprId,
+    /// Whether that value is of a type parameter the protocol bounds, whose class
+    /// has the methods itself.
+    is_bound: bool,
     /// The methods for the attribute.
     accessors: ProtocolAccessors,
     /// The type of the attribute.
@@ -234,17 +237,10 @@ fn call_in_body(body: &mut Body, uses: &BTreeMap<usize, AttributeUse>, types: &m
             continue;
         };
         let answer = types.intern(Type::None(Absence::Undefined));
-        let callee = method_of(
-            body,
-            stored,
-            stored.accessors.store,
-            method_type(types, Some(stored.ty), answer),
-        );
+        let ty = method_type(types, Some(stored.ty), answer);
+        let kind = call_of(body, stored, (stored.accessors.store, ty), vec![value]);
         let call = body.push_expr(Expr {
-            kind: ExprKind::ClosureCall {
-                callee,
-                args: vec![value],
-            },
+            kind,
             ty: answer,
             span: stored.span,
         });
@@ -253,18 +249,32 @@ fn call_in_body(body: &mut Body, uses: &BTreeMap<usize, AttributeUse>, types: &m
         }
     }
     for (index, read) in uses {
-        let callee = method_of(
-            body,
-            read,
-            read.accessors.read,
-            method_type(types, None, read.ty),
-        );
+        let ty = method_type(types, None, read.ty);
+        let kind = call_of(body, read, (read.accessors.read, ty), Vec::new());
         if let Some(expr) = body.exprs.get_mut(*index) {
-            expr.kind = ExprKind::ClosureCall {
-                callee,
-                args: Vec::new(),
-            };
+            expr.kind = kind;
         }
+    }
+}
+
+/// The call of the method `method`, of type `ty`, that `used` stands for.
+fn call_of(
+    body: &mut Body,
+    used: &AttributeUse,
+    (method, ty): (Symbol, TypeId),
+    args: Vec<ExprId>,
+) -> ExprKind {
+    if used.is_bound {
+        return ExprKind::Method {
+            receiver: used.receiver,
+            method,
+            args,
+            type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
+        };
+    }
+    ExprKind::ClosureCall {
+        callee: method_of(body, used, method, ty),
+        args,
     }
 }
 

@@ -81,3 +81,11 @@ fn aliases_and_classes() -> TestResult {
 fn generic_argument_order() -> TestResult {
     typed_program("generic_argument_order", &[])
 }
+
+/// Behaviour, against `CPython`: generators and deques of a type parameter,
+/// with a yielded list and a kept one that the caller changes afterwards.
+/// Neither reads an item, so every function is generic.
+#[test]
+fn generators_and_deques_hand_items_on() -> TestResult {
+    typed_program("generic_generators_and_deques", &[])
+}

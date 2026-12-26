@@ -81,3 +81,21 @@ fn a_kept_list_erases_the_functions_that_pass_it() -> TestResult {
     }
     Ok(())
 }
+
+/// Rule: a `yield` hands its value to the caller whole, so a generator of a
+/// type parameter is generic.
+///
+/// Behaviour, against Node: values of every kind, a value sent back in, a
+/// yielded object changed by the caller, lists of the parameter, `yield*`, a
+/// `T` that goes out and comes back, and a `finally` run by an early stop.
+#[test]
+fn a_generator_of_a_type_parameter_is_generic() -> TestResult {
+    let program = verified_program("generic_generators", &[])?;
+    for name in ["each", "until", "chunks", "twice", "echo", "guarded"] {
+        ensure(
+            program.contains(&format!("fn {name}<T: ")),
+            format!("`{name}` is not generic:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

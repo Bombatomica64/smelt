@@ -428,7 +428,7 @@ pub(super) fn body_file(mir: &Mir, body: MirBody<'_>) -> String {
 
 /// Map every closure to the index of the function whose emitted body contains
 /// it (directly, or through an enclosing closure).
-pub(super) fn closure_owners(mir: &Mir) -> HashMap<ClosureId, usize> {
+pub(crate) fn closure_owners(mir: &Mir) -> HashMap<ClosureId, usize> {
     /// The closures a body constructs.
     fn created(blocks: &[BasicBlock]) -> impl Iterator<Item = ClosureId> + '_ {
         blocks.iter().flat_map(|block| {

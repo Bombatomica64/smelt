@@ -555,7 +555,8 @@ impl FunctionEmitter<'_> {
                 self.mir.types.get(operand_ty),
                 Some(Type::Optional(inner, _)) if self.has_dynamic_shape(*inner)
             );
-            if !is_erased_operand && !optional_erased {
+            let typed_param = self.lifted_param_copy(operand)?.is_some();
+            if !is_erased_operand && !optional_erased && !typed_param {
                 return Ok(RustExpr::path("false"));
             }
             // Genuine dynamic boundary: the operand is a value whose static type

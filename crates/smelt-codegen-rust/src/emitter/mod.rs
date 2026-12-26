@@ -13,7 +13,7 @@ use crate::generic_bindings::CalleeTypeParamBindings;
 use crate::runtime_demand::{Need, RuntimeDemand};
 use crate::rust::RustExpr;
 use crate::thrown::ERROR_BOX;
-use crate::type_substitution::{Resolved, TypeSubstitution};
+use crate::type_substitution::TypeSubstitution;
 use crate::union_instances::UnionInstance;
 use crate::{EmitError, compact_index, id_index};
 use call_decision::StaticCall;
@@ -219,6 +219,8 @@ mod py_memo;
 mod py_str;
 pub(crate) mod py_text_protocol;
 mod python_equality;
+mod python_operators;
+mod python_ordering;
 pub(crate) mod python_value;
 mod receiver_bound_slot;
 mod record_slot_abi;
@@ -226,6 +228,7 @@ mod redeclared_field;
 mod regexp_patterns;
 mod render_scope;
 mod rendered_value;
+mod representation;
 mod rest_list;
 mod rvalue;
 /// Debug-only emitter self-consistency checks; the module does not exist in a
@@ -392,7 +395,7 @@ pub(crate) struct EmitContext {
     startup: Vec<crate::startup::StartupBody>,
     /// The generated traits of class- and interface-bounded type parameters
     /// (see [`crate::bound_traits`]).
-    bound_traits: crate::bound_traits::BoundTraitPlan,
+    pub(crate) bound_traits: crate::bound_traits::BoundTraitPlan,
     /// Runtime state every emitted native test resets before its body.
     test_runtime_resets: TestRuntimeResets,
     /// Every declared item's Rust name (see [`crate::names`]).

@@ -108,14 +108,9 @@ impl FunctionEmitter<'_> {
         reverse: bool,
         element_ty: TypeId,
     ) -> Result<(String, String), EmitError> {
-        let less = "|smelt_left, smelt_right| smelt_left < smelt_right";
         let (PySortTarget::Items(target_text) | PySortTarget::List(target_text)) = target;
         let Some(key_operand) = key else {
-            if !self.py_orders_natively(element_ty) {
-                return Err(EmitError::new(
-                    "sort supports bool, int, float, string and tuple items",
-                ));
-            }
+            let less = self.py_less(element_ty);
             return Ok((
                 String::new(),
                 format!("smelt_py_sort({target_text}, {reverse}, {less})"),
@@ -125,11 +120,7 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("sort key must be a closure"));
         };
-        if !self.py_orders_natively(function_ty.return_ty) {
-            return Err(EmitError::new(
-                "sort key must return bool, int, float, string or a tuple of them",
-            ));
-        }
+        let less = self.py_less(function_ty.return_ty);
         let unwrap_throw = if function_ty.may_throw {
             ".unwrap_or_else(|error: Box<dyn ::std::error::Error>| smelt_panic_throw(error))"
         } else {
@@ -162,6 +153,17 @@ impl FunctionEmitter<'_> {
                 item_arg = item_arg.delimited()
             ),
         ))
+    }
+
+    /// The `<` a sort compares values of type `ty` with. One that the values
+    /// answer themselves can raise, which `smelt_raised` keeps
+    /// ([`Self::python_sorted_call`]).
+    fn py_less(&self, ty: TypeId) -> &'static str {
+        if self.py_orders_natively(ty) {
+            "|smelt_left, smelt_right| smelt_left < smelt_right"
+        } else {
+            "|smelt_left, smelt_right| smelt_py_less(&mut smelt_raised, smelt_left, smelt_right)"
+        }
     }
 
     /// Whether Python's `<` on values of type `ty` is the Rust type's

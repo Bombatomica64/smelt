@@ -54,6 +54,11 @@ pub trait SmeltPyObject {
     // @smelt:if py_value_ops
     //~ The object's own `__add__`; `None` when it has none for this operand.
     fn object_add(&self, _other: &SmeltPyValue) -> Option<Result<SmeltPyValue, Box<dyn ::std::error::Error>>> { None }
+    //~ The object's own `__lt__` or another order; `None` when it has none for
+    //~ this operand.
+    fn object_order(&self, _order: SmeltPyOrder, _other: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> { None }
+    //~ The object's own `__len__` or `__abs__`; `None` when it has none.
+    fn object_measure(&self, _measure: SmeltPyMeasure) -> Option<Result<SmeltPyValue, Box<dyn ::std::error::Error>>> { None }
     // @smelt:end
     // @smelt:if py_int_enum
     //~ The `int` an `IntEnum` member also is.
@@ -483,6 +488,18 @@ trait SmeltPyTyped: Clone + 'static {
     //~ `self is other or self == other`, which `in` and the list searches ask.
     fn smelt_is_or_eq(&self, other: &Self) -> bool { self.clone().into_py_value() == other.clone().into_py_value() }
     // @smelt:end
+    // @smelt:if py_value_ops
+    //~ `self < other`, or another order, for a body that knows the two only as
+    //~ values of a type parameter.
+    fn smelt_order(&self, order: SmeltPyOrder, other: &Self) -> Result<bool, Box<dyn ::std::error::Error>> { smelt_py_order(order, &self.clone().into_py_value(), &other.clone().into_py_value()) }
+    //~ `self + other`, or another operator, where the bound says it answers a
+    //~ value of the parameter's own type; and `self += other`.
+    fn smelt_arithmetic(&self, op: SmeltPyArithmetic, other: &Self) -> Result<Self, Box<dyn ::std::error::Error>> { smelt_py_value_read(&smelt_py_arithmetic(op, &self.clone().into_py_value(), &other.clone().into_py_value())?) }
+    fn smelt_arithmetic_in_place(&self, op: SmeltPyArithmetic, other: &Self) -> Result<Self, Box<dyn ::std::error::Error>> { smelt_py_value_read(&smelt_py_arithmetic_in_place(op, &self.clone().into_py_value(), &other.clone().into_py_value())?) }
+    //~ `len(self)` and `abs(self)`, likewise.
+    fn smelt_len(&self) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> { smelt_py_len(&self.clone().into_py_value()) }
+    fn smelt_abs(&self) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> { smelt_py_abs(&self.clone().into_py_value()) }
+    // @smelt:end
     //~ The value as a constructor argument an exception keeps.
     fn smelt_exception_arg(&self) -> SmeltPyExceptionArg { SmeltPyExceptionArg { text: self.smelt_str(), repr: self.smelt_repr() } }
 }
@@ -493,6 +510,10 @@ trait SmeltPyTyped: Clone + 'static {
 //~ type's value, so it fails here.
 #[allow(dead_code)]
 fn smelt_py_value_read<T: SmeltPyTyped>(value: &SmeltPyValue) -> Result<T, Box<dyn ::std::error::Error>> {
+    // The one `int` that a `float` cannot hold is past its range.
+    if T::py_type_name() == "float" && let SmeltPyValue::Int(number) = value {
+        number.to_f64()?;
+    }
     T::from_py_value(value).ok_or_else(|| SmeltPyException::new(&["TypeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&format!("expected {}, got {}", T::py_type_name(), value.type_name()))]).into_error())
 }
 
@@ -503,6 +524,12 @@ fn smelt_py_value_read<T: SmeltPyTyped>(value: &SmeltPyValue) -> Result<T, Box<d
 fn smelt_py_tested_read<T: SmeltPyTyped, U: SmeltPyTyped>(value: &T) -> Result<U, Box<dyn ::std::error::Error>> {
     let found = (value as &dyn ::std::any::Any).downcast_ref::<U>().cloned();
     found.map_or_else(|| smelt_py_value_read(&value.clone().into_py_value()), Ok)
+}
+
+/// A value of a type parameter at the type that bounds it, which it is one of.
+#[allow(dead_code)]
+fn smelt_py_bound_read<T: SmeltPyTyped, U: SmeltPyTyped>(value: &T) -> U {
+    smelt_py_tested_read(value).unwrap_or_else(|error| smelt_panic_throw(error))
 }
 
 impl SmeltPyTyped for SmeltPyValue {
@@ -538,6 +565,10 @@ fn smelt_py_member_number(value: &SmeltPyValue) -> Option<SmeltPyInt> { match va
 // @smelt:end
 //~ A `bool` is an `int`, and an `int` stands where a `float` is declared.
 impl SmeltPyTyped for SmeltPyInt {
+    // @smelt:if py_value_ops
+    fn smelt_arithmetic(&self, op: SmeltPyArithmetic, other: &Self) -> Result<Self, Box<dyn ::std::error::Error>> { match op { SmeltPyArithmetic::Add => Ok(self + other), SmeltPyArithmetic::Sub => Ok(self - other), SmeltPyArithmetic::Mul => Ok(self * other), _ => smelt_py_value_read(&smelt_py_arithmetic(op, &self.clone().into_py_value(), &other.clone().into_py_value())?) } }
+    fn smelt_order(&self, order: SmeltPyOrder, other: &Self) -> Result<bool, Box<dyn ::std::error::Error>> { Ok(order.holds(Some(self.cmp(other)))) }
+    // @smelt:end
     fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
     fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
     // @smelt:if int_bools
@@ -565,6 +596,10 @@ impl SmeltPyTyped for i64 {
     fn from_py_key(value: &SmeltPyValue) -> Option<Self> { SmeltPyInt::from_py_key(value).and_then(|int| int.as_small()) }
 }
 impl SmeltPyTyped for f64 {
+    // @smelt:if py_value_ops
+    fn smelt_arithmetic(&self, op: SmeltPyArithmetic, other: &Self) -> Result<Self, Box<dyn ::std::error::Error>> { match op { SmeltPyArithmetic::Add => Ok(self + other), SmeltPyArithmetic::Sub => Ok(self - other), SmeltPyArithmetic::Mul => Ok(self * other), _ => smelt_py_value_read(&smelt_py_arithmetic(op, &self.clone().into_py_value(), &other.clone().into_py_value())?) } }
+    fn smelt_order(&self, order: SmeltPyOrder, other: &Self) -> Result<bool, Box<dyn ::std::error::Error>> { Ok(order.holds(self.partial_cmp(other))) }
+    // @smelt:end
     fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
     fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Float) }
@@ -573,6 +608,11 @@ impl SmeltPyTyped for f64 {
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { match value { SmeltPyValue::Float(number) => Some(*number), _ => SmeltPyInt::from_py_value(value).and_then(|int| int.to_f64().ok()) } }
 }
 impl SmeltPyTyped for String {
+    // @smelt:if py_value_ops
+    fn smelt_arithmetic(&self, op: SmeltPyArithmetic, other: &Self) -> Result<Self, Box<dyn ::std::error::Error>> { match op { SmeltPyArithmetic::Add => Ok(format!("{self}{other}")), _ => smelt_py_value_read(&smelt_py_arithmetic(op, &self.clone().into_py_value(), &other.clone().into_py_value())?) } }
+    fn smelt_order(&self, order: SmeltPyOrder, other: &Self) -> Result<bool, Box<dyn ::std::error::Error>> { Ok(order.holds(Some(self.cmp(other)))) }
+    fn smelt_len(&self) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> { Ok(SmeltPyInt::from(self.chars().count())) }
+    // @smelt:end
     fn smelt_str(&self) -> String { SmeltPyRepr::py_str(self) }
     fn smelt_repr(&self) -> String { SmeltPyRepr::py_repr(self) }
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Str) }
@@ -595,6 +635,9 @@ impl<T: SmeltPyTyped> SmeltPyTyped for Option<T> {
 //~ container, which no longer shares the first one's contents.
 // @smelt:if smelt_list
 impl<T: SmeltPyTyped> SmeltPyTyped for SmeltList<T> {
+    // @smelt:if py_value_ops
+    fn smelt_len(&self) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> { Ok(SmeltPyInt::from(self.borrow().len())) }
+    // @smelt:end
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::List) }
     fn py_type_name() -> &'static str { "list" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::container(SmeltPyContainer {
@@ -615,6 +658,9 @@ impl<T: SmeltPyTyped> SmeltPyTyped for SmeltList<T> {
 // @smelt:end
 // @smelt:if prim_set
 impl<T: SmeltPyTyped + Eq + ::std::hash::Hash> SmeltPyTyped for SmeltPrimSet<T> {
+    // @smelt:if py_value_ops
+    fn smelt_len(&self) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> { Ok(SmeltPyInt::from(self.store.borrow().entries.len())) }
+    // @smelt:end
     fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Set) }
     fn py_type_name() -> &'static str { "set" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::container(SmeltPyContainer {
@@ -969,6 +1015,8 @@ struct SmeltPyInstance<T> {
     // @smelt:end
     // @smelt:if py_value_ops
     add: fn(&T, &SmeltPyValue) -> Option<Result<SmeltPyValue, Box<dyn ::std::error::Error>>>,
+    order: fn(&T, SmeltPyOrder, &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>>,
+    measure: fn(&T, SmeltPyMeasure) -> Option<Result<SmeltPyValue, Box<dyn ::std::error::Error>>>,
     // @smelt:end
     // @smelt:if py_int_enum
     number: fn(&T) -> Option<SmeltPyInt>,
@@ -996,6 +1044,8 @@ impl<T: 'static> SmeltPyObject for SmeltPyInstance<T> {
     // @smelt:end
     // @smelt:if py_value_ops
     fn object_add(&self, other: &SmeltPyValue) -> Option<Result<SmeltPyValue, Box<dyn ::std::error::Error>>> { (self.add)(&self.value, other) }
+    fn object_order(&self, order: SmeltPyOrder, other: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> { (self.order)(&self.value, order, other) }
+    fn object_measure(&self, measure: SmeltPyMeasure) -> Option<Result<SmeltPyValue, Box<dyn ::std::error::Error>>> { (self.measure)(&self.value, measure) }
     // @smelt:end
     // @smelt:if py_int_enum
     fn member_number(&self) -> Option<SmeltPyInt> { (self.number)(&self.value) }
@@ -1074,7 +1124,7 @@ impl SmeltPyTyped for SmeltUnknown {
         if matches!(self, Self::Python(_) | Self::Null | Self::Undefined | Self::Bool(_) | Self::Number(_) | Self::String(_)) {
             return smelt_py_value_from_erased(self);
         }
-        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance { value: self, name: "object", classes: &[], repr: |value| value.to_string(), text: |value| value.to_string(), same: |left, right| left.js_strict_eq(right), identity: |_| None, /*@if py_object_eq*/asks: |_, _| None, /*@end*//*@if py_object_hash*/hashed: |_| SmeltPyHashed::Identity, /*@end*//*@if py_typed_params*/fields: None, /*@end*//*@if py_value_ops*/add: |_, _| None, /*@end*//*@if py_int_enum*/number: |_| None, /*@end*/js: Self::clone }))
+        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance { value: self, name: "object", classes: &[], repr: |value| value.to_string(), text: |value| value.to_string(), same: |left, right| left.js_strict_eq(right), identity: |_| None, /*@if py_object_eq*/asks: |_, _| None, /*@end*//*@if py_object_hash*/hashed: |_| SmeltPyHashed::Identity, /*@end*//*@if py_typed_params*/fields: None, /*@end*//*@if py_value_ops*/add: |_, _| None, order: |_, _, _| None, measure: |_, _| None, /*@end*//*@if py_int_enum*/number: |_| None, /*@end*/js: Self::clone }))
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { Some(value.stored_as().unwrap_or_else(|| value.clone().into_js())) }
 }
@@ -1181,6 +1231,8 @@ mod py_value_tests {
             hashed: |_| SmeltPyHashed::Identity,
             fields: None,
             add: |_, _| None,
+            order: |_, _, _| None,
+            measure: |_, _| None,
             number: |_| None,
             js: |_| SmeltUnknown::Undefined,
         }));
@@ -1207,6 +1259,8 @@ mod py_value_tests {
             hashed: |_| SmeltPyHashed::Identity,
             fields: None,
             add: |_, _| None,
+            order: |_, _, _| None,
+            measure: |_, _| None,
             number: |_| None,
             js: |_| SmeltUnknown::Undefined,
         }));

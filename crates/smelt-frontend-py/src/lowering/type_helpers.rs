@@ -8,7 +8,7 @@ impl ModuleBuilder<'_> {
     /// The type of the attribute `field` of a `receiver_ty`.
     fn field_type(&mut self, receiver_ty: TypeId, field: Symbol) -> Result<TypeId, SmeltError> {
         let storage = self.field_storage_type(receiver_ty, field)?;
-        match self.ctx.krate.types.get(receiver_ty) {
+        match self.ctx.krate.types.get(self.held_as(receiver_ty)) {
             Some(&Type::Class { name, .. }) if self.may_be_unset(name, field) => Ok(self.stored_value_type(storage)),
             _ => Ok(storage),
         }
@@ -21,7 +21,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type the field `field` of a `receiver_ty` keeps its attribute as.
-    fn field_storage_type(&mut self, receiver_ty: TypeId, field: Symbol) -> Result<TypeId, SmeltError> {
+    fn field_storage_type(&mut self, held_ty: TypeId, field: Symbol) -> Result<TypeId, SmeltError> {
+        let receiver_ty = self.held_as(held_ty);
         match self.ctx.krate.types.get(receiver_ty) {
             Some(Type::Class { name, .. }) => self
                 .declared_field(*name, field)

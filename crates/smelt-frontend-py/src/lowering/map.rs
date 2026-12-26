@@ -104,7 +104,11 @@ impl ModuleBuilder<'_> {
     }
 
     /// `len(operand)`, of the member it holds where that is a union.
-    fn len_of(&mut self, operand: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+    fn len_of(&mut self, measured: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let operand = self.at_value_bound(measured, body);
+        if let Some(count) = self.measured_by_argument(smelt_hir::PyValueMeasure::Len, operand, span, body) {
+            return Ok(count);
+        }
         if let Some(count) = self.named_tuple_len(operand, span, body) {
             return Ok(count);
         }

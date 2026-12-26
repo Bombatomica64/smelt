@@ -81,8 +81,8 @@ fn an_emission_retried_with_the_carrier_keeps_the_plan() {
 fn the_plan_records_the_runtime_it_was_decided_against() {
     let moves = lowered("export function id<T>(value: T): T {\n  return value;\n}\n");
     let erases = lowered(
-        "export function same<T>(value: T, other: T): boolean {\n  return value === other;\n}\n\
-         export function used(): boolean {\n  return same(1, 2);\n}\n",
+        "export function text<T>(items: T[]): string {\n  return items.join();\n}\n\
+         export function used(): string {\n  return text([1, 2]);\n}\n",
     );
     let asks = lowered(
         "export function show<T>(value: T): string {\n  return typeof value;\n}\n\

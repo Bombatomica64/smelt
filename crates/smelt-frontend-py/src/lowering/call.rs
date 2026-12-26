@@ -196,7 +196,7 @@ impl ModuleBuilder<'_> {
         match receiver {
             Expr::Name(name) => {
                 if let Some(&local) = self.scope.locals.get(name.id.as_str()) {
-                    let tested = self.scope.narrowed.get(NarrowKey::Tested(local));
+                    let tested = self.found_type(local, body);
                     return Some(tested.or_else(|| self.readable_narrowing(local, body)).unwrap_or_else(|| Self::local_ty(body, local)));
                 }
                 let item = match self.module_variables.get(name.id.as_str()) {
@@ -752,7 +752,8 @@ impl ModuleBuilder<'_> {
         if call.arguments.keywords.is_empty() && !is_generic {
             let mut args = call.arguments.args.iter().map(|arg| self.expression(arg, body)).collect::<Result<Vec<_>, _>>()?;
             for (arg, param) in args.iter_mut().zip(self.parameter_types(callee)) {
-                *arg = self.float_at_slot(*arg, param, body)?;
+                let held = self.at_class_bound(*arg, param, body);
+                *arg = self.float_at_slot(held, param, body)?;
             }
             return Ok((args, Instantiation::default()));
         }
@@ -1348,12 +1349,12 @@ impl ModuleBuilder<'_> {
     /// callable, with what this call binds the callee's type parameters to.
     fn instantiated_call_args(
         &mut self,
-        call: &ruff_python_ast::ExprCall,
+        written: &ruff_python_ast::ExprCall,
         body: &mut Body,
         signature: &CallableCallSignature<'_>,
     ) -> Result<(Vec<smelt_hir::ExprId>, Instantiation), SmeltError> {
-        let spread = self.spread_tuples(call, body);
-        let call = spread.as_ref().unwrap_or(call);
+        let spread = self.spread_tuples(written, body);
+        let call = spread.as_ref().unwrap_or(written);
         let mut instantiation = Instantiation::new(signature.type_params.to_vec());
         if let Some((returned, slot)) = signature.destination {
             self.collect_destination(returned, slot, &mut instantiation);
@@ -1558,7 +1559,7 @@ impl ModuleBuilder<'_> {
                     ),
                 ));
             }
-            let is_dynamic = self.holds_python_value(*expected) || self.holds_python_value(supplied);
+            let is_dynamic = self.holds_python_value(*expected) || self.holds_python_value(supplied) || self.bound_of(supplied).is_some();
             if is_dynamic || smelt_hir::bools_at_ints(&self.ctx.krate.types, supplied, *expected) || self.has_int_at_float(supplied, *expected) || self.is_member_at_number(supplied, *expected) {
                 *arg = self.at_dynamic_slot(*arg, *expected, body)?;
                 continue;
@@ -1949,7 +1950,8 @@ impl ModuleBuilder<'_> {
     /// The signature of `method` on a protocol-typed receiver, when the
     /// receiver's type is a protocol interface that declares it (directly or
     /// through a protocol it extends).
-    fn protocol_method_sig(&mut self, receiver_ty: TypeId, method: &str) -> Option<MethodSig> {
+    fn protocol_method_sig(&mut self, held_ty: TypeId, method: &str) -> Option<MethodSig> {
+        let receiver_ty = self.held_as(held_ty);
         let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(receiver_ty) else {
             return None;
         };
@@ -2046,6 +2048,11 @@ impl ModuleBuilder<'_> {
                 },
             )?
         };
+        // One held at a type parameter calls the method of its own type.
+        if self.bound_of(Self::expr_ty(body, receiver)).is_some() {
+            let kind = ExprKind::Method { receiver, method: sig.name, args, type_args: smelt_hir::TypeArguments::NOT_ASKED };
+            return Ok(body.push_expr(HirExpr { kind, ty: sig.return_ty, span }));
+        }
         // The slot's type, interned exactly as `protocol_def` declared it.
         let method_ty = self.intern_type(Type::Function(FunctionType {
             params: sig.params.iter().map(|param| param.ty).collect(),
@@ -2147,7 +2154,7 @@ impl ModuleBuilder<'_> {
         };
         let return_ty = match owner {
             FunctionOwner::ClassMethod { class, .. } | FunctionOwner::ClassStaticMethod { class, .. } => {
-                self.member_type(receiver_ty, class, written_ty)
+                self.member_type(self.held_as(receiver_ty), class, written_ty)
             }
             _ => written_ty,
         };
@@ -2249,7 +2256,7 @@ impl ModuleBuilder<'_> {
     /// Returns `None` when the receiver type is not a known class or the class
     /// declares no such method.
     fn class_method_dispatch(&self, receiver_ty: TypeId, method: &str) -> Option<ClassMethodDispatch> {
-        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(receiver_ty) else {
+        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(self.held_as(receiver_ty)) else {
             return None;
         };
         // Registries are keyed by SOURCE spelling, whichever frontend

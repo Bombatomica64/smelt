@@ -307,18 +307,19 @@ impl FunctionEmitter<'_> {
     /// `structuredClone(operand)` of a value the frontend left to the erased
     /// helper: an erased value, or one typed by a type parameter, which no
     /// `SmeltStructuredClone` bound reaches. A value that is not the erased
-    /// carrier crosses into it, is copied, and is read back at its own type.
+    /// carrier crosses into it, is copied, and is read back at the type of the
+    /// slot: a narrowed `T` may be cloned into an `unknown` one.
     pub(super) fn erased_structured_clone_expr(
         &self,
         operand: &Operand,
+        dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let copy = self.structured_clone_expr(operand)?;
-        let ty = self.operand_ty(operand)?;
-        if self.renders_erased(ty)? {
+        if self.renders_erased(self.operand_ty(operand)?)? || self.renders_erased(dest_ty)? {
             return Ok(copy);
         }
         let unknown_ty = self.type_id(Type::Unknown)?;
-        self.rendered_at_type(&copy, unknown_ty, ty, &self.render_scope())
+        self.rendered_at_type(&copy, unknown_ty, dest_ty, &self.render_scope())
     }
 
     /// Whether a value of type `ty` has a `SmeltStructuredClone` impl: a

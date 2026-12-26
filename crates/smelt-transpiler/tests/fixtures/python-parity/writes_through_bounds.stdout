@@ -1,0 +1,9 @@
+xb ['y', 'y', 'z'] 1 ys True
+set 12
+3 120 3 120
+set -1
+no level -1 ok ok 3
+zys xb
+set 7
+12 12 70 11 7
+21 True 22

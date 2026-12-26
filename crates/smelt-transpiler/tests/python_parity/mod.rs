@@ -6,6 +6,7 @@
 
 mod argument_types;
 mod bool_in_an_int;
+mod bounds;
 mod changed_lists;
 mod class_attribute_defaults;
 mod class_construction;
@@ -14,6 +15,7 @@ mod class_methods_across_modules;
 mod collection_walks;
 mod container_text;
 mod control_flow;
+mod dict_key_type_parameters;
 mod dict_keys;
 mod dynamic_values;
 mod early_references;
@@ -25,6 +27,7 @@ mod function_identity;
 mod generic_call_joins;
 mod generic_callables;
 mod generic_classes;
+mod generic_container_operations;
 mod generic_programs;
 mod generic_union_containers;
 mod imported_definitions;

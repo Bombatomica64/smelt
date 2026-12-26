@@ -37,6 +37,7 @@ use super::static_call_args::StaticArgumentKind;
 use super::{EmitContext, EmitError, FunctionEmitter};
 use crate::generic_bindings::{argument_list_slot, type_param_occurs};
 use crate::generic_lifting::{type_is_erased_whole, type_mentions_unknown};
+use crate::item_use::ItemUse;
 use crate::type_param_uses::{TypeParamUse, UseReason, UseSite, closures_made, crosses_whole};
 
 /// Every place in `function`, closures included, where a container of one of
@@ -249,6 +250,16 @@ impl SeamTypes<'_> {
         self.mir
             .types
             .get(smelt_hir::type_normalize::peel_optional(&self.mir.types, ty).0)
+    }
+
+    /// The types of what a container of type `ty` gives another it is merged
+    /// into: an item, or the value under a key.
+    fn items(&self, ty: TypeId) -> Vec<TypeId> {
+        match self.past_optional(ty) {
+            Some(Type::List(item) | Type::Set(item)) => vec![*item],
+            Some(Type::Dict(_, value) | Type::JsMap(_, value)) => vec![*value],
+            _ => self.parts(ty),
+        }
     }
 
     /// The type of what the container `ty` holds, for a list or a set.
@@ -614,6 +625,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
         }
         self.callback_arguments(value, at);
         self.put_in(value, at);
+        self.yielded(value, at);
         let erases = self.types.erases(dest_ty);
         // A copy only copied again or measured is never seen as a container of
         // its own.
@@ -630,14 +642,34 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
     /// The seams of `value` putting what it is given into the container it
     /// works on (`kept.push(items)`).
     fn put_in(&self, value: &Rvalue, at: &mut Site<'_>) {
-        let containers = smelt_mir::list_escape::rvalue_receiver_operands(value);
-        let Some(container) = containers.first().and_then(|operand| self.read_ty(operand)) else {
+        let used = ItemUse::of(value);
+        let Some(container) = used.on.and_then(|operand| self.read_ty(operand)) else {
             return;
         };
-        for operand in smelt_mir::list_escape::rvalue_stored_operands(value) {
+        for operand in used.stores {
             if let Some(source) = self.source(operand) {
                 self.stored(source.as_part(), container, at);
             }
+        }
+        for source in used
+            .merges
+            .into_iter()
+            .filter_map(|operand| self.source(operand))
+        {
+            for item in self.types.items(source.ty) {
+                self.stored(Source::unnamed(item).as_part(), container, at);
+            }
+        }
+    }
+
+    /// The seam of a `yield`: the value goes out at the type the generator
+    /// yields.
+    fn yielded(&self, value: &Rvalue, at: &mut Site<'_>) {
+        if let Rvalue::GeneratorYield { value: given, .. } = value
+            && let Ok(slot) = self.emitter.body_yield_ty()
+            && let Some(source) = self.source(given)
+        {
+            self.stored(source, slot, at);
         }
     }
 
@@ -652,6 +684,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
         }
         self.callback_arguments(value, at);
         self.put_in(value, at);
+        self.yielded(value, at);
         for source in self.result_sources(value, slot) {
             self.stored(source, slot, at);
         }
@@ -721,8 +754,13 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
     /// list the operation makes itself is its own, so what it was made FROM
     /// counts by its elements.
     fn result_sources(&self, value: &Rvalue, dest_ty: TypeId) -> Vec<Source> {
-        // A push gives the new length; what it stores is judged by `put_in`.
-        if matches!(value, Rvalue::ListPush { .. }) {
+        // A push gives the new length; what it stores is judged by `put_in`. A
+        // `yield` gives what the caller sends back; what goes out is judged by
+        // `yielded`.
+        if matches!(
+            value,
+            Rvalue::ListPush { .. } | Rvalue::GeneratorYield { delegate: None, .. }
+        ) {
             return Vec::new();
         }
         let elements = |operand: &Operand| {

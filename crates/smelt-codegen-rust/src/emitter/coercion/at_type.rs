@@ -735,16 +735,7 @@ impl FunctionEmitter<'_> {
         let Some(Type::Class { name, args }) = self.mir.types.get(target) else {
             return Ok(None);
         };
-        let Some(fields) = self.structural_record_fields(target) else {
-            return Ok(None);
-        };
-        let mut call_slot = None;
-        for field in &fields {
-            if self.symbol_name(field.name)? == SMELT_CALL {
-                call_slot = Some(field.ty);
-            }
-        }
-        let Some(call_slot_ty) = call_slot else {
+        let Some((fields, call_slot_ty)) = self.call_slot(target)? else {
             return Ok(None);
         };
         let type_params = self.current_function_type_params();
@@ -777,6 +768,34 @@ impl FunctionEmitter<'_> {
         }
         self.callable_record_literal(field_text, *name, args.len())
             .map(Some)
+    }
+
+    /// The fields of the record `ty` and the type of its `__smelt_call` slot;
+    /// `None` when it has none.
+    fn call_slot(&self, ty: TypeId) -> Result<Option<(Vec<MirField>, TypeId)>, EmitError> {
+        let Some(fields) = self.structural_record_fields(ty) else {
+            return Ok(None);
+        };
+        let mut slot = None;
+        for field in &fields {
+            if self.symbol_name(field.name)? == SMELT_CALL {
+                slot = Some(field.ty);
+            }
+        }
+        Ok(slot.map(|found| (fields, found)))
+    }
+
+    /// Whether `ty`, or what it holds when present, is a record a function can
+    /// be put into ([`Self::callable_interface_from_function_expr`]).
+    pub(super) fn is_callable_interface(&self, ty: TypeId) -> Result<bool, EmitError> {
+        let mut present = ty;
+        while let Some(&Type::Optional(inner, _)) = self.mir.types.get(present) {
+            present = inner;
+        }
+        Ok(
+            matches!(self.mir.types.get(present), Some(Type::Class { .. }))
+                && self.call_slot(present)?.is_some(),
+        )
     }
 
     /// Render a function value at a callable interface's `__smelt_call` slot.
@@ -841,35 +860,14 @@ impl FunctionEmitter<'_> {
         target: TypeId,
         scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
-        let Some(Type::Class { name, .. }) = self.mir.types.get(source) else {
-            return Ok(None);
-        };
-        if self.match_class_kind(*name)? != Some(smelt_stdlib::StdlibClass::Match) {
-            return Ok(None);
-        }
-        let Some(Type::List(target_item)) = self.mir.types.get(target) else {
-            return Ok(None);
-        };
-        // An ERASED element slot keeps the erasure adapter: it records
-        // `index`/`input`/`groups` against the array's identity, which a
-        // `T[]` reader that narrows with `Array.isArray` still consults.
-        if matches!(
-            self.mir.types.get(*target_item),
-            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
-        ) {
+        if !self.is_seen_as_match_array(source, target)? {
             return Ok(None);
         }
         let view = RustExpr::atom(format!(
             "({value_text}).to_array_view()",
             value_text = value_text.delimited()
         ));
-        let interned_view_ty = self
-            .find_type_id(&Type::String)
-            .and_then(|string_ty| {
-                self.find_type_id(&Type::Optional(string_ty, smelt_hir::Absence::Undefined))
-            })
-            .and_then(|group_ty| self.find_type_id(&Type::List(group_ty)));
-        if let Some(view_ty) = interned_view_ty {
+        if let Some(view_ty) = self.match_array_view_ty() {
             if view_ty == target {
                 return Ok(Some(view));
             }
@@ -877,13 +875,42 @@ impl FunctionEmitter<'_> {
                 .rendered_at_type(&view, view_ty, target, scope)
                 .map(Some);
         }
-        if self.mir.types.get(*target_item).is_some_and(Type::is_text) {
-            return Ok(Some(RustExpr::atom(format!(
-                "SmeltList::new({view}.into_iter().map(|smelt_group| smelt_group.unwrap_or_default()).collect::<Vec<_>>())",
-                view = view.tight()
-            )).smelt_list()));
-        }
-        Ok(None)
+        Ok(Some(RustExpr::atom(format!(
+            "SmeltList::new({view}.into_iter().map(|smelt_group| smelt_group.unwrap_or_default()).collect::<Vec<_>>())",
+            view = view.tight()
+        )).smelt_list()))
+    }
+
+    /// The type of a match's array view, where the program has it.
+    fn match_array_view_ty(&self) -> Option<TypeId> {
+        let string = self.find_type_id(&Type::String)?;
+        let group = self.find_type_id(&Type::Optional(string, smelt_hir::Absence::Undefined))?;
+        self.find_type_id(&Type::List(group))
+    }
+
+    /// Whether a value of type `source` is a match that `target` takes as its
+    /// array view ([`Self::match_array_view_expr`]).
+    pub(super) fn is_seen_as_match_array(
+        &self,
+        source: TypeId,
+        target: TypeId,
+    ) -> Result<bool, EmitError> {
+        let (Some(Type::Class { name, .. }), Some(Type::List(item))) =
+            (self.mir.types.get(source), self.mir.types.get(target))
+        else {
+            return Ok(false);
+        };
+        // An erased element slot keeps the erasure adapter: it records
+        // `index`/`input`/`groups` against the array's identity, which a `T[]`
+        // reader that narrows with `Array.isArray` still consults.
+        let is_erased_element = matches!(
+            self.mir.types.get(*item),
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
+        );
+        Ok(!is_erased_element
+            && self.match_class_kind(*name)? == Some(smelt_stdlib::StdlibClass::Match)
+            && (self.match_array_view_ty().is_some()
+                || self.mir.types.get(*item).is_some_and(Type::is_text)))
     }
 
     /// A typed JavaScript dictionary at an `unknown`-valued dictionary slot
@@ -1385,7 +1412,7 @@ impl FunctionEmitter<'_> {
         self.rendered_at_scalar(value_text, source, target, scope, smelt_owned_value)
     }
 
-    /// Scalar rules of [`Self::rendered_at_type`]: void, numbers, strings and host initializers.
+    /// Rules of [`Self::rendered_at_type`] for an absent value, a function at a record and host initializers.
     fn rendered_at_scalar(
         &self,
         value_text: &RustExpr,
@@ -1415,63 +1442,6 @@ impl FunctionEmitter<'_> {
                 return Ok(record);
             }
             return self.default_value(target);
-        }
-        if self.mir.types.get(target) == Some(&Type::Float)
-            && self.mir.types.get(source) == Some(&Type::Int)
-        {
-            return Ok(RustExpr::atom(format!(
-                "({value_text} as f64)",
-                value_text = value_text.as_cast_operand()
-            )));
-        }
-        if self.mir.types.get(target) == Some(&Type::Int)
-            && self.mir.types.get(source) == Some(&Type::Float)
-        {
-            return Ok(RustExpr::atom(format!(
-                "(({value_text} as f64).trunc() as i64)",
-                value_text = value_text.as_cast_operand()
-            )));
-        }
-        // A `FixedInt` is exactly an `f64`. The opposite direction is only
-        // reached for a value the TypeScript frontend proved to be in range
-        // (a Bun `int32` field of an object literal; see `lowering::int32`),
-        // so the narrowing cast is exact.
-        if let (Some(Type::Float), Some(Type::FixedInt(_))) =
-            (self.mir.types.get(target), self.mir.types.get(source))
-        {
-            return Ok(RustExpr::atom(format!(
-                "({value_text} as f64)",
-                value_text = value_text.as_cast_operand()
-            )));
-        }
-        if let (Some(Type::FixedInt(width)), Some(Type::Float)) =
-            (self.mir.types.get(target), self.mir.types.get(source))
-        {
-            return Ok(RustExpr::atom(format!(
-                "({value_text} as {})",
-                width.rust_name(),
-                value_text = value_text.as_cast_operand()
-            )));
-        }
-        if self.mir.types.get(target) == Some(&Type::Float)
-            && self.mir.types.get(source).is_some_and(Type::is_text)
-        {
-            let js_text = self.mir.types.get(source) == Some(&Type::String);
-            return Ok(primitive_cast::string_to_number_call(value_text, js_text));
-        }
-        if self.mir.types.get(target).is_some_and(Type::is_text)
-            && matches!(
-                self.mir.types.get(source),
-                Some(Type::Bool | Type::Int | Type::FixedInt(_) | Type::Float)
-            )
-        {
-            if self.mir.types.get(target) == Some(&Type::String) {
-                return Ok(RustExpr::chain(format!(
-                    "JsString::from({value_text}.to_string())",
-                    value_text = value_text.tight()
-                )));
-            }
-            return Ok(value_text.postfix(".to_string()"));
         }
         if matches!(
             self.mir.types.get(target),

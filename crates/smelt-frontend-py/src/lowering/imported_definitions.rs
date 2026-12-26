@@ -354,12 +354,13 @@ impl ModuleBuilder<'_> {
         if let Some((described, counts)) = name.rsplit_once(ITEMS) {
             return self.form_of_name(described, counts);
         }
-        let (described, part) = name.rsplit_once(METHOD_OF)?;
-        if let Ok(index) = part.parse::<usize>() {
+        if let Some((described, number)) = name.rsplit_once(FORM) {
+            let index = number.parse::<usize>().ok()?.checked_sub(1)?;
             let function = self.definition(described)?;
             let forms = self.overload_forms(described)?;
             return Some(with_overload_form(&function, forms.get(index)?, index));
         }
+        let (described, part) = name.rsplit_once(METHOD_OF)?;
         self.function_of_method(part, described)
     }
 

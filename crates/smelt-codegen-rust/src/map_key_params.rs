@@ -38,6 +38,22 @@ pub(crate) fn type_param_in_dict_key(mir: &Mir, ty: TypeId, name: Symbol) -> boo
     KeySearch::new(mir).ty(ty, name)
 }
 
+/// The type a container of Python's `collections`, the class `owner` at `args`,
+/// is keyed by. It hashes its keys as a `dict` does.
+pub(crate) fn python_key(mir: &Mir, owner: Symbol, args: &[TypeId]) -> Option<TypeId> {
+    let class = mir
+        .symbols
+        .get(owner)
+        .and_then(smelt_stdlib::typescript_stdlib_class)?;
+    matches!(
+        class,
+        smelt_stdlib::StdlibClass::PyCounter
+            | smelt_stdlib::StdlibClass::PyDefaultDict
+            | smelt_stdlib::StdlibClass::PyOrderedDict
+    )
+    .then(|| args.first().copied())?
+}
+
 /// One search, which visits each parameter of a declaration once: a class may
 /// hold a value of its own type.
 struct KeySearch<'a> {
@@ -92,7 +108,9 @@ impl<'a> KeySearch<'a> {
                 type_param_occurs(mir, *key, name) || self.ty(*value, name)
             }
             Some(Type::Class { name: owner, args }) => {
-                args.iter().any(|arg| self.ty(*arg, name)) || self.nominal(*owner, args, name)
+                python_key(mir, *owner, args).is_some_and(|key| type_param_occurs(mir, key, name))
+                    || args.iter().any(|arg| self.ty(*arg, name))
+                    || self.nominal(*owner, args, name)
             }
             Some(other) => other.children().any(|child| self.ty(child, name)),
             None => false,

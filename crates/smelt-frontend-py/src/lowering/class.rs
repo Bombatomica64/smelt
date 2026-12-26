@@ -111,8 +111,10 @@ impl ModuleBuilder<'_> {
         // The class's own parameters are type parameters in its fields and
         // methods.
         let params = self.class_type_param_names(class);
-        let enclosing = std::mem::replace(&mut self.function_type_params, params);
+        let enclosing = std::mem::replace(&mut self.function_type_params, params.clone());
+        let enclosing_bounds = self.enter_bounds(&params, class.type_params.as_deref(), ParamBounds::new());
         let result = self.lower_class_def(class, class_name_str, module, hir_module);
+        self.param_bounds = enclosing_bounds;
         self.function_type_params = enclosing;
         if result.is_err() {
             match before {
@@ -2302,7 +2304,9 @@ impl ModuleBuilder<'_> {
             own_params.retain(|name| !class_params.contains(name));
         }
         self.function_type_params.extend(own_params.iter().cloned());
+        let class_bounds = self.enter_bounds(&own_params, func.type_params.as_deref(), self.param_bounds.clone());
         let lowered = self.class_method_in_scope(class_name_str, class_sym, class_ty, func, is_static, slot, &own_params);
+        self.param_bounds = class_bounds;
         self.function_type_params = class_params;
         lowered
     }
