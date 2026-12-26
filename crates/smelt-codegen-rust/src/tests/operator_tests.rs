@@ -362,3 +362,38 @@ fn a_python_operator_keeps_the_values_of_its_language() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+#[test]
+fn a_cast_that_no_rule_covers_is_the_default_of_its_type() {
+    // Both frontends refuse a source that would need one, so the operand gets a
+    // type `Number` does not read after the lowering.
+    let program = "export function f(a: string, b: symbol) { return Number(a); }";
+    let mut ctx = HirCtx::new();
+    if let Err(error) = to_hir(program, FileId(0), &mut ctx) {
+        panic!("HIR of {program}: {error:?}");
+    }
+    let Ok(mut mir) = smelt_mir::lower_hir(&ctx.krate) else {
+        panic!("MIR lowering failed: {program}");
+    };
+    let casts_of = |mir: &Mir| {
+        decisions_of(mir)
+            .iter()
+            .any(|decision| decision.contains("Default"))
+    };
+    assert!(!casts_of(&mir));
+    let Some(function) = mir.functions.first_mut() else {
+        panic!("no function: {program}");
+    };
+    let types: Vec<_> = function
+        .params
+        .iter()
+        .filter_map(|param| function.locals.get(param.index()).map(|local| local.ty))
+        .collect();
+    let (Some(first), Some(symbol)) = (function.params.first().copied(), types.get(1)) else {
+        panic!("no parameters: {program}");
+    };
+    if let Some(local) = function.locals.get_mut(first.index()) {
+        local.ty = *symbol;
+    }
+    assert!(casts_of(&mir));
+}

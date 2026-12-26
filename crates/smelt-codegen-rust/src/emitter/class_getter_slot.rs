@@ -138,40 +138,34 @@ impl FunctionEmitter<'_> {
             && crate::class_getter_slots::instance_getter(self.mir, *class, field).is_some()
     }
 
-    /// The accessor of the field `target_field` of interface record `target`
-    /// built from the class instance `smelt_struct_value` of type `source`: a
+    /// The accessor of the field `target_field` of an interface record built from the class instance `smelt_struct_value` of type `source`: a
     /// getter closure over the instance that runs its `get` accessor on every
     /// read, the answer converted to the field's declared type, and a setter
-    /// closure that runs its `set` accessor, when it has one. `None` when
-    /// the class does not answer the field through a getter.
+    /// closure that runs its `set` accessor, when it has one. The class answers
+    /// the field ([`Self::class_getter_answers`]).
     pub(super) fn class_getter_slot_expr(
         &self,
         source: TypeId,
-        target: TypeId,
         target_field: &MirField,
         scope: &RenderScope,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        if !self.class_getter_answers(source, target, target_field.name) {
-            return Ok(None);
-        }
+    ) -> Result<RustExpr, EmitError> {
+        let no_getter = || EmitError::new("internal: a class answers a property by no getter");
         let Some(Type::Class { name: class, .. }) = self.mir.types.get(source) else {
-            return Ok(None);
+            return Err(no_getter());
         };
-        let Some(descriptor) =
+        let descriptor =
             crate::class_getter_slots::instance_getter(self.mir, *class, target_field.name)
-        else {
-            return Ok(None);
-        };
-        let Some(getter) = descriptor.getter.and_then(|id| self.function_by_id(id)) else {
-            return Ok(None);
-        };
+                .ok_or_else(no_getter)?;
+        let getter = descriptor
+            .getter
+            .and_then(|id| self.function_by_id(id))
+            .ok_or_else(no_getter)?;
         let receiver = RustExpr::path("smelt_getter_receiver");
         // The closure is a non-fallible `Fn() -> T`: a throwing getter takes
         // the panic route of every non-fallible seam.
-        let Some(read) = self.descriptor_getter_on(&receiver, source, target_field.name, false)?
-        else {
-            return Ok(None);
-        };
+        let read = self
+            .descriptor_getter_on(&receiver, source, target_field.name, false)?
+            .ok_or_else(no_getter)?;
         let read_ty = self.source_method_substituted_ty(source, getter, getter.return_ty);
         let value = self.rendered_at_type(&read, read_ty, target_field.ty, scope)?;
         let value_ty = self.rendered_type(target_field.ty)?;
@@ -181,10 +175,10 @@ impl FunctionEmitter<'_> {
         ));
         let Some(write_ty) = descriptor.setter.and(descriptor.write_ty) else {
             let class_name = self.getter_owner_expr(*class, target_field.name)?;
-            return Ok(Some(crate::accessor_prelude::class_getter_expr(
+            return Ok(crate::accessor_prelude::class_getter_expr(
                 &getter_closure,
                 &class_name,
-            )));
+            ));
         };
         let owner = self
             .descriptor_for_field(source, target_field.name)
@@ -204,11 +198,12 @@ impl FunctionEmitter<'_> {
         let setter_closure = RustExpr::atom(format!(
             "{{ let smelt_setter_receiver = smelt_struct_value.clone(); let smelt_setter: ::std::rc::Rc<dyn Fn({value_ty})> = ::std::rc::Rc::new(move |smelt_next_value: {value_ty}| {{ {store} }}); smelt_setter }}"
         ));
-        Ok(Some(crate::accessor_prelude::property_expr(
+        Ok(crate::accessor_prelude::property_expr(
             &getter_closure,
             &setter_closure,
-        )))
+        ))
     }
+
     /// The name of the class whose getter of `property` answers for
     /// `smelt_struct_value`, an instance of `class`, as the error of a refused
     /// write says it. A subclass may override the getter: which one the instance

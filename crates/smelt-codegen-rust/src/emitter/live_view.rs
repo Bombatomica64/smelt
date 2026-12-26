@@ -445,29 +445,28 @@ fn static_key_entry(key: &str, statement: &str) -> String {
 }
 
 impl FunctionEmitter<'_> {
-    /// The instance `value` of a map-viewed class ([`map_viewed_classes`]), as
-    /// the object a typed dictionary `target` reads and writes. `None` for any
-    /// other source or target.
+    /// Whether `source` is a map-viewed class ([`map_viewed_classes`]) and
+    /// `target` a typed dictionary, which reads and writes its instance.
+    pub(in crate::emitter) fn is_map_viewed(&self, source: TypeId, target: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(source),
+            Some(Type::Class { name, .. }) if self.context.is_map_viewed_class(*name)
+        ) && crate::classify::is_typed_dictionary(self.mir, target)
+    }
+
+    /// The instance `value` of a map-viewed class, as the object a typed
+    /// dictionary reads and writes ([`Self::is_map_viewed`]).
     pub(in crate::emitter) fn map_view_of_instance(
         &self,
         value: &RustExpr,
-        source: TypeId,
-        target: TypeId,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        let viewed = matches!(
-            self.mir.types.get(source),
-            Some(Type::Class { name, .. }) if self.context.is_map_viewed_class(*name)
-        );
-        if !viewed || !crate::classify::is_typed_dictionary(self.mir, target) {
-            return Ok(None);
-        }
-        Ok(Some(RustExpr::atom(self.carrier_format(
+    ) -> Result<RustExpr, EmitError> {
+        Ok(RustExpr::atom(self.carrier_format(
             self.carrier()?,
             format_args!(
                 "{{ let smelt_instance = {instance}; SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&smelt_instance.0), smelt_instance)) }}",
                 instance = value.cloned_value().delimited()
             ),
-        ))))
+        )))
     }
 
     /// Whether a value of type `source` is a view under the typed dictionary
