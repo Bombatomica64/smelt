@@ -75,3 +75,44 @@ wrong: list[object] = [3]
 for item in wrong:
     if isinstance(item, Shelf):
         print(len(item))
+
+
+# A `__len__` may store: what was known before the call is asked again.
+class Holder:
+    def __init__(self) -> None:
+        self.word: str | None = "abc"
+
+
+class Emptying:
+    def __init__(self, holder: Holder) -> None:
+        self.holder = holder
+
+    def __len__(self) -> int:
+        self.holder.word = None
+        return 3
+
+
+def asked(holder: Holder, things: list[Sized]) -> None:
+    for thing in things:
+        holder.word = "abc"
+        if holder.word is not None:
+            found = len(thing)
+            try:
+                print(found, holder.word.upper())
+            except AttributeError as error:
+                print(found, error)
+
+
+def asked_class(holder: Holder, thing: Emptying) -> None:
+    holder.word = "abc"
+    if holder.word is not None:
+        found = len(thing)
+        try:
+            print(found, holder.word.upper())
+        except AttributeError as error:
+            print(found, error)
+
+
+holder = Holder()
+asked(holder, ["four", [1, 2], Emptying(holder)])
+asked_class(holder, Emptying(holder))
