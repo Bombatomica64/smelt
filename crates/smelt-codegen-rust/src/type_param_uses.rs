@@ -477,7 +477,7 @@ impl BodyWalk<'_> {
                 // which `generic_lifting::bounded_type_param_liftable` asked for
                 // it; what is written has the field's type, which is no `T`.
                 if self.is_bounded
-                    && matches!(place, smelt_mir::Place::Field { .. })
+                    && matches!(place, Place::Field { .. })
                     && self.projects_into(place)
                 {
                     let field = Slot {

@@ -42,7 +42,7 @@ impl ParamBounds {
                 spread(
                     krate,
                     body.0,
-                    bounds_of(krate, &function.type_params),
+                    &bounds_of(krate, &function.type_params),
                     &mut by_body,
                 );
                 continue;
@@ -59,7 +59,7 @@ impl ParamBounds {
                 found.remove(&param.name);
             }
             found.extend(bounds_of(krate, &function.type_params));
-            spread(krate, body.0, found, &mut by_body);
+            spread(krate, body.0, &found, &mut by_body);
         }
         Self { by_body }
     }
@@ -95,7 +95,7 @@ fn bounds_of(krate: &Crate, params: &[TypeParamDef]) -> HashMap<Symbol, Symbol> 
 fn spread(
     krate: &Crate,
     id: u32,
-    found: HashMap<Symbol, Symbol>,
+    found: &HashMap<Symbol, Symbol>,
     by_body: &mut [HashMap<Symbol, Symbol>],
 ) {
     if found.is_empty() {
@@ -109,7 +109,7 @@ fn spread(
         let (Some(slot), Some(body)) = (by_body.get_mut(index), krate.bodies.get(index)) else {
             continue;
         };
-        slot.clone_from(&found);
+        slot.clone_from(found);
         pending.extend(closures_in(body));
     }
 }

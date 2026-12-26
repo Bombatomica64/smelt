@@ -1398,7 +1398,7 @@ impl ModuleBuilder<'_> {
             fixed_args[index] = Some(arg);
         }
         let mut extra_keywords = Vec::new();
-        let mut written = (0..supplied_positional_count.min(positional_params)).chain(signature.vararg.map(|meta| meta.index)).collect::<Vec<_>>();
+        let mut order = (0..supplied_positional_count.min(positional_params)).chain(signature.vararg.map(|meta| meta.index)).collect::<Vec<_>>();
         for keyword in &call.arguments.keywords {
             let Some(name) = keyword.arg.as_ref().map(|name| name.as_str()) else {
                 extra_keywords.push(keyword);
@@ -1424,7 +1424,7 @@ impl ModuleBuilder<'_> {
                 ));
             }
             fixed_args[index] = Some(self.call_argument(&keyword.value, signature.params.get(index).copied(), &instantiation, body)?);
-            written.push(index);
+            order.push(index);
         }
         if signature.kwarg.is_none() && !extra_keywords.is_empty() {
             return Err(SmeltError::unsupported(
@@ -1486,7 +1486,7 @@ impl ModuleBuilder<'_> {
             let item = self.instantiate(item_ty, &instantiation);
             lowered.push(Some(self.packed_list(packed, item, span, body)?));
         }
-        self.evaluate_as_written(&mut lowered, &written, body)?;
+        self.evaluate_as_written(&mut lowered, &order, body)?;
         let mut args = lowered.into_iter().flatten().collect::<Vec<_>>();
         if let Some(meta) = signature.kwarg {
             let value_ty = self.instantiate(meta.value_ty, &instantiation);

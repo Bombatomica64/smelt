@@ -13,12 +13,12 @@ pub enum SmeltPyArithmetic { Add, Sub, Mul, Div }
 /// An ordering comparison of a dynamic value.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
-enum SmeltPyOrder { Lt, Lte, Gt, Gte }
+pub enum SmeltPyOrder { Lt, Lte, Gt, Gte }
 
 /// What a builtin asks of one dynamic value: `len(x)` or `abs(x)`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
-enum SmeltPyMeasure { Len, Abs }
+pub enum SmeltPyMeasure { Len, Abs }
 
 /// The number an operand is; a `bool` is the `int` it counts as.
 enum SmeltPyNumber { Int(SmeltPyInt), Float(f64) }

@@ -1572,12 +1572,12 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let [left, right] = [one, other].map(|operand| self.at_value_bound(operand, body));
-        if let Some(answer) = self.arithmetic_by_argument(op, false, left, right, span, body) {
+        let [given, added] = [one, other].map(|operand| self.at_value_bound(operand, body));
+        if let Some(answer) = self.arithmetic_by_argument(op, false, given, added, span, body) {
             return Ok(answer);
         }
-        self.require_known_operands([left, right], span, body)?;
-        let (lhs, rhs) = (self.member_number(left, body), self.member_number(right, body));
+        self.require_known_operands([given, added], span, body)?;
+        let (lhs, rhs) = (self.member_number(given, body), self.member_number(added, body));
         if let Some(counted) = self.py_counter_arithmetic(op, lhs, rhs, span, body) {
             return Ok(counted);
         }
@@ -2585,9 +2585,9 @@ impl ModuleBuilder<'_> {
         } else {
             (left, right)
         };
-        let compared = self.tuples_compared(op, pair, body)?;
+        let held_pair = self.tuples_compared(op, pair, body)?;
         let orders = matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE);
-        let (held_left, held_right) = if orders { (self.at_value_bound(compared.0, body), self.at_value_bound(compared.1, body)) } else { compared };
+        let (held_left, held_right) = if orders { (self.at_value_bound(held_pair.0, body), self.at_value_bound(held_pair.1, body)) } else { held_pair };
         let by_argument = orders && [held_left, held_right].into_iter().any(|operand| self.is_ordered_by_argument(Self::expr_ty(body, operand)));
         if by_argument {
             // The method may be one the program writes.

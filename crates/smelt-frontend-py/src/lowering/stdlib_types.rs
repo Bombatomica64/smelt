@@ -944,7 +944,7 @@ impl ModuleBuilder<'_> {
     /// `list.sort(..)` of values that answer `<` themselves: `list[:] =
     /// sorted(list, ..)`, so that the comparison finds a whole list if it reads
     /// it. The value of the call is `None`.
-    fn sorted_in_place(&mut self, list: smelt_hir::ExprId, key: Option<smelt_hir::ExprId>, reverse: bool, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+    fn sorted_in_place(&mut self, list: smelt_hir::ExprId, (key, reverse): (Option<smelt_hir::ExprId>, bool), span: Span, body: &mut Body) -> smelt_hir::ExprId {
         // The comparison may be one the program writes.
         self.program_code_ran();
         let list_ty = Self::expr_ty(body, list);
@@ -993,7 +993,7 @@ impl ModuleBuilder<'_> {
             self.sort_keyword_arguments(&call.arguments.keywords, element_ty, body)?;
         let compared = key.map_or(element_ty, |found| self.key_answer(found, body));
         if self.orders_itself(compared) {
-            return Ok(Some(self.sorted_in_place(list, key, reverse, self.span(call.range()), body)));
+            return Ok(Some(self.sorted_in_place(list, (key, reverse), self.span(call.range()), body)));
         }
         if key.is_none()
             && self.int_enum_of(element_ty).is_none()
