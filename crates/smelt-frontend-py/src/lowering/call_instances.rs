@@ -317,6 +317,12 @@ impl ModuleBuilder<'_> {
             let (Some((takes, _)), [_, ..]) = (function.returns.as_deref().and_then(callable_parts), call.arguments.args.as_ref()) else {
                 return Ok(None);
             };
+            if let Some(solution) = self.solve_from_outer(&function, takes, (inner, call), body) {
+                let mut callee = inner.clone();
+                callee.func = Box::new(name_expr(&self.function_instance(&function, &solution)?, inner.func.range()));
+                rewritten.func = Box::new(Expr::Call(callee));
+                return Ok(Some(rewritten));
+            }
             let params = self.function_type_param_names(&function);
             let open = params.iter().map(String::as_str).filter(|param| !function.parameters.iter().filter_map(|given| given.annotation()).any(|annotation| mentions_one_of(annotation, [*param]))).collect::<Vec<_>>();
             let Expr::List(listed) = takes else {
@@ -364,6 +370,57 @@ impl ModuleBuilder<'_> {
         let name = self.function_instance(&function, &solution)?;
         rewritten.func = Box::new(name_expr(&name, call.func.range()));
         Ok(Some(rewritten))
+    }
+
+    /// What the arguments of `outer` say of the type parameters that `inner`,
+    /// the call that answers the function `outer` calls, gives no value for:
+    /// `lift(lambda n: n + 1)(Box(2))` takes an `int` in its lambda. `takes` are
+    /// the parameters of the function answered. `None` when there is none.
+    fn solve_from_outer(&mut self, function: &StmtFunctionDef, takes: &Expr, (inner, outer): (&ruff_python_ast::ExprCall, &ruff_python_ast::ExprCall), body: &mut Body) -> Option<CallSolution> {
+        let given = given_arguments(function, inner)?;
+        let (untyped, typed): (Vec<_>, Vec<_>) = given.iter().partition(|argument| self.has_no_own_type(&argument.value));
+        let params = self.function_type_param_names(function);
+        let waits = |param: &String| untyped.iter().any(|argument| mentions_one_of(&argument.annotation, [param.as_str()])) && !typed.iter().any(|argument| mentions_one_of(&argument.annotation, [param.as_str()]));
+        let open = params.iter().filter(|param| waits(param)).cloned().collect::<Vec<_>>();
+        let is_plain = outer.arguments.keywords.is_empty() && !outer.arguments.args.iter().any(Expr::is_starred_expr);
+        if open.is_empty() || !is_plain || !mentions_one_of(takes, open.iter().map(String::as_str)) {
+            return None;
+        }
+        let supplied = outer.arguments.args.iter().map(|value| {
+            let argument = GivenArgument { name: String::new(), annotation: takes.clone(), declared: None, value: value.clone(), is_rest: false };
+            self.argument_type(&argument, body)
+        });
+        let types = supplied.collect::<Option<Vec<_>>>()?;
+        let mut solution = CallSolution::default();
+        let Expr::List(listed) = takes else {
+            solution.pack = Some(types.into_iter().map(|ty| PackedParameter { name: None, ty, kind: PackedKind::Required }).collect());
+            return Some(solution).filter(|_| matches!(takes, Expr::Name(name) if self.param_spec_of(function).as_deref() == Some(name.id.as_str())));
+        };
+        let mut evidence = Instantiation::new(params.iter().map(|name| self.intern_name(name)).collect());
+        for (annotation, supplied_type) in listed.elts.iter().zip(types) {
+            let declared = self.with_type_params(params.clone(), |this| this.annotation_to_hir(annotation)).ok()?;
+            self.collect_open_evidence((declared, supplied_type), self.span(outer.range()), &mut evidence);
+        }
+        self.solve_type_evidence(&mut evidence);
+        for name in open {
+            let symbol = self.intern_name(&name);
+            solution.types.extend(evidence.binding(symbol).map(|ty| (name, ty)));
+        }
+        (!solution.types.is_empty()).then_some(solution)
+    }
+
+    /// Whether `value` is a function whose types only its use says: a lambda, a
+    /// builtin, a generic function.
+    fn has_no_own_type(&self, value: &Expr) -> bool {
+        let Some(name) = dotted_name(value) else {
+            return value.is_lambda_expr();
+        };
+        let root = name.split_once('.').map_or(name.as_str(), |(root, _)| root);
+        if self.scope.locals.contains_key(root) {
+            return false;
+        }
+        let is_generic = self.generic_functions.get(&name).is_some_and(|function| !self.function_type_param_names(function).is_empty());
+        is_generic || !self.program_binds_name(root)
     }
 
     /// Take the parameter list from the arguments `call` passes on, where the

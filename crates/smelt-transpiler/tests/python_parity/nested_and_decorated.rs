@@ -21,7 +21,7 @@ use crate::verified_program;
 fn nested_functions() -> TestResult {
     let program = verified_program("nested_functions")?;
     ensure(
-        program.contains("fn wrap__smelt_of_outer_ng<T: "),
+        program.contains("fn wrap__smelt_of_outer_ng1<T: "),
         format!("`wrap` is not a function of the module:\n{program}"),
     )
 }
