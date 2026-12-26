@@ -410,13 +410,14 @@ impl ModuleBuilder<'_> {
     /// those with a bound or constraints, and those a `type[T]` or a
     /// `str | Callable[[T], bool]` names.
     fn fixed_type_params(&self, function: &StmtFunctionDef) -> Vec<(String, TypeParamFacts)> {
+        let is_concrete = self.concrete_forms.contains(function.name.as_str());
         let names = self.function_type_param_names(function);
         let facts = self.type_param_facts(&names, function.type_params.as_deref());
         let classes = function.parameters.iter().filter_map(|param| param.annotation()).filter(|annotation| is_class_annotation(annotation) || is_callable_or_other(annotation)).collect::<Vec<_>>();
         names
             .into_iter()
             .zip(facts)
-            .filter(|(name, known)| known.bound.is_some() || !known.constraints.is_empty() || classes.iter().any(|annotation| mentions_one_of(annotation, [name.as_str()])))
+            .filter(|(name, known)| is_concrete || known.bound.is_some() || !known.constraints.is_empty() || classes.iter().any(|annotation| mentions_one_of(annotation, [name.as_str()])))
             .collect()
     }
 
@@ -735,7 +736,7 @@ impl ModuleBuilder<'_> {
         }
         // Another module may still call what this one does not.
         for (name, error) in self.lowered_per_call.clone() {
-            if self.is_entry && !self.function_instances.keys().any(|(function, _)| *function == name) {
+            if self.is_entry && !self.function_instances.keys().any(|(function, _)| is_instance_of(function, &name)) {
                 self.failed_definitions.insert(name.clone());
                 errors.push(error);
             }

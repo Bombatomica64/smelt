@@ -766,8 +766,11 @@ impl ModuleBuilder<'_> {
             .iter()
             .map(|param| self.ctx.krate.symbols.get(param.name).unwrap_or("").to_owned())
             .collect::<Vec<_>>();
-        let packed = self.packed_member_call(call, &param_names, &params)?;
-        let call = packed.as_ref().unwrap_or(call);
+        let packed = self.packed_member_call(call, &param_names, &params, body)?;
+        let given = packed.as_ref().unwrap_or(call);
+        let named = param_names.iter().cloned().zip(declared.iter().map(|param| param.ty)).collect::<Vec<_>>();
+        let unpacking = self.unpacking_call(given, &named, &params, body);
+        let call = unpacking.as_ref().unwrap_or(given);
         let required = function.required_params.map_or(params.len(), |count| count.saturating_sub(receiver));
         let defaults = params
             .iter()
@@ -1606,6 +1609,7 @@ impl ModuleBuilder<'_> {
         let hint = param.filter(|ty| !self.mentions_unbound(*ty, instantiation));
         if let Expr::Lambda(lambda) = arg
             && hint.is_none()
+            && lambda.parameters.is_some()
             && param.is_some_and(|ty| self.callable_type(ty).is_some())
         {
             return Ok(CallArgument::Lambda(lambda));
@@ -1613,8 +1617,17 @@ impl ModuleBuilder<'_> {
         if hint.is_none() && param.is_some() && Self::is_typed_by_its_slot(arg) {
             return Ok(CallArgument::Waiting(arg));
         }
-        if let Some(reference) = param.and_then(|ty| self.unpacking_reference(arg, ty, body)) {
+        if let Some(reference) = param.and_then(|ty| {
+            let expected = self.instantiate(ty, instantiation);
+            self.unpacking_reference(arg, ty, expected, body)
+        }) {
             return Ok(CallArgument::Reference(Box::new(reference)));
+        }
+        if let Expr::Lambda(lambda) = arg
+            && hint.is_none()
+            && param.is_some_and(|ty| self.callable_type(ty).is_some())
+        {
+            return Ok(CallArgument::Lambda(lambda));
         }
         if hint.is_none()
             && let Some(arity) = param.and_then(|ty| self.callable_type(ty)).map(|callable| callable.params.len())
@@ -1686,7 +1699,8 @@ impl ModuleBuilder<'_> {
                         }
                         self.solve_type_evidence(instantiation);
                     }
-                    let closure = self.lambda_argument(lambda, param, instantiation, body)?;
+                    let unpacking = if let CallArgument::Lambda(own) = waiting { self.unpacking_lambda(own, param, instantiation, body) } else { None };
+                    let closure = self.lambda_argument(unpacking.as_ref().map_or(lambda, |reference| &reference.lambda), param, instantiation, body)?;
                     args[index] = Some(closure.expr);
                     // Only what the lambda returns is news: it receives what
                     // this call told it to.

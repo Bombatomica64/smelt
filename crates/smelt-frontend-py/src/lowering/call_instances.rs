@@ -282,6 +282,9 @@ impl ModuleBuilder<'_> {
         if let Some(answered) = self.overloaded_call(call, body, type_hint)? {
             return Ok(Some(answered));
         }
+        if let Some(answered) = self.unpacked_call(call, body, type_hint)? {
+            return Ok(Some(answered));
+        }
         let named = if let Expr::Call(inner) = call.func.as_ref() { inner } else { call };
         if self.called_generic(named).is_none() {
             let Some(rewritten) = self.call_by_argument_types(call, body)? else {

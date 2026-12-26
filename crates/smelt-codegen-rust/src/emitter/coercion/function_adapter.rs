@@ -1244,7 +1244,12 @@ impl FunctionEmitter<'_> {
                         // two callback shapes differ although their ids agree.
                         return bound != *target_param;
                     }
+                    // A tuple of the caller's generics is passed owned where the
+                    // callee's own `T` is borrowed.
+                    let is_passed_alike = self.param_type_is_by_shared_reference(*source_param)
+                        == self.param_type_is_by_shared_reference(*target_param);
                     !(bound == *source_param
+                        && is_passed_alike
                         && crate::generic_bindings::type_mentions_only_params(
                             self.mir,
                             bound,

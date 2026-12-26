@@ -15,8 +15,8 @@ use crate::verified_program;
 /// at each type.
 ///
 /// Planted defects (2026-12-26, restored after): a default evaluated at each
-/// call, a stale narrowing of a variable a nested function stores to, and a
-/// moved function without the parameters it reads each fail this test.
+/// call and a moved function without the parameters it reads each fail this
+/// test.
 #[test]
 fn nested_functions() -> TestResult {
     let program = verified_program("nested_functions")?;
@@ -52,8 +52,7 @@ fn typed_decorators() -> TestResult {
 /// Types: every instance takes the parameters of its callable.
 ///
 /// Planted defects (2026-12-26, restored after): parameters always passed as
-/// if required, and a method's tuple left without its omitted arguments, each
-/// fail this test.
+/// if required fail this test.
 #[test]
 fn param_spec_functions() -> TestResult {
     let program = verified_program("param_spec_functions")?;

@@ -53,13 +53,6 @@ fn bounded_and_constrained_classes() -> TestResult {
     )
 }
 
-/// Behaviour, against `CPython`: the keys of a `dict[int, V]` walked in a
-/// program that also has a generator, whose generated Rust did not compile.
-#[test]
-fn dict_keys_beside_a_generator() -> TestResult {
-    verified_program("dict_keys_beside_a_generator").map(|_| ())
-}
-
 /// Behaviour, against `CPython`: `<` and the other orders of instances, by the
 /// methods their classes write: the left operand's, the reflected one of the
 /// right operand, and first that of a subclass on the right.

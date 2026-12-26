@@ -101,13 +101,24 @@ impl ModuleBuilder<'_> {
         self.generator_as_list(value, body).unwrap_or_else(|| self.iterable_as_list(value, body))
     }
 
-    /// The items of `value`, a tuple whose items have one type, as a list.
+    /// The items of `value`, a tuple, as a list: of a union where they have
+    /// several types.
     fn tuple_as_list(&mut self, value: smelt_hir::ExprId, body: &mut Body) -> Option<smelt_hir::ExprId> {
         let span = Self::expr_span(body, value);
         let Some(Type::Tuple(items)) = self.ctx.krate.types.get(Self::expr_ty(body, value)) else {
             return None;
         };
-        let item = Self::homogeneous_tuple_item_ty(items, span).ok()?;
+        let Ok(item) = Self::homogeneous_tuple_item_ty(items, span) else {
+            let every = (0..items.len()).collect::<Vec<_>>();
+            let range = TextRange::new(span.start.into(), span.end.into());
+            if every.is_empty() {
+                // It has no item of any type.
+                let nothing = self.intern_type(Type::UNDEFINED);
+                let empty = self.intern_type(Type::List(nothing));
+                return Some(body.push_expr(HirExpr { kind: ExprKind::ListLit(Vec::new()), ty: empty, span }));
+            }
+            return self.tuple_reads(value, every, |elts| Self::list_display(elts, range), body).ok();
+        };
         let ty = self.intern_type(Type::List(item));
         Some(body.push_expr(HirExpr { kind: ExprKind::TupleToList { tuple: value }, ty, span }))
     }

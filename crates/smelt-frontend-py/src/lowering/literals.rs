@@ -538,6 +538,7 @@ impl ModuleBuilder<'_> {
                 }))
             }
 
+            Expr::Tuple(t) if t.elts.iter().any(Expr::is_starred_expr) => self.unpacked_tuple(t, type_hint, body),
             Expr::Tuple(t) => {
                 let elts: Vec<_> = t
                     .elts

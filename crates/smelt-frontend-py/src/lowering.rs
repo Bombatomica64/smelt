@@ -145,6 +145,15 @@ pub(crate) struct ModuleBuilder<'ctx> {
     spec_classes: std::collections::BTreeMap<String, String>,
     /// The names declared `P = ParamSpec("P")`.
     param_specs: std::collections::BTreeSet<String>,
+    /// The `TypeVarTuple`s of the module (`lowering/tuple_parameters.rs`).
+    tuple_params: std::collections::BTreeSet<String>,
+    /// The classes generic over a `TypeVarTuple`.
+    tuple_classes: std::collections::BTreeMap<String, TupleClass>,
+    /// The forms of functions generic over one that need the types of the
+    /// items.
+    concrete_forms: HashSet<String>,
+    /// The type aliases generic over one.
+    tuple_aliases: std::collections::BTreeMap<String, TupleAlias>,
     /// The functions made concrete for a call, by function and solution.
     function_instances: HashMap<(String, CallSolution), String>,
     /// The functions that lower only as a copy for a call, with why
@@ -569,6 +578,10 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_classes: HashMap::new(),
             spec_classes: std::collections::BTreeMap::new(),
             param_specs: std::collections::BTreeSet::new(),
+            tuple_params: std::collections::BTreeSet::new(),
+            tuple_classes: std::collections::BTreeMap::new(),
+            tuple_aliases: std::collections::BTreeMap::new(),
+            concrete_forms: HashSet::new(),
             function_instances: HashMap::new(),
             lowered_per_call: std::collections::BTreeMap::new(),
             own_bodies: std::collections::BTreeMap::new(),
@@ -667,12 +680,16 @@ impl<'ctx> ModuleBuilder<'ctx> {
         let memoized = self.memoized_module(implemented)?;
         let moved = with_nested_generics_moved(memoized.as_ref().unwrap_or(implemented));
         let undecorated = moved.as_ref().or(memoized.as_ref()).unwrap_or(implemented);
-        let packed = self.with_spec_classes_packed(undecorated);
-        let written = packed.as_ref().unwrap_or(undecorated);
         self.collect_imported_definitions(parsed);
+        let unpacked = self.with_tuple_classes_written(undecorated);
+        let itemized = unpacked.as_ref().unwrap_or(undecorated);
+        let packed = self.with_spec_classes_packed(itemized);
+        let written = packed.as_ref().unwrap_or(itemized);
         self.collect_generic_functions(written);
         let decorated = self.decorated_module(written);
-        let module = decorated.as_ref().unwrap_or(written);
+        let whole = decorated.as_ref().unwrap_or(written);
+        let lowered_alone = self.without_item_methods(whole);
+        let module = lowered_alone.as_ref().unwrap_or(whole);
         let source = SourceFile {
             path: self.path.clone(),
             language: Language::Python,
@@ -835,7 +852,7 @@ impl ModuleBuilder<'_> {
     ) -> bool {
         match stmt {
             // Lowered at each parameter list it is called with.
-            Stmt::FunctionDef(func) if self.param_spec_of(func).is_some() => true,
+            Stmt::FunctionDef(func) if self.param_spec_of(func).is_some() || self.declare_tuple_function(func) => true,
             Stmt::FunctionDef(func) => {
                 if !self.is_materialized_decorator_factory(func, module) {
                     match self.specialized_function_defs(func, module) {
@@ -1002,6 +1019,7 @@ include!("lowering/nested_functions.rs");
 include!("lowering/nested_generics.rs");
 // Classes generic over a `ParamSpec`.
 include!("lowering/param_spec_classes.rs");
+include!("lowering/tuple_parameters.rs");
 // Numeric/math operation lowering helpers.
 include!("lowering/math.rs");
 // String formatting and manipulation lowering helpers.

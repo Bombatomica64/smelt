@@ -219,7 +219,12 @@ impl ModuleBuilder<'_> {
         if self.mentions_nested_class_short_name(expr) || self.mentions_builtin_iterator_class(expr) {
             return None;
         }
-        self.annotation_to_hir(expr).ok()
+        let mut spelled = expr.clone();
+        if !self.tuple_classes.is_empty() {
+            let grouping = TupleClasses { classes: &self.tuple_classes, aliases: &self.tuple_aliases, param: None };
+            ruff_python_ast::visitor::transformer::Transformer::visit_expr(&grouping, &mut spelled);
+        }
+        self.annotation_to_hir(&spelled).ok()
     }
 
     /// Whether a `ty` type spelling names one of the builtin iterator classes
@@ -515,6 +520,7 @@ impl ModuleBuilder<'_> {
                     self.collect_alias_params(element, params);
                 }
             }
+            Expr::Starred(starred) => self.collect_alias_params(&starred.value, params),
             // A quoted annotation names what its text does.
             Expr::StringLiteral(text) => {
                 if let Ok(parsed) = ruff_python_parser::parse_expression(text.value.to_str()) {
