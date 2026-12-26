@@ -75,7 +75,7 @@ fn a_function_no_module_calls_is_reported() -> TestResult {
     )?;
     fs::write(
         root.join("src/main.py"),
-        "import lib\n\nprint(lib.made(lib.Item))\n",
+        "from lib import Item, made\n\nprint(made(Item))\n",
     )?;
     smelt_in(root, &["build"]).map(|_| ())
 }
