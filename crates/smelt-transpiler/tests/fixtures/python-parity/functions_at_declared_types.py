@@ -70,3 +70,32 @@ class Source[T]:
 
 
 print(Source([4, 5]).first() + 1, Source(lambda: ["a"]).first().upper(), Source([str(1)]).first().zfill(3))
+
+
+def same[T](step: Callable[[T], T]) -> Callable[[T], T]:
+    return step
+
+
+def after(number: int) -> int:
+    return number + 1
+
+
+def adder(by: int) -> Callable[[int], Callable[[int], int]]:
+    return lambda first: lambda second: by + first + second
+
+
+def chosen() -> Callable[[Callable[[int], int] | None], int | str]:
+    return lambda step: "none" if step is None else step(1)
+
+
+following = same(after)
+choosing = chosen()
+adding = adder(100)
+
+
+def used(number: int) -> int:
+    print(choosing(None), choosing(after))
+    return following(number) + adding(10)(number)
+
+
+print(used(3), following(4), adding(1)(2))

@@ -276,7 +276,7 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let spelling = self.resolved_types.module_binding_type_at(stmt.start())?.to_owned();
-        self.resolved_spelling_to_hir(&spelling)
+        self.resolved_spelling_to_hir(&with_callables_written(&spelling).unwrap_or(spelling))
     }
 
     /// The `(name, annotation, value)` of a top-level `NAME = value` or

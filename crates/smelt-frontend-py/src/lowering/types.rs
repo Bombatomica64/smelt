@@ -910,6 +910,36 @@ fn with_parameter_lists_written(spelling: &str) -> Option<String> {
     is_changed.then_some(written)
 }
 
+/// `spelling` with each `(int, /) -> str`, as `ty` spells a `Callable[[int], str]`,
+/// written as one. `None` for a function whose parameters have names, as a call
+/// of it may pass one by name, which no annotation says.
+fn with_callables_written(spelling: &str) -> Option<String> {
+    if !spelling.contains("->") {
+        return Some(spelling.to_owned());
+    }
+    let group = spelling.strip_prefix('(').and_then(|after| {
+        let end = closing_bracket(after)?;
+        Some((after.get(..end)?, after.get(end..)?.strip_prefix(')')?))
+    });
+    match group {
+        Some((inside, "")) => with_callables_written(inside),
+        Some((inside, rest)) if rest.starts_with(" -> ") => {
+            let mut takes = split_at_commas(inside);
+            if takes.pop_if(|last| *last == "/").is_none() && !takes.is_empty() {
+                return None;
+            }
+            let params = takes.into_iter().map(with_callables_written).collect::<Option<Vec<_>>>()?;
+            let returned = with_callables_written(rest.strip_prefix(" -> ")?)?;
+            Some(format!("{SYNTHESIZED_CALLABLE}[[{}], {returned}]", params.join(", ")))
+        }
+        _ => {
+            let arms = split_outside_brackets(spelling, '|');
+            let written = (arms.len() > 1).then(|| arms.into_iter().map(with_callables_written).collect::<Option<Vec<_>>>())??;
+            Some(written.join(" | "))
+        }
+    }
+}
+
 /// The names in the parameter list among the type arguments of `spelling`, an
 /// instance generic over a `ParamSpec`. `None` when one has no name.
 fn spelled_parameter_names(spelling: &str) -> Option<Vec<String>> {
@@ -952,6 +982,11 @@ fn closing_bracket(text: &str) -> Option<usize> {
 
 /// The parts of `text` between its commas, those inside brackets aside.
 fn split_at_commas(text: &str) -> Vec<&str> {
+    split_outside_brackets(text, ',')
+}
+
+/// The parts of `text` between each `separator` that is not inside brackets.
+fn split_outside_brackets(text: &str, separator: char) -> Vec<&str> {
     let mut depth = 0_i32;
     let parts = text.split(|letter| {
         match letter {
@@ -959,7 +994,7 @@ fn split_at_commas(text: &str) -> Vec<&str> {
             ')' | ']' => depth = depth.saturating_sub(1),
             _ => {}
         }
-        letter == ',' && depth == 0_i32
+        letter == separator && depth == 0_i32
     });
     parts.map(str::trim).filter(|part| !part.is_empty()).collect()
 }

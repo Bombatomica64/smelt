@@ -18,6 +18,15 @@
 // parameter names, is always the type of the call: the function's body uses
 // what only the concrete type has.
 
+/// Whether `expr` is `[]` or `{}`, whose items are of any type.
+fn is_empty_display(expr: &Expr) -> bool {
+    match expr {
+        Expr::List(list) => list.elts.is_empty(),
+        Expr::Dict(dict) => dict.items.is_empty(),
+        _ => false,
+    }
+}
+
 /// The container an abstract collection annotation stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AbstractCollection {
@@ -655,9 +664,10 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type `argument` has, which its lowering tells: the call lowers it
-    /// again. `None` for one that has a type only where it goes, as a lambda.
+    /// again. `None` for one that has a type only where it goes, as a lambda
+    /// and an empty list.
     fn argument_type(&mut self, argument: &GivenArgument, body: &mut Body) -> Option<TypeId> {
-        if argument.value.is_lambda_expr() {
+        if argument.value.is_lambda_expr() || is_empty_display(&argument.value) {
             return None;
         }
         let key = (argument.value.range(), self.local_types_in(&argument.value, body));
