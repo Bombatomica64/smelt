@@ -145,7 +145,10 @@ impl FunctionEmitter<'_> {
         // the arguments beside it are converted.
         let caller_scope = self.current_function_type_params();
         let substitution = callee_substitution(&caller_scope, callee_bindings);
-        if self.is_already_wanted(wrapped, &wanted, &substitution)? {
+        // Asking writes nothing, so it erases nothing.
+        let is_already_wanted = self
+            .without_erasure_records(|| self.is_already_wanted(wrapped, &wanted, &substitution))?;
+        if is_already_wanted {
             return Ok(None);
         }
         // Seams 1 and 1b (`emitter::seam_assertions`).
