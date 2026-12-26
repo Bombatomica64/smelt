@@ -282,6 +282,13 @@ impl ModuleBuilder<'_> {
         if let Some(answered) = self.overloaded_call(call, body, type_hint)? {
             return Ok(Some(answered));
         }
+        let named = if let Expr::Call(inner) = call.func.as_ref() { inner } else { call };
+        if self.called_generic(named).is_none() {
+            return match self.call_by_argument_types(call, body)? {
+                Some(rewritten) => self.call_expression_with_hint(&rewritten, body, type_hint).map(Some),
+                None => Ok(None),
+            };
+        }
         let block = body.push_block(self.span(call.range()));
         let mut held = Vec::new();
         let Some(rewritten) = self.instance_of_call(call, (&mut held, block), body)? else {
