@@ -135,6 +135,9 @@ pub struct Crate {
     /// function at that binding reaches the instance.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub binding_instances: Vec<BindingInstance>,
+    /// The instances of generic declarations; see [`crate::instances`].
+    #[serde(default, skip_serializing_if = "crate::instances::Instances::is_empty")]
+    pub instances: crate::instances::Instances,
 }
 
 /// How one test module's tests run, in vitest's file model.
@@ -222,6 +225,39 @@ impl Crate {
         let id = ItemId(id_index(self.items.len()));
         self.items.push(item);
         id
+    }
+
+    /// Ask the registry for the instance `key`, on behalf of the body lowered
+    /// for `asked_by` ([`Instances::request`]).
+    ///
+    /// [`Instances::request`]: crate::instances::Instances::request
+    pub fn request_instance(
+        &mut self,
+        key: crate::instances::InstanceKey,
+        asked_by: Option<crate::instances::InstanceId>,
+    ) -> crate::instances::InstanceId {
+        let (items, shapes, symbols) = (&self.items, &self.mentioned_shapes, &self.symbols);
+        let shape = |name: Symbol| {
+            if symbols.origin(name) != crate::SymbolOrigin::Synthesized {
+                return None;
+            }
+            items
+                .iter()
+                .filter_map(|item| match item {
+                    Item::Interface(interface) => Some(interface),
+                    _ => None,
+                })
+                .chain(shapes)
+                .find(|interface| interface.name == name)
+                .map(|interface| {
+                    interface
+                        .fields
+                        .iter()
+                        .map(|field| (field.name, field.ty))
+                        .collect()
+                })
+        };
+        self.instances.request((&self.types, &shape), key, asked_by)
     }
 
     /// Adds an interface item, or replaces the one already lowered from the

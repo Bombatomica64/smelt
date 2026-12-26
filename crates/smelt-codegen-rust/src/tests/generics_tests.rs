@@ -918,9 +918,12 @@ export function use(): boolean {
 
     assert_eq!(
         rust_items(&source, &["sig pick"]),
-        r"fn pick<T: Clone + Default + 'static, F0: Fn(SmeltUnion2<T>) -> bool + ?Sized>(cb: &F0) -> bool"
+        r"fn pick<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(SmeltUnion2<T>) -> bool + ?Sized>(cb: &F0) -> bool"
     );
-    assert!(rust_fn(&source, "use_").contains("pick::<f64, "), "{source}");
+    assert!(
+        rust_fn(&source, "use_").contains("pick::<f64, "),
+        "{source}"
+    );
 }
 
 #[test]

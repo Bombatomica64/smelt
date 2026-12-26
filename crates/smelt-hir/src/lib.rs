@@ -49,6 +49,8 @@ mod expr;
 mod format;
 /// Typed ID newtypes and source span primitives.
 pub mod ids;
+/// The one registry of generic instances.
+pub mod instances;
 /// HIR top-level items (functions, classes, interfaces).
 mod item;
 /// Crate/module metadata and imports.
