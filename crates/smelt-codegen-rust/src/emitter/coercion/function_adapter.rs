@@ -417,13 +417,10 @@ impl FunctionEmitter<'_> {
             Answer::Nothing { wanted, is_promise } => {
                 let nothing = self.default_value(wanted)?;
                 // Calling the function starts it, here and now. A promise that
-                // nobody awaits still has to be driven to its end.
+                // waits for its first reader to start (`fetch`) is started too.
+                // Nothing reads it, so its rejection is one nobody handles.
                 let called = if is_promise {
-                    format!(
-                        "let smelt_promise = {}; {spawn}(Box::pin(async move {{ let _ = smelt_promise.await; }}));",
-                        value.delimited(),
-                        spawn = smelt_stdlib::runtime_symbols::timers::SPAWN_PROMISE_TASK,
-                    )
+                    format!("{}.smelt_drive();", value.tight())
                 } else {
                     format!("{};", value.delimited())
                 };

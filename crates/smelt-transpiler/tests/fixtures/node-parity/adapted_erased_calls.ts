@@ -24,7 +24,7 @@ console.log(call(show), call(show, 1), call(show, 1, null));
 console.log(call(optional, "a"), call(optional, "a", 2), call(optional, "a", undefined));
 console.log(call(defaulted, "a"), call(defaulted, "a", 2), call(defaulted, "a", undefined));
 console.log(call(many, "a"), call(many, "a", "b", "c"));
-console.log(call(generic, 1), call(generic, "x", 2));
+console.log(call(generic, 1), call(generic, "x", 2), call(generic));
 const greeter = new Greeter("Ada");
 console.log(call(greeter.greet.bind(greeter), "hi"), call(greeter.greet.bind(greeter), "hi", "!"), call(greeter.greet.bind(greeter)));
 console.log(call(quiet, "q"), borrowed(optional));

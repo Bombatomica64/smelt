@@ -642,7 +642,7 @@ fn nullable_containers() -> TestResult {
 /// One uncaught-throw case: its name, its source, and the message on stderr.
 type UncaughtCase = (&'static str, &'static str, &'static str);
 
-const UNCAUGHT_PROGRAMS: [UncaughtCase; 6] = [
+const UNCAUGHT_PROGRAMS: [UncaughtCase; 7] = [
     (
         "returned out of main",
         "throw new TypeError('top level');\n",
@@ -667,6 +667,11 @@ const UNCAUGHT_PROGRAMS: [UncaughtCase; 6] = [
         "rejection down an unhandled erased chain",
         "const host: any = { async fail(): Promise<void> { throw new Error('down an unhandled chain'); } };\nhost.fail().then(() => 1);\nsetTimeout(() => console.log('never'), 50);\n",
         "Error: down an unhandled chain",
+    ),
+    (
+        "rejection of an async callback in a void slot",
+        "const run = (job: (n: number) => void): void => job(1);\nrun(async (n) => { await null; throw new Error(`dropped ${n}`); });\nsetTimeout(() => console.log('never'), 50);\n",
+        "Error: dropped 1",
     ),
     (
         "handler attached in a later timer",

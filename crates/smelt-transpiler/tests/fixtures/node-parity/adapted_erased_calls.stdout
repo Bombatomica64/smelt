@@ -2,7 +2,7 @@ undefined undefined 1 undefined 1 null
 a- a2 a-
 a5 a2 a5
 a[] a[b|c]
-[ 1 ] [ 'x', 'x' ]
+[ 1 ] [ 'x', 'x' ] [ undefined ]
 hi Ada. hi Ada! undefined Ada.
 quiet q
 undefined z-
