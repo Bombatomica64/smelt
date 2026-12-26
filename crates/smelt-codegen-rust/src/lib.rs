@@ -128,6 +128,7 @@ mod prepared;
 mod presence_storage;
 mod program_types;
 mod py_int;
+mod python_callables;
 pub(crate) mod reachable_types;
 pub(crate) mod record_identity;
 pub(crate) mod record_keys;

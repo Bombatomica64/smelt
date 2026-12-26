@@ -32,6 +32,18 @@ fn function_identity() -> TestResult {
     )
 }
 
+/// Behaviour, against `CPython`: the same two functions in `object` slots,
+/// where the one that can raise went through a `Callable` that does not say so.
+///
+/// Planted defect (2026-12-26, restored after): a comparison of `object`
+/// values that does not ask for the identity links (`steps[0] is steps[2]`
+/// answers `False`).
+#[test]
+fn functions_in_object_slots() -> TestResult {
+    verified_program("functions_in_object_slots")?;
+    Ok(())
+}
+
 /// Behaviour, against `CPython`: the same two functions as the keys of a dict
 /// and the items of a set, looked up directly and through a parameter.
 ///
