@@ -75,29 +75,6 @@ fn is_class_annotation(annotation: &Expr) -> bool {
     matches!(annotation, Expr::Subscript(subscript) if matches!(expr_type_name(&subscript.value), Some("type" | "Type")))
 }
 
-/// Whether `annotation` is a union of a callable and something beside `None`:
-/// such a value holds a function of the very types it is called with.
-fn is_callable_or_other(annotation: &Expr) -> bool {
-    /// Collects the members of `annotation`.
-    fn members<'a>(annotation: &'a Expr, found: &mut Vec<&'a Expr>) {
-        match annotation {
-            Expr::BinOp(union) => {
-                members(&union.left, found);
-                members(&union.right, found);
-            }
-            Expr::Subscript(subscript) if matches!(expr_type_name(&subscript.value), Some("Union" | "Optional")) => match subscript.slice.as_ref() {
-                Expr::Tuple(tuple) => tuple.elts.iter().for_each(|member| members(member, found)),
-                only => members(only, found),
-            },
-            Expr::NoneLiteral(_) => {}
-            other => found.push(other),
-        }
-    }
-    let mut found = Vec::new();
-    members(annotation, &mut found);
-    found.len() > 1 && found.iter().any(|member| callable_parts(member).is_some())
-}
-
 /// The arguments of `call` beside the parameters of `function` that take them.
 /// `None` when an unpacked argument hides which takes what.
 fn given_arguments(function: &StmtFunctionDef, call: &ruff_python_ast::ExprCall) -> Option<Vec<GivenArgument>> {
@@ -411,12 +388,11 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type parameters of `function` that are always the type of the call:
-    /// those with a bound or constraints, and those a `type[T]` or a
-    /// `str | Callable[[T], bool]` names.
+    /// those with a bound or constraints, and those a `type[T]` names.
     fn fixed_type_params(&self, function: &StmtFunctionDef) -> Vec<(String, TypeParamFacts)> {
         let names = self.function_type_param_names(function);
         let facts = self.type_param_facts(&names, function.type_params.as_deref());
-        let classes = function.parameters.iter().filter_map(|param| param.annotation()).filter(|annotation| is_class_annotation(annotation) || is_callable_or_other(annotation)).collect::<Vec<_>>();
+        let classes = function.parameters.iter().filter_map(|param| param.annotation()).filter(|annotation| is_class_annotation(annotation)).collect::<Vec<_>>();
         names
             .into_iter()
             .zip(facts)
