@@ -176,14 +176,16 @@ class Render(unittest.TestCase):
             check_proofs.render(zones(), [INTERVAL], [CALLS], [CAPTURES], [INT32], [INTEGERS], CYCLES, DEFAULTS, VIEWS, HANDLES, TUPLES, KEYS, [HELD], TEXTS, GENERICS)
 
     def test_a_generic_case_numbers_its_functions(self):
-        self.assertEqual(
-            check_proofs.render_generic(GENERIC),
-            "Generics.plan 2 [ (0, Generics.read), (0, Generics.pass 1), (1, Generics.keep) ] 0 ≡ Generics.erased",
-        )
+        plan = "2 [ (0, Generics.read), (0, Generics.pass 1), (1, Generics.keep) ] 0 ≡ Generics.erased"
+        # A list, which is linked where it is kept, unless the case says otherwise.
+        for container, linked in (({}, "true"), ({"container": "list"}, "true"), ({"container": "set"}, "false")):
+            with self.subTest(container):
+                self.assertEqual(
+                    check_proofs.render_generic({**GENERIC, **container}), f"Generics.plan {linked} {plan}")
 
     def test_a_generic_case_outside_the_format_is_refused(self):
         for change in ({"answer": "maybe"}, {"ask": "h"}, {"does": {"f": ["write"]}}, {"does": {"f": [["h"]]}},
-                       {"does": {"f": [["f", "f"]]}}, {"depth": 1}):
+                       {"does": {"f": [["f", "f"]]}}, {"depth": 1}, {"container": "map"}):
             with self.subTest(change), self.assertRaises(check_proofs.CaseError):
                 check_proofs.render_generic({**GENERIC, **change})
         with self.assertRaises(check_proofs.CaseError):
