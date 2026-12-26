@@ -233,6 +233,7 @@ impl ModuleBuilder<'_> {
         if let Expr::Generator(generator) = &call.arguments.args[0]
             && let [clause] = generator.generators.as_slice()
             && !clause.is_async
+            && !self.is_generator_value(&clause.iter, body)
         {
             return self
                 .with_block_scope(|this| this.short_circuit_fold(op, generator, clause, body))
@@ -253,10 +254,8 @@ impl ModuleBuilder<'_> {
             ));
         };
         if self.ctx.krate.types.get(*item_ty) != Some(&Type::Bool) {
-            return Err(SmeltError::unsupported(
-                self.span(call.arguments.args[0].range()),
-                "all() and any() argument must be a bool list",
-            ));
+            // `all(xs)` asks the truth of each item.
+            return self.truth_fold(call, body);
         }
         let ty = self.intern_type(Type::Bool);
         Ok(Some(body.push_expr(HirExpr {
@@ -465,8 +464,8 @@ impl ModuleBuilder<'_> {
             ));
         }
         let mut list = self.expression(&call.arguments.args[0], body)?;
-        // A `str` reverses its characters.
-        if self.ctx.krate.types.get(Self::expr_ty(body, list)) == Some(&Type::PyStr) {
+        // A `str` reverses its characters, a tuple its items.
+        if matches!(self.ctx.krate.types.get(Self::expr_ty(body, list)), Some(Type::PyStr | Type::Tuple(_))) {
             list = self.iterable_as_list(list, body);
         }
         let list_ty = Self::expr_ty(body, list);
@@ -778,7 +777,13 @@ impl ModuleBuilder<'_> {
         let Some(Type::List(element_ty)) = self.ctx.krate.types.get(list_ty).cloned() else {
             return Ok(None);
         };
-        let given = self.expression_with_hint(&call.arguments.args[0], body, Some(list_ty))?;
+        let extending = &call.arguments.args[0];
+        let given = if self.is_other_iterable(extending, body) {
+            let written = self.expression(extending, body)?;
+            self.drained_as_list(written, body)
+        } else {
+            self.expression_with_hint(extending, body, Some(list_ty))?
+        };
         let mut other = self.numbers_at_slot(given, list_ty, body)?;
         let other_ty = Self::expr_ty(body, other);
         if other_ty != list_ty {
@@ -872,7 +877,8 @@ impl ModuleBuilder<'_> {
                 "list.index() currently supports exactly one item argument",
             ));
         }
-        let list = self.expression(&attr.value, body)?;
+        let receiver = self.expression(&attr.value, body)?;
+        let list = self.listed_tuple(receiver, body);
         let list_ty = Self::expr_ty(body, list);
         let Some(Type::List(list_element_ty)) = self.ctx.krate.types.get(list_ty) else {
             return Ok(None);

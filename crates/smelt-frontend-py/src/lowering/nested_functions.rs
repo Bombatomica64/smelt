@@ -94,8 +94,8 @@ impl ModuleBuilder<'_> {
             let closure = PythonClosure { params: &signature.params, names: signature.names, packed_rest: None, body: value, expected_return: None, span };
             let lowered = self.python_closure(&closure, body)?;
             let ty = Self::expr_ty(body, lowered.expr);
-            let value = self.named_function_value(lowered.expr, func, body)?;
-            self.bind_callable_local(func.name.as_str(), value, ty, signature.callback, (span, body, block));
+            let named = self.named_function_value(lowered.expr, func, body)?;
+            self.bind_callable_local(func.name.as_str(), named, ty, signature.callback, (span, body, block));
             return Ok(());
         }
         let result = self.nested_result(func)?;
@@ -220,6 +220,20 @@ impl ModuleBuilder<'_> {
             generator: generator.map(|(_, scope)| scope),
             is_async: func.is_async,
         })
+    }
+
+    /// Refuse a text returned as a number, or a number as a text: the function
+    /// is annotated wrongly, and neither has a value of the other's type.
+    fn require_returned(&self, given: TypeId, declared: TypeId, span: Span) -> Result<(), SmeltError> {
+        let is_text = |ty: TypeId| match self.ctx.krate.types.get(ty) {
+            Some(Type::PyStr) => Some(true),
+            Some(Type::PyInt | Type::Float | Type::Bool) => Some(false),
+            _ => None,
+        };
+        match (is_text(given), is_text(declared)) {
+            (Some(one), Some(other)) if one != other => Err(SmeltError::unsupported(span, "the return type does not match the function's annotation")),
+            _ => Ok(()),
+        }
     }
 
     /// The type of the closure a nested `def` becomes.

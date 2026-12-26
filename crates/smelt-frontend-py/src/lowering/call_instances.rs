@@ -49,10 +49,16 @@ struct CallSolution {
     pack: Option<Vec<PackedParameter>>,
     /// The types of others, by name, in the order found.
     types: std::collections::BTreeMap<String, TypeId>,
+    /// The types of the parameters that take a value as it is, by name.
+    slots: std::collections::BTreeMap<String, TypeId>,
+    /// The classes given to `type[T]` parameters, by the parameter's name.
+    classes: std::collections::BTreeMap<String, String>,
 }
 
 /// The names an instance uses for the types a call found.
 struct InstanceNames<'a> {
+    /// The function's name.
+    function: &'a str,
     /// The `ParamSpec`, when the function has one.
     spec: Option<&'a str>,
     /// The parameters the `ParamSpec` stands for.
@@ -192,6 +198,31 @@ impl ruff_python_ast::visitor::transformer::Transformer for InstanceNames<'_> {
     }
 }
 
+/// Writes each quoted annotation (`"Cage[A]"`) as the type it names, so what a
+/// copy replaces in annotations is seen in it.
+struct QuotedAnnotations;
+
+impl ruff_python_ast::visitor::transformer::Transformer for QuotedAnnotations {
+    fn visit_annotation(&self, annotation: &mut Expr) {
+        match annotation {
+            Expr::StringLiteral(text) => {
+                if let Some(named) = synthesized_expression(text.value.to_str(), text.range) {
+                    *annotation = named;
+                    self.visit_annotation(annotation);
+                }
+            }
+            Expr::Subscript(subscript) if expr_type_name(&subscript.value) != Some("Literal") => self.visit_annotation(&mut subscript.slice),
+            Expr::Tuple(tuple) => tuple.elts.iter_mut().for_each(|item| self.visit_annotation(item)),
+            Expr::List(list) => list.elts.iter_mut().for_each(|item| self.visit_annotation(item)),
+            Expr::BinOp(union) => {
+                self.visit_annotation(&mut union.left);
+                self.visit_annotation(&mut union.right);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The name an instance gives the parameter `name` of the packed list.
 fn packed_name(name: Option<&str>, position: usize) -> String {
     name.map_or_else(|| format!("__smelt_packed_{position}"), |known| format!("__smelt_packed_{known}"))
@@ -213,16 +244,22 @@ fn callable_parts(annotation: &Expr) -> Option<(&Expr, &Expr)> {
 
 /// Whether `annotation` names one of `names`.
 fn mentions_one_of<'a>(annotation: &Expr, names: impl IntoIterator<Item = &'a str>) -> bool {
-    let names = names.into_iter().collect::<HashSet<_>>();
-    ruff_python_ast::helpers::any_over_expr(annotation, |part| matches!(part, Expr::Name(name) if names.contains(name.id.as_str())))
+    let wanted = names.into_iter().collect::<HashSet<_>>();
+    ruff_python_ast::helpers::any_over_expr(annotation, |part| matches!(part, Expr::Name(name) if wanted.contains(name.id.as_str())))
 }
 
 impl ModuleBuilder<'_> {
     /// Collect the generic functions of the module, which a call may make
     /// concrete, and its `ParamSpec`s.
     fn collect_generic_functions(&mut self, module: &ModModule) {
-        self.generic_functions = undecorated_functions(&module.body);
+        let mut statements = module.body.clone();
+        for stmt in &mut statements {
+            ruff_python_ast::visitor::transformer::Transformer::visit_stmt(&QuotedAnnotations, stmt);
+        }
+        self.generic_functions = undecorated_functions(&statements);
         self.param_specs = declared_param_specs(module);
+        let classes = statements.into_iter().filter_map(|stmt| if let Stmt::ClassDef(class) = stmt { Some(class) } else { None });
+        self.module_classes = classes.map(|class| (class.name.to_string(), std::rc::Rc::new(class))).collect();
     }
 
     /// The `ParamSpec` that `function` is generic over.
@@ -289,7 +326,7 @@ impl ModuleBuilder<'_> {
             return Ok(Some(rewritten));
         }
         let Some(function) = self.called_generic(call).filter(|function| self.param_spec_of(function).is_some()) else {
-            return Ok(None);
+            return self.call_by_argument_types(call, body);
         };
         let mut solution = CallSolution::default();
         let spec = self.param_spec_of(&function).unwrap_or_default();
@@ -338,13 +375,17 @@ impl ModuleBuilder<'_> {
         Ok(())
     }
 
-    /// The generic function of this module that `call` names.
-    fn called_generic(&self, call: &ruff_python_ast::ExprCall) -> Option<std::rc::Rc<StmtFunctionDef>> {
+    /// The function of this module that `call` names.
+    fn called_function(&self, call: &ruff_python_ast::ExprCall) -> Option<std::rc::Rc<StmtFunctionDef>> {
         let Expr::Name(name) = call.func.as_ref() else {
             return None;
         };
-        let function = self.generic_functions.get(name.id.as_str()).filter(|_| !self.scope.locals.contains_key(name.id.as_str()))?;
-        (!self.function_type_param_names(function).is_empty()).then(|| std::rc::Rc::clone(function))
+        self.generic_functions.get(name.id.as_str()).filter(|_| !self.scope.locals.contains_key(name.id.as_str())).cloned()
+    }
+
+    /// The generic function of this module that `call` names.
+    fn called_generic(&self, call: &ruff_python_ast::ExprCall) -> Option<std::rc::Rc<StmtFunctionDef>> {
+        self.called_function(call).filter(|function| !self.function_type_param_names(function).is_empty())
     }
 
     /// Add to `solution` what the argument `arg` of a parameter annotated
@@ -366,15 +407,7 @@ impl ModuleBuilder<'_> {
         let (given, ty) = if let Some(found) = self.named_callable(arg, body) {
             found
         } else {
-            let value = self.expression(arg, body)?;
-            let ty = Self::expr_ty(body, value);
-            let span = Self::expr_span(body, value);
-            let local = body.push_local(LocalDecl { name: None, ty, mutable: false, span });
-            let pat = body.push_pattern(HirPattern::Binding(local));
-            body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
-            let name = format!("__smelt_held_{}", local.0);
-            self.scope.locals.insert(name.clone(), local);
-            *arg = name_expr(&name, arg.range());
+            let (name, ty) = self.hold_value(arg, block, body)?;
             held.push(name);
             (self.packed_of(ty, &[], None), ty)
         };
@@ -395,10 +428,10 @@ impl ModuleBuilder<'_> {
             let ty = Self::local_ty(body, local);
             return Some((self.packed_of(ty, names, variadics), ty));
         }
-        let Item::Function(function) = self.item_ref(*self.items.get(name.id.as_str())?) else {
+        let Item::Function(found) = self.item_ref(*self.items.get(name.id.as_str())?) else {
             return None;
         };
-        let function = function.clone();
+        let function = found.clone();
         let ty = self.function_item_type(&function);
         let names = function.params.iter().map(|param| self.ctx.krate.symbols.get(param.name).unwrap_or_default().to_owned()).collect::<Vec<_>>();
         let variadics = self.function_variadics.get(name.id.as_str()).copied();
@@ -437,11 +470,11 @@ impl ModuleBuilder<'_> {
         }
         let (Some((takes, answers)), Some(callable)) = (callable_parts(annotation), self.callable_type(ty)) else {
             if let (Expr::Subscript(subscript), Some(Type::Future(inner))) = (annotation, self.ctx.krate.types.get(ty)) {
-                let answered = match subscript.slice.as_ref() {
+                let awaited = match subscript.slice.as_ref() {
                     Expr::Tuple(tuple) => tuple.elts.last(),
                     single => Some(single),
                 };
-                if let Some(answered) = answered {
+                if let Some(answered) = awaited {
                     self.unify_annotation(answered, (*inner, Vec::new()), (spec, open), solution);
                 }
             }
@@ -481,31 +514,62 @@ impl ModuleBuilder<'_> {
         let mut instance = function.clone();
         instance.name.id = name.as_str().into();
         let pack = solution.pack.iter().flatten().enumerate().map(|(position, packed)| self.instance_parameter(packed, position)).collect();
-        let types = solution.types.iter().map(|(param, ty)| (param.as_str(), self.type_named(*ty))).collect::<HashMap<_, _>>();
-        let names = InstanceNames { spec: spec.as_deref(), pack, types, packed: Self::packed_parameters(function, spec.as_deref()), range: function.range };
+        let mut types = solution.types.iter().map(|(param, ty)| (param.as_str(), self.type_named(*ty))).collect::<HashMap<_, _>>();
+        types.extend(solution.classes.iter().map(|(param, class)| (param.as_str(), class.clone())));
+        self.set_slots(&mut instance, solution);
+        let names = InstanceNames { function: function.name.as_str(), spec: spec.as_deref(), pack, types, packed: Self::packed_parameters(function, spec.as_deref()), range: function.range };
         self.declare_instance_params(&mut instance, solution, &names);
-        let mut stmt = Stmt::FunctionDef(instance);
-        ruff_python_ast::visitor::transformer::Transformer::visit_stmt(&names, &mut stmt);
-        let Stmt::FunctionDef(lowered) = stmt else {
-            return Ok(name);
+        self.refused_container = None;
+        let mut lowered = self.lower_instance(&instance, &names);
+        if lowered.is_err()
+            && let Some(returning) = self.with_slot_results(&instance, function, solution)
+        {
+            lowered = self.lower_instance(&returning, &names);
+        }
+        self.pending_module_items.push(lowered?);
+        self.exports.remove(&name);
+        Ok(name)
+    }
+
+    /// Lower `instance` with the types `names` gives its type parameters.
+    fn lower_instance(&mut self, instance: &StmtFunctionDef, names: &InstanceNames<'_>) -> Result<ItemId, SmeltError> {
+        let mut stmt = Stmt::FunctionDef(instance.clone());
+        ruff_python_ast::visitor::transformer::Transformer::visit_stmt(names, &mut stmt);
+        let Stmt::FunctionDef(mut lowered) = stmt else {
+            return Err(SmeltError::unsupported(self.span(instance.range), "internal: an instance is not a function"));
         };
+        self.settle_type_tests(&mut lowered);
         if ruff_python_ast::helpers::any_over_body(&lowered.body, |expr| matches!(expr, Expr::Name(read) if names.packed.contains(read.id.as_str()))) {
-            return Err(SmeltError::unsupported(span, format!("'{}' reads the arguments of its `ParamSpec` other than to pass them on", function.name)));
+            let name = names.function;
+            return Err(SmeltError::unsupported(self.span(instance.range), format!("'{name}' reads the arguments of its `ParamSpec` other than to pass them on")));
         }
         let loops = std::mem::take(&mut self.enclosing_loops);
         let handled = std::mem::take(&mut self.handled_exceptions);
         let item = self.eagerly(|this| this.function_def(&lowered));
         self.enclosing_loops = loops;
         self.handled_exceptions = handled;
-        self.pending_module_items.push(item?);
-        self.exports.remove(&name);
-        Ok(name)
+        item
+    }
+
+    /// Give the parameters of `instance` the types of the values passed, and
+    /// take out those that a class was given for.
+    fn set_slots(&mut self, instance: &mut StmtFunctionDef, solution: &CallSolution) {
+        let parameters = instance.parameters.as_mut();
+        for list in [&mut parameters.posonlyargs, &mut parameters.args, &mut parameters.kwonlyargs] {
+            list.retain(|param| !solution.classes.contains_key(param.name().as_str()));
+            for param in list {
+                if let Some(slot) = solution.slots.get(param.name().as_str()) {
+                    param.parameter.annotation = Some(Box::new(name_expr(&self.type_named(*slot), param.range)));
+                    param.default = None;
+                }
+            }
+        }
     }
 
     /// Give `instance` the type parameters it still has: its own without the
     /// solved ones, and those of the caller that the solution names.
     fn declare_instance_params(&self, instance: &mut StmtFunctionDef, solution: &CallSolution, names: &InstanceNames<'_>) {
-        let given = solution.pack.iter().flatten().map(|packed| packed.ty).chain(solution.types.values().copied());
+        let given = solution.pack.iter().flatten().map(|packed| packed.ty).chain(solution.types.values().copied()).chain(solution.slots.values().copied());
         let mut free = std::collections::BTreeSet::new();
         for ty in given {
             self.free_type_params(ty, &mut free);

@@ -132,7 +132,10 @@ impl ModuleBuilder<'_> {
     /// Lower every queued body, in declaration order, recording a body that
     /// fails as a failed definition and its diagnostic in `errors`.
     fn lower_deferred_bodies(&mut self, errors: &mut Vec<SmeltError>) {
-        for job in std::mem::take(&mut self.deferred_bodies) {
+        // A body that only lowers for a call goes first, so a use of the
+        // function as a value finds that out.
+        let (open, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.deferred_bodies).into_iter().partition(|job| self.may_be_copied(&self.instance_key(&job.definition, job.func.name.as_str())));
+        for job in open.into_iter().chain(others) {
             let Ok(index) = usize::try_from(job.body.0) else {
                 continue;
             };
@@ -145,17 +148,23 @@ impl ModuleBuilder<'_> {
             let enclosing_scope = std::mem::replace(&mut self.scope, job.scope);
             let enclosing_type = self.type_aliases.get("Self").cloned();
             self.set_own_type(job.own_type);
+            let key = self.instance_key(&job.definition, job.func.name.as_str());
+            self.own_bodies.insert(key.clone(), job.body);
+            self.lowering_body = Some(key.clone());
             let result = match &job.written_beside {
                 Some((giver, class)) => self.with_names_of(giver, class, |this| this.lower_function_statements(&job.func, &mut fn_body)),
                 None => self.lower_function_statements(&job.func, &mut fn_body),
             };
+            self.lowering_body = None;
             self.set_own_type(enclosing_type);
             self.scope = enclosing_scope;
             self.function_type_params = enclosing_params;
             if let Some(lowered) = self.ctx.krate.bodies.get_mut(index) {
                 *lowered = fn_body;
             }
-            if let Err(err) = result {
+            if let Err(err) = result
+                && !self.lowers_per_call(&key, &err)
+            {
                 self.failed_definitions.insert(job.definition);
                 if !err.is_cascade() {
                     errors.push(err);

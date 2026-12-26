@@ -175,6 +175,9 @@ impl ModuleBuilder<'_> {
                     .as_deref()
                     .map(|v| self.expression_with_hint(v, body, self.scope.returned))
                     .transpose()?;
+                if let (Some(given), Some(declared)) = (value, self.scope.returned) {
+                    self.require_returned(Self::expr_ty(body, given), declared, self.span(ret.range))?;
+                }
                 body.push_stmt_to_block(block, HirStmt::Return(value));
                 Ok(())
             }
@@ -524,11 +527,15 @@ impl ModuleBuilder<'_> {
         let value = ann
             .value
             .as_deref()
-            .map(|v| self.expression_with_hint(v, body, Some(ty)))
+            .map(|v| self.open_variable_value((&ann.annotation, ty), v, body))
             .transpose()?;
 
         let name_str = target_name.id.as_str();
         let name_sym = self.intern_name(name_str);
+        let ty = match value.map(|given| Self::expr_ty(body, given)) {
+            Some(given) if self.scope.single_binding.contains(name_str) => self.open_variable_type(&ann.annotation, ty, given),
+            _ => ty,
+        };
         let local = body.push_local(LocalDecl {
             name: Some(name_sym),
             ty,

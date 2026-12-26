@@ -4,6 +4,7 @@
 //! Tests appended to the end of `python_parity_tests.rs` on two branches merge
 //! into each other without a conflict; two modules do not.
 
+mod argument_types;
 mod bool_in_an_int;
 mod changed_lists;
 mod class_attribute_defaults;

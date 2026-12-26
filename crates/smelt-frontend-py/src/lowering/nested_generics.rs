@@ -58,8 +58,8 @@ fn is_read_as_value(name: &str, stmts: &[Stmt]) -> bool {
     impl<'a> ruff_python_ast::visitor::Visitor<'a> for Reads<'_> {
         fn visit_expr(&mut self, expr: &'a Expr) {
             let is_it = |found: &Expr| matches!(found, Expr::Name(read) if read.id.as_str() == self.0);
-            self.1 += usize::from(is_it(expr));
-            self.2 += usize::from(matches!(expr, Expr::Call(call) if is_it(&call.func)));
+            self.1 = self.1.saturating_add(usize::from(is_it(expr)));
+            self.2 = self.2.saturating_add(usize::from(matches!(expr, Expr::Call(call) if is_it(&call.func))));
             ruff_python_ast::visitor::walk_expr(self, expr);
         }
     }

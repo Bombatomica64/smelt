@@ -11,15 +11,20 @@ impl ModuleBuilder<'_> {
     /// any annotation is lowered: one may name a class defined further down.
     fn collect_class_type_params(&mut self, module: &ModModule) {
         for (stmt, name) in module.body.iter().filter_map(|stmt| type_param_declaration_name(stmt).map(|name| (stmt, name))) {
-            self.type_var_facts.insert(name.to_owned(), TypeParamFacts::of_type_var(stmt));
-            if !self.type_param_names.iter().any(|known| known == name) {
-                self.type_param_names.push(name.to_owned());
-            }
+            self.record_type_var(name, TypeParamFacts::of_type_var(stmt));
         }
         for stmt in &module.body {
             if let Stmt::ClassDef(class) = stmt {
                 self.record_class_type_params(class, class.name.as_str());
             }
+        }
+    }
+
+    /// Record the module's `TypeVar` `name`.
+    fn record_type_var(&mut self, name: &str, facts: TypeParamFacts) {
+        self.type_var_facts.insert(name.to_owned(), facts);
+        if !self.type_param_names.iter().any(|known| known == name) {
+            self.type_param_names.push(name.to_owned());
         }
     }
 

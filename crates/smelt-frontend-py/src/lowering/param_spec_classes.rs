@@ -190,10 +190,9 @@ impl ModuleBuilder<'_> {
     /// `ParamSpec`'s arguments, with that tuple made. `types` are those of the
     /// parameters.
     fn packed_member_call(&self, call: &ruff_python_ast::ExprCall, names: &[String], types: &[TypeId]) -> Result<Option<ruff_python_ast::ExprCall>, SmeltError> {
-        if !names.last().is_some_and(|name| name.starts_with(PACKED_TUPLE)) {
+        let Some(position) = names.iter().rposition(|name| name.starts_with(PACKED_TUPLE)).filter(|position| position.saturating_add(1) == names.len()) else {
             return Ok(None);
-        }
-        let position = names.len() - 1;
+        };
         // A method of the class passes its own tuple on.
         if matches!(call.arguments.args.get(position), Some(Expr::Name(name)) if name.id.starts_with(PACKED_TUPLE)) {
             return Ok(None);
@@ -242,7 +241,7 @@ impl ModuleBuilder<'_> {
             let count = known?.len();
             let called = match arg {
                 Expr::Lambda(lambda) => lambda.clone(),
-                _ => self.callable_reference(arg, leading.len() + count, body)?.lambda,
+                _ => self.callable_reference(arg, leading.len().saturating_add(count), body)?.lambda,
             };
             let received = leading.into_iter().chain(std::iter::once(last)).collect();
             let mut reference = Self::reference_lambda(&format!("lambda {head}__smelt_arguments: f({})", items_of(count)), arg.range(), Some(received))?;

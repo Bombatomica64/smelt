@@ -13,7 +13,7 @@ use smelt_specialize::{
 const WRAPPED_SOURCE: &str = r#"
 from typing import Callable
 
-def decorate(function: Callable[[int], str]) -> Callable[[int], str]:
+def decorate(function: Callable[[int], str]) -> Callable[[int], str] | None:
     prefix = "value="
     def wrapper(value: int) -> str:
         return prefix + function(value)

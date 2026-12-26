@@ -143,8 +143,7 @@ result: bool = all()
     let mut ctx = HirCtx::new();
     let non_bool = lower_errors(
         py!(r"
-values: list[int] = [1, 2]
-result: bool = any(values)
+result: bool = any(3)
 "),
         &mut ctx,
     )?;

@@ -128,6 +128,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     pending_module_items: Vec<ItemId>,
     /// The module-level functions, by name (`lowering/call_instances.rs`).
     generic_functions: HashMap<String, std::rc::Rc<StmtFunctionDef>>,
+    /// The module-level classes, by name (`lowering/method_instances.rs`).
+    module_classes: HashMap<String, std::rc::Rc<StmtClassDef>>,
     /// The classes generic over a `ParamSpec`, with its name
     /// (`lowering/param_spec_classes.rs`).
     spec_classes: std::collections::BTreeMap<String, String>,
@@ -135,6 +137,25 @@ pub(crate) struct ModuleBuilder<'ctx> {
     param_specs: std::collections::BTreeSet<String>,
     /// The functions made concrete for a call, by function and solution.
     function_instances: HashMap<(String, CallSolution), String>,
+    /// The functions that lower only as a copy for a call, with why
+    /// (`lowering/argument_instances.rs`).
+    lowered_per_call: std::collections::BTreeMap<String, SmeltError>,
+    /// The body of each function and method the module defines, by the name a
+    /// copy of it is made under (`lowering/method_instances.rs`).
+    own_bodies: std::collections::BTreeMap<String, smelt_hir::BodyId>,
+    /// The definition whose body is being lowered, by the same name.
+    lowering_body: Option<String>,
+    /// Which definition calls which without asking for a copy.
+    uncopied_calls: std::collections::BTreeSet<(String, String)>,
+    /// The types of the arguments inside the one being typed, by where they are
+    /// written and the types of the locals they name.
+    argument_types: HashMap<(TextRange, Vec<TypeId>), TypeId>,
+    /// The containers that abstract collection annotations stand for.
+    abstract_containers: HashSet<TypeId>,
+    /// The type of the last value refused in the place of one.
+    refused_container: Option<TypeId>,
+    /// What expressions are being lowered for.
+    purpose: LoweringPurpose,
     /// The global of each shared default value, with where the default is
     /// written ([`Self::default_touches`]).
     shared_defaults: Vec<(TextRange, ItemId)>,
@@ -531,9 +552,18 @@ impl<'ctx> ModuleBuilder<'ctx> {
             function_type_params: Vec::new(),
             pending_module_items: Vec::new(),
             generic_functions: HashMap::new(),
+            module_classes: HashMap::new(),
             spec_classes: std::collections::BTreeMap::new(),
             param_specs: std::collections::BTreeSet::new(),
             function_instances: HashMap::new(),
+            lowered_per_call: std::collections::BTreeMap::new(),
+            own_bodies: std::collections::BTreeMap::new(),
+            lowering_body: None,
+            uncopied_calls: std::collections::BTreeSet::new(),
+            argument_types: HashMap::new(),
+            abstract_containers: HashSet::new(),
+            refused_container: None,
+            purpose: LoweringPurpose::Program,
             shared_defaults: Vec::new(),
             class_methods,
             class_static_methods,
@@ -727,6 +757,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             }
         }
 
+        self.finish_per_call_functions(&mut hir_module, &mut errors);
         if !errors.is_empty() || !self.failed_definitions.is_empty() {
             return Err(errors);
         }
@@ -789,6 +820,7 @@ impl ModuleBuilder<'_> {
                 if !self.is_materialized_decorator_factory(func, module) {
                     match self.specialized_function_defs(func, module) {
                         Ok(item_ids) => hir_module.items.extend(item_ids),
+                        Err(err) if self.lowers_per_call(func.name.as_str(), &err) => {}
                         Err(err) => {
                             self.failed_definitions
                                 .insert(func.name.as_str().to_owned());
@@ -934,6 +966,10 @@ include!("lowering/packed_arguments.rs");
 
 // Python lambdas and nested `def`s as closures.
 include!("lowering/call_instances.rs");
+// Functions made concrete for the types of their arguments.
+include!("lowering/argument_instances.rs");
+// The same for the methods of a class.
+include!("lowering/method_instances.rs");
 include!("lowering/decorated_functions.rs");
 include!("lowering/closure.rs");
 include!("lowering/nested_functions.rs");
