@@ -690,7 +690,8 @@ impl ModuleBuilder<'_> {
                         .type_annotation
                         .as_ref()
                         .map(|annotation| this.ts_type_to_hir(&annotation.type_annotation))
-                        .transpose()?;
+                        .transpose()?
+                        .or_else(|| this.counted_rest_type(rest_param));
                     let rest_index = params.len();
                     let hint_rest_ty = hint_function.as_ref().and_then(|(_, function_ty)| {
                         function_ty
@@ -699,6 +700,37 @@ impl ModuleBuilder<'_> {
                             .and_then(|index| function_ty.params.get(index).copied())
                     });
                     let annotated_ty = this.contextual_argument_list_rest(annotated_ty, hint_rest_ty);
+                    // A fixed-width tuple is fixed parameters plus a tuple
+                    // binding of them (`lowering::tuple_rest`), as in an arrow.
+                    let tuple = annotated_ty.or_else(|| {
+                        let hinted = hint_function.as_ref().map(|(_, hinted)| hinted);
+                        this.contextual_tuple_rest(hinted, rest_index)
+                    });
+                    if let Some(tuple_ty) = tuple
+                        && let Some(elements) = this.fixed_tuple_rest_elements(tuple_ty)
+                    {
+                        let bound_at = this.span(binding.span.start, binding.span.end);
+                        let required = crate::lowering::tuple_rest::tuple_rest_required(
+                            rest_param.type_annotation.as_deref(),
+                        );
+                        for param in this.bind_tuple_rest_params(
+                            binding.name.as_str(),
+                            tuple_ty,
+                            &elements,
+                            required,
+                            bound_at,
+                            &mut body,
+                        ) {
+                            params.push(Param {
+                                name: param.name,
+                                local: param.local,
+                                ty: param.ty,
+                                span: bound_at,
+                            });
+                        }
+                        param_names.insert(binding.name.to_string());
+                        return Ok(());
+                    }
                     let source_ty = annotated_ty
                         .or(hint_rest_ty)
                         .unwrap_or_else(|| this.erase_with(ErasureReason::MissingAnnotation, "function expression rest"));

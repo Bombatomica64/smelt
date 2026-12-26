@@ -154,6 +154,13 @@ s1:a n1 X b4/2
 2|21|u21 2|3|m 3|32|u32 2
 [ 1, 2 ] [ 'a' ] [ true, false ] []
 4|43|u43 4|5|k [ 7 ] [ 7, 8 ] 3
+1.0x
+1qtrue2
+0
+1undefined1 1z2 1undefined2
+9
+k3
+6 13
 then 1
 aa
 5

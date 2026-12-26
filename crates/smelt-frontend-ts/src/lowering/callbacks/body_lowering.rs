@@ -127,6 +127,33 @@ impl ModuleBuilder<'_> {
             })
     }
 
+    /// The tuple a rest parameter at `rest_index` with no annotation holds: the
+    /// parameters left of `signature`, which has no rest of its own.
+    pub(in crate::lowering) fn contextual_tuple_rest(
+        &mut self,
+        signature: Option<&FunctionType>,
+        rest_index: usize,
+    ) -> Option<smelt_hir::TypeId> {
+        let function = signature.filter(|function| function.rest.is_none())?;
+        let elements = function.params.get(rest_index..).unwrap_or_default();
+        let tuple = Type::Tuple(elements.to_vec());
+        let ty = self.ctx.krate.types.intern(tuple);
+        self.is_typed_tuple(ty).then_some(ty)
+    }
+
+    /// Whether `ty` is a tuple whose elements all have a type.
+    ///
+    /// A tuple the source did not write is taken only then: splitting an erased
+    /// context (`(x: any, y: any) =>`) into one erased parameter per element
+    /// types nothing and erases more values than the one list did.
+    fn is_typed_tuple(&self, ty: smelt_hir::TypeId) -> bool {
+        self.fixed_tuple_rest_elements(ty).is_some_and(|elements| {
+            elements
+                .iter()
+                .all(|element| !self.type_contains_unknown(*element))
+        })
+    }
+
     /// Read arrow parameter types, using contextual function types for omitted annotations.
     pub(in crate::lowering) fn arrow_callback_param_types_with_hint(
         &mut self,
@@ -164,40 +191,16 @@ impl ModuleBuilder<'_> {
                     .and_then(|index| function.params.get(index).copied())
             });
             let annotated = self.contextual_argument_list_rest(annotated, contextual_rest);
-            let contextual_tuple = contextual_function
-                .filter(|function| function.rest.is_none())
-                .map(|function| {
-                    let elements = function
-                        .params
-                        .get(rest_index..)
-                        .unwrap_or_default()
-                        .to_vec();
-                    self.ctx.krate.types.intern(Type::Tuple(elements))
-                });
-            // A tuple the SOURCE did not write is taken only when every element
-            // keeps a type: splitting an erased context (`(x: any, y: any) =>`)
-            // into one erased parameter per element types nothing and erases
-            // more values than the one list did.
-            let typed_tuple = |builder: &Self, ty: smelt_hir::TypeId| {
-                builder
-                    .fixed_tuple_rest_elements(ty)
-                    .is_some_and(|elements| {
-                        elements
-                            .iter()
-                            .all(|element| !builder.type_contains_unknown(*element))
-                    })
-            };
+            let contextual_tuple = self.contextual_tuple_rest(contextual_function, rest_index);
             let tuple_ty = match annotated {
                 Some(ty) => self.fixed_tuple_rest_elements(ty).map(|_| ty),
-                None => contextual_tuple
-                    .filter(|ty| typed_tuple(self, *ty))
-                    .or_else(|| {
-                        if contextual_function.is_some() {
-                            return None;
-                        }
-                        self.checker_binding_type(binding.span.start, binding.span.end)
-                            .filter(|ty| typed_tuple(self, *ty))
-                    }),
+                None => contextual_tuple.or_else(|| {
+                    if contextual_function.is_some() {
+                        return None;
+                    }
+                    self.checker_binding_type(binding.span.start, binding.span.end)
+                        .filter(|ty| self.is_typed_tuple(*ty))
+                }),
             };
             if let Some(tuple_ty) = tuple_ty
                 && let Some(elements) = self.fixed_tuple_rest_elements(tuple_ty)
@@ -569,7 +572,7 @@ impl ModuleBuilder<'_> {
     /// tuple the program stores as one (`TsTypeFacts::tuple_is_shared`):
     /// `(...given) => given.length` where `(a?: number, b?: number)` is expected
     /// asks how many arguments came.
-    fn counted_rest_type(
+    pub(in crate::lowering) fn counted_rest_type(
         &mut self,
         rest: &oxc::ast::ast::FormalParameterRest<'_>,
     ) -> Option<smelt_hir::TypeId> {
