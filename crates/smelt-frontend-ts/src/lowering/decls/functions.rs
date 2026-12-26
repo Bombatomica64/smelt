@@ -379,14 +379,15 @@ impl ModuleBuilder<'_> {
                 {
                     // The `Optional<T>` ABI of a defaulted parameter and its body
                     // prelude follow `function_parameter_abi`; see there.
-                    let (ty, default_initializer) = if let Some(overload) = overload {
-                        let ty = overload.params.get(index).copied().ok_or_else(|| {
-                            SmeltError::unsupported(
-                                this.span(param.span.start, param.span.end),
-                                "an overload body needs a parameter at every implementation position",
-                            )
-                        })?;
-                        (ty, None)
+                    let omitted = overload.is_some_and(|overload| index >= overload.params.len());
+                    let (ty, default_initializer) = if let Some(&ty) =
+                        overload.and_then(|overload| overload.params.get(index))
+                    {
+                        (ty, this.instance_parameter_default(param, ty))
+                    } else if omitted {
+                        // The calls this body answers leave the parameter out: it
+                        // is a local that holds `undefined`.
+                        this.omitted_parameter_abi(param)?
                     } else {
                         let (ty, default_initializer) = this.function_parameter_abi(param)?;
                         (this.overload_omitted_param_type(name_text, index, param, ty), default_initializer)
@@ -417,7 +418,11 @@ impl ModuleBuilder<'_> {
                         mutable: false,
                         span,
                     });
-                    body.params.push(local);
+                    if omitted {
+                        this.bind_omitted_parameter(local, ty, span, &mut body);
+                    } else {
+                        body.params.push(local);
+                    }
                     if this.type_is_known_date_value(ty) {
                         this.scope.mark_date_value(local);
                     }
@@ -430,12 +435,14 @@ impl ModuleBuilder<'_> {
                         (local, ty),
                         (param_name, span),
                     ));
-                    params.push(Param {
-                        name: param_name,
-                        local,
-                        ty,
-                        span,
-                    });
+                    if !omitted {
+                        params.push(Param {
+                            name: param_name,
+                            local,
+                            ty,
+                            span,
+                        });
+                    }
                 }
                 let rest = if let Some(forwarding) = &arguments_forwarding {
                     Some(forwarding.rest_at(0))
@@ -499,6 +506,12 @@ impl ModuleBuilder<'_> {
                                 ty: param.ty,
                                 span,
                             });
+                        }
+                        // A body made for one call has the arguments of that call.
+                        if overload.is_some_and(crate::OverloadSignature::supplies_every_param)
+                            && let Some(list) = this.scope.lookup(binding.name.as_str())
+                        {
+                            this.scope.mark_supplied_tuple(list);
                         }
                         None
                     } else {
@@ -767,7 +780,9 @@ impl ModuleBuilder<'_> {
         let ty = if let Some(annotation) = &param.type_annotation {
             self.ts_type_to_hir(&annotation.type_annotation)?
         } else if let Some(initializer) = &param.initializer {
-            self.infer_module_global_initializer_type(initializer)?
+            // A default can read a name an earlier pattern binds (`([p]: T, z =
+            // p)`), which no signature pass has bound yet.
+            self.declared_initializer_type(initializer, param.pattern.span())?
         } else if let Some(contextual) = self.contextual_parameter_type(param) {
             contextual
         } else {
@@ -1027,6 +1042,53 @@ impl ModuleBuilder<'_> {
         // annotation admits: `x: T | null = d` is `Option<Option<T>>`, whose
         // outer `None` alone runs the default.
         Ok(self.defaulted_parameter_abi(param, ty))
+    }
+
+    /// The default a body lowered for calls that pass `param` at type `ty`
+    /// applies: none where those calls never pass `undefined`.
+    fn instance_parameter_default<'src>(
+        &self,
+        param: &'src oxc::ast::ast::FormalParameter<'src>,
+        ty: smelt_hir::TypeId,
+    ) -> Option<&'src Expression<'src>> {
+        let (_, admits_undefined, _) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        self.parameter_default(param, ty)
+            .filter(|_| admits_undefined || self.holds_undefined(ty))
+    }
+
+    /// The type and default of `param` in a body whose calls leave it out.
+    fn omitted_parameter_abi<'src>(
+        &mut self,
+        param: &'src oxc::ast::ast::FormalParameter<'src>,
+    ) -> Result<(smelt_hir::TypeId, Option<&'src Expression<'src>>), SmeltError> {
+        let ty = self.function_parameter_type(param)?;
+        let ty = smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, ty);
+        Ok((ty, self.parameter_default(param, ty)))
+    }
+
+    /// `let local = undefined;`, for a parameter no call passes.
+    fn bind_omitted_parameter(
+        &self,
+        local: smelt_hir::LocalId,
+        ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) {
+        let undefined = body.push_expr(smelt_hir::Expr {
+            kind: smelt_hir::ExprKind::Literal(smelt_hir::Literal::Undefined),
+            ty,
+            span,
+        });
+        let pat = body.push_pattern(smelt_hir::Pattern::Binding(local));
+        self.push_stmt_to_sink(
+            body,
+            smelt_hir::Stmt::Let {
+                pat,
+                ty,
+                value: Some(undefined),
+            },
+        );
     }
 
     /// Return whether a constructor statement is a bare `super(...)` call.

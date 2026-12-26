@@ -124,6 +124,14 @@ impl ModuleBuilder<'_> {
             types.push(if closed { bound } else { checker_ty? });
         }
         let return_ty = types.pop()?;
+        // An argument written for an optional parameter is there, and can still
+        // be `undefined` (`sum(values, undefined)`).
+        let required = overload.required_params.unwrap_or(types.len());
+        for (ty, &argument) in types.iter_mut().zip(arguments).skip(required) {
+            if self.checker_type_admits_undefined(argument) {
+                *ty = smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, *ty);
+            }
+        }
         Some(OverloadSignature {
             type_params: Vec::new(),
             param_names: (0..types.len())
@@ -229,6 +237,23 @@ impl ModuleBuilder<'_> {
                     TsTypeKind::Null | TsTypeKind::Undefined | TsTypeKind::Void
                 )
             })
+    }
+
+    /// Whether a value of the checker type `id` can be `undefined`.
+    fn checker_type_admits_undefined(&self, id: TsTypeId) -> bool {
+        match self
+            .ts_facts
+            .and_then(|facts| facts.types.get(id))
+            .map(|ty| &ty.kind)
+        {
+            Some(
+                TsTypeKind::Undefined | TsTypeKind::Void | TsTypeKind::Unknown | TsTypeKind::Any,
+            ) => true,
+            Some(TsTypeKind::Union { members, .. }) => members
+                .iter()
+                .any(|member| self.checker_type_admits_undefined(*member)),
+            _ => false,
+        }
     }
 
     /// Whether the checker type `id` is an open bound: `unknown`, `{}`, or an

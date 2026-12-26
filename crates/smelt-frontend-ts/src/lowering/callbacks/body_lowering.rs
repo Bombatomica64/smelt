@@ -103,10 +103,10 @@ impl ModuleBuilder<'_> {
         // this the param looks non-nullable, so an `x === undefined` guard
         // constant-folds to `false`.
         // A default the caller may omit has the same ABI, as for a function
-        // declaration; a contextual signature keeps its own parameter.
+        // declaration; a contextual signature that always passes a value keeps
+        // its own parameter.
         let omittable_default = contextual_function
-            .and_then(|function| function.params.get(index))
-            .is_none()
+            .is_none_or(|function| self.may_pass_undefined(function, index))
             && self.parameter_default(param, ty).is_some()
             && !self.holds_undefined(ty);
         Ok(if param.optional || omittable_default {
@@ -114,6 +114,17 @@ impl ModuleBuilder<'_> {
         } else {
             ty
         })
+    }
+
+    /// Whether a call at `signature` can leave its argument `index` out, or
+    /// pass `undefined` there: past the declared parameters, in a rest of any
+    /// length, or at a parameter that admits `undefined`.
+    fn may_pass_undefined(&self, signature: &FunctionType, index: usize) -> bool {
+        signature.rest.is_some_and(|rest| index >= rest)
+            || signature.params.get(index).is_none_or(|param| {
+                self.holds_undefined(*param)
+                    || smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, *param).1
+            })
     }
 
     /// Read arrow parameter types, using contextual function types for omitted annotations.
