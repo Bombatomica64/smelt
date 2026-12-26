@@ -73,7 +73,10 @@ fn orders_of_instances() -> TestResult {
 #[test]
 fn generic_and_callable_protocols() -> TestResult {
     let program = verified_program("generic_and_callable_protocols")?;
-    ensure(!program.contains("SmeltUnknown"), format!("a protocol erases a value:\n{program}"))
+    ensure(
+        !program.contains("SmeltUnknown"),
+        format!("a protocol erases a value:\n{program}"),
+    )
 }
 
 /// Behaviour, against `CPython`: functions and methods with `@overload`
