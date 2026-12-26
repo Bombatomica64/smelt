@@ -98,7 +98,7 @@ impl CallingForm {
             types.push(format!("{sign}A{index}"));
             declared.push(format!("{name}: {sign}A{index}"));
             read.push_str(&format!(
-                "{binding} {name}: A{index} = smelt_py_argument(&mut items)?; "
+                "{binding} {name}: A{index} = smelt_py_argument(&mut smelt_items)?; "
             ));
             given.push(format!("{sign}{name}"));
             erased.push(format!("SmeltPyTyped::into_py_value({})", owned.tight()));
@@ -110,11 +110,11 @@ impl CallingForm {
             (
                 "R".to_owned(),
                 "",
-                ".unwrap_or_else(|error| smelt_panic_throw(error))",
+                ".unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))",
             )
         };
         format!(
-            "impl<{generics}> SmeltPyTyped for ::std::rc::Rc<dyn Fn({types}) -> {answer}> {{\n    fn py_type_name() -> &'static str {{ \"function\" }}\n    fn into_py_value(self) -> SmeltPyValue {{\n        let function = self.clone();\n        smelt_py_callable(self, {count}, move |items| {{ let mut items = items.iter(); {read}Ok(SmeltPyTyped::into_py_value(function({given}){called})) }})\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{\n        let SmeltPyValue::Callable(function) = value else {{ return None; }};\n        Some(function.typed.downcast_ref::<Self>().cloned().unwrap_or_else(|| {{ let call = function.call.clone(); ::std::rc::Rc::new(move |{declared}| -> {answer} {{ call(vec![{erased}]).and_then(|result| smelt_py_value_read(&result)){answered} }}) }}))\n    }}\n}}\n",
+            "impl<{generics}> SmeltPyTyped for ::std::rc::Rc<dyn Fn({types}) -> {answer}> {{\n    fn py_type_name() -> &'static str {{ \"function\" }}\n    fn into_py_value(self) -> SmeltPyValue {{\n        let smelt_function = self.clone();\n        smelt_py_callable(self, {count}, move |smelt_items| {{ let mut smelt_items = smelt_items.iter(); {read}Ok(SmeltPyTyped::into_py_value(smelt_function({given}){called})) }})\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{\n        let SmeltPyValue::Callable(smelt_function) = value else {{ return None; }};\n        Some(smelt_function.typed.downcast_ref::<Self>().cloned().unwrap_or_else(|| {{ let smelt_call = smelt_function.call.clone(); ::std::rc::Rc::new(move |{declared}| -> {answer} {{ smelt_call(vec![{erased}]).and_then(|smelt_result| smelt_py_value_read(&smelt_result)){answered} }}) }}))\n    }}\n}}\n",
             generics = generics.join(", "),
             types = types.join(", "),
             given = given.join(", "),
