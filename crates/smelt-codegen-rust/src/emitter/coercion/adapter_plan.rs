@@ -191,6 +191,9 @@ pub(in crate::emitter) enum Tie {
     Narrowed,
     /// The function is an erased one, whose handle keeps its length.
     Erased,
+    /// Such a one, which a call of the adapter that omits an argument reaches
+    /// whole (`emitter::counted_calls`).
+    Counting,
 }
 
 /// The function an adapter wraps.
@@ -320,17 +323,33 @@ impl FunctionEmitter<'_> {
         }
         match wrapped.held {
             Held::Borrowed | Held::Written => Tie::None,
+            Held::Erased if demand.has(Need::CountedCalls) && wanted.abi.rest.is_none() => {
+                Tie::Counting
+            }
             Held::Erased if demand.has(Need::Unknown) => Tie::Erased,
             Held::Shared
                 if demand.has(Need::Unknown)
                     && wanted.abi.rest.is_none()
-                    && wrapped.abi.params.len() > wanted.abi.params.len() =>
+                    && (wrapped.abi.params.len() > wanted.abi.params.len()
+                        || self.may_count(wrapped, wanted)) =>
             {
                 Tie::Narrowed
             }
             Held::Shared if demand.has(Need::FunctionIdentity) => Tie::SameFunction,
             Held::Shared | Held::Erased => Tie::None,
         }
+    }
+
+    /// Whether `wrapped` can tell a call of its adapter that omits an argument
+    /// from one that passes `undefined` (`emitter::counted_calls`): the adapter
+    /// then has to be a value of its own, by which the call finds the function.
+    pub(in crate::emitter) fn may_count(&self, wrapped: Wrapped<'_>, wanted: &Wanted<'_>) -> bool {
+        self.context.demand().has(Need::CountedCalls)
+            && matches!(wrapped.held, Held::Shared | Held::Erased)
+            && wrapped.abi.rest.is_some()
+            && wanted.abi.rest.is_none()
+            && !wanted.takes_vector
+            && !wanted.params.is_empty()
     }
 
     /// The argument for the parameter `index` of `wrapped`, of type `param`.

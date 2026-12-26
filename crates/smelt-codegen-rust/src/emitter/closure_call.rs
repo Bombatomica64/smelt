@@ -558,6 +558,7 @@ impl FunctionEmitter<'_> {
             // with `o` as its `this`.
             let call_text =
                 self.call_where_callable((callee, &callee_text), &raw_call, answer_ty, dest_ty)?;
+            let call_text = self.counted_call(callee, args, call_text, dest_ty)?;
             return self.with_member_call_receiver(callee, call_text);
         }
         // A callable-object record IS callable: its synthetic
@@ -575,6 +576,7 @@ impl FunctionEmitter<'_> {
             return self.rendered_at_type(&call_text, unknown_ty, dest_ty, &self.render_scope());
         }
         let call_text = self.typed_closure_call_expr(callee, args, dest_ty, callee_ty)?;
+        let call_text = self.counted_call(callee, args, call_text, dest_ty)?;
         self.with_member_call_receiver(callee, call_text)
     }
 

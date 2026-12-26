@@ -464,7 +464,7 @@ impl FunctionEmitter<'_> {
             && let Some(call_text) =
                 self.optional_indirect_call_expr_for_dest(indirect_callee, args, dest_ty, false)?
         {
-            return Ok(call_text);
+            return self.counted_call(indirect_callee, args, call_text, dest_ty);
         }
         if let Some(adapter) = self.static_call_mut_list_adapter(callee, args, dest_ty)? {
             return Ok(adapter);
@@ -488,7 +488,11 @@ impl FunctionEmitter<'_> {
                 .as_ref(),
         );
         call_text = self.wrap_native_async_call_expr(callee, call_text)?;
-        self.call_result_at(&call_text, callee, args, dest_ty)
+        let answer = self.call_result_at(&call_text, callee, args, dest_ty)?;
+        match callee {
+            Callee::Indirect(function) => self.counted_call(function, args, answer, dest_ty),
+            _ => Ok(answer),
+        }
     }
 
     /// The value `call_text` of the call `callee(args)` at the destination

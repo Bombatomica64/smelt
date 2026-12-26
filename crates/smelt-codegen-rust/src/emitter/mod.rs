@@ -130,6 +130,7 @@ mod class_keyed_write;
 mod closure_call;
 mod closures;
 mod coercion;
+pub(crate) mod counted_calls;
 mod element_ref;
 mod enumeration;
 mod proto_argument;

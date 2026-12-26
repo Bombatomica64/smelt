@@ -144,7 +144,8 @@ impl ModuleBuilder<'_> {
                 .type_annotation
                 .as_ref()
                 .map(|annotation| self.ts_type_to_hir(&annotation.type_annotation))
-                .transpose()?;
+                .transpose()?
+                .or_else(|| self.counted_rest_type(rest));
             let contextual_rest = contextual_function.and_then(|function| {
                 function
                     .rest
@@ -535,7 +536,10 @@ impl ModuleBuilder<'_> {
         let Some(rest) = &arrow.params.rest else {
             return;
         };
-        if rest.type_annotation.is_some() || param_tys.len() <= rest_index {
+        if rest.type_annotation.is_some()
+            || param_tys.len() <= rest_index
+            || self.counted_rest_type(rest).is_some()
+        {
             return;
         }
         let elements = param_tys.get(rest_index..).unwrap_or_default().to_vec();
@@ -548,6 +552,26 @@ impl ModuleBuilder<'_> {
             self.tuple_rest_arrows
                 .insert((arrow.params.span.start, arrow.params.span.end), tuple_ty);
         }
+    }
+
+    /// The list an unannotated rest parameter holds when its contextual type is a
+    /// tuple the program stores as one (`TsTypeFacts::tuple_is_shared`):
+    /// `(...given) => given.length` where `(a?: number, b?: number)` is expected
+    /// asks how many arguments came.
+    fn counted_rest_type(
+        &mut self,
+        rest: &oxc::ast::ast::FormalParameterRest<'_>,
+    ) -> Option<smelt_hir::TypeId> {
+        let BindingPattern::BindingIdentifier(binding) = &rest.rest.argument else {
+            return None;
+        };
+        if rest.type_annotation.is_some() {
+            return None;
+        }
+        let ty = self.checker_binding_type(binding.span.start, binding.span.end)?;
+        (matches!(self.ctx.krate.types.get(ty), Some(Type::List(_)))
+            && !self.ctx.krate.types.tuple_list_positions(ty).is_empty())
+        .then_some(ty)
     }
 
     /// Lower a local arrow function through a real HIR closure body.

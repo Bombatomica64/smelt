@@ -150,6 +150,9 @@ declare_needs! {
     /// function value's `length` (`function_adapter`). It gates emission
     /// only; the records live in the erased runtime's identity table.
     FunctionLengths,
+    /// A call of a function value omits an argument, and some function counts
+    /// its own (`emitter::counted_calls`).
+    CountedCalls,
     /// `getTimezoneOffset()` override state.
     DateTimezoneOffset,
     /// The process time zone's `LocalTime`/`UTC` conversions, for the
@@ -581,6 +584,12 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::JsonExtras, &[Need::Unknown]),
     // The length a function was created with is on its identity.
     (Need::FunctionLengths, &[Need::FunctionIdentity]),
+    // The function that counts takes a list of erased values, and is found by
+    // the address of its adapter.
+    (
+        Need::CountedCalls,
+        &[Need::FunctionIdentity, Need::Unknown, Need::PanicRoute],
+    ),
     // An adapter of a function takes the name with the identity.
     (Need::FunctionNames, &[Need::FunctionIdentity]),
     (Need::Strays, &[Need::Unknown, Need::JsString, Need::Record]),
@@ -1288,6 +1297,9 @@ impl RuntimeDemand {
         }
         if crate::emitter::live_view::program_lends_sets(mir) {
             demand.add(Need::NestedContainers);
+        }
+        if crate::emitter::counted_calls::program_counts_omitted(mir) {
+            demand.add(Need::CountedCalls);
         }
         if smelt_mir::int_bools::int_holds_bool(mir) {
             demand.add(Need::IntBools);

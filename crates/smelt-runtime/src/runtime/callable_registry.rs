@@ -483,6 +483,17 @@ fn smelt_lookup_callable_object<F: ?Sized>(function: &::std::rc::Rc<F>) -> Optio
     smelt_read_callable(function, |meta| meta.callable_object.clone())
 }
 
+/// The function that the typed callable at `address` holds only a part of.
+//~
+//~ `f()` through an adapter `Fn(Option<f64>)` cannot say that it passes no
+//~ argument; the function the adapter was made for takes a list, and can be
+//~ told. The address is the callable's own, borrowed or shared: only one that
+//~ is registered, and so allocated, has an entry.
+#[allow(dead_code)]
+fn smelt_whole_function_at(address: usize) -> Option<::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>> {
+    SMELT_CALLABLES.with(|table| table.borrow().get(address).and_then(|meta| match &meta.callable_object { Some(SmeltUnknown::Function(whole)) => Some(whole.clone()), _ => None }))
+}
+
 // @smelt:end
 /// Whether two callables denote the same JavaScript function value.
 //~

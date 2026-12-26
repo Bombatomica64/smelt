@@ -34,6 +34,15 @@ fn view_name(index: usize) -> String {
     format!("smelt_kept_list{index}")
 }
 
+/// `adapter`, lent to a call when it is a stored one ([`FunctionEmitter::may_count`]).
+fn lent_handle(adapter: RustExpr, is_stored: bool) -> RustExpr {
+    if is_stored {
+        RustExpr::loose(format!("&*({})", adapter.delimited()))
+    } else {
+        adapter
+    }
+}
+
 impl FunctionEmitter<'_> {
     /// The function `value` of type `source`, a value inside another one, as one
     /// of the function type `target`.
@@ -106,13 +115,15 @@ impl FunctionEmitter<'_> {
             params: &function.params,
             held,
         };
-        let wanted = Wanted {
+        let mut wanted = Wanted {
             abi: function,
             params: function.params.clone(),
             result: function.return_ty,
             lasts_one_call: true,
             takes_vector: false,
         };
+        wanted.lasts_one_call = !self.may_count(wrapped, &wanted);
+        let is_stored = !wanted.lasts_one_call;
         let plan = self.adapter_plan(wrapped, &wanted)?;
         let caller_scope = self.current_function_type_params();
         self.write_adapter(
@@ -129,6 +140,7 @@ impl FunctionEmitter<'_> {
                 slot: None,
             },
         )
+        .map(|adapter| lent_handle(adapter, is_stored))
     }
 
     /// How a function of type `function` is held; `is_borrowed` when a
@@ -179,7 +191,7 @@ impl FunctionEmitter<'_> {
             params: &at_site.params,
             held: self.held(from, is_parameter || place_text.is_borrowed_callback()),
         };
-        let wanted = Wanted {
+        let mut wanted = Wanted {
             abi: to,
             params: to
                 .params
@@ -190,6 +202,8 @@ impl FunctionEmitter<'_> {
             lasts_one_call: lent,
             takes_vector: false,
         };
+        let is_stored = lent && self.may_count(wrapped, &wanted);
+        wanted.lasts_one_call = lent && !is_stored;
         // The adapter's declarations spell the callee's types at what this call
         // fills them with, else at the caller's own parameters, which is how
         // the arguments beside it are converted.
@@ -224,7 +238,8 @@ impl FunctionEmitter<'_> {
             result: self.callback_return_annotation(to, callee_bindings)?,
             slot: None,
         };
-        self.write_adapter(&plan, wrapped, &wanted, &site).map(Some)
+        let adapter = self.write_adapter(&plan, wrapped, &wanted, &site)?;
+        Ok(Some(lent_handle(adapter, is_stored)))
     }
 
     /// The function type a nested base level declares for the slot `operand`
@@ -414,8 +429,25 @@ impl FunctionEmitter<'_> {
             // the slot's types are. `smelt-unknown-report` recognises the line
             // by `boundary::ERASED_CALLABLE_NARROWING`. Its length is a field
             // of the handle, which the adapter's own handle has not.
-            Tie::Erased => format!(
-                "{{ {before}let smelt_source_length = {HELD_FUNCTION}.length; let {TIED_FUNCTION} = {HELD_FUNCTION}{marker}{typed}; smelt_link_function_identity(&smelt_narrowed_callable, &{TIED_FUNCTION}); {register}(&smelt_narrowed_callable, smelt_source_length); smelt_narrowed_callable }}",
+            Tie::Erased | Tie::Counting => format!(
+                "{{ {before}{whole}let smelt_source_length = {HELD_FUNCTION}.length; let {TIED_FUNCTION} = {HELD_FUNCTION}{marker}{typed}; {narrowed}smelt_link_function_identity(&smelt_narrowed_callable, &{TIED_FUNCTION}); {register}(&smelt_narrowed_callable, smelt_source_length); smelt_narrowed_callable }}",
+                whole = if tie == Tie::Counting {
+                    format!(
+                        "let smelt_whole = {}; ",
+                        self.erase_rendered(
+                            &RustExpr::path(HELD_FUNCTION).cloned_value(),
+                            site.source
+                        )?
+                        .delimited()
+                    )
+                } else {
+                    String::new()
+                },
+                narrowed = if tie == Tie::Counting {
+                    "smelt_register_narrowed_callable(&smelt_narrowed_callable, smelt_whole); "
+                } else {
+                    ""
+                },
                 marker = smelt_stdlib::runtime_symbols::boundary::ERASED_CALLABLE_NARROWING,
                 register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE,
             ),

@@ -10,7 +10,9 @@
 //! - **marks**: a tuple type or a place whose value is written through
 //!   (`p[0] = x`, `p.push(x)`, `Object.assign(p, ..)`), compared by identity
 //!   (`p === q`, `switch (p)`, a `Map` key, `includes(p)`), or indexed by a
-//!   computed number;
+//!   computed number. A tuple type with optional elements is marked too where
+//!   something asks how many there are (`args.length`, `1 in args`, `[...args]`):
+//!   `[1]` and `[1, undefined]` are two arrays, and one Rust tuple;
 //! - **flows**: a value used where another type is expected. A mark goes back
 //!   along them to every tuple type whose values arrive there, so
 //!   `const xs: number[] = pair; xs[0] = 9` marks the type of `pair`. Two tuple
@@ -313,6 +315,7 @@ impl SharedTuples {
     pub(crate) fn collect(&mut self, converter: &mut Converter<'_>, file: P<SourceFile>) {
         for_each_node(file.as_node(), &mut |node| {
             self.collect_use(converter, node);
+            self.collect_count(converter, node);
             self.collect_flow(converter, node);
         });
     }
@@ -489,6 +492,96 @@ impl SharedTuples {
             }
             _ => {}
         }
+    }
+
+    /// Marks the type of `node` when it has optional elements and what surrounds
+    /// `node` can tell how many are there. Reading one at a constant index or by
+    /// a pattern cannot: a missing element is `undefined` either way.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "only the listed uses count the elements"
+    )]
+    fn collect_count(&mut self, converter: &mut Converter<'_>, node: P<Node>) {
+        if !is_place(node) && node.kind() != Kind::CallExpression {
+            return;
+        }
+        let Some(parent) = node.parent() else {
+            return;
+        };
+        let is_counting = match parent.kind() {
+            Kind::PropertyAccessExpression | Kind::ForOfStatement => {
+                parent.expression() == Some(node)
+            }
+            Kind::BinaryExpression => {
+                let binary = parent.as_binary_expression();
+                binary.operator_token().kind() == Kind::InKeyword && binary.right() == node
+            }
+            Kind::SpreadElement => true,
+            Kind::CallExpression => parent.arguments().contains(&node),
+            _ => false,
+        };
+        if !is_counting {
+            return;
+        }
+        let ty = converter.checker().get_type_at_location(node);
+        if !arms(ty).into_iter().any(has_optional_elements) {
+            return;
+        }
+        let counted = match parent.kind() {
+            Kind::SpreadElement => self.spread_is_counted(converter, parent, ty),
+            Kind::CallExpression => converter
+                .checker()
+                .get_contextual_type_exported(node, ContextFlags::None)
+                .is_some_and(is_erased),
+            _ => true,
+        };
+        if counted {
+            self.mark(converter, node);
+        }
+    }
+
+    /// Whether what takes the elements that `spread` hands out, of a tuple of
+    /// type `ty`, knows how many there are. The elements handed to a rest
+    /// parameter that is a tuple too are related to it instead.
+    fn spread_is_counted(
+        &mut self,
+        converter: &mut Converter<'_>,
+        spread: P<Node>,
+        ty: P<Type>,
+    ) -> bool {
+        let Some(call) = spread
+            .parent()
+            .filter(|parent| matches!(parent.kind(), Kind::CallExpression | Kind::NewExpression))
+        else {
+            return true;
+        };
+        let signature = converter.checker().get_resolved_signature_exported(call);
+        if signature
+            .declaration()
+            .is_some_and(|function| reads_arguments(function))
+        {
+            return true;
+        }
+        let Some(rest) = signature.parameters().last().copied().filter(|parameter| {
+            parameter
+                .declarations()
+                .iter()
+                .any(|declaration| declaration.kind() == Kind::Parameter && is_rest(*declaration))
+        }) else {
+            return false;
+        };
+        let taken = member(converter, rest);
+        let starts_it = call
+            .arguments()
+            .iter()
+            .position(|argument| *argument == spread)
+            == signature.parameters().len().checked_sub(1);
+        if starts_it && is_fixed_tuple(taken.ty) {
+            let own = Held::of(ty);
+            self.relate(converter, own, Held::of(taken.ty), Walk::from(true));
+            return false;
+        }
+        true
     }
 
     /// Marks what the built-in method `call` runs changes, or looks for by
@@ -1554,6 +1647,38 @@ fn is_fixed_tuple(ty: P<Type>) -> bool {
                     .iter()
                     .all(|element| !element.intersects(ElementFlags::Variable))
         })
+}
+
+/// Whether `ty` is a tuple type some elements of which may be missing.
+fn has_optional_elements(ty: P<Type>) -> bool {
+    is_fixed_tuple(ty)
+        && ty.target().is_some_and(|target| {
+            target
+                .as_tuple_type()
+                .element_flags()
+                .iter()
+                .any(|element| element.intersects(ElementFlags::Optional))
+        })
+}
+
+/// Whether the function `declaration` reads its own `arguments`.
+fn reads_arguments(declaration: P<Node>) -> bool {
+    let mut found = false;
+    for_each_node(declaration, &mut |node| {
+        found |= node.kind() == Kind::Identifier
+            && node.text() == "arguments"
+            && tsrs_ast::get_containing_function(node).is_some_and(|function| {
+                let mut owner = function;
+                while owner.kind() == Kind::ArrowFunction {
+                    match tsrs_ast::get_containing_function(owner) {
+                        Some(outer) => owner = outer,
+                        None => return false,
+                    }
+                }
+                owner == declaration
+            });
+    });
+    found
 }
 
 /// Whether `ty` is an array or a tuple type.

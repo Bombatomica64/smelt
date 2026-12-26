@@ -377,7 +377,15 @@ impl ModuleBuilder<'_> {
             let span = self.span(call.span.start, call.span.end);
             self.thread_dropped_arguments(&mut callee, &mut args, dropped, span, body)?;
         }
-        for index in supplied_arg_count..fixed_param_count {
+        // Without a rest list after them, the omitted parameters are the call's
+        // trailing ones: the emitter pads each with the `undefined` its type
+        // holds, and knows how many were passed.
+        let padded = if rest.is_some() {
+            supplied_arg_count..fixed_param_count
+        } else {
+            0..0
+        };
+        for index in padded {
             // An omitted optional parameter receives `undefined`.
             let Some(param_ty) = function
                 .params
@@ -385,12 +393,6 @@ impl ModuleBuilder<'_> {
                 .copied()
                 .filter(|_| omittable(self, index))
             else {
-                // Without a rest list after them, the omitted parameters are
-                // the call's trailing ones: the emitter pads each with the
-                // `undefined` its type holds.
-                if rest.is_none() {
-                    break;
-                }
                 return Err(SmeltError::unsupported(
                     self.span(call.span.start, call.span.end),
                     "closure call argument count does not match closure parameters",
