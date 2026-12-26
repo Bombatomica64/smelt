@@ -534,9 +534,10 @@ impl FunctionEmitter<'_> {
             return self.rendered_at_type(&checked, target, dest_ty, &self.render_scope());
         }
         if self.is_value_of_a_base(source, target)
-            && let Some(rebuilt) =
-                self.structural_record_adapter(&value_text, source, target, &self.render_scope())?
+            && let Some(step) = self.record_step(source, target, &self.render_scope())?
         {
+            let ends = (source, target);
+            let rebuilt = self.write_record_step(step, &value_text, ends, &self.render_scope())?;
             return self.rendered_at_type(&rebuilt, target, dest_ty, &self.render_scope());
         }
         let cast_text = if self.renders_erased(target)? {
