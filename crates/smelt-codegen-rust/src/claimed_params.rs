@@ -194,7 +194,8 @@ fn results_taken(mir: &Mir, function: &MirFunction, body: MirBody<'_>) -> Vec<Cl
         let Some(callee) = mir.function(*id) else {
             continue;
         };
-        // Where the source states no type, the result's own slot says it.
+        // Where the source states no type, the result's own slot says it; an
+        // erased one says that it may be any.
         let dest_ty = body.locals.get(dest.index()).map(|decl| decl.ty);
         let answered = args
             .iter()
@@ -213,7 +214,10 @@ fn results_taken(mir: &Mir, function: &MirFunction, body: MirBody<'_>) -> Vec<Cl
                         type_param_occurs(mir, callee.return_ty, own.name)
                             && given_at(mir, callee, stated, own.name)
                                 .or(dest_ty)
-                                .is_some_and(|ty| type_param_occurs(mir, ty, param.name))
+                                .is_some_and(|ty| {
+                                    type_param_occurs(mir, ty, param.name)
+                                        || type_mentions_unknown(mir, ty)
+                                })
                     })
                     .map(|own| ClaimedResult {
                         param: param.name,

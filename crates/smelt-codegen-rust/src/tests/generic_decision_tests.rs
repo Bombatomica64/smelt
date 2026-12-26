@@ -342,3 +342,53 @@ pick([1, 2]);
     );
     assert!(source.contains("let smelt_async_value: f64"), "{source}");
 }
+
+/// The callback's result is `unknown` in its slot, which says nothing about
+/// `T`: the number is passed as a number.
+#[test]
+fn a_callback_that_answers_unknown_leaves_the_call_typed() {
+    let source = source_for(
+        r"
+function check<T>(value: T, pred: (item: T) => unknown): boolean {
+    return Boolean(pred(value));
+}
+console.log(check(2, x => x > 0));
+",
+    );
+    assert!(source.contains("fn check<T: "), "{source}");
+    assert!(source.contains("check(2.0, "), "{source}");
+}
+
+#[test]
+fn what_a_callback_answers_is_no_value_of_the_parameter() {
+    let decided = Decided::of(
+        r#"
+function rebuild<T>(value: any, answer?: (value: any) => any): T {
+    const given = answer?.(value);
+    if (given !== undefined) return given;
+    if (typeof value !== "object" || value === null) return value;
+    const built: any = {};
+    for (const key of Object.keys(value)) built[key] = rebuild(value[key], answer);
+    return built;
+}
+function replaced<T>(value: T, answer: (value: any) => any): T {
+    return rebuild(value, answer);
+}
+function again<T>(value: T, answer: (value: any) => any): T {
+    return replaced(value, answer);
+}
+function copied<T>(value: T): T {
+    return rebuild(value);
+}
+console.log(replaced({ a: 1 }, () => undefined), again(1, () => undefined), copied(2));
+"#,
+    );
+    assert_eq!(decided.generics(), ["copied<T>"]);
+    let claimed: Vec<_> = decided
+        .uses()
+        .into_iter()
+        .filter(|(_, reason, _)| *reason == UseReason::Claimed)
+        .map(|(param, _, _)| param)
+        .collect();
+    assert_eq!(claimed, ["replaced.T", "again.T"]);
+}

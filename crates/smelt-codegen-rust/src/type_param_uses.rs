@@ -699,7 +699,7 @@ impl BodyWalk<'_> {
     }
 
     /// What a call needs: a bare `T` called has the function taken out of it,
-    /// and a result slot of `T` needs an argument that carried one in.
+    /// and a result slot of `T` needs an operand that carried one in.
     fn call(&self, callee: &Callee, args: &[Operand], dest: LocalId) -> Found {
         let subject = match callee {
             Callee::Indirect(operand) => Some(operand),
@@ -714,7 +714,8 @@ impl BodyWalk<'_> {
         if !self.local_mentions(dest) {
             return None;
         }
-        let mut mentioned = args.iter().any(|arg| self.mentions(arg));
+        // A callback that gives a `T` (`mk: () => T`) carried it in as well.
+        let mut mentioned = args.iter().chain(subject).any(|arg| self.mentions(arg));
         if let Callee::Op(op, _) = callee {
             op.reads(|operand| mentioned |= self.mentions(operand));
         }
