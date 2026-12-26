@@ -35,6 +35,7 @@ mod init_on_the_instance;
 mod instance_tests;
 mod int_enums;
 mod int_in_a_float;
+mod item_methods;
 mod list_copies;
 mod literal_types;
 mod loops;

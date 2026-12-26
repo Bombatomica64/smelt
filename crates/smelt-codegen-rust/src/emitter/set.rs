@@ -88,7 +88,11 @@ impl FunctionEmitter<'_> {
 
     /// Whether `item` is a Python value of no static type looked up in a set
     /// whose items have one.
-    fn is_untyped_key_of(&self, item: &Operand, item_ty: TypeId) -> Result<bool, EmitError> {
+    pub(super) fn is_untyped_key_of(
+        &self,
+        item: &Operand,
+        item_ty: TypeId,
+    ) -> Result<bool, EmitError> {
         let needle_ty = self.operand_ty(item)?;
         Ok(needle_ty != item_ty && matches!(self.mir.types.get(needle_ty), Some(Type::PyValue)))
     }

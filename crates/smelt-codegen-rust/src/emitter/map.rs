@@ -44,6 +44,18 @@ impl FunctionEmitter<'_> {
         lookup: PropertyLookup,
     ) -> Result<RustExpr, EmitError> {
         let dict_ty = self.operand_ty(dict)?;
+        // A Python value of no static type is a key when some value of the key
+        // type equals it, as for a set (`Self::set_contains_expr`).
+        if let Some(&Type::Dict(key_ty, _)) = self.mir.types.get(dict_ty)
+            && self.is_untyped_key_of(key, key_ty)?
+        {
+            return Ok(RustExpr::atom(format!(
+                "{{ match {}.as_key::<{}>() {{ Some(smelt_needle) => {}.contains_key(&smelt_needle), None => false }} }}",
+                self.operand_borrow_expr(key)?.tight(),
+                self.rendered_type(key_ty)?,
+                self.operand_borrow_expr(dict)?.tight()
+            )));
+        }
         // A `"field" in value` test over a concrete union projects to a static
         // discriminant check instead of a runtime object lookup. The frontend
         // keeps such receivers at their union type precisely so this fast path
@@ -951,13 +963,13 @@ impl FunctionEmitter<'_> {
     /// keys, which only the erased carrier ever writes: without the carrier a
     /// record's keys are exactly the program's own keys.
     fn records_may_hold_markers(&self, key_ty: TypeId) -> bool {
-        // Markers are JavaScript object representation; a Python `str`-keyed
-        // dict never holds them, and only a Python program keys a record by a
-        // type parameter (`crate::record_keys`).
-        !matches!(
-            self.mir.types.get(key_ty),
-            Some(Type::PyStr | Type::TypeParam { .. })
-        ) && self.context.demand().has(Need::Unknown)
+        // Markers are JavaScript object representation, spelled as text: a
+        // Python `str`-keyed dict never holds them, and no other key can.
+        self.mir
+            .types
+            .get(key_ty)
+            .is_some_and(|key| key.is_text() && *key != Type::PyStr)
+            && self.context.demand().has(Need::Unknown)
     }
 
     /// Converts a dictionary pop operation to Rust text.

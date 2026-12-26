@@ -454,6 +454,9 @@ impl ModuleBuilder<'_> {
                 if let Some(member) = self.enum_subscript_expression(sub, body)? {
                     return Ok(member);
                 }
+                if let Some(item) = self.item_method_read(sub, body)? {
+                    return Ok(item);
+                }
                 if let Some(slice) = self.slice_subscript(sub, body)? {
                     return Ok(slice);
                 }
@@ -2559,6 +2562,9 @@ impl ModuleBuilder<'_> {
             return Ok(compared);
         }
         // `a < b < c` is `a < b and b < c` with `b` evaluated once and `c`
+        if let Some(found) = self.item_method_contains(c, body)? {
+            return Ok(found);
+        }
         // only when `a < b` holds: each comparison reads the operand the one
         // before it lowered, and the conjunction short-circuits.
         let mut lhs = self.expression(c.first_operand(), body)?;
@@ -2777,7 +2783,7 @@ impl ModuleBuilder<'_> {
                     item: needle,
                 }
             }
-            Some(Type::Dict(key_ty, _)) if needle_ty == key_ty => ExprKind::DictContainsKey {
+            Some(Type::Dict(key_ty, _)) if needle_ty == key_ty || self.is_python_value(needle_ty) => ExprKind::DictContainsKey {
                 lookup: PropertyLookup::Own,
                 dict: haystack,
                 key: needle,

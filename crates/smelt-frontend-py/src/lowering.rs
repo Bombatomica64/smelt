@@ -1053,6 +1053,8 @@ include!("lowering/str_format.rs");
 include!("lowering/map.rs");
 // Python's `collections` containers (`deque`, `Counter`, `defaultdict`, `OrderedDict`).
 include!("lowering/stdlib_py_collections.rs");
+
+include!("lowering/item_methods.rs");
 // `typing.NamedTuple` classes: tuple indexing, unpacking, `_replace`, `_asdict`.
 include!("lowering/named_tuple.rs");
 // Member access and constant import lowering helpers.
