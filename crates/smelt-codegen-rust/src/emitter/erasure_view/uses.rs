@@ -7,9 +7,10 @@ use smelt_mir::{
     BodyOwner, Callee, LocalId, Mir, MirBody, Operand, Place, Rvalue, Statement, Terminator,
 };
 
+use super::reach::Reach;
 use super::slot::{Loss, Slot};
 use super::walk::Walk;
-use super::{ErasedUse, ErasureView, UseKind};
+use super::{ErasedUse, ErasureView, PlannedSignature, UseKind};
 use crate::EmitError;
 use crate::emitter::call_sites::{CallSite, Through, for_each_call};
 use crate::emitter::typedness::{
@@ -52,6 +53,8 @@ pub(super) struct Inventory<'run> {
     mir: &'run Mir,
     /// The erased uses found.
     uses: Vec<ErasedUse>,
+    /// The places each erased use reads its value from.
+    read: Vec<Vec<Slot>>,
     /// Every use, by file and kind.
     totals: BTreeMap<String, BTreeMap<UseKind, KindCounts>>,
 }
@@ -63,6 +66,7 @@ impl<'run> Inventory<'run> {
             mir: walk.slots.mir,
             walk,
             uses: Vec::new(),
+            read: Vec::new(),
             totals: BTreeMap::new(),
         }
     }
@@ -85,6 +89,11 @@ impl<'run> Inventory<'run> {
             self.unions(&site, &mut unions);
         }
         self.declarations();
+        let reach = Reach::of(&mut self.walk, self.read.iter().flatten().copied());
+        for (erased, slots) in self.uses.iter_mut().zip(&self.read) {
+            erased.also = reach.beside(slots, erased.origin);
+        }
+        let signatures = self.signatures();
         let used = self.uses.iter().map(|erased| erased.origin).collect();
         let (origins, unreached) = self.walk.finish(&used);
         Ok(ErasureView {
@@ -92,7 +101,32 @@ impl<'run> Inventory<'run> {
             origins,
             totals: self.totals,
             unreached,
+            signatures,
         })
+    }
+
+    /// The signature each function with a Rust name is planned to have.
+    fn signatures(&self) -> Vec<PlannedSignature> {
+        let slots = &self.walk.slots;
+        self.mir
+            .functions
+            .iter()
+            .filter_map(|function| {
+                let owner = BodyOwner::Function(function.id);
+                let name = slots.context.names().function(function.id)?;
+                Some(PlannedSignature {
+                    name: name.as_str().to_owned(),
+                    owner: slots.function_name(function.id),
+                    file: slots.file(owner),
+                    parameters: function
+                        .params
+                        .iter()
+                        .filter(|param| slots.loss(Slot::Local(owner, **param)).is_some())
+                        .count(),
+                    result: slots.loss(Slot::Return(owner)).is_some(),
+                })
+            })
+            .collect()
     }
 
     /// Count one use of `kind`.
@@ -130,8 +164,11 @@ impl<'run> Inventory<'run> {
             }),
             rust,
             origin,
+            also: None,
+            declared: self.walk.declared_text(slot),
             through,
         });
+        self.read.push(vec![slot]);
     }
 
     /// Count the use `kind` of `slot` itself, and trace it when erased.
@@ -248,6 +285,12 @@ impl<'run> Inventory<'run> {
             .origin_of_place(site.owner, place)
             .unwrap_or_else(|| self.walk.origin_of_part(slot, loss));
         self.record(&site.file, kind, slot, (ty, rust), traced);
+        let sources = self.walk.sources_of_place(site.owner, place);
+        if let Some(read) = self.read.last_mut()
+            && !sources.is_empty()
+        {
+            *read = sources;
+        }
     }
 
     /// What a body returns and what it takes from around it.

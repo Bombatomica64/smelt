@@ -38,6 +38,9 @@ use crate::ts_facts::TsCheck;
 use crate::type_gate::{CheckReport, Checked};
 
 mod driver;
+mod intake;
+
+pub(crate) use intake::{CheckerTypes, TakenSource};
 
 use driver::{
     ManifestSeed, ModuleInputs, PredeclaredLowering, RecoverableLowering, SeededLowering,

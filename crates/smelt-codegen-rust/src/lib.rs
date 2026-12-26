@@ -179,7 +179,9 @@ pub use emitter::call_attribution::{
     DestinationArgument, Implementation, ImplementationKind, Slot, StatedArgument, TypeArgument,
     TypeView,
 };
-pub use emitter::erasure_view::{ErasedUse, ErasureView, LossStage, Lowered, Origin, UseKind};
+pub use emitter::erasure_view::{
+    ErasedUse, ErasureView, LossStage, Lowered, Origin, PlannedSignature, UseKind,
+};
 pub use emitter::typedness::{KindCounts, Typedness, TypednessCounts, TypednessMeasurement};
 /// Prelude helpers that alias an erased generic list into another erased slot.
 ///

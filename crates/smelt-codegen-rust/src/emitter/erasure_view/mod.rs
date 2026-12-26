@@ -37,6 +37,7 @@
 //!
 //! Nothing here is read by a codegen decision.
 
+mod reach;
 mod records;
 mod slot;
 mod uses;
@@ -189,10 +190,35 @@ pub struct ErasedUse {
     pub rust: String,
     /// The origin, by position in [`ErasureView::origins`].
     pub origin: usize,
+    /// Another origin that reaches the use as well, by position: the use stays
+    /// erased when only its own origin gets a type. `None` when nothing else
+    /// that is known reaches it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub also: Option<usize>,
+    /// The type the source declares for the place, as it is written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declared: Option<String>,
     /// The places between the use and the origin, nearest first; empty where
     /// the type was lost at the use itself.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub through: Vec<String>,
+}
+
+/// The signature the plan gives one emitted function, for a comparison with the
+/// Rust that was emitted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct PlannedSignature {
+    /// The Rust name it is emitted under.
+    pub name: String,
+    /// The function or method it is.
+    pub owner: String,
+    /// The source file it is counted under.
+    pub file: String,
+    /// How many of its parameters are erased.
+    pub parameters: usize,
+    /// Whether its result is.
+    pub result: bool,
 }
 
 /// Every erased use of a program and the origins behind them.
@@ -209,6 +235,8 @@ pub struct ErasureView {
     /// thrown away, code that is not in the program, or a value that got its
     /// type back.
     pub unreached: Vec<ErasureRecord>,
+    /// What the plan says each function's emitted signature is.
+    pub signatures: Vec<PlannedSignature>,
 }
 
 impl ErasureView {

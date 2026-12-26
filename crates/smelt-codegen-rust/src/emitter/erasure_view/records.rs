@@ -38,6 +38,23 @@ impl<'run> Records<'run> {
         Self { lowered, by_file }
     }
 
+    /// What the sources say of the type name `name`.
+    pub(super) fn named(&self, name: &str) -> Named {
+        let mut files: Vec<_> = self.lowered.texts.iter().collect();
+        files.sort_by_key(|(file, _)| file.0);
+        if let Some(declared) = files
+            .iter()
+            .find_map(|(file, text)| declaration_in(**file, text, name))
+        {
+            return Named::Declared(declared);
+        }
+        if files.iter().any(|(_, text)| imports(text, name)) {
+            Named::Imported
+        } else {
+            Named::Ambient
+        }
+    }
+
     /// The text `file` was lowered from.
     fn text(&self, file: FileId) -> Option<&'run str> {
         self.lowered.texts.get(&file).map(String::as_str)
@@ -151,7 +168,7 @@ impl<'run> Records<'run> {
                 !around
                     && krate
                         .symbols
-                        .get(*name)
+                        .source(*name)
                         .is_some_and(|spelled| named.contains(spelled))
             })
             .map(|(_, span)| span)
@@ -215,6 +232,41 @@ impl<'run> Records<'run> {
         self.text(range.file)?.get(start..end)
     }
 
+    /// The annotation inside a parameter whose span holds more than its name, as
+    /// Python's do.
+    pub(super) fn annotated_part(&self, parameter: Span) -> Option<Span> {
+        let (name, _) = self.slice(parameter)?.split_once(':')?;
+        let from = parameter
+            .start
+            .checked_add(u32::try_from(name.len()).ok()?)?;
+        Some(Span::new(parameter.file, from, parameter.end))
+    }
+
+    /// The type the annotation `range` spells, on one line and shortened.
+    pub(super) fn spelled(&self, range: Span) -> Option<String> {
+        /// Characters kept of a long type.
+        const KEPT: usize = 120;
+        let text = self.slice(range)?;
+        let named = text.trim_start_matches([')', '?', '!', ':', '-', '>', ' ', '\t', '\n']);
+        let mut words = named.split_whitespace();
+        let mut line = words.next()?.to_owned();
+        for word in words {
+            line.push(' ');
+            line.push_str(word);
+        }
+        let shown = line.trim_end_matches(['{', ';', ':', '=', '>', ' ']);
+        let whole = if line.ends_with('>') && !line.ends_with("=>") {
+            line.as_str()
+        } else {
+            shown
+        };
+        let mut kept: String = whole.chars().take(KEPT).collect();
+        if whole.chars().nth(KEPT).is_some() {
+            kept.push('…');
+        }
+        (!kept.is_empty()).then_some(kept)
+    }
+
     /// The annotation of the variable or field named at `name`: from the end of
     /// the name to the initializer or the end of the declaration.
     pub(super) fn annotation(&self, name: Span) -> Option<Span> {
@@ -261,6 +313,14 @@ impl<'run> Records<'run> {
         Some(Span::new(name.file, name.end, end))
     }
 
+    /// Whether the parameter named at `name` has an annotation, not a default
+    /// alone.
+    pub(super) fn is_typed(&self, name: Span) -> bool {
+        self.text(name.file)
+            .and_then(|text| byte_at(text, annotated_from(text, name.end)?))
+            == Some(b':')
+    }
+
     /// Whether the parameter named at `name` takes the rest of the arguments.
     pub(super) fn is_rest(&self, name: Span) -> bool {
         self.text(name.file)
@@ -293,8 +353,26 @@ impl<'run> Records<'run> {
             }
             None => empty_parameters(text, function.span.start)?,
         };
-        (after <= body.start).then(|| Span::new(function.span.file, after, body.start))
+        let end = if after <= body.start {
+            body.start
+        } else {
+            // Python's body starts with its `def`: the annotation ends at the
+            // colon.
+            signature_colon(text, after)?
+        };
+        Some(Span::new(function.span.file, after, end))
     }
+}
+
+/// What the sources of the program say of a type name nothing resolved.
+#[derive(Clone, Copy)]
+pub(super) enum Named {
+    /// A source declares it there.
+    Declared(Span),
+    /// A source imports it from a package.
+    Imported,
+    /// No source declares or imports it: it is the language's or the host's.
+    Ambient,
 }
 
 /// What a declaration says about its type.
@@ -310,6 +388,33 @@ pub(super) enum Declared<'run> {
         /// Where.
         span: Span,
     },
+}
+
+/// Where `text` declares the type `name`.
+fn declaration_in(file: FileId, text: &str, name: &str) -> Option<Span> {
+    text.match_indices(name).find_map(|(at, _)| {
+        let end = at.checked_add(name.len())?;
+        let whole = !text
+            .get(end..)?
+            .starts_with(|next: char| next.is_alphanumeric() || next == '_' || next == '$');
+        let introduced = ["type ", "interface ", "class ", "enum "]
+            .iter()
+            .any(|word| text.get(..at).is_some_and(|before| before.ends_with(word)));
+        (whole && introduced).then_some(Span::new(
+            file,
+            u32::try_from(at).ok()?,
+            u32::try_from(end).ok()?,
+        ))
+    })
+}
+
+/// Whether an import statement of `text` names `name`.
+fn imports(text: &str, name: &str) -> bool {
+    text.match_indices("import ").any(|(at, _)| {
+        text.get(at..)
+            .and_then(|rest| rest.split([';', '\'', '"']).next())
+            .is_some_and(|names| words(names).any(|word| word == name))
+    })
 }
 
 /// The type-level construct `text` spells first in this order.
@@ -382,6 +487,24 @@ fn annotated_from(text: &str, from: u32) -> Option<u32> {
             _ => return None,
         }
     }
+}
+
+/// Where the colon outside every bracket after `from` is.
+fn signature_colon(text: &str, from: u32) -> Option<u32> {
+    let start = usize::try_from(from).ok()?;
+    let mut depth = 0_i32;
+    // `from` is at the parenthesis that closes the parameters.
+    let rest = text.get(start..)?.trim_start_matches(')');
+    let skipped = text.len().checked_sub(rest.len())?;
+    let at = rest.bytes().position(|byte| {
+        match byte {
+            b'[' | b'(' => depth = depth.saturating_add(1),
+            b']' | b')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        byte == b':' && depth == 0_i32
+    })?;
+    u32::try_from(skipped.checked_add(at)?).ok()
 }
 
 /// Whether the parameter named at `start` is one of a Python `lambda`, whose

@@ -1,6 +1,7 @@
 //! The places a program keeps values in, and the erased part of their types.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ops::ControlFlow;
 
 use smelt_hir::{BodyId, Crate, ErasureReason, Item, Span, Symbol, Type, TypeId};
 use smelt_mir::{
@@ -243,9 +244,40 @@ impl<'run> Slots<'run> {
         }
         let scope = emitter.current_function_type_params();
         Some(
-            erased_part(emitter, &TypeSubstitution::lexical(&scope), ty, 0)
+            erased_part(emitter, &TypeSubstitution::lexical(&scope), ty)
                 .unwrap_or(Loss::Unrendered(ty)),
         )
+    }
+
+    /// Every erased part of the type of `slot`, outermost first.
+    pub(super) fn losses(&self, slot: Slot) -> Vec<Loss> {
+        let Some(ty) = self.ty(slot).filter(|_| self.loss(slot).is_some()) else {
+            return Vec::new();
+        };
+        let (emitter, scope) = match slot {
+            Slot::Local(owner, _) | Slot::Return(owner) => {
+                let emitter = self.emitter(owner);
+                let names = emitter.map(FunctionEmitter::current_function_type_params);
+                (emitter, names)
+            }
+            Slot::Field(record, _) => (self.emitters.first(), Some(self.record_scope(record))),
+            Slot::Global(_) => (self.emitters.first(), None),
+        };
+        let substitution = scope
+            .as_ref()
+            .map_or_else(TypeSubstitution::erased, TypeSubstitution::lexical);
+        let mut found = Vec::new();
+        if let Some(rendered) = emitter {
+            let every: ControlFlow<()> =
+                each_erased_part(rendered, &substitution, ty, 0, &mut |part| {
+                    if !found.contains(&part) {
+                        found.push(part);
+                    }
+                    ControlFlow::Continue(())
+                });
+            debug_assert!(every.is_continue(), "nothing stops the enumeration");
+        }
+        found
     }
 
     /// The erased part of `ty` where no type parameter is in scope.
@@ -257,20 +289,21 @@ impl<'run> Slots<'run> {
     fn loss_of_item(&self, ty: TypeId, scope: &TypeSubstitution<'_>) -> Option<Loss> {
         FunctionEmitter::rust_type_with_scoped_type_params(self.mir, self.context, ty, scope)
             .map_or(true, |rendered| rendered.spells_erased())
-            .then(|| {
-                erased_part(self.emitters.first()?, scope, ty, 0).or(Some(Loss::Unrendered(ty)))
-            })
+            .then(|| erased_part(self.emitters.first()?, scope, ty).or(Some(Loss::Unrendered(ty))))
             .flatten()
     }
 
     /// The erased part of a field's type, in the scope of its record.
     fn loss_of_field(&self, record: Symbol, ty: TypeId) -> Option<Loss> {
-        let scope = self
-            .record_type_params(record)
+        self.loss_of_item(ty, &TypeSubstitution::lexical(&self.record_scope(record)))
+    }
+
+    /// The names of the type parameters of a class or an interface.
+    fn record_scope(&self, record: Symbol) -> HashSet<Symbol> {
+        self.record_type_params(record)
             .iter()
             .map(|param| param.name)
-            .collect();
-        self.loss_of_item(ty, &TypeSubstitution::lexical(&scope))
+            .collect()
     }
 
     /// The type parameters of a class or an interface.
@@ -295,12 +328,7 @@ impl<'run> Slots<'run> {
         match slot {
             Slot::Local(owner, _) | Slot::Return(owner) => self.rust_in(owner, ty),
             Slot::Field(record, _) => {
-                let scope = self
-                    .record_type_params(record)
-                    .iter()
-                    .map(|param| param.name)
-                    .collect();
-                self.spelled(ty, &TypeSubstitution::lexical(&scope))
+                self.spelled(ty, &TypeSubstitution::lexical(&self.record_scope(record)))
             }
             Slot::Global(_) => self.spelled(ty, &TypeSubstitution::erased()),
         }
@@ -440,6 +468,32 @@ impl<'run> Slots<'run> {
         })
     }
 
+    /// Whether a field of a class is one the class takes from a standard class
+    /// it extends: it is placed at the class, having no declaration of its own.
+    pub(super) fn is_inherited(&self, slot: Slot) -> bool {
+        let Slot::Field(record, _) = slot else {
+            return false;
+        };
+        crate::classes::find_class(self.mir, record).is_some()
+            && self
+                .span(slot)
+                .zip(self.declaration_of(record))
+                .is_some_and(|(own, class)| own.start < own.end && own == class)
+    }
+
+    /// The type alias whose object type became the interface `record`, which
+    /// has no declaration of its own.
+    fn alias_of(&self, record: Symbol) -> Option<Span> {
+        self.krate.items.iter().find_map(|item| match item {
+            Item::TypeAlias(alias) => (alias.name == record).then_some(alias.span),
+            Item::Function(_)
+            | Item::Class(_)
+            | Item::Interface(_)
+            | Item::Const(_)
+            | Item::MutableGlobal(_) => None,
+        })
+    }
+
     /// Whether `ty` is a class or an interface of the program.
     pub(super) fn is_record(&self, ty: TypeId) -> bool {
         matches!(self.mir.types.get(ty), Some(Type::Class { name, .. })
@@ -461,10 +515,15 @@ impl<'run> Slots<'run> {
         let Slot::Field(record, _) = slot else {
             return None;
         };
-        let declared = self.declaration_of(record)?;
+        let declared = self
+            .declaration_of(record)
+            .filter(|span| span.start < span.end)
+            .or_else(|| self.alias_of(record))?;
         let own = self.span(slot)?;
-        let inside =
-            own.file == declared.file && declared.start <= own.start && own.end <= declared.end;
+        let inside = own.start < own.end
+            && own.file == declared.file
+            && declared.start <= own.start
+            && own.end <= declared.end;
         (!inside).then_some(declared)
     }
 
@@ -551,42 +610,56 @@ pub(super) fn body_span(body: MirBody<'_>) -> Option<Span> {
 }
 
 /// The first erased part of `ty` in `scope`, outermost first.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "every type without a rule of its own is searched through its children"
-)]
 fn erased_part(
     emitter: &FunctionEmitter<'_>,
     scope: &TypeSubstitution<'_>,
     ty: TypeId,
-    depth: usize,
 ) -> Option<Loss> {
+    each_erased_part(emitter, scope, ty, 0, &mut ControlFlow::Break).break_value()
+}
+
+/// Give `found` the erased parts of `ty` in `scope`, outermost first, until it
+/// stops.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every type without a rule of its own is searched through its children"
+)]
+fn each_erased_part<Stop>(
+    emitter: &FunctionEmitter<'_>,
+    scope: &TypeSubstitution<'_>,
+    ty: TypeId,
+    depth: usize,
+    found: &mut dyn FnMut(Loss) -> ControlFlow<Stop>,
+) -> ControlFlow<Stop> {
     /// Interned types are trees; the bound only guards a malformed table.
     const MAX_DEPTH: usize = 64;
     if depth > MAX_DEPTH {
-        return None;
+        return ControlFlow::Continue(());
     }
     let mir = emitter.mir;
     match emitter.erased_at(ty, scope) {
-        Err(_) => return Some(Loss::Unrendered(ty)),
+        Err(_) => return found(Loss::Unrendered(ty)),
         Ok(Some(erased)) => {
-            return Some(match erased {
-                Erased::Unknown => Loss::Opaque,
-                Erased::Parameter(name) => Loss::Parameter(name),
-                Erased::Class(name) => Loss::Class(name),
-                Erased::Never => Loss::Never,
-                Erased::TypeLevel => Loss::TypeLevel,
-                Erased::Union(_) => erased_arm(emitter, scope, ty, depth),
-            });
+            return match erased {
+                Erased::Unknown => found(Loss::Opaque),
+                Erased::Parameter(name) => found(Loss::Parameter(name)),
+                Erased::Class(name) => found(Loss::Class(name)),
+                Erased::Never => found(Loss::Never),
+                Erased::TypeLevel => found(Loss::TypeLevel),
+                Erased::Union(_) => each_erased_arm(emitter, scope, ty, depth, found),
+            };
         }
         Ok(None) => {}
     }
-    match mir.types.get(ty)? {
-        Type::PyValue => Some(Loss::Opaque),
+    let Some(spelled) = mir.types.get(ty) else {
+        return ControlFlow::Continue(());
+    };
+    let children: Vec<TypeId> = match spelled {
+        Type::PyValue => return found(Loss::Opaque),
         Type::Function(function)
             if emitter.is_erased_unknown_rest_function(function) && !function.may_throw =>
         {
-            Some(Loss::Callable(ty))
+            return found(Loss::Callable(ty));
         }
         // An argument the emitted class does not declare is not spelled.
         Type::Class { name, args } => emitter
@@ -594,25 +667,36 @@ fn erased_part(
             .type_param_elision()
             .retain_carried(*name, args.clone())
             .into_iter()
-            .find_map(|arg| erased_part(emitter, scope, arg, depth.saturating_add(1))),
-        found => found
-            .children()
-            .find_map(|child| erased_part(emitter, scope, child, depth.saturating_add(1))),
+            .collect(),
+        other => other.children().collect(),
+    };
+    for child in children {
+        each_erased_part(emitter, scope, child, depth.saturating_add(1), found)?;
     }
+    ControlFlow::Continue(())
 }
 
-/// Why the union `ty` has no enum: the first of its arms that is erased by
-/// itself, else the union.
-fn erased_arm(
+/// Why the union `ty` has no enum: those of its arms that are erased by
+/// themselves, else the union.
+fn each_erased_arm<Stop>(
     emitter: &FunctionEmitter<'_>,
     scope: &TypeSubstitution<'_>,
     ty: TypeId,
     depth: usize,
-) -> Loss {
-    let Some(Type::Union(arms)) = emitter.mir.types.get(ty) else {
-        return Loss::Union(ty);
-    };
-    arms.iter()
-        .find_map(|arm| erased_part(emitter, scope, *arm, depth.saturating_add(1)))
-        .unwrap_or(Loss::Union(ty))
+    found: &mut dyn FnMut(Loss) -> ControlFlow<Stop>,
+) -> ControlFlow<Stop> {
+    let mut by_an_arm = false;
+    if let Some(Type::Union(arms)) = emitter.mir.types.get(ty) {
+        for arm in arms {
+            each_erased_part(emitter, scope, *arm, depth.saturating_add(1), &mut |loss| {
+                by_an_arm = true;
+                found(loss)
+            })?;
+        }
+    }
+    if by_an_arm {
+        ControlFlow::Continue(())
+    } else {
+        found(Loss::Union(ty))
+    }
 }

@@ -9,7 +9,7 @@ use smelt_mir::{
     Statement, Terminator,
 };
 
-use super::records::{Declared, Records};
+use super::records::{Declared, Named, Records};
 use super::slot::{Loss, Slot, Slots, body_span};
 use super::{LossStage, Origin};
 use crate::emitter::call_attribution::{CauseStage, variant_name};
@@ -30,7 +30,7 @@ enum Definition<'mir> {
 
 /// What an erased place comes from.
 #[derive(Clone)]
-enum Expansion {
+pub(super) enum Expansion {
     /// The type is lost here.
     Lost(usize),
     /// It was lost before, at the first of these that leads to an origin.
@@ -333,7 +333,7 @@ impl<'run> Walk<'run> {
     }
 
     /// The erased places a read of `place` reads.
-    fn sources_of_place(&self, owner: BodyOwner, place: &Place) -> Vec<Slot> {
+    pub(super) fn sources_of_place(&self, owner: BodyOwner, place: &Place) -> Vec<Slot> {
         let read = match place {
             Place::Local(local) => vec![Slot::Local(owner, *local)],
             Place::Field { base, field } => self
@@ -519,6 +519,16 @@ impl<'run> Walk<'run> {
         expansion
     }
 
+    /// What every erased part of the type of `slot` comes from.
+    pub(super) fn expand_every_part(&mut self, slot: Slot) -> Vec<Expansion> {
+        let losses = self.slots.losses(slot);
+        let mut found = vec![self.expand(slot)];
+        for loss in losses.into_iter().skip(1) {
+            found.push(self.expand_part(slot, loss));
+        }
+        found
+    }
+
     /// What the erased part `loss` of the type of `slot` comes from.
     fn expand_part(&mut self, slot: Slot, loss: Loss) -> Expansion {
         match loss {
@@ -694,10 +704,32 @@ impl<'run> Walk<'run> {
                     let result = Slot::Return(BodyOwner::Function(*initializer));
                     sources.extend(self.erased([result]));
                 }
-                let otherwise = self.unexplained(slot, "a declaration without a recorded decision");
+                let otherwise = self.lost_at_declaration(slot, annotation.is_some());
                 Self::from_or(sources, otherwise)
             }
         }
+    }
+
+    /// The origin of an erased field or module variable no decision is recorded
+    /// for and nothing erased is stored in.
+    fn lost_at_declaration(&mut self, slot: Slot, annotated: bool) -> usize {
+        if annotated {
+            return self.unexplained(slot, "a declaration without a recorded decision");
+        }
+        let (stage, reason, rule) = if self.slots.is_inherited(slot) {
+            (
+                LossStage::Source,
+                ErasureReason::SourceUnknown,
+                "a member a standard class declares unknown",
+            )
+        } else {
+            (
+                LossStage::Frontend,
+                ErasureReason::MissingAnnotation,
+                "a member of a type Smelt made for an object without a declared one",
+            )
+        };
+        self.lost_here(slot, stage, reason, rule)
     }
 
     /// The erased places stored in `slot`.
@@ -983,11 +1015,18 @@ impl<'run> Walk<'run> {
                 ErasureReason::DynamicOperator,
                 "a cast to a type that is erased".to_owned(),
             ),
-            Rvalue::Use(_)
-            | Rvalue::Closure { .. }
-            | Rvalue::ClosureCall { .. }
+            // What it reads is not erased, or the search had gone on there.
+            Rvalue::Use(_) => (
+                ErasureReason::DynamicOperator,
+                "a typed value is kept at an erased type".to_owned(),
+            ),
+            Rvalue::ClosureCall { .. }
             | Rvalue::ClosureCallSpread { .. }
-            | Rvalue::ClosureCallRest { .. }
+            | Rvalue::ClosureCallRest { .. } => (
+                ErasureReason::DynamicOperator,
+                "the result of a typed callable is kept at an erased type".to_owned(),
+            ),
+            Rvalue::Closure { .. }
             | Rvalue::UnionMethod { .. }
             | Rvalue::BoundMethod { .. }
             | Rvalue::OptionalMethod { .. } => {
@@ -1085,6 +1124,10 @@ impl<'run> Walk<'run> {
                 ErasureReason::MissingAnnotation,
                 "a parameter without a declared type",
             ),
+            Slot::Local(..) if !self.records.is_typed(span) => (
+                ErasureReason::MissingAnnotation,
+                "a parameter typed by its default alone",
+            ),
             Slot::Local(..) | Slot::Field(..) | Slot::Global(_) => return None,
         };
         Some(self.lost_here(slot, LossStage::Frontend, reason, rule))
@@ -1111,6 +1154,30 @@ impl<'run> Walk<'run> {
         }
         let otherwise = self.lost_at_signature(owner, slot, "a result");
         Self::from_or(sources, otherwise)
+    }
+
+    /// The type the source declares for `slot`, as it is written; `None` for a
+    /// place the source gives no type.
+    pub(super) fn declared_text(&self, slot: Slot) -> Option<String> {
+        let annotation = match slot {
+            Slot::Return(owner) => self
+                .return_annotation(owner)
+                .filter(|range| self.records.is_annotated(*range)),
+            Slot::Local(owner, local) if self.slots.is_param(owner, local) => {
+                let span = self.slots.span(slot)?;
+                self.records
+                    .parameter_rest(span)
+                    .or_else(|| self.records.annotated_part(span))
+            }
+            Slot::Local(owner, local) => {
+                let decl = self.slots.mir.body(owner)?.local_decl(local)?;
+                matches!(decl.kind, LocalKind::UserBinding(_))
+                    .then(|| self.records.annotation(decl.span))
+                    .flatten()
+            }
+            Slot::Field(..) | Slot::Global(_) => self.records.annotation(self.slots.span(slot)?),
+        };
+        self.records.spelled(annotation?)
     }
 
     /// Where the return annotation of a body is.
@@ -1160,16 +1227,25 @@ impl<'run> Walk<'run> {
 
     /// A type the backend has no typed spelling for.
     fn lost_type(&mut self, slot: Slot, loss: Loss) -> usize {
+        let mut declared = None;
         let types = self.slots.mir;
         let (rule, subject) = match loss {
             Loss::Union(ty) => (
                 "a union without an enum of its own".to_owned(),
                 smelt_mir::type_display(types, ty),
             ),
-            Loss::Class(name) => (
-                "a class nothing declares".to_owned(),
-                self.slots.symbol(name),
-            ),
+            Loss::Class(name) => {
+                let subject = self.slots.symbol(name);
+                let rule = match self.records.named(&subject) {
+                    Named::Declared(place) => {
+                        declared = Some(place);
+                        "a type a source declares and the program does not have"
+                    }
+                    Named::Imported => "a type imported from a package that is not evaluated",
+                    Named::Ambient => "a class nothing declares",
+                };
+                (rule.to_owned(), subject)
+            }
             Loss::Parameter(name) => (
                 "a type parameter of no declaration in scope".to_owned(),
                 self.slots.symbol(name),
@@ -1186,7 +1262,7 @@ impl<'run> Walk<'run> {
             }
         };
         let (_, owner) = self.slots.name(slot);
-        let span = self.slots.span(slot);
+        let span = declared.or_else(|| self.slots.span(slot));
         let reason = loss.reason().unwrap_or(ErasureReason::Unclassified);
         self.intern(
             OriginKey::Type(loss),

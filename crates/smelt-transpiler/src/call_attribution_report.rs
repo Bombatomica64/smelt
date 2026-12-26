@@ -392,19 +392,21 @@ fn reconcile(
 /// The names and origins of a crate's files, by the path MIR records.
 pub(crate) struct Files(BTreeMap<String, (String, Origin)>);
 
+/// The name of a file of one of `packages`: its package's and its path inside
+/// it. A package may live outside the manifest's directory, where a relative
+/// path would name this machine's folders.
+pub(crate) fn package_path(path: &Path, packages: &[ResolvedPackage]) -> Option<String> {
+    let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    packages.iter().find_map(|package| {
+        let inside = canonical.strip_prefix(&package.root).ok()?;
+        Some(format!("{}/{}", package.name, display_relative(inside)))
+    })
+}
+
 impl Files {
     /// Every file `lowered` was lowered from.
     pub(crate) fn of(lowered: &LoweredCrate, base: &Path, packages: &[ResolvedPackage]) -> Self {
-        // A package may live outside the manifest's directory, where a relative
-        // path would name this machine's folders: its files are named by the
-        // package.
-        let name_inside = |path: &Path| {
-            let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-            packages.iter().find_map(|package| {
-                let inside = canonical.strip_prefix(&package.root).ok()?;
-                Some(format!("{}/{}", package.name, display_relative(inside)))
-            })
-        };
+        let name_inside = |path: &Path| package_path(path, packages);
         let modules = lowered
             .krate
             .modules

@@ -322,6 +322,11 @@ pub enum Command {
         /// rank the causes. Lowers manifests and source files.
         #[arg(long, conflicts_with_all = ["baseline", "call_attribution"])]
         erasure_origins: bool,
+
+        /// Compare the erasure origins with an earlier run: the JSON of
+        /// `--erasure-origins`, or a typedness sidecar, which has totals only.
+        #[arg(long, value_name = "JSON", requires = "erasure_origins")]
+        against: Option<String>,
     },
 
     /// Classify list-typed MIR locals as escaping, aliased, or frame-local

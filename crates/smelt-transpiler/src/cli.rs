@@ -123,6 +123,7 @@ pub fn run() -> CliResult<()> {
             call_attribution,
             function,
             erasure_origins,
+            against,
         } => {
             let input_paths = paths.iter().map(PathBuf::from).collect::<Vec<_>>();
             if erasure_origins {
@@ -132,6 +133,7 @@ pub fn run() -> CliResult<()> {
                         defines: &define.values,
                         format,
                         groups: &group.groups,
+                        against: against.as_deref().map(Path::new),
                     },
                 )?;
                 write_report(output.as_deref(), &origins)?;
