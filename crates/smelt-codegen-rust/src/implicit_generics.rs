@@ -204,8 +204,11 @@ fn passes_through(mir: &Mir, function: &MirFunction, param: LocalId, param_ty: T
     let whole = |operand: &Operand| matches!(operand, Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) if *local == param);
     // The only value of the type parameter is the argument itself, which is
     // what the caller passed.
-    let inspected =
-        crate::generic_inspection::InspectedBody::of(&locals, &function.blocks, &|| false);
+    let inspected = crate::generic_inspection::InspectedBody::of(
+        &locals,
+        &function.blocks,
+        &crate::missing_elements::HeldMissing::default,
+    );
     for block in &function.blocks {
         for statement in &block.statements {
             match statement {

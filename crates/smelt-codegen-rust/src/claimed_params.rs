@@ -14,8 +14,12 @@
 //! What is claimed is read from the bodies and the calls between them, before
 //! anything is decided; whether the callee is erased is the decision's part
 //! (`crate::emitter`, `generic_decision`).
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "crate-visible items are shared with the emitter"
+)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeArgumentValue, TypeArguments, TypeId};
 use smelt_mir::{
@@ -41,9 +45,9 @@ pub(crate) struct ClaimedResult {
 
 /// For each function, the calls whose result may only be claimed to be of one
 /// of its type parameters.
-pub(crate) fn claimed_results(mir: &Mir) -> HashMap<FuncId, Vec<ClaimedResult>> {
+pub(crate) fn claimed_results(mir: &Mir) -> BTreeMap<FuncId, Vec<ClaimedResult>> {
     let mut claimed: HashSet<(FuncId, Symbol)> = HashSet::new();
-    let mut results: HashMap<FuncId, Vec<ClaimedResult>> = HashMap::new();
+    let mut results: BTreeMap<FuncId, Vec<ClaimedResult>> = BTreeMap::new();
     for function in &mir.functions {
         for param in &function.type_params {
             if bodies(mir, function).any(|body| claims(mir, function, body, param.name)) {
@@ -107,7 +111,7 @@ fn claims(mir: &Mir, function: &MirFunction, body: MirBody<'_>, param: Symbol) -
     body.blocks.iter().any(|block| {
         let returned = match &block.terminator {
             Some(Terminator::Return(value)) if matches!(body.owner, BodyOwner::Function(_)) => {
-                slots.claimed_at(function.return_ty, slots.read(value).as_slice())
+                slots.claimed_at(function.return_ty, &slots.types_read([value]))
             }
             _ => false,
         };
@@ -144,14 +148,21 @@ impl Slots<'_> {
     /// Whether `value` claims to be of the parameter in a slot of type `slot`.
     fn filled_by(&self, slot: TypeId, value: &Rvalue) -> bool {
         let mut read = Vec::new();
-        value.reads(|operand| read.extend(self.read(operand)));
+        value.reads(|operand| read.extend(self.types_read([operand])));
         self.claimed_at(slot, &read)
     }
 
-    /// The type of the local `operand` reads, `None` for a constant or a
-    /// global. An absent value is no read: it claims nothing.
-    fn read(&self, operand: &Operand) -> Option<Option<TypeId>> {
-        (!is_absent_constant(operand)).then(|| base_local(operand).and_then(|local| self.ty(local)))
+    /// The type of the local each of `operands` reads, `None` for a constant
+    /// or a global. An absent value is no read: it claims nothing.
+    fn types_read<'o>(
+        &self,
+        operands: impl IntoIterator<Item = &'o Operand>,
+    ) -> Vec<Option<TypeId>> {
+        operands
+            .into_iter()
+            .filter(|operand| !is_absent_constant(operand))
+            .map(|operand| base_local(operand).and_then(|local| self.ty(local)))
+            .collect()
     }
 
     /// Whether a slot of type `slot` holds the parameter while nothing `read`
@@ -199,7 +210,7 @@ fn results_taken(mir: &Mir, function: &MirFunction, body: MirBody<'_>) -> Vec<Cl
         let dest_ty = body.locals.get(dest.index()).map(|decl| decl.ty);
         let answered = args
             .iter()
-            .filter_map(|arg| base_local(arg))
+            .filter_map(base_local)
             .filter_map(|local| body.locals.get(local.index()))
             .any(|decl| answers_erased(mir, decl.ty));
         if !answered {

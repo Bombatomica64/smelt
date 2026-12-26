@@ -22,3 +22,7 @@ dynamic false true true
 7 a 7 7
 x 2
 1 none
+s1 t 6 4
+y:2 4:2
+[ null, undefined, 1 ] [ null, undefined, 3 ] [ [ 'a', null ], undefined, 2 ] [ [ 'a', null ], undefined, 3 ]
+[ 'b', undefined, 1 ] [ 'b', undefined, 3 ] [ [], undefined, 2 ] [ [], undefined, 3 ]

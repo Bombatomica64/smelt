@@ -421,16 +421,22 @@ fn a_function_is_generic_as_its_proof_says() {
             .unwrap_or_default();
     let mut answers = HashSet::new();
     let mut wrong = Vec::new();
-    for case in cases["cases"].as_array().into_iter().flatten() {
+    for case in cases
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let field = |name: &str| case.get(name).unwrap_or(&serde_json::Value::Null);
         let mut program = "let size = 0;\nconst kept: unknown[][] = [];\n".to_owned();
-        for (name, steps) in case["does"].as_object().into_iter().flatten() {
+        for (name, steps) in field("does").as_object().into_iter().flatten() {
             program.push_str(&case_function(name, steps));
         }
-        let asked = format!("{}<T>", case["ask"].as_str().unwrap_or_default());
+        let asked = format!("{}<T>", field("ask").as_str().unwrap_or_default());
         let generic = Decided::of(&program).generics().contains(&asked);
         let answer = if generic { "generic" } else { "erased" };
-        if case["answer"] != answer {
-            wrong.push(format!("{}: {answer}\n{program}", case["name"]));
+        if *field("answer") != answer {
+            wrong.push(format!("{}: {answer}\n{program}", field("name")));
         }
         answers.insert(answer);
     }

@@ -1174,7 +1174,7 @@ impl FunctionEmitter<'_> {
             RustExpr::atom(format!(
                 "{class_name}::{method_name}{turbofish}({arg_values})",
                 turbofish =
-                    self.call_turbofish(function, self.call_monomorphization(call)?.as_ref())?
+                    self.call_turbofish(call, self.call_monomorphization(call)?.as_ref())?
             )),
             self.call_is_throwing(function),
         ))
@@ -1234,7 +1234,7 @@ impl FunctionEmitter<'_> {
             }
         }
         let arg_values = rendered_args.join(", ");
-        let turbofish = self.call_turbofish(function, monomorphization.as_ref())?;
+        let turbofish = self.call_turbofish(call, monomorphization.as_ref())?;
         Ok(RenderedCall::propagating_if(
             RustExpr::chain(format!("{rust_function_name}{turbofish}({arg_values})")),
             self.call_is_throwing(function),

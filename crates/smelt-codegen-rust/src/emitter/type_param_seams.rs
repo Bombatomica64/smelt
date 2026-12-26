@@ -365,9 +365,10 @@ impl BodyFacts {
             terminator,
             Terminator::Switch { .. } | Terminator::Match { .. }
         );
-        let args: &[Operand] = match terminator {
-            Terminator::Call { args, .. } => args,
-            _ => &[],
+        let args: &[Operand] = if let Terminator::Call { args, .. } = terminator {
+            args
+        } else {
+            &[]
         };
         terminator.reads(|operand| {
             if let Some(local) = operand.local() {
@@ -409,6 +410,10 @@ impl BodyFacts {
 /// Whether `value` only copies or measures the containers it reads, or tests
 /// their presence or identity, which a copy with the same identity answers the
 /// same.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "an operation that is not here may keep or change what it reads"
+)]
 fn only_copies(value: &Rvalue) -> bool {
     reads_in_place(value)
         || smelt_mir::rvalue_mints_fresh_list(value)
@@ -508,7 +513,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
         for (block, content) in self.emitter.function.blocks.iter().enumerate() {
             let mut at = Site {
                 types: self.types,
-                site: UseSite {
+                place: UseSite {
                     owner: self.owner,
                     block,
                     statement: None,
@@ -517,7 +522,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
                 found,
             };
             for (index, statement) in content.statements.iter().enumerate() {
-                at.site.statement = Some(index);
+                at.place.statement = Some(index);
                 match statement {
                     Statement::Assign { dest, value } => self.assigned(*dest, value, &mut at),
                     Statement::AssignPlace { place, value } => {
@@ -526,7 +531,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
                     Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => {}
                 }
             }
-            at.site.statement = None;
+            at.place.statement = None;
             match &content.terminator {
                 Some(Terminator::Return(operand))
                     if matches!(self.owner, BodyOwner::Function(_)) =>
@@ -795,7 +800,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
                 let given = if position == 0 {
                     element
                 } else {
-                    Some(all).filter(|_| self.types.is_list(*param))
+                    self.types.is_list(*param).then_some(all)
                 };
                 if let Some(source) = given {
                     self.handed_over(source, *param, at);
@@ -1000,6 +1005,10 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
 }
 
 /// The type an argument is converted to, spelled in the caller's scope.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other kind passes the argument at a type of the callee's, or as it is"
+)]
 const fn caller_side_slot(kind: &StaticArgumentKind) -> Option<TypeId> {
     match kind {
         StaticArgumentKind::AtType(slot)
@@ -1041,7 +1050,7 @@ struct Site<'a> {
     /// What the function's types say.
     types: &'a SeamTypes<'a>,
     /// Where it is; the operand is filled in for each entry.
-    site: UseSite,
+    place: UseSite,
     /// The entries found so far.
     found: &'a mut Vec<TypeParamUse>,
 }
@@ -1092,7 +1101,7 @@ impl Site<'_> {
     ) {
         let site = UseSite {
             operand,
-            ..self.site
+            ..self.place
         };
         self.found.extend(
             self.types

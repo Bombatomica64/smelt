@@ -111,3 +111,23 @@ console.log(pick<number>(undefined, "x"), pick(2, "x"));
 interface Slot<T> { v?: T; }
 function label<T>(slot: Slot<T>): string { return `${slot.v ?? "none"}`; }
 console.log(label({ v: 1 }), label<number>({}));
+
+// A callback that is one arm of a union with `T`, and a call that pins nothing.
+function applied<A>(x: A, step: A | ((a: A) => string)): A | string {
+  return typeof step === "function" ? (step as any)(x) : step;
+}
+console.log(applied("s", (a) => a + 1), applied<string>("s", "t"), applied(3, (n) => String(n * 2)), applied(3, 4));
+function wrapped<T, U, V>(value: T, wrapper: (value: T, ...args: U[]) => V): (...args: U[]) => V {
+  return function (...args: any[]): any { return (wrapper as any)(value, ...args); };
+}
+function twice<Q>(value: Q): string { return wrapped(value, (head: Q, ...rest: number[]) => `${String(head)}:${rest.length}`)(1, 2); }
+console.log(twice("y"), twice(4));
+
+// Which absent value a `T` holds, told to a function whose call pins nothing.
+function spaced<T>(value: T, count: number): (T | number | undefined)[] { return [value, undefined, count]; }
+function again<Q>(value: Q): (Q | number | undefined)[] { return spaced(value, 3); }
+function told(one: string | null, many: (string | null)[]): void {
+  console.log(spaced(one, 1), again(one), spaced(many, 2), again(many));
+}
+told(null, ["a", null]);
+told("b", []);

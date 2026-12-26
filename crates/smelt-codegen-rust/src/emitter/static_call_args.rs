@@ -300,8 +300,13 @@ impl FunctionEmitter<'_> {
             {
                 return Ok(StaticArgumentKind::AtType(bound));
             }
+            // The caller's own type parameter is a type here like any other.
+            let is_a_type =
+                !crate::generic_bindings::actual_type_is_erased(self.mir, source_ty, self)
+                    || matches!(self.mir.types.get(source_ty), Some(Type::TypeParam { name: own })
+                        if self.current_function_type_params().contains(own));
             let pins_a_type = callee_bindings.is_none()
-                && !crate::generic_bindings::actual_type_is_erased(self.mir, source_ty, self)
+                && is_a_type
                 && !self.argument_binds_alone(function, index, *name)?;
             return Ok(if pins_a_type {
                 StaticArgumentKind::Erased
@@ -596,9 +601,9 @@ impl FunctionEmitter<'_> {
                 }
             }
             StaticArgumentKind::ErasedCopy { source_ty } => {
-                let place = arg
-                    .place()
-                    .ok_or_else(|| EmitError::new("an argument copied into the erased value is not a place"))?;
+                let place = arg.place().ok_or_else(|| {
+                    EmitError::new("an argument copied into the erased value is not a place")
+                })?;
                 self.erased_argument_expr(place, *source_ty)?
             }
             // A record target the function's own `name`/`length` can fill is

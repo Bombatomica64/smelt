@@ -81,6 +81,7 @@ impl GenericDecision {
                 let name = |symbol| mir.symbols.get(symbol).unwrap_or("<anonymous>");
                 #[expect(
                     clippy::print_stderr,
+                    clippy::use_debug,
                     reason = "SMELT_GENERIC_DECISION_TRACE is an opt-in developer trace"
                 )]
                 {
@@ -367,7 +368,7 @@ struct DecisionGraph {
     forwards: HashMap<FuncId, Vec<Forward>>,
     /// The calls of each function whose result is only claimed to be of one of
     /// its parameters.
-    claimed: HashMap<FuncId, Vec<ClaimedResult>>,
+    claimed: BTreeMap<FuncId, Vec<ClaimedResult>>,
 }
 
 impl DecisionGraph {

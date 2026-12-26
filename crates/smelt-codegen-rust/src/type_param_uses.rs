@@ -40,6 +40,7 @@ use smelt_mir::{
 use crate::generic_bindings::type_param_occurs;
 use crate::generic_inspection::{self, InspectedBody, operand_is_bare_type_param};
 use crate::generic_lifting::{self, is_absent_constant};
+use crate::missing_elements::HeldMissing;
 
 /// Why a use of a type parameter needs more than an opaque value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -145,9 +146,9 @@ impl TypeParamUses {
         function: FuncId,
         found: impl IntoIterator<Item = TypeParamUse>,
     ) {
-        let mut found = found.into_iter().peekable();
-        if found.peek().is_some() {
-            self.by_function.entry(function).or_default().extend(found);
+        let mut uses = found.into_iter().peekable();
+        if uses.peek().is_some() {
+            self.by_function.entry(function).or_default().extend(uses);
         }
     }
 
@@ -176,7 +177,7 @@ pub(crate) fn inspections(
     mir: &Mir,
     function: &MirFunction,
     param: Symbol,
-    missing: &dyn Fn() -> bool,
+    missing: &dyn Fn() -> HeldMissing,
 ) -> Vec<TypeParamUse> {
     let is_date = crate::bound_traits::type_param_is_date_bounded(mir, function, param);
     let mut found = Vec::new();
@@ -435,11 +436,13 @@ impl BodyWalk<'_> {
                     .is_some_and(|local| self.absent.contains(&local))
         };
         let never_nullish = |operand: &Operand| {
-            self.payload(operand).is_some_and(|kind| match kind {
-                Type::Union(arms) => arms
-                    .iter()
-                    .all(|arm| self.mir.types.get(*arm).is_some_and(is_never_nullish)),
-                other => is_never_nullish(other),
+            self.payload(operand).is_some_and(|kind| {
+                if let Type::Union(arms) = kind {
+                    arms.iter()
+                        .all(|arm| self.mir.types.get(*arm).is_some_and(is_never_nullish))
+                } else {
+                    is_never_nullish(kind)
+                }
             })
         };
         generic_inspection::is_equality(*op)
@@ -532,6 +535,10 @@ impl BodyWalk<'_> {
 
     /// Whether `value` calls a function whose argument list is the parameter
     /// with anything but a value of it.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "these are the calls of a function value"
+    )]
     fn fills_argument_list(&self, value: &Rvalue) -> Found {
         let (callee, list) = match value {
             Rvalue::ClosureCall { callee, args } => (callee, args.last()),
@@ -583,7 +590,14 @@ impl BodyWalk<'_> {
             self.param,
             &self.inspected,
         ) {
-            return None;
+            // Asked of an empty slot, it is about the `undefined` that a slot
+            // of a typed list cannot hold.
+            return (self.inspected.missing)().gap.then(|| {
+                (
+                    UseReason::Inspected,
+                    Self::first_read(value, |arg| self.mentions(arg)),
+                )
+            });
         }
         self.operates_on(statement, value)
             .or_else(|| self.leaks(statement, value))
@@ -650,11 +664,12 @@ impl BodyWalk<'_> {
         }
         // A member read or call through the parameter's bound dispatches
         // through its generated trait; only its arguments can inspect.
-        let through_bound = match value {
-            Rvalue::BoundMethod { receiver, .. } | Rvalue::BoundField { receiver, .. } => {
-                Some(receiver)
-            }
-            _ => None,
+        let through_bound = if let Rvalue::BoundMethod { receiver, .. }
+        | Rvalue::BoundField { receiver, .. } = value
+        {
+            Some(receiver)
+        } else {
+            None
         };
         let read = Self::first_read(value, |operand| {
             !through_bound.is_some_and(|receiver| std::ptr::eq(receiver, operand))
@@ -778,7 +793,7 @@ impl BodyWalk<'_> {
             Some(Type::Union(arms)) => arms.clone(),
             _ => vec![of],
         };
-        let slot_arms = self.local_ty(slot).map(arms).unwrap_or_default();
+        let slot_arms = self.local_ty(slot).map_or_default(arms);
         arms(ty).iter().all(|arm| slot_arms.contains(arm))
             || matches!(self.mir.types.get(ty), Some(Type::Class { name, args })
                 if args.is_empty() && crate::classes::find_class(self.mir, *name).is_some())
@@ -788,6 +803,10 @@ impl BodyWalk<'_> {
     /// container that does: a fixed slot of a tuple, the keys of a record, its
     /// length changed. A map is asked by a key of the type it has: one keyed by
     /// the parameter carries the equality ([`UseReason::MapKey`]).
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "an operation that is not here may read into what the container holds"
+    )]
     fn reads_only_the_container(&self, value: &Rvalue) -> bool {
         match value {
             Rvalue::TupleIndex { .. }
@@ -858,6 +877,10 @@ const fn is_scalar(kind: &Type) -> bool {
 }
 
 /// The date `value` reads or sets, for an operation of a `Date`.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every other operation is none of a date"
+)]
 const fn date_read(value: &Rvalue) -> Option<&Operand> {
     match value {
         Rvalue::PrimitiveCast { operand: date, .. }

@@ -69,7 +69,7 @@ use smelt_mir::{
     Statement, Terminator,
 };
 
-use crate::id_index;
+use crate::{id_index, missing_elements::HeldMissing};
 
 /// The type an inspected `operand` is read at: a whole local's, or a record's
 /// property at the record's own type arguments (`o.v` with `o: Two<T>` and
@@ -278,8 +278,9 @@ pub(crate) struct InspectedBody<'fact> {
     /// The temporaries that only hold an absent value ([`absent_only_locals`]).
     absent: HashMap<LocalId, Absent>,
     /// Whether the function may hold a missing value of a type parameter
-    /// ([`crate::missing_elements`]). A typed one has no text to give.
-    missing: &'fact dyn Fn() -> bool,
+    /// ([`crate::missing_elements`]). A typed one has no text to give, and one
+    /// in an empty slot is not `undefined`.
+    pub(crate) missing: &'fact dyn Fn() -> HeldMissing,
 }
 
 impl<'fact> InspectedBody<'fact> {
@@ -288,7 +289,7 @@ impl<'fact> InspectedBody<'fact> {
     pub(crate) fn of(
         locals: &[LocalDecl],
         blocks: &[BasicBlock],
-        missing: &'fact dyn Fn() -> bool,
+        missing: &'fact dyn Fn() -> HeldMissing,
     ) -> Self {
         Self {
             absent: absent_only_locals(locals, blocks),
@@ -330,7 +331,10 @@ pub(crate) fn is_scalar_inspection(
         let is_text = |operand: &Operand| operand_is_text(mir, locals, operand);
         if *op == BinOp::Add {
             let part = |operand: &Operand| is_text(operand) || bare(operand);
-            return (is_text(lhs) || is_text(rhs)) && part(lhs) && part(rhs) && !(body.missing)();
+            return (is_text(lhs) || is_text(rhs))
+                && part(lhs)
+                && part(rhs)
+                && !(body.missing)().any;
         }
         return is_equality(*op)
             && ((bare(lhs) && operand_absence(rhs, absent_locals).is_some())
@@ -358,7 +362,7 @@ pub(crate) fn is_scalar_inspection(
         operand,
     } = rvalue
     {
-        return bare(operand) && !(body.missing)();
+        return bare(operand) && !(body.missing)().any;
     }
     if let Rvalue::PrimitiveCast {
         op: PrimitiveCastOp::ToBool,

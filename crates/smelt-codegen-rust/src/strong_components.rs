@@ -26,7 +26,13 @@ pub(crate) fn strong_components<N: Copy + Eq + Hash>(
         if index_of.contains_key(&root) {
             continue;
         }
-        let mut frames = vec![Frame::enter(root, &successors, &mut index_of, &mut low, &mut stack)];
+        let mut frames = vec![Frame::enter(
+            root,
+            &successors,
+            &mut index_of,
+            &mut low,
+            &mut stack,
+        )];
         while let Some(frame) = frames.last_mut() {
             let node = frame.node;
             if let Some(next) = frame.pending.next() {
@@ -114,9 +120,10 @@ mod tests {
             _ => Vec::new(),
         };
         let found = strong_components(0..5, edges);
-        assert_eq!(found[&0], found[&1]);
-        assert_eq!(found[&1], found[&2]);
-        assert!(found[&4] < found[&3]);
-        assert!(found[&3] < found[&0]);
+        let number = |node: u32| found.get(&node).copied();
+        assert_eq!(number(0), number(1));
+        assert_eq!(number(1), number(2));
+        assert!(number(4) < number(3) && number(4).is_some());
+        assert!(number(3) < number(0));
     }
 }

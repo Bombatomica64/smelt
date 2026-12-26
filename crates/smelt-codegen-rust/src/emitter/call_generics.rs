@@ -658,6 +658,35 @@ impl FunctionEmitter<'_> {
         Ok(!self.renders_param(returned, name, (&generics, &others))?)
     }
 
+    /// The type `call` gives each type parameter of its callee, in the order
+    /// they are declared: what it pins, or where it pins nothing the type of the
+    /// argument that alone decides it ([`Self::argument_binds_alone`]).
+    pub(super) fn given_types(
+        &self,
+        call: StaticCall<'_>,
+        pinned: Option<&CallMonomorphization>,
+    ) -> Result<Vec<Option<TypeId>>, EmitError> {
+        let function = call.function;
+        let mut given = CallMonomorphization::given(pinned, function);
+        if pinned.is_some() {
+            return Ok(given);
+        }
+        for (index, (param, arg)) in function.params.iter().zip(call.args).enumerate() {
+            let slot_ty = self.function_local_decl(function, *param)?.ty;
+            if let Some(Type::TypeParam { name }) = self.mir.types.get(slot_ty)
+                && let Some(position) = function
+                    .type_params
+                    .iter()
+                    .position(|own| own.name == *name)
+                && let Some(slot) = given.get_mut(position)
+                && self.argument_binds_alone(function, index, *name)?
+            {
+                *slot = Some(self.operand_ty(arg)?);
+            }
+        }
+        Ok(given)
+    }
+
     /// Whether a callee emitting `generics` spells `name` where it renders
     /// `ty`; `others` is `generics` without it.
     fn renders_param(
@@ -1690,10 +1719,11 @@ impl FunctionEmitter<'_> {
     /// for any other call.
     pub(super) fn call_turbofish(
         &self,
-        function: &MirFunction,
+        call: StaticCall<'_>,
         monomorphization: Option<&CallMonomorphization>,
     ) -> Result<String, EmitError> {
-        let given = CallMonomorphization::given(monomorphization, function);
+        let function = call.function;
+        let given = self.given_types(call, monomorphization)?;
         let absences = self.absence_arguments(function, &given)?;
         if absences.is_empty() {
             if monomorphization.is_none() {
