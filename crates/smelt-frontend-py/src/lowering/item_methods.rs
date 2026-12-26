@@ -69,7 +69,7 @@ impl ModuleBuilder<'_> {
             return Ok(false);
         }
         let mut stored = value.clone();
-        if !runs_nothing(value) && !(runs_nothing(&sub.value) && runs_nothing(&sub.slice)) {
+        if !(runs_nothing(value) || runs_nothing(&sub.value) && runs_nothing(&sub.slice)) {
             self.hold_value(&mut stored, block, body)?;
         }
         let call = self.expression(&method_call_expr(&sub.value, "__setitem__", vec![Expr::clone(&sub.slice), stored], sub.range), body)?;

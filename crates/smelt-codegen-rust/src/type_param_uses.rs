@@ -218,7 +218,7 @@ pub(crate) fn inspections(
 pub(crate) fn for_each_body_of(
     mir: &Mir,
     function: &MirFunction,
-    mut visit: impl FnMut(&[smelt_mir::LocalDecl], &[BasicBlock], TypeId),
+    mut visit: impl FnMut(&[LocalDecl], &[BasicBlock], TypeId),
 ) {
     visit(&function.locals, &function.blocks, function.return_ty);
     let mut seen = HashSet::new();

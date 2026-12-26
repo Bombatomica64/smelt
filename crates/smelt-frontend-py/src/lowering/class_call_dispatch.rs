@@ -188,22 +188,22 @@ impl ModuleBuilder<'_> {
     fn at_arguments_of(&mut self, class_ty: TypeId, giver: &str, function: &StmtFunctionDef) -> StmtFunctionDef {
         let copy = function.clone();
         let above = self.intern_name(bare_class_name(giver));
-        let given = self.arguments_at(class_ty, above).unwrap_or_default();
+        let arguments = self.arguments_at(class_ty, above).unwrap_or_default();
         let params = self.class_params(above);
-        let mut names = Vec::new();
-        for (param, argument) in params.into_iter().zip(given) {
+        let mut fixed = Vec::new();
+        for (param, argument) in params.into_iter().zip(arguments) {
             let is_itself = matches!(self.ctx.krate.types.get(argument), Some(Type::TypeParam { name }) if *name == param);
             if let Some(spelled) = self.ctx.krate.symbols.get(param).filter(|_| !is_itself) {
-                names.push((spelled.to_owned(), self.type_named(argument)));
+                fixed.push((spelled.to_owned(), self.type_named(argument)));
             }
         }
-        if !names.is_empty() {
-            let types = names.iter().map(|(param, ty)| (param.as_str(), ty.clone())).collect();
-            let named = InstanceNames { function: function.name.as_str(), spec: None, pack: Vec::new(), types, packed: HashSet::new(), range: function.range };
+        if !fixed.is_empty() {
+            let types = fixed.iter().map(|(param, ty)| (param.as_str(), ty.clone())).collect();
+            let substituted = InstanceNames { function: function.name.as_str(), spec: None, pack: Vec::new(), types, packed: HashSet::new(), range: function.range };
             let mut stmt = Stmt::FunctionDef(copy);
             // `-> "Seq[T]"` names the parameter too.
             ruff_python_ast::visitor::transformer::Transformer::visit_stmt(&QuotedAnnotations, &mut stmt);
-            ruff_python_ast::visitor::transformer::Transformer::visit_stmt(&named, &mut stmt);
+            ruff_python_ast::visitor::transformer::Transformer::visit_stmt(&substituted, &mut stmt);
             return stmt.function_def_stmt().unwrap_or_else(|| function.clone());
         }
         copy

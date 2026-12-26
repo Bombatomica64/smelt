@@ -32,10 +32,10 @@ fn polymorphic_protocol(class: &StmtClassDef, vars: &HashSet<String>) -> Option<
     own.extend(vars.iter().filter(|var| !params.contains(var)).cloned());
     let written = &method.parameters;
     let is_positional = written.vararg.is_none() && written.kwarg.is_none() && written.kwonlyargs.is_empty() && written.iter_non_variadic_params().all(|param| param.default.is_none());
-    let taken = written.iter_non_variadic_params().skip(1).map(|param| param.parameter.annotation.as_deref()).collect::<Option<Vec<_>>>()?;
-    let given = method.returns.as_deref()?;
+    let annotations = written.iter_non_variadic_params().skip(1).map(|param| param.parameter.annotation.as_deref()).collect::<Option<Vec<_>>>()?;
+    let answer_type = method.returns.as_deref()?;
     let names_own = |annotation: &Expr| mentions_one_of(annotation, own.iter().map(String::as_str));
-    if !is_positional || !taken.iter().copied().chain([given]).any(names_own) {
+    if !is_positional || !annotations.iter().copied().chain([answer_type]).any(names_own) {
         return None;
     }
     let held = |annotation: &Expr| match annotation {
@@ -43,8 +43,8 @@ fn polymorphic_protocol(class: &StmtClassDef, vars: &HashSet<String>) -> Option<
         whole if is_type_or_none(whole) => Some(name_expr("Any", whole.range())),
         _ => None,
     };
-    let takes = taken.into_iter().map(held).collect::<Option<Vec<_>>>()?;
-    let gives = held(given)?;
+    let takes = annotations.into_iter().map(held).collect::<Option<Vec<_>>>()?;
+    let gives = held(answer_type)?;
     let passed = written.iter_non_variadic_params().skip(1).map(|param| param.name().as_str()).collect::<Vec<_>>().join(", ");
     let slots = vec!["Any"; takes.len()].join(", ");
     let source = format!("def __init__(self, {HELD_FUNCTION}: Callable[[{slots}], Any]) -> None:\n    self.{HELD_FUNCTION} = {HELD_FUNCTION}\nreturn self.{HELD_FUNCTION}({passed})");

@@ -76,10 +76,10 @@ fn instances_called(
             else {
                 continue;
             };
-            let (Some(params), Some(callee)) = (generics.get(id), mir.function(*id)) else {
+            let (Some(params), Some(target)) = (generics.get(id), mir.function(*id)) else {
                 continue;
             };
-            let passed = arguments_given(mir, (locals, caller.language), callee, args);
+            let passed = arguments_given(mir, (locals, caller.language), target, args);
             for param in params {
                 let types = match stated.of(*param) {
                     Some(TypeArgumentValue::Resolved(ty)) => vec![ty],

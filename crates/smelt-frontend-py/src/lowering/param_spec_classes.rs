@@ -288,11 +288,8 @@ impl ModuleBuilder<'_> {
                 break;
             }
             let passed = keywords.iter().position(|keyword| keyword.arg.as_ref().is_some_and(|known| known.as_str() == name));
-            args.extend(match passed {
-                Some(index) => Some(keywords.remove(index).value),
-                // One left out has its default.
-                None => synthesized_expression("None", call.range()),
-            });
+            // One left out has its default.
+            args.extend(passed.map_or_else(|| synthesized_expression("None", call.range()), |index| Some(keywords.remove(index).value)));
         }
         let mut ordered = call.clone();
         ordered.arguments.args = args.into();
