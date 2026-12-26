@@ -503,6 +503,7 @@ pub(crate) mod lowering;
 pub(crate) mod name_resolution;
 pub(crate) mod package_shims;
 pub(crate) mod protocol_accessors;
+pub mod stub;
 #[doc(hidden)]
 pub mod test_support;
 pub(crate) mod ty_resolve;

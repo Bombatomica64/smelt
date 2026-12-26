@@ -49,11 +49,13 @@ impl StubKind {
         }
     }
 
-    /// The stub of `module`, starting with [`Self::header`].
-    fn render(self, krate: &Crate, module: ModuleId) -> String {
+    /// The stub of `module`, whose source is the file `source`, starting with
+    /// [`Self::header`].
+    fn render(self, krate: &Crate, module: ModuleId, source: &Path) -> String {
         match self {
             Self::TypeScript => typescript_declaration(krate, module),
-            Self::Python => python_declaration(krate, module),
+            Self::Python => python_module_stub(krate, module, source)
+                .unwrap_or_else(|| python_declaration(krate, module)),
         }
     }
 }
@@ -61,12 +63,12 @@ impl StubKind {
 /// The TypeScript declaration of `module`, as the TypeScript checker reads a
 /// Python module that TypeScript imports.
 pub(crate) fn typescript_stub(krate: &Crate, module: ModuleId) -> String {
-    StubKind::TypeScript.render(krate, module)
+    typescript_declaration(krate, module)
 }
 
 /// The Python stub of `module`, as ty reads a TypeScript module that Python imports.
 pub(crate) fn python_stub(krate: &Crate, module: ModuleId) -> String {
-    StubKind::Python.render(krate, module)
+    python_declaration(krate, module)
 }
 
 /// A stub destination Smelt may write: nothing is there, or the file there
@@ -110,9 +112,10 @@ impl ClaimedStub {
         }
     }
 
-    /// Writes `module`'s stub here, unless the bytes are already there.
-    fn write(self, krate: &Crate, module: ModuleId) -> io::Result<()> {
-        let text = self.kind.render(krate, module);
+    /// Writes the stub of `module`, the file `source`, here, unless the bytes
+    /// are already there.
+    fn write(self, krate: &Crate, module: ModuleId, source: &Path) -> io::Result<()> {
+        let text = self.kind.render(krate, module, source);
         if self.existing.as_deref() == Some(text.as_str()) {
             return Ok(());
         }
@@ -141,9 +144,9 @@ pub fn emit_type_declarations(
     modules: &[(String, ModuleId)],
 ) -> Result<(), Box<dyn std::error::Error>> {
     let planned = plan_stubs(modules)?;
-    for (destination, (kind, module, _source)) in planned {
+    for (destination, (kind, module, source)) in planned {
         match ClaimedStub::claim(destination.clone(), kind)? {
-            Some(claimed) => claimed.write(krate, module)?,
+            Some(claimed) => claimed.write(krate, module, Path::new(source))?,
             None => {
                 let _ignored = writeln!(
                     io::stderr().lock(),
@@ -231,6 +234,92 @@ fn function_of(krate: &Crate, item_id: smelt_hir::ItemId) -> Option<&Function> {
     }
 }
 
+/// The stub of the Python module `source`, from the text its author wrote.
+/// `None` for a TypeScript module.
+#[cfg(feature = "python")]
+fn python_module_stub(krate: &Crate, module_id: ModuleId, source: &Path) -> Option<String> {
+    if source.extension().is_none_or(|extension| extension != "py") {
+        return None;
+    }
+    let text = fs::read_to_string(source).ok()?;
+    let types = inferred_types(krate, module_of(krate, module_id)?);
+    let declared = smelt_frontend_py::stub::python_stub(&text, &types)?;
+    Some(format!("{}\n\n{declared}", smelt_hir::PY_STUB_HEADER))
+}
+
+/// See the variant with the Python frontend: without it no module is one of
+/// Python's.
+#[cfg(not(feature = "python"))]
+const fn python_module_stub(
+    _krate: &Crate,
+    _module_id: ModuleId,
+    _source: &Path,
+) -> Option<String> {
+    None
+}
+
+/// The types of what `module` declares, for what its source leaves out. A type
+/// that only the program has (`__smelt`), or that is not known, is none.
+#[cfg(feature = "python")]
+fn inferred_types(
+    krate: &Crate,
+    module: &smelt_hir::Module,
+) -> smelt_frontend_py::stub::InferredTypes {
+    let spelled = |ty: smelt_hir::TypeId| {
+        Some(py_type_as(krate, ty, PyDetail::Exact))
+            .filter(|text| !text.contains("__smelt") && !text.contains("typing.Any"))
+    };
+    let answer = |function: &Function| match krate.types.get(function.return_ty) {
+        Some(Type::Future(inner)) if function.is_async => spelled(*inner),
+        _ => spelled(function.return_ty),
+    };
+    let mut types = smelt_frontend_py::stub::InferredTypes::default();
+    for item in module
+        .items
+        .iter()
+        .filter_map(|item_id| item_of(krate, *item_id))
+    {
+        match item {
+            Item::Function(function) => {
+                let name = symbol_name(krate, function.name).to_owned();
+                types
+                    .results
+                    .extend(answer(function).map(|text| (name, text)));
+            }
+            Item::Const(constant) => {
+                let name = symbol_name(krate, constant.name).to_owned();
+                types
+                    .variables
+                    .extend(spelled(constant.ty).map(|text| (name, text)));
+            }
+            Item::MutableGlobal(global) => {
+                let name = symbol_name(krate, global.name).to_owned();
+                types
+                    .variables
+                    .extend(spelled(global.ty).map(|text| (name, text)));
+            }
+            Item::Class(class) => {
+                let owner = symbol_name(krate, class.name);
+                let fields = class.fields.iter().map(|field| {
+                    let name = symbol_name(krate, field.name).to_owned();
+                    let ty = spelled(field.ty).unwrap_or_else(|| "typing.Any".to_owned());
+                    (name, ty)
+                });
+                types.attributes.insert(owner.to_owned(), fields.collect());
+                let methods = class.methods.iter().chain(&class.static_methods);
+                for method in methods.filter_map(|id| function_of(krate, *id)) {
+                    let name = symbol_name(krate, method_source_name(method));
+                    types
+                        .results
+                        .extend(answer(method).map(|text| (format!("{owner}.{name}"), text)));
+                }
+            }
+            Item::Interface(_) | Item::TypeAlias(_) => {}
+        }
+    }
+    types
+}
+
 /// A module's public surface: each of its own items under its own name, then
 /// each item it re-exports under the name it exports it as.
 fn module_surface(
@@ -251,9 +340,15 @@ fn module_surface(
             Item::MutableGlobal(global) => global.name,
             Item::Function(_) => return None,
         };
-        Some((name, *item_id))
+        // A copy made for one call (`__smelt_of_`) is not the module's.
+        (!is_synthesized(krate, name)).then_some((name, *item_id))
     });
     own.chain(module.reexports.iter().copied()).collect()
+}
+
+/// Whether the lowering made `name` up, so that no caller can write it.
+fn is_synthesized(krate: &Crate, name: smelt_hir::Symbol) -> bool {
+    symbol_name(krate, name).contains("__smelt")
 }
 
 /// The name a method is called by: its owner records the source spelling.
@@ -296,12 +391,21 @@ fn ts_type_params(krate: &Crate, params: &[smelt_hir::TypeParamDef]) -> String {
     if params.is_empty() {
         return String::new();
     }
-    let names = params
+    let known = |word: &str, ty: Option<smelt_hir::TypeId>| {
+        ty.map(|bound| ts_type(krate, bound))
+            .filter(|text| text != "unknown")
+            .map_or_else(String::new, |text| format!(" {word} {text}"))
+    };
+    let declared = params
         .iter()
-        .map(|param| symbol_name(krate, param.name))
+        .map(|param| {
+            let bound = known("extends", param.constraint);
+            let default = known("=", param.default);
+            format!("{}{bound}{default}", symbol_name(krate, param.name))
+        })
         .collect::<Vec<_>>()
         .join(", ");
-    format!("<{names}>")
+    format!("<{declared}>")
 }
 
 /// TypeScript `(a: number, b?: string): R` of a function.
@@ -327,6 +431,33 @@ fn ts_signature(krate: &Crate, function: &Function) -> String {
     format!("({params}): {}", ts_return_type(krate, function.return_ty))
 }
 
+/// TypeScript ` extends Base<number>` of `class`, when `surface` declares its
+/// base.
+fn ts_base(
+    krate: &Crate,
+    class: &smelt_hir::Class,
+    surface: &[(smelt_hir::Symbol, smelt_hir::ItemId)],
+) -> String {
+    let declared = class.base.filter(|base| {
+        surface.iter().any(|(name, item)| {
+            name == base && matches!(item_of(krate, *item), Some(Item::Class(_)))
+        })
+    });
+    let args = class
+        .base_args
+        .iter()
+        .map(|arg| ts_type(krate, *arg))
+        .collect::<Vec<_>>();
+    declared.map_or_else(String::new, |base| {
+        let given = if args.is_empty() {
+            String::new()
+        } else {
+            format!("<{}>", args.join(", "))
+        };
+        format!(" extends {}{given}", symbol_name(krate, base))
+    })
+}
+
 /// Format a TypeScript declaration file for one HIR module: every function,
 /// class (fields, constructor, methods, static methods), interface, type
 /// alias and constant of its surface, own or re-exported.
@@ -338,7 +469,8 @@ fn typescript_declaration(krate: &Crate, module_id: ModuleId) -> String {
     let mut out = String::new();
     out.push_str(smelt_hir::TS_STUB_HEADER);
     out.push_str("\n\n");
-    for (exported, item_id) in module_surface(krate, module) {
+    let surface = module_surface(krate, module);
+    for (exported, item_id) in surface.iter().copied() {
         let name = symbol_name(krate, exported);
         let Some(item) = item_of(krate, item_id) else {
             continue;
@@ -356,8 +488,9 @@ fn typescript_declaration(krate: &Crate, module_id: ModuleId) -> String {
                 push_fmt(
                     &mut out,
                     format_args!(
-                        "export declare class {name}{} {{\n",
-                        ts_type_params(krate, &class.type_params)
+                        "export declare class {name}{}{} {{\n",
+                        ts_type_params(krate, &class.type_params),
+                        ts_base(krate, class, &surface)
                     ),
                 );
                 for field in &class.fields {
@@ -381,6 +514,9 @@ fn typescript_declaration(krate: &Crate, module_id: ModuleId) -> String {
                 {
                     for method in methods.iter().filter_map(|id| function_of(krate, *id)) {
                         let method_name = method_source_name(method);
+                        if is_synthesized(krate, method_name) {
+                            continue;
+                        }
                         push_fmt(
                             &mut out,
                             format_args!(
@@ -395,7 +531,13 @@ fn typescript_declaration(krate: &Crate, module_id: ModuleId) -> String {
                 out.push_str("}\n");
             }
             Item::Interface(interface) => {
-                push_fmt(&mut out, format_args!("export interface {name} {{\n"));
+                push_fmt(
+                    &mut out,
+                    format_args!(
+                        "export interface {name}{} {{\n",
+                        ts_type_params(krate, &interface.type_params)
+                    ),
+                );
                 for field in &interface.fields {
                     push_fmt(
                         &mut out,
@@ -585,6 +727,9 @@ fn python_declaration(krate: &Crate, module_id: ModuleId) -> String {
                 ] {
                     for method in methods.iter().filter_map(|id| function_of(krate, *id)) {
                         let method_name = method_source_name(method);
+                        if is_synthesized(krate, method_name) {
+                            continue;
+                        }
                         let receiver = decorator.is_empty().then_some("self");
                         push_fmt(
                             &mut body,
@@ -717,6 +862,14 @@ fn ts_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
             "unknown".to_owned()
         }
         Some(Type::Never) => "never".to_owned(),
+        Some(Type::Class { name, args }) if !args.is_empty() => {
+            let listed = args
+                .iter()
+                .map(|arg| ts_type(krate, *arg))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{}<{listed}>", symbol_name(krate, *name))
+        }
         Some(Type::TypeParam { name } | Type::Class { name, .. }) => {
             symbol_name(krate, *name).to_owned()
         }
@@ -755,10 +908,19 @@ fn ts_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
             .collect::<Vec<_>>()
             .join(" | "),
         Some(Type::Function(function)) => {
+            let required = function.required_params.unwrap_or(function.params.len());
             let params = function
                 .params
                 .iter()
-                .map(|param| ts_type(krate, *param))
+                .enumerate()
+                .map(|(index, param)| {
+                    let (dots, optional) = match function.rest {
+                        Some(rest) if rest == index => ("...", ""),
+                        _ if index >= required => ("", "?"),
+                        _ => ("", ""),
+                    };
+                    format!("{dots}arg{index}{optional}: {}", ts_type(krate, *param))
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             format!(
@@ -800,9 +962,32 @@ fn ts_union_member_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
 
 /// Render a HIR type as Python.
 fn py_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
+    py_type_as(krate, ty, PyDetail::Loose)
+}
+
+/// How much of a type its Python spelling says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PyDetail {
+    /// A class without its arguments and a function as `Callable`: what a stub
+    /// of a TypeScript module tells Python, whose callers may pass a callback
+    /// that takes less, or an instance of a class at a narrower argument.
+    Loose,
+    /// Everything, or `Any` where the program's type isn't the source's.
+    Exact,
+}
+
+/// [`py_type`] with the detail `detail`.
+fn py_type_as(krate: &Crate, ty: smelt_hir::TypeId, detail: PyDetail) -> String {
+    let listed = |types: &[smelt_hir::TypeId]| {
+        types
+            .iter()
+            .map(|item| py_type_as(krate, *item, detail))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     match krate.types.get(ty) {
         // A mapped type is stored as its base, which is what a stub declares.
-        Some(Type::Mapped(base)) => py_type(krate, *base),
+        Some(Type::Mapped(base)) => py_type_as(krate, *base, detail),
         Some(Type::Bool) => "bool".to_owned(),
         // Python's `int` is already arbitrary-precision.
         Some(Type::Int | Type::PyInt | Type::FixedInt(_) | Type::BigInt) => "int".to_owned(),
@@ -814,31 +999,54 @@ fn py_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
             "typing.Any".to_owned()
         }
         Some(Type::Never) => "typing.NoReturn".to_owned(),
+        // The items of a `TypeVarTuple` and the parameters of a `ParamSpec` are
+        // one tuple here, and not in the source.
+        Some(Type::Class { args, .. })
+            if detail == PyDetail::Exact
+                && args
+                    .iter()
+                    .any(|arg| matches!(krate.types.get(*arg), Some(Type::Tuple(_)))) =>
+        {
+            "typing.Any".to_owned()
+        }
+        Some(Type::Class { name, args }) if detail == PyDetail::Exact && !args.is_empty() => {
+            format!("{}[{}]", symbol_name(krate, *name), listed(args))
+        }
         Some(Type::TypeParam { name } | Type::Class { name, .. }) => {
             symbol_name(krate, *name).to_owned()
         }
         Some(Type::None(_)) => "None".to_owned(),
-        Some(Type::List(item)) => format!("list[{}]", py_type(krate, *item)),
-        Some(Type::Set(item)) => format!("set[{}]", py_type(krate, *item)),
+        Some(Type::List(item)) => format!("list[{}]", py_type_as(krate, *item, detail)),
+        Some(Type::Set(item)) => format!("set[{}]", py_type_as(krate, *item, detail)),
         Some(Type::Dict(key, value) | Type::JsMap(key, value)) => {
-            format!("dict[{}, {}]", py_type(krate, *key), py_type(krate, *value))
+            format!(
+                "dict[{}, {}]",
+                py_type_as(krate, *key, detail),
+                py_type_as(krate, *value, detail)
+            )
         }
         Some(Type::Tuple(items)) => {
-            let tuple_items = items
-                .iter()
-                .map(|item| py_type(krate, *item))
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!("tuple[{tuple_items}]")
+            format!("tuple[{}]", listed(items))
         }
-        Some(Type::Optional(item, _)) => format!("{} | None", py_type(krate, *item)),
+        Some(Type::Optional(item, _)) => format!("{} | None", py_type_as(krate, *item, detail)),
         Some(Type::Union(items)) => items
             .iter()
-            .map(|item| py_type(krate, *item))
+            .map(|item| py_type_as(krate, *item, detail))
             .collect::<Vec<_>>()
             .join(" | "),
+        Some(Type::Function(function)) if detail == PyDetail::Exact => {
+            let takes = if function.rest.is_some() || function.required_params.is_some() {
+                "...".to_owned()
+            } else {
+                format!("[{}]", listed(&function.params))
+            };
+            let answers = py_type_as(krate, function.return_ty, detail);
+            format!("typing.Callable[{takes}, {answers}]")
+        }
         Some(Type::Function(_)) => "typing.Callable".to_owned(),
-        Some(Type::Future(item)) => format!("typing.Awaitable[{}]", py_type(krate, *item)),
+        Some(Type::Future(item)) => {
+            format!("typing.Awaitable[{}]", py_type_as(krate, *item, detail))
+        }
         Some(Type::Generator {
             is_async,
             yield_ty,
@@ -847,17 +1055,17 @@ fn py_type(krate: &Crate, ty: smelt_hir::TypeId) -> String {
         }) => format!(
             "typing.{}Generator[{}, {}, {}]",
             if *is_async { "Async" } else { "" },
-            py_type(krate, *yield_ty),
-            py_type(krate, *next_ty),
-            py_type(krate, *return_ty)
+            py_type_as(krate, *yield_ty, detail),
+            py_type_as(krate, *next_ty, detail),
+            py_type_as(krate, *return_ty, detail)
         ),
         Some(Type::GeneratorResult {
             yield_ty,
             return_ty,
         }) => format!(
             "typing.Union[{}, {}]",
-            py_type(krate, *yield_ty),
-            py_type(krate, *return_ty)
+            py_type_as(krate, *yield_ty, detail),
+            py_type_as(krate, *return_ty, detail)
         ),
     }
 }
