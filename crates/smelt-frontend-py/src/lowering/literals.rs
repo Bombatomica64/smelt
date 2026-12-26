@@ -1323,20 +1323,7 @@ impl ModuleBuilder<'_> {
         // branch's value is stored at that type where the branch ends.
         let then_ty = Self::expr_ty(body, then_expr);
         let else_ty = Self::expr_ty(body, else_expr);
-        let ty = if then_ty == else_ty || self.is_python_value(then_ty) {
-            then_ty
-        } else if self.is_python_value(else_ty) {
-            else_ty
-        } else {
-            let joined = self.union_from_types(vec![then_ty, else_ty], self.span(if_expr.range))?;
-            if !self.type_assignable_to(then_ty, joined) || !self.type_assignable_to(else_ty, joined) {
-                return Err(SmeltError::unsupported(
-                    self.span(if_expr.range),
-                    "conditional expression branches must have one type, or types a union holds",
-                ));
-            }
-            joined
-        };
+        let ty = self.either_type((then_ty, else_ty), self.span(if_expr.range))?;
         Ok(body.push_expr(HirExpr {
             kind: ExprKind::Conditional {
                 cond,
@@ -1346,6 +1333,22 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(if_expr.range),
         }))
+    }
+
+    /// The type of a conditional whose branches have the types `then_ty` and
+    /// `else_ty`.
+    fn either_type(&mut self, (then_ty, else_ty): (TypeId, TypeId), span: Span) -> Result<TypeId, SmeltError> {
+        if then_ty == else_ty || self.is_python_value(then_ty) {
+            return Ok(then_ty);
+        }
+        if self.is_python_value(else_ty) {
+            return Ok(else_ty);
+        }
+        let joined = self.union_from_types(vec![then_ty, else_ty], span)?;
+        if !self.type_assignable_to(then_ty, joined) || !self.type_assignable_to(else_ty, joined) {
+            return Err(SmeltError::unsupported(span, "conditional expression branches must have one type, or types a union holds"));
+        }
+        Ok(joined)
     }
 
     /// Lower a binary arithmetic operator expression.

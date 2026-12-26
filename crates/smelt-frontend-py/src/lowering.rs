@@ -919,6 +919,8 @@ include!("lowering/class_comparison.rs");
 include!("lowering/equality_methods.rs");
 // `==` of instances whose classes answer it with a method.
 include!("lowering/method_comparison.rs");
+// Which operand of `a < b` or `a != b` Python asks first.
+include!("lowering/operand_order.rs");
 // `type(x) is type(y)` and `type(x) is C`.
 include!("lowering/exact_class_tests.rs");
 // The builtin `hash()`, and how an instance of a class hashes.

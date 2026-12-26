@@ -472,6 +472,21 @@ impl FunctionEmitter<'_> {
         }))
     }
 
+    /// Whether `source` is a class above the class `target` and instances of both
+    /// are plain values: one held as the base has every field there is.
+    fn is_value_of_a_base(&self, source: TypeId, target: TypeId) -> bool {
+        match (self.mir.types.get(source), self.mir.types.get(target)) {
+            (Some(Type::Class { name: base, .. }), Some(Type::Class { name, .. })) => {
+                base != name
+                    && self.mir.has_class(*base)
+                    && !self.is_reference_class_type(source)
+                    && !self.is_reference_class_type(target)
+                    && crate::classes::class_chain_contains(self.mir, *name, *base)
+            }
+            _ => false,
+        }
+    }
+
     /// An asserted cast of an erased value to `target`, then to the destination.
     pub(in crate::emitter) fn unknown_cast_expr(
         &self,
@@ -507,6 +522,12 @@ impl FunctionEmitter<'_> {
         // same object, never an extraction from an erased value.
         if let Some(checked) = self.checked_downcast_expr(&value_text, source, target)? {
             return self.rendered_at_type(&checked, target, dest_ty, &self.render_scope());
+        }
+        if self.is_value_of_a_base(source, target)
+            && let Some(rebuilt) =
+                self.structural_record_adapter(&value_text, source, target, &self.render_scope())?
+        {
+            return self.rendered_at_type(&rebuilt, target, dest_ty, &self.render_scope());
         }
         let cast_text = if self.renders_erased(target)? {
             self.erase(unknown_value)?

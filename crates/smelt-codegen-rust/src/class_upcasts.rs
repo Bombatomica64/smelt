@@ -38,7 +38,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{FunctionType, Symbol, Type, TypeId};
+use smelt_hir::{FunctionType, PyValueOp, Symbol, Type, TypeId};
 use smelt_mir::{
     BasicBlock, Callee, FuncId, HirOrigin, LocalDecl, LocalId, Mir, MirFunction, Operand, Place,
     Rvalue, Statement, Terminator,
@@ -699,6 +699,17 @@ impl Body<'_> {
                 self.sequence(items, dest, upcasts);
             }
             Rvalue::Dict(entries) => self.entries(entries, dest, upcasts),
+            Rvalue::PySorted { .. }
+            | Rvalue::PyExtremum { .. }
+            | Rvalue::PyValueCall {
+                op: PyValueOp::Lt | PyValueOp::Lte | PyValueOp::Gt | PyValueOp::Gte,
+                ..
+            } => {
+                for (held, operand) in crate::emitter::python_operators::operand_flows(mir) {
+                    upcasts.flow(Scoped::plain(held), Scoped::plain(operand), 0);
+                }
+                self.operation(value, dest, upcasts);
+            }
             Rvalue::Struct { class, fields } => {
                 let scope = upcasts.scope_of(slot);
                 for (field, operand) in fields {

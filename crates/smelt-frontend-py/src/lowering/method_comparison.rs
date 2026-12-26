@@ -39,22 +39,26 @@ impl ModuleBuilder<'_> {
         Ok(Some(if op == CmpOp::NotEq { body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: equal }, ty, span }) } else { equal }))
     }
 
-    /// `lhs != rhs` by a `__ne__` the program writes: that of the one whose
-    /// class is below the other's, else that of `lhs`. `None` when it has none.
+    /// `lhs != rhs` by a `__ne__` the program writes, of the operand Python asks.
+    /// `None` when neither has one.
     fn ask_unequal(&mut self, (lhs, rhs): AskedPair, span: Span, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let classes = [lhs, rhs].map(|side| self.compared_class(Self::expr_ty(body, side)));
-        let is_below = matches!(classes, [Some(upper), Some(lower)] if upper != lower && self.class_mro(lower).contains(&upper));
-        if !is_below {
+        let classes = [lhs, rhs].map(|side| self.class_source_name(Self::expr_ty(body, side)));
+        let is_asked_first = matches!(&classes, [Some(left), Some(right)] if !self.program_classes.right_asked_first(left, right, "__ne__").is_empty());
+        if !is_asked_first {
             return self.ask_other(("__ne__", lhs, rhs), span, body);
         }
         let block = body.push_block(span);
-        let [upper, lower] = [lhs, rhs].map(|side| {
-            let ty = Self::expr_ty(body, side);
-            let local = self.bind_temporary(side, span, body, block);
-            body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span })
-        });
-        let answer = self.ask_other(("__ne__", lower, upper), span, body)?;
-        answer.map(|told| Self::block_result(Some(block), told, body)).transpose()
+        let [left, right] = [lhs, rhs].map(|side| self.bind_temporary(side, span, body, block));
+        let [receiver, other] = [left, right].map(|local| Self::held_read(local, span, body));
+        let answer = if let Some(told) = self.ask_other(("__ne__", receiver, other), span, body)? {
+            told
+        } else {
+            let operand = self.compare_pair(CmpOp::Eq, receiver, other, span, body)?;
+            let ty = self.intern_type(Type::Bool);
+            body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand }, ty, span })
+        };
+        let chosen = self.unless_right_is_asked("__ne__", HeldPair { left, right, span }, answer, body)?;
+        Self::block_result(Some(block), chosen, body).map(Some)
     }
 
     /// Whether a value of type `ty` may be an instance of a class whose `==`
@@ -202,52 +206,6 @@ impl ModuleBuilder<'_> {
             body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty: object, span })
         });
         body.push_expr(HirExpr { kind: ExprKind::BinOp { op: BinOp::JsStrictEq, lhs, rhs }, ty, span })
-    }
-
-    /// `left < right`, or another order, where a class of the program says how:
-    /// `left.__lt__(right)`, or `right.__gt__(left)` when only that is written
-    /// or when `right` is of a subclass with its own. `None` when neither is.
-    fn order_by_method(&mut self, op: CmpOp, (left, right): AskedPair, span: Span, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let (own, reflected) = match op {
-            CmpOp::Lt => ("__lt__", "__gt__"),
-            CmpOp::LtE => ("__le__", "__ge__"),
-            CmpOp::Gt => ("__gt__", "__lt__"),
-            CmpOp::GtE => ("__ge__", "__le__"),
-            _ => return Ok(None),
-        };
-        let (left_ty, right_ty) = (Self::expr_ty(body, left), Self::expr_ty(body, right));
-        let named = |this: &Self, ty: TypeId| match this.ctx.krate.types.get(ty) {
-            Some(Type::Class { name, .. }) => this.ctx.krate.symbols.source(*name).map(str::to_owned),
-            _ => None,
-        };
-        let (left_class, right_class) = (named(self, left_ty), named(self, right_ty));
-        let program = std::rc::Rc::clone(&self.program_classes);
-        let is_written = |class: &Option<String>, method: &str| class.as_deref().is_some_and(|name| program.function_giver(name, method).is_some());
-        let (has_own, has_reflected) = (is_written(&left_class, own), is_written(&right_class, reflected));
-        let mut is_reflected = !has_own && has_reflected;
-        if let (true, Some(above), Some(below)) = (has_own, &left_class, &right_class) {
-            // The class of the right operand is asked first when it is below
-            // that of the left one and has the method of its own.
-            let written = program.function_giver(above, reflected);
-            let under = program.hierarchy().below(above);
-            let overrides = |class: &str| program.function_giver(class, reflected) != written;
-            let asks_right = |class: &str| class != above && under.iter().any(|lower| lower == class) && overrides(class);
-            is_reflected = asks_right(below);
-            if program.hierarchy().below(below).iter().any(|class| asks_right(class) != is_reflected) {
-                return Err(SmeltError::unsupported(span, format!("a subclass of '{above}' has a `{reflected}` of its own: which method compares the two depends on their classes when the program runs")));
-            }
-        }
-        if !has_own && !is_reflected {
-            return Ok(None);
-        }
-        if !is_reflected {
-            return self.protocol_method_expr(ProtocolMethodCall { receiver: left, method: own.to_owned(), args: vec![right] }, body).map(Some);
-        }
-        let block = body.push_block(span);
-        let [first, second] = [left, right].map(|value| self.bind_temporary(value, span, body, block));
-        let [operand, receiver] = [(first, left_ty), (second, right_ty)].map(|(local, ty)| body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span }));
-        let answer = self.protocol_method_expr(ProtocolMethodCall { receiver, method: reflected.to_owned(), args: vec![operand] }, body)?;
-        Self::block_result(Some(block), answer, body).map(Some)
     }
 
     /// `receiver.method(other)` of an `__eq__` or a `__ne__` the class of

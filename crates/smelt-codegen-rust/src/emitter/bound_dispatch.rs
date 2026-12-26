@@ -329,7 +329,7 @@ fn looked_up_call(receiver: &str, method: &str, args: &str, propagate: &str) -> 
 /// `body`, a call that answers a `class` deriving from the type `ret` the bound
 /// declares, at `ret`: the same instance held as the base. The flag of `body` is
 /// whether the call returns a `Result`.
-fn at_the_bound(
+pub(super) fn at_the_bound(
     mir: &Mir,
     context: &EmitContext,
     class: Symbol,

@@ -627,7 +627,9 @@ impl ModuleBuilder<'_> {
         let constructed = built.as_ref().unwrap_or(written);
         let copied = self.with_class_method_copies(constructed, class_name_str);
         let compared = self.with_equality_methods(copied.as_ref().unwrap_or(constructed), class_name_str, class_ty)?;
-        let extended = compared.or(copied);
+        let equal = compared.or(copied);
+        let ordered = self.with_order_methods(equal.as_ref().unwrap_or(constructed), class_name_str, class_ty)?;
+        let extended = ordered.or(equal);
         let hashed = self.with_hash_method(extended.as_ref().unwrap_or(constructed), class_name_str)?;
         let class = hashed.as_ref().or(extended.as_ref()).or(built.as_ref()).unwrap_or(written);
         let method_init = self.has_method_init(class_name_str);
@@ -2027,7 +2029,7 @@ impl ModuleBuilder<'_> {
             else {
                 continue;
             };
-            if method_name.starts_with("__smelt$super$") || method_name.starts_with(CLASS_LOOKUP) || method_name.starts_with(CLASS_CALL) || [TYPED_EQ, COVERS].contains(&method_name.as_str()) || method_name.starts_with(EQUALS) {
+            if method_name.starts_with("__smelt$super$") || method_name.starts_with(CLASS_LOOKUP) || method_name.starts_with(CLASS_CALL) || [TYPED_EQ, COVERS].contains(&method_name.as_str()) || method_name.starts_with(EQUALS) || ORDERS.iter().any(|order| order.chosen == method_name) {
                 continue;
             }
             // `$` is not legal in a Python identifier, giving this synthetic

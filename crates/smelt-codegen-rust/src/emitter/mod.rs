@@ -219,7 +219,7 @@ mod py_memo;
 mod py_str;
 pub(crate) mod py_text_protocol;
 mod python_equality;
-mod python_operators;
+pub(crate) mod python_operators;
 mod python_ordering;
 pub(crate) mod python_value;
 mod receiver_bound_slot;
