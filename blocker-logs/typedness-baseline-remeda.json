@@ -3,8 +3,8 @@
   "total": {
     "values": {
       "concrete": 14974,
-      "generic": 529,
-      "erased": 6283
+      "generic": 563,
+      "erased": 6249
     },
     "reads": {
       "concrete": 339,
@@ -486,8 +486,8 @@
     "packages/remeda/src/clone.ts": {
       "values": {
         "concrete": 25,
-        "generic": 0,
-        "erased": 38
+        "generic": 4,
+        "erased": 34
       },
       "reads": {
         "concrete": 2,
@@ -1659,8 +1659,8 @@
     "packages/remeda/src/funnel.reference-batch.test.ts": {
       "values": {
         "concrete": 93,
-        "generic": 0,
-        "erased": 104
+        "generic": 3,
+        "erased": 101
       },
       "reads": {
         "concrete": 3,
@@ -3699,8 +3699,8 @@
     "packages/remeda/src/isStrictEqual.ts": {
       "values": {
         "concrete": 3,
-        "generic": 0,
-        "erased": 7
+        "generic": 1,
+        "erased": 6
       },
       "reads": {
         "concrete": 0,
@@ -5501,8 +5501,8 @@
     "packages/remeda/src/sortedIndex.ts": {
       "values": {
         "concrete": 5,
-        "generic": 0,
-        "erased": 18
+        "generic": 13,
+        "erased": 5
       },
       "reads": {
         "concrete": 0,
@@ -5603,8 +5603,8 @@
     "packages/remeda/src/sortedLastIndex.ts": {
       "values": {
         "concrete": 5,
-        "generic": 0,
-        "erased": 18
+        "generic": 13,
+        "erased": 5
       },
       "reads": {
         "concrete": 0,

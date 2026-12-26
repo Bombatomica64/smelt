@@ -2,18 +2,18 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 39768,
-      "generic": 902,
-      "erased": 816
+      "concrete": 40108,
+      "generic": 1008,
+      "erased": 819
     },
     "reads": {
-      "concrete": 3347,
-      "generic": 117,
+      "concrete": 3349,
+      "generic": 122,
       "erased": 35
     },
     "calls": {
-      "concrete": 10274,
-      "generic": 136,
+      "concrete": 10393,
+      "generic": 152,
       "erased": 138
     }
   },
@@ -1073,6 +1073,23 @@
         "erased": 0
       }
     },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/dict_key_type_parameters.py": {
+      "values": {
+        "concrete": 112,
+        "generic": 48,
+        "erased": 2
+      },
+      "reads": {
+        "concrete": 0,
+        "generic": 3,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 42,
+        "generic": 8,
+        "erased": 0
+      }
+    },
     "crates/smelt-transpiler/tests/fixtures/python-parity/dict_keys_of_several_types.py": {
       "values": {
         "concrete": 105,
@@ -2039,6 +2056,23 @@
       "calls": {
         "concrete": 116,
         "generic": 13,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/generic_generators_and_deques.py": {
+      "values": {
+        "concrete": 88,
+        "generic": 20,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 2,
+        "generic": 2,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 28,
+        "generic": 4,
         "erased": 0
       }
     },
@@ -3144,6 +3178,23 @@
       "calls": {
         "concrete": 47,
         "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/operations_that_only_move_items.py": {
+      "values": {
+        "concrete": 140,
+        "generic": 38,
+        "erased": 1
+      },
+      "reads": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 49,
+        "generic": 4,
         "erased": 0
       }
     },
