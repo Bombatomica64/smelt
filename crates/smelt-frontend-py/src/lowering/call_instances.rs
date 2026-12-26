@@ -279,6 +279,16 @@ impl ModuleBuilder<'_> {
     /// A call of a function with a `ParamSpec`, or of the function that a call
     /// answers (`retry(3)(f)`), as the call of the instance it asks for.
     fn instance_function_call(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body, type_hint: Option<TypeId>) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        if let Some(answered) = self.overloaded_call(call, body, type_hint)? {
+            return Ok(Some(answered));
+        }
+        let named = if let Expr::Call(inner) = call.func.as_ref() { inner } else { call };
+        if self.called_generic(named).is_none() {
+            return match self.call_by_argument_types(call, body)? {
+                Some(rewritten) => self.call_expression_with_hint(&rewritten, body, type_hint).map(Some),
+                None => Ok(None),
+            };
+        }
         let block = body.push_block(self.span(call.range()));
         let mut held = Vec::new();
         let Some(rewritten) = self.instance_of_call(call, (&mut held, block), body)? else {
@@ -510,7 +520,7 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::type_constraint(span, format!("the parameters `{}` stands for are not known at this call of '{}'", spec.unwrap_or_default(), function.name)));
         }
         let name = format!("__smelt_{}_{}", function.name, self.function_instances.len());
-        self.function_instances.insert(key, name.clone());
+        self.function_instances.insert(key.clone(), name.clone());
         let mut instance = function.clone();
         instance.name.id = name.as_str().into();
         let pack = solution.pack.iter().flatten().enumerate().map(|(position, packed)| self.instance_parameter(packed, position)).collect();
@@ -525,6 +535,9 @@ impl ModuleBuilder<'_> {
             && let Some(returning) = self.with_slot_results(&instance, function, solution)
         {
             lowered = self.lower_instance(&returning, &names);
+        }
+        if lowered.is_err() {
+            self.function_instances.remove(&key);
         }
         self.pending_module_items.push(lowered?);
         self.exports.remove(&name);

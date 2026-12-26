@@ -964,7 +964,17 @@ pub(crate) fn python_union_member_text(mir: &Mir, members: &[TypeId]) -> String 
     let mixes_numbers = numbers.len() > 1;
     let mut same = String::new();
     let mut hash = String::new();
-    for index in 0..members.len() {
+    for (index, member) in members.iter().enumerate() {
+        // A function is the object it is.
+        if matches!(mir.types.get(*member), Some(Type::Function(_))) {
+            same.push_str(&format!(
+                "            (Self::M{index}(left), Self::M{index}(right)) => ::std::rc::Rc::ptr_eq(left, right),\n"
+            ));
+            hash.push_str(&format!(
+                "            Self::M{index}(value) => Some(smelt_js_hash_one(&::std::rc::Rc::as_ptr(value).cast::<()>().addr())),\n"
+            ));
+            continue;
+        }
         same.push_str(&format!(
             "            (Self::M{index}(left), Self::M{index}(right)) => left.smelt_same_member(right),\n"
         ));

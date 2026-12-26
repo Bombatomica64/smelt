@@ -55,3 +55,33 @@ fn bounded_and_constrained_classes() -> TestResult {
 fn orders_of_instances() -> TestResult {
     verified_program("orders_of_instances").map(|_| ())
 }
+
+/// Behaviour, against `CPython`: protocols whose one member is `__call__`,
+/// given functions, lambdas and instances, called with the names, defaults and
+/// `*args` the protocol says; protocols generic over what a method or a field
+/// answers.
+///
+/// Types: a protocol of functions is a function, so no value of the program is
+/// of no static type.
+#[test]
+fn generic_and_callable_protocols() -> TestResult {
+    let program = verified_program("generic_and_callable_protocols")?;
+    ensure(
+        !program.contains("SmeltUnknown"),
+        format!("a protocol erases a value:\n{program}"),
+    )
+}
+
+/// Behaviour, against `CPython`: functions and methods with `@overload`
+/// signatures, chosen by the number, the names, the types and the literal
+/// values of the arguments, and parameters that take a value or a function.
+///
+/// Types: a form is a function of its own types.
+#[test]
+fn overloaded_functions() -> TestResult {
+    let program = verified_program("overloaded_functions")?;
+    ensure(
+        program.contains("row: SmeltPyInt, col: ()) -> Result<SmeltList<T>"),
+        format!("`cell(row)` is not a function that answers a list:\n{program}"),
+    )
+}
