@@ -274,9 +274,9 @@ impl ModuleBuilder<'_> {
         let mut args = call.arguments.args.to_vec();
         let mut keywords = call.arguments.keywords.to_vec();
         let place = |keyword: &ruff_python_ast::Keyword| names.iter().position(|name| keyword.arg.as_ref().is_some_and(|known| known.as_str() == name));
-        let keeps_order = keywords.iter().enumerate().all(|(index, first)| {
+        let keeps_order = keywords.iter().enumerate().all(|(index, earlier)| {
             let mut after = keywords.iter().skip(index.saturating_add(1));
-            after.all(|later| place(first) <= place(later) || self.may_swap(&first.value, &later.value))
+            after.all(|later| place(earlier) <= place(later) || self.may_swap(&earlier.value, &later.value))
         });
         let held = if keeps_order {
             None

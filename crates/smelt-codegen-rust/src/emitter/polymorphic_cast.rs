@@ -520,7 +520,7 @@ impl FunctionEmitter<'_> {
     /// names, which fixes the parameters the same way.
     fn forwarded_classes(
         &self,
-        owner: &smelt_mir::MirClass,
+        owner: &MirClass,
         owner_args: &[String],
         concrete: Symbol,
     ) -> Result<Vec<ForwardedClass>, EmitError> {
