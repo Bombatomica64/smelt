@@ -19,7 +19,7 @@ fn erased_generic_list_arguments_and_returns_do_not_copy_elements() {
         !source.contains(".map(|value| value).collect::<Vec<_>>()"),
         "passing an unknown list to an erased generic must not rebuild its storage"
     );
-    for signature in ["fn dispatch", "fn erase_array"] {
+    for signature in ["fn dispatch(", "fn erase_array("] {
         let body = emitted_function_body(&source, signature);
         assert!(
             body.contains("SmeltUnknown::Array("),

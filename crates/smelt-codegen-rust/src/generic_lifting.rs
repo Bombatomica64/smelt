@@ -233,7 +233,7 @@ pub(crate) fn signature_type_params(
             let name = type_param.name;
             // Rust infers the parameter from an argument, or the call names it.
             (is_inferable(mir, function, owned_callback_params, elision, name)
-                || is_named_by_calls(mir, function, name))
+                || is_named_by_calls(mir, function, owned_callback_params, name))
                 // ... and every callback position it *also* occupies must be one
                 // the renderer can express (§4.4). This stays ANDed onto BOTH
                 // branches: it is the renderability rule and applies to every
@@ -271,22 +271,64 @@ fn is_inferable(
 }
 
 /// Whether a call of `function` can name its type parameter `name`
-/// (`gather::<Parcel>(..)`): `function` is called by its path, and its
-/// signature spells the parameter.
-fn is_named_by_calls(mir: &Mir, function: &MirFunction, name: Symbol) -> bool {
+/// (`gather::<Parcel>(..)`): `function` is called by its path, and its Rust
+/// signature spells the parameter ([`is_spelled_in`]).
+///
+/// One that no argument decides may still not be named:
+///
+/// - an argument list (`own_argument_lists`), which is a tuple or nothing: a
+///   call that does not know it could only name one erased argument;
+/// - one a callback's answer is only claimed to be of
+///   ([`crate::claimed_params::claims_an_answer`]). Naming the type would
+///   convert the answer to it, which loses what does not fit there.
+fn is_named_by_calls(
+    mir: &Mir,
+    function: &MirFunction,
+    owned: &HashSet<(FuncId, LocalId)>,
+    name: Symbol,
+) -> bool {
     let has_path = matches!(
         function.origin,
         smelt_mir::HirOrigin::Body(_) | smelt_mir::HirOrigin::ClassStaticMethod { .. }
     );
     let in_params = || {
         function.params.iter().any(|param| {
-            id_index(param.0, "local index does not fit usize")
-                .ok()
-                .and_then(|index| function.locals.get(index))
-                .is_some_and(|local| generic_bindings::type_param_occurs(mir, local.ty, name))
+            let Some(local) = function.locals.get(param.index()) else {
+                return false;
+            };
+            // A borrowed callback is a generic `F{n}: Fn(..) -> T`, whatever
+            // its argument list is.
+            if let Some(Type::Function(callback)) = mir.types.get(local.ty)
+                && !owned.contains(&(function.id, *param))
+            {
+                return Type::Function(callback.clone())
+                    .children()
+                    .any(|part| is_spelled_in(mir, part, name));
+            }
+            is_spelled_in(mir, local.ty, name)
         })
     };
-    has_path && (generic_bindings::type_param_occurs(mir, function.return_ty, name) || in_params())
+    has_path
+        && (is_spelled_in(mir, function.return_ty, name) || in_params())
+        && !own_argument_lists(mir, function).contains(&name)
+        && !crate::claimed_params::claims_an_answer(mir, function, name)
+}
+
+/// Whether the Rust type of a value of type `ty` spells the type parameter
+/// `name`. The callable that takes any arguments is one Rust type, which says
+/// nothing of what it returns.
+fn is_spelled_in(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
+    match mir.types.get(ty) {
+        Some(Type::TypeParam { name: found }) => *found == name,
+        Some(Type::Function(function))
+            if !function.may_throw
+                && crate::emitter::is_erased_unknown_rest_function_in(&mir.types, function) =>
+        {
+            false
+        }
+        Some(kind) => kind.children().any(|child| is_spelled_in(mir, child, name)),
+        None => false,
+    }
 }
 
 /// The type parameters of `function` that every call has to name
@@ -308,7 +350,7 @@ pub(crate) fn named_type_params(
         .iter()
         .map(|type_param| type_param.name)
         .filter(|name| {
-            is_named_by_calls(mir, function, *name)
+            is_named_by_calls(mir, function, owned, *name)
                 && !is_inferable(mir, function, owned, elision, *name)
         })
         .collect()
@@ -430,7 +472,7 @@ pub(crate) fn type_param_refusal(
         return Some("bounded parameter without a liftable bound trait");
     }
     if !is_inferable(mir, function, owned_callback_params, elision, name)
-        && !is_named_by_calls(mir, function, name)
+        && !is_named_by_calls(mir, function, owned_callback_params, name)
     {
         return Some("no inference source in the emitted signature");
     }

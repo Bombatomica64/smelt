@@ -521,15 +521,15 @@ fn spread_call_erases_optional_union_callee() {
     // the capture reaches the runtime dispatch at its narrowed carrier.
     let source = source_for(
         r"
-export function zipLike<T, R>(
-  ...combine: Array<((...g: T[]) => R) | ArrayLike<T>>
-): R[] {
+export function zipLike<T>(
+  ...combine: Array<((...g: T[]) => unknown) | ArrayLike<T>>
+): unknown[] {
   const iteratee = combine.pop();
   const groups = combine as Array<ArrayLike<T>>;
   if (iteratee == null) {
     return [];
   }
-  return groups.map(group => iteratee(...(group as T[]))) as R[];
+  return groups.map(group => iteratee(...(group as T[])));
 }
 ",
     );
@@ -903,21 +903,24 @@ export function feed<T>(cb: (item: T) => boolean): boolean {
 }
 
 #[test]
-fn callback_only_type_param_inside_a_union_still_demotes() {
-    // A union erases to `SmeltUnknown`, so `T` never reaches the emitted `Fn` bound and there is
-    // nothing to infer from.
+fn callback_only_type_param_inside_a_union_is_named_by_the_call() {
+    // The union is an enum over `T`, from which rustc cannot infer `T`; each call names it.
     let source = source_for(
         r"
 export function pick<T>(cb: (value: T | string) => boolean): boolean {
   return true;
+}
+export function use(): boolean {
+  return pick<number>(value => value === 'a');
 }
 ",
     );
 
     assert_eq!(
         rust_items(&source, &["sig pick"]),
-        r"fn pick(cb: &dyn Fn(&SmeltUnknown) -> bool) -> bool"
+        r"fn pick<T: Clone + Default + 'static, F0: Fn(SmeltUnion2<T>) -> bool + ?Sized>(cb: &F0) -> bool"
     );
+    assert!(rust_fn(&source, "use_").contains("pick::<f64, "), "{source}");
 }
 
 #[test]
@@ -1052,9 +1055,9 @@ fn forward<U: Clone + Default + 'static>(value: U) -> U"
 }
 
 #[test]
-fn callback_only_type_param_in_an_erased_rest_callback_still_demotes() {
-    // `(...args: unknown[]) => T` is the erased-rest callback shape; its callers hand over an
-    // erased callable, so `T` in its return has nothing to infer from and the function demotes.
+fn callback_only_type_param_in_an_erased_rest_callback_lifts() {
+    // `(...args: unknown[]) => T` takes any arguments and answers a `T`: each call names what its
+    // callback answers.
     let source = source_for(
         r"
 export function spread<T>(cb: (...args: unknown[]) => T): boolean {
@@ -1065,7 +1068,7 @@ export function spread<T>(cb: (...args: unknown[]) => T): boolean {
 
     assert_eq!(
         rust_items(&source, &["sig spread"]),
-        r"fn spread(cb: &dyn Fn(SmeltList<SmeltUnknown>) -> SmeltUnknown) -> bool"
+        r"fn spread<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(SmeltList<SmeltUnknown>) -> T + ?Sized>(cb: &F0) -> bool"
     );
 }
 
