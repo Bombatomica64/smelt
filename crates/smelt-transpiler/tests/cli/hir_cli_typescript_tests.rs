@@ -2219,12 +2219,12 @@ console.log(dog.age, puppy.age, tag(new Puppy(2, 0), 'p'), tag(new Animal(3, 9),
     ensure_emitted_signature(
         &generated,
         "loud",
-        "pub(crate) fn loud<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A) -> A {",
+        "pub(crate) fn loud<A: AnimalLike + Clone + Default + 'static>(a: A) -> A {",
     )?;
     ensure_emitted_signature(
         &generated,
         "tag",
-        "pub(crate) fn tag<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A, prefix: JsString) -> JsString {",
+        "pub(crate) fn tag<A: AnimalLike + Clone + Default + 'static>(a: A, prefix: JsString) -> JsString {",
     )?;
     for implementor in ["Animal", "Dog", "Puppy"] {
         ensure(
@@ -2281,12 +2281,12 @@ console.log(longest(new Rope(3), new Rope(9)).label())
     ensure_emitted_signature(
         &generated,
         "longest",
-        "pub(crate) fn longest<L: HasLenLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: L, b: L) -> L {",
+        "pub(crate) fn longest<L: HasLenLike + Clone + Default + 'static>(a: L, b: L) -> L {",
     )?;
     ensure_emitted_signature(
         &generated,
         "label_of",
-        "pub(crate) fn label_of<L: HasLenLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(item: L) -> JsString {",
+        "pub(crate) fn label_of<L: HasLenLike + Clone + Default + 'static>(item: L) -> JsString {",
     )?;
     ensure(
         generated.contains("impl HasLenLike for HasLen {")
@@ -2336,7 +2336,7 @@ console.log(winner.legs, winner.speak(), older(new Animal(1, 2), new Animal(2, 1
     ensure_emitted_signature(
         &generated,
         "older",
-        "pub(crate) fn older<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A, b: A) -> A {",
+        "pub(crate) fn older<A: AnimalLike + Clone + Default + 'static>(a: A, b: A) -> A {",
     )?;
     let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
     ensure_eq(&stdout, &"3 woof 1\n".to_owned(), "unexpected stdout")?;
@@ -2381,12 +2381,12 @@ console.log(twice(new Puppy(4)), twice(new Animal(2)))
     ensure_emitted_signature(
         &generated,
         "loud",
-        "pub(crate) fn loud<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A) -> A {",
+        "pub(crate) fn loud<A: AnimalLike + Clone + Default + 'static>(a: A) -> A {",
     )?;
     ensure_emitted_signature(
         &generated,
         "twice",
-        "pub(crate) fn twice<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A) -> JsString {",
+        "pub(crate) fn twice<A: AnimalLike + Clone + Default + 'static>(a: A) -> JsString {",
     )?;
     let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
     ensure_eq(
