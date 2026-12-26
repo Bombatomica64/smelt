@@ -66,6 +66,23 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// Whether `arg` names a function that packs its arguments as the functions
+    /// of type `slot` do: it takes the packed ones as they are.
+    fn packs_as_its_slot(&self, arg: &Expr, slot: TypeId) -> bool {
+        let Expr::Name(name) = arg else {
+            return false;
+        };
+        let named = self.items.get(name.id.as_str()).filter(|_| !self.scope.locals.contains_key(name.id.as_str()));
+        let Some((item, expected)) = named.copied().zip(self.callable_type(slot)) else {
+            return false;
+        };
+        let takes = match self.item_ref(item) {
+            Item::Function(function) => function.params.iter().map(|param| param.ty),
+            _ => return false,
+        };
+        self.variadics_of(item).is_some() && takes.eq(expected.params.iter().copied())
+    }
+
     /// The nested function `name` for a caller that passes only `params`: the
     /// other parameters take what a call that leaves them out does. `None` when
     /// its value already takes exactly those.

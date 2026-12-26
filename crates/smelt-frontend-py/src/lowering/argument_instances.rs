@@ -160,6 +160,14 @@ impl ModuleBuilder<'_> {
         self.expression_with_hint(written, body, hint)
     }
 
+    /// Whether a method takes `arg` for `slot`, an abstract collection that
+    /// stands for a list, though `arg` may be another container: the method has
+    /// no copy for it, and the code generator makes the list.
+    fn takes_other_containers(&self, arg: &Expr, slot: TypeId) -> bool {
+        let is_list = matches!(arg, Expr::List(_) | Expr::ListComp(_));
+        !is_list && self.abstract_containers.contains(&slot) && matches!(self.ctx.krate.types.get(slot), Some(Type::List(_)))
+    }
+
     /// Refuse a value of the container type `given` where an abstract
     /// collection stands for another container, as `slot` does: it would be
     /// copied into that one, and print as it.

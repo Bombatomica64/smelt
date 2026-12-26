@@ -101,6 +101,15 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The type of each value that `packed`, a `*args` or a `**kwargs`,
+    /// receives: `Any` where it has no annotation.
+    fn packed_annotation(&mut self, packed: &ruff_python_ast::Parameter) -> Result<TypeId, SmeltError> {
+        match packed.annotation.as_deref() {
+            Some(annotation) => self.annotation_to_hir(annotation),
+            None => Ok(self.intern_type(Type::PyValue)),
+        }
+    }
+
     /// Declare the `*args` and the `**kwargs` of `parameters` as the last
     /// parameters of `fn_body`. `unlisted` of the parameters before them are a
     /// receiver that `params` does not list.
@@ -108,16 +117,7 @@ impl ModuleBuilder<'_> {
         let mut variadics = FunctionVariadics::default();
         if let Some(vararg) = &parameters.vararg {
             let text = vararg.name.as_str();
-            let item_ty = vararg
-                .annotation
-                .as_deref()
-                .ok_or_else(|| {
-                    SmeltError::type_constraint(
-                        self.span(vararg.range),
-                        format!("parameter '*{text}' must have an explicit type annotation"),
-                    )
-                })
-                .and_then(|ann| self.annotation_to_hir(ann))?;
+            let item_ty = self.packed_annotation(vararg)?;
             let tuple_ty = self.any_length_tuple(item_ty);
             let param_name = self.intern_name(text);
             let local = fn_body.push_local(LocalDecl {
@@ -139,16 +139,7 @@ impl ModuleBuilder<'_> {
         }
         if let Some(kwarg) = &parameters.kwarg {
             let text = kwarg.name.as_str();
-            let value_ty = kwarg
-                .annotation
-                .as_deref()
-                .ok_or_else(|| {
-                    SmeltError::unsupported(
-                        self.span(kwarg.range),
-                        format!("parameter '**{text}' must have an explicit value type annotation"),
-                    )
-                })
-                .and_then(|ann| self.annotation_to_hir(ann))?;
+            let value_ty = self.packed_annotation(kwarg)?;
             let string_ty = self.intern_type(Type::PyStr);
             let dict_ty = self.intern_type(Type::Dict(string_ty, value_ty));
             let param_name = self.intern_name(text);

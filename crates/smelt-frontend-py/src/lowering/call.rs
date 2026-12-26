@@ -765,7 +765,8 @@ impl ModuleBuilder<'_> {
             let declared = self.parameter_types(callee);
             let mut args = Vec::with_capacity(call.arguments.args.len());
             for (index, arg) in call.arguments.args.iter().enumerate() {
-                args.push(self.expression_with_hint(arg, body, declared.get(index).copied())?);
+                let hint = declared.get(index).copied().filter(|slot| !self.takes_other_containers(arg, *slot));
+                args.push(self.expression_with_hint(arg, body, hint)?);
             }
             for (arg, param) in args.iter_mut().zip(declared) {
                 let tuple = self.tuple_at_slot(*arg, param, body)?;

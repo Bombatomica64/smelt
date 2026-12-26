@@ -95,9 +95,29 @@ fn self_is_the_class_called_on() -> TestResult {
     verified_program("methods_that_return_self")?;
     verified_program("self_of_nested_classes")?;
     let program = verified_program("self_of_every_kind")?;
+    for signature in [
+        "fn add(&self, part: String) -> Loud {",
+        "fn add(&self, part: String) -> Louder {",
+        "fn twin(&self) -> Builder {",
+        "fn maybe(&self, flag: bool) -> Option<Builder> {",
+        "fn __enter__(&self) -> Loud {",
+        "fn make() -> Louder {",
+        "fn push(&self, item: T) -> Counted<T> {",
+        "fn push(&self, item: SmeltPyInt) -> Ints {",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("an instance returned as `Self` lost its type: no `{signature}`"),
+        )?;
+    }
+    // Only `*args: object` holds values of no static type.
+    let script = program
+        .split_once("\nfn main() {\n")
+        .and_then(|(_, rest)| rest.split("\n}\n").next())
+        .ok_or("the script has no `main`")?;
     ensure(
-        !program.contains("SmeltPyValue::Object"),
-        "an instance returned as `Self` lost its type",
+        !script.contains("into_py_value"),
+        "the script passes an instance as a value of no static type",
     )
 }
 

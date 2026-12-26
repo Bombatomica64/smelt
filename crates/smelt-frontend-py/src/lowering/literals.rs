@@ -297,6 +297,7 @@ impl ModuleBuilder<'_> {
         if matches!(expr, Expr::Name(_) | Expr::Attribute(_) | Expr::Call(_))
             && let Some(slot) = type_hint
             && let Some(arity) = self.callable_type(slot).map(|callable| callable.params.len())
+            && !self.packs_as_its_slot(expr, slot)
             && let Some(reference) = self.callable_reference(expr, arity, body)
         {
             return self.lambda_expression(&reference.lambda, body, type_hint);

@@ -18,8 +18,8 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::Symbol;
-use smelt_mir::{Mir, MirField};
+use smelt_hir::{Symbol, TypeId};
+use smelt_mir::{Mir, MirClass, MirField};
 
 use crate::EmitError;
 use crate::class_polymorphism::{concrete_classes, descendant_binding, upcast_handle_expr};
@@ -28,13 +28,23 @@ use crate::emitter::EmitContext;
 use crate::emitter::py_text_protocol::protocol_method_call;
 use crate::emitter::record_absence::listed_param;
 
-/// The fields `==` compares of two instances of exactly `class`: those of the
-/// nearest dataclass of its method resolution order that generates an
-/// `__eq__`, at the types `class` has them.
+/// The fields `==` compares of two instances of exactly `class`
+/// ([`declared_compared_fields`]).
 ///
 /// `None`, keeping identity, when no class of the order does and when a
 /// compared field's type has no value equality (a callable, an erased value).
 pub(crate) fn compared_fields(mir: &Mir, class: Symbol) -> Option<Vec<MirField>> {
+    declared_compared_fields(mir, class).filter(|compared| {
+        compared
+            .iter()
+            .all(|field| type_has_value_equality(mir, field.ty, 0))
+    })
+}
+
+/// The fields the generated `__eq__` of `class` compares: those of the nearest
+/// dataclass of its method resolution order that generates one, at the types
+/// `class` has them. `None` when no class of the order does.
+fn declared_compared_fields(mir: &Mir, class: Symbol) -> Option<Vec<MirField>> {
     let names = mir
         .class_mro(class)
         .into_iter()
@@ -47,14 +57,11 @@ pub(crate) fn compared_fields(mir: &Mir, class: Symbol) -> Option<Vec<MirField>>
             }
         })?;
     let fields = effective_class_fields(mir, find_class(mir, class)?);
-    let compared: Vec<MirField> = names
+    let compared = names
         .iter()
         .filter_map(|name| fields.iter().find(|field| field.name == *name).cloned())
         .collect();
-    compared
-        .iter()
-        .all(|field| type_has_value_equality(mir, field.ty, 0))
-        .then_some(compared)
+    Some(compared)
 }
 
 /// The `eq` body of the handle of class `class`, or `None` when every instance
@@ -187,6 +194,59 @@ pub(crate) fn field_equality(
         _ => {}
     }
     Ok(format!("{left} == {right}"))
+}
+
+/// Whether two instances of `class`, held as values of no static type, are
+/// equal: its own `==`, or for a class that has none because of the functions
+/// it stores, the fields a dataclass compares.
+pub(crate) fn same_value(mir: &Mir, context: &EmitContext, class: &MirClass) -> String {
+    let is_comparable = |field: &MirField| {
+        crate::derive_impls::type_supports_partial_eq(mir, context, field.ty, &mut Vec::new())
+    };
+    let stored = effective_class_fields(mir, class);
+    if context.is_reference_class(class.name) || stored.iter().all(is_comparable) {
+        return "|left, right| left == right".to_owned();
+    }
+    let Some(fields) = declared_compared_fields(mir, class.name) else {
+        // The object is the value, and one that is held as `Any` is a reference.
+        return "|_, _| false".to_owned();
+    };
+    let compared = fields
+        .iter()
+        .map(|field| {
+            let name = context.names().field_text(mir, field.name);
+            let (left, right) = (format!("left.{name}"), format!("right.{name}"));
+            if is_comparable(field) {
+                format!("{left} == {right}")
+            } else {
+                same_functions(mir, field.ty, (&left, &right), 0)
+            }
+        })
+        .collect::<Vec<_>>();
+    format!("|left, right| {}", compared.join(" && "))
+}
+
+/// Whether the places `left` and `right` of type `ty`, which has no `==`, hold
+/// the same functions, `depth` bindings deep.
+fn same_functions(mir: &Mir, ty: TypeId, (left, right): (&str, &str), depth: usize) -> String {
+    let (one, other) = (format!("one_{depth}"), format!("other_{depth}"));
+    let next = depth.saturating_add(1);
+    match mir.types.get(ty) {
+        Some(smelt_hir::Type::Function(_)) => format!(
+            "::std::ptr::addr_eq(::std::rc::Rc::as_ptr(&{left}), ::std::rc::Rc::as_ptr(&{right}))"
+        ),
+        Some(smelt_hir::Type::Optional(held, _)) => format!(
+            "match (&{left}, &{right}) {{ (Some({one}), Some({other})) => {}, (None, None) => true, _ => false }}",
+            same_functions(mir, *held, (&one, &other), next)
+        ),
+        Some(smelt_hir::Type::List(item)) => format!(
+            "({left}.len() == {right}.len() && {left}.borrow().iter().zip({right}.borrow().iter()).all(|({one}, {other})| {}))",
+            same_functions(mir, *item, (&one, &other), next)
+        ),
+        // A dict of functions, an iterator or a future: the same value only
+        // when it is the same object, which a copy no longer tells.
+        _ => "false".to_owned(),
+    }
 }
 
 /// What an instance of `class`, of Rust type `own_type`, says of a value of no
@@ -343,7 +403,7 @@ fn concrete_args(
 /// Whether values of `ty` compare by value with `==` in generated Rust: no
 /// callable and no erased value anywhere in the type. One of a type parameter
 /// compares as its type argument does, which the impl's `where` clause asks.
-fn type_has_value_equality(mir: &Mir, ty: smelt_hir::TypeId, depth: u32) -> bool {
+fn type_has_value_equality(mir: &Mir, ty: TypeId, depth: u32) -> bool {
     use smelt_hir::Type;
     if depth > 32 {
         return false;

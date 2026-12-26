@@ -98,3 +98,29 @@ fn members_and_protocols_take_every_form_of_argument() -> TestResult {
 fn items_are_spread_into_print_and_unpacked() -> TestResult {
     verified_program("items_spread_and_unpacked").map(drop)
 }
+
+/// Behaviour, against `CPython`: a function with `*rest` passed where a protocol
+/// describes one, and a method given a tuple or a set for an `Iterable`. An
+/// `*args` with no annotation holds any value.
+#[test]
+fn a_protocol_passes_the_items_it_received() -> TestResult {
+    let program = verified_program("protocols_with_items")?;
+    ensure_signatures(
+        &program,
+        &["fn log(text: String, level: Option<SmeltPyInt>, rest: SmeltPyTuple<SmeltPyInt>)"],
+    )
+}
+
+/// Behaviour, against `CPython`: `__exit__(self, *args)` receives three `None`
+/// when its block ends without an exception.
+#[test]
+fn exit_receives_three_arguments() -> TestResult {
+    verified_program("exit_takes_items").map(drop)
+}
+
+/// Behaviour, against `CPython`: two instances of a dataclass that stores
+/// functions, held as `Any`, are equal when they store the same functions.
+#[test]
+fn a_dataclass_of_functions_is_compared_as_any() -> TestResult {
+    verified_program("functions_held_as_any").map(drop)
+}

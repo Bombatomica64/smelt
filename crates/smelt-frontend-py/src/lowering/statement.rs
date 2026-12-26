@@ -999,16 +999,35 @@ impl ModuleBuilder<'_> {
         for stmt in &with_stmt.body {
             self.statement_in_block(stmt, body, block)?;
         }
+        let args = self.exit_arguments(manager, item.context_expr.range(), body)?;
         let exit = self.protocol_method_expr(
             ProtocolMethodCall {
                 receiver: manager,
                 method: "__exit__".to_owned(),
-                args: Vec::new(),
+                args,
             },
             body,
         )?;
         body.push_stmt_to_block(block, HirStmt::Expr(exit));
         Ok(())
+    }
+
+    /// The three `None` that `manager.__exit__` receives when the block ends
+    /// without an exception, where it packs them in a `*args`. A parameter of
+    /// its own left out is `None` already.
+    fn exit_arguments(&mut self, manager: smelt_hir::ExprId, range: TextRange, body: &mut Body) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
+        const METHOD: &str = "__exit__";
+        let Some(method) = self.class_method_dispatch(Self::expr_ty(body, manager), METHOD) else {
+            return Ok(Vec::new());
+        };
+        if self.variadics_of(method.item).is_none_or(|packed| packed.vararg.is_none()) {
+            return Ok(Vec::new());
+        }
+        let Some(Expr::Call(call)) = synthesized_expression("__exit__(None, None, None)", range) else {
+            return Ok(Vec::new());
+        };
+        let callee = MemberCallee { item: Some(method.item), label: METHOD, is_bound: true, receiver: Some(Self::expr_ty(body, manager)) };
+        self.member_call_args(&call, callee, body)
     }
 
     /// Lower `with pytest.raises(...): ...` to native try/catch assertion flow.

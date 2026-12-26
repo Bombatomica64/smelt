@@ -887,9 +887,9 @@ pub(crate) fn python_typed_class_impl_text(
         ));
     }
     let same = if equality.is_empty() {
-        "|left, right| left == right"
+        crate::dataclass_equality::same_value(mir, context, class)
     } else {
-        "SmeltPyTyped::smelt_eq"
+        "SmeltPyTyped::smelt_eq".to_owned()
     };
     Ok(format!(
         "\nimpl{impl_generics} SmeltPyTyped for {own_type} {{\n    fn py_type_name() -> &'static str {{ {source_name:?} }}\n    fn class_names(&self) -> &'static [&'static str] {{ {class_names} }}\n    fn into_py_value(self) -> SmeltPyValue {{\n{upward}        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance {{ value: self, name: {source_name:?}, repr: {repr}, text: {text}, same: {same}, identity: {identity}{fields} }}))\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ value.stored_as::<Self>(){downward} }}\n{equality}{typed_operators}}}\n"
