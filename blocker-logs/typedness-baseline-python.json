@@ -2,17 +2,17 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 48598,
+      "concrete": 48654,
       "generic": 1816,
-      "erased": 1015
+      "erased": 1019
     },
     "reads": {
-      "concrete": 4052,
+      "concrete": 4062,
       "generic": 254,
-      "erased": 52
+      "erased": 53
     },
     "calls": {
-      "concrete": 12888,
+      "concrete": 12902,
       "generic": 300,
       "erased": 184
     }
@@ -5597,17 +5597,17 @@
     },
     "crates/smelt-transpiler/tests/fixtures/python-parity/hashable_and_sized_values.py": {
       "values": {
-        "concrete": 149,
+        "concrete": 205,
         "generic": 0,
-        "erased": 45
+        "erased": 49
       },
       "reads": {
-        "concrete": 3,
+        "concrete": 13,
         "generic": 0,
-        "erased": 13
+        "erased": 14
       },
       "calls": {
-        "concrete": 44,
+        "concrete": 58,
         "generic": 0,
         "erased": 6
       }
