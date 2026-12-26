@@ -649,6 +649,12 @@ pub struct HirCtx {
     /// type instead of failing as an unknown class field. Declared named fields
     /// still take precedence; the index value is only the fallback shape.
     pub class_index_values: Published<HashMap<smelt_hir::Symbol, TypeId>>,
+    /// What the `declare module` blocks of the crate add to each interface, by
+    /// the block's module and where the addition stands.
+    pub(crate) interface_additions: HashMap<
+        smelt_hir::Symbol,
+        std::collections::BTreeMap<(ModuleKey, u32), crate::lowering::InterfaceAddition>,
+    >,
     /// Interface call signatures visible to later modules.
     pub interface_call_signatures: Published<HashMap<smelt_hir::Symbol, Vec<FunctionType>>>,
     /// Interface construct signatures (`new (): T`) visible to later modules.
@@ -937,6 +943,7 @@ impl HirCtx {
             interface_extends: Published::default(),
             interface_index_values: Published::default(),
             class_index_values: Published::default(),
+            interface_additions: HashMap::new(),
             interface_call_signatures: Published::default(),
             interface_construct_signatures: Published::default(),
             callable_fields: Published::default(),

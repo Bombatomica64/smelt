@@ -141,6 +141,9 @@ pub struct ModuleRecord {
     type_declarations: Vec<TypeDeclaration>,
     /// The types it declares, by where they are declared.
     declared_types: DeclaredTypes,
+    /// The interfaces its `declare module` blocks add to: the specifier of the
+    /// block, and the interface's name.
+    interface_additions: Vec<(String, String)>,
 }
 
 /// The declaration, or module, an import names.
@@ -322,6 +325,27 @@ impl ModuleGraph {
             module: module.clone(),
             name: name.to_owned(),
         })
+    }
+
+    /// The interfaces of other modules the `declare module` blocks of `module` add
+    /// to, by the module that declares each and where its name stands there.
+    pub(crate) fn interfaces_added_to(&self, module: &ModuleKey) -> Vec<(ModuleKey, u32)> {
+        let Some(record) = self.modules.get(module) else {
+            return Vec::new();
+        };
+        record
+            .interface_additions
+            .iter()
+            .filter_map(|(specifier, name)| {
+                let resolved = self.resolve_import(module, specifier, name)?;
+                let ExportResolution::Found(ExportTarget::Binding(declared)) = resolved else {
+                    return None;
+                };
+                let target = self.modules.get(&declared.module)?;
+                let start = target.declared_types.place_of(&declared.name)?;
+                Some((declared.module, start))
+            })
+            .collect()
     }
 
     /// The recursive type aliases of the crate.
@@ -1502,6 +1526,13 @@ impl ModuleRecord {
         self.types.contains(name) || self.declared_types.declares(name)
     }
 
+    /// Whether the module declares an interface named `name`.
+    pub(crate) fn declares_interface(&self, name: &str) -> bool {
+        self.type_declarations
+            .iter()
+            .any(|declared| declared.is_interface_named(name))
+    }
+
     /// Whether the module's declarations are globals of the program.
     pub(crate) const fn is_ambient(&self) -> bool {
         self.ambient
@@ -1602,6 +1633,19 @@ impl ModuleRecord {
                 }
             }
             Statement::TSExportAssignment(_) => self.export_assignment = true,
+            Statement::TSExternalModuleDeclaration(block) => {
+                let specifier = js_str_text(block.id.value);
+                for added in block.body.iter().flat_map(|body| &body.body) {
+                    let declaration = match added {
+                        Statement::ExportDeclaration(export) => Some(&export.declaration),
+                        other => other.as_declaration(),
+                    };
+                    if let Some(Declaration::TSInterfaceDeclaration(interface)) = declaration {
+                        self.interface_additions
+                            .push((specifier.to_string(), interface.id.name.to_string()));
+                    }
+                }
+            }
             other => {
                 if let Some(declaration) = other.as_declaration() {
                     self.collect_declaration(declaration, declared);

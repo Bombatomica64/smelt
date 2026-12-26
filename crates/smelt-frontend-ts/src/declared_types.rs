@@ -48,6 +48,14 @@ impl DeclaredTypes {
         self.0.values().any(|declared| declared == path)
     }
 
+    /// Where the name of the type `path` stands in its first declaration.
+    pub(crate) fn place_of(&self, path: &str) -> Option<u32> {
+        self.0
+            .iter()
+            .find(|(_, declared)| *declared == path)
+            .map(|(start, _)| *start)
+    }
+
     /// Add those `statements` declare in the namespace `namespace`, which is
     /// empty at the top level.
     fn statements(&mut self, statements: &[Statement<'_>], namespace: &str) {

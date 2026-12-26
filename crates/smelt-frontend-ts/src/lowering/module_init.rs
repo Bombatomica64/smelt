@@ -236,6 +236,13 @@ impl ModuleBuilder<'_> {
                 }
                 continue;
             }
+            if let Statement::TSExternalModuleDeclaration(block) = statement {
+                match self.interface_additions(block) {
+                    Ok(items) => module.items.extend(items),
+                    Err(error) => errors.push(error),
+                }
+                continue;
+            }
             if let Statement::TSNamespaceDeclaration(module_decl) = statement {
                 match self.type_namespace_declaration(module_decl) {
                     Ok(items) => module.items.extend(items),

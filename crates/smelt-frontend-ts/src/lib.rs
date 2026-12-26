@@ -57,6 +57,7 @@ mod declared_types;
 mod error;
 mod ident;
 mod lowering;
+mod merged_interfaces;
 mod module_graph;
 mod module_references;
 mod module_requests;

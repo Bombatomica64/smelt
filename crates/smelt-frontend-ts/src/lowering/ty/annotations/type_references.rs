@@ -1035,10 +1035,18 @@ impl ModuleBuilder<'_> {
         {
             return None;
         }
-        let rendered = self.rendered_type_name(&declared);
+        Some(self.type_symbol_of(&declared))
+    }
+
+    /// The symbol of the type `declared`.
+    pub(in crate::lowering) fn type_symbol_of(
+        &mut self,
+        declared: &QualifiedExport,
+    ) -> smelt_hir::Symbol {
+        let rendered = self.rendered_type_name(declared);
         let symbol = self.ctx.krate.symbols.intern(&rendered);
         self.ctx.krate.names.record(symbol, &declared.name);
-        Some(symbol)
+        symbol
     }
 
     /// The Rust name of the type `declared`.

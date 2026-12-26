@@ -26,6 +26,7 @@ mod literal_record_uses;
     clippy::redundant_pub_crate,
     reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
 )]
+pub(crate) use decls::types_iface::InterfaceAddition;
 pub(crate) use literal_record_uses::ExportedLiterals;
 mod module_vars;
 mod namespace_value;
@@ -771,6 +772,7 @@ fn predeclare_due_types(
     // exporting module's rendering (see `predeclare_import_provenance`).
     builder.predeclare_import_provenance(&program);
     builder.predeclare_class_method_fields(&program);
+    builder.predeclare_interface_additions(&program);
     builder.predeclare_type_items(&program, is_due);
     // After the aliases: a call signature routinely names one of its own
     // module's aliases (`headers?: HeaderRecord`), and it must lower to the
@@ -811,14 +813,39 @@ pub fn predeclare_program_types(
         .collect();
     let rounds = ctx.module_graph.recursive_aliases().rounds_across(&order);
     let most = order.iter().map(|module| rounds.of(module)).max();
+    let additions: Vec<(usize, Vec<(ModuleKey, u32)>)> = order
+        .iter()
+        .enumerate()
+        .map(|(place, module)| (place, ctx.module_graph.interfaces_added_to(module)))
+        .filter(|(_, targets)| !targets.is_empty())
+        .collect();
+    let mut predeclare = |place: usize, is_due: &dyn Fn(std::ops::Range<u32>) -> bool| {
+        let Some(&(path, source, file_id)) = modules.get(place) else {
+            return Ok(());
+        };
+        predeclare_due_types(source, file_id, path, ctx, ts_facts, is_due)
+            .map_err(|errors| (path.to_owned(), errors))
+    };
+    // First, so that an interface has what other modules add to it wherever it
+    // is lowered.
+    for &(place, _) in &additions {
+        predeclare(place, &|_| false)?;
+    }
     for round in 0..most.unwrap_or_default() {
-        for (&(path, source, file_id), module) in modules.iter().zip(&order) {
+        for (place, module) in order.iter().enumerate() {
             if round < rounds.of(module) {
-                predeclare_due_types(source, file_id, path, ctx, ts_facts, |place| {
-                    round < rounds.within(module, place)
-                })
-                .map_err(|errors| (path.to_owned(), errors))?;
+                predeclare(place, &|due| round < rounds.within(module, due))?;
             }
+        }
+    }
+    // Every type a `declare module` block names is known now, so what it adds is
+    // lowered at the right one.
+    for &(place, _) in &additions {
+        predeclare(place, &|_| false)?;
+    }
+    for (module, start) in additions.iter().flat_map(|(_, targets)| targets) {
+        if let Some(place) = order.iter().position(|known| known == module) {
+            predeclare(place, &|due| due.contains(start))?;
         }
     }
     Ok(())
@@ -843,6 +870,7 @@ fn parse_module<'a>(
     if parsed.diagnostics.is_empty() {
         crate::asserted_targets::unwrap(&mut parsed.program, allocator);
         let shapes = module_shapes::normalize(&mut parsed.program, allocator);
+        crate::merged_interfaces::merge(&mut parsed.program, allocator);
         return Ok((parsed.program, shapes));
     }
     Err(parsed
@@ -1718,7 +1746,7 @@ struct ModuleBuilder<'ctx> {
     /// Owner path of every type parameter in this module, keyed by the
     /// parameter's span start (see `type_param_owners`): a type parameter's
     /// identity is its declaring item, not its declaration site.
-    type_param_owners: HashMap<u32, String>,
+    type_param_owners: HashMap<u32, type_param_owners::TypeParamOwner>,
     /// The type a TYPE ASSERTION gives the call it wraps
     /// (`differenceBy(..) as T[]`), keyed by the call's span so only THAT
     /// call (not one nested in its callee or arguments) reads it. A callee

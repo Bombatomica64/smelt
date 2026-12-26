@@ -184,6 +184,10 @@ fn verify_against(
     Ok(())
 }
 
+/// The name of the generated file that has no source of its own: the types and
+/// the start of the program.
+const CRATE_ROOT: &str = "the crate root";
+
 /// The generated Rust files, each under the source its header names.
 struct GeneratedSources(BTreeMap<String, String>);
 
@@ -193,10 +197,11 @@ impl GeneratedSources {
         let mut sources = BTreeMap::new();
         for file in rust_files(&root.join("dist/src"))? {
             let text = fs::read_to_string(&file)?;
-            if let Some(source) = text
+            let source = text
                 .lines()
                 .find_map(|line| line.strip_prefix("// source: "))
-            {
+                .or_else(|| file.ends_with("main.rs").then_some(CRATE_ROOT));
+            if let Some(source) = source {
                 sources.insert(source.to_owned(), text);
             }
         }
@@ -320,6 +325,85 @@ fn defaults_and_renames() -> TestResult {
         )?;
         calls("a", &[plain, renamed, renamed, renamed, renamed])?;
         calls("b", &[plain, renamed, renamed])
+    })
+}
+
+/// A package's generic function, called with types of the program: an interface
+/// under another name, an alias, a class. The package knows none of them.
+///
+/// Each type has one body of it, at the declared type, however often it is asked
+/// for.
+#[test]
+fn package_functions_at_the_types_of_the_program() -> TestResult {
+    verify("declared-types", &["build"], |rust| {
+        let partition = rust.text("liba/src/partition.ts")?;
+        for (instance, element) in ["Order", "Line", "Item"].iter().enumerate() {
+            let list = format!("SmeltList<{element}>");
+            let signature = format!("fn partition_at_{instance}(data: {list}, ");
+            let declaration = partition
+                .lines()
+                .find(|line| line.contains(&signature))
+                .ok_or_else(|| format!("no `{signature}` in:\n{partition}"))?;
+            ensure(
+                declaration.ends_with(&format!("-> ({list}, {list}) {{"))
+                    && !declaration.contains("SmeltUnknown"),
+                format!("not at `{element}`: {declaration}"),
+            )?;
+        }
+        let bodies = partition.matches("fn partition_at_").count();
+        ensure(bodies == 3, format!("{bodies} instances:\n{partition}"))
+    })
+}
+
+/// Members that `declare module` adds to an interface, a generic interface, a
+/// class and a generic class of another module, and to an interface of a package,
+/// from several modules, with a parent and a type of the adding module.
+///
+/// Each is a member of the declared type, at its own type: a type parameter is
+/// the one of the declaration added to.
+#[test]
+fn members_added_by_other_modules() -> TestResult {
+    verify("added-members", &["build"], |rust| {
+        let types = rust.text(CRATE_ROOT)?;
+        for (name, members) in [
+            (
+                "Box_Inner<T>",
+                &[
+                    "size: f64,",
+                    "value: T,",
+                    "tag: JsString,",
+                    "show: ::std::rc::Rc<dyn Fn(&T) -> JsString>,",
+                ][..],
+            ),
+            (
+                "TreeInner<T>",
+                &["items: SmeltList<T>,", "last: Option<T>,"],
+            ),
+            (
+                "PointInner",
+                &[
+                    "x: f64,",
+                    "label: Option<JsString>,",
+                    "weight: Option<f64>,",
+                ],
+            ),
+            (
+                "OptionsInner",
+                &["a: f64,", "extra: SmeltPresence<JsString>,"],
+            ),
+        ] {
+            let declared = types
+                .split_once(&format!("struct {name} {{\n"))
+                .and_then(|(_, rest)| rest.split("\n}").next())
+                .ok_or_else(|| format!("no struct `{name}`"))?;
+            for member in members {
+                ensure(
+                    declared.lines().any(|line| line.trim() == *member),
+                    format!("`{name}` has no `{member}`:\n{declared}"),
+                )?;
+            }
+        }
+        Ok(())
     })
 }
 

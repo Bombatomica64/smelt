@@ -233,7 +233,7 @@ impl ModuleBuilder<'_> {
     /// two unrelated parameters that share a name (`class Holder<Value>` and
     /// `class Parser<Value>`) would be one type, so a substitution meant for one
     /// would silently rewrite the other. The identity key therefore names
-    /// the file and the owning item's path (`type_param_owners`): the overload
+    /// the module and the owning item's path (`type_param_owners`): the overload
     /// signatures of one function, or of one method, share their parameters as
     /// TypeScript does, and every other item's parameters are distinct. The
     /// rendering stays the source spelling.
@@ -245,12 +245,17 @@ impl ModuleBuilder<'_> {
         // Every declaration of a parsed module is in the owner map; a miss (a
         // builder that never scanned its program) keys by the declaration
         // site, which is still never shared with another item.
-        let owner = self
-            .type_param_owners
-            .get(&param.span.start)
-            .cloned()
-            .unwrap_or_else(|| format!("@{}", param.span.start));
-        let key = format!("{spelling}\u{1f}tp{}:{owner}", self.file_id.0);
+        let site = format!("@{}", param.span.start);
+        let (module, owner) = self.type_param_owners.get(&param.span.start).map_or(
+            (&self.module_key, &site),
+            |owner| {
+                (
+                    owner.module.as_ref().unwrap_or(&self.module_key),
+                    &owner.item,
+                )
+            },
+        );
+        let key = format!("{spelling}\u{1f}tp{}:{owner}", module.as_str());
         let name = self.ctx.krate.symbols.intern_rendered(&key, spelling);
         self.ctx.krate.names.record(name, spelling);
         name

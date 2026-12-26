@@ -147,6 +147,11 @@ impl TypeDeclaration {
         collector.visit_program(program);
         collector.declarations
     }
+
+    /// Whether it lowers to an interface named `name`.
+    pub(crate) fn is_interface_named(&self, name: &str) -> bool {
+        self.is_interface && self.name == name
+    }
 }
 
 /// Collects the aliases and interfaces of a module.
