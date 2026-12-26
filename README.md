@@ -373,7 +373,7 @@ label.
 | Functions | 84.89% |
 | Lines | 87.47% |
 | Regions | 81.74% |
-| Branches | 77.98% |
+| Branches | 77.97% |
 
 ### Per Crate
 
@@ -386,12 +386,13 @@ label.
 | `smelt-mir` | 95.75% | 94.88% | 84.86% |
 | `smelt-py-types` | 84.42% | 93.85% | 83.33% |
 | `smelt-runtime` | 36.79% | 43.42% | 44.97% |
-| `smelt-specialize` | 71.88% | 79.66% | 62.12% |
+| `smelt-specialize` | 71.88% | 79.64% | 61.95% |
 | `smelt-stdlib` | 89.20% | 86.10% | 94.38% |
 | `smelt-transpiler` | 84.01% | 81.78% | 71.09% |
 | `smelt-ts-model` | 96.61% | 96.27% | 84.62% |
 | `smelt-ts-types` | 94.82% | 95.88% | 90.65% |
 <!-- COVERAGE:END -->
+
 
 
 
