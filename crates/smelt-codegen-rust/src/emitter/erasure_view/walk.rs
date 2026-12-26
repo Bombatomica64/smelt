@@ -491,13 +491,8 @@ impl<'run> Walk<'run> {
     /// Of two origins found on one chain, the first that is explained, else the
     /// one nearer to its start.
     fn better(&self, first: Option<usize>, second: usize) -> usize {
-        let unexplained = |origin: usize| {
-            self.origins
-                .get(origin)
-                .is_none_or(|found| found.stage == LossStage::Unexplained)
-        };
         first
-            .filter(|origin| !unexplained(*origin))
+            .filter(|origin| self.is_explained(*origin))
             .unwrap_or(second)
     }
 
@@ -542,14 +537,27 @@ impl<'run> Walk<'run> {
         }
     }
 
-    /// The origin of the erased part `loss` of a value kept in `slot`.
+    /// The origin of the erased part `loss` of a value kept in `slot`. A part no
+    /// decision is known for is in a declaration the program does not have,
+    /// which is what the whole type lost.
     pub(super) fn origin_of_part(&mut self, slot: Slot, loss: Loss) -> Trace {
-        match self.expand_part(slot, loss) {
+        let own = match self.expand_part(slot, loss) {
             Expansion::Lost(origin) => (origin, Vec::new()),
             Expansion::From { sources, otherwise } => sources
                 .first()
                 .map_or((otherwise, Vec::new()), |source| self.origin(*source)),
+        };
+        if self.is_explained(own.0) {
+            return own;
         }
+        self.origin(slot)
+    }
+
+    /// Whether a decision is known for `origin`.
+    fn is_explained(&self, origin: usize) -> bool {
+        self.origins
+            .get(origin)
+            .is_some_and(|found| found.stage != LossStage::Unexplained)
     }
 
     /// `sources`, or `otherwise` when there are none.
