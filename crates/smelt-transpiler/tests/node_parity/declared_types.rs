@@ -62,3 +62,28 @@ fn merged_interfaces() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: a callback's parameter of a generic class and of a
+/// generic interface of another module, whose arguments are object types without
+/// a name; the defaults of their type parameters are other types.
+///
+/// Type preservation, on the same source: the parameter is the declared type at
+/// its own argument, not at the default, and nothing is erased.
+#[test]
+fn anonymous_arguments() -> TestResult {
+    let program = verified_program("anonymous_arguments", &["holders.ts"])?;
+    let main = generated_fn(&program, "main")?;
+    for parameter in [
+        "|closure_arg_0: Holder<SmeltRecord",
+        "|closure_arg_0: Named<SmeltRecord",
+    ] {
+        ensure(
+            main.contains(parameter),
+            format!("no `{parameter}` in:\n{main}"),
+        )?;
+    }
+    ensure(
+        !main.contains("SmeltUnknown"),
+        format!("a value is erased:\n{main}"),
+    )
+}

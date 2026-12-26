@@ -43,7 +43,7 @@
 //!   lowers to).
 
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
 
@@ -2733,7 +2733,7 @@ impl ModuleBuilder<'_> {
             builder: self,
             facts,
             annotation,
-            records,
+            records: Cell::new(records),
             declared: RefCell::default(),
         };
         let text = spell(&respeller)?;
@@ -2823,8 +2823,10 @@ struct Respeller<'builder, 'ctx> {
     /// ([`ModuleBuilder::checker_literal_binding_type`]): there the object
     /// type IS the literal's shape, while an object type the checker computes
     /// for an annotation (`ReturnType<..>` of a branded function) is the
-    /// result of type-level operations Smelt's other lowering owns.
-    records: bool,
+    /// result of type-level operations Smelt's other lowering owns. A type
+    /// argument is spelled so as well: it is part of a type a declaration
+    /// names, whose layout it does not change.
+    records: Cell<bool>,
     /// The types of the crate named so far, each by the name the text gives it
     /// ([`Respeller::spelled_name`]).
     declared: RefCell<SpelledDeclarations>,
@@ -2927,7 +2929,7 @@ impl Respeller<'_, '_> {
     /// properties it would be a second struct of the same shape.
     fn declared_object(&self, ty: &TsType, depth: usize) -> Option<String> {
         let alias = ty.alias.as_ref()?;
-        if !self.records
+        if !self.records.get()
             || !matches!(ty.kind, TsTypeKind::Object(_))
             || self.declares(&alias.symbol)
         {
@@ -3003,11 +3005,14 @@ impl Respeller<'_, '_> {
             // The literal binding itself is an empty object literal (`const
             // seen = {}`): its own, empty, record. `respell` hands its
             // structure `depth + 1`, so the binding's own type arrives at 1.
-            TsTypeKind::Object(object) if self.records && depth == 1 && is_empty_object(object) => {
+            TsTypeKind::Object(object)
+                if self.records.get() && depth == 1 && is_empty_object(object) =>
+            {
                 Some("{}".to_owned())
             }
             TsTypeKind::Object(object) => self.callable(object, depth).or_else(|| {
                 self.records
+                    .get()
                     .then(|| self.plain_record(object, depth))
                     .flatten()
             }),
@@ -3043,7 +3048,7 @@ impl Respeller<'_, '_> {
             .iter()
             .map(|&member| {
                 self.plain_object(member)
-                    .filter(|_| self.records)
+                    .filter(|_| self.records.get())
                     .and_then(|object| self.widened_record(object, depth))
             })
             .collect::<Vec<_>>();
@@ -3152,11 +3157,13 @@ impl Respeller<'_, '_> {
         if arguments.is_empty() {
             return Some(name);
         }
+        let enclosing = self.records.replace(true);
         let parts = arguments
             .iter()
             .map(|&argument| self.respell(argument, depth))
-            .collect::<Option<Vec<_>>>()?;
-        Some(format!("{name}<{}>", parts.join(", ")))
+            .collect::<Option<Vec<_>>>();
+        self.records.set(enclosing);
+        Some(format!("{name}<{}>", parts?.join(", ")))
     }
 
     /// A type parameter in scope.
