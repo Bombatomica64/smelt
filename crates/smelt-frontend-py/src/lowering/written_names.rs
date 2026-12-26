@@ -189,7 +189,7 @@ impl ModuleBuilder<'_> {
 
     /// Put `names` at `slot` and take what is there.
     fn exchange_slot(&self, slot: usize, names: WrittenNames) -> WrittenNames {
-        self.program_classes.modules.borrow_mut().get_mut(slot).map(|module| std::mem::replace(&mut module.names, names)).unwrap_or_default()
+        self.program_classes.modules.borrow_mut().get_mut(slot).map_or_default(|module| std::mem::replace(&mut module.names, names))
     }
 
     /// Run `lower` with what names mean in the module at `slot`.

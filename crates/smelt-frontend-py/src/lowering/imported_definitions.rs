@@ -237,20 +237,20 @@ impl ModuleBuilder<'_> {
         }
         let mut facts = self.type_param_facts(&params, function.type_params.as_deref());
         let annotations = outside.parameters.iter().filter_map(|param| param.annotation()).chain(outside.returns.as_deref()).chain(facts.iter().flat_map(TypeParamFacts::expressions)).cloned().collect::<Vec<_>>();
-        let (names, named) = self.outside_names(annotations.iter(), &params);
+        let (spelling, named) = self.outside_names(annotations.iter(), &params);
         for known in &mut facts {
-            known.transform(&names);
+            known.transform(&spelling);
         }
         outside.type_params = declared_params(&params, facts, spec.as_deref(), function.range);
         let parameters = outside.parameters.as_mut();
         let positional = parameters.posonlyargs.iter_mut().chain(&mut parameters.args).chain(&mut parameters.kwonlyargs).map(|param| &mut param.parameter);
         for param in positional.chain(parameters.vararg.as_deref_mut()).chain(parameters.kwarg.as_deref_mut()) {
             if let Some(annotation) = param.annotation.as_deref_mut() {
-                ruff_python_ast::visitor::transformer::Transformer::visit_expr(&names, annotation);
+                ruff_python_ast::visitor::transformer::Transformer::visit_expr(&spelling, annotation);
             }
         }
         if let Some(returns) = outside.returns.as_deref_mut() {
-            ruff_python_ast::visitor::transformer::Transformer::visit_expr(&names, returns);
+            ruff_python_ast::visitor::transformer::Transformer::visit_expr(&spelling, returns);
         }
         (outside, named)
     }
@@ -294,7 +294,7 @@ impl ModuleBuilder<'_> {
         let root = parts.next()?;
         let path = self.qualified_import_path(root, &parts.collect::<Vec<_>>())?;
         let (module, member) = path.rsplit_once('.')?;
-        Some((module.to_owned(), member.to_owned())).filter(|_| self.program_classes.slot_of_module(module).is_none())
+        self.program_classes.slot_of_module(module).is_none().then(|| (module.to_owned(), member.to_owned()))
     }
 
     /// The name that its own module gives the class that this one calls `name`.

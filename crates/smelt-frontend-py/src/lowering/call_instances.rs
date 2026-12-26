@@ -378,9 +378,9 @@ impl ModuleBuilder<'_> {
     /// the parameters of the function answered. `None` when there is none.
     fn solve_from_outer(&mut self, function: &StmtFunctionDef, takes: &Expr, (inner, outer): (&ruff_python_ast::ExprCall, &ruff_python_ast::ExprCall), body: &mut Body) -> Option<CallSolution> {
         let given = given_arguments(function, inner)?;
-        let (untyped, typed): (Vec<_>, Vec<_>) = given.iter().partition(|argument| self.has_no_own_type(&argument.value));
+        let (waiting, known): (Vec<_>, Vec<_>) = given.iter().partition(|argument| self.has_no_own_type(&argument.value));
         let params = self.function_type_param_names(function);
-        let waits = |param: &String| untyped.iter().any(|argument| mentions_one_of(&argument.annotation, [param.as_str()])) && !typed.iter().any(|argument| mentions_one_of(&argument.annotation, [param.as_str()]));
+        let waits = |param: &String| waiting.iter().any(|argument| mentions_one_of(&argument.annotation, [param.as_str()])) && !known.iter().any(|argument| mentions_one_of(&argument.annotation, [param.as_str()]));
         let open = params.iter().filter(|param| waits(param)).cloned().collect::<Vec<_>>();
         let is_plain = outer.arguments.keywords.is_empty() && !outer.arguments.args.iter().any(Expr::is_starred_expr);
         if open.is_empty() || !is_plain || !mentions_one_of(takes, open.iter().map(String::as_str)) {
@@ -393,8 +393,9 @@ impl ModuleBuilder<'_> {
         let types = supplied.collect::<Option<Vec<_>>>()?;
         let mut solution = CallSolution::default();
         let Expr::List(listed) = takes else {
+            let is_spec = matches!(takes, Expr::Name(name) if self.param_spec_of(function).as_deref() == Some(name.id.as_str()));
             solution.pack = Some(types.into_iter().map(|ty| PackedParameter { name: None, ty, kind: PackedKind::Required }).collect());
-            return Some(solution).filter(|_| matches!(takes, Expr::Name(name) if self.param_spec_of(function).as_deref() == Some(name.id.as_str())));
+            return is_spec.then_some(solution);
         };
         let mut evidence = Instantiation::new(params.iter().map(|name| self.intern_name(name)).collect());
         for (annotation, supplied_type) in listed.elts.iter().zip(types) {

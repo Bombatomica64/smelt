@@ -72,8 +72,8 @@ impl ModuleBuilder<'_> {
 
     /// Call the parameter `name`, annotated `annotation`, as the protocol it is
     /// of says.
-    fn bind_described_callback(&mut self, name: &str, annotation: Option<&Expr>, body: &mut Body) {
-        let Some(annotation) = annotation else {
+    fn bind_described_callback(&mut self, name: &str, declared: Option<&Expr>, body: &mut Body) {
+        let Some(annotation) = declared else {
             return;
         };
         let (base, given) = match annotation {

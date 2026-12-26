@@ -351,9 +351,8 @@ fn imported_names(stmt: &Stmt, within: &str, is_package: bool) -> Vec<(String, O
 /// One dot is the module's own package, each further one the package around it.
 fn relative_module(within: &str, is_package: bool, written: &str, level: u32) -> String {
     let above = usize::try_from(level).unwrap_or(usize::MAX).saturating_sub(usize::from(is_package));
-    let parts = within.split('.').collect::<Vec<_>>();
-    let kept = parts.into_iter().rev().skip(above).collect::<Vec<_>>();
-    let named = kept.into_iter().rev().chain(Some(written)).filter(|part| !part.is_empty());
+    let kept = within.split('.').count().saturating_sub(above);
+    let named = within.split('.').take(kept).chain(Some(written)).filter(|part| !part.is_empty());
     named.collect::<Vec<_>>().join(".")
 }
 
