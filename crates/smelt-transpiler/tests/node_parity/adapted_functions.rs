@@ -86,6 +86,8 @@ fn adapted_generic_methods_called_erased() -> TestResult {
 /// optional, answers a list, or takes and gives an optional value.
 ///
 /// Types: the function that hands it over keeps its own type parameter.
+///
+/// Planted: the callback's type read with the callee's type parameters (E0308).
 #[test]
 fn callbacks_at_the_callee_type() -> TestResult {
     let program = verified_program("callbacks_at_the_callee_type", &[])?;
