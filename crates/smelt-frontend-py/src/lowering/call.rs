@@ -2108,6 +2108,8 @@ impl ModuleBuilder<'_> {
         call: ProtocolMethodCall,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        // The method is one the program writes.
+        self.program_code_ran();
         let receiver = call.receiver;
         let method = call.method;
         let receiver_ty = Self::expr_ty(body, receiver);

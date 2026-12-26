@@ -9,3 +9,7 @@ True 1
 1 4 1 6
 20 30 False True False
 word True
+4 ABC
+2 ABC
+3 'NoneType' object has no attribute 'upper'
+3 'NoneType' object has no attribute 'upper'
