@@ -39,22 +39,26 @@ impl ModuleBuilder<'_> {
         Ok(Some(if op == CmpOp::NotEq { body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: equal }, ty, span }) } else { equal }))
     }
 
-    /// `lhs != rhs` by a `__ne__` the program writes: that of the one whose
-    /// class is below the other's, else that of `lhs`. `None` when it has none.
+    /// `lhs != rhs` by a `__ne__` the program writes, of the operand Python asks.
+    /// `None` when neither has one.
     fn ask_unequal(&mut self, (lhs, rhs): AskedPair, span: Span, body: &mut Body) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let classes = [lhs, rhs].map(|side| self.compared_class(Self::expr_ty(body, side)));
-        let is_below = matches!(classes, [Some(upper), Some(lower)] if upper != lower && self.class_mro(lower).contains(&upper));
-        if !is_below {
+        let classes = [lhs, rhs].map(|side| self.class_source_name(Self::expr_ty(body, side)));
+        let is_asked_first = matches!(&classes, [Some(left), Some(right)] if !self.program_classes.right_asked_first(left, right, "__ne__").is_empty());
+        if !is_asked_first {
             return self.ask_other(("__ne__", lhs, rhs), span, body);
         }
         let block = body.push_block(span);
-        let [upper, lower] = [lhs, rhs].map(|side| {
-            let ty = Self::expr_ty(body, side);
-            let local = self.bind_temporary(side, span, body, block);
-            body.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span })
-        });
-        let answer = self.ask_other(("__ne__", lower, upper), span, body)?;
-        answer.map(|told| Self::block_result(Some(block), told, body)).transpose()
+        let [left, right] = [lhs, rhs].map(|side| self.bind_temporary(side, span, body, block));
+        let [receiver, other] = [left, right].map(|local| Self::held_read(local, span, body));
+        let answer = if let Some(told) = self.ask_other(("__ne__", receiver, other), span, body)? {
+            told
+        } else {
+            let operand = self.compare_pair(CmpOp::Eq, receiver, other, span, body)?;
+            let ty = self.intern_type(Type::Bool);
+            body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand }, ty, span })
+        };
+        let chosen = self.unless_right_is_asked("__ne__", HeldPair { left, right, span }, answer, body)?;
+        Self::block_result(Some(block), chosen, body).map(Some)
     }
 
     /// Whether a value of type `ty` may be an instance of a class whose `==`
@@ -108,7 +112,7 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::unsupported(span, "internal: a comparison of no optional operand"));
         };
         let none_ty = self.intern_type(Type::UNDEFINED);
-        let sides = |is_present: bool, arena: &mut Body| {
+        let mut sides = |is_present: bool, arena: &mut Body| {
             [(left, left_ty), (right, right_ty)].map(|(local, ty)| match (local == split, is_present) {
                 (true, true) => self.narrowed_local_read(local, inner, span, arena),
                 (true, false) => arena.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span }),

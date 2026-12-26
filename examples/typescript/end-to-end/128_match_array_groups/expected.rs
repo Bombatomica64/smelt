@@ -4984,7 +4984,19 @@ fn smelt_unknown_rank(value: &SmeltUnknown) -> u8 {
 fn smelt_unknown_js_relational_ordering(left: &SmeltUnknown, right: &SmeltUnknown) -> Option<::std::cmp::Ordering> {
     match (left, right) {
         (SmeltUnknown::String(left), SmeltUnknown::String(right)) => Some(left.cmp(right)),
-        _ => smelt_unknown_to_number(left).partial_cmp(&smelt_unknown_to_number(right)),
+        _ => match (smelt_erased_operand_text(left), smelt_erased_operand_text(right)) {
+            (Some(left), Some(right)) => Some(left.cmp(&right)),
+            _ => smelt_unknown_to_number(left).partial_cmp(&smelt_unknown_to_number(right)),
+        },
+    }
+}
+
+fn smelt_erased_operand_text(value: &SmeltUnknown) -> Option<JsString> {
+    match value {
+        SmeltUnknown::String(text) => Some(text.clone()),
+        SmeltUnknown::Object(object) if object.contains_key("__smelt_date") => None,
+        SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => Some(smelt_erased_to_js_string(value)),
+        _ => None,
     }
 }
 
@@ -4995,7 +5007,8 @@ fn smelt_unknown_to_number(value: &SmeltUnknown) -> f64 {
         SmeltUnknown::String(value) => smelt_js_string_to_number(value),
         SmeltUnknown::Bool(value) => if *value { 1.0 } else { 0.0 },
         SmeltUnknown::Null => 0.0,
-        SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN,
+        SmeltUnknown::Array(_) => smelt_js_string_to_number(smelt_erased_to_js_string(value)),
+        SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN,
     }
 }
 
@@ -5924,7 +5937,7 @@ pub(crate) fn pick(path: JsString) -> JsString {
     let _smelt_tmp_20: SmeltMatch;
     let _smelt_tmp_3: SmeltRegExp = SMELT_GLOBAL_SMELT_IDENTITY__REGEXP_0.with(|smelt_value| smelt_value.borrow().clone());
     let m: Option<SmeltMatch> = _smelt_tmp_3.match_string(&path);
-    let _smelt_tmp_5: bool = !(m.clone().is_some());
+    let _smelt_tmp_5: bool = !(m.is_some());
     if _smelt_tmp_5 {
     return JsString::from("none");
     } else {
@@ -5971,7 +5984,7 @@ pub(crate) fn describe(text: JsString) -> () {
     let _smelt_tmp_44: SmeltMatch;
     let _smelt_tmp_6: SmeltRegExp = smelt_regex!("(\\d+)-(\\d+)?", "");
     let m: Option<SmeltMatch> = _smelt_tmp_6.match_string(&text);
-    let _smelt_tmp_8: bool = !(m.clone().is_some());
+    let _smelt_tmp_8: bool = !(m.is_some());
     if _smelt_tmp_8 {
     let _ = { smelt_console_log(format_args!("{}", JsString::from("no match"))); };
     return;

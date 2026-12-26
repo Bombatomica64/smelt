@@ -147,22 +147,19 @@ console.log(JSON.stringify(report({ tag: "numbers" })));
     )
 }
 
-/// Guard on the rule above: only a whole `T` converts for free. Handing a
-/// generic caller's `SmeltList<T>` to an erased callee's `&mut` list rebuilds
-/// the storage, and on a throwing call there is no write-back adapter, so that
-/// conversion still demotes the caller.
+/// A generic caller's `SmeltList<T>` handed to an erased callee's `&mut` list is
+/// linked to the one the callee writes, also on a throwing call, which has no
+/// write-back adapter. So the caller keeps its `T` (it was erased while that
+/// crossing copied).
 ///
 /// Behaviour: the callee's removals reach the caller's list (`numbers 3`); a
-/// generic `withoutRepeats` would pass a converted temporary and print
-/// `numbers 5`. This is remeda's `dropFirstBy`/`heapMaybeInsert` shape.
+/// converted temporary would print `numbers 5`. This is remeda's
+/// `dropFirstBy`/`heapMaybeInsert` shape.
 #[test]
-fn erased_throwing_callee_keeps_mutable_list_caller_erased() -> TestResult {
+fn erased_throwing_callee_writes_through_to_its_generic_caller() -> TestResult {
     let source = r#"// `dropCopiesOfFirst` compares its `T`s, so it keeps the erased signature
 // (`&mut SmeltList<SmeltUnknown>`), and it can throw. `withoutRepeats` only
-// moves its `T`, but it hands its own list to that callee to be mutated in
-// place. On a throwing call there is no write-back adapter, so a generic
-// `withoutRepeats` would pass a converted temporary and the removals would be
-// lost; it keeps the erased signature instead and borrows `copy` directly.
+// moves its `T` and hands its own list to that callee to be mutated in place.
 function dropCopiesOfFirst<T>(list: T[]): void {
   if (list.length === 0) {
     throw new Error("empty list");
@@ -185,27 +182,24 @@ console.log(withoutRepeats([1, 2, 1, 3, 1], "numbers").join(","));
 "#;
     let expected = "numbers 3\n1,2,3\n";
     let (generated, stdout) = build_and_run(
-        "erased_throwing_callee_keeps_mutable_list_caller_erased",
+        "erased_throwing_callee_writes_through_to_its_generic_caller",
         source,
     )?;
     ensure(
-        generated.contains(
-            r"pub(crate) fn without_repeats(data: SmeltList<SmeltUnknown>, label: SmeltUnknown)",
-        ),
-        format!(
-            "missing `pub(crate) fn without_repeats(data: SmeltList<SmeltUnknown>, label: SmeltUnknown)` in:\n{generated}"
-        ),
+        generated.contains("pub(crate) fn without_repeats<T: ")
+            && generated.contains("(data: SmeltList<T>, label: SmeltUnknown)"),
+        format!("`withoutRepeats` keeps its `T`:\n{generated}"),
     )?;
     ensure(
-        generated.contains(r"let _ = drop_copies_of_first(&mut copy)?;"),
-        format!("missing `let _ = drop_copies_of_first(&mut copy)?;` in:\n{generated}"),
+        generated.contains("fn drop_copies_of_first(mut list: &mut SmeltList<SmeltUnknown>)"),
+        format!("`dropCopiesOfFirst` compares its elements erased:\n{generated}"),
     )?;
     ensure_eq(&stdout, &expected.to_owned(), "unexpected stdout")?;
     ensure_node_agrees(
         &[("main.ts", source)],
         "main.ts",
         expected,
-        "erased_throwing_callee_keeps_mutable_list_caller_erased",
+        "erased_throwing_callee_writes_through_to_its_generic_caller",
     )
 }
 
@@ -241,6 +235,8 @@ console.log(withoutRepeats([1, 2, 1, 3, 1], "numbers").join(","));
 /// crossing into the carrier only for the read itself
 /// (`emitter/erased_index.rs`). The member read still makes `T` an
 /// inspection, which is what this test pins.
+/// `second` reads no member of its `K extends { tag: string }`, which is a
+/// generic of that bound's trait too.
 ///
 /// Why this is not an end-to-end example: `T[K]` has no Rust type, so each
 /// member-reading function here is erased by construction, and that corpus
@@ -304,7 +300,7 @@ console.log(second(["a", "b"], { tag: "s" }));
         build_and_run("member_read_off_a_type_parameter_is_an_inspection", source)?;
     for signature in [
         r"pub(crate) fn pluck<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(obj: SmeltUnknown, key: K) -> SmeltUnknown {",
-        r"pub(crate) fn second<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, _label: SmeltUnknown) -> T {",
+        r"pub(crate) fn second<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, K: SmeltRecord9f0ea1468f2f2d92Like + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, _label: K) -> T {",
     ] {
         ensure(
             generated.contains(signature),

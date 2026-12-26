@@ -42,9 +42,20 @@
 //! actually has to be lowered.
 
 use super::FunctionEmitter;
+use crate::generic_bindings::CalleeTypeParamBindings;
 use crate::type_substitution::TypeSubstitution;
-use smelt_hir::Symbol;
+use smelt_hir::{Symbol, TypeId};
 use std::collections::HashSet;
+use std::rc::Rc;
+
+/// A call returning its callee's own generic unions, while the result converts.
+#[derive(Debug, Clone)]
+pub(crate) struct UnionReturn {
+    /// The callee's declared return, which says where its unions are.
+    pub(crate) declared: TypeId,
+    /// What the call binds the callee's type parameters to.
+    pub(crate) bindings: CalleeTypeParamBindings,
+}
 
 /// The type-parameter environment for one value-render position.
 ///
@@ -58,6 +69,10 @@ pub(crate) struct RenderScope {
     /// Names spellable as Rust identifiers at this position, and their
     /// provenance.
     scope: OwnedTypeParamScope,
+    /// The generic call whose union-typed result is the value: the callee's
+    /// own type-parameter arms resolve through its bindings
+    /// (`FunctionEmitter::call_result_at`).
+    call: Option<Rc<UnionReturn>>,
 }
 
 /// The owned form of [`crate::type_substitution::TypeParamScope`], restricted
@@ -81,6 +96,7 @@ impl RenderScope {
     pub(crate) const fn lexical(in_scope: HashSet<Symbol>) -> Self {
         Self {
             scope: OwnedTypeParamScope::Lexical(in_scope),
+            call: None,
         }
     }
 
@@ -90,17 +106,10 @@ impl RenderScope {
     /// The correct scope for a value that crosses into a position whose Rust
     /// item declares no generics — a hoisted module-level item, or a callee the
     /// crate-wide gate demoted to an erased signature.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the erased render position is exercised by the unit tests; production value \
-                      renders currently reach it through an empty ambient scope instead"
-        )
-    )]
     pub(crate) fn erased() -> Self {
         Self {
             scope: OwnedTypeParamScope::DeliberatelyErased,
+            call: None,
         }
     }
 
@@ -136,6 +145,36 @@ impl RenderScope {
         };
         Self {
             scope: OwnedTypeParamScope::LexicalSubset(narrowed),
+            call: self.call.clone(),
+        }
+    }
+
+    /// The call whose result is the value converted here.
+    pub(crate) fn call(&self) -> Option<&UnionReturn> {
+        self.call.as_deref()
+    }
+
+    /// This scope for a value that is the result of `call`, or of none.
+    pub(crate) fn of_call(self, call: Option<UnionReturn>) -> Self {
+        Self {
+            call: call.map(Rc::new),
+            ..self
+        }
+    }
+
+    /// This scope for a part of the value that `whole` converts.
+    pub(crate) fn within(self, whole: &Self) -> Self {
+        Self {
+            call: whole.call.clone(),
+            ..self
+        }
+    }
+
+    /// This scope for a value that is no part of a call's result.
+    pub(crate) fn outside_call(&self) -> Self {
+        Self {
+            scope: self.scope.clone(),
+            call: None,
         }
     }
 

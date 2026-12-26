@@ -96,7 +96,7 @@ pub use attribute_accessors::finish_attribute_accessors;
 pub use enum_class::EnumClass;
 /// Whole-program checking with ty, for the build's type gate.
 #[cfg(feature = "ty")]
-pub use lowering::{ProgramClasses, imported_module_name};
+pub use lowering::{ProgramClasses, ProgramDecorators, imported_module_name};
 pub use smelt_py_types::{CheckDiagnostic, CheckSeverity, CheckSource, check_sources};
 
 use std::path::Path;
@@ -499,6 +499,7 @@ pub(crate) mod helpers;
 pub(crate) mod lowering;
 pub(crate) mod name_resolution;
 pub(crate) mod package_shims;
+pub(crate) mod param_bounds;
 pub(crate) mod protocol_accessors;
 #[doc(hidden)]
 pub mod test_support;

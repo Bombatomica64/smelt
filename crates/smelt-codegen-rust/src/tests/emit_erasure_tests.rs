@@ -747,8 +747,8 @@ export function adapt(f: (...args: unknown[]) => unknown): ErasedBinary {
 
     // Both target arguments are forwarded into the erased rest list, in order.
     assert!(
-        source.contains("smelt_forwarded_args.push(smelt_arg0.clone());")
-            && source.contains("smelt_forwarded_args.push(smelt_arg1.clone());"),
+        source
+            .contains("_smelt_adapted_callback.call(vec![smelt_arg0.clone(), smelt_arg1.clone()])"),
         "erased-rest adapter must forward every target argument, not drop the tail\n{source}"
     );
     // The scalar target arguments must not be spread as if each were the whole
@@ -1058,7 +1058,7 @@ const total = curried(2, 3);
 
     assert!(
         source.contains(
-            "smelt_callback.call(vec![SmeltUnknown::Number(smelt_arg0 as f64), SmeltUnknown::Number(smelt_arg1 as f64)])"
+            "_smelt_adapted_callback.call(vec![SmeltUnknown::Number(smelt_arg0 as f64), SmeltUnknown::Number(smelt_arg1 as f64)])"
         ),
         "both arguments must reach the erased callable:\n{source}"
     );

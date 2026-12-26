@@ -238,7 +238,7 @@ impl FunctionEmitter<'_> {
             // One impl draws every function handle, by its registered name.
             Some(Type::Function(_)) => {
                 self.context.demand().has(Need::FunctionNames)
-                    && self.is_shared_function_type(ty).unwrap_or(false)
+                    && self.is_callable_handle(ty).unwrap_or(false)
             }
             _ => false,
         }

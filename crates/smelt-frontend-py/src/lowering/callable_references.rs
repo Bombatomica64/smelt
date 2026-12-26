@@ -31,7 +31,7 @@ impl ModuleBuilder<'_> {
             Expr::Name(name) => {
                 let spelled = name.id.as_str();
                 if self.scope.locals.contains_key(spelled) {
-                    return None;
+                    return self.nested_reference(spelled, &params, body);
                 }
                 if let Some(binding) = self.scope.partials.get(spelled) {
                     if self.takes_a_keyword(binding) {
@@ -64,6 +64,35 @@ impl ModuleBuilder<'_> {
             Expr::Call(call) if self.qualified_callee(call).as_deref() == Some(FUNCTOOLS_PARTIAL) => self.partial_reference(call, &params),
             _ => None,
         }
+    }
+
+    /// The nested function `name` for a caller that passes only `params`: the
+    /// other parameters take what a call that leaves them out does. `None` when
+    /// its value already takes exactly those.
+    fn nested_reference(&self, name: &str, params: &[String], body: &Body) -> Option<CallableReference> {
+        let defaults = self.scope.default_sources.get(name)?;
+        let callback = self.scope.local_callbacks.get(name)?;
+        let local = self.scope.locals.get(name).copied()?;
+        let takes = self.callable_type(Self::local_ty(body, local))?.params.len();
+        let packed = [callback.vararg.map(|vararg| vararg.index), callback.kwarg.map(|kwarg| kwarg.index)];
+        let positional = packed.into_iter().flatten().min().unwrap_or(takes);
+        if takes == params.len() && positional == takes || callback.vararg.is_none() && params.len() > positional {
+            return None;
+        }
+        let given = params.len().min(positional);
+        let held = (given..positional).map(|index| format!("__smelt_default_{index}"));
+        let mut passed = params.iter().take(given).cloned().chain(held.clone()).collect::<Vec<_>>();
+        passed.extend(callback.vararg.map(|_| format!("[{}]", params.get(given..).unwrap_or_default().join(", "))));
+        passed.extend(callback.kwarg.map(|_| "{}".to_owned()));
+        let own = std::iter::once("__smelt_function".to_owned()).chain(held).map(|slot| format!("{slot}=None"));
+        let list = params.iter().cloned().chain(own).collect::<Vec<_>>().join(", ");
+        let mut reference = Self::reference_lambda(&format!("lambda {list}: __smelt_function({})", passed.join(", ")), TextRange::default(), None)?;
+        let function = synthesized_expression(name, TextRange::default())?;
+        let values = std::iter::once(Some(function)).chain(defaults.iter().skip(given).cloned());
+        for (slot, value) in reference.lambda.parameters.as_mut()?.args.iter_mut().skip(params.len()).zip(values) {
+            slot.default = Some(Box::new(value?));
+        }
+        Some(reference)
     }
 
     /// Whether `binding` leaves a parameter that only a keyword reaches. The
@@ -263,6 +292,12 @@ impl ModuleBuilder<'_> {
         if value.is_literal_expr() || value.is_lambda_expr() {
             return Ok(());
         }
+        self.hold_value(value, block, body).map(|_| ())
+    }
+
+    /// Evaluate `value` in `block` and make it the local that holds the result.
+    /// The name of the local and its type.
+    fn hold_value(&mut self, value: &mut Expr, block: smelt_hir::BlockId, body: &mut Body) -> Result<(String, TypeId), SmeltError> {
         let held = self.expression(value, body)?;
         let (ty, span) = (Self::expr_ty(body, held), Self::expr_span(body, held));
         let local = body.push_local(LocalDecl { name: None, ty, mutable: false, span });
@@ -271,7 +306,7 @@ impl ModuleBuilder<'_> {
         let name = format!("__smelt_held_{}", local.0);
         self.scope.locals.insert(name.clone(), local);
         *value = name_expr(&name, value.range());
-        Ok(())
+        Ok((name, ty))
     }
 
     /// What the method `member` of an instance of type `receiver` takes, when

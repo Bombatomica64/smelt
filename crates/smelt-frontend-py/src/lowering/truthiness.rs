@@ -20,7 +20,7 @@
 //   still evaluated.
 // * `T | None`: present, and the payload's own truth test. A payload whose
 //   rule is `ToBool` keeps codegen's `is_some_and`; any other needs the
-//   payload read, so the operand must be a local.
+//   payload read, so the operand is held in a local.
 // * a class instance: its `__bool__()`, else `__len__() != 0`, else true.
 // * a union of several types or a callable: `ToBool`, refused where its
 //   rule is not Python's (a union holding a container).
@@ -134,10 +134,11 @@ impl ModuleBuilder<'_> {
             return Ok(self.bool_cast(operand, span, body));
         }
         let ExprKind::Local(local) = body.exprs[usize::try_from(operand.0).unwrap_or(usize::MAX)].kind else {
-            return Err(SmeltError::unsupported(
-                span,
-                "the truth test of an optional container computed by an expression is not supported; bind it to a name first",
-            ));
+            let block = body.push_block(span);
+            let held = self.bind_temporary(operand, span, body, block);
+            let read = body.push_expr(HirExpr { kind: ExprKind::Local(held), ty: Self::expr_ty(body, operand), span });
+            let truth = self.optional_truth(read, inner, span, body)?;
+            return Self::block_result(Some(block), truth, body);
         };
         let bool_ty = self.intern_type(Type::Bool);
         let none_ty = self.intern_type(Type::UNDEFINED);

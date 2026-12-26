@@ -240,6 +240,10 @@ fn flags(value: SmeltUnknown) -> JsString"
 /// one `format_args!`. New: the first may be a string holding `%s`, which Node
 /// reads as a format, so the runtime looks for one. Evidence: Node-parity fixture
 /// `console_format_runtime`.
+///
+/// Corrected expectation (bounds). Old: `A` also carried `IntoSmeltUnknown` and
+/// `SmeltFromUnknown`. New: every read of `a` goes through `AnimalLike`, so no value of `A` is
+/// ever made dynamic and the two bounds asked callers for nothing.
 #[test]
 fn lifts_class_bounded_type_param_with_generated_trait() {
     // `A extends Animal` lifts to `A: AnimalLike`. The trait carries exactly the members read
@@ -274,7 +278,7 @@ export function main(): void {
                 "impl AnimalLike for Dog"
             ]
         ),
-        r"fn loud<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A) -> A {
+        r"fn loud<A: AnimalLike + Clone + Default + 'static>(a: A) -> A {
 let _smelt_tmp_1: JsString = a.speak();
 let _smelt_tmp_2: f64 = a.legs();
 let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_1), SmeltFormatArg::Number(_smelt_tmp_2)]); };
@@ -295,6 +299,38 @@ impl AnimalLike for Dog {
 fn speak(&self) -> JsString { let smelt_callable = self.0.borrow().speak.clone(); (smelt_callable)() }
 fn legs(&self) -> f64 { self.0.borrow().legs.clone() }
 }"
+    );
+}
+
+#[test]
+fn erased_carrier_implements_a_bound_only_where_a_class_is_given_one() {
+    // `Holder<any>` holds the erased carrier behind `A extends Named`, so the carrier implements
+    // the trait. Without such a use nobody could call that `impl`, and it is not written.
+    let holder = r#"
+class Named { constructor(public name: string) {} }
+class Holder<A extends Named> {
+  constructor(public item: A) {}
+  label(): string { return this.item.name + "!"; }
+}
+"#;
+    let typed = source_for(&format!(
+        "{holder}console.log(new Holder(new Named(\"rex\")).label());"
+    ));
+    let untyped = source_for(&format!(
+        "{holder}function held(value: any): Holder<any> {{ return new Holder<any>(value); }}
+console.log(held(new Named(\"rex\")).label());"
+    ));
+
+    for source in [&typed, &untyped] {
+        assert!(source.contains("impl<A: NamedLike"), "{source}");
+    }
+    assert!(
+        !typed.contains("impl NamedLike for SmeltUnknown"),
+        "{typed}"
+    );
+    assert!(
+        untyped.contains("impl NamedLike for SmeltUnknown"),
+        "{untyped}"
     );
 }
 
@@ -584,7 +620,7 @@ export function usePair(us: unknown[]): unknown[] {
         r"fn pair<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltList<T>) -> SmeltList<T>
 
 fn use_pair(us: SmeltList<SmeltUnknown>) -> SmeltList<SmeltUnknown> {
-let _smelt_tmp_1: SmeltList<SmeltUnknown> = smelt_alias_erased_generic_list(pair(Into::<SmeltList<_>>::into(us)).clone());
+let _smelt_tmp_1: SmeltList<SmeltUnknown> = smelt_alias_erased_generic_list(pair(Into::<SmeltList<_>>::into(us)));
 return _smelt_tmp_1;
 }"
     );
@@ -1056,8 +1092,8 @@ fn run(spy: SmeltUnknown) -> SmeltList<SmeltUnknown>"
     );
     let body = rust_fn(&source, "run");
     assert!(
-        body.contains("attempt(&mut {"),
-        "the call hands an adapter to the generic definition:\n{body}"
+        body.contains("attempt(&*_smelt_tmp_1)"),
+        "the call hands the callback to the generic definition:\n{body}"
     );
 }
 
@@ -1145,10 +1181,9 @@ return _smelt_tmp_3;
 }
 
 #[test]
-fn lifted_caller_of_a_demoted_callee_demotes_too() {
+fn lifted_caller_of_a_demoted_callee_stays_generic() {
     // `inner`'s body needs the erased carrier (a `Map` keyed by `T`), so it demotes; `outer`'s
-    // `SmeltList<T>` could not be handed to `inner`'s `SmeltList<SmeltUnknown>`, so the fixed
-    // point demotes it too.
+    // `SmeltList<T>` is linked to the `SmeltList<SmeltUnknown>` that `inner` takes and answers.
     let source = source_for(
         r"
 export function inner<T>(xs: T[]): T[] {
@@ -1169,7 +1204,12 @@ export function outer<T>(xs: T[]): T[] {
         rust_items(&source, &["sig inner", "sig outer"]),
         r"fn inner(xs: SmeltList<SmeltUnknown>) -> SmeltList<SmeltUnknown>
 
-fn outer(xs: SmeltList<SmeltUnknown>) -> SmeltList<SmeltUnknown>"
+fn outer<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltList<T>) -> SmeltList<T>"
+    );
+    let outer = rust_fn(&source, "outer");
+    assert!(
+        outer.contains("into_linked_unknown_list(<T as SmeltFromUnknown>::LIST_ITEM_KIND"),
+        "the callee takes the caller's own list: {outer}"
     );
 }
 

@@ -22,7 +22,7 @@ impl FunctionEmitter<'_> {
     ///
     /// A `rest` parameter is excluded. `...args` is not a list the caller already
     /// holds — the callee-side adapter *builds* it by packing the erased argument
-    /// vector (`function_args_from_smelt_args_text`), so there is nothing to borrow
+    /// vector (`coercion::function_adapter`), so there is nothing to borrow
     /// and a reference buys nothing. Excluding it also keeps the erased-callback
     /// adapters working: they receive such a parameter and re-erase it into a JS
     /// array, which needs ownership of the elements.

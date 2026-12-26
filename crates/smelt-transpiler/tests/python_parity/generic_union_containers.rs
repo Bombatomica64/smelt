@@ -42,3 +42,32 @@ fn generic_union_futures() -> TestResult {
     verified_program("generic_union_futures")?;
     Ok(())
 }
+
+/// A function over a type parameter as one arm of a union (`int |
+/// Callable[[T], bool]`), called, raising, and put in an `object` slot, where
+/// it is still the same function.
+///
+/// Rule: a stored function takes a type parameter by reference, and one
+/// implementation for each way of passing the parameters puts such functions
+/// in a dynamic slot. The adapter that passes a reference is the function it
+/// was made from.
+///
+/// Requirements: `CPython`'s output; type preservation: `pick` and `merge` are
+/// generic, and `merge` has no copy for the types of a call. Planted defects
+/// (2026-12-26, restored after): no implementation for the functions that take
+/// a reference (the program does not compile), and the address of the adapter
+/// as the identity (`same[2] is long` answers `False`).
+#[test]
+fn union_arm_functions() -> TestResult {
+    let program = verified_program("union_arm_functions")?;
+    for name in ["pick", "merge"] {
+        ensure(
+            program.contains(&format!("fn {name}<T: ")),
+            format!("`{name}` is one generic function"),
+        )?;
+    }
+    ensure(
+        !program.contains("fn merge_"),
+        "`merge` is lowered once for every type",
+    )
+}

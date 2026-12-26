@@ -59,3 +59,51 @@ fn nested_conditionals() -> TestResult {
     }
     Ok(())
 }
+
+/// `a < b` and `a != b` ask the right operand first when its class is below
+/// that of the left one as the program runs, and the left one otherwise: every
+/// pair of five related classes, operands with effects, a bounded type
+/// parameter, `sorted`, and values of no static type.
+#[test]
+fn the_classes_at_run_time_say_which_operand_is_asked() -> TestResult {
+    let program = verified_program("order_by_run_time_class")?;
+    let compare = generated_fn(&program, "compare")?;
+    ensure(
+        compare.contains("smelt_lt("),
+        format!("`a < b` does not ask the method that chooses:\n{compare}"),
+    )?;
+    for name in ["older", "first"] {
+        ensure(
+            program.contains(&format!("fn {name}<")),
+            format!("`{name}` is no longer generic"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A class that inherits `<` hands its instances to a method declared for the
+/// class above, a second base included.
+#[test]
+fn an_inherited_order_takes_the_class_above() -> TestResult {
+    let program = verified_program("orders_a_subclass_inherits")?;
+    ensure(
+        program.contains("fn first<"),
+        "`first` is no longer generic",
+    )?;
+    ensure(
+        !program.contains("__lt__(smelt_py_value_read("),
+        "the operand of an inherited `<` is read as a value of any type",
+    )
+}
+
+/// Narrowing an instance held by value to its subclass kept its `str` and lost
+/// its `int`.
+#[test]
+fn a_narrowed_instance_keeps_its_fields() -> TestResult {
+    let program = verified_program("a_narrowed_instance_keeps_its_fields")?;
+    let show = generated_fn(&program, "show")?;
+    ensure(
+        !show.contains("SmeltUnknown") && !show.contains("into_smelt_unknown"),
+        format!("the instance is erased to be narrowed:\n{show}"),
+    )
+}

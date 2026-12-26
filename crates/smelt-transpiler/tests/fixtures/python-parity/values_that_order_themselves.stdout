@@ -1,0 +1,13 @@
+[b1, d2, a3, c3] [a3, c3, d2, b1]
+b1 a3 a3
+a3 b1
+[b1, d2, a3, c3]
+[a3, c3, d2, b1]
+['a', 'bb', 'ccc'] ccc
+['ccc', 'bb', 'a'] a c
+bad card yx
+bad card xy
+bad card rq 3 4
+p5 none
+[(1, x3), (1, y4), (2, z1)]
+[[1], [1, 2], [3, 1]] [1, 5]

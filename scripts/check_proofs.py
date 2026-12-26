@@ -546,7 +546,10 @@ def render_handle(case):
 
 def render_generic(case):
     """The AnTT type of one case of generics.json."""
-    only_keys(case, ("name", "does", "ask", "answer"))
+    only_keys(case, ("name", "container", "does", "ask", "answer"))
+    linked = {"list": "true", "set": "false"}.get(case.get("container", "list"))
+    if linked is None:
+        raise CaseError(f"unknown container `{case['container']}`")
     if case["answer"] not in GENERIC_ANSWERS:
         raise CaseError(f"unknown answer `{case['answer']}`")
     functions = {name: number for number, name in enumerate(case["does"])}
@@ -560,7 +563,7 @@ def render_generic(case):
             elif step not in GENERIC_STEPS:
                 raise CaseError(f"unknown step `{step}`")
             entries.append(f"({functions[name]}, Generics.{step})")
-    return (f"Generics.plan {len(functions)} [ {', '.join(entries)} ] {functions[case['ask']]} "
+    return (f"Generics.plan {linked} {len(functions)} [ {', '.join(entries)} ] {functions[case['ask']]} "
             f"≡ Generics.{case['answer']}")
 
 

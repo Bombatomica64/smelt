@@ -25,13 +25,13 @@
 //! through `smelt_function_identity_of`, so an adapter of the function
 //! (`smelt_link_function_identity`) is the same function here too.
 
-use super::binary_ops::FunctionKeyForm;
+use super::operators::FunctionKeyForm;
 use super::*;
 use crate::rust::RustExpr;
 
 /// How the identity key of one side is spelled, which both sides share.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum KeyShape {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum KeyShape {
     /// `usize`: neither side can be absent.
     Key,
     /// `Option<usize>`: `None` for an absent value.
@@ -52,59 +52,83 @@ impl KeyShape {
     }
 }
 
+/// How two values compare by the keys of what they are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct TokenRule {
+    /// The shape of both keys.
+    shape: KeyShape,
+    /// Whether a side may be a record nothing built, whose key `0` is equal to
+    /// no other.
+    may_lack_key: bool,
+}
+
 /// The name the reference to a present value is bound to while its key is read.
 const HELD: &str = "smelt_held";
 
 impl FunctionEmitter<'_> {
-    /// `lhs op rhs` by identity when one side is a record that names what it was
-    /// built from and the other a function, a class instance or another such
-    /// record, either of which may be absent. `None` for every other pair.
+    /// How `lhs op rhs` compares by identity, when one side is a record that
+    /// names what it was built from and the other a function, a class instance or
+    /// another such record, either of which may be absent. `None` for every other
+    /// pair.
     ///
     /// An absent value equals an absent one only, and `===` tells `null` from
     /// `undefined`.
-    pub(super) fn function_token_equality_expr(
+    pub(super) fn token_rule(
         &self,
         op: smelt_hir::BinOp,
-        lhs: &Operand,
-        rhs: &Operand,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        let (lhs_ty, rhs_ty) = (self.operand_ty(lhs)?, self.operand_ty(rhs)?);
-        if !op.is_equality() || !self.is_token_pair(lhs_ty, rhs_ty) {
-            return Ok(None);
+        left: TypeId,
+        right: TypeId,
+    ) -> Option<TokenRule> {
+        if !op.is_equality() || !self.is_token_pair(left, right) {
+            return None;
         }
         let loose = matches!(
             op,
             smelt_hir::BinOp::JsLooseEq | smelt_hir::BinOp::JsLooseNotEq
         );
-        let shape = self.key_shape(lhs_ty, rhs_ty, loose);
+        let shape = self.key_shape(left, right, loose);
         // `toEqual` compares two values that may be absent by their contents.
         if shape != KeyShape::Key && matches!(op, smelt_hir::BinOp::Eq | smelt_hir::BinOp::NotEq) {
-            return Ok(None);
+            return None;
         }
+        Some(TokenRule {
+            shape,
+            may_lack_key: self.is_keyless_type(left) || self.is_keyless_type(right),
+        })
+    }
+
+    /// Writes the equality `rule` decides, or its negation.
+    pub(super) fn write_tokens(
+        &self,
+        rule: TokenRule,
+        lhs: &Operand,
+        rhs: &Operand,
+        negated: bool,
+    ) -> Result<RustExpr, EmitError> {
         let (left, right) = (
-            self.identity_side(lhs, shape)?,
-            self.identity_side(rhs, shape)?,
+            self.identity_side(lhs, rule.shape)?,
+            self.identity_side(rhs, rule.shape)?,
         );
-        if self.is_keyless_type(lhs_ty) || self.is_keyless_type(rhs_ty) {
+        if rule.may_lack_key {
             let equal = format!(
                 "{{ let (smelt_left, smelt_right) = ({left}, {right}); smelt_left == smelt_right && smelt_left != {none} }}",
-                none = shape.present("0")
+                none = rule.shape.present("0")
             );
-            return Ok(Some(if op.is_negated_equality() {
+            return Ok(if negated {
                 RustExpr::loose(format!("!{equal}"))
             } else {
                 RustExpr::atom(equal)
-            }));
+            });
         }
-        let sign = if op.is_negated_equality() { "!=" } else { "==" };
-        Ok(Some(RustExpr::loose(format!("{left} {sign} {right}"))))
+        let sign = if negated { "!=" } else { "==" };
+        Ok(RustExpr::loose(format!("{left} {sign} {right}")))
     }
 
     /// The search of a list of `item_ty` for `needle` by identity, as
     /// `includes` and `indexOf` search it: the needle's key to bind as
     /// `smelt_needle`, and the test that `smelt_item`, a reference to an
     /// element, has it. `None` for a pair
-    /// [`Self::function_token_equality_expr`] does not compare.
+    /// [`Self::token_rule`] does not compare.
     pub(super) fn token_member_search(
         &self,
         item_ty: TypeId,

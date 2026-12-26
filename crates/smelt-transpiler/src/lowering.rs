@@ -464,6 +464,14 @@ fn lower_run(
             }
             modules.push((source.path.display().to_string(), module));
         }
+        let unfinished = lowering.whole_program_diagnostics(&ordered, &run.file_ids);
+        if let Some(source) = ordered.iter().find(|source| {
+            unfinished
+                .iter()
+                .any(|diagnostic| diagnostic.file == source.path.display().to_string())
+        }) {
+            return Err(manifest_source_error(source, &unfinished).into());
+        }
         let focused = match run.focus {
             Some(index) => modules.into_iter().skip(index).take(1).collect(),
             None => modules,
@@ -537,6 +545,12 @@ impl ReadyLowering {
                     break;
                 }
             }
+        }
+        // What a module that failed would have called is not known.
+        if let RecoverableLowering::Lowering(whole) = &lowering
+            && diagnostics.is_empty()
+        {
+            diagnostics.extend(whole.whole_program_diagnostics(&ordered, &self.run.file_ids));
         }
         // A poisoned crate has no erasure records worth reading.
         if let (Some(settings), Some(krate)) = (erasure, lowering.krate()) {

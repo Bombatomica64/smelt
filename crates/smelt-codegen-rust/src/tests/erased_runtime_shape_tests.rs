@@ -36,7 +36,7 @@ export async function run(): Promise<void> {
         "the prelude must define the narrowing registry: {source}"
     );
     let registration = source
-        .find("smelt_register_narrowed_callable(&smelt_narrowed_callable, ")
+        .find("smelt_register_narrowed_callable(&smelt_adapted, ")
         .unwrap_or_else(|| panic!("the narrowing adapter must register its source: {source}"));
     // The registered value is the erased WIDE callable: it forwards both
     // parameters, which the zero-parameter adapter cannot.

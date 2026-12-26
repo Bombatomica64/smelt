@@ -48,7 +48,6 @@
     reason = "emitter entrypoints reserve mutability for incremental generation state"
 )]
 #![expect(
-    clippy::manual_let_else,
     clippy::match_same_arms,
     clippy::needless_question_mark,
     clippy::option_if_let_else,
@@ -59,6 +58,7 @@
 #![cfg_attr(
     test,
     expect(
+        clippy::manual_let_else,
         clippy::match_wild_err_arm,
         clippy::panic,
         reason = "codegen tests keep fixture setup compact and fail fast on invalid test inputs"
@@ -122,11 +122,13 @@ mod module_map;
 pub(crate) mod names;
 mod object_text;
 mod options;
+pub(crate) mod param_scopes;
 pub(crate) mod place_types;
 mod prepared;
 mod presence_storage;
 mod program_types;
 mod py_int;
+mod python_callables;
 pub(crate) mod reachable_types;
 pub(crate) mod record_identity;
 pub(crate) mod record_keys;

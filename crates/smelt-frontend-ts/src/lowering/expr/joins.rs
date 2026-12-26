@@ -284,15 +284,21 @@ impl ModuleBuilder<'_> {
             return !self.holds_record(ty, other);
         }
         // A type parameter holds what its caller chose, and nothing else is
-        // known to be that: `value ?? "none"` is a `T | string`.
-        let is_parameter = |held| {
-            matches!(
-                self.ctx.krate.types.get(held),
-                Some(Type::TypeParam { .. } | Type::Mapped(_))
-            )
-        };
-        if is_parameter(ty) && !is_parameter(other) {
-            return true;
+        // known to be that: `value ?? "none"` is a `T | string`, and with a
+        // fallback of another parameter it is a `T | D`.
+        match (
+            self.ctx.krate.types.get(ty),
+            self.ctx.krate.types.get(other),
+        ) {
+            (Some(Type::TypeParam { name }), Some(Type::TypeParam { name: held })) => {
+                return name != held;
+            }
+            (
+                Some(Type::TypeParam { .. } | Type::Mapped(_)),
+                Some(Type::TypeParam { .. } | Type::Mapped(_)),
+            ) => {}
+            (Some(Type::TypeParam { .. } | Type::Mapped(_)), _) => return true,
+            _ => {}
         }
         if self.type_contains_unknown(other)
             || self.erased_or_union_surface(other) && !self.is_structural_object_surface(ty)

@@ -559,10 +559,6 @@ impl ModuleBuilder<'_> {
             // two arms: `A | B`, not `A` with `b` converted into it.
             self.type_param_arm_join(then_ty, else_ty, type_hint)
                 .unwrap_or(then_ty)
-        } else if self.date_runtime_float_matches_type_param(then_ty, else_ty) {
-            else_ty
-        } else if self.date_runtime_float_matches_type_param(else_ty, then_ty) {
-            then_ty
         } else if Self::is_empty_list_expr(body, then_expr) && !self.is_dict_type(else_ty) {
             else_ty
         } else if Self::is_empty_list_expr(body, else_expr) && !self.is_dict_type(then_ty) {

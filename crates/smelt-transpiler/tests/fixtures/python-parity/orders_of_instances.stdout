@@ -1,0 +1,8 @@
+gt 2 1
+gt 5 3
+lt 1 4
+True True True
+True False
+1 a 5
+older
+2

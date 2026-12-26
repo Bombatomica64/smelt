@@ -40,9 +40,8 @@ impl FunctionEmitter<'_> {
             .record_view_values(source, target)
             // A parameter of the callee has no name here, so the view's own
             // type could not be written.
-            .filter(|(own, wanted)| {
-                self.is_spelled(*own, scope) && self.is_spelled(*wanted, scope)
-            })
+            .filter(|(own, wanted)| self.is_spelled(*own, scope) && self.is_spelled(*wanted, scope))
+            .filter(|_| !self.call_rebinds(source, scope))
         else {
             return Ok(None);
         };
@@ -183,11 +182,7 @@ impl FunctionEmitter<'_> {
         else {
             return None;
         };
-        if !is_named_key(types, *source_key)
-            || !is_named_key(types, *target_key)
-            || held == seen
-            || self.call_rebinds(source)
-        {
+        if !is_named_key(types, *source_key) || !is_named_key(types, *target_key) || held == seen {
             return None;
         }
         let (own, wanted) = (self.value_arms(*held)?, self.value_arms(*seen)?);

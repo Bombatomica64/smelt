@@ -2413,6 +2413,11 @@ fn walked_list<'mir>(
             list,
             key: Some(callback),
             ..
+        }
+        | Rvalue::PyExtremum {
+            list,
+            key: Some(callback),
+            ..
         } => Some((list, callback.local()?)),
         _ => None,
     }

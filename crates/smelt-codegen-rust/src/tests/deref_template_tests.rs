@@ -36,10 +36,7 @@ const REVIEWED: &[(&str, &str)] = &[
     ("structural_views.rs", "&*self"),
     // An `Rc<dyn Fn ..>` callback handle, borrowed as `&dyn Fn`.
     ("function_adapter.rs", "&*{}"),
-    ("proto_argument.rs", "&*({value})"),
-    ("bound_dispatch.rs", "&*smelt_arg_{index}"),
-    ("virtual_slots.rs", "&*({})"),
-    ("callback_handle.rs", "&*({owned})"),
+    ("function_adapter.rs", "&*({})"),
     ("callback_handle.rs", "&*{place_expr}"),
     ("function_name.rs", "&*{})"),
     ("function_name.rs", "&*{}.callback)"),

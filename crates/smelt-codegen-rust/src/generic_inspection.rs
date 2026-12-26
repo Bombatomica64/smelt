@@ -15,6 +15,9 @@
 //! - its text: `String(x)`, `` `${x}` ``, `"" + x`, and the primitive an
 //!   operator asks it for.
 //!
+//! The last two are asked of a union with such an arm (`T | D`) too: the arm it
+//! holds answers.
+//!
 //! Python's class tests (`isinstance(x, int)`, `type(x).__name__`, and the read
 //! of `x` as the class found) need no copy: they are methods of the
 //! `SmeltPyTyped` bound, answered by the type argument. So are the questions of
@@ -27,8 +30,7 @@
 //! [`crate::item_use::Answer::Asks`]: `Number.isNaN(x)`, `x instanceof Date`,
 //! `Object.prototype.toString.call(x)`. A copy of an object is a handle to that
 //! object, so two copies are identical where the two values are, and a
-//! `valueOf` that writes to its object writes to the caller's. They answer in
-//! Python for a parameter that keys a dict, which has no erased form.
+//! `valueOf` that writes to its object writes to the caller's.
 //!
 //! A hand port writes the same thing: the function stays generic and the one
 //! place that needs the dynamic answer converts a clone.
@@ -336,10 +338,19 @@ pub(crate) fn is_scalar_inspection(
             )
         })
     };
+    // The arm a union holds answers for it, a bare parameter by its own copy.
+    let arm = |operand: &Operand| {
+        union_arms(mir, locals, operand).is_some_and(|arms| {
+            arms.iter().all(|held| {
+                matches!(mir.types.get(*held), Some(Type::TypeParam { .. }))
+                    || !crate::generic_bindings::type_param_occurs(mir, *held, name)
+            })
+        })
+    };
     if let Rvalue::Binary { op, lhs, rhs } = rvalue {
         let is_text = |operand: &Operand| operand_is_text(mir, locals, operand);
         if *op == BinOp::Add {
-            let part = |operand: &Operand| is_text(operand) || bare(operand);
+            let part = |operand: &Operand| is_text(operand) || bare(operand) || arm(operand);
             return (is_text(lhs) || is_text(rhs))
                 && part(lhs)
                 && part(rhs)
@@ -355,13 +366,14 @@ pub(crate) fn is_scalar_inspection(
     if let Rvalue::InstanceOf { value, .. } = rvalue {
         return tells_union_arm(mir, locals, value);
     }
+    // Which arm a union is in is told by its tag, whatever the arms hold.
+    if let Rvalue::UnionArmTest { .. } = rvalue {
+        return true;
+    }
     // Python's class tests are methods of a bound the parameter carries
     // (`SmeltPyTyped`), so the type argument answers them.
-    if let Rvalue::PyValueInstance { value, .. }
-    | Rvalue::PyValueTypeName { value }
-    | Rvalue::PyValueRead { value, .. } = rvalue
-    {
-        return bare(value);
+    if let Rvalue::PyValueInstance { value, .. } | Rvalue::PyValueTypeName { value } = rvalue {
+        return bare(value) || tells_union_arm(mir, locals, value);
     }
     if let Rvalue::PrimitiveCast {
         op:
@@ -371,7 +383,7 @@ pub(crate) fn is_scalar_inspection(
         operand,
     } = rvalue
     {
-        return bare(operand) && !(body.missing)().any;
+        return (bare(operand) || arm(operand)) && !(body.missing)().any;
     }
     if let Rvalue::PrimitiveCast {
         op: PrimitiveCastOp::ToBool,
@@ -382,7 +394,7 @@ pub(crate) fn is_scalar_inspection(
         operand,
     } = rvalue
     {
-        return bare(operand);
+        return bare(operand) || arm(operand);
     }
     false
 }

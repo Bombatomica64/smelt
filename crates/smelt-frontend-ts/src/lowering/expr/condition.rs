@@ -279,7 +279,7 @@ impl ModuleBuilder<'_> {
         // type parameter whose constraint pins it to an object surface. An
         // unconstrained `T`, however, can hold `0`, `-0`, `NaN`, `""`, `false`,
         // `null` or `undefined`, so it must be tested, not folded: it falls
-        // through to the `type_is_truthy_condition_surface` cast below.
+        // through to the cast below.
         if matches!(
             self.ctx.krate.types.get(cond_ty),
             Some(Type::Function(_) | Type::Class { .. })
@@ -375,24 +375,15 @@ impl ModuleBuilder<'_> {
                 span,
             }));
         }
-        if self.is_nullishable_type(cond_ty) || self.type_is_truthy_condition_surface(cond_ty) {
-            let bool_ty = self.ctx.krate.types.intern(Type::Bool);
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::PrimitiveCast {
-                    op: PrimitiveCastOp::ToBool,
-                    operand: cond,
-                },
-                ty: bool_ty,
-                span,
-            }));
-        }
-        Err(SmeltError::unsupported(
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+        Ok(body.push_expr(Expr {
+            kind: ExprKind::PrimitiveCast {
+                op: PrimitiveCastOp::ToBool,
+                operand: cond,
+            },
+            ty: bool_ty,
             span,
-            format!(
-                "condition expression must be boolean or optional (got {:?})",
-                self.ctx.krate.types.get(cond_ty)
-            ),
-        ))
+        }))
     }
 
     /// Lower the truthiness of a keyed record read as a presence test.
@@ -641,36 +632,5 @@ impl ModuleBuilder<'_> {
                     .all(|item| self.type_is_constantly_truthy(*item));
         }
         self.type_is_always_truthy_object_surface(resolved)
-    }
-
-    /// Return whether a non-boolean type can appear in a JavaScript truthiness guard.
-    pub(in crate::lowering) fn type_is_truthy_condition_surface(
-        &self,
-        ty: smelt_hir::TypeId,
-    ) -> bool {
-        match self.ctx.krate.types.get(ty) {
-            Some(
-                Type::Function(_)
-                | Type::Class { .. }
-                | Type::TypeParam { .. }
-                | Type::Mapped(_)
-                | Type::Unknown
-                | Type::Never,
-            ) => true,
-            Some(Type::Union(items)) => items.iter().copied().any(|item| {
-                matches!(
-                    self.ctx.krate.types.get(item),
-                    Some(
-                        Type::Bool
-                            | Type::Int
-                            | Type::Float
-                            | Type::BigInt
-                            | Type::String
-                            | Type::None(_)
-                    )
-                ) || self.type_is_truthy_condition_surface(item)
-            }),
-            _ => false,
-        }
     }
 }

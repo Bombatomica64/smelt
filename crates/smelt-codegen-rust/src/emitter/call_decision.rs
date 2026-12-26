@@ -107,14 +107,18 @@ pub(crate) struct CallDecision {
 pub(crate) type CallDecisions = HashMap<CallKey, CallDecision>;
 
 /// Every call that passes erased values for its callee's type parameters, as
-/// the callee and the argument types.
+/// the callee, the type parameters the caller's Rust spells and the argument
+/// types.
 pub(crate) fn erased_calls(
     decisions: &CallDecisions,
-) -> impl Iterator<Item = (FuncId, impl Iterator<Item = TypeId>)> {
+) -> impl Iterator<Item = (FuncId, &[Symbol], impl Iterator<Item = TypeId>)> {
     decisions
         .iter()
         .filter(|(_, decision)| matches!(decision.monomorphization, Ok(None)))
-        .map(|(key, _)| (key.callee, key.args.iter().map(|(ty, _)| *ty)))
+        .map(|(key, _)| {
+            let args = key.args.iter().map(|(ty, _)| *ty);
+            (key.callee, key.scope.type_params.as_slice(), args)
+        })
 }
 
 /// Whether two decisions of one program erase the same calls.

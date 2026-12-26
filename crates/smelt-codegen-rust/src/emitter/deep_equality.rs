@@ -28,7 +28,7 @@
 //! ```
 //!
 //! Every field is compared by the expression
-//! `binary_ops::structural_leaf_equality_expr` writes for its type, the one a
+//! `operators::contents` writes for its type, the one a
 //! function body uses for a list, tuple, dictionary or optional, so a number
 //! nested in a record follows the same rule as one nested in a list. Inside an
 //! impl that expression is written in [`Scope::Impl`]: a nested record is
@@ -74,7 +74,7 @@ impl FunctionEmitter<'_> {
     /// The comparison of two callable records `self` and `other`: JavaScript
     /// compares functions by identity. A reference record is its cell; a
     /// by-value one is the function it holds in its call slot, compared as
-    /// every function value is (`binary_ops::function_ptr_eq_expr`: through
+    /// every function value is (`operators::function_keys`: through
     /// the identity links of the erased runtime when the program carries it).
     fn callable_identity_text(
         &self,

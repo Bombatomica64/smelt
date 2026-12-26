@@ -93,6 +93,14 @@ fn smelt_property_write_error(target: &SmeltUnknown, key: &JsString) -> Option<S
 /// throws for an absent value and for a primitive.
 fn smelt_set_non_object_property(target: &mut SmeltUnknown, key: impl Into<JsString>, value: SmeltUnknown) {
     let key = key.into();
+    //~ A Python instance is written through the object its class gives.
+    // @smelt:if py_value
+    if let SmeltUnknown::Python(held) = &*target && let SmeltUnknown::Object(view) = SmeltPyValue::clone(held).into_js() {
+        smelt_object_put(&view, key.clone(), value.clone());
+        /*@if write_through*/smelt_object_write_through(&view, &key.to_string(), &value);/*@end*/
+        return;
+    }
+    // @smelt:end
     smelt_check_property_write(target, key.clone());
     *target = SmeltUnknown::Object(SmeltObject::new(Vec::from([(key, value)])));
 }
@@ -721,6 +729,10 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
         //~ `smelt_promise_member`).
         SmeltUnknown::Promise(promise) => smelt_promise_member(promise, field),
         SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_member(value, field),
+        //~ A Python instance is the object its class gives.
+        // @smelt:if py_value
+        SmeltUnknown::Python(held) => smelt_get_unknown_field(&SmeltPyValue::clone(held).into_js(), field),
+        // @smelt:end
         _ => SmeltUnknown::Undefined,
     }
 }

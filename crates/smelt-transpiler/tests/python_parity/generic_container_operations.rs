@@ -42,3 +42,20 @@ fn operations_that_only_move_items() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against `CPython`: generic functions take an `OrderedDict[K, V]`, a
+/// `defaultdict[K, V]` and a `Counter[K]`, and change the caller's own.
+///
+/// Types: each function is generic over what the container holds.
+#[test]
+fn library_containers_of_type_parameters() -> TestResult {
+    let program = verified_program("library_containers_of_type_parameters")?;
+    for name in ["first_key", "rotate", "add", "grouped", "most"] {
+        let body = generated_fn(&program, name)?;
+        ensure(
+            body.starts_with("<K: "),
+            format!("`{name}` lost its type parameters:\n{body}"),
+        )?;
+    }
+    Ok(())
+}

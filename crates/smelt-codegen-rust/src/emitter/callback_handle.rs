@@ -203,24 +203,23 @@ impl FunctionEmitter<'_> {
         if let Operand::Copy(place) | Operand::Move(place) = operand
             && self.context.demand().has(Need::Unknown)
             && !self.is_function_parameter_place(place)?
+            && self.is_callable_handle(self.place_ty(place)?)?
+            && !self.place_expr(place)?.is_borrowed_callback()
         {
-            let rendered = self.rendered_type(self.place_ty(place)?)?.to_string();
-            if rendered.starts_with("::std::rc::Rc<dyn Fn") && !rendered.contains('\'') {
-                // The function may know another length than its type.
-                let own_length = if self.context.demand().has(Need::FunctionLengths) {
-                    format!(
-                        "{read}(&smelt_identity_source, {length}.0)",
-                        read = smelt_stdlib::runtime_symbols::function_length::READ_TYPED_OR
-                    )
-                } else {
-                    format!("{length}.0")
-                };
-                return Ok(Some(RustExpr::atom(format!(
-                    "{{ let smelt_identity_source = {source}; let smelt_erased_callback = {callback}; smelt_link_function_identity(&smelt_erased_callback, &smelt_identity_source); SmeltErasedFunction {{ callback: smelt_erased_callback, length: {own_length}, object: None }} }}",
-                    source = self.place_expr(place)?.cloned_value().delimited(),
-                    callback = callback.delimited()
-                ))));
-            }
+            // The function may know another length than its type.
+            let own_length = if self.context.demand().has(Need::FunctionLengths) {
+                format!(
+                    "{read}(&smelt_identity_source, {length}.0)",
+                    read = smelt_stdlib::runtime_symbols::function_length::READ_TYPED_OR
+                )
+            } else {
+                format!("{length}.0")
+            };
+            return Ok(Some(RustExpr::atom(format!(
+                "{{ let smelt_identity_source = {source}; let smelt_erased_callback = {callback}; smelt_link_function_identity(&smelt_erased_callback, &smelt_identity_source); SmeltErasedFunction {{ callback: smelt_erased_callback, length: {own_length}, object: None }} }}",
+                source = self.place_expr(place)?.cloned_value().delimited(),
+                callback = callback.delimited()
+            ))));
         }
         Ok(Some(RustExpr::loose(format!(
             "SmeltErasedFunction {{ callback: {callback}, length: {length}.0, object: None }}",
@@ -257,58 +256,23 @@ impl FunctionEmitter<'_> {
             }
             Operand::Const(_) => false,
         };
-        let args =
-            self.function_args_from_smelt_args_text(source, ErasedCallTargetAbi::Declared)?;
-        let callback_text = if is_borrowed_param {
+        let wrapped = coercion::Wrapped {
+            abi: source,
+            params: &source.params,
+            held: if is_borrowed_param {
+                coercion::Held::Borrowed
+            } else {
+                coercion::Held::Shared
+            },
+        };
+        let callee = if is_borrowed_param {
             function_text.clone()
         } else {
             RustExpr::path("smelt_callback")
         };
-        let source_is_erased = self.is_erased_unknown_rest_function(source) && !source.may_throw;
-        let call = if source_is_erased {
-            callback_text.postfix(format!(".call({args})"))
-        } else if is_borrowed_param {
-            callback_text.postfix(format!("({args})"))
-        } else {
-            RustExpr::atom(format!(
-                "({callback_text})({args})",
-                callback_text = callback_text.delimited()
-            ))
-        };
-        // An async callback carries its throw path inside the returned future's
-        // `Result`; invoking the callback yields the future directly. Only a
-        // synchronous throwing callback returns a `Result` at this call site.
-        let source_returns_future =
-            matches!(self.mir.types.get(source.return_ty), Some(Type::Future(_)));
-        let call_value = if source.may_throw && !source_returns_future {
-            call.postfix(".unwrap_or_else(|error| smelt_panic_throw(error))")
-        } else {
-            call
-        };
-        let unknown_ty = self.type_id(Type::Unknown)?;
-        // A `never`-returning callback (one that always throws) is still CALLED:
-        // its throw is the whole point of invoking it, and erasing its "result"
-        // must not replace the call with a constant. It therefore takes the
-        // statement shape of a `void` callback, whose value is never observed.
-        let return_text = if matches!(
-            self.mir.types.get(source.return_ty),
-            Some(Type::None(_) | Type::Never)
-        ) {
-            let null_text = self.null_value()?;
-            format!(
-                "{{ {call_value}; {null_text} }}",
-                call_value = call_value.delimited(),
-                null_text = null_text.delimited()
-            )
-        } else {
-            self.rendered_at_type(
-                &call_value,
-                source.return_ty,
-                unknown_ty,
-                &self.render_scope(),
-            )?
-            .into_string()
-        };
+        let return_text = self
+            .erased_callable_body(wrapped, &callee, false)?
+            .into_string();
         let closure = self.carrier_format(
             self.carrier()?,
             format_args!("move |smelt_args: Vec<SmeltUnknown>| {return_text}"),
@@ -473,32 +437,24 @@ impl FunctionEmitter<'_> {
             // reborrow it for the duration of the call instead of substituting a
             // no-op default callback, which would silently swap the caller's
             // predicate/mapper for one that always returns the type's default.
-            // The erased-unknown-rest shape extracts to a `SmeltErasedFunction`
-            // (not an `Rc<dyn Fn>`) so it cannot be reborrowed this way; leave it
-            // to the existing default fallback.
             if (matches!(
                 self.mir.types.get(self.operand_ty(operand)?),
                 Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
             ) || self.is_erased_class_type(self.operand_ty(operand)?))
-                && let Some(Type::Function(function)) = self.mir.types.get(target)
-                && !self.is_erased_unknown_rest_function(function)
+                && matches!(self.mir.types.get(target), Some(Type::Function(_)))
             {
-                let owned = self.extract(operand, target, &self.render_scope())?;
-                return Ok(RustExpr::loose(format!(
-                    "&*({owned})",
-                    owned = owned.delimited()
-                )));
+                let scope = self.render_scope();
+                let owned = self.extract(operand, target, &scope)?;
+                return self.lent_function(&owned, target, &scope);
             }
             // A callable object is called through its slot.
             if self
                 .callable_interface_call_field_ty(self.operand_ty(operand)?)
                 .is_some()
             {
-                let owned = self.value_at_type_in(operand, target, &self.render_scope())?;
-                return Ok(RustExpr::loose(format!(
-                    "&*({owned})",
-                    owned = owned.delimited()
-                )));
+                let scope = self.render_scope();
+                let owned = self.value_at_type_in(operand, target, &scope)?;
+                return self.lent_function(&owned, target, &scope);
             }
             return self.borrowed_default_function_expr(target, callee_bindings);
         }
@@ -506,9 +462,6 @@ impl FunctionEmitter<'_> {
             && let Some(id) = self.borrowed_selector(local)?
         {
             return self.borrowed_selector_expr(id);
-        }
-        if let Some(adapter) = self.rest_vector_function_adapter(operand, target, true)? {
-            return Ok(adapter);
         }
         if let Some(adapter) =
             self.function_shape_adapter(operand, target, true, callee_bindings)?
@@ -601,10 +554,7 @@ impl FunctionEmitter<'_> {
         // out of `closure_arg_1`, a captured variable in an `Fn` closure").
         //
         // Bind a clone in front of the closure, which is the clone discipline
-        // every sibling adapter already uses: `_smelt_adapted_callback` in
-        // `function_shape_adapter` and `smelt_callback` in
-        // `rendered_function_shape_adapter` are both `{place}.clone()`
-        // preludes for exactly this reason. The clone is one `Rc` bump per
+        // every adapter uses (`coercion::function_adapter`). The clone is one `Rc` bump per
         // evaluation of this expression, not per invocation of the handle it
         // builds. `&dyn Fn` — the borrowed-parameter shape this helper is named
         // for — is `Copy`, so `.clone()` on it yields the same shared reference

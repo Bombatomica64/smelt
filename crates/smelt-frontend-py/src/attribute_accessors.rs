@@ -156,7 +156,8 @@ fn name_slots(krate: &mut Crate, slots: &HashMap<(Symbol, Symbol), Symbol>) {
         .keys()
         .map(|(_, attribute)| *attribute)
         .collect::<HashSet<_>>();
-    for body in &mut krate.bodies {
+    let bounds = crate::param_bounds::ParamBounds::of(krate);
+    for (at, body) in krate.bodies.iter_mut().enumerate() {
         let uses = body.exprs.iter().enumerate().filter_map(|(index, expr)| {
             let ExprKind::Field { receiver, field } = expr.kind else {
                 return None;
@@ -166,9 +167,7 @@ fn name_slots(krate: &mut Crate, slots: &HashMap<(Symbol, Symbol), Symbol>) {
                 .get(usize::try_from(receiver.0).ok()?)
                 .filter(|_| attributes.contains(&field))?
                 .ty;
-            let Some(&Type::Class { name, .. }) = krate.types.get(receiver_ty) else {
-                return None;
-            };
+            let (name, _) = bounds.attributes_of(&krate.types, at, receiver_ty)?;
             Some((index, slot_of(name, field)?))
         });
         for (index, slot) in uses.collect::<Vec<_>>() {

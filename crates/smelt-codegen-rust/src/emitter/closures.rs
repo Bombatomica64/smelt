@@ -289,62 +289,33 @@ impl FunctionEmitter<'_> {
                     }
                     params.extend(function.params.iter().skip(params.len()).copied());
                 }
-                let source_function = FunctionType {
+                // The closure answers what the destination declares, or the
+                // absent value it always answers itself: a `void` one answers
+                // `undefined`, whatever it returns.
+                let is_absent =
+                    |ty: &TypeId| self.mir.types.get(*ty).is_some_and(Type::is_bare_absent);
+                let answered = [source_closure.return_ty, function.return_ty]
+                    .into_iter()
+                    .find(is_absent)
+                    .unwrap_or(function.return_ty);
+                let written = FunctionType {
                     params,
                     rest,
                     required_params: source_closure.required_params,
                     mutable_params: Vec::new(),
-                    return_ty: source_closure.return_ty,
+                    return_ty: answered,
                     is_async: false,
                     may_throw: source_closure.can_throw,
                 };
-                // `source_function` describes the closure's own parameter list,
-                // not a declared callback type the closure was rendered against
-                // — `adjusted_closure` above was rendered for `dest_ty`, an
-                // erased-rest callable, so its parameters are owned.
-                let args = self.function_args_from_smelt_args_text(
-                    &source_function,
-                    ErasedCallTargetAbi::ByValueClosure,
-                )?;
-                let call = if source_closure.can_throw {
-                    RustExpr::atom(format!(
-                        "(smelt_callback)({args}).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))"
-                    ))
-                } else {
-                    RustExpr::atom(format!("(smelt_callback)({args})"))
+                let wrapped = coercion::Wrapped {
+                    abi: &written,
+                    params: &written.params,
+                    held: coercion::Held::Written,
                 };
-                let unknown_ty = self.type_id(Type::Unknown)?;
-                // The closure was rendered to return the destination's own
-                // return type (`target_return_ty` above), so that is the type
-                // the adapter erases: a body returning `any` behind a declared
-                // `(...args: U[]) => V` yields a real `V` when `V` is lifted.
-                // The closure's own bare absent answer, else the declared
-                // one (a `void` slot answers `undefined` whatever it returns).
-                let returned_absence = [source_closure.return_ty, function.return_ty]
-                    .iter()
-                    .find_map(|ty| self.mir.types.get(*ty).and_then(Type::bare_absence));
-                let return_text = if let Some(absence) = returned_absence {
-                    // A closure answering a bare absent value erased to a
-                    // callable value yields its tag: `undefined` for a `void`
-                    // closure, not `null`, so `!== undefined` guards on the
-                    // callback result behave as in JS.
-                    self.carrier_format(
-                        self.carrier()?,
-                        format_args!(
-                            "{{ {call}; {tag} }}",
-                            call = call.delimited(),
-                            tag = Self::absent_tag(absence)
-                        ),
-                    )
-                } else {
-                    self.rendered_at_type(
-                        &call,
-                        function.return_ty,
-                        unknown_ty,
-                        &self.render_scope(),
-                    )?
-                    .into_string()
-                };
+                let callee = RustExpr::path("smelt_callback");
+                let return_text = self
+                    .erased_callable_body(wrapped, &callee, false)?
+                    .into_string();
                 let length = self.created_length_expr(source_closure)?.into_string();
                 let source_closure_is_bound = BoundTarget::of(source_closure).is_some();
                 // A closure on a possible cycle is registered with the cycle
@@ -396,11 +367,7 @@ impl FunctionEmitter<'_> {
                 // Only a closure stored as a shared `Rc<dyn Fn(..)>` handle can
                 // be held by a heap value; one passed as a generic `F` is not
                 // an `Rc` at all.
-                if self
-                    .rendered_type(dest_ty)?
-                    .to_string()
-                    .starts_with("::std::rc::Rc<dyn Fn")
-                {
+                if self.is_callable_handle(dest_ty)? {
                     return Ok(RustExpr::atom(cycle_capture::registered_closure(
                         &cycle_edges,
                         callback_text.as_str(),
@@ -683,12 +650,12 @@ impl FunctionEmitter<'_> {
             for capture in &closure.captures {
                 if let Some(target) = capture.target_local {
                     // Only a callback the enclosing function BORROWS is one
-                    // here (`is_function_parameter_place`). An enclosing
+                    // here (`binds_borrowed_callback`). An enclosing
                     // closure's own parameter is an owned handle
                     // (`closure_arg_N`, a `SmeltErasedFunction` for the
                     // erased-rest shape), and marking its capture borrowed made
                     // `f.length` and calls read it as a `&dyn Fn` (E0308).
-                    if self.is_function_parameter_place(&Place::Local(capture.source_local))? {
+                    if self.binds_borrowed_callback(capture.source_local)? {
                         emitter.borrowed_callback_locals.insert(target);
                     }
                     let capture_binding =
@@ -1356,11 +1323,12 @@ impl FunctionEmitter<'_> {
             _ => self.function.return_ty,
         };
         // A predicate may return any value (`rows.filter((row) => row.ok)`): its
-        // caller tests what it returned, so an absent value is a `false`.
+        // caller tests what it returned, so an absent value is a `false`, and a
+        // union is tested at the arm it holds.
         if matches!(self.mir.types.get(declared), Some(Type::Bool))
             && matches!(
                 self.mir.types.get(self.operand_ty(operand)?),
-                Some(Type::Optional(..))
+                Some(Type::Optional(..) | Type::Union(_))
             )
         {
             return Ok((self.truthy_operand_expr(operand)?, declared));

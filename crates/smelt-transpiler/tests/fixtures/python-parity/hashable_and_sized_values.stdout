@@ -1,0 +1,15 @@
+  counting
+[2, 1, 3]
+[False, True, False] named None
+True 1
+[3, 2, 1, 0, 5] 4
+3 4
+3 4
+  counting
+1 4 1 6
+20 30 False True False
+word True
+4 ABC
+2 ABC
+3 'NoneType' object has no attribute 'upper'
+3 'NoneType' object has no attribute 'upper'

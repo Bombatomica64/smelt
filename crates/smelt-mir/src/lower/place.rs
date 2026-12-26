@@ -318,7 +318,8 @@ impl LoweringCtx<'_> {
                 | ExprKind::TupleIndex { .. }
                 | ExprKind::OptionalField { .. }
                 | ExprKind::OptionalIndex { .. }
-        ) {
+        ) || self.is_bound_property(&receiver_expr.kind)?
+        {
             let receiver_operand = self.lower_expr(receiver)?;
             let local = self.materialize_operand_local(receiver_operand, receiver_expr.ty, span)?;
             return Ok((local, PlaceWritebacks::new()));
@@ -363,7 +364,13 @@ impl LoweringCtx<'_> {
         ty: smelt_hir::TypeId,
         span: smelt_hir::Span,
     ) -> Result<crate::LocalId, LowerError> {
-        let value = crate::Rvalue::Use(Operand::Copy(place.clone()));
+        let bounded = match place {
+            Place::Field { base, field } => self
+                .type_param_bound(self.mir_local(*base)?.ty)
+                .map(|bound| self.bound_read(Operand::Copy(Place::Local(*base)), bound, *field)),
+            Place::Local(_) | Place::Index { .. } | Place::Global { .. } => None,
+        };
+        let value = bounded.unwrap_or_else(|| crate::Rvalue::Use(Operand::Copy(place.clone())));
         if place.requires_element() {
             let read = self.place_callback_op(ty, span, value)?;
             return self.materialize_operand_local(read, ty, span);

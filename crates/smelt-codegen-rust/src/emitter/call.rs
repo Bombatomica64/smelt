@@ -1,6 +1,7 @@
 //! Rendering a call: the callee shape decides the call form and its arguments.
 
 use super::call_generics::CallMonomorphization;
+use super::render_scope::UnionReturn;
 use super::static_call_args::ArgumentLayout;
 use super::*;
 use crate::rust::RustExpr;
@@ -507,14 +508,17 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let source_ty = self.call_emitted_source_ty(callee, args, dest_ty)?;
+        let answered = if matches!(callee, Callee::Static(..) | Callee::Indirect(_)) {
+            call_text.clone().answered()
+        } else {
+            call_text.clone()
+        };
         let bridged =
-            self.returned_callable_bridge(call_text, callee, args, (source_ty, dest_ty))?;
+            self.returned_callable_bridge(&answered, callee, args, (source_ty, dest_ty))?;
         let held = self.union_return(callee, args, (source_ty, dest_ty))?;
-        let previous = self.context.union_return.replace(held);
         let _elements = self.converts_for(dest_ty);
-        let converted = self.rendered_at_type(&bridged, source_ty, dest_ty, &self.render_scope());
-        self.context.union_return.replace(previous);
-        converted
+        let scope = self.render_scope().of_call(held);
+        self.rendered_at_type(&bridged, source_ty, dest_ty, &scope)
     }
 
     /// The declared return and bindings of a call whose callee returns its own

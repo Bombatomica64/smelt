@@ -363,11 +363,13 @@ pub(crate) fn compares_adapted_functions(
                 .any(|operands| {
                     operands.into_iter().all(|operand| {
                         compared_type(mir, locals, operand).is_some_and(|ty| {
-                            crate::classes::type_holds_function(
-                                mir,
-                                ty,
-                                crate::classes::NominalStorage::Opaque,
-                            )
+                            // A Python slot of no static type may hold one.
+                            matches!(mir.types.get(ty), Some(Type::PyValue))
+                                || crate::classes::type_holds_function(
+                                    mir,
+                                    ty,
+                                    crate::classes::NominalStorage::Opaque,
+                                )
                         })
                     })
                 })

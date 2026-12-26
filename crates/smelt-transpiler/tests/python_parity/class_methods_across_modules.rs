@@ -14,7 +14,7 @@ use crate::common::{
 use smelt_specialize::prereq::missing_prerequisite;
 
 /// The manifest of a program whose entry is `src/main.py`.
-const MANIFEST: &str = r#"[project]
+pub(super) const MANIFEST: &str = r#"[project]
 name = "python-modules"
 version = "0.1.0"
 
@@ -26,6 +26,14 @@ target = "./dist"
 crate-name = "python_modules"
 build = false
 "#;
+
+/// Behaviour, against `CPython`: a function copied for a type at a call from
+/// another module reads and writes the variables of its own module, where the
+/// caller has variables of the same names and other types.
+#[test]
+fn a_copied_function_uses_the_variables_of_its_module() -> TestResult {
+    verified_modules("variables_of_the_module_called")
+}
 
 /// Behaviour, against `CPython`: the names in an inherited class method are
 /// those of the module that wrote it (its functions, constants, imported
@@ -60,7 +68,12 @@ fn cls_is_a_class_of_another_module() -> TestResult {
 
 /// Build the program `name`, and check that it prints its `stdout`, as
 /// `python3` does.
-fn verified_modules(name: &str) -> TestResult {
+pub(super) fn verified_modules(name: &str) -> TestResult {
+    verified_modules_sources(name).map(|_| ())
+}
+
+/// [`verified_modules`], answering the generated sources, one after another.
+pub(super) fn verified_modules_sources(name: &str) -> TestResult<String> {
     let fixture = workspace_root()?
         .join("crates/smelt-transpiler/tests/fixtures/python-modules")
         .join(name);
@@ -68,16 +81,7 @@ fn verified_modules(name: &str) -> TestResult {
     ensure_python_prints(name, &fixture, &expected)?;
     let project = TempProject::new()?;
     let root = project.path();
-    fs::create_dir_all(root.join("src"))?;
-    for entry in fs::read_dir(&fixture)? {
-        let path = entry?.path();
-        if let Some(file) = path
-            .file_name()
-            .filter(|_| path.extension().is_some_and(|kind| kind == "py"))
-        {
-            fs::copy(&path, root.join("src").join(file))?;
-        }
-    }
+    copy_modules(&fixture, &root.join("src"))?;
     fs::write(root.join("Smelt.toml"), MANIFEST)?;
     smelt_in(root, &["build"])?;
     let stdout = cargo_run_manifest(&root.join("dist/Cargo.toml"))?;
@@ -85,7 +89,29 @@ fn verified_modules(name: &str) -> TestResult {
         &stdout.as_str(),
         &expected.as_str(),
         format!("{name}: generated Rust stdout"),
-    )
+    )?;
+    let mut sources = String::new();
+    for entry in fs::read_dir(root.join("dist/src"))? {
+        sources.push_str(&fs::read_to_string(entry?.path())?);
+    }
+    Ok(sources)
+}
+
+/// Copy the Python files of `from`, and of the packages in it, to `to`.
+fn copy_modules(from: &Path, to: &Path) -> TestResult {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let path = entry?.path();
+        let Some(name) = path.file_name() else {
+            continue;
+        };
+        if path.is_dir() {
+            copy_modules(&path, &to.join(name))?;
+        } else if path.extension().is_some_and(|kind| kind == "py") {
+            fs::copy(&path, to.join(name))?;
+        }
+    }
+    Ok(())
 }
 
 /// Check that `python3` prints `expected` for the program in `fixture`.

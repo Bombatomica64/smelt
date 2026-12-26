@@ -4911,7 +4911,19 @@ fn smelt_unknown_rank(value: &SmeltUnknown) -> u8 {
 fn smelt_unknown_js_relational_ordering(left: &SmeltUnknown, right: &SmeltUnknown) -> Option<::std::cmp::Ordering> {
     match (left, right) {
         (SmeltUnknown::String(left), SmeltUnknown::String(right)) => Some(left.cmp(right)),
-        _ => smelt_unknown_to_number(left).partial_cmp(&smelt_unknown_to_number(right)),
+        _ => match (smelt_erased_operand_text(left), smelt_erased_operand_text(right)) {
+            (Some(left), Some(right)) => Some(left.cmp(&right)),
+            _ => smelt_unknown_to_number(left).partial_cmp(&smelt_unknown_to_number(right)),
+        },
+    }
+}
+
+fn smelt_erased_operand_text(value: &SmeltUnknown) -> Option<JsString> {
+    match value {
+        SmeltUnknown::String(text) => Some(text.clone()),
+        SmeltUnknown::Object(object) if object.contains_key("__smelt_date") => None,
+        SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => Some(smelt_erased_to_js_string(value)),
+        _ => None,
     }
 }
 
@@ -4922,7 +4934,8 @@ fn smelt_unknown_to_number(value: &SmeltUnknown) -> f64 {
         SmeltUnknown::String(value) => smelt_js_string_to_number(value),
         SmeltUnknown::Bool(value) => if *value { 1.0 } else { 0.0 },
         SmeltUnknown::Null => 0.0,
-        SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN,
+        SmeltUnknown::Array(_) => smelt_js_string_to_number(smelt_erased_to_js_string(value)),
+        SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN,
     }
 }
 
@@ -6122,7 +6135,7 @@ pub(crate) fn kept() -> SmeltList<::std::rc::Rc<dyn Fn(f64) -> f64>> {
     }
 })) };
     { let smelt_next_value = _smelt_tmp_6.clone(); (*smelt_capture_sum.borrow_mut()).bind(smelt_next_value); }
-    _smelt_tmp_7 = { let smelt_push_item = { let smelt_identity_source = ((*(*smelt_capture_sum.borrow()).bound())).clone(); let smelt_adapted_callable = ::std::rc::Rc::new({ let _smelt_adapted_callback = ((*(*smelt_capture_sum.borrow()).bound())).clone(); move |smelt_arg0: f64| (_smelt_adapted_callback)(smelt_arg0).unwrap_or_else(|error| smelt_panic_throw(error)) }); smelt_link_function_identity(&smelt_adapted_callable, &smelt_identity_source); smelt_adapted_callable }; fns.push(smelt_push_item); fns.len() as f64 };
+    _smelt_tmp_7 = { let smelt_push_item = { let _smelt_adapted_callback = ((*(*smelt_capture_sum.borrow()).bound())).clone(); let smelt_identity_source = _smelt_adapted_callback.clone(); let smelt_adapted = ::std::rc::Rc::new(move |smelt_arg0: f64| (_smelt_adapted_callback)(smelt_arg0).unwrap_or_else(|error| smelt_panic_throw(error))); smelt_link_function_identity(&smelt_adapted, &smelt_identity_source); smelt_adapted }; fns.push(smelt_push_item); fns.len() as f64 };
     i = i_1;
     i = i + 1.0;
     }

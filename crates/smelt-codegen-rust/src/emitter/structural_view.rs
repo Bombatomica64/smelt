@@ -747,15 +747,14 @@ impl FunctionEmitter<'_> {
         from: TypeId,
         to: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let is_shared = |text: &str| text.starts_with("::std::rc::Rc<dyn Fn");
         let present = |ty: TypeId| match self.mir.types.get(ty) {
             Some(Type::Optional(inner, _)) => (*inner, true),
             _ => (ty, false),
         };
         let ((from_function, optional), (to_function, _)) = (present(from), present(to));
         if !self.context.demand().has(Need::FunctionIdentity)
-            || !is_shared(self.rendered_type(from_function)?.as_str())
-            || !is_shared(self.rendered_type(to_function)?.as_str())
+            || !self.is_callable_handle(from_function)?
+            || !self.is_callable_handle(to_function)?
         {
             return Ok(converted);
         }

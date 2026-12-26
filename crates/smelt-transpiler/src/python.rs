@@ -57,26 +57,37 @@ pub(crate) fn dump_ast(file: &str) -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(feature = "python")]
 pub(crate) type PyProgramClasses = std::rc::Rc<smelt_frontend_py::ProgramClasses>;
 
-/// Reads the classes of the Python modules `sources`, before any is lowered.
 #[cfg(feature = "python")]
-pub(crate) fn read_program_classes(sources: &[&ManifestSource]) -> PyProgramClasses {
+pub(crate) use smelt_frontend_py::ProgramDecorators;
+
+/// The name each Python module of `sources` is imported by, by its path.
+#[cfg(feature = "python")]
+pub(crate) fn module_names(
+    sources: &[&ManifestSource],
+) -> std::collections::BTreeMap<String, String> {
     // Python looks for the modules it imports beside the entry.
     let roots = sources
         .iter()
         .filter(|source| source.is_entry)
         .filter_map(|source| source.canonical.parent())
         .collect::<Vec<_>>();
-    let names = sources.iter().filter_map(|source| {
+    let named = sources.iter().filter_map(|source| {
         let name = roots
             .iter()
             .find_map(|root| smelt_frontend_py::imported_module_name(root, &source.canonical))?;
         Some((source.path.display().to_string(), name))
     });
+    named.collect()
+}
+
+/// Reads the classes of the Python modules `sources`, before any is lowered.
+#[cfg(feature = "python")]
+pub(crate) fn read_program_classes(sources: &[&ManifestSource]) -> PyProgramClasses {
     std::rc::Rc::new(
         smelt_frontend_py::ProgramClasses::read(
             sources.iter().map(|source| source.source.as_str()),
         )
-        .with_module_names(names),
+        .with_module_names(module_names(sources)),
     )
 }
 
@@ -133,6 +144,46 @@ pub(crate) fn lower_manifest_source(
         )
     });
     (ctx.krate, ctx.module_namespaces, ctx.enum_classes, outcome)
+}
+
+/// The diagnostics of the Python functions of `sources` that only run for the
+/// types they are called with and that nothing calls.
+#[cfg(feature = "python")]
+pub(crate) fn uncalled_definitions(
+    program: &PyProgramClasses,
+    sources: &[&ManifestSource],
+    file_ids: &[FileId],
+) -> Vec<ManifestDiagnostic> {
+    let errors = program.uncalled_definitions();
+    sources
+        .iter()
+        .zip(file_ids)
+        .flat_map(|(source, file_id)| {
+            let own = errors.iter().filter(|error| error.span.file == *file_id);
+            crate::lowering::manifest_diagnostics(
+                &source.path.display().to_string(),
+                &source.source,
+                own.map(|error| {
+                    (
+                        error.category,
+                        error.code,
+                        error.message.clone(),
+                        Some(error.span.start),
+                    )
+                }),
+            )
+        })
+        .collect()
+}
+
+/// Without the Python frontend there is no Python function.
+#[cfg(not(feature = "python"))]
+pub(crate) const fn uncalled_definitions(
+    _program: &PyProgramClasses,
+    _sources: &[&ManifestSource],
+    _file_ids: &[FileId],
+) -> Vec<ManifestDiagnostic> {
+    Vec::new()
 }
 
 /// Finishes the classes of `krate` once every source is lowered; see
@@ -338,6 +389,33 @@ pub(crate) type PyEnumClasses = ();
 /// Without the Python frontend no Python class is read.
 #[cfg(not(feature = "python"))]
 pub(crate) type PyProgramClasses = ();
+
+/// Without the Python frontend no Python module has a name.
+#[cfg(not(feature = "python"))]
+pub(crate) const fn module_names(
+    _sources: &[&ManifestSource],
+) -> std::collections::BTreeMap<String, String> {
+    std::collections::BTreeMap::new()
+}
+
+/// Without the Python frontend no decorator lowers as ordinary code.
+#[cfg(not(feature = "python"))]
+pub(crate) struct ProgramDecorators;
+
+#[cfg(not(feature = "python"))]
+impl ProgramDecorators {
+    /// Reads nothing.
+    pub(crate) fn read<'source>(
+        _sources: impl IntoIterator<Item = (String, bool, &'source str)>,
+    ) -> Self {
+        Self
+    }
+
+    /// `source` as it is.
+    pub(crate) fn without_typed(&self, _name: Option<&str>, source: &str) -> String {
+        source.to_owned()
+    }
+}
 
 /// Without the Python frontend no Python class is read.
 #[cfg(not(feature = "python"))]

@@ -13,7 +13,7 @@ use crate::generic_bindings::CalleeTypeParamBindings;
 use crate::runtime_demand::{Need, RuntimeDemand};
 use crate::rust::RustExpr;
 use crate::thrown::ERROR_BOX;
-use crate::type_substitution::{Resolved, TypeSubstitution};
+use crate::type_substitution::TypeSubstitution;
 use crate::union_instances::UnionInstance;
 use crate::{EmitError, compact_index, id_index};
 use call_decision::StaticCall;
@@ -107,7 +107,6 @@ mod aggregate_literal;
 mod async_op;
 mod backend_erasure;
 mod bigint;
-mod binary_ops;
 mod binding_storage;
 mod body_analyses;
 mod borrowed_selector;
@@ -203,8 +202,8 @@ mod mut_list_call;
 mod numeric;
 mod object_integrity;
 mod operand;
+mod operators;
 mod optional_access;
-mod optional_equality;
 mod place;
 mod place_type;
 pub(crate) mod plan;
@@ -219,6 +218,8 @@ mod py_memo;
 mod py_str;
 pub(crate) mod py_text_protocol;
 mod python_equality;
+pub(crate) mod python_operators;
+mod python_ordering;
 pub(crate) mod python_value;
 mod receiver_bound_slot;
 mod record_slot_abi;
@@ -226,6 +227,7 @@ mod redeclared_field;
 mod regexp_patterns;
 mod render_scope;
 mod rendered_value;
+mod representation;
 mod rest_list;
 mod rvalue;
 /// Debug-only emitter self-consistency checks; the module does not exist in a
@@ -245,7 +247,6 @@ mod text_codec;
 mod this_frame;
 mod throw;
 mod throwing_join;
-mod truthiness;
 mod tuple;
 mod type_facts;
 mod type_param_seams;
@@ -258,6 +259,7 @@ pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
 mod types;
 pub(crate) mod union;
 mod union_projection;
+mod union_step;
 pub(crate) mod untyped_reads;
 /// Property writes through an erased view of a reference-class instance.
 pub(crate) mod view_write_through;
@@ -322,15 +324,6 @@ impl FreeFunctionVisibility {
     }
 }
 
-/// A call returning its callee's own generic unions, while the result converts.
-#[derive(Debug, Clone)]
-pub(crate) struct UnionReturn {
-    /// The callee's declared return, which says where its unions are.
-    pub(crate) declared: TypeId,
-    /// What the call binds the callee's type parameters to.
-    pub(crate) bindings: CalleeTypeParamBindings,
-}
-
 /// Program-wide facts and memos shared by every function emitter of one crate.
 pub(crate) struct EmitContext {
     /// Everything a body render writes into the context (see
@@ -368,10 +361,6 @@ pub(crate) struct EmitContext {
     initializes_again: std::cell::OnceCell<bool>,
     /// The value type that stores the records of each ([`crate::record_storage`]).
     record_storages: std::cell::OnceCell<HashMap<TypeId, TypeId>>,
-    /// The generic call whose union-typed result is being converted to its
-    /// destination (`FunctionEmitter::call_result_at`): the callee's own
-    /// type-parameter arms resolve through its bindings.
-    pub(crate) union_return: RefCell<Option<UnionReturn>>,
     /// Whether the program builds through `new value.constructor()` anywhere
     /// (`Rvalue::ConstructLike`), which is what a class's erased `constructor`
     /// entry is for; computed on first ask.
@@ -392,7 +381,7 @@ pub(crate) struct EmitContext {
     startup: Vec<crate::startup::StartupBody>,
     /// The generated traits of class- and interface-bounded type parameters
     /// (see [`crate::bound_traits`]).
-    bound_traits: crate::bound_traits::BoundTraitPlan,
+    pub(crate) bound_traits: crate::bound_traits::BoundTraitPlan,
     /// Runtime state every emitted native test resets before its body.
     test_runtime_resets: TestRuntimeResets,
     /// Every declared item's Rust name (see [`crate::names`]).
@@ -657,14 +646,20 @@ impl EmitContext {
 
     /// Builds crate-level name and signature indexes for Rust emission.
     pub(crate) fn new(mir: &Mir) -> Result<Self, EmitError> {
-        Self::new_with(mir, crate::runtime_demand::GenericsCarrier::Always)
+        Self::new_with(
+            mir,
+            crate::runtime_demand::GenericsCarrier::Always,
+            RuntimeDemand::default(),
+        )
     }
 
     /// [`Self::new`], with the runtime demand's generics policy `generics`
-    /// (see `runtime_demand::GenericsCarrier`).
+    /// (see `runtime_demand::GenericsCarrier`), and what a plan already `known`
+    /// needs: what a value is held as follows from the whole demand.
     pub(crate) fn new_with(
         mir: &Mir,
         generics: crate::runtime_demand::GenericsCarrier,
+        known: RuntimeDemand,
     ) -> Result<Self, EmitError> {
         let none_ty = mir
             .types
@@ -716,7 +711,7 @@ impl EmitContext {
                 function_param_type_priorities.insert(signature_key, priority);
             }
         }
-        let demand = RuntimeDemand::of_with(mir, &reference_classes, generics);
+        let demand = RuntimeDemand::of_with(mir, &reference_classes, generics, known);
         let owned_callback_params = compute_owned_callback_params(mir, &demand, &widened_classes)?;
         let structural_views = crate::structural_views::StructuralViews::plan(mir);
         let strays = crate::stray_storage::StrayPlan::of(mir, &structural_views);
@@ -771,7 +766,6 @@ impl EmitContext {
             super_calls: std::cell::OnceCell::new(),
             initializes_again: std::cell::OnceCell::new(),
             record_storages: std::cell::OnceCell::new(),
-            union_return: ::std::cell::RefCell::default(),
             constructs_like: ::std::cell::OnceCell::new(),
             linked_functions: HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),
@@ -1205,8 +1199,12 @@ fn compute_owned_callback_params(
             if function.is_generator
                 || forwards
                 || callback_param_escapes_locally(mir, function, *param)?
-                || callback_param_compared_by_identity(function, *param)
-                || callback_param_reads_own_property(function, *param)
+                || callback_holders(mir, function, *param)
+                    .iter()
+                    .any(|holder| {
+                        callback_is_compared_by_identity(holder)
+                            || callback_reads_own_property(holder)
+                    })
                 || bound_targets.contains(param)
                 || identified.contains(param)
             {
@@ -1215,54 +1213,28 @@ fn compute_owned_callback_params(
         }
     }
 
-    let closures_by_function: Vec<_> = mir.functions.iter().map(closure_definitions).collect();
+    let handed: Vec<_> = mir
+        .functions
+        .iter()
+        .flat_map(|function| {
+            function.params.iter().map(move |param| {
+                (
+                    (function.id, *param),
+                    parameters_handed(mir, function, *param),
+                )
+            })
+        })
+        .collect();
     let mut changed = true;
     while changed {
         changed = false;
-        for (function, closure_defs) in mir.functions.iter().zip(&closures_by_function) {
-            for block in &function.blocks {
-                let Some(Terminator::Call {
-                    callee: Callee::Static(callee_id, _),
-                    args,
-                    ..
-                }) = &block.terminator
-                else {
-                    continue;
-                };
-                let Some(callee) = mir
-                    .functions
-                    .get(id_index(callee_id.0, "function index does not fit usize")?)
-                else {
-                    continue;
-                };
-                for (arg, callee_param) in args.iter().zip(callee.params.iter()) {
-                    if !owned.contains(&(callee.id, *callee_param))
-                        && !callee_param_is_owned_callback_sink(mir, callee, *callee_param)
-                    {
-                        continue;
-                    }
-                    let Some(arg_local) = arg.local() else {
-                        continue;
-                    };
-                    if function.params.contains(&arg_local)
-                        && owned.insert((function.id, arg_local))
-                    {
-                        changed = true;
-                    }
-                    if let Some(closure_id) = closure_defs.get(&arg_local)
-                        && let Some(closure) = mir
-                            .closures
-                            .get(id_index(closure_id.0, "closure index does not fit usize")?)
-                    {
-                        for capture in &closure.captures {
-                            if function.params.contains(&capture.source_local)
-                                && owned.insert((function.id, capture.source_local))
-                            {
-                                changed = true;
-                            }
-                        }
-                    }
-                }
+        for (parameter, receivers) in &handed {
+            let is_kept = receivers.iter().any(|(callee, slot)| {
+                owned.contains(&(callee.id, *slot))
+                    || callee_param_is_owned_callback_sink(mir, callee, *slot)
+            });
+            if is_kept && owned.insert(*parameter) {
+                changed = true;
             }
         }
     }
@@ -1270,42 +1242,131 @@ fn compute_owned_callback_params(
     Ok(owned)
 }
 
-/// Return whether a callee parameter is a position that always stores an owned
-/// callback handle, so any callback argument passed into it must itself be owned.
-///
-/// An `Optional<fn(..)>` (and any container-wrapped function) parameter cannot be
-/// emitted as a borrowed `&dyn Fn`: it lowers to `Option<Rc<dyn Fn>>` (an owned,
-/// `'static` handle). Passing a borrowed callback parameter straight into such a
-/// sink forces codegen to wrap it in an escaping `Rc::new(move || borrowed(..))`
-/// adapter, and a non-`'static` borrow cannot satisfy the `Rc`'s `'static` bound
-/// (borrowck "lifetime may not live long enough"). Treating these sinks as
-/// ownership requirements propagates ownership back to the caller's parameter so
-/// it is emitted as an owned `Rc<dyn Fn>` in the first place. A bare `Type::Function`
-/// sink is handled separately through the `owned` set (it may still be borrowed).
-fn callee_param_is_owned_callback_sink(mir: &Mir, callee: &MirFunction, param: LocalId) -> bool {
-    let Ok(index) = id_index(param.0, "local index does not fit usize") else {
-        return false;
-    };
-    let Some(local) = callee.locals.get(index) else {
-        return false;
-    };
-    match mir.types.get(local.ty) {
-        Some(Type::Optional(inner, _)) => {
-            matches!(mir.types.get(*inner), Some(Type::Function(_)))
+/// The parameters of other functions that `param` of `function` is passed to,
+/// itself or in a closure that captures it.
+fn parameters_handed<'a>(
+    mir: &'a Mir,
+    function: &'a MirFunction,
+    param: LocalId,
+) -> Vec<(&'a MirFunction, LocalId)> {
+    let mut found = Vec::new();
+    for holder in callback_holders(mir, function, param) {
+        let closures = closure_definitions_in(holder.blocks);
+        let carries = |local: LocalId| {
+            local == holder.local
+                || closures
+                    .get(&local)
+                    .and_then(|id| mir.closures.get(id.index()))
+                    .is_some_and(|closure| {
+                        closure
+                            .captures
+                            .iter()
+                            .any(|capture| capture.source_local == holder.local)
+                    })
+        };
+        for block in holder.blocks {
+            let Some(Terminator::Call {
+                callee: Callee::Static(callee_id, _),
+                args,
+                ..
+            }) = &block.terminator
+            else {
+                continue;
+            };
+            let Some(callee) = usize::try_from(callee_id.0)
+                .ok()
+                .and_then(|index| mir.functions.get(index))
+            else {
+                continue;
+            };
+            found.extend(
+                args.iter()
+                    .zip(&callee.params)
+                    .filter(|(arg, _)| arg.local().is_some_and(carries))
+                    .map(|(_, slot)| (callee, *slot)),
+            );
         }
-        _ => false,
     }
+    found
 }
 
-/// Whether the callback parameter `local` is an operand of an equality or of
+/// Whether the parameter `param` of `callee` holds an owned handle of a callback
+/// passed to it, so the caller has to own the callback too.
+///
+/// Only a parameter of a function type can borrow one, and the `owned` set says
+/// whether it does. Any other (`(() => void) | undefined`, `unknown`, a `T`, a
+/// union) holds a `'static` value: a borrowed callback cannot become one ("lifetime
+/// may not live long enough").
+fn callee_param_is_owned_callback_sink(mir: &Mir, callee: &MirFunction, param: LocalId) -> bool {
+    callee
+        .locals
+        .get(param.index())
+        .is_some_and(|local| !matches!(mir.types.get(local.ty), Some(Type::Function(_))))
+}
+
+/// A body that holds a callback parameter, and the local that holds it there.
+struct CallbackHolder<'a> {
+    /// The blocks of the body.
+    blocks: &'a [BasicBlock],
+    /// The parameter, or a closure's capture of it.
+    local: LocalId,
+}
+
+/// The bodies that hold the callback parameter `param` of `function`: its own,
+/// and that of each closure in it that captures the parameter, at any depth.
+///
+/// What a closure does with the callback it captured, the function does with
+/// its parameter: `list.filter((x) => x !== listener)` compares `listener`.
+fn callback_holders<'a>(
+    mir: &'a Mir,
+    function: &'a MirFunction,
+    param: LocalId,
+) -> Vec<CallbackHolder<'a>> {
+    let mut found = Vec::new();
+    let mut pending = vec![CallbackHolder {
+        blocks: &function.blocks,
+        local: param,
+    }];
+    while let Some(holder) = pending.pop() {
+        let closures = holder
+            .blocks
+            .iter()
+            .flat_map(crate::function_identity::block_operations)
+            .filter_map(|value| {
+                if let Rvalue::Closure { id, .. } = value {
+                    mir.closures.get(id.index())
+                } else {
+                    None
+                }
+            });
+        for closure in closures {
+            let captures = closure
+                .captures
+                .iter()
+                .filter(|capture| capture.source_local == holder.local);
+            pending.extend(
+                captures
+                    .filter_map(|capture| capture.target_local)
+                    .map(|local| CallbackHolder {
+                        blocks: &closure.blocks,
+                        local,
+                    }),
+            );
+        }
+        found.push(holder);
+    }
+    found
+}
+
+/// Whether the callback `holder` holds is an operand of an equality or of
 /// a search by identity (`fs.includes(f)`, Python's `f in fs`, `names[f]`).
 ///
 /// `a === b` asks for the callers' function identities, which only an owned
 /// handle carries: a borrowed parameter is whatever adapter the call site
 /// built for it, so `same(f, f)` compared two fresh adapters and answered
 /// `false`. Owning the parameter makes each caller pass its shared `Rc`.
-fn callback_param_compared_by_identity(function: &MirFunction, local: LocalId) -> bool {
-    function
+fn callback_is_compared_by_identity(holder: &CallbackHolder<'_>) -> bool {
+    holder
         .blocks
         .iter()
         .flat_map(crate::function_identity::block_operations)
@@ -1315,10 +1376,10 @@ fn callback_param_compared_by_identity(function: &MirFunction, local: LocalId) -
                 .flatten()
                 .chain(crate::function_identity::looked_up_key(value))
         })
-        .any(|operand| operand.reads_local(local))
+        .any(|operand| operand.reads_local(holder.local))
 }
 
-/// Whether the callback parameter `local` has its `length` or `name` read.
+/// Whether the callback `holder` holds has its `length` or `name` read.
 ///
 /// Rule (ECMA-262 `FunctionLength`, set by `SetFunctionLength` when the
 /// function object is created): `f.length` is a property of the function
@@ -1335,8 +1396,8 @@ fn callback_param_compared_by_identity(function: &MirFunction, local: LocalId) -
 ///
 /// Type preservation: the parameter keeps its signature; only the borrowed
 /// handle becomes the owned one of the same callable type.
-fn callback_param_reads_own_property(function: &MirFunction, local: LocalId) -> bool {
-    function
+fn callback_reads_own_property(holder: &CallbackHolder<'_>) -> bool {
+    holder
         .blocks
         .iter()
         .flat_map(|block| &block.statements)
@@ -1344,9 +1405,11 @@ fn callback_param_reads_own_property(function: &MirFunction, local: LocalId) -> 
             matches!(
                 statement,
                 Statement::Assign {
-                    value: Rvalue::Len { operand } | Rvalue::FunctionName { operand },
+                    value: Rvalue::Len { operand }
+                        | Rvalue::FunctionName { operand }
+                        | Rvalue::FunctionNamedAs { source: operand, .. },
                     ..
-                } if operand.reads_local(local)
+                } if operand.reads_local(holder.local)
             )
         })
 }
@@ -1371,7 +1434,12 @@ fn captures_of_identified_closures(mir: &Mir, function: &MirFunction) -> HashSet
             let Statement::Assign { dest, value } = statement else {
                 return false;
             };
-            if let Rvalue::Len { operand } | Rvalue::FunctionName { operand } = value {
+            if let Rvalue::Len { operand }
+            | Rvalue::FunctionName { operand }
+            | Rvalue::FunctionNamedAs {
+                source: operand, ..
+            } = value
+            {
                 function_type(operand).is_some()
             } else if let Rvalue::Use(operand) = value {
                 function_type(operand).is_some_and(|held| {
@@ -2029,8 +2097,13 @@ fn type_erases_values(mir: &Mir, ty: TypeId) -> bool {
 pub(super) fn closure_definitions(
     function: &MirFunction,
 ) -> HashMap<LocalId, smelt_mir::ClosureId> {
+    closure_definitions_in(&function.blocks)
+}
+
+/// The closure each local of the body `blocks` holds.
+fn closure_definitions_in(blocks: &[BasicBlock]) -> HashMap<LocalId, smelt_mir::ClosureId> {
     let mut definitions = HashMap::new();
-    for block in &function.blocks {
+    for block in blocks {
         for statement in &block.statements {
             match statement {
                 Statement::Assign {
@@ -2235,20 +2308,4 @@ pub(super) fn list_write_expr(list_text: &RustExpr) -> RustExpr {
         return list_text.clone();
     }
     list_text.postfix(".borrow_mut()")
-}
-
-/// Which ABI the callee behind an erased `smelt_args` adapter was rendered with.
-///
-/// See [`FunctionEmitter::function_args_from_smelt_args_text`]: the two callers
-/// of that ladder disagree about the callee, not about the by-shared-reference
-/// rule itself, so each states which callee it holds.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum ErasedCallTargetAbi {
-    /// The callee is reached through a declared function type, so its parameters
-    /// follow [`FunctionEmitter::callback_param_is_shared_reference`].
-    Declared,
-    /// The callee is a closure this emitter rendered against some other
-    /// contextual type, so every parameter is owned whatever the synthesized
-    /// `FunctionType` used to describe it would say.
-    ByValueClosure,
 }

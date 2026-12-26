@@ -1,0 +1,14 @@
+F T T T T F F 0 1 0
+F T F F F T F 0 0 0
+T T T T F T F 1 1 0
+F T T F F T T 0 0 1
+key a
+empty key
+K - K - K K
+F T T F F F T
+[ 1 ] [ 'a' ] [ true ]
+[ 0, 2 ] [ 1n ]
+true 2
+1 2
+true true 1 true true true
+[ 1 ] [ 2 ] [ 2 ] [ 0, 1 ] true [ 1 ]

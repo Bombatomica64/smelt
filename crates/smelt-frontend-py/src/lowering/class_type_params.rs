@@ -11,15 +11,20 @@ impl ModuleBuilder<'_> {
     /// any annotation is lowered: one may name a class defined further down.
     fn collect_class_type_params(&mut self, module: &ModModule) {
         for (stmt, name) in module.body.iter().filter_map(|stmt| type_param_declaration_name(stmt).map(|name| (stmt, name))) {
-            self.type_var_facts.insert(name.to_owned(), TypeParamFacts::of_type_var(stmt));
-            if !self.type_param_names.iter().any(|known| known == name) {
-                self.type_param_names.push(name.to_owned());
-            }
+            self.record_type_var(name, TypeParamFacts::of_type_var(stmt));
         }
         for stmt in &module.body {
             if let Stmt::ClassDef(class) = stmt {
                 self.record_class_type_params(class, class.name.as_str());
             }
+        }
+    }
+
+    /// Record the module's `TypeVar` `name`.
+    fn record_type_var(&mut self, name: &str, facts: TypeParamFacts) {
+        self.type_var_facts.insert(name.to_owned(), facts);
+        if !self.type_param_names.iter().any(|known| known == name) {
+            self.type_param_names.push(name.to_owned());
         }
     }
 
@@ -110,9 +115,13 @@ impl ModuleBuilder<'_> {
     /// The type arguments a value of type `value` gives `class`, its class or a
     /// base of it; `None` when it is no instance of `class`.
     fn arguments_at(&mut self, value: TypeId, class: Symbol) -> Option<Vec<TypeId>> {
-        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(value) else {
+        let Some(Type::Class { name, args }) = self.ctx.krate.types.get(value) else {
             return None;
         };
+        // Its own, which is all a container of the library has (`OrderedDict[K, V]`).
+        if *name == class {
+            return Some(args.clone());
+        }
         if !self.class_extends(*name, class) {
             return None;
         }

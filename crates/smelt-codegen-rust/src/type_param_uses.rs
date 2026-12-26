@@ -173,17 +173,15 @@ impl TypeParamUses {
 ///
 /// `missing` answers whether the function may hold a missing value of a `T`
 /// ([`crate::missing_elements`]).
-///
-/// `is_record_key` says that `param` keys a dict of a Python program
-/// ([`crate::record_keys`]).
 pub(crate) fn inspections(
     mir: &Mir,
     function: &MirFunction,
     param: Symbol,
-    is_record_key: bool,
     missing: &dyn Fn() -> HeldMissing,
 ) -> Vec<TypeParamUse> {
     let is_date = crate::bound_traits::type_param_is_date_bounded(mir, function, param);
+    let is_bounded =
+        crate::bound_traits::declared_bounds(mir, &function.type_params).contains_key(&param);
     let mut found = Vec::new();
     let mut seen = HashSet::new();
     let mut pending = vec![function.as_mir_body()];
@@ -194,8 +192,8 @@ pub(crate) fn inspections(
             locals: body.locals,
             param,
             is_date,
+            is_bounded,
             language: function.language,
-            asks_copies: is_record_key || function.language == smelt_hir::Language::TypeScript,
             absent: absent_locals(body.blocks),
             inspected: InspectedBody::of(body.locals, body.blocks, missing),
         };
@@ -209,6 +207,26 @@ pub(crate) fn inspections(
         }
     }
     found
+}
+
+/// Visit the body of `function` and of every closure made in it, however deep:
+/// its locals, its blocks and the type it returns.
+pub(crate) fn for_each_body_of(
+    mir: &Mir,
+    function: &MirFunction,
+    mut visit: impl FnMut(&[smelt_mir::LocalDecl], &[BasicBlock], TypeId),
+) {
+    visit(&function.locals, &function.blocks, function.return_ty);
+    let mut seen = HashSet::new();
+    let mut pending: Vec<_> = closures_made(&function.blocks).collect();
+    while let Some(id) = pending.pop() {
+        if seen.insert(id)
+            && let Some(closure) = mir.closures.get(id.index())
+        {
+            visit(&closure.locals, &closure.blocks, closure.return_ty);
+            pending.extend(closures_made(&closure.blocks));
+        }
+    }
 }
 
 /// The closures `blocks` make.
@@ -289,14 +307,10 @@ struct BodyWalk<'a> {
     param: Symbol,
     /// Whether the parameter is bounded by `Date`.
     is_date: bool,
+    /// Whether the function bounds the parameter by a class or an interface.
+    is_bounded: bool,
     /// The language the function was written in.
     language: smelt_hir::Language,
-    /// Whether erased copies of two values answer what an operation asks of
-    /// them ([`generic_inspection::asks_of_copies`]). Python orders by methods
-    /// the copies do not carry, so there it is so only of a parameter that
-    /// cannot be erased: the dict it keys would be another container than the
-    /// one the caller holds.
-    asks_copies: bool,
     /// See [`absent_locals`].
     absent: HashSet<LocalId>,
     /// What a question about one value depends on.
@@ -479,6 +493,22 @@ impl BodyWalk<'_> {
         let value = match statement {
             Statement::Assign { value, .. } => value,
             Statement::AssignPlace { place, value } => {
+                // A field of a bounded `T` is written through the bound's trait,
+                // which `generic_lifting::bounded_type_param_liftable` asked for
+                // it; what is written has the field's type, which is no `T`.
+                if self.is_bounded
+                    && matches!(place, Place::Field { .. })
+                    && self.projects_into(place)
+                {
+                    let field = Slot {
+                        ty: slot_ty(self.mir, self.locals, statement),
+                        local: None,
+                    };
+                    return self.takes_apart(field, value).or_else(|| {
+                        let given = Self::first_read(value, |operand| self.mentions(operand));
+                        given.map(|local| (UseReason::Inspected, Some(local)))
+                    });
+                }
                 // `obj[key] = v` with `obj: T` writes into the `T`.
                 if self.projects_into(place) {
                     return Some((UseReason::Member, None));
@@ -489,9 +519,16 @@ impl BodyWalk<'_> {
             // write no value a `T` projection could read.
             Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => return None,
         };
-        // Filling a slot with the absent value carries no `T` at all.
+        // Filling a slot with the absent value carries no `T` at all, read from a
+        // variable that holds nothing else (`d: None`) or not.
+        let is_absent = |operand: &Operand| {
+            is_absent_constant(operand)
+                || base_local(operand)
+                    .and_then(|local| self.local_ty(local))
+                    .is_some_and(|ty| matches!(self.mir.types.get(ty), Some(Type::None(_))))
+        };
         if let Rvalue::Use(operand) = value
-            && is_absent_constant(operand)
+            && is_absent(operand)
         {
             return None;
         }
@@ -610,8 +647,9 @@ impl BodyWalk<'_> {
         if self.is_date && date_read(value).is_some_and(|date| self.is_bare(date)) {
             return None;
         }
-        // Answered from an erased copy of each bare `T` value.
-        let of_copies = self.asks_copies
+        // Answered from an erased copy of each bare `T` value. Python asks by
+        // methods the copies do not carry, which the type argument has.
+        let of_copies = self.language == smelt_hir::Language::TypeScript
             && matches!(used.answer, Answer::Asks | Answer::Compares)
             && !slot
                 .ty
@@ -698,7 +736,10 @@ impl BodyWalk<'_> {
         // A member read or call through the parameter's bound dispatches
         // through its generated trait; only its arguments can inspect.
         let through_bound = if let Rvalue::BoundMethod { receiver, .. }
-        | Rvalue::BoundField { receiver, .. } = value
+        | Rvalue::BoundField { receiver, .. }
+        | Rvalue::BoundValue {
+            value: receiver, ..
+        } = value
         {
             Some(receiver)
         } else {
@@ -892,13 +933,16 @@ fn type_argument_answers(used: &ItemUse<'_>, value: &Rvalue) -> bool {
             matches!(value, Rvalue::PyCollectionOp { .. })
                 || crate::function_identity::identity_operands(value).is_some()
         }
-        Answer::Makes
-        | Answer::Moves
-        | Answer::Keyed(_)
-        | Answer::Orders(_)
-        | Answer::Passes
-        | Answer::Asks
-        | Answer::Reads => false,
+        // Python's own operators and orders, and a value at its bound.
+        Answer::Asks | Answer::Orders(_) => matches!(
+            value,
+            Rvalue::PyValueCall { .. }
+                | Rvalue::PyValueMeasured { .. }
+                | Rvalue::PyValueRead { .. }
+                | Rvalue::PySorted { .. }
+                | Rvalue::PyExtremum { .. }
+        ),
+        Answer::Makes | Answer::Moves | Answer::Keyed(_) | Answer::Passes | Answer::Reads => false,
     }
 }
 
