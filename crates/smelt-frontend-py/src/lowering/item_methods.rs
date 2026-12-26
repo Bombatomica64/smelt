@@ -5,7 +5,7 @@
 // Each is lowered as the call the program could have written, so overloads, type
 // parameters, bounds and copies per call need nothing here. `CPython` evaluates
 // the stored value before the target, and `x` before `thing`: what is written
-// first is held in a local where the rest may run code.
+// first is held in a local where the two may not trade places.
 
 /// `callee(arguments)`.
 fn call_expr(callee: Expr, arguments: Vec<Expr>, range: TextRange) -> Expr {
@@ -27,17 +27,6 @@ fn method_call_expr(receiver: &Expr, method: &str, arguments: Vec<Expr>, range: 
         ctx: ruff_python_ast::ExprContext::Load,
     };
     call_expr(Expr::Attribute(member), arguments, range)
-}
-
-/// Whether evaluating `expr` runs nothing and stores nothing.
-fn runs_nothing(expr: &Expr) -> bool {
-    match expr {
-        Expr::Name(_) => true,
-        Expr::List(list) => list.elts.is_empty(),
-        Expr::Dict(dict) => dict.items.is_empty(),
-        Expr::UnaryOp(unary) => unary.operand.is_literal_expr(),
-        other => other.is_literal_expr() || other.is_lambda_expr(),
-    }
 }
 
 impl ModuleBuilder<'_> {
@@ -69,7 +58,7 @@ impl ModuleBuilder<'_> {
             return Ok(false);
         }
         let mut stored = value.clone();
-        if !(runs_nothing(value) || runs_nothing(&sub.value) && runs_nothing(&sub.slice)) {
+        if !(self.may_swap(value, &sub.value) && self.may_swap(value, &sub.slice)) {
             self.hold_value(&mut stored, block, body)?;
         }
         let call = self.expression(&method_call_expr(&sub.value, "__setitem__", vec![Expr::clone(&sub.slice), stored], sub.range), body)?;
@@ -134,7 +123,7 @@ impl ModuleBuilder<'_> {
         }
         let span = self.span(compare.range);
         let mut asked = compare.first_operand().clone();
-        let held = if asked.is_literal_expr() || runs_nothing(&asked) && runs_nothing(searched) {
+        let held = if self.may_swap(&asked, searched) {
             None
         } else {
             let block = body.push_block(span);

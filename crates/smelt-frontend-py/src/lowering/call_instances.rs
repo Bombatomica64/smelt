@@ -358,12 +358,16 @@ impl ModuleBuilder<'_> {
                 return Ok(None);
             }
             let mut solution = CallSolution::default();
-            for (annotation, arg) in listed.elts.iter().zip(rewritten.arguments.args.iter_mut()) {
+            let mut values = rewritten.arguments.args.iter_mut().collect::<Vec<_>>();
+            for (index, annotation) in listed.elts.iter().enumerate() {
+                let Some([before @ .., arg]) = values.get_mut(..=index) else {
+                    break;
+                };
                 if let Some(ty) = self.passed_lambda_type(arg, annotation, (&function, inner), body) {
                     self.unify_annotation(annotation, (ty, self.packed_of(ty, &[], None)), (None, &open), &mut solution);
                     continue;
                 }
-                self.solve_from(annotation, arg, (&function, &open), &mut solution, (held, block, body))?;
+                self.solve_from(annotation, (before, arg), (&function, &open), &mut solution, (held, block, body))?;
             }
             let name = self.function_instance(&function, &solution)?;
             let mut callee = inner.clone();
@@ -377,19 +381,15 @@ impl ModuleBuilder<'_> {
         let mut solution = CallSolution::default();
         let spec = self.param_spec_of(&function).unwrap_or_default();
         self.solve_from_passed(&function, call, &mut solution, body)?;
-        let mut positional = function.parameters.posonlyargs.iter().chain(&function.parameters.args);
-        for arg in &mut rewritten.arguments.args {
-            if let Some(annotation) = positional.next().and_then(|param| param.annotation()) {
-                self.solve_from(annotation, arg, (&function, &[spec.as_str()]), &mut solution, (held, block, body))?;
-            }
-        }
         let own = |name: &str| function.parameters.find(name).is_some();
-        for keyword in &mut rewritten.arguments.keywords {
-            let Some(name) = keyword.arg.as_ref().map(ToString::to_string) else {
-                continue;
-            };
-            if let Some(annotation) = function.parameters.find(&name).and_then(|param| param.annotation()) {
-                self.solve_from(annotation, &mut keyword.value, (&function, &[spec.as_str()]), &mut solution, (held, block, body))?;
+        let positional = function.parameters.posonlyargs.iter().chain(&function.parameters.args).map(Some).chain(std::iter::repeat(None)).take(rewritten.arguments.args.len());
+        let named = rewritten.arguments.keywords.iter().map(|keyword| keyword.arg.as_ref().and_then(|name| function.parameters.find(name.as_str())));
+        let annotations = positional.map(|param| param.and_then(|found| found.annotation())).chain(named.map(|param| param.and_then(|found| found.annotation()))).collect::<Vec<_>>();
+        let keyword_values = rewritten.arguments.keywords.iter_mut().map(|keyword| &mut keyword.value);
+        let mut values = rewritten.arguments.args.iter_mut().chain(keyword_values).collect::<Vec<_>>();
+        for (index, annotation) in annotations.into_iter().enumerate() {
+            if let (Some(written), Some([before @ .., arg])) = (annotation, values.get_mut(..=index)) {
+                self.solve_from(written, (before, arg), (&function, &[spec.as_str()]), &mut solution, (held, block, body))?;
             }
         }
         for keyword in &mut rewritten.arguments.keywords {
@@ -536,12 +536,13 @@ impl ModuleBuilder<'_> {
 
     /// Add to `solution` what the argument `arg` of a parameter annotated
     /// `annotation` says about the type parameters `open`. An argument whose
-    /// type only its lowering tells is evaluated first, into `held`.
+    /// type only its lowering tells is evaluated first, into `held`, and so are
+    /// those `before` it that may not be evaluated after it.
     #[expect(clippy::too_many_arguments, reason = "the call's facts beside the lowering position")]
     fn solve_from(
         &mut self,
         annotation: &Expr,
-        arg: &mut Expr,
+        (before, arg): (&mut [&mut Expr], &mut Expr),
         (function, open): (&StmtFunctionDef, &[&str]),
         solution: &mut CallSolution,
         (held, block, body): (&mut Vec<String>, smelt_hir::BlockId, &mut Body),
@@ -553,6 +554,11 @@ impl ModuleBuilder<'_> {
         let (given, ty) = if let Some(found) = self.named_callable(arg, body) {
             found
         } else {
+            for earlier in before {
+                if !self.may_swap(earlier, arg) {
+                    self.hold_in_place(earlier, (&mut *held, block), None, body)?;
+                }
+            }
             let (name, ty) = self.hold_value(arg, block, body)?;
             held.push(name);
             (self.packed_of(ty, &[], None), ty)

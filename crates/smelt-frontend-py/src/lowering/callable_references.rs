@@ -305,7 +305,12 @@ impl ModuleBuilder<'_> {
     /// Evaluate `value` in `block` and make it the local that holds the result.
     /// The name of the local and its type.
     fn hold_value(&mut self, value: &mut Expr, block: smelt_hir::BlockId, body: &mut Body) -> Result<(String, TypeId), SmeltError> {
-        let held = self.expression(value, body)?;
+        self.hold_typed(value, None, block, body)
+    }
+
+    /// [`Self::hold_value`] of a value that goes in a slot of type `type_hint`.
+    fn hold_typed(&mut self, value: &mut Expr, type_hint: Option<TypeId>, block: smelt_hir::BlockId, body: &mut Body) -> Result<(String, TypeId), SmeltError> {
+        let held = self.expression_with_hint(value, body, type_hint)?;
         let (ty, span) = (Self::expr_ty(body, held), Self::expr_span(body, held));
         let local = body.push_local(LocalDecl { name: None, ty, mutable: false, span });
         let pat = body.push_pattern(HirPattern::Binding(local));

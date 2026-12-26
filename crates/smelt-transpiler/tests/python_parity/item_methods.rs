@@ -33,3 +33,15 @@ fn items_of_a_class() -> TestResult {
 fn keys_of_unknown_type() -> TestResult {
     verified_program("keys_of_unknown_type").map(drop)
 }
+
+/// Behaviour, against `CPython`: a name, a list or a call beside one that binds
+/// the name again or changes the list gives what it gives where it is written:
+/// in `thing[i] = v`, `x in thing`, `f(g, *pair())`, `(g, *pair(), g)`,
+/// arguments by name out of order, and a callable evaluated for its type.
+///
+/// Rule: two parts of an expression are evaluated in another order than the
+/// source has only when neither changes what the other gives.
+#[test]
+fn values_beside_a_call_that_binds_them_again() -> TestResult {
+    verified_program("evaluation_order").map(drop)
+}

@@ -229,6 +229,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     type_var_facts: HashMap<String, TypeParamFacts>,
     /// Module-level type aliases (`Result: TypeAlias = Ok | Err`) by source name.
     type_aliases: HashMap<String, TypeAliasDef>,
+    /// The names some function of this module declares `global` or `nonlocal`:
+    /// calling it may bind them again.
+    names_bound_from_inside: HashSet<String>,
     /// Names declared by `TypeVar`/`ParamSpec`/`TypeVarTuple`, in source order.
     type_param_names: Vec<String>,
     /// Imported module/package namespaces available by local module name.
@@ -579,6 +582,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             param_bounds: ParamBounds::new(),
             pending_module_items: Vec::new(),
             generic_functions: HashMap::new(),
+            names_bound_from_inside: HashSet::new(),
             decorators: ModuleDecorators::default(),
             module_slot: 0,
             overloads: HashMap::new(),
@@ -721,6 +725,11 @@ impl<'ctx> ModuleBuilder<'ctx> {
         self.scope.is_module = true;
         self.module_single_binding = Self::single_binding_names(&[], &module.body);
         self.scope.own_names = Self::own_names(&[], &module.body);
+        self.names_bound_from_inside = Self::name_stores(&module.body)
+            .1
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
         self.collect_exception_classes(module);
         self.collect_named_tuple_classes(module);
         self.collect_class_attribute_stores(module);
@@ -1058,6 +1067,8 @@ include!("lowering/named_tuple.rs");
 include!("lowering/member.rs");
 
 include!("lowering/item_methods.rs");
+// What may be evaluated before what.
+include!("lowering/evaluation_order.rs");
 // Type inference, built-in item, and interning helpers.
 include!("lowering/type_helpers.rs");
 // Validation and module visibility helpers.

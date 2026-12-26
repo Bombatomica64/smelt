@@ -744,12 +744,12 @@ impl ModuleBuilder<'_> {
     }
 
     /// `values` with the items of each `*value` that is a tuple, evaluated once
-    /// and in order: in `held`, in `block`. `whole` says whether the callee takes
-    /// the tuple itself.
+    /// and in order: in `held`, in `block`. `slots` are the types that the
+    /// callee takes: one of the tuple's own type takes it whole.
     fn unpacked_values(
         &mut self,
         values: &[Expr],
-        whole: impl Fn(usize, TypeId) -> bool,
+        slots: &[TypeId],
         (held, block): (&mut Vec<String>, smelt_hir::BlockId),
         body: &mut Body,
     ) -> Result<Option<Vec<Expr>>, SmeltError> {
@@ -760,22 +760,22 @@ impl ModuleBuilder<'_> {
                 _ => None,
             });
         }
-        let Some(last) = types.iter().rposition(Option::is_some) else {
+        if types.iter().all(Option::is_none) {
             return Ok(None);
-        };
-        let is_simple = |value: &Expr| value.is_name_expr() || value.is_literal_expr() || value.is_lambda_expr() || Self::is_typed_by_its_slot(value);
-        let holds = values.iter().any(|value| matches!(value, Expr::Starred(starred) if !starred.value.is_name_expr()));
+        }
+        let is_held = self.held_before_unpacking(values, &types);
         let mut all = Vec::with_capacity(values.len());
-        for (index, (value, ty)) in values.iter().zip(types).enumerate() {
+        for ((value, ty), holds) in values.iter().zip(types).zip(is_held) {
             let mut inner = match (value, ty) {
                 (Expr::Starred(starred), Some(_)) => Expr::clone(&starred.value),
                 _ => value.clone(),
             };
-            if holds && index <= last && !is_simple(&inner) && !inner.is_starred_expr() {
-                held.push(self.hold_value(&mut inner, block, body)?.0);
+            if holds {
+                let slot = slots.get(all.len()).copied().filter(|slot| ty.is_none() && !inner.is_starred_expr() && !self.holds_free_type_param(*slot));
+                self.hold_in_place(&mut inner, (&mut *held, block), slot, body)?;
             }
             let count = match ty.and_then(|known| self.ctx.krate.types.get(known)) {
-                Some(Type::Tuple(items)) if !ty.is_some_and(|known| whole(all.len(), known)) => items.len(),
+                Some(Type::Tuple(items)) if slots.get(all.len()).copied() != ty => items.len(),
                 _ => {
                     all.push(inner);
                     continue;
@@ -792,6 +792,28 @@ impl ModuleBuilder<'_> {
         Ok(Some(all))
     }
 
+    /// Which of `values` are held before the call or the display is made: a
+    /// tuple of known items (`types`) that is not a name, which each item reads,
+    /// and what may not be evaluated after a later one that is held.
+    fn held_before_unpacking(&self, values: &[Expr], types: &[Option<TypeId>]) -> Vec<bool> {
+        let mut held = Vec::<&Expr>::new();
+        let mut is_held = Vec::with_capacity(values.len());
+        for (value, ty) in values.iter().zip(types).rev() {
+            let read = match value {
+                Expr::Starred(starred) if ty.is_some() => &starred.value,
+                _ => value,
+            };
+            let is_unpacked = ty.is_some() && !read.is_name_expr();
+            let holds = is_unpacked || !held.iter().all(|later| self.may_swap(read, later));
+            if holds {
+                held.push(read);
+            }
+            is_held.push(holds);
+        }
+        is_held.reverse();
+        is_held
+    }
+
     /// `call` with the items of each `*pair` it passes, or as the call of the
     /// form of a function generic over a `TypeVarTuple`.
     fn unpacked_call(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body, type_hint: Option<TypeId>) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
@@ -802,10 +824,10 @@ impl ModuleBuilder<'_> {
             let result = self.call_expression_with_hint(&rewritten.call, body, type_hint)?;
             return Self::block_result(rewritten.held, result, body).map(Some);
         }
-        let taken = self.static_receiver_type(&call.func, body).and_then(|ty| self.callable_type(ty)).map_or_else(Vec::new, |callable| callable.params.clone());
+        let taken = self.taken_types(&call.func, body);
         let block = body.push_block(self.span(call.range()));
         let mut held = Vec::new();
-        let Some(args) = self.unpacked_values(&call.arguments.args, |position, ty| taken.get(position) == Some(&ty), (&mut held, block), body)? else {
+        let Some(args) = self.unpacked_values(&call.arguments.args, &taken, (&mut held, block), body)? else {
             return Ok(None);
         };
         let mut spread = call.clone();
@@ -815,6 +837,23 @@ impl ModuleBuilder<'_> {
             self.scope.locals.remove(name);
         }
         Self::block_result((!held.is_empty()).then_some(block), result, body).map(Some)
+    }
+
+    /// The types that a call of `callee` takes by position, as far as they are
+    /// known before it is lowered.
+    fn taken_types(&mut self, callee: &Expr, body: &Body) -> Vec<TypeId> {
+        if let Some(callable) = self.static_receiver_type(callee, body).and_then(|ty| self.callable_type(ty)) {
+            return callable.params.clone();
+        }
+        let (item, is_bound) = match callee {
+            Expr::Name(name) if !self.scope.locals.contains_key(name.id.as_str()) => (self.items.get(name.id.as_str()).copied(), false),
+            Expr::Attribute(member) => {
+                let found = self.static_receiver_type(&member.value, body).and_then(|ty| self.class_method_dispatch(ty, member.attr.as_str()));
+                (found.as_ref().map(|dispatch| dispatch.item), found.is_some_and(|dispatch| !dispatch.receiver_free))
+            }
+            _ => (None, false),
+        };
+        self.parameter_types(MemberCallee { item, label: "", is_bound, receiver: None })
     }
 
     /// The display that `written` makes of the items `places` of the tuple
@@ -845,7 +884,7 @@ impl ModuleBuilder<'_> {
         let span = self.span(values.first().map_or_else(TextRange::default, Ranged::range));
         let block = body.push_block(span);
         let mut held = Vec::new();
-        let items = self.unpacked_values(values, |_, _| false, (&mut held, block), body)?.unwrap_or_default();
+        let items = self.unpacked_values(values, &[], (&mut held, block), body)?.unwrap_or_default();
         let result = self.expression_with_hint(&written(items), body, type_hint)?;
         for name in &held {
             self.scope.locals.remove(name);
