@@ -618,6 +618,13 @@ fn local_ref(local: LocalId) -> String {
     format!("%{}", local.0)
 }
 
+/// One type as the text the MIR dump uses for it, for a diagnostic that names
+/// it.
+#[must_use]
+pub fn type_display(mir: &Mir, ty: TypeId) -> String {
+    type_ref(mir, ty)
+}
+
 /// Formats a type reference to human-readable text.
 fn type_ref(mir: &Mir, ty: TypeId) -> String {
     let Some(ty_value) = mir.types.get(ty) else {
