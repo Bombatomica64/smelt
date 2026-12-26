@@ -400,7 +400,9 @@ fn check_after(mir: &Mir, pass: &'static str) -> Result<(), OptimizeError> {
 /// alias, since the source can change at any later call, and a copy into one is a
 /// variable of its own. So is a variable that starts anew on each iteration
 /// ([`Statement::StorageLive`]): closures keep the one they captured, where its
-/// source may be one variable for the whole loop.
+/// source may be one variable for the whole loop. And so is a copy a closure
+/// captured whose source is assigned again after that (Python's `lambda i=i: i`
+/// in a comprehension, where `i` is one variable): the closure would see it.
 fn propagate_function(
     function: &mut MirFunction,
     shared: &HashSet<LocalId>,
@@ -439,6 +441,9 @@ fn propagate_function(
                 && !is_function_local(function, types, *dest)
                 && !is_function_local(function, types, *source)
                 && locals_have_same_type(function, *dest, *source)
+                && !crate::capture_paths::reassigned_after(&function.blocks, *source, |statement| {
+                    captures_local(statement, *dest)
+                })
             {
                 aliases.insert(*dest, resolve_alias(&aliases, *source));
             }
@@ -473,6 +478,12 @@ fn propagate_function(
         }
     }
     changed
+}
+
+/// Whether `statement` makes a closure that captures `local`.
+fn captures_local(statement: &Statement, local: LocalId) -> bool {
+    matches!(statement, Statement::Assign { value: Rvalue::Closure { captures, .. }, .. }
+        if captures.iter().any(|capture| matches!(capture, Operand::Copy(Place::Local(read)) | Operand::Move(Place::Local(read)) if *read == local)))
 }
 
 /// Turns every move of a local `reads_later` names back into a copy.
