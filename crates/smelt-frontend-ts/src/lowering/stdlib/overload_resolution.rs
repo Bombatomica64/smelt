@@ -98,6 +98,7 @@ impl ModuleBuilder<'_> {
             }
             spelled.push(ty);
         }
+        self.bind_counted_lists(&overload.type_params, instance, &mut bindings);
         for name in overload.type_params.iter().map(|param| param.name) {
             if let Some(bound) = bindings.get(&name).copied() {
                 let bound = self.inferred_tuple_as_list(bound, false);
@@ -145,6 +146,33 @@ impl ModuleBuilder<'_> {
             bindings: bindings.into_iter().collect(),
             ..overload.clone()
         })
+    }
+
+    /// Bind each type parameter that stands for the arguments of a function, and
+    /// whose elements the program counts, to the list the checker's tuple is
+    /// (`TsTypeFacts::tuple_is_shared`): the parameters of `(a: number, b?:
+    /// string) => void` do not say how many arguments came.
+    fn bind_counted_lists(
+        &mut self,
+        type_params: &[smelt_hir::TypeParamDef],
+        instance: Option<&Instantiation>,
+        bindings: &mut HashMap<smelt_hir::Symbol, TypeId>,
+    ) {
+        let Some(instance) = instance else {
+            return;
+        };
+        for param in type_params {
+            let inferred = self.ctx.krate.symbols.get(param.name).and_then(|source| {
+                let named = |(name, _): &&(String, TsTypeId)| name.as_str() == source;
+                instance.arguments.iter().find(named)
+            });
+            let Some(list) = inferred.and_then(|(_, ty)| self.checker_type_spelled(*ty)) else {
+                continue;
+            };
+            if !self.ctx.krate.types.tuple_list_positions(list).is_empty() {
+                bindings.insert(param.name, list);
+            }
+        }
     }
 
     /// Bind each type parameter that extends one bound to a dictionary to that

@@ -12,7 +12,9 @@
 //!   (`p === q`, `switch (p)`, a `Map` key, `includes(p)`), or indexed by a
 //!   computed number. A tuple type with optional elements is marked too where
 //!   something asks how many there are (`args.length`, `1 in args`, `[...args]`):
-//!   `[1]` and `[1, undefined]` are two arrays, and one Rust tuple;
+//!   `[1]` and `[1, undefined]` are two arrays, and one Rust tuple. Where a
+//!   generic function asks it of its `...args: A`, the tuple types its calls
+//!   take `A` at are marked;
 //! - **flows**: a value used where another type is expected. A mark goes back
 //!   along them to every tuple type whose values arrive there, so
 //!   `const xs: number[] = pair; xs[0] = 9` marks the type of `pair`. Two tuple
@@ -303,6 +305,10 @@ pub(crate) struct SharedTuples {
     agreeing: HashMap<P<Type>, Types>,
     /// The tuple types that stay values whatever is done to them.
     kept: HashSet<P<Type>>,
+    /// The type parameters whose values something counts the elements of.
+    counted: Types,
+    /// For each type parameter, the types its calls take it at.
+    taken_at: HashMap<P<Type>, Types>,
     /// The pairs already related, with whether a name holds the value.
     compared: HashSet<Related>,
     /// Whether two types were too deep to compare whole ([`MAX_NESTING`]), so
@@ -316,6 +322,9 @@ impl SharedTuples {
         for_each_node(file.as_node(), &mut |node| {
             self.collect_use(converter, node);
             self.collect_count(converter, node);
+            if matches!(node.kind(), Kind::CallExpression | Kind::NewExpression) {
+                self.collect_instance(converter, node);
+            }
             self.collect_flow(converter, node);
         });
     }
@@ -369,6 +378,7 @@ impl SharedTuples {
         converter: &mut Converter<'_>,
         files: &[P<SourceFile>],
     ) -> HashSet<P<Type>> {
+        self.mark_counted_instances();
         if self.gave_up {
             let written = files
                 .iter()
@@ -524,7 +534,12 @@ impl SharedTuples {
             return;
         }
         let ty = converter.checker().get_type_at_location(node);
-        if !arms(ty).into_iter().any(has_optional_elements) {
+        let parameters: Vec<P<Type>> = arms(ty)
+            .into_iter()
+            .filter(|arm| arm.flags().intersects(TypeFlags::TypeParameter))
+            .collect();
+        let is_tuple = arms(ty).into_iter().any(has_optional_elements);
+        if !is_tuple && parameters.is_empty() {
             return;
         }
         let counted = match parent.kind() {
@@ -536,7 +551,65 @@ impl SharedTuples {
             _ => true,
         };
         if counted {
-            self.mark(converter, node);
+            self.counted.extend(parameters);
+            if is_tuple {
+                self.mark(converter, node);
+            }
+        }
+    }
+
+    /// Records the type each type parameter of the generic function `call` calls
+    /// is taken at. One taken at the parameters of a function that reads its
+    /// `arguments` is counted there, whatever the generic function does.
+    fn collect_instance(&mut self, converter: &mut Converter<'_>, call: P<Node>) {
+        let signature = converter.checker().get_resolved_signature_exported(call);
+        let types = converter
+            .checker()
+            .get_type_arguments_for_resolved_signature(signature);
+        let declared = signature.target().unwrap_or(signature).type_parameters();
+        if types.is_empty() || types.len() != declared.len() {
+            return;
+        }
+        let hands_counting = call
+            .arguments()
+            .iter()
+            .any(|argument| counts_its_arguments(converter, *argument));
+        for (&parameter, ty) in declared.iter().zip(types) {
+            self.taken_at.entry(parameter).or_default().insert(ty);
+            if hands_counting {
+                self.mark_optional(ty);
+            }
+        }
+    }
+
+    /// Marks the tuple types with optional elements among the arms of `ty`.
+    fn mark_optional(&mut self, ty: P<Type>) {
+        self.marked.extend(
+            arms(ty)
+                .into_iter()
+                .filter(|arm| has_optional_elements(*arm))
+                .map(Holder::Tuple),
+        );
+    }
+
+    /// Marks the tuple types with optional elements that a counted type
+    /// parameter stands for at some call, through the type parameters of the
+    /// callers too.
+    fn mark_counted_instances(&mut self) {
+        let mut seen = Types::new();
+        let mut work: Vec<P<Type>> = self.counted.iter().copied().collect();
+        while let Some(parameter) = work.pop() {
+            if !seen.insert(parameter) {
+                continue;
+            }
+            for ty in self.taken_at.get(&parameter).cloned().unwrap_or_default() {
+                self.mark_optional(ty);
+                work.extend(
+                    arms(ty)
+                        .into_iter()
+                        .filter(|arm| arm.flags().intersects(TypeFlags::TypeParameter)),
+                );
+            }
         }
     }
 
@@ -576,6 +649,11 @@ impl SharedTuples {
             .iter()
             .position(|argument| *argument == spread)
             == signature.parameters().len().checked_sub(1);
+        // `f(...args)` for an `f` that takes the same `...args: A`: whether `f`
+        // counts them is asked where `A` is taken ([`Self::collect_instance`]).
+        if starts_it && taken.ty.flags().intersects(TypeFlags::TypeParameter) {
+            return false;
+        }
         if starts_it && is_fixed_tuple(taken.ty) {
             let own = Held::of(ty);
             self.relate(converter, own, Held::of(taken.ty), Walk::from(true));
@@ -1679,6 +1757,17 @@ fn reads_arguments(declaration: P<Node>) -> bool {
             });
     });
     found
+}
+
+/// Whether `value` is a function that reads its own `arguments`.
+fn counts_its_arguments(converter: &mut Converter<'_>, value: P<Node>) -> bool {
+    let checker = converter.checker();
+    let ty = checker.get_type_at_location(value);
+    checker
+        .get_signatures_of_type_exported(ty, SignatureKind::Call)
+        .iter()
+        .filter_map(|signature| signature.declaration())
+        .any(|function| in_program(function) && reads_arguments(function))
 }
 
 /// Whether `ty` is an array or a tuple type.
