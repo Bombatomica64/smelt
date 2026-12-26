@@ -89,6 +89,10 @@ fn an_inherited_order_takes_the_class_above() -> TestResult {
     ensure(
         program.contains("fn first<"),
         "`first` is no longer generic",
+    )?;
+    ensure(
+        !program.contains("__lt__(smelt_py_value_read("),
+        "the operand of an inherited `<` is read as a value of any type",
     )
 }
 

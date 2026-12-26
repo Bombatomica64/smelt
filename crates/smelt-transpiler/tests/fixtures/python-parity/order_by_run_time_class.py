@@ -155,3 +155,5 @@ differ(Label("t"), Label("l"))
 differ(Label("t"), Tag("t"))
 of_no_static_type(Version(1), Beta(2))
 of_no_static_type(Beta(1), Version(2))
+mixed: list[Any] = [Version(1), Beta(2), "text", 3]
+print(mixed[0] < mixed[1], mixed[1] < mixed[0], mixed[1] >= mixed[1])

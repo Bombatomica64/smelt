@@ -117,3 +117,7 @@ False True
 True
   lt 1
 True
+  gt 2
+  lt 2
+  ge 2
+True False True

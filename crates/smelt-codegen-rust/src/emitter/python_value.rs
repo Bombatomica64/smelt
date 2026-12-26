@@ -763,6 +763,23 @@ pub(crate) fn python_typed_class_impl_text(
         upward = format!(
             "        let smelt_any = self.0.clone().smelt_any();\n{upward}        let _ = smelt_any;\n"
         );
+    } else if let Some(own) = crate::classes::class_self_type(mir, class.name)
+        && !context.is_reference_class(class.name)
+        && class.type_params.is_empty()
+    {
+        for (below, held) in crate::class_upcasts::plain_values_below(mir, class.name) {
+            let at_class = super::bound_dispatch::at_the_bound(
+                mir,
+                context,
+                below,
+                own,
+                ("smelt_value", false),
+            )?;
+            downward.push_str(&format!(
+                ".or_else(|| value.stored_as::<{}>().map(|smelt_value| {{ {at_class} }}))",
+                emitter.rendered_type(held)?
+            ));
+        }
     }
     let default_repr = format!("|_| \"<__main__.{source_name} object>\".to_owned()");
     let has_repr = super::py_text_protocol::class_has_python_repr(mir, context, class.name);

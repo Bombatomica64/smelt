@@ -58,6 +58,40 @@ class Cat(Named, ByAge):
         self.age = age
 
 
+class Paper:
+    """No class below it adds or overrides anything."""
+
+    def __init__(self, title: str, year: int) -> None:
+        self.title = title
+        self.year = year
+
+    def __lt__(self, other: "Paper") -> bool:
+        return self.year < other.year
+
+
+class Draft(Paper):
+    pass
+
+
+class Ship:
+    """Only its order sees what the class below it adds."""
+
+    def __init__(self, name: str, length: int) -> None:
+        self.name = name
+        self.length = length
+
+    def __lt__(self, other: "Ship") -> bool:
+        if isinstance(other, Tanker):
+            print("  carries", other.load)
+        return self.length < other.length
+
+
+class Tanker(Ship):
+    def __init__(self, name: str, length: int, load: int) -> None:
+        super().__init__(name, length)
+        self.load = load
+
+
 def first[T: Ordered](a: T, b: T) -> T:
     return a if a < b else b
 
@@ -71,6 +105,8 @@ print(first(Runner("a", 5, 40), Runner("b", 2, 50)).speed)
 print([runner.speed for runner in sorted([Runner("a", 5, 1), Runner("b", 2, 2)])])
 print(min([Runner("a", 5, 1), Runner("b", 2, 2)]).name)
 print(first(Cat("a", 5), Cat("b", 2)).name)
+print(first(Draft("a", 5), Draft("b", 2)).title)
+print(first(Tanker("a", 5, 40), Tanker("b", 2, 50)).load)
 puppy: Dog = Puppy("p", 9)
 print(first(Dog("o", 1), puppy).name)
 print(age_of_a_puppy(puppy), age_of_a_puppy(Dog("o", 1)))

@@ -105,6 +105,21 @@ pub(crate) fn stored(mir: &Mir) -> Stored {
     upcasts.found
 }
 
+/// The classes below `class` whose instances have its fields and no other, each
+/// with its type: held by value, one becomes a `class` and loses nothing.
+pub(crate) fn plain_values_below(mir: &Mir, class: Symbol) -> Vec<(Symbol, TypeId)> {
+    mir.classes
+        .iter()
+        .filter(|below| below.name != class && below.type_params.is_empty())
+        .filter(|below| mir.class_mro(below.name).contains(&class))
+        .filter(|below| !has_a_field_beyond(mir, below.name, class))
+        .filter_map(|below| {
+            let held = crate::classes::class_self_type(mir, below.name)?;
+            Some((below.name, held))
+        })
+        .collect()
+}
+
 /// Whether instances of `sub` store a field instances of `ancestor` do not. An
 /// ancestor the program does not declare (`Error`) has no struct: its slots
 /// take the erased value.
