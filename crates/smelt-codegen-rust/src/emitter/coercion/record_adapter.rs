@@ -415,7 +415,7 @@ impl FunctionEmitter<'_> {
     /// `value_text`, of type `source`, has.
     ///
     /// The read is the member-read rule the ordinary `x.member` uses
-    /// (`host_class_member_read`), so a `Response`'s `status` is the prelude
+    /// (`host_class_member`), so a `Response`'s `status` is the prelude
     /// struct's `status()` accessor and not a field that does not exist. An
     /// OPTIONAL property the object does not have is absent.
     pub(super) fn record_of_host_members(
@@ -434,11 +434,12 @@ impl FunctionEmitter<'_> {
         let mut field_text = Vec::new();
         for target_field in &target_fields {
             let member = self.symbol_source_name(target_field.name)?.to_owned();
-            let read =
-                self.host_class_member_read(&RustExpr::path("smelt_host_value"), source, &member)?;
-            let has_key = read.is_some();
-            let value = match read {
-                Some((read_expr, member_ty)) => {
+            let exposed = self.host_class_member(source, &member)?;
+            let has_key = exposed.is_some();
+            let value = match exposed {
+                Some((read, member_ty)) => {
+                    let read_expr =
+                        self.write_host_member(read, &RustExpr::path("smelt_host_value"))?;
                     self.rendered_at_type(&read_expr, member_ty, target_field.ty, scope)?
                 }
                 None => RustExpr::path("None"),
@@ -536,7 +537,7 @@ impl FunctionEmitter<'_> {
         }
         let inner =
             crate::class_polymorphism::inner_literal(self.mir, self.context, *name, &field_text)?;
-        let rebuild = RustExpr::atom(target_name.clone()).postfix(new_cell(&inner));
+        let rebuild = RustExpr::atom(target_name).postfix(new_cell(&inner));
         let body = match record.object {
             BuiltObject::Restored => self.restored_record(target, (&rebuild, &inner))?,
             BuiltObject::Adopted => {

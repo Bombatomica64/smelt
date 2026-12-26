@@ -84,7 +84,7 @@ pub(crate) struct MintedItems {
     /// field whose own adaptation needs the same `(source, target)` pair
     /// (`swap(): Pair<T>` inside `Pair<T>`, `Pair<SmeltUnknown>` to
     /// `Pair<f64>`). Inlining it again would never end, so the cycle calls a
-    /// module-level helper instead (see `hoisted_record_adapter_call`).
+    /// module-level helper instead (see `hoisted_record_copy`).
     ///
     /// Keyed by the module-level Rust spellings `(source, target)`; the value
     /// is `(ordinal, body)`. Helper names start with
@@ -289,7 +289,7 @@ pub(super) struct ConversionGuards {
     ///
     /// Two coercions rebuild a value out of its parts and can therefore ask for
     /// a nested coercion of a component type: the field-wise record adapter
-    /// ([`FunctionEmitter::structural_record_adapter`]) and the
+    /// ([`FunctionEmitter::copied_record`]) and the
     /// callable-object `__smelt_call` read
     /// ([`FunctionEmitter::callable_object_call_slot_expr`], whose slot coercion
     /// goes on to adapt the call signature's return value). TypeScript callable

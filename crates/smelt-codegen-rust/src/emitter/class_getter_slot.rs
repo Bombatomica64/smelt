@@ -32,15 +32,15 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// The statement pushing onto `smelt_object_entries` the property that the
+    /// The property that the
     /// erased object of record `record` stores for its accessor field `field`,
     /// held at `slot`. No getter runs; a missing key adds nothing.
-    pub(super) fn accessor_property_statement(
+    pub(super) fn accessor_property_entry(
         &self,
         record: smelt_hir::Symbol,
         field: &MirField,
         slot: &RustExpr,
-    ) -> Result<String, EmitError> {
+    ) -> Result<super::field_entry::FieldEntry, EmitError> {
         let key = self.symbol_source_name(field.name)?;
         let accessor = RustExpr::path("smelt_accessor");
         let recovered = crate::accessor_prelude::may_have_setter(self.mir, field.name)
@@ -54,18 +54,11 @@ impl FunctionEmitter<'_> {
             &self.erased_accessor_value(record, field)?,
             recovered.as_ref(),
         );
-        let push = format!(
-            "smelt_object_entries.push(({key:?}.to_owned(), {property}));",
-            property = property.delimited()
-        );
-        let statement = if crate::accessor_prelude::holds_undefined(self.mir, field.ty) {
-            format!("if smelt_accessor.is_present() {{ {push} }}")
-        } else {
-            push
-        };
-        Ok(format!(
-            "{{ let smelt_accessor = {slot}; {statement} }}",
-            slot = slot.cloned_value().delimited()
+        Ok(super::field_entry::FieldEntry::accessor(
+            key.to_owned(),
+            slot.clone(),
+            crate::accessor_prelude::holds_undefined(self.mir, field.ty),
+            property,
         ))
     }
 

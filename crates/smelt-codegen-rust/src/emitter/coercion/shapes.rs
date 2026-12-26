@@ -53,7 +53,7 @@ impl FunctionEmitter<'_> {
     /// of an object type (`source as { type: string }` where `instanceof`
     /// narrowed `source` to a `Blob`). A class is nominal, and a record every
     /// member of which the host class exposes has its own adapter
-    /// (`structural_record_adapter`).
+    /// (`copied_record`).
     pub(super) fn host_value_reads_erased(&self, source: TypeId, target: TypeId) -> bool {
         let Some(Type::Class { name, .. }) = self.mir.types.get(source) else {
             return false;
@@ -619,7 +619,7 @@ impl FunctionEmitter<'_> {
             let Ok(member) = self.symbol_source_name(field.name) else {
                 return false;
             };
-            match self.host_class_member_read(&RustExpr::path("smelt_host_value"), source, member) {
+            match self.host_class_member(source, member) {
                 Ok(Some(_)) => true,
                 Ok(None) => matches!(self.mir.types.get(field.ty), Some(Type::Optional(..))),
                 Err(_) => false,
