@@ -138,7 +138,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Take over which classes of the modules lowered so far are exceptions,
-    /// named tuples and generic over a `TypeVarTuple`: a value of one needs no import.
+    /// named tuples and generic over a `TypeVarTuple` or a `ParamSpec`: a value of one needs no import.
     fn take_special_classes(&mut self, module: &ModModule) {
         let own = module.body.iter().filter_map(|stmt| if let Stmt::ClassDef(class) = stmt { Some(class.name.as_str()) } else { None }).collect::<HashSet<_>>();
         let program = std::rc::Rc::clone(&self.program_classes);
@@ -149,6 +149,7 @@ impl ModuleBuilder<'_> {
             self.exception_constructors.extend(known.constructors.iter().filter(|(name, _)| is_free(name)).map(|(name, made)| (name.clone(), *made)));
             self.exception_args_getters.extend(known.args_getters.iter().filter(|(name, _)| is_free(name)).map(|(name, getter)| (name.clone(), *getter)));
             self.tuple_classes.extend(written.names.tuple_classes.iter().filter(|(name, _)| is_free(name)).map(|(name, class)| (name.clone(), class.clone())));
+            self.spec_classes.extend(written.names.spec_classes.iter().filter(|(name, _)| is_free(name)).map(|(name, spec)| (name.clone(), spec.clone())));
             self.named_tuple_fields.extend(written.names.named_tuple_fields.iter().filter(|(name, _)| is_free(name)).map(|(name, fields)| (name.clone(), fields.clone())));
         }
     }

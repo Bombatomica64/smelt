@@ -468,8 +468,10 @@ impl ModuleBuilder<'_> {
             // A callable that takes at least what it is given and returns at
             // most what is read of it.
             (Type::Function(wanted), Type::Function(given)) => {
+                // An `async def` answers an awaitable, as `Callable[.., Awaitable[T]]` says.
+                let answers_future = |function: &FunctionType| matches!(self.ctx.krate.types.get(function.return_ty), Some(Type::Future(_)));
                 wanted.params.len() == given.params.len()
-                    && wanted.is_async == given.is_async
+                    && (wanted.is_async == given.is_async || answers_future(wanted) && answers_future(given))
                     && wanted.rest == given.rest
                     && wanted.params.iter().zip(&given.params).all(|(passed, taken)| self.is_value_of(*passed, *taken))
                     && self.is_value_of(given.return_ty, wanted.return_ty)

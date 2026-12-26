@@ -88,7 +88,13 @@ pub(crate) fn read_program_classes(sources: &[&ManifestSource]) -> PyProgramClas
             sources.iter().map(|source| source.source.as_str()),
         )
         .with_module_names(module_names(sources))
-        .with_decorators(program_decorators(sources)),
+        .with_decorators(program_decorators(sources))
+        .with_types_of(
+            sources
+                .iter()
+                .map(|source| (source.path.display().to_string(), source.source.clone()))
+                .collect(),
+        ),
     )
 }
 

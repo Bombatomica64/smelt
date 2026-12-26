@@ -61,7 +61,9 @@ use std::collections::HashMap;
 mod check;
 pub(crate) mod db;
 
-pub use check::{CheckDiagnostic, CheckSeverity, CheckSource, check_sources};
+pub use check::{
+    CheckDiagnostic, CheckSeverity, CheckSource, check_sources, resolve_program_types,
+};
 
 use anyhow::{Context, Result, anyhow};
 use ruff_db::files::system_path_to_file;
@@ -184,21 +186,28 @@ pub fn resolve_module_types(source: &str, module_stem: &str) -> Result<ResolvedM
 
     let file_system_path = SystemPathBuf::from_path_buf(file_path)
         .map_err(|original| anyhow!("non-UTF-8 source path: {}", original.display()))?;
-    let file = system_path_to_file(&db, &file_system_path).context("resolve file in ty db")?;
+    let resolved = file_types(&db, &file_system_path)?;
+    drop(guard);
+    Ok(resolved)
+}
+
+/// The types ty finds in the file at `path` of `db`.
+fn file_types(db: &SmeltTyDb, path: &SystemPathBuf) -> Result<ResolvedModuleTypes> {
+    let file = system_path_to_file(db, path).context("resolve file in ty db")?;
 
     // Since ty 0.0.10 the semantic model and the parser are keyed on the
     // program-scoped views of a file rather than the bare `File`: a
     // `ProgramFile` (file + program) for the model, and the `PythonFile`
     // (file + Python version) it carries for the parse.
-    let program_file = db.program().program_file(&db, file);
-    let model = SemanticModel::new(&db, program_file);
-    let parsed = parsed_module(&db, program_file.python_file(&db)).load(&db);
+    let program_file = db.program().program_file(db, file);
+    let model = SemanticModel::new(db, program_file);
+    let parsed = parsed_module(db, program_file.python_file(db)).load(db);
 
     // Rendering a `Type` needs the program it was resolved in.
     let environment = ProgramEnvironment::from_program(db.program());
 
     let mut collector = TypeCollector {
-        db: &db,
+        db,
         environment: &environment,
         model: &model,
         resolved: ResolvedModuleTypes::default(),
@@ -206,10 +215,7 @@ pub fn resolve_module_types(source: &str, module_stem: &str) -> Result<ResolvedM
     collector.collect_stmts(&parsed.syntax().body);
     collector.collect_module_bindings(&parsed.syntax().body);
     collector.visit_body(&parsed.syntax().body);
-
-    let resolved = collector.resolved;
-    drop(guard);
-    Ok(resolved)
+    Ok(collector.resolved)
 }
 
 /// Best-effort temporary directory removal on drop.
