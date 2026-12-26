@@ -490,6 +490,11 @@ impl FunctionEmitter<'_> {
                     }
                 }
             }
+            let fixed = binding
+                .fixed
+                .iter()
+                .filter_map(|(index, ty)| Some((*owner_params.get(*index)?, *ty)))
+                .collect();
             // The override answers for the absent values this method was told.
             let absences = match self.function_by_id(implementation) {
                 Some(target) => {
@@ -506,7 +511,10 @@ impl FunctionEmitter<'_> {
                 implementation,
                 &format!("{concrete_type}{turbofish}(smelt_cell).{method_name}{absences}"),
                 own_throws,
-                &substitution,
+                &OverrideTypes {
+                    substitution,
+                    fixed,
+                },
                 &scope,
             )?
             else {
@@ -539,11 +547,12 @@ impl FunctionEmitter<'_> {
         implementation: FuncId,
         callee: &str,
         own_throws: bool,
-        substitution: &HashMap<Symbol, TypeId>,
+        types: &OverrideTypes,
         scope: &RenderScope,
     ) -> Result<Option<String>, EmitError> {
-        let bindings =
-            CalleeTypeParamBindings::stated(substitution.iter().map(|(param, ty)| (*param, *ty)));
+        let bindings = CalleeTypeParamBindings::stated(
+            types.substitution.iter().map(|(param, ty)| (*param, *ty)),
+        );
         let in_owner_scope = |ty: TypeId| {
             crate::generic_bindings::substituted_type_id_interning(self.mir, ty, &bindings)
                 .unwrap_or(ty)
@@ -583,6 +592,9 @@ impl FunctionEmitter<'_> {
                 || matches!(self.mir.types.get(own_ty), Some(Type::Function(_)))
             {
                 args.push(name);
+            } else if self.is_fixed_type(own_ty, target_ty, &types.fixed, scope) {
+                let given = format!("{name}.clone()");
+                args.push(self.at_fixed_type(&given, target_ty)?);
             } else if self.polymorphic_downcast_expr(own_ty, target_ty)?.is_none()
                 && own_params_mentioned
                     .iter()
@@ -614,6 +626,13 @@ impl FunctionEmitter<'_> {
         let target_return_ty = in_owner_scope(target.return_ty);
         let value = if target_return_ty == self.function.return_ty {
             call
+        } else if self.is_fixed_type(
+            self.function.return_ty,
+            target_return_ty,
+            &types.fixed,
+            scope,
+        ) {
+            self.at_fixed_type(&call, self.function.return_ty)?
         } else {
             self.rendered_at_type(
                 &RustExpr::atom(call),
@@ -629,4 +648,43 @@ impl FunctionEmitter<'_> {
             value
         }))
     }
+
+    /// Whether `own`, a type of this method, is `target` in a class that gives
+    /// this one's parameters the types in `fixed`: `Seq<T>` is a `Seq<int>` in
+    /// `class Nums(Seq[int])`.
+    fn is_fixed_type(
+        &self,
+        own: TypeId,
+        target: TypeId,
+        fixed: &HashMap<Symbol, TypeId>,
+        scope: &RenderScope,
+    ) -> bool {
+        let mut mentioned = HashSet::new();
+        crate::generic_bindings::collect_type_param_occurrences(self.mir, own, &mut mentioned);
+        let bindings =
+            CalleeTypeParamBindings::stated(fixed.iter().map(|(param, ty)| (*param, *ty)));
+        !mentioned.is_empty()
+            && mentioned.iter().all(|param| scope.spells(*param))
+            && crate::generic_bindings::substituted_type_id_interning(self.mir, own, &bindings)
+                == Some(target)
+    }
+
+    /// `value` at the type `ty`, which is its own type once the class of the
+    /// instance is known: only a `Seq<int>` holds a `Nums`, so there `T` is
+    /// `int`, and rustc has to be told.
+    fn at_fixed_type(&self, value: &str, ty: TypeId) -> Result<String, EmitError> {
+        Ok(format!(
+            "<dyn ::std::any::Any>::downcast_ref::<{}>(&{value}).cloned().expect(\"the class fixes the type\")",
+            self.rendered_type(ty)?
+        ))
+    }
+}
+
+/// How the types of an override follow from those of the method it overrides.
+struct OverrideTypes {
+    /// The type here of each type parameter the override may name.
+    substitution: HashMap<Symbol, TypeId>,
+    /// The type that the override's class gives each parameter it fixes of the
+    /// class here.
+    fixed: HashMap<Symbol, TypeId>,
 }

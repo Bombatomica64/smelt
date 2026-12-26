@@ -625,7 +625,7 @@ impl ModuleBuilder<'_> {
         self.type_aliases.insert("Self".to_owned(), TypeAliasDef { params: Vec::new(), ty: class_ty });
         let built = if enum_base == Some(EnumBase::IntEnum) { self.with_member_constructor(written)? } else { None };
         let constructed = built.as_ref().unwrap_or(written);
-        let copied = self.with_class_method_copies(constructed, class_name_str);
+        let copied = self.with_class_method_copies(constructed, class_name_str, class_ty);
         let compared = self.with_equality_methods(copied.as_ref().unwrap_or(constructed), class_name_str, class_ty)?;
         let equal = compared.or(copied);
         let ordered = self.with_order_methods(equal.as_ref().unwrap_or(constructed), class_name_str, class_ty)?;
@@ -2302,7 +2302,12 @@ impl ModuleBuilder<'_> {
         // that says the class's, so each call solves those as its own.
         let class_params = self.function_type_params.clone();
         let mut own_params = self.function_type_param_names(func);
-        if !is_static && !self.is_classmethod(func)? {
+        if is_static || self.is_classmethod(func)? {
+            let annotations = func.parameters.iter().filter_map(|param| param.annotation()).chain(func.returns.as_deref()).collect::<Vec<_>>();
+            let named = class_params.iter().filter(|name| annotations.iter().any(|annotation| mentions_one_of(annotation, [name.as_str()])));
+            let missing = named.filter(|name| !own_params.contains(name)).cloned().collect::<Vec<_>>();
+            own_params.extend(missing);
+        } else {
             own_params.retain(|name| !class_params.contains(name));
         }
         self.function_type_params.extend(own_params.iter().cloned());

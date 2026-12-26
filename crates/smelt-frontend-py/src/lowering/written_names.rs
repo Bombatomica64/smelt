@@ -260,7 +260,9 @@ impl ModuleBuilder<'_> {
             let giver = bare_class_name(writer).to_owned();
             let method = self.intern_name(function.name.as_str());
             let (return_ty, span) = self.with_names_of(&giver, class_name, |this| {
-                let returned = this.resolve_return_ty(function, function.returns.as_deref(), ReturnOwner::Method);
+                let own = this.own_class_type(class);
+                let copy = this.at_arguments_of(own, &giver, function);
+                let returned = this.resolve_return_ty(&copy, copy.returns.as_deref(), ReturnOwner::Method);
                 (returned.unwrap_or_else(|| this.intern_type(Type::UNDEFINED)), this.span(function.range))
             });
             let slot = self.ctx.krate.push_item(Item::Function(Function {
@@ -290,7 +292,8 @@ impl ModuleBuilder<'_> {
             .map(|copy| {
                 let queued = self.deferred_bodies.len();
                 let lowered = self.with_names_of(&copy.giver, target.name, |this| {
-                    this.class_method_with_receiver(target.name, target.symbol, target.ty, &copy.function, false, Some(copy.slot))
+                    let function = this.at_arguments_of(target.ty, &copy.giver, &copy.function);
+                    this.class_method_with_receiver(target.name, target.symbol, target.ty, &function, false, Some(copy.slot))
                 });
                 for body in self.deferred_bodies.iter_mut().skip(queued) {
                     body.written_beside = Some((copy.giver.clone(), target.name.to_owned()));
