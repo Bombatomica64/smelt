@@ -151,9 +151,11 @@ fn lineage(krate: &smelt_hir::Crate, class: Symbol) -> Vec<&smelt_hir::Class> {
     let mut found: Vec<&smelt_hir::Class> = Vec::new();
     let mut pending = vec![class];
     while let Some(name) = pending.pop() {
-        let declared = krate.items.iter().find_map(|item| match item {
-            smelt_hir::Item::Class(candidate) if candidate.name == name => Some(candidate),
-            _ => None,
+        let declared = krate.items.iter().find_map(|item| {
+            let smelt_hir::Item::Class(candidate) = item else {
+                return None;
+            };
+            (candidate.name == name).then_some(candidate)
         });
         if let Some(item) = declared
             && !found.iter().any(|known| known.name == name)

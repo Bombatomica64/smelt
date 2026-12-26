@@ -798,13 +798,14 @@ pub(crate) fn python_typed_class_impl_text(
         ", classes: {}",
         emitter.py_class_names_literal(&class_and_bases(mir, class))?
     );
-    let mut typed_operators = String::new();
-    if context.demand().has(Need::PyValueOps) {
+    let typed_operators = if context.demand().has(Need::PyValueOps) {
         fields.push_str(&format!(", add: {}", class_add_text(mir, context, class)?));
         let operators = super::python_operators::ClassOperators::of(mir, context, class)?;
         fields.push_str(&operators.dynamic_fields());
-        typed_operators = operators.typed_methods();
-    }
+        operators.typed_methods()
+    } else {
+        String::new()
+    };
     if context.demand().has(Need::Unknown) {
         fields.push_str(", js: |value| value.clone().into_smelt_unknown()");
     }

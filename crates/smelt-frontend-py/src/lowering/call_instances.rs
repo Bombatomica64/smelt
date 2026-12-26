@@ -638,7 +638,7 @@ impl ModuleBuilder<'_> {
         words.truncate(COPY_NAME_WORDS);
         let stem = std::iter::once(base).chain(words).collect::<Vec<_>>().join("$");
         let mut copies = self.program_classes.copies.borrow_mut();
-        let name = if copies.contains(&stem) { (2_usize..).map(|count| format!("{stem}${count}")).find(|name| !copies.contains(name)).unwrap_or(stem) } else { stem };
+        let name = if copies.contains(&stem) { (2..=copies.len().saturating_add(2)).map(|count| format!("{stem}${count}")).find(|name| !copies.contains(name)).unwrap_or(stem) } else { stem };
         copies.insert(name.clone());
         name
     }

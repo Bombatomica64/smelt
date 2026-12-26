@@ -352,18 +352,22 @@ impl BoundTrait {
     /// The member that holds a value as the bound, and the bound's type, if some
     /// code needs it.
     pub(crate) fn upcast(&self) -> Option<(&BoundMember, TypeId)> {
-        self.members.iter().find_map(|member| match member.kind {
-            BoundMemberKind::Upcast { ty } => Some((member, ty)),
-            _ => None,
+        self.members.iter().find_map(|member| {
+            let BoundMemberKind::Upcast { ty } = member.kind else {
+                return None;
+            };
+            Some((member, ty))
         })
     }
 
     /// The member that writes the field `name`, and the field's type, if the trait
     /// carries it.
     pub(crate) fn store(&self, name: Symbol) -> Option<(&BoundMember, TypeId)> {
-        self.members.iter().find_map(|member| match member.kind {
-            BoundMemberKind::Store { ty } if member.name == name => Some((member, ty)),
-            _ => None,
+        self.members.iter().find_map(|member| {
+            let BoundMemberKind::Store { ty } = member.kind else {
+                return None;
+            };
+            (member.name == name).then_some((member, ty))
         })
     }
 
@@ -395,13 +399,15 @@ struct BoundUses {
 
 /// The value whose member `value` reads through a bound.
 pub(crate) const fn bound_receiver(value: &Rvalue) -> Option<&smelt_mir::Operand> {
-    match value {
-        Rvalue::BoundMethod { receiver, .. }
-        | Rvalue::BoundField { receiver, .. }
-        | Rvalue::BoundValue {
-            value: receiver, ..
-        } => Some(receiver),
-        _ => None,
+    if let Rvalue::BoundMethod { receiver, .. }
+    | Rvalue::BoundField { receiver, .. }
+    | Rvalue::BoundValue {
+        value: receiver, ..
+    } = value
+    {
+        Some(receiver)
+    } else {
+        None
     }
 }
 
@@ -1100,7 +1106,7 @@ pub(crate) fn constraint_names_no_member(mir: &Mir, constraint: Option<TypeId>) 
 /// key space ([`constraint_is_property_key`]): declared so by `function`, or,
 /// for a closure, by the free function that declares it.
 pub(crate) fn type_param_is_key_bounded(mir: &Mir, function: &MirFunction, name: Symbol) -> bool {
-    let declared = |params: &[smelt_hir::TypeParamDef]| {
+    let declared = |params: &[TypeParamDef]| {
         params
             .iter()
             .find(|param| param.name == name)
@@ -1124,7 +1130,7 @@ pub(crate) fn type_param_is_key_bounded(mir: &Mir, function: &MirFunction, name:
 /// `Date`: declared so by `function`, or — for a closure, which declares no
 /// parameters of its own — by the free function that does declare it.
 pub(crate) fn type_param_is_date_bounded(mir: &Mir, function: &MirFunction, name: Symbol) -> bool {
-    let declared = |params: &[smelt_hir::TypeParamDef]| {
+    let declared = |params: &[TypeParamDef]| {
         params
             .iter()
             .find(|param| param.name == name)
@@ -1139,10 +1145,7 @@ pub(crate) fn type_param_is_date_bounded(mir: &Mir, function: &MirFunction, name
 }
 
 /// Map from type-parameter name to bound for a declaration list.
-pub(crate) fn declared_bounds(
-    mir: &Mir,
-    params: &[smelt_hir::TypeParamDef],
-) -> HashMap<Symbol, Symbol> {
+pub(crate) fn declared_bounds(mir: &Mir, params: &[TypeParamDef]) -> HashMap<Symbol, Symbol> {
     params
         .iter()
         .filter_map(|param| Some((param.name, constraint_bound(mir, param.constraint)?)))

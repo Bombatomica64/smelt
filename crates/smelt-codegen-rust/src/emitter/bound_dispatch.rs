@@ -169,7 +169,7 @@ fn trait_text(mir: &Mir, context: &EmitContext, planned: &BoundTrait) -> Result<
         // A view target reads its properties through its accessors
         // (`crate::structural_views`): each stored field's getter, by the
         // field's Rust name.
-        let view_getters: Option<std::collections::HashMap<String, String>> = context
+        let view_getters: Option<HashMap<String, String>> = context
             .structural_views()
             .is_target(implementor.name)
             .then(|| crate::structural_views::is_viewable_shape(mir, implementor.name))
@@ -441,7 +441,7 @@ fn member_body(
     how: &MemberImpl,
     args: &str,
     (reference, accessor): (bool, bool),
-    view_getters: Option<&std::collections::HashMap<String, String>>,
+    view_getters: Option<&HashMap<String, String>>,
 ) -> Result<String, EmitError> {
     let field_access = |name: &str| {
         // A view's accessor answers the value, and runs a getter itself.
@@ -505,11 +505,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The trait of `bound`, when a value of type `receiver_ty` has it here.
-    fn dispatched_trait(
-        &self,
-        receiver_ty: TypeId,
-        bound: Symbol,
-    ) -> Option<&crate::bound_traits::BoundTrait> {
+    fn dispatched_trait(&self, receiver_ty: TypeId, bound: Symbol) -> Option<&BoundTrait> {
         let planned = self.context.bound_traits.trait_for(bound)?;
         let has_trait = match self.mir.types.get(receiver_ty) {
             Some(Type::TypeParam { name }) => self.stated_bounds().contains_key(name),
@@ -531,7 +527,7 @@ impl FunctionEmitter<'_> {
         let value_ty = self.operand_ty(value)?;
         let upcast = self
             .dispatched_trait(value_ty, bound)
-            .and_then(crate::bound_traits::BoundTrait::upcast);
+            .and_then(BoundTrait::upcast);
         let (held, held_ty) = match upcast {
             Some((member, ty)) => (
                 RustExpr::chain(self.trait_call_text(value, bound, (&member.rust_name, ""))?),

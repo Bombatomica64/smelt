@@ -474,7 +474,7 @@ impl FunctionEmitter<'_> {
             ),
         };
         Ok(ExtremaKey {
-            closure: self.called_callback_expr(key)?.delimited().to_string(),
+            closure: self.called_callback_expr(key)?.delimited().to_owned(),
             items: items.tight().to_string(),
             entry,
             walk,

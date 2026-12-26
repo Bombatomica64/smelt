@@ -52,7 +52,7 @@ enum CarriedBound {
     /// The members of a class or protocol of the program.
     Members(TypeId),
     /// Operators alone.
-    Operators(BoundOperators),
+    Operators(std::rc::Rc<BoundOperators>),
     /// A value of a builtin type.
     Value(TypeId),
 }
@@ -97,7 +97,7 @@ impl ModuleBuilder<'_> {
         }
         let types = facts.constraints.iter().map(|constraint| self.annotation_to_hir(constraint).ok()).collect::<Option<Vec<_>>>()?;
         let is_ordered = |ty: &TypeId| matches!(self.ctx.krate.types.get(*ty), Some(Type::PyInt | Type::Float | Type::PyStr));
-        (!types.is_empty() && types.iter().all(is_ordered)).then(|| CarriedBound::Operators(ORDER_OPERATORS.map(|order| (order.to_owned(), None)).into()))
+        (!types.is_empty() && types.iter().all(is_ordered)).then(|| CarriedBound::Operators(BoundOperators::from(ORDER_OPERATORS.map(|order| (order.to_owned(), None))).into()))
     }
 
     /// What a generic function carries of the bound `written`: the members of a
@@ -105,12 +105,12 @@ impl ModuleBuilder<'_> {
     /// operators of a protocol that has nothing else, or a builtin type.
     fn carried_bound(&mut self, written: &Expr) -> Option<CarriedBound> {
         if let Some(operators) = self.standard_operators(written) {
-            return Some(CarriedBound::Operators(operators));
+            return Some(CarriedBound::Operators(operators.into()));
         }
         let ty = self.annotation_to_hir(written).ok()?;
         let (name, args) = match self.ctx.krate.types.get(ty)? {
             // `object` says nothing more than no bound does.
-            Type::PyValue => return Some(CarriedBound::Operators(BoundOperators::new())),
+            Type::PyValue => return Some(CarriedBound::Operators(BoundOperators::new().into())),
             Type::PyInt | Type::Float | Type::PyStr => return Some(CarriedBound::Value(ty)),
             Type::Class { name, args } => (*name, args),
             _ => return None,
@@ -120,7 +120,7 @@ impl ModuleBuilder<'_> {
         if !is_plain || !(self.module_classes.contains_key(class) || self.items.contains_key(class)) {
             return None;
         }
-        self.protocol_operators(name).map_or(Some(CarriedBound::Members(ty)), |operators| operators.map(CarriedBound::Operators))
+        self.members_bound(name, ty)
     }
 
     /// The operators of a protocol of the standard library.
@@ -140,14 +140,17 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// The operators of the protocol `name`, when it has nothing else. `None`
-    /// for a class or a protocol with another member, and `Some(None)` for a
-    /// protocol whose operator answers a protocol, which no operator reads.
-    fn protocol_operators(&self, name: Symbol) -> Option<Option<BoundOperators>> {
-        let (methods, attributes) = self.protocol_members(name)?;
+    /// What is carried of the class or protocol `name`, of type `ty`: the
+    /// operators of a protocol that has nothing else, and otherwise the
+    /// members. `None` for a protocol whose operator answers a protocol, which
+    /// no operator reads.
+    fn members_bound(&self, name: Symbol, ty: TypeId) -> Option<CarriedBound> {
+        let Some((methods, attributes)) = self.protocol_members(name) else {
+            return Some(CarriedBound::Members(ty));
+        };
         let named = |symbol: Symbol| self.ctx.krate.symbols.get(symbol).unwrap_or_default();
         if methods.is_empty() || !attributes.is_empty() || !methods.iter().all(|(_, method)| ANSWERED_OPERATORS.contains(&named(method.name))) {
-            return None;
+            return Some(CarriedBound::Members(ty));
         }
         let protocol = self.ctx.krate.symbols.source(name).unwrap_or_default();
         let result = |method: &MethodSig| {
@@ -159,7 +162,8 @@ impl ModuleBuilder<'_> {
             let is_protocol = matches!(self.ctx.krate.types.get(method.return_ty), Some(Type::Class { name: answered, .. }) if self.protocol_members(*answered).is_some());
             (!is_protocol).then_some(OperatorResult::Type(method.return_ty))
         };
-        Some(methods.iter().map(|(_, method)| Some((named(method.name).to_owned(), Some(result(method)?)))).collect())
+        let operators = methods.iter().map(|(_, method)| Some((named(method.name).to_owned(), Some(result(method)?)))).collect::<Option<BoundOperators>>()?;
+        Some(CarriedBound::Operators(operators.into()))
     }
 
     /// What is carried of the bound of `ty`, a type parameter.
@@ -233,7 +237,7 @@ impl ModuleBuilder<'_> {
     /// The operators that a value of the type parameter `ty` answers.
     fn operators_of(&self, ty: TypeId) -> BoundOperators {
         match self.carried_bound_of(ty) {
-            Some(CarriedBound::Operators(operators)) => operators.clone(),
+            Some(CarriedBound::Operators(operators)) => operators.as_ref().clone(),
             Some(CarriedBound::Members(bound)) => self.member_operators(*bound),
             Some(CarriedBound::Value(_)) | None => BoundOperators::new(),
         }
@@ -289,7 +293,7 @@ impl ModuleBuilder<'_> {
         let is_own = result == Some(OperatorResult::Param) && Self::expr_ty(body, other) == ty;
         let any = if is_own { ty } else { self.intern_type(Type::PyValue) };
         let answer = body.push_expr(HirExpr { kind: ExprKind::PyValueCall { op: if in_place { updating } else { plain }, left: one, right: other }, ty: any, span });
-        Some(self.answered_at(answer, (ty, result), body))
+        Some(Self::answered_at(answer, (ty, result), body))
     }
 
     /// `len(value)` or `abs(value)`, answered by the type argument of `value`.
@@ -304,12 +308,12 @@ impl ModuleBuilder<'_> {
         self.program_code_ran();
         let measured = self.intern_type(answered);
         let answer = body.push_expr(HirExpr { kind: ExprKind::PyValueMeasured { measure, value }, ty: measured, span });
-        Some(self.answered_at(answer, (ty, result), body))
+        Some(Self::answered_at(answer, (ty, result), body))
     }
 
     /// `answer`, what the type argument of `param` answers, at the type
     /// `result` its bound says.
-    fn answered_at(&self, answer: smelt_hir::ExprId, (param, result): (TypeId, Option<OperatorResult>), body: &mut Body) -> smelt_hir::ExprId {
+    fn answered_at(answer: smelt_hir::ExprId, (param, result): (TypeId, Option<OperatorResult>), body: &mut Body) -> smelt_hir::ExprId {
         let target = match result {
             Some(OperatorResult::Param) => param,
             Some(OperatorResult::Type(ty)) => ty,
