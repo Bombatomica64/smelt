@@ -542,6 +542,7 @@ impl FunctionEmitter<'_> {
             };
             return Ok(Some(VirtualSlot::Bound(BoundMethod {
                 receiver: "smelt_struct_value.clone()".to_owned(),
+                erased: None,
                 rebound: "smelt_virtual_receiver.clone()",
                 receiver_mut: "",
                 params,
@@ -822,7 +823,21 @@ impl FunctionEmitter<'_> {
         } else {
             format!("{} ", arg_preludes.join(" "))
         };
+        let erased = if self.is_erased_unknown_rest_function(function_ty) && !function_ty.may_throw
+        {
+            let answer = self.erase_rendered(
+                &RustExpr::atom("(smelt_virtual_method)(SmeltList::from(smelt_args))"),
+                function_ty.return_ty,
+            )?;
+            Some((
+                answer.into_string(),
+                crate::class_proto::method_length(source_function),
+            ))
+        } else {
+            None
+        };
         Ok(Some(VirtualSlot::Bound(BoundMethod {
+            erased,
             receiver: receiver_value,
             rebound: receiver_rebind,
             receiver_mut,
@@ -908,6 +923,9 @@ struct BoundMethod {
     return_ty: String,
     /// The call on `smelt_method_receiver`.
     body: String,
+    /// For a slot held as an erased function (a method that reads its
+    /// `arguments`), its length and the erased answer of a call with `smelt_args`.
+    erased: Option<(String, usize)>,
 }
 
 impl BoundMethod {
@@ -921,9 +939,16 @@ impl BoundMethod {
             param_types,
             return_ty,
             body,
+            erased,
         } = self;
+        let value = match erased {
+            Some((answer, length)) => format!(
+                "SmeltErasedFunction {{ callback: ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {answer}), length: {length}.0, object: None }}"
+            ),
+            None => "smelt_virtual_method".to_owned(),
+        };
         RustExpr::atom(format!(
-            "{{ let smelt_virtual_receiver = {receiver}; let smelt_virtual_method: ::std::rc::Rc<dyn Fn({param_types}) -> {return_ty}> = ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ let {receiver_mut}smelt_method_receiver = {rebound}; {body} }}); smelt_virtual_method }}"
+            "{{ let smelt_virtual_receiver = {receiver}; let smelt_virtual_method: ::std::rc::Rc<dyn Fn({param_types}) -> {return_ty}> = ::std::rc::Rc::new(move |{params}| -> {return_ty} {{ let {receiver_mut}smelt_method_receiver = {rebound}; {body} }}); {value} }}"
         ))
     }
 
