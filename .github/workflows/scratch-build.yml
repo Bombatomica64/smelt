@@ -56,4 +56,4 @@ jobs:
         with:
           node-version: 24
       - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests -- frozen object_integrity accessor getters erased_member_writes undeclared_properties
-# build 25
+# build 26
