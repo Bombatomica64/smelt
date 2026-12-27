@@ -628,6 +628,10 @@ impl ModuleBuilder<'_> {
         let Some(returned) = self.return_it_keeps(&lowered.0) else {
             return Some(lowered);
         };
+        if self.is_claimed_closer(lowered.0.return_ty, lowered.0.body?) {
+            self.take_back_body(lowered.0.body);
+            return None;
+        }
         self.take_back_body(lowered.0.body);
         if self.type_holds_erased_part(returned) {
             body.kept = Some(self.innermost_returns(body.signature.return_ty, returned));
@@ -877,6 +881,34 @@ impl ModuleBuilder<'_> {
             );
         }
         Some(self.widened(claim, &produced))
+    }
+
+    /// Whether the signature says more of a value than `body` does: `claim` is
+    /// one part of what the value's own type holds.
+    ///
+    /// `pick<T, K extends keyof T>(x: T, k: K): T[K]` answers `x[k]`, which is
+    /// `number` at the call `pick(pair, 1)` and any item of the pair in the
+    /// body. The body is no proof of the claim, and at the wider type the call
+    /// would lose what the checker knows of it.
+    fn is_claimed_closer(&mut self, claim: TypeId, body: BodyId) -> bool {
+        let claimed = match self.ctx.krate.types.get(claim) {
+            Some(Type::Function(claimed)) => Some(claimed.return_ty),
+            _ => None,
+        };
+        static_calls::produced_values(&self.ctx.krate, body)
+            .into_iter()
+            .any(|expr| {
+                let closure = self.expr_in(body, expr).and_then(|node| match &node.kind {
+                    ExprKind::Closure(closure) => Some(closure.body),
+                    _ => None,
+                });
+                if let (Some(claimed), Some(closure)) = (claimed, closure) {
+                    return self.is_claimed_closer(claimed, closure);
+                }
+                self.value_type(body, expr).is_some_and(|ty| {
+                    self.type_accepts_all_of(ty, claim) && !self.type_accepts_all_of(claim, ty)
+                })
+            })
     }
 
     /// Whether `body`, claimed to return `claim`, produces an erased value

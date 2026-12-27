@@ -17,7 +17,7 @@ use smelt_hir::{
 };
 use smelt_ts_model::{TsTypeId, TsTypeKind};
 
-use super::{ModuleBuilder, erasure::NotNewErasure};
+use super::{ModuleBuilder, erasure::NotNewErasure, support};
 use checker_parts::type_param_parts;
 
 impl ModuleBuilder<'_> {
@@ -42,6 +42,37 @@ impl ModuleBuilder<'_> {
                 })
                 .collect(),
         )
+    }
+
+    /// The type arguments of `call`, which enters the function `item`: one that a
+    /// source parameter names and no lowered one does is not stated
+    /// ([`UnresolvedTypeArgument::DroppedByLowering`]).
+    pub(in crate::lowering) fn call_type_args(
+        &mut self,
+        item: ItemId,
+        call: &oxc::ast::ast::CallExpression<'_>,
+    ) -> TypeArguments {
+        let mut stated = self.source_type_args(call.span);
+        let (TypeArguments::Each(arguments), Item::Function(function)) =
+            (&mut stated, self.item_ref(item))
+        else {
+            return stated;
+        };
+        let lowered: Vec<TypeId> = function.params.iter().map(|param| param.ty).collect();
+        let Some(names) = self.checker_callee_parameters_name(call) else {
+            return stated;
+        };
+        for argument in arguments {
+            let is_named = lowered
+                .iter()
+                .any(|param| self.mentions_type_param_named(*param, argument.param));
+            let in_source = support::source_spelling(&self.ctx.krate, argument.param);
+            if !is_named && in_source.is_some_and(&names) {
+                argument.value =
+                    TypeArgumentValue::Unresolved(UnresolvedTypeArgument::DroppedByLowering);
+            }
+        }
+        stated
     }
 
     /// The checker's type argument `id`, in this scope's terms. It names a
