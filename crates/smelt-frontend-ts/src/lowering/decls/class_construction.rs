@@ -365,6 +365,8 @@ impl ModuleBuilder<'_> {
         if self.declaring_class() {
             return Ok(());
         }
+        // An instance no code has seen yet refuses no field.
+        let mut was_seen = self.has_base_constructor(class_ty);
         for (field, initializer, field_ty, span) in field_initializers {
             let receiver = body.push_expr(Expr {
                 kind: ExprKind::Local(this_local),
@@ -387,6 +389,12 @@ impl ModuleBuilder<'_> {
             // `Map<Unknown, Unknown>`, forcing a lossy key conversion at the
             // assignment that cannot collect into the generic field type (E0277).
             let value = match initializer {
+                ClassFieldInit::Absent => {
+                    if was_seen {
+                        self.guard_field_definition((this_local, class_ty), *field, *span, body);
+                    }
+                    continue;
+                }
                 ClassFieldInit::Expression(expression) => {
                     self.expression_with_hint(expression, body, Some(*field_ty))?
                 }
@@ -410,6 +418,9 @@ impl ModuleBuilder<'_> {
                     value?
                 }
             };
+            let value = self.evaluated_field_value(value, *span, body);
+            self.guard_field_definition((this_local, class_ty), *field, *span, body);
+            was_seen = true;
             body.push_stmt(Stmt::Assign { target, value });
         }
         Ok(())

@@ -341,6 +341,9 @@ fn smelt_class_value_of(tag: &str) -> SmeltUnknown {
 //~ JavaScript ignores the call for a primitive target.
 fn smelt_set_prototype_of(target: SmeltUnknown, prototype: SmeltUnknown) -> SmeltUnknown {
     if let SmeltUnknown::Object(map) = &target {
+        // @smelt:if object_integrity
+        if smelt_integrity_level(Some(map.id)) > 0 && !smelt_js_same_value(&smelt_prototype_sentinel(&target), &prototype) { smelt_throw_builtin_error("TypeError", format!("{} is not extensible", smelt_object_holder(map))); }
+        // @smelt:end
         match &prototype {
             SmeltUnknown::Object(proto) if let Some(tag) = smelt_class_prototype_tag(proto) => { map.insert("__smelt_class", SmeltUnknown::String(tag)); }
             SmeltUnknown::Object(_) | SmeltUnknown::Null => { map.remove("__smelt_class"); }
@@ -355,9 +358,13 @@ fn smelt_set_prototype_of(target: SmeltUnknown, prototype: SmeltUnknown) -> Smel
 // @smelt:item smelt_define_properties when define_properties
 /// Install a property-descriptor table on an erased object (`Object.defineProperties`).
 fn smelt_define_properties(target: SmeltUnknown, descriptors: SmeltUnknown) -> SmeltUnknown {
-    if let (SmeltUnknown::Object(map), SmeltUnknown::Object(table)) = (&target, &descriptors) {
+    if let SmeltUnknown::Object(table) = &descriptors {
         for (key, descriptor) in table.iter() {
             let SmeltUnknown::Object(entry) = descriptor else { continue };
+// @smelt:if object_integrity
+            smelt_guard_define(&target, &key.to_string_lossy(), &entry);
+// @smelt:end
+            let SmeltUnknown::Object(map) = &target else { continue };
             let enumerable = match entry.get("enumerable") { None | Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(value)) => value, Some(SmeltUnknown::Number(value)) => value != 0.0 && !value.is_nan(), Some(SmeltUnknown::String(value)) => !value.is_empty(), Some(_) => true };
             //~ A property that is there already keeps what the descriptor leaves
             //~ out: `{ value: 7 }` changes its value and it stays enumerable.

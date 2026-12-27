@@ -1,0 +1,14 @@
+true TypeError: Cannot assign to read only property 'x' of object '#<P>'
+true true TypeError: Cannot assign to read only property 'a' of object '#<Object>' ok [1,2]
+TypeError: Cannot assign to read only property 'b' of object '#<Object>' TypeError: Cannot add property 2, object is not extensible
+TypeError: Cannot assign to read only property 'b' of object '#<Object>'
+true true TypeError: Cannot assign to read only property 'k' of object '#<Object>'
+false true ok {"k":9}
+freeze 1 [ true, true ]
+7 8 [ '5', 'z' ]
+false true false
+2 true TypeError: Cannot assign to read only property 'a' of object '#<Object>'
+true TypeError: Cannot assign to read only property 'a' of object '#<Object>'
+true false TypeError: Cannot add property b, object is not extensible
+false false TypeError: Cannot add property b, object is not extensible
+[ true, false ] 1

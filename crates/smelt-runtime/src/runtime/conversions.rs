@@ -19,6 +19,13 @@ pub trait IntoSmeltUnknown {
     //~ where equal keys imply SameValueZero and no other value equals one.
     //~ Opt out by default: discovering keys must never invoke user code.
     fn smelt_integer_key(&self) -> Option<i32> { None }
+// @smelt:if object_integrity
+    //~ The identity of the object this value is, for the integrity table: the id it
+    //~ has once erased. The types that hold one answer without erasing it.
+    fn smelt_integrity_id(&self) -> Option<usize> where Self: Clone + Sized {
+        smelt_unknown_integrity_id(&self.clone().into_smelt_unknown())
+    }
+// @smelt:end
     //~ Puts the erasure of this container's elements in `slot`, an `Option` of
     //~ the functions that do it; a type that is no container leaves it. The
     //~ live view of a container needs its elements to convert BACK, and asks
@@ -68,6 +75,9 @@ pub trait IntoSmeltUnknown {
 impl IntoSmeltUnknown for &SmeltUnknown { fn into_smelt_unknown(self) -> SmeltUnknown { self.clone() }/*@if nullish_test*/ fn smelt_is_nullish(&self) -> bool { SmeltUnknown::smelt_is_nullish(self) }/*@end*//*@if nested_absence*/ fn smelt_is_undefined(&self) -> bool { SmeltUnknown::smelt_is_undefined(self) }/*@end*/ }
 
 impl IntoSmeltUnknown for SmeltUnknown {
+// @smelt:if object_integrity
+    fn smelt_integrity_id(&self) -> Option<usize> { smelt_unknown_integrity_id(self) }
+// @smelt:end
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self
     }
@@ -90,6 +100,9 @@ impl IntoSmeltUnknown for SmeltUnknown {
 }
 
 impl IntoSmeltUnknown for bool {
+// @smelt:if object_integrity
+    fn smelt_integrity_id(&self) -> Option<usize> { None }
+// @smelt:end
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Bool(self)
     }
@@ -105,6 +118,9 @@ impl IntoSmeltUnknown for bool {
 //~ `number[]` holds) erases as the `undefined` it stands for; every other
 //~ number, a computed `NaN` included, is a Number.
 impl IntoSmeltUnknown for f64 {
+// @smelt:if object_integrity
+    fn smelt_integrity_id(&self) -> Option<usize> { None }
+// @smelt:end
     fn into_smelt_unknown(self) -> SmeltUnknown {
         if smelt_is_number_hole(self) { SmeltUnknown::Undefined } else { SmeltUnknown::Number(self) }
     }
@@ -132,6 +148,9 @@ impl IntoSmeltUnknown for f64 {
 }
 
 impl IntoSmeltUnknown for i64 {
+// @smelt:if object_integrity
+    fn smelt_integrity_id(&self) -> Option<usize> { None }
+// @smelt:end
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Number(self as f64)
     }
@@ -146,6 +165,9 @@ impl IntoSmeltUnknown for i64 {
 // @smelt:if int32_values
 
 impl IntoSmeltUnknown for i32 {
+// @smelt:if object_integrity
+    fn smelt_integrity_id(&self) -> Option<usize> { None }
+// @smelt:end
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Number(f64::from(self))
     }
@@ -159,6 +181,9 @@ impl IntoSmeltUnknown for i32 {
 // @smelt:end
 
 impl IntoSmeltUnknown for String {
+// @smelt:if object_integrity
+    fn smelt_integrity_id(&self) -> Option<usize> { None }
+// @smelt:end
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::String(self.into())
     }
@@ -175,6 +200,9 @@ impl IntoSmeltUnknown for String {
 }
 
 impl IntoSmeltUnknown for JsString {
+// @smelt:if object_integrity
+    fn smelt_integrity_id(&self) -> Option<usize> { None }
+// @smelt:end
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::String(self)
     }
@@ -191,6 +219,9 @@ impl IntoSmeltUnknown for JsString {
 //~ is `JsNull`. So `()` erases to `undefined`, and like any `undefined` it has
 //~ no JSON text: an object omits it, an array writes `null`.
 impl IntoSmeltUnknown for () {
+// @smelt:if object_integrity
+    fn smelt_integrity_id(&self) -> Option<usize> { None }
+// @smelt:end
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Undefined
     }
@@ -220,6 +251,9 @@ impl IntoSmeltUnknown for [(); 0] {
 //~ as JavaScript holds it: the list being erased is registered by id first, so a
 //~ nested visit answers with that array instead of expanding again.
 impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltList<T> {
+// @smelt:if object_integrity
+    fn smelt_integrity_id(&self) -> Option<usize> { Some(self.id()) }
+// @smelt:end
     // @smelt:if live_arrays
     // @smelt:if nested_containers
     fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<SmeltErasure<T>>>() { *slot = Some(SmeltErasure::of()); } }
@@ -750,6 +784,9 @@ impl<K, T> IntoSmeltUnknown for ::indexmap::IndexMap<K, T> where K: IntoSmeltUnk
 //~ a key of its own, which a round trip through Rust `String` would replace
 //~ with U+FFFD and merge with its neighbour (`lone_surrogate_static_keys`).
 impl<K, T> IntoSmeltUnknown for SmeltRecord<K, T> where K: IntoSmeltUnknown + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, T: IntoSmeltUnknown + Clone {
+// @smelt:if object_integrity
+    fn smelt_integrity_id(&self) -> Option<usize> { Some(self.id) }
+// @smelt:end
     // @smelt:if nested_containers
     /*@if live_views & !argument_aliases*/fn smelt_element_erasure(slot: &mut dyn ::std::any::Any) where Self: Sized + 'static { if let Some(slot) = slot.downcast_mut::<Option<SmeltErasure<T>>>() { *slot = Some(SmeltErasure::of()); } }/*@end*/
     // @smelt:else

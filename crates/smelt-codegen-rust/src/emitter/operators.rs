@@ -38,7 +38,7 @@ mod cast;
 mod contents;
 mod equality;
 mod function_keys;
-mod identity;
+pub(super) mod identity;
 mod loose;
 mod number_test;
 mod optional_pair;

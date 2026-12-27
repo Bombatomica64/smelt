@@ -901,24 +901,6 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         if unary.operator == UnaryOperator::Delete {
-            if let Some(member) = unary.argument.as_member_expression() {
-                let key = member
-                    .static_property_name()
-                    .map_or_else(String::new, |name| js_str_text(name).into_owned());
-                let index = match member {
-                    oxc::ast::ast::MemberExpression::ComputedMemberExpression(computed) => {
-                        Some(&computed.expression)
-                    }
-                    _ => None,
-                };
-                self.guard_property_change(
-                    member.object(),
-                    smelt_hir::IntegrityOp::Delete,
-                    &key,
-                    index,
-                    body,
-                )?;
-            }
             return self.delete_unary_expression(unary, body);
         }
         if unary.operator == UnaryOperator::Typeof {

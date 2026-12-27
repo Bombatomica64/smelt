@@ -705,9 +705,9 @@ pub struct HirCtx {
     /// Whether any source of the crate sets an object integrity level
     /// (`Object.freeze`, `Object.seal`, `Object.preventExtensions`,
     /// `Reflect.preventExtensions`), read or called; see
-    /// `scan_sets_integrity_levels`. Only then are property writes guarded
-    /// (`ExprKind::ObjectIntegrityGuard`), so a crate that never freezes
-    /// keeps byte-identical output (pay-for-use).
+    /// `scan_sets_integrity_levels`. Only then does `Reflect.deleteProperty` ask
+    /// for the level, and a keyed write through an assertion have a guard
+    /// (`ExprKind::ObjectIntegrityGuard`).
     pub sets_integrity_levels: bool,
     /// Whether any source of the crate names `stdout` or `stderr`: only then
     /// does `process` read as a value carry its streams, which a program that

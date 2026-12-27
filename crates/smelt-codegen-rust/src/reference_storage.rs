@@ -1035,6 +1035,17 @@ fn write_member_identity(
     context: &EmitContext,
     class: smelt_hir::Symbol,
 ) {
+    // Its own object names a handle that shows no other one.
+    if context
+        .demand()
+        .has(crate::runtime_demand::Need::ObjectIntegrity)
+        && !context.is_widened_class(class)
+    {
+        writer.line(format!(
+            "fn smelt_integrity_id(&self) -> Option<usize> {{ Some({}) }}",
+            crate::function_identity::reference_object_id(context, class, "self")
+        ));
+    }
     if context.is_widened_class(class)
         || !crate::classify::identity_keyed_classes(mir).contains(&class)
         || context.is_keyed_class(class)

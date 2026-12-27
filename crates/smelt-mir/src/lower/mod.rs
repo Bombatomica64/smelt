@@ -126,15 +126,22 @@ struct LoweredFunction {
     handler_marks: scope::HandlerMarks,
     /// The [`scope::HandlerMarks`] of every closure in `closures`.
     closure_handler_marks: Vec<(ClosureId, scope::HandlerMarks)>,
-    /// The [`NarrowedReads`] of the body itself.
-    narrowed_reads: NarrowedReads,
-    /// The [`NarrowedReads`] of every closure in `closures`.
-    closure_narrowed_reads: Vec<(ClosureId, NarrowedReads)>,
+    /// The [`PlaceReads`] of the body itself.
+    reads: PlaceReads,
+    /// The [`PlaceReads`] of every closure in `closures`.
+    closure_reads: Vec<(ClosureId, PlaceReads)>,
 }
 
-/// The temporaries of one body that hold a read of a member at a type narrower
-/// than it is declared, each with the declared type.
-type NarrowedReads = Vec<(LocalId, TypeId)>;
+/// The temporaries of one body that hold what was read from a place.
+#[derive(Debug, Default)]
+struct PlaceReads {
+    /// Those that hold a member at a type narrower than it is declared, each with the
+    /// declared type (`passes::wide_reads`).
+    narrowed: Vec<(LocalId, TypeId)>,
+    /// Those a nested write changed and lowering stores back: the program changed the
+    /// value and did not write the place (`passes::frozen_writes`).
+    stored_back: HashSet<LocalId>,
+}
 
 /// What lowering knows about the bodies it produced that the MIR does not
 /// record, for the finalization passes.
@@ -142,8 +149,8 @@ type NarrowedReads = Vec<(LocalId, TypeId)>;
 struct LoweringFacts {
     /// The handler each statement of each body was lowered under.
     handler_marks: HashMap<crate::BodyOwner, scope::HandlerMarks>,
-    /// The narrowed member reads of each body (`passes::wide_reads`).
-    narrowed_reads: HashMap<crate::BodyOwner, NarrowedReads>,
+    /// What each body read from its places.
+    reads: HashMap<crate::BodyOwner, PlaceReads>,
     /// The functions that are module bodies (the top level of a source file).
     module_bodies: HashSet<FuncId>,
 }
@@ -165,16 +172,15 @@ impl LoweringFacts {
         );
     }
 
-    /// Keeps the narrowed reads of one lowered function and its closures.
-    fn record_narrowed(
+    /// Keeps the reads of one lowered function and its closures.
+    fn record_reads(
         &mut self,
         id: FuncId,
-        reads: NarrowedReads,
-        closures: Vec<(ClosureId, NarrowedReads)>,
+        reads: PlaceReads,
+        closures: Vec<(ClosureId, PlaceReads)>,
     ) {
-        self.narrowed_reads
-            .insert(crate::BodyOwner::Function(id), reads);
-        self.narrowed_reads.extend(
+        self.reads.insert(crate::BodyOwner::Function(id), reads);
+        self.reads.extend(
             closures
                 .into_iter()
                 .map(|(closure, own)| (crate::BodyOwner::Closure(closure), own)),
@@ -999,11 +1005,7 @@ fn lower_item_functions(
                     lowered.handler_marks,
                     lowered.closure_handler_marks,
                 );
-                facts.record_narrowed(
-                    function_id,
-                    lowered.narrowed_reads,
-                    lowered.closure_narrowed_reads,
-                );
+                facts.record_reads(function_id, lowered.reads, lowered.closure_reads);
                 if let Err(error) = slots.fill(function_id, lowered.function) {
                     errors.push(error);
                     break;
@@ -1098,11 +1100,11 @@ fn lower_module_bodies(
                 closures,
                 handler_marks,
                 closure_handler_marks,
-                narrowed_reads,
-                closure_narrowed_reads,
+                reads,
+                closure_reads,
             }) => {
                 facts.record(function_id, handler_marks, closure_handler_marks);
-                facts.record_narrowed(function_id, narrowed_reads, closure_narrowed_reads);
+                facts.record_reads(function_id, reads, closure_reads);
                 facts.module_bodies.insert(function_id);
                 // An async module body awaits, and a statement-form await is
                 // emitted as `future.await?` -- so the entry point's signature
@@ -1159,6 +1161,11 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // Establishes: a use of a list inside a `try` that may find a foreign value
     // is preceded by a `ListCheck`, and `facts` hold for the blocks it split.
     passes::list_checks::check_list_reads(mir, facts)?;
+    // Requires: the statement positions `facts` hold, and settled fields in their
+    // struct literal, which writes no property. Establishes: a statement that changes
+    // a property of an object that may be frozen is preceded by the guard, and
+    // `facts` hold for the blocks it split.
+    passes::frozen_writes::guard_frozen_writes(mir, facts)?;
     // Requires: the statement positions `facts` hold. Establishes: a member read
     // of an erased value inside a `try` has the handler's unwind edge, and
     // `facts` hold for the blocks it split. After the list checks, which take a

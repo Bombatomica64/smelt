@@ -1,0 +1,17 @@
+TypeError: Cannot assign to read only property 'n' of object '#<Object>' | ok 5 | TypeError: Cannot assign to read only property 'x' of object '#<Object>' | ok 3
+TypeError: Cannot assign to read only property 'x' of object '#<Object>' | TypeError: Cannot add property y, object is not extensible | ok 4 | ok 4 | TypeError: Cannot add property y, object is not extensible | TypeError: Cannot add property y, object is not extensible
+TypeError: Cannot assign to read only property '_v' of object '#<Acc>' | TypeError: Cannot assign to read only property 'tag' of object '#<Acc>'
+TypeError: Cannot assign to read only property 'length' of object '[object Array]' | ok 1
+ok {"a":1,"b":2,"c":3} | TypeError: Cannot add property b, object is not extensible | TypeError: Cannot assign to read only property 'a' of object '#<Object>' | ok {"a":1} | ok {"a":1,"b":2,"c":3}
+TypeError: Cannot assign to read only property 'x' of object '#<Object>' | ok {"x":2} | TypeError: Cannot add property y, object is not extensible | TypeError: Cannot assign to read only property 'x' of object '#<Object>'
+ok false [{"x":1},{"x":3,"y":4},{"x":2}]
+TypeError: Cannot assign to read only property '0' of object '[object Array]' | ok [4,1,2] | 2 | ok [1,4,2] | TypeError: Cannot assign to read only property '0' of object '[object Array]'
+TypeError: Cannot add property 3, object is not extensible | ok 6 | ok 10 | ok [1,2] | TypeError: Cannot add property 13, object is not extensible | TypeError: Cannot add property 13, object is not extensible
+wyfcf {"x":8,"y":4}
+ok {"inner":{"list":[5,2]},"n":1} | TypeError: Cannot assign to read only property 'inner' of object '#<Object>'
+ok [[1,2],[9,4]] | TypeError: Cannot assign to read only property '0' of object '[object Array]' | ok [[0],[9,4]]
+TypeError: Cannot assign to read only property 'a' of object '#<Self>'
+2 ok [[1,3],[2]]
+TypeError: Cannot assign to read only property '0' of object '[object Array]'
+TypeError: Cannot freeze array buffer views with elements ok 7
+ok {"a":[1,4]} | TypeError: Cannot assign to read only property 'a' of object '#<Object>' | TypeError: Cannot define property q, object is not extensible | ok "none"

@@ -22,14 +22,14 @@
 use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::Expression;
 use smelt_hir::{
-    AsyncOp, Body, ErasureReason, Expr, ExprKind, FunctionType, Literal, LocalDecl, Param,
-    PropertyLookup, Span, Stmt, Type,
+    AsyncOp, Body, ErasureReason, Expr, ExprKind, FunctionType, IntegrityOp, Literal, LocalDecl,
+    Param, PropertyLookup, Span, Stmt, Type,
 };
 
 impl ModuleBuilder<'_> {
     /// The value of `Promise.resolve`/`reject`/`all`, `Array.from`/`of`,
-    /// `Reflect.has`/`deleteProperty` or `Object.freeze` read as a function (see the module
-    /// docs), or `None` for any other member or a shadowed namespace.
+    /// `Reflect.has`/`deleteProperty`, `Symbol.for`/`keyFor` or one of `Object`'s
+    /// integrity functions (`Object.freeze`) read as a function (see the module docs), or `None` for any other member or a shadowed namespace.
     pub(in crate::lowering) fn builtin_static_function_value(
         &mut self,
         member: &oxc::ast::ast::StaticMemberExpression<'_>,
@@ -208,17 +208,32 @@ impl ModuleBuilder<'_> {
                     },
                 ))
             }
-            // `Object.freeze(o)` answers its argument, as the direct call
-            // does (the frozen flag is not modelled there either).
-            ("Object", "freeze") => {
-                let value_ty = erased(self, "Object.freeze value");
+            // `Object.freeze(o)` and the like: the level is set, or asked for,
+            // as the direct call does (`object_integrity_call`).
+            ("Object", name) => {
+                let op = IntegrityOp::of_object_function(name)?;
+                let value_ty = erased(self, "Object integrity function value");
+                let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+                let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
                 Some(self.builtin_value_closure(
                     [("o", value_ty)],
                     (None, 1),
-                    value_ty,
+                    if op.is_test() { bool_ty } else { value_ty },
                     span,
                     outer_body,
-                    |_, _, [first]| first,
+                    |_, body, [value]| {
+                        let (kind, ty) = if op.is_test() {
+                            (ExprKind::ObjectIntegrityTest { object: value, op }, bool_ty)
+                        } else {
+                            (ExprKind::ObjectIntegritySet { object: value, op }, none_ty)
+                        };
+                        let done = body.push_expr(Expr { kind, ty, span });
+                        if op.is_test() {
+                            return done;
+                        }
+                        body.push_stmt(Stmt::Expr(done));
+                        value
+                    },
                 ))
             }
             // `Symbol.for(key)`: the registry symbol for the key, as the

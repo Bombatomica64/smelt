@@ -1803,7 +1803,7 @@ impl std::fmt::Display for AccessorHalf {
 }
 
 /// An object integrity operation (ECMA-262 `SetIntegrityLevel`,
-/// `TestIntegrityLevel`, and the strict-mode property changes they refuse).
+/// `TestIntegrityLevel`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum IntegrityOp {
     /// `Object.preventExtensions(o)`: no property can be added.
@@ -1818,27 +1818,76 @@ pub enum IntegrityOp {
     IsSealed,
     /// `Object.isFrozen(o)`.
     IsFrozen,
-    /// A write of an existing property (`o.a = v`, `xs[i] = v`, `xs.sort()`).
-    Write,
-    /// A new property (`xs.push(v)`, `xs[xs.length] = v`).
-    Add,
-    /// A removed property (`delete o.a`, `xs.pop()`).
-    Delete,
 }
 
 impl IntegrityOp {
-    /// The level `Object.preventExtensions`/`seal`/`freeze` set (1, 2, 3), the
-    /// test an `is*` query runs (0, 1, 2), or the change a guard checks (0
-    /// write, 1 add, 2 delete): the runtime's `smelt_integrity_*` encoding.
+    /// What the function `name` of `Object` does, if it is one of these.
+    #[must_use]
+    pub fn of_object_function(name: &str) -> Option<Self> {
+        Some(match name {
+            "preventExtensions" => Self::PreventExtensions,
+            "seal" => Self::Seal,
+            "freeze" => Self::Freeze,
+            "isExtensible" => Self::IsExtensible,
+            "isSealed" => Self::IsSealed,
+            "isFrozen" => Self::IsFrozen,
+            _ => return None,
+        })
+    }
+
+    /// Whether it asks for the level instead of setting it.
+    #[must_use]
+    pub const fn is_test(self) -> bool {
+        matches!(self, Self::IsExtensible | Self::IsSealed | Self::IsFrozen)
+    }
+
+    /// The level `Object.preventExtensions`/`seal`/`freeze` set (1, 2, 3), or the
+    /// test an `is*` query runs (0, 1, 2): the runtime's `smelt_integrity_*` encoding.
     #[must_use]
     pub const fn code(self) -> u8 {
         match self {
-            Self::IsExtensible | Self::Write => 0,
-            Self::PreventExtensions | Self::IsSealed | Self::Add => 1,
-            Self::Seal | Self::IsFrozen | Self::Delete => 2,
+            Self::IsExtensible => 0,
+            Self::PreventExtensions | Self::IsSealed => 1,
+            Self::Seal | Self::IsFrozen => 2,
             Self::Freeze => 3,
         }
     }
+}
+
+/// A change of an object's properties, which its integrity level may refuse
+/// (`ObjectIntegrityGuard`). Each names the operands it takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum PropertyChange {
+    /// `o[key] = v`, of the key: a write, or a new property where there is none.
+    Write,
+    /// A class body declares the field `key`, of the key: the instance gets a new
+    /// property.
+    Define,
+    /// [`Self::Define`] of a field that a class it extends declares too: the instance has
+    /// the property already.
+    Redefine,
+    /// `delete o[key]`, of the key.
+    Delete,
+    /// `xs.push(..)` of this many items, and of the items of each list operand.
+    Push(usize),
+    /// `xs.unshift(..)`, with the items of [`Self::Push`].
+    Unshift(usize),
+    /// `xs.pop()`.
+    Pop,
+    /// `xs.shift()`.
+    Shift,
+    /// `xs.splice(start, count, ..)`, of the start and the count, then with the items
+    /// of [`Self::Push`].
+    Splice(usize),
+    /// `xs.sort()` and `xs.reverse()`.
+    Reorder,
+    /// `xs.fill(v, start, end)`, of the start and the end.
+    Fill,
+    /// `xs.copyWithin(target, start, end)`, of the three.
+    CopyWithin,
+    /// `xs.length = n`, of the new length.
+    Resize,
 }
 
 /// How a directive of a `console` format writes the argument it takes.

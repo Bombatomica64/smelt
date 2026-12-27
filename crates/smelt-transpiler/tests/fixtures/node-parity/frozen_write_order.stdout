@@ -1,0 +1,3 @@
+Cannot assign to read only property 'a' of object '#<Object>' 1 Cannot assign to read only property '0' of object '[object Array]' 2 Cannot assign to read only property 'a' of object '#<Object>' 3 Cannot add property 2, object is not extensible 4
+Cannot assign to read only property 'a' of object '#<Object>' 5
+Cannot assign to read only property '0' of object '[object Array]' 6

@@ -1198,6 +1198,15 @@ impl ModuleBuilder<'_> {
                                 errors.push(error);
                             }
                             if defer_own_initializers {
+                                // The fields of the parameter properties come first.
+                                for (field, _, _, span) in &resolved_parameter_properties {
+                                    this.guard_field_definition(
+                                        (this_local, class_ty),
+                                        *field,
+                                        *span,
+                                        &mut body,
+                                    );
+                                }
                                 if let Err(error) = this.emit_class_field_initializers(
                                     this_local,
                                     class_ty,
