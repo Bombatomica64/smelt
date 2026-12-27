@@ -870,6 +870,46 @@ const BLOB_MEMBERS: &[&str] = &[
     "text",
 ];
 
+/// What a typed array inherits from its prototypes.
+const TYPED_ARRAY_MEMBERS: &[&str] = &[
+    "BYTES_PER_ELEMENT",
+    "at",
+    "buffer",
+    "byteLength",
+    "byteOffset",
+    "copyWithin",
+    "entries",
+    "every",
+    "fill",
+    "filter",
+    "find",
+    "findIndex",
+    "findLast",
+    "findLastIndex",
+    "forEach",
+    "includes",
+    "indexOf",
+    "join",
+    "keys",
+    "lastIndexOf",
+    "length",
+    "map",
+    "reduce",
+    "reduceRight",
+    "reverse",
+    "set",
+    "slice",
+    "some",
+    "sort",
+    "subarray",
+    "toLocaleString",
+    "toReversed",
+    "toSorted",
+    "toString",
+    "values",
+    "with",
+];
+
 /// A class surface: several member lists, read as their union.
 type MemberLists = &'static [&'static [&'static str]];
 
@@ -920,6 +960,7 @@ const fn stdlib_class_instance_members(class: StdlibClass) -> Option<MemberLists
         StdlibClass::TextEncoder => &[&["encoding", "encode", "encodeInto"]],
         StdlibClass::TextDecoder => &[&["encoding", "fatal", "ignoreBOM", "decode"]],
         StdlibClass::NodeHash => &[&["update", "digest", "copy"]],
+        StdlibClass::TypedArray => &[TYPED_ARRAY_MEMBERS],
         _ => return None,
     })
 }
