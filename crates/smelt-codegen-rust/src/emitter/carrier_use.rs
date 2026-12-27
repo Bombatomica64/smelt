@@ -576,6 +576,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::NumericUnaryFunc { .. }
             | Rvalue::ObjectFromPrototype { .. }
             | Rvalue::ObjectIntegrityGuard { .. }
+            | Rvalue::KeyedAccessorSet { .. }
             | Rvalue::ObjectIntegritySet { .. }
             | Rvalue::ObjectIntegrityTest { .. }
             | Rvalue::ObjectToStringTag { .. }
