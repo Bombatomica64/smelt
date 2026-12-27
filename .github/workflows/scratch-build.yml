@@ -7,12 +7,18 @@ permissions:
   contents: read
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ref: scratch/frozen-writes, name: bin-h }
+          - { ref: scratch/untyped-sides, name: bin-u }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/frozen-writes
+          ref: ${{ matrix.ref }}
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -23,7 +29,7 @@ jobs:
       - run: cargo build --bin smelt
       - uses: actions/upload-artifact@v7
         with:
-          name: bin-h
+          name: ${{ matrix.name }}
           path: target/debug/smelt
   units:
     runs-on: ubuntu-latest
@@ -55,5 +61,5 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests -- integrity frozen freeze seal accessor undeclared_properties refused_writes refused_list instances_as_any class static assign reflect delete array_ list_ splice define
-# build 40
+      - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests -- fields_on frozen_captured integrity frozen freeze seal accessor undeclared_properties refused_writes refused_list instances_as_any class static assign reflect delete array_ list_ splice define
+# build 41
