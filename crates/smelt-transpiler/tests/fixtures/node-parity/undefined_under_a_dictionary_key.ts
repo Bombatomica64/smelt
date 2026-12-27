@@ -12,4 +12,13 @@ const raw: any = { a: undefined, b: "b" }, box = new Box(raw), nums = new Nums({
 try { if (s.a) console.log("no"); else console.log("else", s.a ?? "x"); } catch (e) { console.log("threw"); }
 const maybe: Record<string, string | undefined> = { a: "a" }; (maybe as any).a = undefined; console.log(maybe.a ?? "x", Object.values(maybe), maybe);
 const lists: Record<string, number[]> = { a: [1] }; (lists as any).a = undefined; console.log(lists.a === undefined, lists.a?.length ?? 0, (lists.a ?? [9])[0]); (lists.a ??= []).push(4); console.log(lists);
+// Everything that hands out many values has a place for one that is `undefined`.
+const mixed = (): any => { const o: any = { a: "1" }; o.b = undefined; o.c = "3"; return o; }; const counts = (): any => { const o: any = { a: 1 }; o.b = undefined; o.c = 4; return o; };
+const query = (p: S): string => Object.entries(p).filter(([, v]) => v).map(([k, v]) => k + "=" + v).join("&"); const texts = (p: S): string[] => Object.values(p).filter(Boolean);
+const looped = (p: S): string => { let out = ""; for (const [k, v] of Object.entries(p)) { if (!v) continue; out += k + v; } for (const v of Object.values(p)) if (v) out += v; return out; };
+const numbers = (p: N): unknown[] => [Object.values(p).filter((v) => v > 0), Object.values(p).length, Object.values(p).some((v) => v > 3), Object.values(p).reduce((sum, v) => sum + (v || 0), 0), Math.max(...Object.values(p).map((v) => v || 0))];
+const rebuilt = (p: S): unknown[] => { const { a, ...rest } = p; const again = Object.fromEntries(Object.entries(p).filter(([, v]) => v)), map = new Map(Object.entries(p)); return [a, rest, Object.keys(rest), again, map.size, [...map.keys()], map.get("a"), Object.entries(p).length, Object.entries(p).map(([k]) => k)]; };
+console.log(query(mixed()), texts(mixed()), looped(mixed()), numbers(counts())); console.log(rebuilt(mixed())); console.log(query(s), texts(s), numbers(n));
+const flags = (p: Record<string, boolean>): number => Object.entries(p).filter(([, v]) => v).length, both = (p: Record<string, string | number>): number => Object.values(p).filter((v) => v).length, either = (p: Record<string, string | undefined>): string[] => Object.entries(p).filter(([, v]) => v !== undefined).map(([k]) => k);
+const on: any = { a: true }; on.b = undefined; console.log(flags(on), both(mixed()), either(mixed()));
 export {};

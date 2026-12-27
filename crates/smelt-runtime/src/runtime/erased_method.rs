@@ -710,19 +710,20 @@ fn smelt_entry_fits(value: &SmeltUnknown, typed: &SmeltUnknown) -> bool {
     }
 }
 /// `value`, an entry of an untyped object, as the dictionary of `V`s that sees the object
-/// reads it by `convert`: a `TypeError` where it is none.
+/// reads it by `convert`: a `TypeError` where it is none. `undefined` is converted: a list
+/// of every value has a place for it (`smelt_entry_seen` is the read of one key).
 fn smelt_entry_as<V>(value: &SmeltUnknown, convert: impl Fn(SmeltUnknown) -> V, erase: impl Fn(&V) -> SmeltUnknown) -> V {
     //~ The typed form of a container is that container from its first read on.
     let _shares = matches!(value, SmeltUnknown::Array(_) | SmeltUnknown::Object(_)).then(smelt_share_containers);
     let typed = convert(value.clone());
-    if !smelt_entry_fits(value, &erase(&typed)) { smelt_throw_builtin_error("TypeError", format!("an entry of this dictionary holds {}, which its declared type does not allow", smelt_held_text(Some(value)))); }
+    if !matches!(value, SmeltUnknown::Undefined) && !smelt_entry_fits(value, &erase(&typed)) { smelt_throw_builtin_error("TypeError", format!("an entry of this dictionary holds {}, which its declared type does not allow", smelt_held_text(Some(value)))); }
     typed
 }
 /// `value`, just read from `object`, as `wrap` gives it to a view. `undefined`, where the
 /// type of a dictionary has none, reads as a key that is not there.
-fn smelt_entry_seen<V>(object: &::std::rc::Rc<dyn SmeltLiveObject>, wrap: &dyn Fn(SmeltUnknown) -> V, value: SmeltUnknown) -> Option<V> {
-    if matches!(value, SmeltUnknown::Undefined) && object.smelt_field_names().is_empty() { return smelt_converted(|| wrap(value)).ok(); }
-    Some(wrap(value))
+fn smelt_entry_seen<V>(object: &::std::rc::Rc<dyn SmeltLiveObject>, wrap: &dyn Fn(SmeltUnknown) -> V, unwrap: &dyn Fn(&V) -> SmeltUnknown, value: SmeltUnknown) -> Option<V> {
+    if !matches!(value, SmeltUnknown::Undefined) || !object.smelt_field_names().is_empty() { return Some(wrap(value)); }
+    smelt_converted(|| wrap(value)).ok().filter(|typed| matches!(unwrap(typed), SmeltUnknown::Undefined))
 }
 impl<V: SmeltFromUnknown + Clone + 'static> SmeltRecord<JsString, V> {
     /// Copy the entries of `source` into this dictionary, a value of another type as it

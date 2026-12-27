@@ -695,12 +695,12 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     fn record_get<Q>(&self, key: &Q) -> SmeltLiveRead<V> where K: ::std::borrow::Borrow<Q> + Eq + ::std::hash::Hash + SmeltPropertyKey, Q: Eq + SmeltPropertyKey + ?Sized, V: Clone {
         let Some((object, name)) = self.live_target(key) else { return SmeltLiveRead::Store };
         let Some(fresh) = smelt_live_get(&object, name) else { return SmeltLiveRead::Record(None) };
-        let Some((wrap, same, keeps, own)) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.wrap), link.same, link.keeps, link.key)) else { return SmeltLiveRead::Store };
+        let Some((wrap, /*@if mixed_entries*/unwrap, /*@end*/same, keeps, own)) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.wrap), /*@if mixed_entries*/::std::rc::Rc::clone(&link.unwrap), /*@end*/link.same, link.keeps, link.key)) else { return SmeltLiveRead::Store };
 // @smelt:if strays
         self.check_kept_at(name, &fresh);
 // @smelt:end
 // @smelt:if mixed_entries
-        let Some(fresh) = smelt_entry_seen(&object, &*wrap, fresh) else { return SmeltLiveRead::Record(None) };
+        let Some(fresh) = smelt_entry_seen(&object, &*wrap, &*unwrap, fresh) else { return SmeltLiveRead::Record(None) };
 // @smelt:else
 //=         let fresh = wrap(fresh);
 // @smelt:end
@@ -724,9 +724,9 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     //~ `sync_entry` of a view whose reads can run a getter. Where a read can run a getter, no other property may be read for it.
     fn sync_at(&self, key: &K) where K: Clone {
         let Some((object, name)) = self.live_target(key) else { return };
-        let Some(wrap) = self.live.borrow().as_ref().map(|link| ::std::rc::Rc::clone(&link.wrap)) else { return };
+        let Some((wrap/*@if mixed_entries*/, unwrap/*@end*/)) = self.live.borrow().as_ref().map(|link| (::std::rc::Rc::clone(&link.wrap)/*@if mixed_entries*/, ::std::rc::Rc::clone(&link.unwrap)/*@end*/)) else { return };
 // @smelt:if mixed_entries
-        let found = smelt_live_get(&object, name).and_then(|value| smelt_entry_seen(&object, &*wrap, value));
+        let found = smelt_live_get(&object, name).and_then(|value| smelt_entry_seen(&object, &*wrap, &*unwrap, value));
 // @smelt:else
 //=         let found = smelt_live_get(&object, name).map(|value| wrap(value));
 // @smelt:end
