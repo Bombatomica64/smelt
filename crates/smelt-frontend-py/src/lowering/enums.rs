@@ -83,6 +83,8 @@ struct EnumLookup {
 struct EnumShape<'a> {
     /// The class's qualified name (`Outer.Color` for a nested class).
     name: &'a str,
+    /// Its own name, as `str`/`repr` show it.
+    display_name: &'a str,
     /// The class symbol.
     symbol: Symbol,
     /// The class's instance type.
@@ -99,13 +101,6 @@ struct EnumShape<'a> {
     is_int: bool,
     /// The class statement's span.
     span: Span,
-}
-
-impl EnumShape<'_> {
-    /// The class name without its enclosing classes, as `str`/`repr` show it.
-    fn display_name(&self) -> &str {
-        self.name.rsplit('.').next().unwrap_or(self.name)
-    }
 }
 
 impl ModuleBuilder<'_> {
@@ -248,8 +243,10 @@ impl ModuleBuilder<'_> {
         for field in &fields {
             self.class_fields.entry(class_name.to_owned()).or_default().push(field.clone());
         }
+        let shown = self.program_classes.distinct_classes().shown_name(class_name).to_owned();
         let shape = EnumShape {
             name: class_name,
+            display_name: &shown,
             symbol: class_sym,
             ty: class_ty,
             name_field: name_sym,
@@ -410,8 +407,8 @@ impl ModuleBuilder<'_> {
     /// `__str__` (`Color.RED`; the number of an `IntEnum`'s) or, with `repr`, `__repr__` (`<Color.RED: 1>`,
     /// the value's `repr`).
     fn enum_text_method(&mut self, shape: EnumShape<'_>, repr: bool) -> Result<ItemId, SmeltError> {
-        let EnumShape { name: class_name, symbol: class_sym, ty: class_ty, name_field: name_sym, str_ty, value_field: value_sym, value_ty, is_int, span } = shape;
-        let display_name = shape.display_name().to_owned();
+        let EnumShape { name: class_name, symbol: class_sym, ty: class_ty, name_field: name_sym, str_ty, value_field: value_sym, value_ty, is_int, span, .. } = shape;
+        let display_name = shape.display_name.to_owned();
         let (body, self_param) = self.with_fn_scope(FnKind::Sync, |this| -> Result<(Body, Param), SmeltError> {
             let mut body = Body::new(None, span);
             let self_sym = this.intern_name("self");
@@ -477,7 +474,7 @@ impl ModuleBuilder<'_> {
             wanted: value_field,
             wanted_ty: value_ty,
             error: "ValueError",
-            suffix: Some(format!(" is not a valid {}", shape.display_name())),
+            suffix: Some(format!(" is not a valid {}", shape.display_name)),
             span,
         };
         self.enum_search(&asked, members, |member, body| body.push_expr(HirExpr { kind: ExprKind::Field { receiver: member.1, field: value_field }, ty: value_ty, span }))

@@ -161,7 +161,7 @@ async fn main (FuncId(5)) -> None throws
     %8 = call fn2(copy %0) -> bb1
   bb1:
     %1 = move %8
-    %9 = copy %1.field25 == undefined
+    %9 = copy %1.field17 == undefined
     %10 = call @console_log(copy %1.field8, copy %1.field9, move %9) -> bb2
   bb2:
     %11 = closure ClosureId(0) []
@@ -189,7 +189,7 @@ async fn main (FuncId(5)) -> None throws
     %29 = call @json_decode(move %28) -> bb7
   bb7:
     %2 = move %29
-    %30 = call @console_log(copy %2.field8, copy %2.field25) -> bb8
+    %30 = call @console_log(copy %2.field8, copy %2.field17) -> bb8
   bb8:
     %31 = call @json_decode("21") -> bb9
   bb9:

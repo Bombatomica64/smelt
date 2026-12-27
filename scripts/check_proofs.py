@@ -42,7 +42,7 @@ BUILD_PROFILE = {
 
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
-              "views", "handles", "tuples", "keys", "seen", "plain", "generics")
+              "views", "handles", "tuples", "keys", "seen", "plain", "generics", "called")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -59,6 +59,11 @@ CAPTURE_ANSWERS = ("copied", "shared")
 SEEN_ANSWERS = ("viewed", "copied")
 PLAIN_ANSWERS = ("printed", "formatted")
 GENERIC_ANSWERS = ("generic", "erased")
+CALLED_ANSWERS = {"typed": "true", "whole": "false"}
+# The facts of called.json, by what the names after each are.
+CALLED_FACTS = {"store": ("slot", "function"), "keep": ("slot", "slot"), "other": ("slot",), "untyped": ("slot",),
+                "method": ("slot", "function"), "getter": ("slot", "function"), "returns": ("function", "function"),
+                "unsaid": ("function",)}
 GENERIC_STEPS = ("read", "push", "inspect", "keep")
 CAPTURE_STEPS = ("assign", "start", "other")
 INTERVAL_OPS = ("add", "sub", "mul", "join", "widen")
@@ -663,11 +668,42 @@ def render_keys(case):
     return f"{answers} ≡ {wanted}"
 
 
+def render_called(case):
+    """The AnTT type of one case of called.json: do all the functions the value can be take what a call gives?"""
+    only_keys(case, ("name", "facts", "counting", "ask", "answer"))
+    numbers = {"slot": {}, "function": {}}
+
+    def number(kind, name):
+        return str(numbers[kind].setdefault(name, len(numbers[kind])))
+
+    facts = []
+    for kind, *names in case["facts"]:
+        if len(names) != len(CALLED_FACTS[kind]):
+            raise CaseError(f"`{kind}` is about {' and '.join(CALLED_FACTS[kind])}")
+        facts.append(" ".join([f"Called.{kind}", *map(number, CALLED_FACTS[kind], names)]))
+
+    def source(asked):
+        [(kind, inner)] = asked.items()
+        if kind == "answer":
+            return f"(Called.answer {source(inner)})"
+        table = {"slot": "slot", "body": "function"}[kind]
+        if inner not in numbers[table]:
+            raise CaseError(f"no fact is about `{inner}`")
+        return f"(Called.{kind} {number(table, inner)})"
+
+    asked = source(case["ask"])
+    counting = ", ".join(number("function", name) for name in case["counting"])
+    return (f"only [ {', '.join(facts)} ] {asked} (outside {f'[ {counting} ]' if counting else '[]'})"
+            f" ≡ {CALLED_ANSWERS[case['answer']]}")
+
+
 HEADER = """\
 -- Written by scripts/check_proofs.py from proofs/cases/*.json. Not committed.
 -- Each case is an equation that AnTT checks by running the model.
 from smelt.Answer use answer, given, proved, unproved, unreachable
 use smelt.Answer
+from smelt.Called use only, outside
+use smelt.Called
 from smelt.Calls use call, keeps, may_write, write, writes
 use smelt.Calls
 from smelt.Captures use capture, copied, other, shared, start
@@ -704,11 +740,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Seen.runs Tuples.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Seen.runs Tuples.runs View.runs
 """
 
 
-def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics):
+def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
+           called):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -717,7 +754,7 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("cycle", cycles, render_cycle), ("default", defaults, render_default),
              ("view", views, render_view), ("handle", handles, render_handle), ("tuple", tuples, render_tuple),
              ("keys", keys, render_keys), ("seen", seen_as, render_seen), ("plain", texts, render_plain),
-             ("generic", generics, render_generic))
+             ("generic", generics, render_generic), ("called", called, render_called))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -758,6 +795,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(GENERIC_ANSWERS) - {case["answer"] for case in generics}
     if missing:
         raise CaseError(f"no generic case expects {sorted(missing)}")
+    missing = set(CALLED_ANSWERS) - {case["answer"] for case in called}
+    if missing:
+        raise CaseError(f"no called case expects {sorted(missing)}")
     return "\n".join(text)
 
 

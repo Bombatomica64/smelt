@@ -20,7 +20,7 @@ fn first_header (FuncId(1)) -> String
     %3 temp: Nullable<String>
     %4 temp: String
   bb0:
-    %1 = headers_new copy %0.field8
+    %1 = headers_new copy %0.field5
     %3 = headers_get move %1, "a"
     %4 = move %3 ?? "none"
     return move %4

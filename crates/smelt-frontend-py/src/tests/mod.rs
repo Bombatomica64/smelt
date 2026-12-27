@@ -323,6 +323,7 @@ mod collections_a_tests;
 mod collections_b_tests;
 mod collections_reject_a_tests;
 mod collections_reject_b_tests;
+mod distinct_classes_tests;
 mod exception_class_tests;
 mod fn_scope_tests;
 mod functools_tests;

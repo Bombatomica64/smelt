@@ -62,6 +62,10 @@ pub(crate) struct ManifestSource {
     /// The subset of [`Self::dependencies`] reached through VALUE imports,
     /// which is what the lowering order follows (see [`order_manifest_sources`]).
     pub(crate) value_dependencies: Vec<PathBuf>,
+    /// The modules evaluating this one evaluates first, in order: those its
+    /// value imports name. A barrel's re-exported files are not among them, as
+    /// the barrel itself says which of those it evaluates.
+    pub(crate) evaluated_imports: Vec<PathBuf>,
     /// Import specifiers in this file that resolve wholly to excluded modules.
     ///
     /// `[sources] exclude` prunes the dependency closure, not only the roots
@@ -212,6 +216,7 @@ fn scanned_source(
         resolved_imports: Vec::new(),
         excluded_targets: Vec::new(),
         value_dependencies: Vec::new(),
+        evaluated_imports: Vec::new(),
         excluded_imports: Vec::new(),
         unresolved_packages: Vec::new(),
         typed_version,
@@ -400,6 +405,7 @@ impl DependencyCollector {
         let mut resolved_imports = Vec::new();
         let mut excluded_targets = Vec::new();
         let mut value_dependencies = Vec::new();
+        let mut evaluated_imports = Vec::new();
         let mut excluded_imports = Vec::new();
         let mut unresolved_packages = Vec::new();
         for import in &source.imports {
@@ -416,6 +422,7 @@ impl DependencyCollector {
             }
             if !import.type_only {
                 value_dependencies.extend(included.iter().cloned());
+                evaluated_imports.extend(included.first().cloned());
             }
             if let Some(target) = included.first() {
                 resolved_imports.push(ResolvedImport {
@@ -441,6 +448,7 @@ impl DependencyCollector {
         source.resolved_imports = resolved_imports;
         source.excluded_targets = excluded_targets;
         source.value_dependencies = value_dependencies;
+        source.evaluated_imports = evaluated_imports;
         source.excluded_imports = excluded_imports;
         source.unresolved_packages = unresolved_packages;
         self.sources.push(source);
@@ -918,41 +926,18 @@ fn workspace_package_entry(
     Ok(None)
 }
 
-/// Maps simple named exports in a TypeScript barrel file to their module specifiers.
+/// Maps each name a TypeScript barrel file exports from another module to that
+/// module's specifier.
 fn scan_typescript_barrel_exports(source: &str) -> HashMap<String, String> {
-    let mut exports = HashMap::new();
-    for line in source.lines() {
-        let trimmed = line.trim();
-        if !trimmed.starts_with("export ") || !trimmed.contains(" from ") {
-            continue;
-        }
-        let Some((left, right)) = trimmed.split_once(" from ") else {
-            continue;
-        };
-        let Some(module) = quoted_module_specifier(right) else {
-            continue;
-        };
-        if left.trim() == "export *" {
-            if let Some(name) = barrel_export_name_from_module(&module) {
-                exports.insert(name, module);
-            }
-            continue;
-        }
-        let export_clause = left.trim();
-        let Some(export_specifiers_start) = export_clause
-            .strip_prefix("export {")
-            .or_else(|| export_clause.strip_prefix("export type {"))
-        else {
-            continue;
-        };
-        let Some(export_specifiers) = export_specifiers_start.trim().strip_suffix('}') else {
-            continue;
-        };
-        for name in named_specifiers(export_specifiers, true) {
-            exports.insert(name, module.clone());
-        }
-    }
-    exports
+    smelt_frontend_ts::scan_re_exports(source)
+        .into_iter()
+        .filter_map(|export| {
+            let name = export
+                .name
+                .or_else(|| barrel_export_name_from_module(&export.specifier))?;
+            Some((name, export.specifier))
+        })
+        .collect()
 }
 
 /// Infers a conventional exported symbol from one-module `export *` entries.
@@ -979,174 +964,26 @@ fn barrel_export_name_from_module(module: &str) -> Option<String> {
 /// Scans TypeScript and Python source text for import module specifiers.
 fn scan_imports(source: &str, lang: SourceLang) -> Result<Vec<ManifestImport>, String> {
     match lang {
-        SourceLang::TypeScript | SourceLang::TypeScriptDeclaration => {
-            Ok(scan_typescript_imports(source))
-        }
+        SourceLang::TypeScript | SourceLang::TypeScriptDeclaration => Ok(scan_typescript_imports(
+            source,
+            lang == SourceLang::TypeScriptDeclaration,
+        )),
         SourceLang::Python | SourceLang::PythonDeclaration => crate::python::scan_imports(source),
     }
 }
 
-/// Scans TypeScript import and re-export module specifiers.
-fn scan_typescript_imports(source: &str) -> Vec<ManifestImport> {
-    typescript_import_statements(source)
+/// The modules a TypeScript source imports and exports again; `declaration` says
+/// whether it is a declaration file.
+fn scan_typescript_imports(source: &str, declaration: bool) -> Vec<ManifestImport> {
+    smelt_frontend_ts::scan_module_requests(source, declaration)
         .into_iter()
-        .filter_map(|line| {
-            let trimmed = line.as_str();
-            if trimmed.starts_with("import ") {
-                let specifier = trimmed
-                    .split_once(" from ")
-                    .map_or(trimmed.strip_prefix("import "), |(_, right)| Some(right))?;
-                let module = quoted_module_specifier(specifier)?;
-                let names = trimmed
-                    .split_once(" from ")
-                    .and_then(|(left, _)| named_imports_from_import_clause(left));
-                return Some(ManifestImport {
-                    module,
-                    names,
-                    python_relative_level: None,
-                    type_only: trimmed.starts_with("import type "),
-                });
-            }
-            if (trimmed.starts_with("export ") || trimmed.starts_with("export type "))
-                && trimmed.contains(" from ")
-            {
-                let (_, right) = trimmed.split_once(" from ")?;
-                return quoted_module_specifier(right).map(|module| ManifestImport {
-                    module,
-                    names: None,
-                    python_relative_level: None,
-                    type_only: trimmed.starts_with("export type "),
-                });
-            }
-            None
+        .map(|request| ManifestImport {
+            module: request.specifier,
+            names: request.names,
+            python_relative_level: None,
+            type_only: request.type_only,
         })
         .collect()
-}
-
-/// Return complete TypeScript import/export declarations, including multiline forms.
-fn typescript_import_statements(source: &str) -> Vec<String> {
-    let mut statements = Vec::new();
-    let mut current: Option<String> = None;
-    for line in source.lines() {
-        let trimmed = line.trim();
-        if let Some(buffer) = &mut current {
-            buffer.push(' ');
-            buffer.push_str(trimmed);
-            // A statement ends at its semicolon OR, in a semicolon-free file,
-            // as soon as it has a module specifier: `import {\n A,\n B\n}
-            // from './m'` is complete at the closing line whether or not a `;`
-            // follows.
-            //
-            // Waiting for a semicolon that never comes was not a cosmetic bug:
-            // the buffer swallowed the REST OF THE FILE, so every import after
-            // the first multi-line one in a semicolon-free source was never
-            // seen. Those modules never entered the dependency closure, their
-            // type aliases were never predeclared, and each type imported from
-            // them fell back to a nominal `Type::Class` — which erases, and an
-            // erased member makes a whole union non-concrete. That is how
-            // Hono's `ResponseHeadersInit` reached `new Headers(init)` as
-            // `SmeltUnknown`: `import type { BaseMime } from './utils/mime'`
-            // sits four lines after a multi-line `import type { ... } from
-            // './types'`. See
-            // `standards-generic-arm-and-typeof-indexed-alias.md` (in git history).
-            if trimmed.ends_with(';') || statement_has_module_specifier(buffer) {
-                statements.push(buffer.trim_end_matches(';').trim().to_owned());
-                current = None;
-            } else if buffer.starts_with("export")
-                && trimmed.contains('}')
-                && !trimmed.contains("from")
-            {
-                // A multi-line LOCAL export list (`export {\n a,\n b\n}`)
-                // closes without naming a module: it is no dependency edge,
-                // and buffering on would swallow the following statements.
-                current = None;
-            }
-            continue;
-        }
-        // `export {\n a,\n b\n} from './m'` names its module only on the
-        // closing line. Skipping the opening line (it has no ` from `) lost the
-        // re-export edge: a barrel `index.ts` formatted this way had no
-        // dependency on the modules it re-exports, so it could lower before
-        // them and a namespace import of the barrel saw none of their exports.
-        if (trimmed.starts_with("export {") || trimmed.starts_with("export type {"))
-            && !trimmed.contains('}')
-        {
-            current = Some(trimmed.to_owned());
-            continue;
-        }
-        if trimmed.starts_with("import ")
-            || ((trimmed.starts_with("export ") || trimmed.starts_with("export type "))
-                && trimmed.contains(" from "))
-        {
-            if trimmed.ends_with(';') || trimmed.contains(" from ") {
-                statements.push(trimmed.trim_end_matches(';').trim().to_owned());
-            } else {
-                current = Some(trimmed.to_owned());
-            }
-        }
-    }
-    if let Some(buffer) = current {
-        statements.push(buffer.trim_end_matches(';').trim().to_owned());
-    }
-    statements
-}
-
-/// Whether a buffered import/export statement already names its module.
-///
-/// The terminator for a semicolon-free multi-line import: everything up to and
-/// including the quoted specifier after the last ` from ` is one complete
-/// statement, so the scanner must stop there instead of appending the next
-/// line.
-fn statement_has_module_specifier(statement: &str) -> bool {
-    statement
-        .rsplit_once(" from ")
-        .and_then(|(_, right)| quoted_module_specifier(right))
-        .is_some()
-}
-
-/// Extracts named imports from a simple TypeScript import clause.
-fn named_imports_from_import_clause(input: &str) -> Option<Vec<String>> {
-    let start = input.find('{')?;
-    let end = input.rfind('}')?;
-    let body_start = start.checked_add(1)?;
-    let body = input.get(body_start..end)?;
-    Some(named_specifiers(body, false))
-}
-
-/// Extracts value names from comma-separated import/export specifiers.
-fn named_specifiers(input: &str, use_alias: bool) -> Vec<String> {
-    input
-        .split(',')
-        .filter_map(|part| {
-            let trimmed = part.trim();
-            if trimmed.is_empty() {
-                return None;
-            }
-            let without_type = trimmed.strip_prefix("type ").unwrap_or(trimmed).trim();
-            let raw_name = without_type
-                .split_once(" as ")
-                .map_or(
-                    without_type,
-                    |(name, alias)| {
-                        if use_alias { alias } else { name }
-                    },
-                );
-            let specifier_name = raw_name.trim();
-            (!specifier_name.is_empty()).then(|| specifier_name.to_owned())
-        })
-        .collect()
-}
-
-/// Extracts the first quoted module specifier from an import tail.
-fn quoted_module_specifier(input: &str) -> Option<String> {
-    let trimmed = input.trim().trim_end_matches(';').trim();
-    let quote = trimmed.chars().next()?;
-    if quote != '\'' && quote != '"' {
-        return None;
-    }
-    let rest = &trimmed[quote.len_utf8()..];
-    let end = rest.find(quote)?;
-    Some(rest[..end].to_owned())
 }
 
 /// Whether `specifier` names a package (`fast-check`, `@scope/pkg/sub`), not a
@@ -1188,7 +1025,7 @@ mod tests {
             } from "../test/typesDataProvider";
         "#;
 
-        let imports = scan_typescript_imports(source);
+        let imports = scan_typescript_imports(source, false);
 
         assert!(imports.iter().any(|import| {
             import.module == "../test/typesDataProvider"
@@ -1220,7 +1057,7 @@ mod tests {
                       import type { ResponseHeader } from './utils/headers'\n\
                       import type { BaseMime } from './utils/mime'\n";
 
-        let modules = scan_typescript_imports(source)
+        let modules = scan_typescript_imports(source, false)
             .into_iter()
             .map(|import| import.module)
             .collect::<Vec<_>>();
@@ -1264,7 +1101,7 @@ mod tests {
                         x\n\
                       } from './x'\n";
 
-        let imports = scan_typescript_imports(source);
+        let imports = scan_typescript_imports(source, false);
         let modules = imports
             .iter()
             .map(|import| (import.module.as_str(), import.type_only))

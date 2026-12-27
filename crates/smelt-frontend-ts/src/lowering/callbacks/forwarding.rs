@@ -257,6 +257,7 @@ impl ModuleBuilder<'_> {
                     ty,
                     span,
                 });
+                let args = self.arguments_at_rest(ty, args, closure_body, span);
                 ExprKind::ClosureCall { callee, args }
             }
             ForwardTarget::Opaque { ty } => {
@@ -298,6 +299,31 @@ impl ModuleBuilder<'_> {
             ty: callback.ty,
             span,
         }))
+    }
+
+    /// `args` for a callee of type `ty`, those from its rest parameter on in
+    /// one list.
+    fn arguments_at_rest(
+        &mut self,
+        ty: smelt_hir::TypeId,
+        mut args: Vec<smelt_hir::ExprId>,
+        body: &mut Body,
+        span: Span,
+    ) -> Vec<smelt_hir::ExprId> {
+        let rest = match self.ctx.krate.types.get(ty) {
+            Some(Type::Function(function)) => function
+                .rest
+                .and_then(|index| Some((index, *function.params.get(index)?))),
+            _ => None,
+        };
+        if let Some((index, list_ty)) = rest
+            && index <= args.len()
+            && matches!(self.ctx.krate.types.get(list_ty), Some(Type::List(_)))
+        {
+            let tail = args.split_off(index);
+            args.push(self.rest_argument_list(tail, list_ty, span, body));
+        }
+        args
     }
 
     /// JavaScript truthiness of a forwarded answer.

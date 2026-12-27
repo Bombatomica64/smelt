@@ -1,0 +1,3 @@
+20 30
+none
+TypeError Box.measure() got an unexpected keyword argument 'scale'

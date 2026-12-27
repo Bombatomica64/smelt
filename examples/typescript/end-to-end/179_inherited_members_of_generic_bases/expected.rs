@@ -1889,6 +1889,7 @@ fn smelt_lookup_callable_object<F: ?Sized>(function: &::std::rc::Rc<F>) -> Optio
     smelt_read_callable(function, |meta| meta.callable_object.clone())
 }
 
+
 /// Whether two callables denote the same JavaScript function value.
 fn smelt_same_function_identity<L: ?Sized, R: ?Sized>(left: &::std::rc::Rc<L>, right: &::std::rc::Rc<R>) -> bool { let left_key = smelt_callable_object_key(left); let right_key = smelt_callable_object_key(right); left_key == right_key || smelt_function_identity_of(left_key) == smelt_function_identity_of(right_key) }
 
@@ -3054,13 +3055,13 @@ fn smelt_class_builder(tag: &str) -> Option<SmeltUnknown> { SMELT_CLASS_BUILDERS
 const SMELT_CLASS_PROTO_KEY: &str = "__smelt_method:__smelt_class_proto";
 
 /// The program class tagged `tag`, as its base's tag (`""` for a root
-/// class); `None` when no class, or more than one, carries the tag.
+/// class); `None` when no class carries the tag.
 fn smelt_program_class(tag: &str) -> Option<&'static str> { SMELT_PROGRAM_CLASSES.iter().find(|(name, _, _)| *name == tag).map(|(_, base, _)| *base) }
 
 /// The methods the prototype of the program class tagged `tag` carries.
 type SmeltPrototypeMethods = fn() -> Vec<(String, SmeltUnknown)>;
 
-/// Every uniquely tagged program class: its tag, its base's tag (`""` for a
+/// Every program class: its tag, its base's tag (`""` for a
 /// root) and the generated builder of its prototype's methods, if it has any.
 const SMELT_PROGRAM_CLASSES: &[(&str, &str, Option<SmeltPrototypeMethods>)] = &[
         ("Base", "", None),
@@ -3796,7 +3797,7 @@ fn smelt_function_method(receiver: SmeltUnknown, method: &str) -> SmeltUnknown {
             SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
                 let receiver_method = smelt_is_receiver_method(&function);
                 let this_arg = args.first().map_or(SmeltUnknown::Undefined, Clone::clone);
-                let forwarded: Vec<SmeltUnknown> = if method == "apply" { let mut forwarded = if receiver_method { ::std::vec![this_arg.clone()] } else { Vec::new() }; if let Some(SmeltUnknown::Array(values)) = args.get(1) { forwarded.extend(values.clone().into_vec()); } forwarded } else if receiver_method { args.into_iter().collect() } else { args.into_iter().skip(1).collect() };
+                let forwarded: Vec<SmeltUnknown> = if method == "apply" { let mut forwarded = if receiver_method { ::std::vec![this_arg.clone()] } else { Vec::new() }; match args.get(1) { Some(SmeltUnknown::Array(values)) => forwarded.extend(values.clone().into_vec()), Some(values @ SmeltUnknown::Object(_)) => forwarded.extend(smelt_array_from(values.clone()).into_vec()), _ => {} } forwarded } else if receiver_method { args.into_iter().collect() } else { args.into_iter().skip(1).collect() };
                 let _ = this_arg;
                 function(forwarded)
             }))
@@ -4484,7 +4485,7 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     if field == "name" && !map.contains_key("name") { if let Some(SmeltUnknown::String(class_name)) = map.get("__smelt_error") { return SmeltUnknown::String(class_name); } }
     if field == "constructor" && !map.contains_key("constructor") { if let Some(SmeltUnknown::String(class_name)) = map.get("__smelt_class") { smelt_note_class_builder(map, &class_name); return smelt_class_value_of(&class_name.to_string_lossy()); } }
     if field == "constructor" && !map.contains_key("constructor") && let Some(tag) = smelt_class_prototype_tag(map) { return smelt_class_value_of(&tag.to_string_lossy()); }
-    if field == "prototype" && !map.contains_key("prototype") && map.contains_key("__smelt_class_value") && let Some(SmeltUnknown::String(tag)) = map.get("name") { return smelt_class_prototype(&tag.to_string_lossy()); }
+    if field == "prototype" && !map.contains_key("prototype") && let Some(SmeltUnknown::String(covered)) = map.get("__smelt_class_value") { return smelt_class_prototype(covered.to_string_lossy().split(',').next().unwrap_or_default()); }
     if let Some(element) = smelt_host_buffer_element(map, field) { return element; }
     if field == "constructor" && !map.contains_key("constructor") { if let Some(class) = smelt_marker_constructor_class(map) { return smelt_builtin_namespace(class); } }
     if map.contains_key("__smelt_global_object") && !map.contains_key(field) && smelt_builtin_construct_kind(field).is_some() { return smelt_builtin_namespace(field); }
@@ -6792,7 +6793,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Base<T>
     let _smelt_tmp_4: f64 = { let smelt_push_item = value.clone(); _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
     let wrapped: Box1<T> = Box1 { value: value, _smelt_phantom: ::std::marker::PhantomData };
     let _smelt_tmp_6: bool = self.check(wrapped);
-    let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.clone().len() as f64 } else { -1.0 };
+    let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.len() as f64 } else { -1.0 };
     return _smelt_tmp_7;
     }
     fn check(&self, box_: Box1<T>) -> bool {
@@ -6843,7 +6844,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Middle<
     let _smelt_tmp_4: f64 = { let smelt_push_item = value.clone(); _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
     let wrapped: Box1<SmeltList<T>> = Box1 { value: value, _smelt_phantom: ::std::marker::PhantomData };
     let _smelt_tmp_6: bool = self.check(wrapped);
-    let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.clone().len() as f64 } else { -1.0 };
+    let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.len() as f64 } else { -1.0 };
     return _smelt_tmp_7;
     }
     fn check(&self, box_: Box1<SmeltList<T>>) -> bool {
@@ -6862,7 +6863,7 @@ impl<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static> Middle<
     return _smelt_tmp_3;
     }
     fn total(&self) -> f64 {
-    let _smelt_tmp_1: f64 = self.0.borrow().items.clone().len() as f64;
+    let _smelt_tmp_1: f64 = self.0.borrow().items.len() as f64;
     return _smelt_tmp_1;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
@@ -6904,7 +6905,7 @@ impl Leaf {
     let _smelt_tmp_4: f64 = { let smelt_push_item = value.clone(); _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
     let wrapped: Box1<SmeltList<JsString>> = Box1 { value: value, _smelt_phantom: ::std::marker::PhantomData };
     let _smelt_tmp_6: bool = self.check(wrapped);
-    let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.clone().len() as f64 } else { -1.0 };
+    let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.len() as f64 } else { -1.0 };
     return _smelt_tmp_7;
     }
     fn check(&self, box_: Box1<SmeltList<JsString>>) -> bool {
@@ -6923,7 +6924,7 @@ impl Leaf {
     return _smelt_tmp_3;
     }
     fn total(&self) -> f64 {
-    let _smelt_tmp_1: f64 = self.0.borrow().items.clone().len() as f64;
+    let _smelt_tmp_1: f64 = self.0.borrow().items.len() as f64;
     return _smelt_tmp_1;
     }
     /// Prototype-carried members of this class, as receiver-bound erased functions.
@@ -6959,7 +6960,7 @@ impl Nums {
     let _smelt_tmp_4: f64 = { let smelt_push_item = value; _smelt_tmp_3.borrow_mut().push(smelt_push_item); _smelt_tmp_3.len() as f64 };
     let wrapped: Box1<f64> = Box1 { value: value, _smelt_phantom: ::std::marker::PhantomData };
     let _smelt_tmp_6: bool = self.check(wrapped);
-    let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.clone().len() as f64 } else { -1.0 };
+    let _smelt_tmp_7: f64 = if _smelt_tmp_6 { self.0.borrow().items.len() as f64 } else { -1.0 };
     return _smelt_tmp_7;
     }
     fn check(&self, box_: Box1<f64>) -> bool {

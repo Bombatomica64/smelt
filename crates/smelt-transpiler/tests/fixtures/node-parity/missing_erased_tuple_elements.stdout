@@ -1,0 +1,6 @@
+undefined a 2 null undefined
+0 undefined true 1 undefined true 1 number false 2 object false
+[ 0, undefined, 'none' ] [ 1, 'k', 'none' ] [ 2, 1, 'two' ] [ 2, undefined, 'x' ]
+[ 1, 'k', false ]
+[ 0, true, false ] [ 1, true, false ] [ 1, false, true ] [ 1, false, false ]
+undefined 0 a 1 [object Object] 6

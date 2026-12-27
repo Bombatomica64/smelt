@@ -167,6 +167,7 @@ fn every_need_closes_to_a_self_contained_runtime() {
         erased_cycles: true,
         self_holding_records: true,
         stand_ins: true,
+        shared_class_names: true,
     };
     let mut failures = Vec::new();
     for need in Need::ALL {
@@ -291,12 +292,9 @@ console.log(box.get() + first([1, 2]));
     );
 }
 
-/// A generic body that DOES convert a `T` fails the carrier-free speculation,
-/// and the program is emitted with the carrier and the full bound set, as
-/// before. Two ways to fail it: a conversion the emitter writes through the
-/// carrier proof (`console.log` of a `T`) errors in the speculative emission;
-/// a `typeof` of a `T` emits without error but names the carrier, which only
-/// the check of the emitted text (`EmittedRoot::is_carrier_free`) sees.
+/// A generic body that does convert a `T` (`console.log` of it), or asks an
+/// erased copy of it a question (`typeof`), needs the carrier, and its
+/// parameters have the full set of bounds.
 #[test]
 fn a_generic_item_that_converts_its_parameter_keeps_the_carrier() {
     for program in [

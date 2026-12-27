@@ -82,6 +82,8 @@ pub(super) struct LoweringCtx<'hir> {
     /// `usize`: the index counter of a Python `for` loop
     /// ([`LoweringCtx::lower_for`]).
     pub(super) loop_usize_ty: TypeId,
+    /// The runtime range a Python `for` loop walks ([`LoweringCtx::loop_range`]).
+    pub(super) loop_range_ty: TypeId,
     /// Boolean type used for generated loop conditions.
     pub(super) loop_bool_ty: TypeId,
     /// See [`LoweringShared::thrown_ty`].
@@ -197,6 +199,8 @@ pub(super) struct LoweringShared<'hir> {
     /// `usize`: the index counter of a Python `for` loop
     /// ([`LoweringCtx::lower_for`]).
     pub(super) loop_usize_ty: TypeId,
+    /// The runtime range a Python `for` loop walks ([`LoweringCtx::loop_range`]).
+    pub(super) loop_range_ty: TypeId,
     /// Boolean type used for generated loop conditions.
     pub(super) loop_bool_ty: TypeId,
     /// The erased type a `finally` clause's rethrown value is held at; `Some`
@@ -431,6 +435,7 @@ impl<'hir> LoweringCtx<'hir> {
             pending_loop_label: None,
             loop_index_ty: shared.loop_index_ty,
             loop_usize_ty: shared.loop_usize_ty,
+            loop_range_ty: shared.loop_range_ty,
             loop_bool_ty: shared.loop_bool_ty,
             thrown_ty: shared.thrown_ty,
             py_thrown_ty: shared.py_thrown_ty,

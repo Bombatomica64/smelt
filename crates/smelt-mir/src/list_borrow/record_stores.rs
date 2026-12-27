@@ -348,7 +348,7 @@ mod tests {
     //! A field is read first only where the same object may be stored into.
 
     use crate::list_borrow::ListBorrowFacts;
-    use crate::list_borrow::tests::mir_of;
+    use crate::test_programs::mir_of;
 
     #[test]
     fn a_field_is_read_first_where_its_object_may_be_stored_into() -> Result<(), String> {

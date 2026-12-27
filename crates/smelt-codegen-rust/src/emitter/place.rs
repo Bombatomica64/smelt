@@ -617,13 +617,25 @@ impl<'mir> FunctionEmitter<'mir> {
                             index,
                             *negative,
                         )?;
+                        // Python's index counts from the end, so it reads the
+                        // length while the list is held, and the list can only
+                        // be held shared: the element, a handle on its
+                        // collection, is taken out.
+                        let held_shared =
+                            *negative == NegativeIndex::FromEnd && !base_mut.is_plain_vec();
+                        let held = if held_shared {
+                            list_read_expr(&base_read)
+                        } else {
+                            list_write_expr(&base_mut)
+                        };
+                        let element = held.postfix(format!("[{}]", index_text.delimited()));
                         self.place_target_through(
                             *base,
-                            format!(
-                                "{base_mut}[{index_text}]",
-                                base_mut = base_mut.tight(),
-                                index_text = index_text.delimited()
-                            ),
+                            if held_shared {
+                                element.cloned_value()
+                            } else {
+                                element
+                            },
                         )
                     }
                     Some(Type::Dict(key_ty, _)) => {
@@ -2168,6 +2180,20 @@ impl FunctionEmitter<'_> {
                 let index_text =
                     self.normalized_read_index_expr(&base_text.postfix(".len()"), index, negative)?;
                 let missing = self.missing_element(bounds, *item_ty)?;
+                // One element of a Python list that holds a value of another
+                // type is read alone: `borrow()` asks for all of them.
+                if self.context.demand().has(Need::PyWide) && !base_text.is_plain_vec() {
+                    if let Some(at) = crate::missing_elements::whole_local(index)
+                        && self.flow.is_walked_item(base, at)
+                    {
+                        return Ok(RustExpr::path("smelt_item"));
+                    }
+                    return Ok(base_text.postfix(format!(
+                        ".get_index({}).unwrap_or_else(|| {})",
+                        index_text.delimited(),
+                        missing.delimited()
+                    )));
+                }
                 let read_expr = list_read_expr(&base_text);
                 // `unwrap_or` takes its argument BY VALUE, so the
                 // out-of-range value is constructed on every read and then

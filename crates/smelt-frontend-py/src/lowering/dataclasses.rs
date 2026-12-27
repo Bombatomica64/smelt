@@ -495,8 +495,8 @@ impl ModuleBuilder<'_> {
         if shown.iter().any(|member| !self.has_python_text(member.ty)) {
             return Ok(None);
         }
-        let class_name = self.ctx.krate.symbols.source(class_sym).unwrap_or("").to_owned();
         let known_name = self.ctx.krate.symbols.get(class_sym).unwrap_or_default().to_owned();
+        let class_name = self.program_classes.distinct_classes().qualified_name(&known_name);
         let is_inherited = self.program_classes.is_repr_inherited(&known_name);
         let str_ty = self.intern_type(Type::PyStr);
         let (fn_body, self_local) = self.with_fn_scope(FnKind::Sync, |this| {

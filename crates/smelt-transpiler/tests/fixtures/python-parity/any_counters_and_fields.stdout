@@ -1,0 +1,9 @@
+Counter({'a': 6, 'z': 6, 'b': 2, 'c': 1}) 0 4 True
+n 1
+dict_keys(['n'])
+[1, 2] 0
+9
+n 1
+dict_keys(['n'])
+[4, 4] 4
+4

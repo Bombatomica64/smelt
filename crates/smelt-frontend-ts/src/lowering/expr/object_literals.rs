@@ -714,6 +714,9 @@ impl ModuleBuilder<'_> {
                         body,
                         if hinted { record_ty } else { None },
                     )?;
+                    if let Some(items) = self.list_as_record(source, body) {
+                        source = items;
+                    }
                     let source_ty = Self::expr_ty(body, source);
                     spread_types.push((
                         source_ty,
@@ -852,6 +855,47 @@ impl ModuleBuilder<'_> {
             },
             ty: record_ty,
             span: self.span(object.span.start, object.span.end),
+        }))
+    }
+
+    /// The own properties of the list or tuple `source`, a record of its items
+    /// by their indexes (`{ ...items }`, `const { ...copy } = items`), or `None`
+    /// for a value of another type.
+    pub(in crate::lowering) fn list_as_record(
+        &mut self,
+        source: smelt_hir::ExprId,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let span = Self::body_expr_span(body, source);
+        let (items, value_ty) = match self.ctx.krate.types.get(Self::expr_ty(body, source))? {
+            Type::List(item) => (source, *item),
+            Type::Tuple(positions) => {
+                let positions = positions.clone();
+                let item = self.tuple_positions_union(&positions);
+                let list = body.push_expr(Expr {
+                    kind: ExprKind::TypeAssert { value: source },
+                    ty: self.ctx.krate.types.intern(Type::List(item)),
+                    span,
+                });
+                (list, item)
+            }
+            _ => return None,
+        };
+        let key_ty = self.ctx.krate.types.intern(Type::String);
+        let ty = self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty));
+        let target = body.push_expr(Expr {
+            kind: ExprKind::DictLit(Vec::new()),
+            ty,
+            span,
+        });
+        Some(body.push_expr(Expr {
+            kind: ExprKind::DictAssign {
+                target,
+                sources: vec![items],
+                merge: RecordMerge::Literal { own: Vec::new() },
+            },
+            ty,
+            span,
         }))
     }
 

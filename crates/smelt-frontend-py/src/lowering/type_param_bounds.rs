@@ -189,13 +189,29 @@ impl ModuleBuilder<'_> {
         self.bound_of(ty).unwrap_or(ty)
     }
 
+    /// `value`, an instance of an exception class of the program, as the one
+    /// type of every exception, where `slot` holds that and no class of the
+    /// value.
+    fn at_exception_slot(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> smelt_hir::ExprId {
+        let Some(class) = self.user_exception_class_of(Self::expr_ty(body, value)) else {
+            return value;
+        };
+        let members = self.flattened_members(slot);
+        let is_held = members.iter().any(|&member| matches!(self.ctx.krate.types.get(member), Some(&Type::Class { name, .. }) if self.class_extends(class, name)));
+        if is_held || !members.iter().any(|&member| self.is_any_exception(member)) {
+            return value;
+        }
+        let span = Self::expr_span(body, value);
+        self.raised_exception(value, span, body).unwrap_or(value)
+    }
+
     /// `value`, of a type parameter with a class or a protocol for its bound, as
     /// the bound where a slot of type `slot` takes one. A slot that takes a value
     /// of the parameter itself keeps it.
     fn at_class_bound(&mut self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> smelt_hir::ExprId {
         let ty = Self::expr_ty(body, value);
         let Some(held) = self.bound_of(ty) else {
-            return value;
+            return self.at_exception_slot(value, slot, body);
         };
         let Some(&Type::Class { name: bound, .. }) = self.ctx.krate.types.get(held) else {
             return value;

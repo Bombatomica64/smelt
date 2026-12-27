@@ -166,7 +166,8 @@ impl ModuleBuilder<'_> {
 
     /// `hash(value)`.
     fn python_hash(&mut self, given: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let value = self.member_number(given, body);
+        let unwrapped = self.member_number(given, body);
+        let value = self.whole_tuple(unwrapped, body);
         let ty = Self::expr_ty(body, value);
         let int = self.intern_type(Type::PyInt);
         match self.ctx.krate.types.get(ty).cloned() {
@@ -201,6 +202,7 @@ impl ModuleBuilder<'_> {
                 let all = self.py_numeric_call(PyNumericOp::HashTuple, hashes, span, body);
                 Self::block_result(Some(block), all, body)
             }
+            Some(Type::Class { .. }) if self.any_length_item(ty).is_some() => self.dynamic_hash(value, span, body),
             Some(Type::Class { name, .. }) => self.instance_hash(value, name, span, body),
             _ => self.dynamic_hash(value, span, body),
         }

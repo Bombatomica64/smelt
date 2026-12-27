@@ -1,0 +1,13 @@
+11
+11 <lambda>() missing 1 required positional argument: 'q' 11
+11 11
+3
+3 2 3
+3 3
+add() takes from 1 to 2 positional arguments but 3 were given
+add() takes from 1 to 2 positional arguments but 3 were given <lambda>() takes 2 positional arguments but 3 were given add() takes from 1 to 2 positional arguments but 3 were given
+add() takes from 1 to 2 positional arguments but 3 were given
+add() missing 1 required positional argument: 'a'
+add() missing 1 required positional argument: 'a' <lambda>() missing 2 required positional arguments: 'p' and 'q' add() missing 1 required positional argument: 'a'
+add() missing 1 required positional argument: 'a'
+14 12 20

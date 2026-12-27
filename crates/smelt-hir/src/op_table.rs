@@ -2169,6 +2169,27 @@ macro_rules! op_group_transcribed {
             }
                 fresh(true)
                 => (format!("dict_{op} {dict}"));
+            /// How many properties have been taken from an object so far, for
+            /// `EnumeratedKeyKept`.
+            RemovalCount {
+                /// The object.
+                object: one,
+            }
+                => (format!("removal_count {object}"));
+            /// Whether a key `for...in` listed when it began is still one of
+            /// the object's: JavaScript does not visit a property deleted before
+            /// its turn. Nothing was, and the key need not be looked up, while
+            /// the object's `RemovalCount` is what it was.
+            EnumeratedKeyKept {
+                /// The object, as it is now.
+                object: one,
+                /// The key.
+                key: one,
+                /// The object's `RemovalCount` when the loop began, where the
+                /// object counts them.
+                since: opt,
+            }
+                => (format!("enumerated_key_kept {object}[{key}]{}", if let Some(count) = since { format!(" since={count}") } else { String::new() }));
             /// Whether a walk over a `Map`, `Set` or `dict` is at an entry:
             /// `CollectionNext` answered a position, not that nothing is left.
             /// It reads only the position, never the collection.
@@ -3309,6 +3330,51 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call(format!("@py_value {}", measure.name()))
                 => (format!("py_value_{} {value}", measure.name()));
+            /// Python's `receiver.method(args)` on a dynamic value, or the
+            /// operation a special method stands for: `a[k]` is
+            /// `__getitem__`. What the value holds answers it, or raises.
+            PyValueMethod {
+                /// The dynamic value.
+                receiver: one @READ,
+                /// The method's name.
+                method: [String],
+                /// The names of the last arguments, given by keyword.
+                names: [Vec<String>],
+                /// The arguments, each a dynamic value.
+                args: many,
+            }
+                fallible(true)
+                call(format!("@py_value {method}"))
+                => (format!("py_value_method {receiver}.{method}({}) {}", args.join(", "), names.join(" ")));
+            /// Python's `item in value` of a dynamic value.
+            PyValueContains {
+                /// The dynamic value.
+                value: one @READ,
+                /// The item, a dynamic value too.
+                item: one @READ,
+            }
+                fallible(true)
+                call("@py_value in".to_owned())
+                => (format!("py_value_contains {item} in {value}"));
+            /// The `count` items of a dynamic value, as a tuple: Python's
+            /// `a, b = value`.
+            PyValueUnpack {
+                /// The dynamic value.
+                value: one @READ,
+                /// How many items there must be.
+                count: [usize],
+            }
+                fallible(true)
+                call("@py_value unpack".to_owned())
+                => (format!("py_value_unpack {value} into {count}"));
+            /// The iterator of a loop over a dynamic value.
+            PyValueIterate {
+                /// The dynamic value.
+                value: one @READ,
+            }
+                fallible(true)
+                call("@py_value iter".to_owned())
+                => (format!("py_value_iterate {value}"));
             /// Python's `type(value).__name__` of a dynamic value: the class of
             /// what it holds.
             PyValueTypeName {
@@ -3336,6 +3402,20 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call("@python_list_read".to_owned())
                 => (format!("python_list_read {list}, {index}"));
+            /// The `count` items of a list or a generator, as a tuple: Python's
+            /// `a, b = items`. Raises `ValueError` for any other number of
+            /// items.
+            PythonUnpack {
+                /// What holds the items.
+                items: one,
+                /// How many there must be.
+                count: [usize],
+                /// Whether the error for too many says how many there are.
+                counted: [bool],
+            }
+                fallible(true)
+                call("@python_unpack".to_owned())
+                => (format!("python_unpack {items} into {count}{}", if *counted { " counted" } else { "" }));
             /// A Python exception instance: an instance of the class whose own
             /// name and bases up to `BaseException` are `classes`, built from
             /// the constructor arguments `BaseException.__init__` keeps.
@@ -3464,6 +3544,19 @@ macro_rules! op_group_transcribed {
                 fallible(method.fallible())
                 call(format!("@py_collection_{method}"))
                 => (format!("py_collection_{method} {receiver}{}", tail(", ", ", ", &args)));
+            /// One step of a Python call whose argument count only the run
+            /// tells (`f(*xs, **extra)`): a check, which answers nothing or
+            /// raises `CPython`'s `TypeError`, or the call of a function value.
+            PyCallBinding {
+                /// The check.
+                step: [$crate::PyCallStep],
+                /// The operands [`crate::PyCallStep`] documents.
+                args: many @READ,
+            }
+                side_effect(true)
+                fallible(step.is_fallible())
+                call(format!("@py_call_{}", step.text()))
+                => (format!("py_call_binding {} [{}]", step.text(), args.join(", ")));
             /// The exception a `raise` of an instance of a user exception class
             /// raises: the runtime's `SmeltPyException` carrying the instance.
             PyExceptionFromInstance {

@@ -1,0 +1,26 @@
+0 True True False
+code 4 code 4 any 4
+True True False
+1 False True False
+other shop any True False True
+True True False
+2 False False True
+plain or zero other any False True True
+True True False
+3 False False False
+lookup KeyError missing any False False True
+False True False
+4 False False False
+lookup IndexError missing any False False True
+True True False
+5 False False False
+plain or zero other any False False True
+True True False
+6 False False True
+other other any False True True
+True True False
+True False
+True False False
+either refused either shop either True either 5
+[True, False, False] [1]
+8 0 0

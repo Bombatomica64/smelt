@@ -33,37 +33,35 @@ module examples/typescript/end-to-end/119_arrow_param_default/input.ts (ModuleId
     #24: None = call #23(#22)
     #25: fn(String, Optional<String>) -> String = %0
     #26: String = "ada"
-    #27: Optional<String> = undefined
-    #28: String = closure_call #25(#26, #27)
-    #29: None = @3(console_log)
-    #30: None = call #29(#28)
-    #31: fn(String, Optional<String>) -> String = %0
-    #32: String = "ada"
-    #33: String = "hi"
-    #34: String = closure_call #31(#32, #33)
-    #35: None = @4(console_log)
-    #36: None = call #35(#34)
-    #37: fn(Float, Optional<Float>) -> Float = %1
-    #38: Float = 3.0
-    #39: Optional<Float> = undefined
-    #40: Float = closure_call #37(#38, #39)
-    #41: None = @5(console_log)
-    #42: None = call #41(#40)
-    #43: fn(Float, Optional<Float>) -> Float = %1
-    #44: Float = 3.0
-    #45: Float = 1.0
-    #46: Float = closure_call #43(#44, #45)
-    #47: None = @6(console_log)
-    #48: None = call #47(#46)
+    #27: String = closure_call #25(#26)
+    #28: None = @3(console_log)
+    #29: None = call #28(#27)
+    #30: fn(String, Optional<String>) -> String = %0
+    #31: String = "ada"
+    #32: String = "hi"
+    #33: String = closure_call #30(#31, #32)
+    #34: None = @4(console_log)
+    #35: None = call #34(#33)
+    #36: fn(Float, Optional<Float>) -> Float = %1
+    #37: Float = 3.0
+    #38: Float = closure_call #36(#37)
+    #39: None = @5(console_log)
+    #40: None = call #39(#38)
+    #41: fn(Float, Optional<Float>) -> Float = %1
+    #42: Float = 3.0
+    #43: Float = 1.0
+    #44: Float = closure_call #41(#42, #43)
+    #45: None = @6(console_log)
+    #46: None = call #45(#44)
   stmts
     s0: let %0: fn(String, Optional<String>) -> String = #0
     s1: let %1: fn(Float, Optional<Float>) -> Float = #1
     s2: #12
     s3: #24
-    s4: #30
-    s5: #36
-    s6: #42
-    s7: #48
+    s4: #29
+    s5: #35
+    s6: #40
+    s7: #46
 
 interned types
   t0 = Float

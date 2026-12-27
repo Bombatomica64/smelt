@@ -36,6 +36,7 @@ mod temp_copy_forwarding;
 #[cfg(test)]
 mod testing;
 mod unobserved_receiver_bind;
+mod unread_descriptions;
 mod unread_value;
 
 pub use append_in_place::AppendInPlace;
@@ -61,6 +62,7 @@ pub use proven_unwrap::ProvenUnwrap;
 pub use rest_call_fusion::RestCallFusion;
 pub use temp_copy_forwarding::TempCopyForwarding;
 pub use unobserved_receiver_bind::UnobservedReceiverBind;
+pub use unread_descriptions::UnreadDescriptions;
 
 /// A MIR optimization pass that transforms the MIR.
 ///
@@ -171,7 +173,8 @@ fn fixpoint_passes() -> Vec<Box<dyn Pass>> {
 
 /// Optimizes the MIR.
 ///
-/// [`MethodWalkBound`] runs once, on the loops as lowering builds them,
+/// [`UnreadDescriptions`] runs once, before anything reads the functions it
+/// drops, [`MethodWalkBound`] once, on the loops as lowering builds them,
 /// [`ProvenUnwrap`] and [`PresentOnce`] once, on the reads as the source wrote
 /// them, the fixpoint passes until a round changes nothing, then
 /// [`OverwrittenUndefined`], [`AppendInPlace`], [`IntegerRange`],
@@ -306,6 +309,7 @@ fn run_pipeline(mir: &mut Mir, budget: &mut PassBudget) -> Result<(), OptimizeEr
     check_after(mir, "lowering")?;
     // Part of what the MIR means, not an optimization, so no budget skips it.
     run_checked(mir, "int_bools", crate::int_bools::settle)?;
+    budget.run_pass(mir, &UnreadDescriptions)?;
     budget.run_pass(mir, &MethodWalkBound)?;
     budget.run_pass(mir, &ProvenUnwrap)?;
     budget.run_pass(mir, &PresentOnce)?;
@@ -400,7 +404,9 @@ fn check_after(mir: &Mir, pass: &'static str) -> Result<(), OptimizeError> {
 /// alias, since the source can change at any later call, and a copy into one is a
 /// variable of its own. So is a variable that starts anew on each iteration
 /// ([`Statement::StorageLive`]): closures keep the one they captured, where its
-/// source may be one variable for the whole loop.
+/// source may be one variable for the whole loop. And so is a copy a closure
+/// captured whose source is assigned again after that (Python's `lambda i=i: i`
+/// in a comprehension, where `i` is one variable): the closure would see it.
 fn propagate_function(
     function: &mut MirFunction,
     shared: &HashSet<LocalId>,
@@ -439,6 +445,9 @@ fn propagate_function(
                 && !is_function_local(function, types, *dest)
                 && !is_function_local(function, types, *source)
                 && locals_have_same_type(function, *dest, *source)
+                && !crate::capture_paths::reassigned_after(&function.blocks, *source, |statement| {
+                    captures_local(statement, *dest)
+                })
             {
                 aliases.insert(*dest, resolve_alias(&aliases, *source));
             }
@@ -473,6 +482,12 @@ fn propagate_function(
         }
     }
     changed
+}
+
+/// Whether `statement` makes a closure that captures `local`.
+fn captures_local(statement: &Statement, local: LocalId) -> bool {
+    matches!(statement, Statement::Assign { value: Rvalue::Closure { captures, .. }, .. }
+        if captures.iter().any(|capture| matches!(capture, Operand::Copy(Place::Local(read)) | Operand::Move(Place::Local(read)) if *read == local)))
 }
 
 /// Turns every move of a local `reads_later` names back into a copy.

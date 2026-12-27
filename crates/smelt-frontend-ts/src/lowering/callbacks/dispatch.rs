@@ -2,7 +2,7 @@
 //! into a closure value. An inline literal lowers through its closure body; a
 //! name or a callable value is wrapped in a forwarding closure.
 
-use super::forwarding::ForwardingCallback;
+use super::forwarding::{ForwardTarget, ForwardingCallback};
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::{
     Argument, Body, ClosureCallback, ExprKind, Expression, Item, ModuleBuilder, SmeltError, Type,
@@ -479,19 +479,45 @@ impl ModuleBuilder<'_> {
                 Expression::TSTypeAssertion(inner) => expression = &inner.expression,
                 Expression::TSSatisfiesExpression(inner) => expression = &inner.expression,
                 Expression::TSNonNullExpression(inner) => expression = &inner.expression,
+                Expression::ArrowFunctionExpression(arrow)
+                    if arrow.params.rest.is_some()
+                        && !self
+                            .tuple_rest_arrows
+                            .contains_key(&(arrow.params.span.start, arrow.params.span.end)) =>
+                {
+                    return self.variadic_callback(expression, expected_param_tys, body);
+                }
+                Expression::FunctionExpression(function)
+                    if function.params.rest.is_some()
+                        || Self::function_reads_arguments(function) =>
+                {
+                    return self.variadic_callback(expression, expected_param_tys, body);
+                }
                 Expression::ArrowFunctionExpression(arrow) => {
+                    let return_ty = self.callback_return(
+                        return_hint,
+                        arrow.return_type.as_deref(),
+                        arrow.span,
+                        arrow.r#async,
+                    )?;
                     break self.arrow_closure_body_expr(
                         arrow,
                         expected_param_tys,
-                        return_hint,
+                        return_ty,
                         body,
                     )?;
                 }
                 Expression::FunctionExpression(function) => {
+                    let return_ty = self.callback_return(
+                        return_hint,
+                        function.return_type.as_deref(),
+                        function.span,
+                        function.r#async,
+                    )?;
                     break self.function_closure_body_expr(
                         function,
                         expected_param_tys,
-                        return_hint,
+                        return_ty,
                         body,
                     )?;
                 }
@@ -518,6 +544,75 @@ impl ModuleBuilder<'_> {
         {
             let _ = self.erase_with(ErasureReason::MissingAnnotation, context);
         }
+        Ok(Some(ClosureCallback { expr, return_ty }))
+    }
+
+    /// What a callback literal at `span` returns, where its caller asks for
+    /// whatever that is (an `unknown` `hint`): the type its source declares, or
+    /// a tuple the checker found.
+    ///
+    /// Only the checker can tell a tuple from an array: `[c.id, c]` is one
+    /// because of `as const`, or because the result goes where pairs are due
+    /// (`new Map<number, Cell>(cells.map((c) => [c.id, c]))`). The body itself
+    /// answers any other return.
+    fn callback_return(
+        &mut self,
+        hint: smelt_hir::TypeId,
+        declared: Option<&oxc::ast::ast::TSTypeAnnotation<'_>>,
+        span: oxc::span::Span,
+        is_async: bool,
+    ) -> Result<smelt_hir::TypeId, SmeltError> {
+        if self.ctx.krate.types.get(hint) != Some(&Type::Unknown) {
+            return Ok(hint);
+        }
+        let returned = if let Some(annotation) = declared {
+            Some(self.ts_type_to_hir(&annotation.type_annotation)?)
+        } else {
+            self.checker_function_tuple_return(span.start, span.end)
+        };
+        Ok(match returned {
+            Some(returned) if is_async => self.promise_of(returned),
+            Some(returned) => returned,
+            None => hint,
+        })
+    }
+
+    /// Lower an inline callback that takes a list of arguments.
+    ///
+    /// The receiver passes `params`, one by one. The literal is a value of its
+    /// own signature, called by a closure that takes them.
+    fn variadic_callback(
+        &mut self,
+        literal: &Expression<'_>,
+        params: &[smelt_hir::TypeId],
+        body: &mut Body,
+    ) -> Result<Option<ClosureCallback>, SmeltError> {
+        let value = self.expression(literal, body)?;
+        let ty = Self::expr_ty(body, value);
+        let return_ty = match self.ctx.krate.types.get(ty) {
+            Some(Type::Function(function)) => function.return_ty,
+            _ => return Ok(None),
+        };
+        let span = self.span(literal.span().start, literal.span().end);
+        let name = self.intern_synthesized_name("smelt_callback");
+        let local = body.push_local(smelt_hir::LocalDecl {
+            name: Some(name),
+            ty,
+            mutable: false,
+            span,
+        });
+        let pat = body.push_pattern(smelt_hir::Pattern::Binding(local));
+        body.push_stmt(smelt_hir::Stmt::Let {
+            pat,
+            ty,
+            value: Some(value),
+        });
+        let callback = ForwardingCallback {
+            target: ForwardTarget::Local { local, ty },
+            arity: params.len(),
+            ty: return_ty,
+        };
+        let expr = self.forwarding_closure(callback, params, span, body)?;
         Ok(Some(ClosureCallback { expr, return_ty }))
     }
 

@@ -191,6 +191,9 @@ pub(in crate::emitter) enum Tie {
     Narrowed,
     /// The function is an erased one, whose handle keeps its length.
     Erased,
+    /// Such a one, which a call of the adapter that omits an argument reaches
+    /// whole (`emitter::counted_calls`).
+    Counting,
 }
 
 /// The function an adapter wraps.
@@ -234,6 +237,17 @@ pub(in crate::emitter) struct Wanted<'a> {
 }
 
 impl<'a> Wanted<'a> {
+    /// A function of type `declared` that is a value of its own.
+    pub(in crate::emitter) fn stored(declared: &'a FunctionType) -> Self {
+        Self {
+            abi: declared,
+            params: declared.params.clone(),
+            result: declared.return_ty,
+            lasts_one_call: false,
+            takes_vector: false,
+        }
+    }
+
     /// The erased callable of type `erased`, called with one vector.
     pub(in crate::emitter) fn erased(erased: &'a FunctionType) -> Self {
         Self {
@@ -320,17 +334,43 @@ impl FunctionEmitter<'_> {
         }
         match wrapped.held {
             Held::Borrowed | Held::Written => Tie::None,
+            Held::Erased if wanted.abi.rest.is_none() && self.counts_calls_of(wanted) => {
+                Tie::Counting
+            }
             Held::Erased if demand.has(Need::Unknown) => Tie::Erased,
             Held::Shared
                 if demand.has(Need::Unknown)
                     && wanted.abi.rest.is_none()
-                    && wrapped.abi.params.len() > wanted.abi.params.len() =>
+                    && (wrapped.abi.params.len() > wanted.abi.params.len()
+                        || self.may_count(wrapped, wanted)) =>
             {
                 Tie::Narrowed
             }
             Held::Shared if demand.has(Need::FunctionIdentity) => Tie::SameFunction,
             Held::Shared | Held::Erased => Tie::None,
         }
+    }
+
+    /// Whether a function that counts its arguments can be called at `wanted`.
+    fn counts_calls_of(&self, wanted: &Wanted<'_>) -> bool {
+        self.context.demand().has(Need::CountedCalls)
+            && self.context.counted_calls().reach(
+                self.mir,
+                &wanted.abi.params,
+                wanted.abi.return_ty,
+            )
+    }
+
+    /// Whether `wrapped` can tell a call of its adapter that omits an argument
+    /// from one that passes `undefined` (`emitter::counted_calls`): the adapter
+    /// then has to be a value of its own, by which the call finds the function.
+    pub(in crate::emitter) fn may_count(&self, wrapped: Wrapped<'_>, wanted: &Wanted<'_>) -> bool {
+        self.counts_calls_of(wanted)
+            && matches!(wrapped.held, Held::Shared | Held::Erased)
+            && wrapped.abi.rest.is_some()
+            && wanted.abi.rest.is_none()
+            && !wanted.takes_vector
+            && !wanted.params.is_empty()
     }
 
     /// The argument for the parameter `index` of `wrapped`, of type `param`.
@@ -374,6 +414,26 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// Whether `param`, the rest of `abi`, is a type parameter that stands for
+    /// the whole argument list: the function takes the arguments as one tuple.
+    pub(super) fn is_argument_list_of(&self, abi: &FunctionType, param: TypeId) -> bool {
+        crate::generic_bindings::argument_list_slot(self.mir, abi).is_some()
+            && matches!(self.mir.types.get(param), Some(Type::TypeParam { .. }))
+    }
+
+    /// The type of the elements of the adapter's rest parameter `list`. Where
+    /// this call fills the type parameter of a whole argument list with no type
+    /// it can name, the adapter is given the arguments as one erased list.
+    fn rest_item(&self, wanted: &Wanted<'_>, list: usize) -> Option<TypeId> {
+        let rest = *wanted.params.get(list)?;
+        if let Type::List(item) = self.mir.types.get(rest)? {
+            return Some(*item);
+        }
+        let stands_for_list = self.is_erased_here(rest)
+            && crate::generic_bindings::argument_list_slot(self.mir, wanted.abi).is_some();
+        stands_for_list.then(|| self.mir.types.intern_late(Type::Unknown))
+    }
+
     /// Where the argument for the parameter `index` of `wrapped`, of type
     /// `param`, comes from.
     fn argument_source(
@@ -390,10 +450,12 @@ impl FunctionEmitter<'_> {
         let own_list = wanted
             .abi
             .rest
-            .and_then(|list| Some((list, item_of(*wanted.params.get(list)?)?)));
+            .and_then(|list| Some((list, self.rest_item(wanted, list)?)));
         let collected = if wrapped.abi.rest != Some(index) {
             None
-        } else if self.is_erased_unknown_rest_function(wrapped.abi) {
+        } else if self.is_erased_unknown_rest_function(wrapped.abi)
+            || self.is_argument_list_of(wrapped.abi, param)
+        {
             Some(self.type_id(Type::Unknown)?)
         } else {
             item_of(param)

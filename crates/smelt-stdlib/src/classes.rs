@@ -58,6 +58,14 @@ pub enum StdlibClass {
     /// concrete `SmeltPyOrderedDict<K, V>` runtime type (a shared
     /// insertion-ordered map with `move_to_end` and two-ended `popitem`).
     PyOrderedDict,
+    /// Python's `range`, backed by the generated concrete `SmeltPyRange`
+    /// runtime type: the immutable sequence a `for` loop over one walks.
+    PyRange,
+    /// A Python tuple whose length only the run tells (`*args`,
+    /// `tuple[T, ...]`), backed by the generated concrete `SmeltPyTuple<T>`
+    /// runtime type. The class's one type argument is the item type. A tuple
+    /// of a written length is a Rust tuple.
+    PyTuple,
     /// JavaScript `RegExp`, backed by the generated regex runtime shim.
     RegExp,
     /// JavaScript `Set`, represented by set HIR values.
@@ -379,6 +387,8 @@ impl StdlibClass {
                     | Self::PyCounter
                     | Self::PyDefaultDict
                     | Self::PyOrderedDict
+                    | Self::PyRange
+                    | Self::PyTuple
             )
     }
 
@@ -410,6 +420,8 @@ impl StdlibClass {
             Self::PyDeque | Self::PyCounter | Self::PyDefaultDict | Self::PyOrderedDict => {
                 ClassRuntime::PyCollections
             }
+            Self::PyRange => ClassRuntime::PyRange,
+            Self::PyTuple => ClassRuntime::PyTuple,
             Self::Response => ClassRuntime::Response,
             Self::Request => ClassRuntime::Request,
             Self::EventEmitter => ClassRuntime::EventEmitter,
@@ -508,6 +520,13 @@ pub const PY_DEFAULT_DICT_CLASS_NAME: &str = "__SmeltPyDefaultDict";
 /// [`StdlibClass::PyOrderedDict`]).
 pub const PY_ORDERED_DICT_CLASS_NAME: &str = "__SmeltPyOrderedDict";
 
+/// Reserved synthetic class name of a Python `range` (see
+/// [`StdlibClass::PyRange`]).
+pub const PY_RANGE_CLASS_NAME: &str = "__SmeltPyRange";
+/// Reserved synthetic class name of a Python tuple of any length (see
+/// [`StdlibClass::PyTuple`]).
+pub const PY_TUPLE_CLASS_NAME: &str = "__SmeltPyTuple";
+
 /// `Array.prototype` methods that READ an array without mutating it.
 ///
 /// A regex match result (`exec` / `String.prototype.match`) IS a JavaScript
@@ -575,6 +594,8 @@ pub fn typescript_stdlib_class(name: &str) -> Option<StdlibClass> {
         PY_COUNTER_CLASS_NAME => Some(StdlibClass::PyCounter),
         PY_DEFAULT_DICT_CLASS_NAME => Some(StdlibClass::PyDefaultDict),
         PY_ORDERED_DICT_CLASS_NAME => Some(StdlibClass::PyOrderedDict),
+        PY_RANGE_CLASS_NAME => Some(StdlibClass::PyRange),
+        PY_TUPLE_CLASS_NAME => Some(StdlibClass::PyTuple),
         "MatchFnResult" => Some(StdlibClass::MatchFnResult),
         "RegExp" => Some(StdlibClass::RegExp),
         "Set" => Some(StdlibClass::Set),
@@ -732,6 +753,10 @@ pub enum ClassRuntime {
     /// Python's `collections` containers (`deque`, `Counter`, `defaultdict`,
     /// `OrderedDict`).
     PyCollections,
+    /// Python's `range`.
+    PyRange,
+    /// A Python tuple of any length (`*args`, `tuple[T, ...]`).
+    PyTuple,
     /// WHATWG `Response`.
     Response,
     /// WHATWG `Request`.

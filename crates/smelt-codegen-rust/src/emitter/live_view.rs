@@ -70,6 +70,7 @@ use smelt_mir::{Mir, MirBody, Operand, Place, Rvalue};
 
 use super::field_entry::FieldEntry;
 use super::{EmitContext, EmitError, FunctionEmitter, helper_reservation};
+use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 
 /// The live records of a program (see the module docs): every non-generic
@@ -81,7 +82,6 @@ pub(crate) fn live_records(
     reference_classes: &std::collections::HashSet<Symbol>,
     demand: &crate::runtime_demand::RuntimeDemand,
 ) -> std::collections::HashSet<Symbol> {
-    use crate::runtime_demand::Need;
     if !demand.has(Need::Unknown) || !demand.has(Need::JsString) || mir.functions.is_empty() {
         return std::collections::HashSet::new();
     }
@@ -112,7 +112,6 @@ pub(crate) fn live_classes(
     reference_classes: &std::collections::HashSet<Symbol>,
     demand: &crate::runtime_demand::RuntimeDemand,
 ) -> std::collections::HashSet<Symbol> {
-    use crate::runtime_demand::Need;
     if !demand.has(Need::Unknown) || !demand.has(Need::JsString) || mir.functions.is_empty() {
         return std::collections::HashSet::new();
     }
@@ -170,7 +169,6 @@ pub(crate) fn map_viewed_classes(
     reference_classes: &std::collections::HashSet<Symbol>,
     demand: &crate::runtime_demand::RuntimeDemand,
 ) -> std::collections::HashSet<Symbol> {
-    use crate::runtime_demand::Need;
     let mut viewed = std::collections::HashSet::new();
     if !demand.has(Need::Unknown) || !demand.has(Need::JsString) || mir.functions.is_empty() {
         return viewed;
@@ -487,10 +485,16 @@ impl FunctionEmitter<'_> {
     /// Whether a value of type `source` is the same object at `target` because
     /// one of them is a record and the other a dictionary of its properties, or
     /// both are lists of such: the record adopts the dictionary, the dictionary
-    /// views the record, and the lists are linked (`crate::list_links`).
+    /// views the record, and the lists are linked (`crate::list_links`) in a
+    /// program that carries the link. Without it, a list converted to the other
+    /// type is a copy.
     pub(in crate::emitter) fn is_one_object_at(&self, source: TypeId, target: TypeId) -> bool {
         match (self.mir.types.get(source), self.mir.types.get(target)) {
-            (Some(Type::List(from)), Some(Type::List(to))) => self.is_one_object_at(*from, *to),
+            (Some(Type::List(from)), Some(Type::List(to))) => {
+                self.context.demand().has(Need::RecordListLinks)
+                    && crate::list_links::shares_elements(self.mir, *from, *to)
+                    && self.is_one_object_at(*from, *to)
+            }
             (Some(Type::Class { .. }), Some(Type::Dict(..))) => self.map_view_fits(source, target),
             (Some(Type::Dict(..)), Some(Type::Class { .. })) => {
                 self.is_live_record_type(target) && self.map_view_fits(target, source)

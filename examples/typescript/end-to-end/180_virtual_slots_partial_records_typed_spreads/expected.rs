@@ -1160,20 +1160,6 @@ struct Parsed<T> {
     _smelt_phantom: ::std::marker::PhantomData<(T)>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Options {
-    origin: JsString,
-    credentials: SmeltPresence<bool>,
-    max_age: SmeltPresence<f64>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-struct PartialOptions {
-    origin: Option<JsString>,
-    credentials: SmeltPresence<bool>,
-    max_age: SmeltPresence<f64>,
-}
-
 #[derive(Clone)]
 #[allow(dead_code)]
 struct Pair<T> {
@@ -1196,6 +1182,20 @@ impl<T: Clone + Default + 'static> ::std::fmt::Debug for Pair<T> {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         formatter.debug_struct("Pair").finish_non_exhaustive()
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Options {
+    origin: JsString,
+    credentials: SmeltPresence<bool>,
+    max_age: SmeltPresence<f64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct PartialOptions {
+    origin: Option<JsString>,
+    credentials: SmeltPresence<bool>,
+    max_age: SmeltPresence<f64>,
 }
 
 #[allow(dead_code)]
@@ -1618,13 +1618,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_35 = (swapped.swap.clone())();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(swapped.left), smelt_console_number(swapped.right), smelt_console_number(_smelt_tmp_35.left))); };
     _smelt_tmp_37 = ::std::rc::Rc::new(|closure_arg_0: &SmeltList<JsString>| {
-    let _smelt_tmp_1: JsString = JsString::join(closure_arg_0.clone().borrow().iter(), &JsString::from("-"));
+    let _smelt_tmp_1: JsString = JsString::join(closure_arg_0.borrow().iter(), &JsString::from("-"));
     _smelt_tmp_1
     });
     let _smelt_tmp_38: JsString = apply(&*_smelt_tmp_37);
     let _smelt_tmp_39: Lists = Lists::new();
     _smelt_tmp_40 = ::std::rc::Rc::new(|closure_arg_0: &SmeltList<JsString>| {
-    let _smelt_tmp_1: JsString = JsString::join(closure_arg_0.clone().borrow().iter(), &JsString::from("+"));
+    let _smelt_tmp_1: JsString = JsString::join(closure_arg_0.borrow().iter(), &JsString::from("+"));
     _smelt_tmp_1
     });
     let _smelt_tmp_41: SmeltList<JsString> = _smelt_tmp_39.map(&*_smelt_tmp_40);
@@ -1756,10 +1756,9 @@ impl Tile {
 impl Counter {
     fn push(&self, value: f64) -> Result<f64, Box<dyn std::error::Error>> {
     let mut _smelt_tmp_5: f64;
-    let mut _smelt_tmp_2: SmeltList<f64> = self.0.borrow().items.clone();
-    let _smelt_tmp_3: f64 = { let smelt_push_item = value; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
+    let _smelt_tmp_3: f64 = { let smelt_push_item = value; self.0.borrow().items.borrow_mut().push(smelt_push_item); self.0.borrow().items.len() as f64 };
     let _smelt_tmp_4: bool = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().accept.clone()); (smelt_callable)(value) };
-    let _smelt_tmp_5: f64 = if _smelt_tmp_4 { self.0.borrow().items.clone().len() as f64 } else { -1.0 };
+    let _smelt_tmp_5: f64 = if _smelt_tmp_4 { self.0.borrow().items.len() as f64 } else { -1.0 };
     return Ok(_smelt_tmp_5);
     }
     fn accept(&self, value: f64) -> bool {
@@ -1783,10 +1782,9 @@ impl Plain {
     }
     fn push(&self, value: f64) -> Result<f64, Box<dyn std::error::Error>> {
     let mut _smelt_tmp_5: f64;
-    let mut _smelt_tmp_2: SmeltList<f64> = self.0.borrow().items.clone();
-    let _smelt_tmp_3: f64 = { let smelt_push_item = value; _smelt_tmp_2.borrow_mut().push(smelt_push_item); _smelt_tmp_2.len() as f64 };
+    let _smelt_tmp_3: f64 = { let smelt_push_item = value; self.0.borrow().items.borrow_mut().push(smelt_push_item); self.0.borrow().items.len() as f64 };
     let _smelt_tmp_4: bool = { let smelt_callable = ::std::clone::Clone::clone(&self.0.borrow().accept.clone()); (smelt_callable)(value) };
-    let _smelt_tmp_5: f64 = if _smelt_tmp_4 { self.0.borrow().items.clone().len() as f64 } else { -1.0 };
+    let _smelt_tmp_5: f64 = if _smelt_tmp_4 { self.0.borrow().items.len() as f64 } else { -1.0 };
     return Ok(_smelt_tmp_5);
     }
     fn accept(&self, value: f64) -> bool {

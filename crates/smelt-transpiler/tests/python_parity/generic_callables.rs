@@ -58,7 +58,7 @@ const SIGNATURES: &[(&str, &str)] = &[
     ),
     (
         "mapped<T: ",
-        "F0: Fn(&T) -> U + ?Sized>(function: &F0, values: SmeltList<T>) -> SmeltList<U>",
+        "F0: Fn(&T) -> U + ?Sized>(function: &F0, values: SmeltPyTuple<T>) -> SmeltList<U>",
     ),
     (
         "both<T: ",

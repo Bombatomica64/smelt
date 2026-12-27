@@ -536,6 +536,7 @@ impl ModuleBuilder<'_> {
     ) -> bool {
         self.find_class(name).is_some()
             || self.find_interface(name).is_some()
+            || self.ctx.class_type_params.contains_key(&name)
             || self.ctx.krate.symbols.get(name).is_some_and(|text| {
                 self.classes.contains(text)
                     || self.classes.declared_in_module(text)

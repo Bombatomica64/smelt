@@ -4,14 +4,18 @@
 //! Tests appended to the end of `python_parity_tests.rs` on two branches merge
 //! into each other without a conflict; two modules do not.
 
+mod any_calls;
 mod argument_types;
+mod assertion_errors;
 mod bool_in_an_int;
 mod bounds;
+mod call_arguments;
 mod changed_lists;
 mod class_attribute_defaults;
 mod class_construction;
 mod class_dispatch;
 mod class_methods_across_modules;
+mod class_names;
 mod collection_walks;
 mod container_text;
 mod control_flow;
@@ -30,6 +34,7 @@ mod generic_classes;
 mod generic_container_operations;
 mod generic_programs;
 mod generic_union_containers;
+mod held_borrows;
 mod imported_definitions;
 mod init_on_the_instance;
 mod instance_tests;
@@ -46,6 +51,7 @@ mod object_text;
 mod operand_order;
 mod printed_text;
 mod program_decorators;
+mod range_loops;
 mod stored_attributes;
 mod stored_class_attributes;
 mod subclass_slots;
@@ -59,4 +65,5 @@ mod type_var_tuples;
 mod union_type_arguments;
 mod unset_attributes;
 mod value_positions;
+mod wider_names;
 mod written_equality;

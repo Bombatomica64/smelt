@@ -1,0 +1,307 @@
+-- Which functions a value that is called can be. A program is a list of facts: what its statements store
+-- into its slots (globals and the fields of its objects), what the methods and getters of its classes
+-- answer for a field's name, and what its functions return. Functions and slots are numbers.
+--
+-- `SlotFunctions::functions` in emitter/slot_function_names.rs is `known`, its `answers` are `returned`,
+-- and `only_holds` is `only`. A field is one slot in all objects. No order is asked of the facts.
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some, some_inj
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub data Fact : Type 0 where
+  store : ℕ → ℕ → Fact  -- a closure goes into the slot
+  keep : ℕ → ℕ → Fact  -- the slot gets what a slot holds
+  other : ℕ → Fact  -- the slot gets a value that is not followed
+  untyped : ℕ → Fact  -- code without types can write the slot
+  method : ℕ → ℕ → Fact  -- some class answers the slot's name by this method
+  getter : ℕ → ℕ → Fact  -- ... or by what this getter answers
+  returns : ℕ → ℕ → Fact  -- the function returns this closure
+  unsaid : ℕ → Fact  -- the function returns a value that is not followed
+
+-- where a called value comes from
+pub data Source : Type 0 where
+  body : ℕ → Source
+  slot : ℕ → Source
+  answer : Source → Source
+
+pub data In {A : Type 0} (x : A) : List A → Type 0 where
+  first : {xs : List A} → In x (x ∷ xs)
+  later : {y : A} {xs : List A} → In x xs → In x (y ∷ xs)
+
+abbrev pub Found : Type 0
+Found = Option (List ℕ)
+
+unfoldable pub joined : Found → Found → Found
+joined none b = none
+joined (some fs) none = none
+joined (some fs) (some gs) = some (fs ++ gs)
+
+-- what each fact gives, all together
+unfoldable pub gathered : (Fact → Found) → List Fact → Found
+gathered k [] = some []
+gathered k (x ∷ xs) = joined (k x) (gathered k xs)
+
+unfoldable pub where_same : ℕ → ℕ → Found → Found
+where_same a b gives = cond (eqb a b) gives (some [])
+
+unfoldable pub given_back : ℕ → Fact → Found
+given_back g (returns h f) = where_same h g (some (f ∷ []))
+given_back g (unsaid h) = where_same h g none
+given_back g (store t f) = some []
+given_back g (keep t u) = some []
+given_back g (other t) = some []
+given_back g (untyped t) = some []
+given_back g (method t f) = some []
+given_back g (getter t h) = some []
+
+unfoldable pub returned : List Fact → ℕ → Found
+returned p g = gathered (given_back g) p
+
+unfoldable pub put_in : List Fact → ℕ → Fact → Found
+put_in p s (store t f) = where_same t s (some (f ∷ []))
+put_in p s (keep t u) = where_same t s (cond (eqb t u) (some []) none)
+put_in p s (other t) = where_same t s none
+put_in p s (untyped t) = where_same t s none
+put_in p s (method t f) = where_same t s (some (f ∷ []))
+put_in p s (getter t g) = where_same t s (returned p g)
+put_in p s (returns g f) = some []
+put_in p s (unsaid g) = some []
+
+unfoldable pub all_returned : List Fact → List ℕ → Found
+all_returned p [] = some []
+all_returned p (g ∷ gs) = joined (returned p g) (all_returned p gs)
+
+unfoldable pub after : Found → (List ℕ → Found) → Found
+after none k = none
+after (some fs) k = k fs
+
+-- every function the source can be, `none` when that is not known
+unfoldable pub known : List Fact → Source → Found
+known p (body f) = some (f ∷ [])
+known p (slot s) = gathered (put_in p s) p
+known p (answer h) = after (known p h) (all_returned p)
+
+unfoldable pub each : (ℕ → Bool) → List ℕ → Bool
+each a [] = true
+each a (f ∷ fs) = a f && each a fs
+
+unfoldable pub accepts : (ℕ → Bool) → Found → Bool
+accepts a none = false
+accepts a (some fs) = each a fs
+
+unfoldable pub only : List Fact → Source → (ℕ → Bool) → Bool
+only p h a = accepts a (known p h)
+
+-- What a run does. The slots start empty; a store happens any number of times, in any order.
+abbrev pub State : Type 0
+State = ℕ → Option ℕ
+
+unfoldable pub put : State → ℕ → Option ℕ → State
+put σ s v t = cond (eqb s t) v (σ t)
+
+pub data Run (p : List Fact) : State → Type 0 where
+  start : Run p (λ s. none)
+  stores : {σ : State} (s f : ℕ) → Run p σ → In (store s f) p → Run p (put σ s (some f))
+  keeps : {σ : State} (s u : ℕ) → Run p σ → In (keep s u) p → Run p (put σ s (σ u))
+  others : {σ : State} (s : ℕ) (v : Option ℕ) → Run p σ → In (other s) p → Run p (put σ s v)
+  -- no statement of the program says which slot this is, nor which function
+  writes : {σ : State} (s : ℕ) (v : Option ℕ) → Run p σ → In (untyped s) p → Run p (put σ s v)
+
+pub data Gives (p : List Fact) (g : ℕ) : ℕ → Type 0 where
+  closure : {f : ℕ} → In (returns g f) p → Gives p g f
+  anything : {f : ℕ} → In (unsaid g) p → Gives p g f
+
+-- in this state a read of the source finds this function
+pub data Reads (p : List Fact) (σ : State) : Source → ℕ → Type 0 where
+  itself : {f : ℕ} → Reads p σ (body f) f
+  held : {s f : ℕ} → σ s ≡ some f → Reads p σ (slot s) f
+  by_name : {s f : ℕ} → In (method s f) p → Reads p σ (slot s) f
+  got : {s g f : ℕ} → In (getter s g) p → Gives p g f → Reads p σ (slot s) f
+  called : {h : Source} {g f : ℕ} → Reads p σ h g → Gives p g f → Reads p σ (answer h) f
+
+-- the function is among those found, or what can be there is not known
+unfoldable pub Among : ℕ → Found → Type 0
+Among f none = Unit
+Among f (some fs) = In f fs
+
+in_left : {f : ℕ} {fs : List ℕ} (gs : List ℕ) → In f fs → In f (fs ++ gs)
+in_left gs first = first
+in_left gs (later m) = later (in_left gs m)
+
+in_right : {f : ℕ} (fs : List ℕ) {gs : List ℕ} → In f gs → In f (fs ++ gs)
+in_right [] m = m
+in_right (x ∷ xs) m = later (in_right xs m)
+
+joined_left : {f : ℕ} (a b : Found) → Among f a → Among f (joined a b)
+unfolding Among joined
+joined_left none b m = tt
+joined_left (some fs) none m = tt
+joined_left (some fs) (some gs) m = in_left gs m
+
+joined_right : {f : ℕ} (a b : Found) → Among f b → Among f (joined a b)
+unfolding Among joined
+joined_right none b m = tt
+joined_right (some fs) none m = tt
+joined_right (some fs) (some gs) m = in_right fs m
+
+gathered_has : {f : ℕ} (k : Fact → Found) {x : Fact} (xs : List Fact)
+    → In x xs → Among f (k x) → Among f (gathered k xs)
+unfolding gathered
+gathered_has k [] i m = elim i [ ]
+gathered_has k (x ∷ xs) first m = joined_left (k x) (gathered k xs) m
+gathered_has k (y ∷ xs) (later i) m = joined_right (k y) (gathered k xs) (gathered_has k xs i m)
+
+same_has : {f : ℕ} (a : ℕ) (gives : Found) → Among f gives → Among f (where_same a a gives)
+unfolding where_same
+same_has {f = f} a gives m =
+    subst (λ b. Among f (cond b gives (some []))) (sym ((eqb-eq-true_iff a a).1 refl)) m
+
+returned_has : (p : List Fact) (g f : ℕ) → Gives p g f → Among f (returned p g)
+unfolding returned given_back Among
+returned_has p g f (closure i) =
+    gathered_has (given_back g) p i (same_has g (some (f ∷ [])) first)
+returned_has p g f (anything i) = gathered_has (given_back g) p i (same_has g none tt)
+
+-- what is in a slot after a write is what was written, or what was there
+put_is : (σ : State) (s t : ℕ) (v : Option ℕ) (f : ℕ)
+    → put σ s v t ≡ some f → ((s ≡ t) × (v ≡ some f)) ⊎ (σ t ≡ some f)
+unfolding put
+put_is σ s t v f e = go (eqb s t) refl e
+  where
+    go : (b : Bool) → eqb s t ≡ b → cond b v (σ t) ≡ some f
+        → ((s ≡ t) × (v ≡ some f)) ⊎ (σ t ≡ some f)
+    go true q h = inl ((eqb-eq-true_iff s t).0 q, h)
+    go false q h = inr h
+
+unfoldable Holds : List Fact → State → Type 0
+Holds p σ = (t f : ℕ) → σ t ≡ some f → Among f (gathered (put_in p t) p)
+
+-- a write keeps this true where what it writes is among what is known of its slot
+written : (p : List Fact) {σ : State} (s : ℕ) (v : Option ℕ)
+    → ((f : ℕ) → v ≡ some f → Among f (gathered (put_in p s) p)) → Holds p σ → Holds p (put σ s v)
+unfolding Holds
+written p {σ = σ} s v new old t f e = go (put_is σ s t v f e)
+  where
+    go : ((s ≡ t) × (v ≡ some f)) ⊎ (σ t ≡ some f) → Among f (gathered (put_in p t) p)
+    go (inl (q, h)) = subst (λ x. Among f (gathered (put_in p x) p)) q (new f h)
+    go (inr h) = old t f h
+
+-- a slot that gets its own value has nothing new, one that gets another's is not known
+kept : (p : List Fact) {σ : State} (s u : ℕ) → In (keep s u) p → Holds p σ
+    → (f : ℕ) → σ u ≡ some f → Among f (gathered (put_in p s) p)
+unfolding Holds Among put_in
+kept p {σ = σ} s u i old f e = go (eqb s u) refl
+  where
+    go : (b : Bool) → eqb s u ≡ b → Among f (gathered (put_in p s) p)
+    go true q = old s f (subst (λ x. σ x ≡ some f) (sym ((eqb-eq-true_iff s u).0 q)) e)
+    go false q =
+        gathered_has (put_in p s) p i
+          (same_has s (cond (eqb s u) (some []) none)
+            (subst (λ b. Among f (cond b (some []) none)) (sym q) tt))
+
+slot_has : (p : List Fact) {σ : State} → Run p σ → Holds p σ
+unfolding Holds put_in Among
+slot_has p start = λ t f e. absurd (grind_qf e)
+slot_has p (stores s g r i) =
+    written p s (some g)
+      (λ f h. gathered_has (put_in p s) p i
+        (same_has s (some (g ∷ [])) (subst (λ x. In x (g ∷ [])) (some_inj.0 h) first)))
+      (slot_has p r)
+slot_has p (keeps {σ = σ} s u r i) = written p s (σ u) (kept p s u i (slot_has p r)) (slot_has p r)
+slot_has p (others s v r i) =
+    written p s v (λ f h. gathered_has (put_in p s) p i (same_has s none tt)) (slot_has p r)
+slot_has p (writes s v r i) =
+    written p s v (λ f h. gathered_has (put_in p s) p i (same_has s none tt)) (slot_has p r)
+
+all_returned_has : (p : List Fact) (g f : ℕ) (gs : List ℕ)
+    → In g gs → Gives p g f → Among f (all_returned p gs)
+unfolding all_returned
+all_returned_has p g f [] i r = elim i [ ]
+all_returned_has p g f (x ∷ gs) first r =
+    joined_left (returned p x) (all_returned p gs) (returned_has p x f r)
+all_returned_has p g f (x ∷ gs) (later i) r =
+    joined_right (returned p x) (all_returned p gs) (all_returned_has p g f gs i r)
+
+-- Whatever the program has done so far, a read finds one of the functions of the set, or the answer was
+-- that they are not known.
+pub known_sound : (p : List Fact) {σ : State} → Run p σ
+    → (h : Source) (f : ℕ) → Reads p σ h f → Among f (known p h)
+unfolding known Among put_in after Holds
+known_sound p r (body g) f itself = first
+known_sound p r (slot s) f (held e) = slot_has p r s f e
+known_sound p r (slot s) f (by_name i) =
+    gathered_has (put_in p s) p i (same_has s (some (f ∷ [])) first)
+known_sound p r (slot s) f (got {g = g} i m) =
+    gathered_has (put_in p s) p i (same_has s (returned p g) (returned_has p g f m))
+known_sound p r (answer h) f (called {g = g} m n) = go (known p h) (known_sound p r h g m)
+  where
+    go : (k : Found) → Among g k → Among f (after k (all_returned p))
+    go none i = tt
+    go (some gs) i = all_returned_has p g f gs i n
+
+both : {a b : Bool} → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both {a = true} e = (refl, e)
+both {a = false} e = absurd (grind_qf e)
+
+each_in : (a : ℕ → Bool) (f : ℕ) (fs : List ℕ) → each a fs ≡ true → In f fs → a f ≡ true
+unfolding each
+each_in a f [] e i = elim i [ ]
+each_in a f (x ∷ fs) e first = (both e).0
+each_in a f (x ∷ fs) e (later i) = each_in a f fs (both e).1 i
+
+-- So where the answer is yes, every function that a call can find there is one that is accepted.
+pub only_sound : (p : List Fact) (h : Source) (a : ℕ → Bool) → only p h a ≡ true
+    → {σ : State} → Run p σ → (f : ℕ) → Reads p σ h f → a f ≡ true
+unfolding only accepts Among
+only_sound p h a e r f m = go (known p h) e (known_sound p r h f m)
+  where
+    go : (k : Found) → accepts a k ≡ true → Among f k → a f ≡ true
+    go none q i = absurd (grind_qf q)
+    go (some fs) q i = each_in a f fs q i
+
+-- Which slots code without types can write: `UntypedFields` in untyped_fields.rs. An object is made as one
+-- record type and seen as others; `group` is a number for each, equal where an object goes from one to the
+-- other.
+unfoldable pub open_in : (ℕ → ℕ) → List ℕ → ℕ → Bool
+open_in group [] r = false
+open_in group (u ∷ us) r = cond (eqb (group u) (group r)) true (open_in group us r)
+
+mod _ (Seen : ℕ → ℕ → Type 0) (group : ℕ → ℕ) (joins : (p q : ℕ) → Seen p q → group p ≡ group q) where
+  pub data As (o : ℕ) : ℕ → Type 0 where
+    made : As o o
+    next : {p q : ℕ} → As o p → Seen p q → As o q
+
+  one_group : {o p : ℕ} → As o p → group o ≡ group p
+  one_group made = refl
+  one_group (next {p = p} {q = q} a s) = one_group a ∙ joins p q s
+
+  in_open : (us : List ℕ) (u r : ℕ) → In u us → group u ≡ group r → open_in group us r ≡ true
+  unfolding open_in
+  in_open [] u r i e = elim i [ ]
+  in_open (x ∷ us) u r first e =
+      ap (λ b. cond b true (open_in group us r)) ((eqb-eq-true_iff (group x) (group r)).1 e)
+  in_open (x ∷ us) u r (later i) e = go (eqb (group x) (group r)) (in_open us u r i e)
+    where
+      go : (b : Bool) → open_in group us r ≡ true → cond b true (open_in group us r) ≡ true
+      go true h = refl
+      go false h = h
+
+  -- An object that code without types has, being seen as an untyped record, is open whatever else it is
+  -- seen as: also as the class whose field is read.
+  pub open_sound : (us : List ℕ) {o u r : ℕ} → As o u → In u us → As o r → open_in group us r ≡ true
+  open_sound us {u = u} {r = r} a i b = in_open us u r i (sym (one_group a) ∙ one_group b)
+
+-- the shared cases ask about the functions that are not among these, which count their arguments
+unfoldable pub outside : List ℕ → ℕ → Bool
+outside [] f = true
+outside (g ∷ gs) f = cond (eqb g f) false (outside gs f)
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding joined gathered where_same given_back returned put_in all_returned after known each accepts only
+  open_in outside
+runs = tt

@@ -122,7 +122,12 @@ impl FunctionEmitter<'_> {
                 items.len() <= 6 && items.iter().all(|item| self.type_has_py_json(*item))
             }
             Some(Type::Union(_)) => self.union_has_py_json(ty),
-            Some(Type::Class { .. }) => self.is_int_enum_type(ty),
+            Some(Type::Class { .. }) => {
+                self.is_int_enum_type(ty)
+                    || self
+                        .py_tuple_item(ty)
+                        .is_some_and(|item| self.type_has_py_json(item))
+            }
             Some(Type::Dict(key, value)) => {
                 let writes_key = if self.dict_uses_js_key_map(*key) {
                     self.is_int_enum_type(*key)
@@ -177,16 +182,14 @@ impl FunctionEmitter<'_> {
         crate::stdlib::stdlib_class_of_class_symbol(self.mir, *name)
     }
 
-    /// The `&'static [&'static str]` literal of the class names `classes`.
-    pub(in crate::emitter) fn py_class_names_literal(
-        &self,
-        classes: &[Symbol],
-    ) -> Result<String, EmitError> {
-        let names = classes
+    /// The `&'static [&'static str]` literal of the tags of `classes`
+    /// ([`crate::class_identity::class_tag`]).
+    pub(in crate::emitter) fn py_class_tags_literal(&self, classes: &[Symbol]) -> String {
+        let tags = classes
             .iter()
-            .map(|class| self.symbol_name(*class).map(|name| format!("{name:?}")))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(format!("&[{}]", names.join(", ")))
+            .map(|class| crate::class_identity::identity_literal(self.mir, *class))
+            .collect::<Vec<_>>();
+        format!("&[{}]", tags.join(", "))
     }
 
     /// `SmeltPyException::new(chain, args)`: an instance of the class whose
@@ -196,7 +199,7 @@ impl FunctionEmitter<'_> {
         classes: &[Symbol],
         args: &[Operand],
     ) -> Result<RustExpr, EmitError> {
-        let chain = self.py_class_names_literal(classes)?;
+        let chain = self.py_class_tags_literal(classes);
         let arg_texts = args
             .iter()
             .map(|arg| self.py_exception_arg_text(arg, &self.operand_expr(arg)?))
@@ -215,7 +218,7 @@ impl FunctionEmitter<'_> {
         catches_unclassified: bool,
     ) -> Result<RustExpr, EmitError> {
         let exception_text = self.operand_expr(exception)?;
-        let names = self.py_class_names_literal(classes)?;
+        let names = self.py_class_tags_literal(classes);
         Ok(exception_text.postfix(format!(".caught_by({names}, {catches_unclassified})")))
     }
 
@@ -257,6 +260,19 @@ impl FunctionEmitter<'_> {
         class: Symbol,
     ) -> Result<RustExpr, EmitError> {
         let exception_text = self.operand_borrow_expr(exception)?;
+        Ok(RustExpr::atom(format!(
+            "SmeltPyException::instance_as(&{}, {})",
+            exception_text.tight(),
+            self.py_exception_downcast(class)?
+        )))
+    }
+
+    /// The closure that finds the instance of `class` in the storage of an
+    /// exception's.
+    pub(in crate::emitter) fn py_exception_downcast(
+        &self,
+        class: Symbol,
+    ) -> Result<String, EmitError> {
         let handle = self.type_rust_name(class)?;
         let concrete = if self.context.is_polymorphic_class(class) {
             crate::class_polymorphism::concrete_classes(
@@ -274,9 +290,6 @@ impl FunctionEmitter<'_> {
                 "let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{inner}>>() {{ Ok(smelt_cell) => return Some({handle}(smelt_cell)), Err(smelt_other) => smelt_other }}; "
             ));
         }
-        Ok(RustExpr::atom(format!(
-            "SmeltPyException::instance_as(&{}, |smelt_any| {{ {body}let _ = smelt_any; None }})",
-            exception_text.tight()
-        )))
+        Ok(format!("|smelt_any| {{ {body}let _ = smelt_any; None }}"))
     }
 }

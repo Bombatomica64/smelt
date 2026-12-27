@@ -62,6 +62,8 @@ pub struct ProgramClasses {
     /// `(receiver, method)` for every method call: the receiver when it is a
     /// name, else nothing.
     calls: HashSet<(String, String)>,
+    /// Whether the program calls function values with unpacked arguments.
+    held_calls: HeldCallNames,
     /// Whether the program names an `__eq__` (`super().__eq__(other)`) rather
     /// than only writing `==`.
     names_equality: bool,
@@ -69,6 +71,8 @@ pub struct ProgramClasses {
     module_names: std::collections::BTreeMap<String, String>,
     /// What each module's decorators may name.
     decorators: ProgramDecorators,
+    /// The names of classes that several modules declare.
+    distinct: crate::distinct_classes::DistinctClasses,
     /// The types `ty` finds in each module of a program of several, with the
     /// module's path and source.
     types: Vec<(String, String, crate::ty_resolve::ResolvedTypes)>,
@@ -84,8 +88,17 @@ pub struct ProgramClasses {
     dataclass_members: std::cell::RefCell<HashMap<Symbol, Vec<DataclassMember>>>,
     /// The modules lowered so far, and what the names of each mean in it.
     modules: std::cell::RefCell<Vec<WrittenModule>>,
+    /// The bodies that wait for a module lowered later.
+    waiting: std::cell::RefCell<Vec<WaitingBodies>>,
+    /// The errors of those that did not lower.
+    waiting_errors: std::cell::RefCell<Vec<SmeltError>>,
     /// The names of the copies of functions the program has.
     copies: std::cell::RefCell<HashSet<String>>,
+    /// How a call of a value of each type that a protocol describes binds its
+    /// arguments.
+    described_callables: std::cell::RefCell<HashMap<TypeId, Vec<LocalCallback>>>,
+    /// How a call of each function lowered so far binds its arguments.
+    call_shapes: std::cell::RefCell<HashMap<ItemId, CallShape>>,
 }
 
 impl ProgramClasses {
@@ -97,6 +110,7 @@ impl ProgramClasses {
         for source in sources {
             if let Ok(parsed) = ruff_python_parser::parse_module(source) {
                 program.add(ClassAttributeStores::of(parsed.syntax()));
+                program.held_calls.read(parsed.syntax());
             }
         }
         program.add_copied_stores();
@@ -109,6 +123,19 @@ impl ProgramClasses {
     pub fn with_module_names(mut self, names: impl IntoIterator<Item = (String, String)>) -> Self {
         self.module_names = names.into_iter().collect();
         self
+    }
+
+    /// The same program, read from the texts of `distinct`.
+    #[must_use]
+    pub fn with_distinct_classes(mut self, distinct: crate::distinct_classes::DistinctClasses) -> Self {
+        self.distinct = distinct;
+        self
+    }
+
+    /// The names of the classes that several modules declare.
+    #[must_use]
+    pub const fn distinct_classes(&self) -> &crate::distinct_classes::DistinctClasses {
+        &self.distinct
     }
 
     /// The same program, with the types of `modules`, each its path and its

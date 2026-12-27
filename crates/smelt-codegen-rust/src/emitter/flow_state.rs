@@ -331,6 +331,26 @@ pub(crate) struct ControlFlowState {
     /// to its exit join, around a branch), each as the number of loops open
     /// where it opened.
     labelled_blocks: RefCell<Vec<usize>>,
+    /// The list and the index of the item the loop header just written bound
+    /// (`let Some(smelt_item) = ..`), until the statement after it reads it.
+    walked_item: Cell<Option<(smelt_mir::LocalId, smelt_mir::LocalId)>>,
+}
+
+impl ControlFlowState {
+    /// The loop header just written bound `list[index]`, or the statement that
+    /// may read the bound item is over (`None`).
+    pub(crate) fn walk_item(&self, item: Option<(smelt_mir::LocalId, smelt_mir::LocalId)>) {
+        self.walked_item.set(item);
+    }
+
+    /// Whether `list[index]` is the item the loop header just bound.
+    pub(crate) fn is_walked_item(
+        &self,
+        list: smelt_mir::LocalId,
+        index: smelt_mir::LocalId,
+    ) -> bool {
+        self.walked_item.get() == Some((list, index))
+    }
 }
 
 /// One labelled block entered by [`ControlFlowState::enter_labelled_block`],
