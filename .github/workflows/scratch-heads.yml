@@ -1,0 +1,33 @@
+name: Scratch heads
+on:
+  push:
+    branches: [ scratch/captures-916-924 ]
+    paths: [ 'scratch/heads/**' ]
+permissions:
+  contents: read
+jobs:
+  head:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: [ e1a5a95cc436028e8e1543c2328a3209d075455f, 5d5aebbddf3446604e25ff54546a6c5938063884, c8bcb8a1d8f82aaeb30fd683795d027ab9587fda, 7a350e0bc72a808c04728fb688ca8290f7365dde, fb761f78937d646144aa185814cdd131ef3e0c08, 8510b289c06d17bf4dedd1576ddb0f4e1470035c, 1309d0369edc4632ed7c7d9043b0125f3b816a12, 15d74937775592ddef2f91982673551f4f7f006a ]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ matrix.sha }}
+      - run: test "$(git rev-parse HEAD)" = ${{ matrix.sha }} && echo "HEAD $(git rev-parse HEAD)"
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-build
+          save-if: false
+      - run: cargo build --bin smelt
+      - uses: actions/checkout@v6
+        with:
+          path: scratch-tools
+      - run: bash scratch-tools/scratch/heads/mat.sh ${{ matrix.sha }}=$PWD/target/debug/smelt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: head-${{ matrix.sha }}
+          path: target/debug/smelt
