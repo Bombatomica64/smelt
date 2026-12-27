@@ -6424,6 +6424,19 @@ fn object_function_values() -> TestResult {
     verified_program("object_function_values", &[]).map(drop)
 }
 
+/// A value a typed list cannot hold, written through an untyped name: the untyped
+/// name keeps it, whatever the write.
+#[test]
+fn list_writes_of_another_type() -> TestResult {
+    verified_program("list_writes_of_another_type", &[]).map(drop)
+}
+
+/// The same writes where the records are live.
+#[test]
+fn list_writes_of_another_type_with_live_records() -> TestResult {
+    verified_program("list_writes_of_another_type_with_live_records", &[]).map(drop)
+}
+
 /// Which text names an element, and what `for...in` over a typed array visits.
 #[test]
 fn canonical_element_keys() -> TestResult {
