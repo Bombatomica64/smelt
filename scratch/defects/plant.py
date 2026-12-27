@@ -206,6 +206,18 @@ DEFECTS = {
  'uc-members': ('crates/smelt-stdlib/src/classes.rs', 'StdlibClass::TypedArray => &[TYPED_ARRAY_MEMBERS],', 'StdlibClass::TypedArray => { let _ = TYPED_ARRAY_MEMBERS; return None; }'),
  # a comparator of one item gets the second
  'uc-item': (R + 'emitter/list_mutation.rs', '.zip(["smelt_left", "smelt_right"])', '.zip(["smelt_right", "smelt_left"])'),
+ # any number text names an element
+ 'ug-index': ('crates/smelt-runtime/src/runtime/byte_buffer.rs', 'smelt_canonical_array_index(key)? as usize', 'key.parse::<usize>().ok()?'),
+ # a Buffer has the members of its base alone
+ 'ug-buffer': ('crates/smelt-stdlib/src/classes.rs', '(name == "Buffer" && BUFFER_MEMBERS.contains(&member))', '(name == "Buffer" && BUFFER_MEMBERS.is_empty())'),
+ # each class is asked for a member
+ 'ug-every': (R + 'emitter/host_members.rs', '.filter(|class| smelt_stdlib::host_class_has_member(class, member))', '.filter(|class| smelt_stdlib::host_class_has_member(class, member) || true)'),
+ # a read of a variable does not see what was written
+ 'ug-env': (R + 'emitter/rvalue.rs', 'Rvalue::ProcessEnvRead { name } if self.context.demand().has(Need::ProcessEnv) => {', 'Rvalue::ProcessEnvRead { name } if false && self.context.demand().has(Need::ProcessEnv) => {'),
+ # a class is not known by its name inside itself
+ 'ug-class': ('crates/smelt-frontend-ts/src/lowering/resolve.rs', 'Some(ClassState::Lowered(_) | ClassState::Declared)', 'Some(ClassState::Lowered(_))'),
+ # assign as a value takes the sources as one
+ 'ug-assign': (SV, 'sources: vec![source],\n                merge', 'sources: vec![sources],\n                merge'),
 }
 path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
