@@ -109,6 +109,55 @@ pub(in crate::emitter) enum EqualityRule {
     Converted(Side),
 }
 
+impl EqualityRule {
+    /// Whether neither side is erased for the comparison, whatever its type.
+    ///
+    /// The rules that read the contents of the values depend on the type
+    /// ([`FunctionEmitter::contents_stay_typed`]) and say no here.
+    pub(in crate::emitter) fn is_typed(&self) -> bool {
+        match self {
+            Self::PythonValue(_)
+            | Self::PythonContainers(_)
+            | Self::NumbersOrHoles
+            | Self::MissingElement(_)
+            | Self::Holds(_)
+            | Self::Constant { .. }
+            | Self::NumberHole(_)
+            | Self::SameNumber
+            | Self::FunctionHandles
+            | Self::TextConstant(_) => true,
+            Self::OptionalPair(pair) => pair.is_typed(),
+            Self::Objects(one, other)
+            | Self::OptionalObjects(one, other)
+            | Self::OptionalObject {
+                held: one,
+                bare: other,
+                ..
+            } => one.is_typed() && other.is_typed(),
+            Self::Absence { test, .. } => match test {
+                AbsenceTest::Constant(_)
+                | AbsenceTest::Missing
+                | AbsenceTest::Present
+                | AbsenceTest::MissingInEither
+                | AbsenceTest::MissingInside => true,
+                AbsenceTest::Tagged { .. } | AbsenceTest::TaggedInside(_) => false,
+            },
+            Self::ParameterAbsence(_)
+            | Self::Tokens(_)
+            | Self::Loose(_)
+            | Self::OptionalFunctions
+            | Self::HoldsContents(_)
+            | Self::ErasedAbsence(..)
+            | Self::UnionArm { .. }
+            | Self::Erased
+            | Self::FunctionKeys
+            | Self::Contents
+            | Self::ErasedContents
+            | Self::Converted(_) => false,
+        }
+    }
+}
+
 /// Which absent values an erased value is tested for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::emitter) enum NullishTest {

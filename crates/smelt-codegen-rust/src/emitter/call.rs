@@ -802,22 +802,16 @@ impl FunctionEmitter<'_> {
         // The initializer's parameters are spelled in the derived class's scope
         // (`extends Base<string>` makes `value: T` a `JsString`), so the targets
         // come from the same substituted copy the initializer is emitted from.
-        let substituted = self.base_initializer_owner().and_then(|owner| {
-            crate::classes::substituted_inherited_member(self.mir, function, owner)
-        });
-        let declared = substituted.as_ref().unwrap_or(function);
+        let params = self.base_initializer_params(function)?;
         let mut rendered_args = vec![self.operand_expr(receiver)?];
         for (index, arg) in rest.iter().enumerate() {
-            let Some(param) = declared.params.get(index).copied() else {
-                rendered_args.push(self.operand_expr(arg)?);
-                continue;
-            };
-            let target_ty = self.function_local_decl(declared, param)?.ty;
-            rendered_args.push(self.value_at_type(arg, target_ty)?);
+            rendered_args.push(match params.get(index) {
+                Some(target_ty) => self.value_at_type(arg, *target_ty)?,
+                None => self.operand_expr(arg)?,
+            });
         }
-        for param in declared.params.iter().skip(rest.len()) {
-            let target_ty = self.function_local_decl(declared, *param)?.ty;
-            rendered_args.push(self.default_value(target_ty)?);
+        for target_ty in params.iter().skip(rest.len()) {
+            rendered_args.push(self.default_value(*target_ty)?);
         }
         Ok(RenderedCall::propagating_if(
             RustExpr::atom(format!(
@@ -827,6 +821,23 @@ impl FunctionEmitter<'_> {
             )),
             self.call_is_throwing(function),
         ))
+    }
+
+    /// The types a call of the base initializer `function` gives its arguments,
+    /// the receiver left out.
+    pub(super) fn base_initializer_params(
+        &self,
+        function: &MirFunction,
+    ) -> Result<Vec<TypeId>, EmitError> {
+        let substituted = self.base_initializer_owner().and_then(|owner| {
+            crate::classes::substituted_inherited_member(self.mir, function, owner)
+        });
+        let declared = substituted.as_ref().unwrap_or(function);
+        declared
+            .params
+            .iter()
+            .map(|param| Ok(self.function_local_decl(declared, *param)?.ty))
+            .collect()
     }
 
     /// The class whose `impl` receives the initializer a `super(..)` here calls:

@@ -38,7 +38,9 @@
 //!
 //! Termination: the inner loop erases at least one new list per round, and
 //! every restart of it drops at least one view no earlier restart dropped, so
-//! the pass runs at most `(views + 1) * (lists + 1)` rounds.
+//! the pass runs at most `(views + 1) * (lists + 1)` rounds. That is a
+//! consequence, not a limit the code has: a round that changes nothing is an
+//! error.
 //!
 //! Requirements (checked by the `argument_lists` tests and the corpora): a
 //! function whose argument list lifts takes the caller's argument tuple
@@ -74,7 +76,11 @@ pub fn settle_argument_lists(mir: &mut Mir) -> Result<Vec<ErasureRecord>, EmitEr
         if dropped.is_empty() {
             break (settled, records);
         }
+        let before = lifted.len();
         lifted.retain(|param| !dropped.contains(param));
+        if lifted.len() == before {
+            return Err(no_progress());
+        }
     };
     *mir = settled;
     mir.argument_lists_settled = true;
@@ -188,8 +194,18 @@ fn settle_lists(
         if unlifted.is_empty() {
             return Ok((mir, records, dropped));
         }
+        let before = erased.len();
         erased.extend(unlifted);
+        if erased.len() == before {
+            return Err(no_progress());
+        }
     }
+}
+
+/// The error of a round that would be the same as the one before it. The rounds
+/// have no limit that could settle a list as erased instead.
+fn no_progress() -> EmitError {
+    EmitError::new("internal: settling the argument lists made no progress")
 }
 
 /// Every type parameter typing a rest slot of a function type the interner

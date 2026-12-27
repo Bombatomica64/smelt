@@ -303,6 +303,33 @@ impl FunctionEmitter<'_> {
             })
     }
 
+    /// Whether the function in the property `field` of a record of type
+    /// `record_ty` goes to and from the form its declaration stores it in
+    /// typed: the two forms take the same arguments, and differ at most in which
+    /// of them they borrow.
+    pub(super) fn slot_abi_stays_typed(
+        &self,
+        record_ty: TypeId,
+        field: &MirField,
+    ) -> Result<bool, EmitError> {
+        let Some((declared, bindings)) = self.declared_record_field_slot(record_ty, field.name)
+        else {
+            return Ok(true);
+        };
+        if declared == field.ty {
+            return Ok(true);
+        }
+        let Some(pair) = self.bridged_slot(declared, field.ty) else {
+            return Ok(true);
+        };
+        let has_rest = |ty| matches!(self.mir.types.get(ty), Some(Type::Function(function)) if function.rest.is_some());
+        let caller_scope = self.current_function_type_params();
+        let slot = TypeSubstitution::lexical(&caller_scope).with_bindings(&bindings);
+        Ok(!has_rest(pair.declared)
+            && !has_rest(pair.substituted)
+            && !self.rust_type(pair.declared, false, &slot)?.holds_carrier())
+    }
+
     /// Re-wrap a callable already rendered at a record field's SUBSTITUTED type
     /// so it fits the slot's DECLARED ABI.
     ///

@@ -39,6 +39,20 @@ pub(in crate::emitter) enum Identity {
     Held(Box<HeldIdentity>),
 }
 
+impl Identity {
+    /// Whether it is read from the value itself, and not from its erased form.
+    pub(in crate::emitter) const fn is_typed(&self) -> bool {
+        match self {
+            Self::ObjectId | Self::IdField | Self::Cell => true,
+            Self::Generator
+            | Self::ViewRoot
+            | Self::ErasedRecord(_)
+            | Self::StandsFor
+            | Self::Held(_) => false,
+        }
+    }
+}
+
 /// The container an instance of a class that extends one holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::emitter) struct HeldIdentity {

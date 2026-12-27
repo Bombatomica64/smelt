@@ -17,6 +17,65 @@ pub(super) struct Downcast {
     classes: Vec<(Symbol, Vec<usize>)>,
 }
 
+/// An override a method of a polymorphic class forwards to.
+struct Override {
+    /// The class whose instances it answers for.
+    concrete: Symbol,
+    /// The override.
+    implementation: FuncId,
+    /// The type arguments of that class, as written after its name.
+    generics: String,
+    /// How the types of the override follow from those of the method that
+    /// forwards.
+    types: OverrideTypes,
+    /// How the call is passed on.
+    forward: OverrideForward,
+}
+
+/// How a call is passed on to an override.
+struct OverrideForward {
+    /// The arguments.
+    arguments: Vec<ForwardedArgument>,
+    /// The type the override answers.
+    answer: TypeId,
+    /// Whether that is this method's own return type in the override's class.
+    is_answer_fixed: bool,
+    /// Whether the override can throw.
+    throws: bool,
+}
+
+/// How an argument reaches an override.
+enum ForwardedArgument {
+    /// The parameter itself.
+    Same(LocalId),
+    /// The parameter, converted between the two declared types.
+    Converted {
+        /// The parameter.
+        local: LocalId,
+        /// Its type.
+        own: TypeId,
+        /// The type the override takes.
+        target: TypeId,
+    },
+    /// The parameter, erased and recovered at the type the override takes.
+    Recovered {
+        /// The parameter.
+        local: LocalId,
+        /// The type the override takes.
+        target: TypeId,
+    },
+    /// The parameter, whose type is the one the override takes in the
+    /// override's class.
+    Fixed {
+        /// The parameter.
+        local: LocalId,
+        /// The type the override takes.
+        target: TypeId,
+    },
+    /// What a parameter without an argument has.
+    Missing(TypeId),
+}
+
 impl FunctionEmitter<'_> {
     /// The handle type `ty` (a class type) as a constructor path with its
     /// arguments as a turbofish (`Base::<JsString>`), so building it from a
@@ -372,37 +431,110 @@ impl FunctionEmitter<'_> {
     /// that follows is the class's own implementation.
     ///
     /// The override's class is named at the type arguments that follow from the
-    /// owner's, or at each the program gives it (`Self::forwarded_classes`).
+    /// owner's, or at each the program gives it ([`Self::forwarded_classes`]).
     /// Empty when nothing is forwarded.
     pub(super) fn override_dispatch_prologue(&self) -> Result<String, EmitError> {
         let HirOrigin::ClassMethod { method, .. } = self.function.origin else {
             return Ok(String::new());
         };
+        let method_name = self.method_rust_name(method)?;
+        let mut arms = String::new();
+        for found in self.overrides()? {
+            let Override {
+                concrete,
+                implementation,
+                generics,
+                types,
+                forward,
+            } = &found;
+            let concrete_type = self.type_rust_name(*concrete)?;
+            let turbofish = if generics.is_empty() {
+                String::new()
+            } else {
+                format!("::{generics}")
+            };
+            // The override answers for the absent values this method was told.
+            let absences = match self.function_by_id(*implementation) {
+                Some(target) => {
+                    let given: Vec<_> = target
+                        .type_params
+                        .iter()
+                        .map(|param| types.substitution.get(&param.name).copied())
+                        .collect();
+                    self.absence_turbofish(target, &given)?
+                }
+                None => String::new(),
+            };
+            let answer = self.write_override_forward(
+                forward,
+                &format!("{concrete_type}{turbofish}(smelt_cell).{method_name}{absences}"),
+            )?;
+            arms.push_str(&format!(
+                "        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{concrete_type}Inner{generics}>>() {{ Ok(smelt_cell) => return {answer}, Err(smelt_other) => smelt_other }};\n"
+            ));
+        }
+        if arms.is_empty() {
+            return Ok(String::new());
+        }
+        Ok(format!(
+            "    {{\n        let smelt_any = self.0.clone().smelt_any();\n{arms}        let _ = smelt_any;\n    }}\n"
+        ))
+    }
+
+    /// What the forwards of [`Self::override_dispatch_prologue`] move; `None`
+    /// when one of them passes a value through the erased boundary.
+    pub(super) fn override_moves(&self) -> Result<Option<Vec<(TypeId, TypeId)>>, EmitError> {
+        let mut moves = Vec::new();
+        for found in self.overrides()? {
+            for argument in &found.forward.arguments {
+                match argument {
+                    ForwardedArgument::Same(_) | ForwardedArgument::Fixed { .. } => {}
+                    ForwardedArgument::Converted { own, target, .. } => {
+                        moves.push((*own, *target));
+                    }
+                    ForwardedArgument::Missing(ty) if self.default_is_typed(*ty) => {}
+                    ForwardedArgument::Missing(_) | ForwardedArgument::Recovered { .. } => {
+                        return Ok(None);
+                    }
+                }
+            }
+            if !found.forward.is_answer_fixed {
+                moves.push((found.forward.answer, self.function.return_ty));
+            }
+        }
+        Ok(Some(moves))
+    }
+
+    /// The overrides [`Self::override_dispatch_prologue`] forwards to.
+    fn overrides(&self) -> Result<Vec<Override>, EmitError> {
+        let HirOrigin::ClassMethod { method, .. } = self.function.origin else {
+            return Ok(Vec::new());
+        };
         // A copy emitted under another name is one specific class's body, the
         // one a `super` call or a class prototype's method names: JavaScript
         // runs exactly that body, never the receiver's override.
         if self.method_name.is_some() {
-            return Ok(String::new());
+            return Ok(Vec::new());
         }
         // Every call of a Python `__init__` names its body, unless the source
         // calls one again on a finished instance.
         if crate::classes::is_python_initializer(self.mir, self.function)
             && !self.context.initializes_again(self.mir)
         {
-            return Ok(String::new());
+            return Ok(Vec::new());
         }
         let Some(owner) = self.method_impl_owner() else {
-            return Ok(String::new());
+            return Ok(Vec::new());
         };
         if self.function.is_async
             || self.function.is_generator
             || !self.context.is_polymorphic_class(owner)
         {
-            return Ok(String::new());
+            return Ok(Vec::new());
         }
         let own_generic = !self.method_own_generics_declared().is_empty();
         let Some(owner_class) = crate::classes::find_class(self.mir, owner) else {
-            return Ok(String::new());
+            return Ok(Vec::new());
         };
         let own_implementation = implementing_method(self.mir, owner, method);
         let owner_param_idents = owner_class
@@ -420,11 +552,8 @@ impl FunctionEmitter<'_> {
                     })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let own_throws = self.call_is_throwing(self.function);
-        let scope = self.render_scope();
-        let method_name = self.method_rust_name(method)?;
         let polymorphic = self.context.polymorphic_classes();
-        let mut arms = String::new();
+        let mut overrides = Vec::new();
         for concrete in concrete_classes(self.mir, polymorphic, owner) {
             if concrete == owner {
                 continue;
@@ -440,69 +569,25 @@ impl FunctionEmitter<'_> {
             {
                 continue;
             }
-            let concrete_type = self.type_rust_name(concrete)?;
             for ForwardedClass {
                 generics,
                 mut types,
             } in self.forwarded_classes(owner_class, &owner_param_idents, concrete)?
             {
-                let turbofish = if generics.is_empty() {
-                    String::new()
-                } else {
-                    format!("::{generics}")
-                };
-                // A method's OWN type parameters are its own symbols
-                // (`Expr.accept<R>` and `Num.accept<R>` declare two `R`s); an
-                // override is checked against the overridden signature position
-                // by position, so inside this forward the override's `R` is the
-                // owner's. Without this the forward saw `Visitor<R>` and
-                // `Visitor<R'>` as different types and round-tripped the argument
-                // through the erased boundary, which a record of closures does not
-                // survive (`visitNum` came back "not a function").
-                if let Some(target) = self.function_by_id(implementation) {
-                    for (target_param, own_param) in
-                        target.type_params.iter().zip(&self.function.type_params)
-                    {
-                        if let Some(own_ty) = self.existing_type_id(Type::TypeParam {
-                            name: own_param.name,
-                        }) {
-                            types.substitution.insert(target_param.name, own_ty);
-                        }
-                    }
-                }
-                // The override answers for the absent values this method was told.
-                let absences = match self.function_by_id(implementation) {
-                    Some(target) => {
-                        let given: Vec<_> = target
-                            .type_params
-                            .iter()
-                            .map(|param| types.substitution.get(&param.name).copied())
-                            .collect();
-                        self.absence_turbofish(target, &given)?
-                    }
-                    None => String::new(),
-                };
-                let Some(forward) = self.override_forward_expr(
-                    implementation,
-                    &format!("{concrete_type}{turbofish}(smelt_cell).{method_name}{absences}"),
-                    own_throws,
-                    &types,
-                    &scope,
-                )?
-                else {
+                self.add_own_type_params(implementation, &mut types);
+                let Some(forward) = self.override_forward(implementation, &types)? else {
                     continue;
                 };
-                arms.push_str(&format!(
-                "        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{concrete_type}Inner{generics}>>() {{ Ok(smelt_cell) => return {forward}, Err(smelt_other) => smelt_other }};\n"
-            ));
+                overrides.push(Override {
+                    concrete,
+                    implementation,
+                    generics,
+                    types,
+                    forward,
+                });
             }
         }
-        if arms.is_empty() {
-            return Ok(String::new());
-        }
-        Ok(format!(
-            "    {{\n        let smelt_any = self.0.clone().smelt_any();\n{arms}        let _ = smelt_any;\n    }}\n"
-        ))
+        Ok(overrides)
     }
 }
 
@@ -513,7 +598,7 @@ impl FunctionEmitter<'_> {
     /// Its type arguments follow from `owner`'s ([`descendant_binding`]). One fixing
     /// the owner's parameters (`Sub extends Base<string>`) is forwarded to all
     /// the same: the forward converts each argument and the answer between the
-    /// two signatures ([`Self::override_forward_expr`]). One that bounds a
+    /// two signatures ([`Self::write_override_forward`]). One that bounds a
     /// parameter by more than `owner` does (`class Kennel[D: Dog](Stack[D])`),
     /// or has one that `owner` does not tell (`class Held[T](Plain)`), cannot be
     /// named at `owner`'s own parameters: it is each instantiation the program
@@ -591,22 +676,41 @@ impl FunctionEmitter<'_> {
         }])
     }
 
-    /// The call forwarding this method's own arguments to the override
-    /// `implementation` (`callee` is its receiver-bound path), with its answer
-    /// converted to this method's return type; `None` when the two ABIs
+    /// Adds to `types` what the type parameters of the method `implementation`
+    /// itself stand for.
+    ///
+    /// They are its own symbols (`Expr.accept<R>` and `Num.accept<R>` declare two
+    /// `R`s); an override is checked against the overridden signature position
+    /// by position, so inside a forward the override's `R` is the owner's.
+    /// Without this the forward saw `Visitor<R>` and `Visitor<R'>` as different
+    /// types and round-tripped the argument through the erased boundary, which
+    /// a record of closures does not survive (`visitNum` came back "not a
+    /// function").
+    fn add_own_type_params(&self, implementation: FuncId, types: &mut OverrideTypes) {
+        let Some(target) = self.function_by_id(implementation) else {
+            return;
+        };
+        for (target_param, own_param) in target.type_params.iter().zip(&self.function.type_params) {
+            if let Some(own_ty) = self.existing_type_id(Type::TypeParam {
+                name: own_param.name,
+            }) {
+                types.substitution.insert(target_param.name, own_ty);
+            }
+        }
+    }
+
+    /// How this method's own arguments reach the override `implementation`, whose
+    /// types follow from `types`; `None` when the two ABIs
     /// cannot meet (one takes a parameter by mutable reference the other takes
     /// by value, or only the override can throw).
     ///
     /// JavaScript passes arguments by position: an argument the override does
     /// not declare is dropped, a parameter it adds takes its default.
-    fn override_forward_expr(
+    fn override_forward(
         &self,
         implementation: FuncId,
-        callee: &str,
-        own_throws: bool,
         types: &OverrideTypes,
-        scope: &RenderScope,
-    ) -> Result<Option<String>, EmitError> {
+    ) -> Result<Option<OverrideForward>, EmitError> {
         let bindings = CalleeTypeParamBindings::stated(
             types.substitution.iter().map(|(param, ty)| (*param, *ty)),
         );
@@ -617,105 +721,144 @@ impl FunctionEmitter<'_> {
         let Some(target) = self.function_by_id(implementation) else {
             return Ok(None);
         };
-        let target_throws = self.call_is_throwing(target);
-        if target_throws && !own_throws {
+        let throws = self.call_is_throwing(target);
+        if throws && !self.call_is_throwing(self.function) {
             return Ok(None);
         }
         let own_params = self.function.params.get(1..).unwrap_or_default();
-        let mut args = Vec::new();
+        let mut arguments = Vec::new();
         for (index, param) in target.params.iter().skip(1).enumerate() {
             let target_ty = in_owner_scope(self.function_local_decl(target, *param)?.ty);
             let target_mut = self.parameter_needs_mutable_reference_in(target, *param);
-            let Some(own) = own_params.get(index) else {
+            let Some(own) = own_params.get(index).copied() else {
                 if target_mut {
                     return Ok(None);
                 }
-                args.push(self.missing_argument_value(target_ty)?.into_string());
+                arguments.push(ForwardedArgument::Missing(target_ty));
                 continue;
             };
-            let own_ty = self.function_local_decl(self.function, *own)?.ty;
-            if self.parameter_needs_mutable_reference_in(self.function, *own) != target_mut {
+            if self.parameter_needs_mutable_reference_in(self.function, own) != target_mut {
                 return Ok(None);
             }
-            let name = self.local_name(*own)?.into_owned();
-            let mut own_params_mentioned = HashSet::new();
-            crate::generic_bindings::collect_type_param_occurrences(
-                self.mir,
-                own_ty,
-                &mut own_params_mentioned,
-            );
-            if own_ty == target_ty
-                || target_mut
-                || matches!(self.mir.types.get(own_ty), Some(Type::Function(_)))
-            {
-                args.push(name);
-            } else if self.is_fixed_type(own_ty, target_ty, &types.fixed, scope) {
-                let given = format!("{name}.clone()");
-                args.push(self.at_fixed_type(&given, target_ty)?);
-            } else if self.downcast(own_ty, target_ty).is_none()
-                && own_params_mentioned
-                    .iter()
-                    .any(|mentioned| scope.spells(*mentioned))
-            {
-                // A value typed at the owner's own parameters (`x: T` where
-                // the override takes `string`) is that type only at run time:
-                // it crosses as an erased value and is recovered at the
-                // override's type.
-                let erased = RustExpr::atom(format!(
-                    "IntoSmeltUnknown::into_smelt_unknown({name}.clone())"
-                ));
-                args.push(
-                    self.extract_rendered(&erased, target_ty, scope)?
-                        .into_string(),
-                );
-            } else {
-                args.push(
-                    self.rendered_at_type(&RustExpr::path(name), own_ty, target_ty, scope)?
-                        .into_string(),
-                );
-            }
+            arguments.push(self.forwarded_argument(own, target_ty, target_mut, &types.fixed)?);
         }
+        let answer = in_owner_scope(target.return_ty);
+        Ok(Some(OverrideForward {
+            arguments,
+            answer,
+            is_answer_fixed: answer != self.function.return_ty
+                && self.is_fixed_type(self.function.return_ty, answer, &types.fixed),
+            throws,
+        }))
+    }
+
+    /// How the parameter `own` of this method reaches one of type `target`, which
+    /// `is_mutable` says is a mutable reference, in a class that gives this one's
+    /// parameters the types in `fixed`.
+    fn forwarded_argument(
+        &self,
+        own: LocalId,
+        target: TypeId,
+        is_mutable: bool,
+        fixed: &HashMap<Symbol, TypeId>,
+    ) -> Result<ForwardedArgument, EmitError> {
+        let own_ty = self.function_local_decl(self.function, own)?.ty;
+        if own_ty == target
+            || is_mutable
+            || matches!(self.mir.types.get(own_ty), Some(Type::Function(_)))
+        {
+            return Ok(ForwardedArgument::Same(own));
+        }
+        if self.is_fixed_type(own_ty, target, fixed) {
+            return Ok(ForwardedArgument::Fixed { local: own, target });
+        }
+        let mut mentioned = HashSet::new();
+        crate::generic_bindings::collect_type_param_occurrences(self.mir, own_ty, &mut mentioned);
+        let scope = self.render_scope();
+        // A value typed at the owner's own parameters (`x: T` where the
+        // override takes `string`) is that type only at run time: it crosses
+        // as an erased value and is recovered at the override's type.
+        let is_recovered = self.downcast(own_ty, target).is_none()
+            && mentioned.iter().any(|param| scope.spells(*param));
+        Ok(if is_recovered {
+            ForwardedArgument::Recovered { local: own, target }
+        } else {
+            ForwardedArgument::Converted {
+                local: own,
+                own: own_ty,
+                target,
+            }
+        })
+    }
+
+    /// The call of `callee`, the receiver-bound path of an override, that
+    /// `forward` describes, with its answer at this method's return type.
+    fn write_override_forward(
+        &self,
+        forward: &OverrideForward,
+        callee: &str,
+    ) -> Result<String, EmitError> {
+        let scope = self.render_scope();
+        let args = forward
+            .arguments
+            .iter()
+            .map(|argument| {
+                Ok(match argument {
+                    ForwardedArgument::Same(local) => self.local_name(*local)?.into_owned(),
+                    ForwardedArgument::Missing(target) => {
+                        self.missing_argument_value(*target)?.into_string()
+                    }
+                    ForwardedArgument::Fixed { local, target } => {
+                        let name = RustExpr::path(self.local_name(*local)?.into_owned());
+                        self.at_fixed_type(&name.cloned_value(), *target)?
+                    }
+                    ForwardedArgument::Recovered { local, target } => {
+                        let name = RustExpr::path(self.local_name(*local)?.into_owned());
+                        let erased = RustExpr::atom(format!(
+                            "IntoSmeltUnknown::into_smelt_unknown({})",
+                            name.cloned_value().delimited()
+                        ));
+                        self.extract_rendered(&erased, *target, &scope)?
+                            .into_string()
+                    }
+                    ForwardedArgument::Converted { local, own, target } => {
+                        let name = RustExpr::path(self.local_name(*local)?.into_owned());
+                        self.rendered_at_type(&name, *own, *target, &scope)?
+                            .into_string()
+                    }
+                })
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?;
         let call = format!(
             "{callee}({}){}",
             args.join(", "),
-            if target_throws { "?" } else { "" }
+            if forward.throws { "?" } else { "" }
         );
-        let target_return_ty = in_owner_scope(target.return_ty);
-        let value = if target_return_ty == self.function.return_ty {
+        let value = if forward.answer == self.function.return_ty {
             call
-        } else if self.is_fixed_type(
-            self.function.return_ty,
-            target_return_ty,
-            &types.fixed,
-            scope,
-        ) {
-            self.at_fixed_type(&call, self.function.return_ty)?
+        } else if forward.is_answer_fixed {
+            self.at_fixed_type(&RustExpr::atom(call), self.function.return_ty)?
         } else {
             self.rendered_at_type(
                 &RustExpr::atom(call),
-                target_return_ty,
+                forward.answer,
                 self.function.return_ty,
-                scope,
+                &scope,
             )?
             .into_string()
         };
-        Ok(Some(if own_throws {
+        Ok(if self.call_is_throwing(self.function) {
             format!("Ok({value})")
         } else {
             value
-        }))
+        })
     }
 
     /// Whether `own`, a type of this method, is `target` in a class that gives
     /// this one's parameters the types in `fixed`: `Seq<T>` is a `Seq<int>` in
     /// `class Nums(Seq[int])`.
-    fn is_fixed_type(
-        &self,
-        own: TypeId,
-        target: TypeId,
-        fixed: &HashMap<Symbol, TypeId>,
-        scope: &RenderScope,
-    ) -> bool {
+    fn is_fixed_type(&self, own: TypeId, target: TypeId, fixed: &HashMap<Symbol, TypeId>) -> bool {
+        let scope = self.render_scope();
         let mut mentioned = HashSet::new();
         crate::generic_bindings::collect_type_param_occurrences(self.mir, own, &mut mentioned);
         let bindings =
@@ -729,10 +872,11 @@ impl FunctionEmitter<'_> {
     /// `value` at the type `ty`, which is its own type once the class of the
     /// instance is known: only a `Seq<int>` holds a `Nums`, so there `T` is
     /// `int`, and rustc has to be told.
-    fn at_fixed_type(&self, value: &str, ty: TypeId) -> Result<String, EmitError> {
+    fn at_fixed_type(&self, value: &RustExpr, ty: TypeId) -> Result<String, EmitError> {
         Ok(format!(
-            "<dyn ::std::any::Any>::downcast_ref::<{}>(&{value}).cloned().expect(\"the class fixes the type\")",
-            self.rendered_type(ty)?
+            "<dyn ::std::any::Any>::downcast_ref::<{}>(&{}).cloned().expect(\"the class fixes the type\")",
+            self.rendered_type(ty)?,
+            value.tight()
         ))
     }
 }

@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use super::call::RenderedCall;
 use super::callback_signature::ParameterPassing;
 use super::{EmitContext, EmitError, FunctionEmitter};
-use crate::bound_traits::{BoundMemberKind, BoundTrait, MemberImpl};
+use crate::bound_traits::{BoundMember, BoundMemberKind, BoundTrait, MemberImpl};
 use crate::param_scopes::{ParamOwner, declaration_in};
 use crate::type_substitution::TypeSubstitution;
 
@@ -100,7 +100,7 @@ fn crate_type(mir: &Mir, context: &EmitContext, ty: TypeId) -> Result<RustType, 
 fn member_signature(
     mir: &Mir,
     context: &EmitContext,
-    member: &crate::bound_traits::BoundMember,
+    member: &BoundMember,
 ) -> Result<String, EmitError> {
     match &member.kind {
         BoundMemberKind::Method {
@@ -364,7 +364,7 @@ pub(super) fn at_the_bound(
 fn member_arguments(
     mir: &Mir,
     context: &EmitContext,
-    member: &crate::bound_traits::BoundMember,
+    member: &BoundMember,
     how: &MemberImpl,
 ) -> Result<String, EmitError> {
     let BoundMemberKind::Method { params, .. } = &member.kind else {
@@ -443,7 +443,7 @@ fn stored_function_arguments(
 /// (`(*self.0.x())`). A stored function is cloned out of the cell
 /// before it is called, so the call may borrow the instance again.
 fn member_body(
-    member: &crate::bound_traits::BoundMember,
+    member: &BoundMember,
     how: &MemberImpl,
     args: &str,
     (reference, accessor): (bool, bool),
@@ -506,12 +506,16 @@ impl FunctionEmitter<'_> {
         receiver_ty: TypeId,
         bound: Symbol,
         member: Symbol,
-    ) -> Option<&crate::bound_traits::BoundMember> {
+    ) -> Option<&BoundMember> {
         self.dispatched_trait(receiver_ty, bound)?.member(member)
     }
 
     /// The trait of `bound`, when a value of type `receiver_ty` has it here.
-    fn dispatched_trait(&self, receiver_ty: TypeId, bound: Symbol) -> Option<&BoundTrait> {
+    pub(super) fn dispatched_trait(
+        &self,
+        receiver_ty: TypeId,
+        bound: Symbol,
+    ) -> Option<&BoundTrait> {
         let planned = self.context.bound_traits.trait_for(bound)?;
         let has_trait = match self.mir.types.get(receiver_ty) {
             Some(Type::TypeParam { name }) => self.stated_bounds().contains_key(name),
@@ -547,6 +551,23 @@ impl FunctionEmitter<'_> {
         self.rendered_at_type(&held, held_ty, dest_ty, &self.render_scope())
     }
 
+    /// The member of its bound's trait that stores the field `field` of a value of
+    /// type `base`, and the type it takes; `None` where that is not a type
+    /// parameter that has one.
+    pub(super) fn bound_store(
+        &self,
+        base: TypeId,
+        field: Symbol,
+    ) -> Option<(&BoundMember, TypeId)> {
+        let Some(Type::TypeParam { name }) = self.mir.types.get(base) else {
+            return None;
+        };
+        self.stated_bounds()
+            .get(name)
+            .and_then(|bound| self.context.bound_traits.trait_for(*bound))?
+            .store(field)
+    }
+
     /// Write `value` to the field `field` of the local `base` through its bound's
     /// trait; `None` where that is not a type parameter that has one.
     pub(super) fn bound_store_statement(
@@ -555,15 +576,7 @@ impl FunctionEmitter<'_> {
         field: Symbol,
         value: &Rvalue,
     ) -> Result<Option<String>, EmitError> {
-        let base_ty = self.local_decl(base)?.ty;
-        let Some(Type::TypeParam { name }) = self.mir.types.get(base_ty) else {
-            return Ok(None);
-        };
-        let planned = self
-            .stated_bounds()
-            .get(name)
-            .and_then(|bound| self.context.bound_traits.trait_for(*bound));
-        let Some((member, ty)) = planned.and_then(|planned| planned.store(field)) else {
+        let Some((member, ty)) = self.bound_store(self.local_decl(base)?.ty, field) else {
             return Ok(None);
         };
         let given = self.rvalue_expr_for_dest(value, ty)?;

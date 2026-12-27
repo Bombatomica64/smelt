@@ -63,6 +63,24 @@ pub(in crate::emitter) enum OptionalPair {
     AbsentOr(Box<Operation>),
 }
 
+impl OptionalPair {
+    /// Whether neither side is erased for the comparison.
+    pub(super) fn is_typed(&self) -> bool {
+        match self {
+            Self::Never => true,
+            Self::Carried(..) | Self::Erased { .. } => false,
+            Self::Sides { present, .. } => match present {
+                PresentEquality::Native | PresentEquality::Never => true,
+                PresentEquality::Tested(test) => test.is_typed(),
+                PresentEquality::Arms { tests, .. } => tests.iter().all(ValueTest::is_typed),
+            },
+            Self::AbsentOr(same) => {
+                matches!(&**same, Operation::Equality(rule) if rule.is_typed())
+            }
+        }
+    }
+}
+
 /// How two present values compare.
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::emitter) enum PresentEquality {
@@ -96,6 +114,17 @@ pub(in crate::emitter) enum ValueTest {
     Key(TypeId),
     /// Nothing is equal.
     Never,
+}
+
+impl ValueTest {
+    /// Whether neither value is erased for the test.
+    const fn is_typed(&self) -> bool {
+        match self {
+            Self::Native | Self::Number(_) | Self::Functions(_) | Self::Never => true,
+            Self::Objects(one, other) => one.is_typed() && other.is_typed(),
+            Self::Key(_) => false,
+        }
+    }
 }
 
 /// How two present numbers compare.
