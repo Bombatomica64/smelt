@@ -25,7 +25,7 @@ fn guards(body: &str, freezes: bool) -> Vec<(PropertyChange, bool)> {
     guards_in(&source, "f", freezes)
 }
 
-/// The changes guarded in the function `name` of `source`, each with whether a refusal
+/// The changes guarded in the last function `name` of `source`, each with whether a refusal
 /// goes to a handler. `freezes` says whether the program freezes some object.
 fn guards_in(source: &str, name: &str, freezes: bool) -> Vec<(PropertyChange, bool)> {
     let freezing = if freezes {
@@ -43,7 +43,7 @@ fn guards_in(source: &str, name: &str, freezes: bool) -> Vec<(PropertyChange, bo
     let function = mir
         .functions
         .iter()
-        .find(|function| mir.symbols.get(function.name) == Some(name))
+        .rfind(|function| mir.symbols.get(function.name) == Some(name))
         .unwrap_or_else(|| fail(format!("no `{name}`")));
     function
         .blocks
@@ -133,10 +133,14 @@ fn a_field_a_class_declares_is_defined_and_not_written() {
             "class N extends B { n = 1; constructor() { super(); this.n = 2; } }",
             &[Is::Define, Is::Write],
         ),
-        // The parameter is a field first, then the constructor writes it.
+        // The parameter is a field first; what runs before its write may freeze it.
         (
             "class N extends B { constructor(public z: number) { super(); } }",
-            &[Is::Define, Is::Write],
+            &[Is::Define],
+        ),
+        (
+            "class N extends B { n = next(); constructor(public z: number) { super(); } }",
+            &[Is::Define, Is::Define, Is::Write],
         ),
         (
             "class N { late?: string; n = next(); more?: string; }",
@@ -155,13 +159,13 @@ fn a_field_a_class_declares_is_defined_and_not_written() {
             "function next(): number {{ return 1; }}\n\
              class B {{ b = 1; constructor() {{ next(); }} }}\n{class}"
         );
-        let found: Vec<Is> = guards_in(&source, "N::new", true)
+        let found: Vec<Is> = guards_in(&source, "new", true)
             .into_iter()
             .map(|(change, _)| change)
             .collect();
         assert_eq!(&found, expected, "{class}");
         assert_eq!(
-            guards_in(&source, "N::new", false),
+            guards_in(&source, "new", false),
             Vec::new(),
             "{class}, nothing frozen"
         );

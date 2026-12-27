@@ -44,3 +44,4 @@ TypeError: Cannot add property 1.5, object is not extensible TypeError: Cannot a
 TypeError: Cannot assign to read only property 'n' of object '#<Object>' TypeError: Cannot assign to read only property 'n' of object '#<Object>' ok {"n":2} ok {"list":[],"n":3} TypeError: Cannot assign to read only property 'n' of object '#<P>'
 true true true TypeError: Cannot assign to read only property 'n' of object '#<Object>'
 ok [2] TypeError: Cannot assign to read only property '0' of object '[object Array]' ok [{"kind":"b","n":2}]
+TypeError: Cannot assign to read only property 'n' of object '#<P>' ok 5 TypeError: Cannot assign to read only property 'n' of object '#<Object>' ok 5

@@ -8,7 +8,7 @@ function captured(): void {
   const dict: Record<string, number> = { a: 1 }, more: Record<string, number> = { a: 2, b: 3 };
   const object: { a: number; b?: number } = { a: 1 }, items = [3, 1, 2], point = new P([1]);
   let union: A | B = { kind: "a", n: 1, list: [1] };
-  const change = [
+  const change: (() => unknown)[] = [
     () => { dict.a = 2; }, () => { dict["b"] = 2; }, () => delete dict.a, () => Object.assign(dict, more), () => Object.assign(dict, { z: 1 }, more),
     () => { object.a = 2; }, () => { object.b = 2; }, () => Object.assign(object, { a: 5 }),
     () => { items[0] = 9; }, () => { items[3] = 9; }, () => items.push(4), () => items.sort(), () => { items.length = 2; },
@@ -36,4 +36,6 @@ console.log(t(() => set(shared, 2)), t(() => set(either, 2)), t(() => set({ n: 1
 console.log(Object.isFrozen(shared), Object.isFrozen(either), Object.isFrozen(maybe), t(() => { if (typeof maybe === "object") maybe.n = 3; }));
 function first<T>(xs: T[], value: T): T[] { xs[0] = value; return xs; }
 console.log(t(() => first([1], 2)), t(() => first(Object.freeze(["a"]) as string[], "b")), t(() => first<A | B>([either], { kind: "b", n: 2 })));
+class Holder<T extends { n: number }> { constructor(public held: T) {} bump(): number { this.held.n = 5; return this.held.n; } }
+console.log(t(() => new Holder(Object.freeze(new P([])) as P).bump()), t(() => new Holder(new P([])).bump()), t(() => new Holder(either).bump()), t(() => new Holder({ n: 1 }).bump()));
 export {};
