@@ -6297,3 +6297,51 @@ fn typeof_of_a_class_seen_through_an_interface() -> TestResult {
         format!("`typeof` asks which case the view holds:\n{program}"),
     )
 }
+
+/// A refused list method names the element Node's algorithm stops at, for every method,
+/// level and length.
+#[test]
+fn refused_list_changes() -> TestResult {
+    verified_program("refused_list_changes", &[]).map(drop)
+}
+
+/// A frozen object refuses a write through a union, a type parameter, a computed key, a
+/// setter's field, a destructuring, `Object.assign` and an alias in another object.
+#[test]
+fn frozen_writes_everywhere() -> TestResult {
+    verified_program("frozen_writes_everywhere", &[]).map(drop)
+}
+
+/// A refused write, new property or `delete` of a record, an instance, a list, a
+/// dictionary, a map, a function, a date and an untyped value.
+#[test]
+fn frozen_objects_of_every_kind() -> TestResult {
+    verified_program("frozen_objects_of_every_kind", &[]).map(drop)
+}
+
+/// The level of maps, sets, dates, functions and buffers, and of an object whose
+/// properties or prototype `Object` redefines.
+#[test]
+fn frozen_host_objects() -> TestResult {
+    verified_program("frozen_host_objects", &[]).map(drop)
+}
+
+/// `Object.freeze` and the like passed on as functions; `defineProperty` of a property
+/// that is there, and of one a number names.
+#[test]
+fn integrity_functions_as_values() -> TestResult {
+    verified_program("integrity_functions_as_values", &[]).map(drop)
+}
+
+/// Guards of an object the module holds, of an operation inside a `try`, and none of a
+/// typed array.
+#[test]
+fn frozen_writes_out_of_the_way() -> TestResult {
+    verified_program("frozen_writes_out_of_the_way", &[]).map(drop)
+}
+
+/// The refusal comes after the value of the write is evaluated.
+#[test]
+fn frozen_write_order() -> TestResult {
+    verified_program("frozen_write_order", &[]).map(drop)
+}

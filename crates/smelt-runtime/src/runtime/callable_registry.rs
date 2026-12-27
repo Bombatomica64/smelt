@@ -281,6 +281,10 @@ struct SmeltFunctionIdentityState {
     //~ arrow, a method, an async function and a generator have none, so
     //~ `f.prototype` reads `undefined` for them (`smelt_mark_constructor`).
     constructor: ::std::cell::Cell<bool>,
+// @smelt:if object_integrity
+    //~ The id its integrity level is kept by, once it is asked for one.
+    object_id: ::std::cell::OnceCell<usize>,
+// @smelt:end
 }
 
 /// A JavaScript function identity: a shared token every linked allocation holds.
@@ -295,6 +299,10 @@ impl SmeltFunctionIdentity {
     //~ The identity number two callables share when they are one JS function.
     #[inline]
     fn key(&self) -> usize { ::std::rc::Rc::as_ptr(&self.0) as usize }
+// @smelt:if object_integrity
+    //~ The object id of the function, which no later object takes.
+    fn object_id(&self) -> usize { *self.0.object_id.get_or_init(smelt_next_object_id) }
+// @smelt:end
     //~ A fresh identity for a function the source declares as a constructor.
     #[allow(dead_code)]
     fn constructor() -> Self { let identity = Self::default(); identity.0.constructor.set(true); identity }

@@ -386,6 +386,9 @@ fn smelt_erased_flatten_into(items: Vec<SmeltUnknown>, depth: f64, out: &mut Vec
 //~ mutates the array observes the same values it would in JavaScript. Callbacks
 //~ receive `(element, index, array)`.
 fn smelt_array_prototype_apply(receiver: &SmeltArray, name: &str, args: Vec<SmeltUnknown>) -> SmeltUnknown {
+// @smelt:if object_integrity
+    smelt_guard_array_method(receiver, name, &args);
+// @smelt:end
     let arg = |index: usize| args.get(index).map_or(SmeltUnknown::Undefined, SmeltUnknown::clone);
     let array = || SmeltUnknown::Array(receiver.clone());
     let len = receiver.len();

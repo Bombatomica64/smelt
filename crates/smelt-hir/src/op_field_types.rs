@@ -96,6 +96,7 @@ holds_no_types!(
     crate::DateZone,
     crate::AccessorHalf,
     crate::IntegrityOp,
+    crate::PropertyChange,
     crate::DictProjectionOp,
     crate::EventEmitterOp,
     crate::FormDataOp,

@@ -180,8 +180,8 @@ impl LoweringCtx<'_> {
             closures: self.closures,
             handler_marks: self.handler_marks,
             closure_handler_marks: self.closure_handler_marks,
-            narrowed_reads: self.narrowed_reads,
-            closure_narrowed_reads: self.closure_narrowed_reads,
+            reads: self.reads,
+            closure_reads: self.closure_reads,
         }
     }
 

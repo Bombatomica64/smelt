@@ -75,6 +75,7 @@ pub(in crate::lower) fn guard_erased_reads(
     let erased = ErasedReceivers::of_mir(mir);
     let strays = StrayProperties::of(mir);
     let getters = Getters::of_mir(mir);
+    let freezes = super::frozen_writes::sets_integrity_levels(mir);
     let records_compute = makes_erased_getters(mir);
     let property_types = property_types(mir);
     let Mir {
@@ -112,6 +113,7 @@ pub(in crate::lower) fn guard_erased_reads(
         };
         let mut body = GuardedBody {
             erased: &erased,
+            freezes,
             strays: &strays,
             getters: &getters,
             accessors: &*accessor_names,
@@ -226,6 +228,8 @@ impl Names<'_> {
 struct GuardedBody<'a> {
     /// The types held erased.
     erased: &'a ErasedReceivers,
+    /// Whether some object of the program may be frozen.
+    freezes: bool,
     /// The typed properties that may hold a value of another type.
     strays: &'a StrayProperties,
     /// The properties an accessor may answer.
@@ -569,11 +573,27 @@ impl GuardedBody<'_> {
     /// Whether `statement` is an operation on an erased value that throws for some
     /// values: a `delete` of a member or an `Object.assign` to it when the value is
     /// absent, a `structuredClone` when it holds a function. So is a `delete` of a
-    /// property that a class seen as an object has as a static.
+    /// property that a class seen as an object has as a static, and, in a program
+    /// that freezes one, a function of `Object` that changes it.
     fn refuses_value(&self, statement: &Statement) -> bool {
         if let Some(Rvalue::DictRemoveKey { dict, key }) = statement.value()
             && let Some(local) = dict.local()
             && self.may_refuse_write(local, PropertyKey::of_index(key))
+        {
+            return true;
+        }
+        if self.freezes
+            && matches!(
+                statement.value(),
+                Some(
+                    Rvalue::DictAssign {
+                        merge: RecordMerge::Assign,
+                        ..
+                    } | Rvalue::DefineProperties { .. }
+                        | Rvalue::SetPrototypeOf { .. }
+                        | Rvalue::ObjectIntegritySet { .. }
+                )
+            )
         {
             return true;
         }

@@ -804,10 +804,9 @@ impl FunctionEmitter<'_> {
             ),
             Rvalue::ObjectIntegrityGuard {
                 object,
-                op: change,
-                key,
-                index,
-            } => self.integrity_guard_call(object, *change, key, index)?,
+                change,
+                args: changed,
+            } => self.integrity_guard_call(object, *change, changed)?,
             Rvalue::GeneratorCollect { generator, .. } => self.generator_collect_call(generator)?,
             Rvalue::GeneratorTake {
                 generator, count, ..

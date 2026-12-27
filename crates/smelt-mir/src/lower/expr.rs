@@ -434,7 +434,7 @@ impl LoweringCtx<'_> {
                     && self.body.flow_narrowed(expr_id).is_some()
                     && let Some(temp) = narrowed.local()
                 {
-                    self.narrowed_reads.push((temp, source_ty));
+                    self.reads.narrowed.push((temp, source_ty));
                 }
                 narrowed
             }
@@ -2164,6 +2164,7 @@ impl LoweringCtx<'_> {
                     Rvalue::Use(copy)
                 }
             };
+            self.reads.stored_back.insert(local);
             self.commit_copy(target, local, value)?;
         }
         Ok(())
@@ -2400,6 +2401,7 @@ impl LoweringCtx<'_> {
             } else {
                 Rvalue::Use(copy)
             };
+            self.reads.stored_back.insert(local);
             self.block_mut()?.statements.push(Statement::AssignPlace {
                 place: place.clone(),
                 value,

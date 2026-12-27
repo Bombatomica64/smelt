@@ -16,7 +16,7 @@
 //!
 //! What this cannot do: a key that names none of the record's fields would add
 //! a new property in JavaScript; a struct has no slot for it, so that write
-//! has no effect.
+//! has no effect, except on a frozen record, which refuses it as JavaScript does.
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
@@ -25,7 +25,8 @@ use crate::lowering::support::source_spelling;
 use oxc::ast::ast::{AssignmentTarget, Expression, TSType, UnaryOperator};
 use oxc::span::GetSpan;
 use smelt_hir::{
-    BinOp, Body, ErasureReason, Expr, ExprKind, Literal, LocalDecl, Pattern, Stmt, Type,
+    BinOp, Body, ErasureReason, Expr, ExprKind, Literal, LocalDecl, Pattern, PropertyChange, Stmt,
+    Type,
 };
 
 /// A keyed write's target: the record local and its declared fields.
@@ -69,6 +70,8 @@ impl ModuleBuilder<'_> {
         let value = Self::erase_to_unknown(value, erased, span, body);
         let value_local =
             self.asserted_record_temp("__smelt_value", erased, value, span, body, block);
+        let change = PropertyChange::Write;
+        self.asserted_record_guard(&record, change, key_local, span, body, block);
         for field in record.fields.clone() {
             let stored = body.push_expr(Expr {
                 kind: ExprKind::Local(value_local),
@@ -110,6 +113,8 @@ impl ModuleBuilder<'_> {
             return Ok(false);
         };
         let span = self.span(unary.span.start, unary.span.end);
+        let change = PropertyChange::Delete;
+        self.asserted_record_guard(&record, change, key_local, span, body, block);
         for field in record.fields.clone() {
             // A required field cannot be absent in its struct; JavaScript would
             // remove it, which the record's type rules out.
@@ -267,6 +272,44 @@ impl ModuleBuilder<'_> {
             },
         );
         local
+    }
+
+    /// Push the guard of a change of the property the key names, in a crate that sets
+    /// integrity levels: the branches ask only for the fields the record has.
+    fn asserted_record_guard(
+        &mut self,
+        record: &AssertedRecord,
+        change: PropertyChange,
+        key_local: smelt_hir::LocalId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) {
+        if !self.ctx.sets_integrity_levels {
+            return;
+        }
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
+        let object = body.push_expr(Expr {
+            kind: ExprKind::Local(record.local),
+            ty: record.ty,
+            span,
+        });
+        let key = body.push_expr(Expr {
+            kind: ExprKind::Local(key_local),
+            ty: string_ty,
+            span,
+        });
+        let guard = body.push_expr(Expr {
+            kind: ExprKind::ObjectIntegrityGuard {
+                object,
+                change,
+                args: vec![key],
+            },
+            ty: none_ty,
+            span,
+        });
+        body.push_stmt_to_block(block, Stmt::Expr(guard));
     }
 
     /// Push `if (key === "<field>") record.<field> = value;` into `block`.

@@ -273,7 +273,7 @@ impl FunctionEmitter<'_> {
     ///
     /// Used to recognize a static discriminant key in `"field" in value` so the
     /// concrete-union field check can be emitted from a literal property name.
-    fn operand_string_literal(&self, operand: &Operand) -> Option<String> {
+    pub(super) fn operand_string_literal(&self, operand: &Operand) -> Option<String> {
         let Operand::Const(Constant::String(value)) = operand else {
             return None;
         };
@@ -1187,7 +1187,22 @@ impl FunctionEmitter<'_> {
                 // object form.
                 self.object_spread_unknown_source_expr(source, target_ty)?
             };
-            steps.push(if holds_accessors && *merge == RecordMerge::Assign {
+            let refused_copy = if *merge == RecordMerge::Assign {
+                self.refused_copy_text(&accumulator, target_ty)?
+            } else {
+                None
+            };
+            steps.push(if let Some(refusal) = refused_copy {
+                let put = if holds_accessors {
+                    format!("smelt_record_put(&{accumulator}, smelt_key, smelt_value);")
+                } else {
+                    format!("{accumulator}.insert(smelt_key, smelt_value);")
+                };
+                format!(
+                    "for (smelt_key, smelt_value) in {pairs}.into_iter().collect::<Vec<_>>() {{ {refusal} {put} }}",
+                    pairs = pairs.delimited()
+                )
+            } else if holds_accessors && *merge == RecordMerge::Assign {
                 // An assignment to a property the target has a setter for runs
                 // the setter.
                 format!(

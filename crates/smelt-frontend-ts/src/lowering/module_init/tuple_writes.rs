@@ -95,7 +95,7 @@ impl ModuleBuilder<'_> {
         call: &CallExpression<'_>,
         body: &mut Body,
     ) -> Result<(), SmeltError> {
-        if self.ctx.nested_written_globals.is_empty() || Self::list_mutator_op(call).is_none() {
+        if self.ctx.nested_written_globals.is_empty() || !Self::is_list_mutator(call) {
             return Ok(());
         }
         let Expression::StaticMemberExpression(member) = &call.callee else {

@@ -667,10 +667,10 @@ impl ModuleBuilder<'_> {
     /// spellings share `ExprKind::DefineProperties` and the single runtime
     /// helper behind it, instead of each growing its own rule.
     ///
-    /// A non-string property key (`Object.defineProperty(o, Symbol.toStringTag,
-    /// d)`) falls through to the opaque metadata path: symbol keys are not
-    /// modeled, and inventing a string key for one would collide with a real
-    /// property of the same name.
+    /// A symbol property key (`Object.defineProperty(o, Symbol.toStringTag, d)`)
+    /// falls through to the opaque metadata path: symbol keys are not modeled,
+    /// and inventing a string key for one would collide with a real property of
+    /// the same name.
     pub(in crate::lowering) fn object_define_properties_call(
         &mut self,
         call: &oxc::ast::ast::CallExpression<'_>,
@@ -703,13 +703,22 @@ impl ModuleBuilder<'_> {
                     return Ok(None);
                 };
                 let target = self.argument(target, body)?;
-                let key = self.argument(key, body)?;
-                if self.ctx.krate.types.get(Self::expr_ty(body, key)) != Some(&Type::String) {
-                    return Ok(None);
+                let string_ty = self.ctx.krate.types.intern(Type::String);
+                let mut key = self.argument(key, body)?;
+                match self.ctx.krate.types.get(Self::expr_ty(body, key)) {
+                    Some(Type::String) => {}
+                    // A property's key is text: `5` names the property `"5"`.
+                    Some(Type::Float | Type::Int) => {
+                        key = body.push_expr(Expr {
+                            kind: ExprKind::TypeAssert { value: key },
+                            ty: string_ty,
+                            span,
+                        });
+                    }
+                    _ => return Ok(None),
                 }
                 let descriptor = self.argument(descriptor, body)?;
                 let descriptor = Self::erase_to_unknown(descriptor, unknown_ty, span, body);
-                let string_ty = self.ctx.krate.types.intern(Type::String);
                 let dict_ty = self
                     .ctx
                     .krate
@@ -773,7 +782,6 @@ impl ModuleBuilder<'_> {
         let expected_args = match (object.name(), member.property.name.as_str()) {
             ("Object", "setPrototypeOf") => 2,
             ("Object", "defineProperty") => 3,
-            ("Object", "freeze") => 1,
             _ => return Ok(None),
         };
         if call.arguments.len() != expected_args {
@@ -820,20 +828,15 @@ impl ModuleBuilder<'_> {
                 span,
             })));
         }
-        // `Object.freeze(o)` and `Object.defineProperty(o, key, d)` (a key the
-        // descriptor path above declined, such as a symbol) answer their target
-        // object, as JavaScript does. The metadata itself is not modelled: a
-        // write to a frozen object is a `tsc` error (`Readonly<T>`), and a
-        // symbol-keyed property is invisible to the string-keyed shapes.
+        // `Object.defineProperty(o, key, d)` of a key the descriptor path above
+        // declined, a symbol, answers its target object, as JavaScript does. The
+        // property itself is not modelled: it is invisible to the string-keyed shapes.
         // The answer keeps the target's own type, never `null` nor an erasure.
         let [target, rest @ ..] = call.arguments.as_slice() else {
             return Ok(None);
         };
         let target_expression = target.as_expression();
         let target = self.argument(target, body)?;
-        if rest.is_empty() {
-            return Ok(Some(target));
-        }
         if let Some(expression @ Expression::Identifier(_)) = target_expression {
             // A plain name is read again after the other arguments, as the
             // `setPrototypeOf` branch does, so the answer is that binding.
