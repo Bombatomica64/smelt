@@ -69,8 +69,8 @@ fn a_property_given_at_another_type_is_not_read_as_declared() -> TestResult {
 fn a_class_seen_with_a_property_more_lacks_it() -> TestResult {
     let program = verified_program("class_seen_with_property_more", &[])?;
     ensure(
-        program.contains("tag: Option<JsString>,"),
-        format!("`tag` is an optional string:\n{program}"),
+        program.contains("tag: SmeltPresence<JsString>,"),
+        format!("`tag` is a string that may be missing:\n{program}"),
     )
 }
 
