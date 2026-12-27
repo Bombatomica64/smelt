@@ -123,6 +123,14 @@ enum Changed {
     Global(u32),
 }
 
+/// A field that a class body defines.
+struct Definition {
+    /// The instance that gets it.
+    instance: LocalId,
+    /// Its name.
+    key: Operand,
+}
+
 /// One body whose changes are being guarded.
 struct ChangingBody<'a> {
     /// The program's types.
@@ -171,8 +179,8 @@ impl ChangingBody<'_> {
     }
 
     /// The fields that class bodies define here, each by the block that follows the check
-    /// that the instance lets it: the instance and the key.
-    fn definitions(&self) -> HashMap<BlockId, (LocalId, Operand)> {
+    /// that the instance lets it.
+    fn definitions(&self) -> HashMap<BlockId, Definition> {
         self.blocks
             .iter()
             .filter_map(|block| {
@@ -192,14 +200,18 @@ impl ChangingBody<'_> {
                 else {
                     return None;
                 };
-                Some((*target, (object.local()?, args.first()?.clone())))
+                let definition = Definition {
+                    instance: object.local()?,
+                    key: args.first()?.clone(),
+                };
+                Some((*target, definition))
             })
             .collect()
     }
 
-    /// The position in `block` that stores the field `key` of `instance`, when that is
-    /// the first place the block writes: its definition, checked already.
-    fn stored_at(&self, block: BlockId, (instance, key): &(LocalId, Operand)) -> Option<usize> {
+    /// The position in `block` that stores the field `defined`, when that is the first
+    /// place the block writes: its definition, checked already.
+    fn stored_at(&self, block: BlockId, defined: &Definition) -> Option<usize> {
         let statements = &self.blocks.get(block.index())?.statements;
         let at = statements
             .iter()
@@ -211,7 +223,7 @@ impl ChangingBody<'_> {
         else {
             return None;
         };
-        (base == instance && self.key(*field).as_ref() == Some(key)).then_some(at)
+        (*base == defined.instance && self.key(*field).as_ref() == Some(&defined.key)).then_some(at)
     }
 
     /// The change made at `position` of the block `index`, one past the last statement
