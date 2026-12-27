@@ -385,20 +385,21 @@ fn answer_in_place(mir: &mut Mir, member: &OperandRead, stored: TypeId) {
 /// The local the operation that reads `member` answers into, and the operation.
 fn answered_by<'mir>(mir: &'mir Mir, member: &OperandRead) -> Option<(LocalId, &'mir Rvalue)> {
     let block = mir.body(member.owner)?.blocks.get(member.block)?;
-    let Some(at) = member.statement else {
-        return match block.terminator.as_ref()? {
-            Terminator::Call {
-                callee: Callee::Op(operation, _),
-                dest,
-                ..
-            } => Some((*dest, operation)),
-            _ => None,
+    if let Some(at) = member.statement {
+        let Statement::Assign { dest, value } = block.statements.get(at)? else {
+            return None;
         };
-    };
-    match block.statements.get(at)? {
-        Statement::Assign { dest, value } => Some((*dest, value)),
-        _ => None,
+        return Some((*dest, value));
     }
+    let Terminator::Call {
+        callee: Callee::Op(operation, _),
+        dest,
+        ..
+    } = block.terminator.as_ref()?
+    else {
+        return None;
+    };
+    Some((*dest, operation))
 }
 
 /// Whether `operation` answers a part of its container or, where it finds none,
@@ -419,11 +420,13 @@ const fn may_find_nothing(operation: &Rvalue) -> bool {
 
 /// The part of the container `kind` a search of it finds.
 fn found_part(types: &TypeInterner, kind: &Type) -> Option<TypeId> {
-    match kind {
-        Type::Optional(inner, _) => found_part(types, types.get(*inner)?),
-        Type::List(part) | Type::Dict(_, part) | Type::JsMap(_, part) => Some(*part),
-        _ => None,
+    if let Type::Optional(inner, _) = kind {
+        return found_part(types, types.get(*inner)?);
     }
+    let (Type::List(part) | Type::Dict(_, part) | Type::JsMap(_, part)) = kind else {
+        return None;
+    };
+    Some(*part)
 }
 
 /// Give the operation that reads `member` the local `value`, of type `answered`,
