@@ -58,6 +58,39 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// The elements of `list`, for a binding that later statements use, after
+    /// the statement that makes what they are borrowed from last as long (empty
+    /// where it does already).
+    ///
+    /// A field of a shared object, read by a copy or named where it is, and a
+    /// binding held in shared closure storage are only there until the end of
+    /// their statement, so those need a handle on the list.
+    pub(super) fn list_read_past_statement(
+        &self,
+        list: &Operand,
+    ) -> Result<(String, RustExpr), EmitError> {
+        let text = self.operand_borrow_expr(list)?;
+        let behind_guard = match list.place() {
+            Some(place) => {
+                self.place_reads_named_field(place) || self.borrowed_field_expr(place)?.is_some()
+            }
+            None => false,
+        };
+        let ends_with_statement = behind_guard
+            || text.has_clone_tail()
+            || list
+                .local()
+                .is_some_and(|local| self.local_uses_shared_capture_storage(local));
+        Ok(if ends_with_statement {
+            (
+                format!("let smelt_list = {}; ", text.cloned_value().delimited()),
+                list_read_expr(&RustExpr::path("smelt_list")),
+            )
+        } else {
+            (String::new(), list_read_expr(&text))
+        })
+    }
+
     /// `place`, a field of a shared object, where it is; `None` for a place
     /// that is no such field, or whose read does more than copy it out.
     pub(super) fn borrowed_field_expr(&self, place: &Place) -> Result<Option<RustExpr>, EmitError> {

@@ -40,3 +40,15 @@ try:
     Store().items.pop()
 except IndexError as error:
     print("empty", error)
+
+
+class Row:
+    def __init__(self) -> None:
+        self.cells: list[int] = [1, 2]
+
+    def twice(self) -> list[int]:
+        return self.cells * 2
+
+
+row = Row()
+print(row.twice(), row.cells * 0, row.cells)

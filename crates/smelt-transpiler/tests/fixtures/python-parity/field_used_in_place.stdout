@@ -4,3 +4,4 @@
 1 True
 True None 1
 empty pop from empty list
+[1, 2, 1, 2] [] [1, 2]

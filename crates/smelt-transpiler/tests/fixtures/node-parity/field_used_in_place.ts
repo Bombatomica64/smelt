@@ -171,3 +171,23 @@ for (const one of fresh) {
   one.leaf.items.push(one.items.length);
 }
 console.log(fresh.map((one) => one.leaf.items.length).join());
+
+// A fold that starts from the first item keeps the list of the field.
+class Sums {
+  items: number[] = [4, 2, 1];
+  static all: number[] = [];
+  difference(): number {
+    return this.items.reduce((a, b) => a - b);
+  }
+  fromTheEnd(): string {
+    return this.items.map(String).reduceRight((a, b) => a + b) + this.items.reduceRight((a, b) => a - b);
+  }
+  growing(): number {
+    return this.items.reduce((a, b, i, all) => {
+      if (i === 1) this.items.push(10);
+      return a + b + all.length;
+    });
+  }
+}
+const sums = new Sums();
+console.log(sums.difference(), sums.fromTheEnd(), sums.growing(), sums.items.join());

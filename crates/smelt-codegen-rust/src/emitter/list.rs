@@ -459,9 +459,9 @@ impl FunctionEmitter<'_> {
         ) {
             return Err(EmitError::new("list repetition needs a list operand"));
         }
-        let read = list_read_expr(&self.operand_borrow_expr(list)?);
+        let (handle, read) = self.list_read_past_statement(list)?;
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_count = usize::try_from(i64::max({count}, 0)).unwrap_or(0); let smelt_items = {read}; SmeltList::from(smelt_items.iter().cloned().cycle().take(smelt_items.len().saturating_mul(smelt_count)).collect::<Vec<_>>()) }}",
+            "{{ let smelt_count = usize::try_from(i64::max({count}, 0)).unwrap_or(0); {handle}let smelt_items = {read}; SmeltList::from(smelt_items.iter().cloned().cycle().take(smelt_items.len().saturating_mul(smelt_count)).collect::<Vec<_>>()) }}",
             count = self.operand_expr(count)?.delimited(),
             read = read.tight()
         )))

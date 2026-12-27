@@ -2379,8 +2379,9 @@ impl ModuleBuilder<'_> {
             })
             .and_then(|()| {
                 returned.map_or(Ok(()), |returned| {
+                    // What it returns goes into the result as it is.
                     walk.records
-                        .agree_with_parts(types, function.return_ty, returned)
+                        .agree_as_part(types, function.return_ty, returned)
                 })
             })
             .map_err(|differs| self.int32_differs(&differs, expr.span))
