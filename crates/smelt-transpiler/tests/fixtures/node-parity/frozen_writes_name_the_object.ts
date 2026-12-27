@@ -42,9 +42,11 @@ console.log(write(low, "plain", 2), "|", write(low, "extra", 2), "|", write(low,
 console.log(write(low, "level", 5), low.level, "|", write(low, "only", 1), "|", write(low, "own", 1));
 console.log(write(new Low(), "only", 1), "|", write(new Low(), "own", 1), "|", write(new Gauge(), "only", 1));
 
-const typed: Gauge = Object.freeze(new Low()) as Gauge;
+const typed: Gauge = new Low();
+Object.freeze(typed);
 const seen: Plain = typed;
-const record: Plain = Object.freeze({ plain: 2 }) as Plain;
+const record: Plain = { plain: 2 };
+Object.freeze(record);
 console.log(attempt(() => { typed.plain = 3; }), "|", attempt(() => { typed.level = 6; }), typed.level);
 console.log(attempt(() => { seen.plain = 3; }), "|", attempt(() => { record.plain = 3; }), seen.plain, record.plain);
 

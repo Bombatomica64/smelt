@@ -68,7 +68,7 @@
 use crate::structural_views::cases::{self, Method};
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::Symbol;
+use smelt_hir::{Symbol, Type};
 use smelt_mir::{Mir, MirClass, MirField};
 
 use crate::classes::{effective_class_fields, find_class};
@@ -1428,28 +1428,41 @@ pub(crate) fn redeclared_field_storage(
 }
 
 /// The roots of the class hierarchies whose runtime class name the program
-/// reads: an `instanceof`/`isinstance` test names one of their classes, or a
-/// write through an interface can be refused by a getter a subclass overrides,
-/// and the error names its class. Only those handles get [`class_name_method`].
+/// reads: an `instanceof`/`isinstance` test names one of their classes, a write
+/// through an interface can be refused by a getter a subclass overrides, or a
+/// change of an instance by its integrity level, and the error names its class. Only those handles get [`class_name_method`].
 pub(crate) fn class_name_hierarchies(mir: &Mir) -> HashSet<Symbol> {
     let mut roots = HashSet::new();
-    let statements = mir
+    let mut read = |class| roots.insert(crate::class_identity::hierarchy_root(mir, class));
+    let functions = mir
         .functions
         .iter()
-        .flat_map(|function| &function.blocks)
-        .chain(mir.closures.iter().flat_map(|closure| &closure.blocks))
-        .flat_map(|block| &block.statements);
-    for statement in statements {
-        if let smelt_mir::Statement::Assign {
-            value: smelt_mir::Rvalue::InstanceOf { class, .. },
-            ..
-        } = statement
-        {
-            roots.insert(crate::class_identity::hierarchy_root(mir, *class));
+        .map(|function| (&function.locals, &function.blocks));
+    let closures = mir
+        .closures
+        .iter()
+        .map(|closure| (&closure.locals, &closure.blocks));
+    for (locals, blocks) in functions.chain(closures) {
+        for statement in blocks.iter().flat_map(|block| &block.statements) {
+            let smelt_mir::Statement::Assign { value, .. } = statement else {
+                continue;
+            };
+            match value {
+                smelt_mir::Rvalue::InstanceOf { class, .. } => {
+                    read(*class);
+                }
+                smelt_mir::Rvalue::ObjectIntegrityGuard { object, .. } => {
+                    let held = crate::place_types::operand_ty(mir, locals, object);
+                    if let Some(&Type::Class { name, .. }) = held.and_then(|ty| mir.types.get(ty)) {
+                        read(name);
+                    }
+                }
+                _ => {}
+            }
         }
     }
     crate::class_getter_slots::for_each_refusing_hierarchy(mir, |class| {
-        roots.insert(crate::class_identity::hierarchy_root(mir, class));
+        read(class);
     });
     roots
 }

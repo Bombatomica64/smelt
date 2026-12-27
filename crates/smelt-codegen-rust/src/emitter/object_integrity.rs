@@ -150,7 +150,7 @@ impl FunctionEmitter<'_> {
             None => format!("{key:?}"),
         };
         let guard = if self.mir.types.get(object_ty) == Some(&Type::Unknown) {
-            let target = self.operand_borrow_expr(object)?;
+            let target = self.operand_expr(object)?.borrowed_value();
             format!(
                 "smelt_unknown_integrity_guard({}, {}, {key_text})",
                 target.delimited(),

@@ -575,6 +575,8 @@ pub mod markers {
     /// `__smelt_setter`: an object literal's setter in an accessor marker
     /// (`__smelt_set` is the erased Set's tag).
     pub const SMELT_SETTER: &str = "__smelt_setter";
+    /// The class that declares an inherited accessor without a setter, in its marker.
+    pub const SMELT_DECLARED_BY: &str = "__smelt_declared_by";
     /// `__smelt_new_proxy`.
     pub const SMELT_NEW_PROXY: &str = "__smelt_new_proxy";
     /// `__smelt_proxy_call`.
@@ -722,6 +724,7 @@ pub mod markers {
         SMELT_SERVERRESPONSE,
         SMELT_SET,
         SMELT_SETTER,
+        SMELT_DECLARED_BY,
         SMELT_NEW_PROXY,
         SMELT_PROXY_CALL,
         SMELT_PROXY_HANDLER,
