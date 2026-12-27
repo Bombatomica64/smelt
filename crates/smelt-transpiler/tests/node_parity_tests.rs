@@ -6274,6 +6274,13 @@ fn static_accessors_through_any() -> TestResult {
     verified_program("static_accessors_through_any", &[]).map(drop)
 }
 
+/// A type parameter answers `typeof` as its constraint does, and `null` stays where
+/// `"undefined"` is excluded.
+#[test]
+fn typeof_of_a_bounded_type_parameter() -> TestResult {
+    verified_program("typeof_of_a_bounded_type_parameter", &[]).map(drop)
+}
+
 /// `typeof` of a class seen through an interface is `"function"`, also inside an
 /// optional and a union, and neither branch of the test loses the interface.
 #[test]

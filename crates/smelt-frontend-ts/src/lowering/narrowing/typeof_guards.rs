@@ -41,12 +41,19 @@ impl ModuleBuilder<'_> {
                     _ => Some(self.ctx.krate.types.intern(Type::Union(remaining))),
                 }
             }
-            Some(Type::Optional(..)) if self.is_optional_union(resolved_ty) => {
+            Some(Type::Optional(..)) => {
                 // `undefined` and `null` answer kinds of their own, so the
                 // test removes an arm of the value and the absence it names.
-                let (union, undefined, null) =
+                let (present, undefined, null) =
                     smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, resolved_ty);
-                let remaining = self.remove_typeof_member(union, kind)?;
+                let is_union = matches!(self.ctx.krate.types.get(present), Some(Type::Union(_)));
+                let remaining = if is_union {
+                    self.remove_typeof_member(present, kind)?
+                } else if self.type_always_answers_typeof(present, kind) {
+                    return Some(resolved_ty);
+                } else {
+                    present
+                };
                 Some(smelt_hir::type_normalize::rebuild_optional(
                     &mut self.ctx.krate.types,
                     remaining,
@@ -54,18 +61,10 @@ impl ModuleBuilder<'_> {
                     null && kind != "object",
                 ))
             }
-            Some(Type::Optional(item, _)) if kind == "undefined" => Some(item),
             Some(_) if self.type_always_answers_typeof(resolved_ty, kind) => None,
             Some(_) => Some(resolved_ty),
             None => None,
         }
-    }
-
-    /// Whether `ty` is a union that may be absent.
-    fn is_optional_union(&self, ty: smelt_hir::TypeId) -> bool {
-        let types = &self.ctx.krate.types;
-        let (base, _, _) = smelt_hir::type_normalize::peel_optional(types, ty);
-        base != ty && matches!(types.get(base), Some(Type::Union(_)))
     }
 
     /// Return whether a value of HIR type `ty` can answer the JavaScript
@@ -99,11 +98,20 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether the union arm `ty` can be left out where `typeof` is not `kind`:
-    /// it can answer `kind`, and is no interface a class can be seen through,
-    /// which answers `"object"` or `"function"`.
+    /// Whether the union arm `ty` can be left out where `typeof` is not `kind`: every
+    /// value of it answers `kind`.
+    ///
+    /// A type parameter answers what its constraint does: `T extends string | number`
+    /// stays where `typeof` is not `"string"`. An interface a class can be seen through
+    /// answers `"object"` or `"function"`.
     fn type_always_answers_typeof(&self, ty: smelt_hir::TypeId, kind: &str) -> bool {
-        self.type_matches_typeof(ty, kind) && !self.may_be_a_class(ty)
+        let resolved_ty = self.type_param_constraint_or_self(ty);
+        if let Some(Type::Union(items)) = self.ctx.krate.types.get(resolved_ty) {
+            return items
+                .iter()
+                .all(|item| self.type_always_answers_typeof(*item, kind));
+        }
+        self.type_matches_typeof(resolved_ty, kind) && !self.may_be_a_class(resolved_ty)
     }
 
     /// Whether a value of `ty` can be a class: `ty` is an interface, and the program
@@ -112,6 +120,16 @@ impl ModuleBuilder<'_> {
         self.ctx.class_objects == crate::ClassObjects::MaybeSeen
             && matches!(self.ctx.krate.types.get(ty), Some(&Type::Class { name, .. })
                 if self.find_class(name).is_none() && self.find_interface(name).is_some())
+    }
+
+    /// Whether the union arm `ty` can hold a class ([`Self::may_be_a_class`]): itself, or
+    /// what the constraint of a type parameter allows.
+    fn arm_may_be_a_class(&self, ty: smelt_hir::TypeId) -> bool {
+        let resolved_ty = self.type_param_constraint_or_self(ty);
+        match self.ctx.krate.types.get(resolved_ty) {
+            Some(Type::Union(items)) => items.iter().any(|item| self.arm_may_be_a_class(*item)),
+            _ => self.may_be_a_class(resolved_ty),
+        }
     }
 
     /// The type of the local `name` where `typeof` of it is `kind`, when one of its
@@ -133,7 +151,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Union(items)) => items.clone(),
             _ => vec![present],
         };
-        if !arms.iter().any(|arm| self.may_be_a_class(*arm)) {
+        if !arms.iter().any(|arm| self.arm_may_be_a_class(*arm)) {
             return None;
         }
         let retained = arms
