@@ -379,6 +379,36 @@ impl FunctionEmitter<'_> {
                 let exception_text = self.operand_expr(exception)?;
                 Ok(exception_text.postfix(".value()"))
             }
+            Rvalue::PyExceptionClassOf { exception } => {
+                Ok(self.operand_borrow_expr(exception)?.postfix(".class()"))
+            }
+            Rvalue::PyExceptionClassNew { classes } => self.py_exception_class_expr(classes),
+            Rvalue::PyExceptionClassBelow { class, classes } => {
+                let names = self.py_class_tags_literal(classes);
+                Ok(self
+                    .operand_borrow_expr(class)?
+                    .postfix(format!(".is_below({names})")))
+            }
+            Rvalue::PyExceptionClassName { class } => Ok(self
+                .operand_borrow_expr(class)?
+                .postfix(".name().to_owned()")),
+            Rvalue::PyExceptionContext { exception } => {
+                Ok(self.operand_borrow_expr(exception)?.postfix(".context()"))
+            }
+            Rvalue::PyExceptionHandling { step, exception } => {
+                let (receiver, method) = match step {
+                    smelt_hir::PyHandlingStep::Raised => (self.operand_expr(exception)?, "raised"),
+                    smelt_hir::PyHandlingStep::Noted => (self.operand_expr(exception)?, "noted"),
+                    smelt_hir::PyHandlingStep::Starts => {
+                        (self.operand_borrow_expr(exception)?, "handling")
+                    }
+                    smelt_hir::PyHandlingStep::Ends => {
+                        (self.operand_borrow_expr(exception)?, "handled")
+                    }
+                };
+                Ok(receiver.postfix(format!(".{method}()")))
+            }
+            Rvalue::PyExceptionTraceback { .. } => Ok(RustExpr::path("SmeltPyTraceback")),
             Rvalue::PyExceptionCaughtBy {
                 exception,
                 classes,

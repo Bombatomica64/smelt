@@ -857,7 +857,7 @@ impl FunctionEmitter<'_> {
             return Ok(Some((RustExpr::chain(awaited), operand_ty)));
         }
         if let Some(&Type::Future(settled_ty)) = self.mir.types.get(operand_ty) {
-            let awaited = self.operand_expr(operand)?.postfix(".await?");
+            let awaited = self.awaited(&self.operand_expr(operand)?).postfix("?");
             return Ok(Some((awaited, settled_ty)));
         }
         if !self.holds_promise(operand_ty) {
@@ -890,7 +890,7 @@ impl FunctionEmitter<'_> {
         target: TypeId,
     ) -> Result<RustExpr, EmitError> {
         if let Some(&Type::Future(settled_ty)) = self.mir.types.get(ty) {
-            let awaited = value.clone().postfix(".await?");
+            let awaited = self.awaited(value).postfix("?");
             return self.rendered_at_type(&awaited, settled_ty, target, &self.render_scope());
         }
         if !self.holds_promise(ty) {

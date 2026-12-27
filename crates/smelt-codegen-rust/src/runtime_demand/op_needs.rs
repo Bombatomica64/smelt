@@ -491,6 +491,9 @@ impl RuntimeDemand {
                     // An idle event loop waits for the response (`SmeltIoGuard`).
                     self.add(Need::Timers);
                 }
+                if op.is_python() {
+                    self.add(Need::PyTask);
+                }
                 if op.arms_a_timer() {
                     self.add(Need::Timers);
                 }
@@ -610,6 +613,16 @@ impl RuntimeDemand {
             | Rvalue::PyExceptionTypeName { .. }
             | Rvalue::PyExceptionValue { .. } => {
                 self.add(Need::PyException);
+            }
+            Rvalue::PyExceptionContext { .. } | Rvalue::PyExceptionHandling { .. } => {
+                self.add(Need::PyExceptionContext);
+            }
+            Rvalue::PyExceptionClassOf { .. }
+            | Rvalue::PyExceptionClassNew { .. }
+            | Rvalue::PyExceptionClassBelow { .. }
+            | Rvalue::PyExceptionClassName { .. }
+            | Rvalue::PyExceptionTraceback { .. } => {
+                self.add(Need::PyExceptionClass);
             }
             Rvalue::PyExceptionCaughtBy { .. }
             | Rvalue::PyExceptionArgsNew { .. }

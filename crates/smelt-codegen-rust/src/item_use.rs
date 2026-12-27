@@ -509,6 +509,13 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::PyExceptionTypeName { .. }
             | Rvalue::PyWrite { .. }
             | Rvalue::PyExceptionValue { .. }
+            | Rvalue::PyExceptionClassOf { .. }
+            | Rvalue::PyExceptionClassNew { .. }
+            | Rvalue::PyExceptionClassBelow { .. }
+            | Rvalue::PyExceptionClassName { .. }
+            | Rvalue::PyExceptionTraceback { .. }
+            | Rvalue::PyExceptionContext { .. }
+            | Rvalue::PyExceptionHandling { .. }
             | Rvalue::PyExceptionCaughtBy { .. }
             | Rvalue::PyExceptionFromInstance { .. }
             | Rvalue::PyExceptionInstance { .. }
@@ -544,6 +551,9 @@ impl<'mir> ItemUse<'mir> {
             | AsyncOp::Catch
             | AsyncOp::Finally
             | AsyncOp::ImportModule(_)
+            | AsyncOp::PyGather
+            | AsyncOp::PyGatherSettled
+            | AsyncOp::PyRun
             | AsyncOp::WaitFor => Answer::Moves,
             // Hands over a function or a task, and gives a handle of its own.
             AsyncOp::SpawnLocal
@@ -551,6 +561,7 @@ impl<'mir> ItemUse<'mir> {
             | AsyncOp::SetTimeout
             | AsyncOp::SetInterval => Answer::Makes,
             AsyncOp::Sleep
+            | AsyncOp::PySleep
             | AsyncOp::ExitDrain
             | AsyncOp::EvaluateModule(_)
             | AsyncOp::ClearTimeout

@@ -552,8 +552,12 @@ pub enum MirClassProtocol {
         /// The builtin exception class the class's topmost program base
         /// derives from.
         builtin_base: Symbol,
+        /// The class's name after its module's.
+        shown: Symbol,
         /// MIR function reading the instance's `args`.
         args: FuncId,
+        /// MIR function reading what holds its `__context__`.
+        context: Option<FuncId>,
     },
 }
 

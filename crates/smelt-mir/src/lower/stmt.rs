@@ -476,6 +476,12 @@ impl LoweringCtx<'_> {
                 catch_body,
                 finally_body,
             } => self.lower_try_catch(*body, *catch_binding, *catch_body, *finally_body),
+            HirStmt::Managed {
+                body,
+                caught,
+                catch_body,
+                leave_body,
+            } => self.lower_managed(*body, *caught, *catch_body, *leave_body),
             HirStmt::Break => self.lower_loop_exit(LoopExit::Break),
             HirStmt::Continue => self.lower_loop_exit(LoopExit::Continue),
             HirStmt::BreakLabel(label) => self.lower_label_exit(LoopExit::Break, *label),
@@ -735,6 +741,57 @@ impl LoweringCtx<'_> {
             plan.lower_clause(self)?;
         }
 
+        self.switch_to(after);
+        Ok(())
+    }
+
+    /// Lowers the block of a Python `with`.
+    ///
+    /// The block is one [`ControlScope::Protected`] region: a throw in it goes
+    /// to `catch_body`, and every other way out runs `leave_body`, which an
+    /// early exit finds as it finds a `finally` clause. Neither of the two is
+    /// in the region, so what either throws goes to the enclosing handler.
+    fn lower_managed(
+        &mut self,
+        body_hir: smelt_hir::BlockId,
+        caught: HirLocalId,
+        catch_hir: smelt_hir::BlockId,
+        leave_hir: smelt_hir::BlockId,
+    ) -> Result<(), LowerError> {
+        let guarded = self.function.push_block(self.hir_block(body_hir)?.span);
+        let after = self.function.push_block(self.block()?.span);
+        let leave_block = self.function.push_block(self.hir_block(leave_hir)?.span);
+        let catch_block = self.function.push_block(self.hir_block(catch_hir)?.span);
+        let exception = self
+            .locals
+            .get(&caught)
+            .copied()
+            .ok_or_else(|| self.error("a `with` block binds an unknown local", None))?;
+        self.start_binding(caught, exception, self.in_loop())?;
+        self.terminate(Terminator::Goto(guarded))?;
+        self.switch_to(guarded);
+        let region = Protected {
+            handler: Some(ExceptionHandler {
+                catch_block,
+                exception_local: Some(exception),
+            }),
+            finally: Some(FinallyClause {
+                hir: leave_hir,
+                cleanup: GeneratorCleanup {
+                    block: leave_block,
+                    after,
+                },
+            }),
+        };
+        self.with_scope(ControlScope::Protected(region), |this| {
+            this.lower_block_stmts(body_hir)?;
+            this.terminate_if_open(Terminator::Goto(leave_block))
+        })?;
+        for (hir, block) in [(catch_hir, catch_block), (leave_hir, leave_block)] {
+            self.switch_to(block);
+            self.lower_block_stmts(hir)?;
+            self.terminate_if_open(Terminator::Goto(after))?;
+        }
         self.switch_to(after);
         Ok(())
     }

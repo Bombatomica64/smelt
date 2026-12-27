@@ -27,6 +27,10 @@ struct SmeltPyException {
     //~ The raised instance of a user exception class, shared with every name
     //~ bound to it.
     instance: Option<::std::rc::Rc<dyn SmeltPyExceptionObject>>,
+// @smelt:if py_exception_context
+    //~ Its `__context__`, which every name bound to it shares.
+    context: SmeltPyExceptionContext,
+// @smelt:end
 }
 
 // @smelt:if panic_route
@@ -50,6 +54,14 @@ trait SmeltPyExceptionObject: ::std::fmt::Debug {
     //~ The chain of the instance's runtime class: its own name first, then each
     //~ base up to `BaseException`.
     fn py_classes(&self) -> &'static [&'static str];
+// @smelt:if py_exception_class
+    //~ The same chain as the class it is of.
+    fn py_class(&self) -> SmeltPyExceptionClass;
+// @smelt:end
+// @smelt:if py_exception_context
+    //~ What holds the instance's `__context__`.
+    fn py_context(&self) -> SmeltPyExceptionContext;
+// @smelt:end
     //~ The instance's live `args`.
     fn py_args(&self) -> SmeltPyExceptionArgs;
     //~ `str(e)`: the class's `__str__`.
@@ -97,12 +109,12 @@ pub struct SmeltPyExceptionArg {
 impl SmeltPyException {
     //~ An instance of the class whose chain is `classes`, built from `args`.
     fn new(classes: &'static [&'static str], args: Vec<SmeltPyExceptionArg>) -> Self {
-        Self { classes, args: args.into(), instance: None }
+        Self { classes, args: args.into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*/}
     }
 
     //~ The exception a `raise` of a user exception class's instance raises.
     fn from_instance(instance: ::std::rc::Rc<dyn SmeltPyExceptionObject>) -> Self {
-        Self { classes: instance.py_classes(), args: ::std::rc::Rc::from(Vec::new()), instance: Some(instance) }
+        Self { classes: instance.py_classes(), args: ::std::rc::Rc::from(Vec::new()), /*@if py_exception_context*/context: instance.py_context(), /*@end*/instance: Some(instance) }
     }
 
     //~ The instance `downcast` finds, when it is one.
@@ -158,7 +170,7 @@ impl SmeltPyException {
     //~ is its message.
     fn from_message(text: String) -> Self {
         let repr = text.py_repr();
-        Self { classes: &[], args: vec![SmeltPyExceptionArg { text, repr }].into(), instance: None }
+        Self { classes: &[], args: vec![SmeltPyExceptionArg { text, repr }].into(), instance: None, /*@if py_exception_context*/context: SmeltPyExceptionContext::default(), /*@end*/}
     }
 
     //~ Whether an `except` clause naming `classes` catches this exception.
@@ -190,6 +202,83 @@ impl SmeltPyException {
     //~ `type(e).__name__`.
     fn type_name(&self) -> &'static str {
         smelt_py_exception_name(self.instance.as_ref().map_or(self.classes, |instance| instance.py_classes()))
+    }
+
+// @smelt:if py_exception_class
+    //~ `type(e)`. An error raised without a Python class is an `Exception`.
+    fn class(&self) -> SmeltPyExceptionClass {
+        match &self.instance {
+            Some(instance) => instance.py_class(),
+            None if self.classes.is_empty() => SmeltPyExceptionClass { classes: &["Exception", "BaseException"], shown: "" },
+            None => SmeltPyExceptionClass { classes: self.classes, shown: "" },
+        }
+    }
+// @smelt:end
+
+// @smelt:if py_exception_context
+    //~ `e.__context__`.
+    fn context(&self) -> Option<Self> {
+        self.context.0.borrow().as_ref()?.as_deref().cloned()
+    }
+
+    //~ This exception, which a `raise` raises: it says which exception was
+    //~ being handled.
+    fn raised(self) -> Self {
+        let Some(handled) = smelt_py_handled(|handled| handled.last().cloned()) else {
+            self.context.0.borrow_mut().get_or_insert_default();
+            return self;
+        };
+        self.raised_during(&handled)
+    }
+
+    //~ This exception, which the runtime may have raised: the first of its
+    //~ chain is what was raised while another was being handled, unless a
+    //~ `raise` raised it.
+    fn noted(self) -> Self {
+        let Some(handled) = smelt_py_handled(|handled| handled.last().cloned()) else { return self };
+        let chain = self.chain();
+        if !chain.iter().any(|raised| raised.is(&handled))
+            && let Some(first) = chain.into_iter().next_back().filter(|first| first.context.0.borrow().is_none())
+        {
+            first.raised_during(&handled);
+        }
+        self
+    }
+
+    //~ A handler of this exception starts.
+    fn handling(&self) { smelt_py_handled(|handled| handled.push(self.clone())); }
+
+    //~ The handler of this exception, the innermost one, ends.
+    fn handled(&self) {
+        let ended = smelt_py_handled(Vec::pop);
+        debug_assert!(ended.is_some_and(|exception| exception.is(self)), "handlers end in the order they started");
+    }
+
+    //~ This exception, raised while `handled` was being handled.
+    fn raised_during(self, handled: &Self) -> Self {
+        if !self.is(handled) {
+            //~ One `handled` was itself raised during is so no longer: a chain
+            //~ of contexts never comes back to where it starts.
+            for earlier in handled.chain() {
+                if earlier.context().is_some_and(|context| context.is(&self)) {
+                    earlier.context.0.replace(Some(None));
+                }
+            }
+            self.context.0.replace(Some(Some(Box::new(handled.clone()))));
+        }
+        self
+    }
+
+    //~ This exception and each one it says was being handled, latest first.
+    fn chain(&self) -> Vec<Self> {
+        ::std::iter::successors(Some(self.clone()), Self::context).collect()
+    }
+
+// @smelt:end
+
+    //~ `self is other`.
+    fn is(&self, other: &Self) -> bool {
+        self.object_id() == other.object_id()
     }
 
     //~ `e.args`.
@@ -358,6 +447,23 @@ impl ::std::fmt::Debug for SmeltPyException {
 
 impl ::std::error::Error for SmeltPyException {}
 
+//~ An exception equals itself only. The frontend refuses `==` where a class
+//~ that writes an `__eq__` may be behind the exception.
+impl PartialEq for SmeltPyException {
+    fn eq(&self, other: &Self) -> bool {
+        self.is(other)
+    }
+}
+
+impl Eq for SmeltPyException {}
+// @smelt:if unknown
+impl IntoSmeltUnknown for SmeltPyException {
+    fn into_smelt_unknown(self) -> SmeltUnknown { self.thrown_value() }
+    fn smelt_same_member(&self, other: &Self) -> bool { self.is(other) }
+    fn smelt_member_hash_key(&self) -> Option<u64> { Some(smelt_js_hash_one(&self.object_id())) }
+}
+// @smelt:end
+
 impl SmeltPyRepr for SmeltPyException {
     fn py_repr(&self) -> String {
         if let Some(instance) = &self.instance {
@@ -369,4 +475,80 @@ impl SmeltPyRepr for SmeltPyException {
     fn py_str(&self) -> String { self.to_string() }
 }
 
+// @smelt:item-end
+
+// @smelt:item SmeltPyExceptionClass when py_exception_class
+/// A Python exception class as a value: what `type(e)` answers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[allow(dead_code)]
+struct SmeltPyExceptionClass {
+    //~ The class's own name, then each base up to `BaseException`.
+    classes: &'static [&'static str],
+    //~ The name of a program's class after its module's; empty for a builtin.
+    shown: &'static str,
+}
+
+#[allow(dead_code)]
+impl SmeltPyExceptionClass {
+    //~ `class.__name__`.
+    fn name(self) -> &'static str {
+        smelt_py_exception_name(self.classes)
+    }
+
+    //~ `issubclass(class, classes)`.
+    fn is_below(self, classes: &[&str]) -> bool {
+        classes.iter().any(|class| self.classes.contains(class))
+    }
+}
+
+impl SmeltPyRepr for SmeltPyExceptionClass {
+    fn py_repr(&self) -> String {
+        format!("<class '{}'>", if self.shown.is_empty() { self.name() } else { self.shown })
+    }
+}
+impl ::std::fmt::Display for SmeltPyExceptionClass {
+    fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(&self.py_repr()) }
+}
+
+/// The traceback of a raised Python exception: that there is one is all the
+/// program can tell of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[allow(dead_code)]
+struct SmeltPyTraceback;
+
+impl SmeltPyRepr for SmeltPyTraceback {
+    fn py_repr(&self) -> String { "<traceback object>".to_owned() }
+}
+impl ::std::fmt::Display for SmeltPyTraceback {
+    fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str(&self.py_repr()) }
+}
+// @smelt:if unknown
+impl IntoSmeltUnknown for SmeltPyExceptionClass {
+    fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::String(self.py_repr().into()) }
+}
+impl IntoSmeltUnknown for SmeltPyTraceback {
+    fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::String(self.py_repr().into()) }
+}
+// @smelt:end
+// @smelt:item-end
+
+// @smelt:item SmeltPyExceptionContext when py_exception_context
+/// Where a Python exception keeps its `__context__`: the exception that was
+/// being handled when it was raised, if there was one. Nothing until a `raise`
+/// or a handler tells.
+#[derive(Clone, Debug, Default)]
+struct SmeltPyExceptionContext(::std::rc::Rc<::std::cell::RefCell<Option<Option<Box<SmeltPyException>>>>>);
+thread_local! {
+    /// The exceptions being handled, the innermost last.
+    //~ A generator and a coroutine keep their own part while they are suspended
+    //~ (`SmeltGenerator::try_resume`, `smelt_py_body`).
+    static SMELT_PY_HANDLED: ::std::cell::RefCell<Vec<SmeltPyException>> = const { ::std::cell::RefCell::new(Vec::new()) };
+}
+fn smelt_py_handled<T>(act: impl FnOnce(&mut Vec<SmeltPyException>) -> T) -> T { SMELT_PY_HANDLED.with(|handled| act(&mut handled.borrow_mut())) }
+// @smelt:if unknown
+//~ JavaScript has no such property.
+impl IntoSmeltUnknown for SmeltPyExceptionContext {
+    fn into_smelt_unknown(self) -> SmeltUnknown { SmeltUnknown::Undefined }
+}
+// @smelt:end
 // @smelt:item-end

@@ -459,6 +459,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/thrown.rs"),
     },
     RuntimeModule {
+        name: "py_task",
+        source: include_str!("runtime/py_task.rs"),
+    },
+    RuntimeModule {
         name: "timers",
         source: include_str!("runtime/timers.rs"),
     },

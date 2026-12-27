@@ -502,13 +502,26 @@ impl FunctionEmitter<'_> {
                 return Ok(Some((above, ArmConversion::Converted)));
             }
         }
+        // A builtin class is above all of the program's.
+        if self.is_user_exception(held)
+            && let Some(builtin) = wanted
+                .iter()
+                .position(|arm| self.is_py_exception_type(*arm))
+        {
+            return Ok(Some((Some(builtin), ArmConversion::Converted)));
+        }
         Ok(self
             .class_below_in(held, target)
             .map(|_| (None, ArmConversion::Downcast)))
     }
 
-    /// Whether `held` is a class of the program below the class `above`.
+    /// Whether `held` is a class of the program below the class `above`, one of
+    /// the program too or the builtin exception that every exception class of
+    /// it goes out as.
     fn is_class_below(&self, held: TypeId, above: TypeId) -> bool {
+        if self.is_user_exception(held) && self.is_py_exception_type(above) {
+            return true;
+        }
         let types = &self.mir.types;
         matches!(
             (types.get(held), types.get(above)),

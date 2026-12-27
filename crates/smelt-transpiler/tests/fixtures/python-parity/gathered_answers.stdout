@@ -1,0 +1,26 @@
+ok c
+bad b
+ok a
+value a
+error ValueError('b')
+value c
+ok d
+d 5
+ok 2
+ok 1
+ok 0
+['0', '1', '2']
+bad z
+bad x
+ok y
+["ValueError('x')", "'y'", "ValueError('z')"]
+bad first
+bad second
+caught first
+ok later
+[None, None]
+ok p
+ok q
+['p', 'q']
+bad m
+1 ValueError('m')

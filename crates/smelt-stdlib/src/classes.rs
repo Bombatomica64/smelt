@@ -42,6 +42,16 @@ pub enum StdlibClass {
     /// `StopIteration.value` is `Any`, so like an element of `args` the value
     /// offers only its `str` and `repr`.
     PyExceptionValue,
+    /// A Python exception class as a value (`type[BaseException]`), backed by
+    /// the generated concrete `SmeltPyExceptionClass` runtime type.
+    PyExceptionClass,
+    /// Where a Python exception keeps its `__context__`, backed by the generated
+    /// concrete `SmeltPyExceptionContext` runtime type.
+    PyExceptionContext,
+    /// The traceback of a raised Python exception (`TracebackType`), backed by
+    /// the generated concrete `SmeltPyTraceback` runtime type: the program can
+    /// hold it and pass it on, and it has no attribute.
+    PyTraceback,
     /// Python's `collections.deque[T]`, backed by the generated concrete
     /// `SmeltPyDeque<T>` runtime type (a shared `VecDeque` with an optional
     /// bound). The class's one type argument is the element type.
@@ -383,6 +393,9 @@ impl StdlibClass {
                     | Self::PyException
                     | Self::PyExceptionArgs
                     | Self::PyExceptionValue
+                    | Self::PyExceptionClass
+                    | Self::PyExceptionContext
+                    | Self::PyTraceback
                     | Self::PyDeque
                     | Self::PyCounter
                     | Self::PyDefaultDict
@@ -417,6 +430,8 @@ impl StdlibClass {
             Self::PyException | Self::PyExceptionArgs | Self::PyExceptionValue => {
                 ClassRuntime::PyException
             }
+            Self::PyExceptionContext => ClassRuntime::PyExceptionContext,
+            Self::PyExceptionClass | Self::PyTraceback => ClassRuntime::PyExceptionClass,
             Self::PyDeque | Self::PyCounter | Self::PyDefaultDict | Self::PyOrderedDict => {
                 ClassRuntime::PyCollections
             }
@@ -504,6 +519,18 @@ pub const PY_EXCEPTION_ARGS_CLASS_NAME: &str = "__SmeltPyExceptionArgs";
 /// [`StdlibClass::PyExceptionValue`]).
 pub const PY_EXCEPTION_VALUE_CLASS_NAME: &str = "__SmeltPyExceptionValue";
 
+/// Reserved synthetic class name of a Python exception class held as a value
+/// (see [`StdlibClass::PyExceptionClass`]).
+pub const PY_EXCEPTION_TYPE_CLASS_NAME: &str = "__SmeltPyExceptionClass";
+
+/// Reserved synthetic class name of what holds the `__context__` of a Python
+/// exception (see [`StdlibClass::PyExceptionContext`]).
+pub const PY_EXCEPTION_CONTEXT_CLASS_NAME: &str = "__SmeltPyExceptionContext";
+
+/// Reserved synthetic class name of the traceback of a Python exception (see
+/// [`StdlibClass::PyTraceback`]).
+pub const PY_TRACEBACK_CLASS_NAME: &str = "__SmeltPyTraceback";
+
 /// Reserved synthetic class name of a Python `collections.deque` (see
 /// [`StdlibClass::PyDeque`]).
 pub const PY_DEQUE_CLASS_NAME: &str = "__SmeltPyDeque";
@@ -590,6 +617,9 @@ pub fn typescript_stdlib_class(name: &str) -> Option<StdlibClass> {
         PY_EXCEPTION_CLASS_NAME => Some(StdlibClass::PyException),
         PY_EXCEPTION_ARGS_CLASS_NAME => Some(StdlibClass::PyExceptionArgs),
         PY_EXCEPTION_VALUE_CLASS_NAME => Some(StdlibClass::PyExceptionValue),
+        PY_EXCEPTION_TYPE_CLASS_NAME => Some(StdlibClass::PyExceptionClass),
+        PY_EXCEPTION_CONTEXT_CLASS_NAME => Some(StdlibClass::PyExceptionContext),
+        PY_TRACEBACK_CLASS_NAME => Some(StdlibClass::PyTraceback),
         PY_DEQUE_CLASS_NAME => Some(StdlibClass::PyDeque),
         PY_COUNTER_CLASS_NAME => Some(StdlibClass::PyCounter),
         PY_DEFAULT_DICT_CLASS_NAME => Some(StdlibClass::PyDefaultDict),
@@ -773,6 +803,11 @@ pub enum ClassRuntime {
     Headers,
     /// The Python exception hierarchy.
     PyException,
+    /// The exception a Python exception was raised while handling.
+    PyExceptionContext,
+    /// The values `__exit__` gets with a Python exception: its class and its
+    /// traceback.
+    PyExceptionClass,
     /// Python's `collections` containers (`deque`, `Counter`, `defaultdict`,
     /// `OrderedDict`).
     PyCollections,

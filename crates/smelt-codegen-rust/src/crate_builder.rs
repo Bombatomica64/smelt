@@ -505,7 +505,13 @@ impl<'a> CrateBuilder<'a, FreeFunctionsWritten> {
                     | MirClassProtocol::Hash { .. }
                     | MirClassProtocol::ObjectRepr { .. }
                     | MirClassProtocol::PyEnum { .. } => {}
-                    MirClassProtocol::PyException { builtin_base, args } => {
+                    MirClassProtocol::PyException {
+                        builtin_base,
+                        args,
+                        context: held,
+                        ..
+                    } => {
+                        let context_getter = held.and_then(|id| mir.function(id));
                         let getter = mir
                             .functions
                             .get(id_index(
@@ -521,7 +527,7 @@ impl<'a> CrateBuilder<'a, FreeFunctionsWritten> {
                             &impl_generics,
                             &type_args,
                             *builtin_base,
-                            getter,
+                            (getter, context_getter),
                         )?);
                     }
                     MirClassProtocol::Add { method } => {

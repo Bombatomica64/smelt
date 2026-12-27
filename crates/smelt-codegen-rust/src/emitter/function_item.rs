@@ -853,11 +853,13 @@ impl FunctionEmitter<'_> {
         if self.binding_uses.self_owned_used() {
             out.push_str(&format!("    let {SELF_OWNED_NAME} = self.clone();\n"));
         }
-        // A genuine async-method body: prime it so its synchronous prefix runs
-        // at call time (JS eager-async-prefix semantics; see `from_future_primed`).
-        out.push_str(&format!(
-            "    SmeltFuture::<{inner_ret}>::from_future_primed(Box::pin(async move {{\n"
-        ));
+        let constructor = match self.function.language {
+            smelt_hir::Language::TypeScript => {
+                format!("SmeltFuture::<{inner_ret}>::from_future_primed")
+            }
+            smelt_hir::Language::Python => format!("smelt_py_coroutine::<{inner_ret}>"),
+        };
+        out.push_str(&format!("    {constructor}(Box::pin(async move {{\n"));
         out.push_str(&body);
         out.push_str("    }))\n    }\n");
         Ok(())

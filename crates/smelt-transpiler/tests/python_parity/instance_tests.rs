@@ -99,6 +99,14 @@ fn isinstance_of_exceptions() -> TestResult {
     verify_python_parity("isinstance_of_exceptions")
 }
 
+/// Behaviour, against `CPython`: `isinstance` with a class below the one an
+/// optional holds proves a value of that class, of the program's own classes
+/// and of its exceptions.
+#[test]
+fn optional_values_of_a_class_below() -> TestResult {
+    verify_python_parity("optional_values_of_a_class_below")
+}
+
 /// Behaviour, against `CPython`: an instance of an exception class of the
 /// program passed, returned, stored and listed where an `Exception` goes keeps
 /// its class.

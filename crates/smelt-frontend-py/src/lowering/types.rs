@@ -624,6 +624,7 @@ impl ModuleBuilder<'_> {
             "Any" if !self.items.contains_key(name) => {
                 Ok(self.python_value(smelt_hir::ErasureReason::ExplicitAny, span, name))
             }
+            "TracebackType" if !self.items.contains_key(name) => Ok(self.py_traceback_type()),
             // Bare generic names without args are an error.
             "Optional" | "Union" | "List" | "Dict" | "Set" | "Tuple" | "Callable" | "Awaitable" => {
                 Err(SmeltError::unsupported(
@@ -689,6 +690,7 @@ impl ModuleBuilder<'_> {
                 };
                 Ok(self.intern_type(Type::Tuple(items)))
             }
+            "type" | "Type" if let Some(class) = self.exception_class_annotation(&sub.slice) => Ok(class),
             "Optional" => {
                 let inner = self.annotation_to_hir(&sub.slice)?;
                 Ok(smelt_hir::type_normalize::optional_of(
