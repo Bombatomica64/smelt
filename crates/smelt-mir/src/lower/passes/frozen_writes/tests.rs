@@ -26,7 +26,7 @@ fn guards(body: &str, freezes: bool) -> Vec<(PropertyChange, bool)> {
          let held: number[] = [];\n\
          function next(): number {{ return 1; }}\n\
          function make(): R {{ throw new Error(); }}\n\
-         function f(o: R, xs: number[], d: Record<string, number>, v: any, m: Map<string, number>, k: string) {{\n{body}\n}}\n\
+         function f(o: R, xs: number[], d: Record<string, number>, v: any, m: Map<string, number>, k: string, u: Uint8Array) {{\n{body}\n}}\n\
          {freezing}\n"
     );
     let mut ctx = HirCtx::new();
@@ -60,7 +60,9 @@ fn guards(body: &str, freezes: bool) -> Vec<(PropertyChange, bool)> {
 #[test]
 fn every_change_of_a_property_is_guarded_whatever_names_the_object() {
     use PropertyChange as Is;
-    let cases: &[(&str, &[Is])] = &[
+    /// Statements, and the changes among them.
+    type Case<'a> = (&'a str, &'a [Is]);
+    let cases: &[Case<'_>] = &[
         ("o.a = 1;", &[Is::Write]),
         ("make().a = next();", &[Is::Write]),
         ("o.next.next.a += 1;", &[Is::Write]),
@@ -89,6 +91,8 @@ fn every_change_of_a_property_is_guarded_whatever_names_the_object() {
         ("m.set(k, 1); m.delete(k);", &[]),
         ("const c = [...xs, 1]; const r = { ...d, b: 1 };", &[]),
         ("let n = 1; n = 2;", &[]),
+        // No level protects the elements of a typed array.
+        ("u[0] = 1; u[k.length] += 1;", &[]),
     ];
     for (body, expected) in cases {
         let found: Vec<Is> = guards(body, true)
