@@ -80,25 +80,27 @@ impl ModuleBuilder<'_> {
         Ok(Some(body.push_expr(HirExpr { kind: ExprKind::PyExceptionClassBelow { class, classes }, ty, span })))
     }
 
-    /// Refuses an `==` or an `in` that may ask two exceptions of the builtin
-    /// type whether they are equal when a class of the program writes an
-    /// `__eq__`: they are compared by which object each is.
+    /// Refuses an `==` or an `in` that may ask an exception of the builtin type
+    /// and another exception whether they are equal when a class of the program
+    /// writes an `__eq__`: they are compared by which object each is.
     fn require_equality_of_exceptions(&mut self, op: CmpOp, compared: (smelt_hir::ExprId, smelt_hir::ExprId), span: Span, body: &Body) -> Result<(), SmeltError> {
         let asks = matches!(op, CmpOp::Eq | CmpOp::NotEq | CmpOp::In | CmpOp::NotIn);
         let written = self.exception_classes.keys().filter(|class| asks && self.program_classes.equality_family(class).is_some()).min().cloned();
         let Some(class) = written else {
             return Ok(());
         };
-        let exception = self.py_exception_type();
-        if !<[_; 2]>::from(compared).into_iter().all(|side| self.holds_type(Self::expr_ty(body, side), exception)) {
+        let sides = <[_; 2]>::from(compared).map(|side| Self::expr_ty(body, side));
+        let holds_builtin = |ty: &TypeId| self.holds_part(*ty, &|part| self.is_any_exception(part));
+        let holds_any = |ty: &TypeId| self.holds_part(*ty, &|part| self.is_any_exception(part) || self.user_exception_class_of(part).is_some());
+        if !sides.iter().any(holds_builtin) || !sides.iter().all(holds_any) {
             return Ok(());
         }
         Err(SmeltError::unsupported(span, format!("`==` of two exceptions held as a builtin class cannot run the `__eq__` that '{class}' answers with")))
     }
 
-    /// Whether `part` is `ty` or a part of it.
-    fn holds_type(&self, ty: TypeId, part: TypeId) -> bool {
-        ty == part || self.ctx.krate.types.get(ty).is_some_and(|kind| kind.children().any(|child| self.holds_type(child, part)))
+    /// Whether `ty` or a part of it is one that `asked` accepts.
+    fn holds_part(&self, ty: TypeId, asked: &dyn Fn(TypeId) -> bool) -> bool {
+        asked(ty) || self.ctx.krate.types.get(ty).is_some_and(|kind| kind.children().any(|child| self.holds_part(child, asked)))
     }
 
     /// Lower `type(e) is C` and `type(e) is type(f)` where `e` and `f` are

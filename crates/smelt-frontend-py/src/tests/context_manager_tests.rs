@@ -88,10 +88,21 @@ fn a_task_is_refused_where_contexts_are_read() -> TestResult {
 
 #[test]
 fn equality_of_builtin_exceptions_with_a_written_eq_is_refused() -> TestResult {
-    let source = "class Odd(Exception):\n    def __eq__(self, other: object) -> bool:\n        return True\n\ndef same(a: Exception, b: Exception) -> bool:\n    return a == b\n";
-    let refused = refusal(source)?;
-    ensure(
-        refused.contains("cannot run the `__eq__` that 'Odd' answers with"),
-        format!("unexpected refusal: {refused}"),
-    )
+    for (one, compared) in [
+        ("Exception", "a == b"),
+        ("Odd", "a == b"),
+        ("Odd", "b != a"),
+        ("Odd | None", "a == b"),
+        ("Odd", "a in [b]"),
+    ] {
+        let source = format!(
+            "class Odd(Exception):\n    def __eq__(self, other: object) -> bool:\n        return True\n\ndef same(a: {one}, b: Exception) -> bool:\n    return {compared}\n"
+        );
+        let refused = refusal(&source)?;
+        ensure(
+            refused.contains("cannot run the `__eq__` that 'Odd' answers with"),
+            format!("unexpected refusal of {compared} at {one}: {refused}"),
+        )?;
+    }
+    Ok(())
 }

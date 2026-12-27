@@ -776,6 +776,10 @@ impl ModuleBuilder<'_> {
         if value_ty == ty {
             return Some(value);
         }
+        // One of several classes goes out by the one it holds.
+        if self.instances_fit(value_ty, ty) && self.user_exception_class_of(value_ty).is_none() {
+            return Some(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty, span }));
+        }
         self.user_exception_class_of(value_ty)?;
         Some(body.push_expr(HirExpr { kind: ExprKind::PyExceptionFromInstance { instance: value }, ty, span }))
     }
@@ -836,7 +840,7 @@ impl ModuleBuilder<'_> {
                 body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(exception) });
                 let cause_value = self.expression(cause, body)?;
                 let cause_ty = Self::expr_ty(body, cause_value);
-                if cause_ty != ty && self.user_exception_class_of(cause_ty).is_none() {
+                if cause_ty != ty && !self.instances_fit(cause_ty, ty) {
                     return Err(SmeltError::unsupported(
                         self.span(cause.range()),
                         "`raise ... from` needs an exception class, an exception instance or None",

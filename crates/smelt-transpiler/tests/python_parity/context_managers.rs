@@ -124,3 +124,21 @@ fn a_failed_assert_is_an_exception() -> TestResult {
 fn exceptions_in_unions() -> TestResult {
     verified_program("exceptions_in_unions").map(drop)
 }
+
+/// Behaviour, against `CPython`: an exception held at a class of the program is
+/// compared with one held at a builtin class by which object each is.
+#[test]
+fn exceptions_compared_across_types() -> TestResult {
+    let program = verified_program("exceptions_compared")?;
+    ensure(
+        !program.contains("SmeltUnknown"),
+        "two exceptions should be compared without an erased value",
+    )
+}
+
+/// Behaviour, against `CPython`: a value of one of several exception classes is
+/// itself where a builtin exception is declared, and in a `raise`.
+#[test]
+fn unions_of_exceptions_go_out_as_builtin_ones() -> TestResult {
+    verified_program("unions_of_exceptions").map(drop)
+}
