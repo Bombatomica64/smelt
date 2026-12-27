@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: feat/class-object-properties
+          ref: fix/view-enum-main
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -27,4 +27,20 @@ jobs:
           path: target/debug/smelt
       - run: cargo test -p smelt-codegen-rust --lib structural_view
         continue-on-error: true
-# build 15
+  base:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: c749d872c1
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-build
+          save-if: false
+      - run: cargo build --bin smelt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bin-base
+          path: target/debug/smelt
+# build 16
