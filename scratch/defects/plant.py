@@ -247,7 +247,7 @@ DEFECTS = {
  'oc-copy': (R + 'emitter/coercion/erase.rs', '        self.context.demand().has(Need::MixedEntries)\n            && matches!', '        false && self.context.demand().has(Need::MixedEntries)\n            && matches!'),
  'oc-clone': ('crates/smelt-runtime/src/runtime/structured_clone.rs', 'if let Some(copy) = self.smelt_clone_viewed(memo)? {', 'if false && let Some(copy) = self.smelt_clone_viewed(memo)? {'),
  # a try right around the read does not see it
- 'oc-try': ('crates/smelt-mir/src/lower/passes/erased_reads.rs', '(self.getters.are_stored() || self.mixes_entries)', 'self.getters.are_stored()'),
+ 'oc-try': ('crates/smelt-mir/src/lower/passes/erased_reads.rs', '(self.getters.are_stored() || self.mixes_entries)', '(self.getters.are_stored() || (self.mixes_entries && false))'),
  # a second typed view prints through its own type
  'oc-shown': (LR, 'object.smelt_field_names().is_empty().then(|| SmeltUnknown::Object(SmeltObject::smelt_live_view_of(self.id, object)))', 'None'),
 }
