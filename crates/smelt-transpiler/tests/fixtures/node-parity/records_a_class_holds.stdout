@@ -2,3 +2,6 @@
 5 true 5 true
 8 true true
 undefined false 5
+false undefined
+true undefined
+{ v: 2 } {"v":2}
