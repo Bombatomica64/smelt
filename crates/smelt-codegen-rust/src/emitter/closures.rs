@@ -1370,7 +1370,7 @@ impl FunctionEmitter<'_> {
             return Ok(());
         };
         if out.ends_with(&last.statement) {
-            out.truncate(out.len() - last.statement.len());
+            out.truncate(out.len().saturating_sub(last.statement.len()));
             out.push_str(&last.tail);
         } else {
             self.binding_uses.record_early_return();

@@ -379,9 +379,11 @@ fn without_missing_value(
             let Some(Type::Union(arms)) = mir.types.get(*ty) else {
                 return false;
             };
-            let erased_arm = |arm: &TypeId| {
-                matches!(mir.types.get(*arm), Some(Type::TypeParam { name })
-                    if !class_params.get(function).is_some_and(|own| own.contains(name)))
+            let erased_arm = |arm: &TypeId| match mir.types.get(*arm) {
+                Some(Type::TypeParam { name }) => !class_params
+                    .get(function)
+                    .is_some_and(|own| own.contains(name)),
+                kind => kind == Some(&Type::Unknown),
             };
             !crate::union_storage::union_is_concrete(mir, *ty, is_generic)
                 && !arms.iter().any(erased_arm)
@@ -432,6 +434,12 @@ impl RecordUnions {
             unions.push((name, own.iter().copied().collect(), found));
             params.insert(name, own);
         }
+        // At a function a union keeps its arms (`crate::function_arguments`).
+        let kept: HashSet<&Type> = mir
+            .function_instances
+            .iter()
+            .filter_map(|ty| mir.types.get(*ty))
+            .collect();
         let named = mir.types.all().iter().filter_map(|ty| {
             let Type::Class { name, args } = ty else {
                 return None;
@@ -449,6 +457,13 @@ impl RecordUnions {
             .filter_map(|record| Some((record.base?, &record.base_args)));
         let mut instances: HashMap<Symbol, Vec<HashMap<Symbol, TypeId>>> = HashMap::new();
         for (name, args) in named.chain(extended).chain(derived) {
+            let instance = Type::Class {
+                name,
+                args: args.clone(),
+            };
+            if kept.contains(&instance) {
+                continue;
+            }
             if let Some(own) = params.get(&name).filter(|_| !args.is_empty()) {
                 instances
                     .entry(name)

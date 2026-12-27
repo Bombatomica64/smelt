@@ -10,6 +10,13 @@
 //! is therefore the erased value, for that instance only: `Emitter<number>`
 //! beside it keeps its type.
 //!
+//! A member of such an instance that is a container, `Map<string, T>`, then holds
+//! erased values. The same container is a `Map<string, () => void>` to the rest of
+//! the program, which reads it, gives it a name and hands it to functions. Two
+//! Rust types cannot be one map, so every container of that type holds erased
+//! values, wherever the program has it ([`member_containers`]). What an operation
+//! takes out of one is converted to the function there.
+//!
 //! This is what a generic function does when a call gives it a function. The
 //! program's types say it once, before anything is planned, so the declaration,
 //! the constructor call, each member and each annotation name the same instance.
@@ -35,8 +42,8 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId, TypeInterner};
 use smelt_mir::{
-    BasicBlock, BodyOwner, LocalDecl, LocalId, LocalInit, LocalKind, Mir, MirBodyMut, Operand,
-    Place, Read, ReadMut, Rvalue, Statement,
+    BasicBlock, BodyOwner, GlobalProjection, LocalDecl, LocalId, LocalInit, LocalKind, Mir,
+    MirBodyMut, Operand, Place, Read, ReadMut, Rvalue, Statement,
 };
 
 use crate::generic_bindings::substitute_existing_type;
@@ -47,13 +54,15 @@ use crate::structural_views::record_type_params;
 /// Give every class and interface of `mir` instantiated at a type that holds a
 /// function the erased value there instead.
 pub fn settle_function_arguments(mir: &mut Mir) {
-    let held = function_arguments(mir);
+    let owners = generic_owners(mir);
+    let held = function_arguments(mir, &owners);
     if held.is_empty() {
         return;
     }
-    let owners = generic_owners(mir);
-    let members = member_reads(mir);
+    let operands = operand_reads(mir);
+    let told = instances(mir, &owners, &held);
     let erased = mir.types.intern(Type::Unknown);
+    let own_types = mir.types.all().len();
     for args in heritage_arguments_mut(mir, &owners) {
         for arg in args {
             if held.contains(arg) {
@@ -63,43 +72,138 @@ pub fn settle_function_arguments(mir: &mut Mir) {
     }
     let mut memo = HashMap::new();
     mir.map_types(|types, ty| settle_in(types, ty, (&owners, &held), &mut memo));
-    let settled: Vec<MemberRead> = members
+    let containers = member_containers(mir, told, own_types, &mut |types, ty| {
+        settle_in(types, ty, (&owners, &held), &mut memo)
+    });
+    let mut settled = HashMap::new();
+    mir.map_types(|types, ty| {
+        *settled
+            .entry(ty)
+            .or_insert_with(|| replaced(types, ty, &containers))
+    });
+    let operands: Vec<OperandRead> = operands
         .into_iter()
-        .map(|read| MemberRead {
+        .map(|read| OperandRead {
             ty: settle_in(&mut mir.types, read.ty, (&owners, &held), &mut memo),
             ..read
         })
         .collect();
     mir.types.retire(&memo);
-    read_members_first(mir, settled);
+    settle_operand_reads(mir, operands, &containers);
 }
 
-/// One member an operation reads in place: the body, the block, the statement
-/// (or the terminator, for none), the member and the type it has there.
-struct MemberRead {
+/// The instances of the records in `owners` with an argument in `held`: the
+/// program's own name for each, and the arguments it has.
+fn instances(
+    mir: &Mir,
+    owners: &HashSet<Symbol>,
+    held: &HashSet<TypeId>,
+) -> Vec<(Symbol, Vec<TypeId>)> {
+    let mut found: Vec<(Symbol, Vec<TypeId>)> = Vec::new();
+    for ty in mir.types.all().iter().cloned().chain(heritage(mir, owners)) {
+        if let Type::Class { name, args } = ty
+            && owners.contains(&name)
+            && args.iter().any(|arg| held.contains(arg))
+            && !found.contains(&(name, args.clone()))
+        {
+            found.push((name, args));
+        }
+    }
+    found
+}
+
+/// Note the instances this pass made of `told`, intern the types their members
+/// have there, and answer the type each container among them has now by the one
+/// the program knows it by.
+///
+/// `T | string` at a function is the generic enum at the erased value, and does
+/// not dissolve as it does where the program itself says `unknown`. The first
+/// `own_types` types are the program's own; `settle` is what a type becomes.
+fn member_containers(
+    mir: &mut Mir,
+    told: Vec<(Symbol, Vec<TypeId>)>,
+    own_types: usize,
+    settle: &mut dyn FnMut(&mut TypeInterner, TypeId) -> TypeId,
+) -> HashMap<TypeId, TypeId> {
+    let mut slots = HashMap::new();
+    for (name, args) in told {
+        let own = mir.types.intern(Type::Class {
+            name,
+            args: args.clone(),
+        });
+        let instance = settle(&mut mir.types, own);
+        let Some(Type::Class { args: stored, .. }) = mir.types.get(instance).cloned() else {
+            continue;
+        };
+        if usize::try_from(instance.0).is_ok_and(|index| index >= own_types)
+            && !mir.function_instances.contains(&instance)
+        {
+            mir.function_instances.push(instance);
+        }
+        let params = record_type_params(mir, name);
+        let known: HashMap<Symbol, TypeId> = params.iter().copied().zip(args).collect();
+        let held: HashMap<Symbol, TypeId> = params.into_iter().zip(stored).collect();
+        for member in member_types(mir, name) {
+            let types = &mut mir.types;
+            let program = instantiate(types, member, &known);
+            let told_ty = settle(types, program);
+            let storage = instantiate(types, member, &held);
+            let stored_ty = settle(types, storage);
+            pair_types(types, told_ty, stored_ty, &mut slots);
+        }
+    }
+    slots.retain(|told_ty, stored| {
+        matches!(
+            (mir.types.get(*told_ty), mir.types.get(*stored)),
+            (Some(Type::List(_)), Some(Type::List(_)))
+                | (Some(Type::Set(_)), Some(Type::Set(_)))
+                | (Some(Type::Dict(..)), Some(Type::Dict(..)))
+                | (Some(Type::JsMap(..)), Some(Type::JsMap(..)))
+        )
+    });
+    slots
+}
+
+/// `ty` with each parameter `given` has a type for replaced, interned.
+fn instantiate(types: &mut TypeInterner, ty: TypeId, given: &HashMap<Symbol, TypeId>) -> TypeId {
+    let Some(kind) = types.get(ty).cloned() else {
+        return ty;
+    };
+    if let Type::TypeParam { name } = &kind {
+        return given.get(name).copied().unwrap_or(ty);
+    }
+    match kind.try_map_children(|child| Some(instantiate(types, child, given))) {
+        Some(changed) if changed != kind => types.intern(changed),
+        _ => ty,
+    }
+}
+
+/// One place an operation reads as it stands: the body, the block, the statement
+/// (or the terminator, for none), the place and the type it has there.
+struct OperandRead {
     /// The body that reads it.
     owner: BodyOwner,
     /// The block of the body.
     block: usize,
     /// The statement, or `None` for the block's terminator.
     statement: Option<usize>,
-    /// The member read.
+    /// The place read.
     place: Place,
-    /// The type of the member.
+    /// Its type.
     ty: TypeId,
 }
 
-/// The members the bodies of `mir` read in place, in program order. A member
-/// only copied to a local is not one: the local has its own type already.
-fn member_reads(mir: &Mir) -> Vec<MemberRead> {
+/// The places the bodies of `mir` read in place, in program order. One only
+/// copied to a local is not among them: the local has its own type already.
+fn operand_reads(mir: &Mir) -> Vec<OperandRead> {
     let mut found = Vec::new();
     for body in mir.bodies() {
         for (block, own) in body.blocks.iter().enumerate() {
             let mut note = |statement: Option<usize>, operand: &Operand| {
-                if let Some(place @ (Place::Field { .. } | Place::Global { .. })) = operand.place()
-                    && let Some(ty) = member_ty(mir, body.locals, place)
+                if let Some(place) = operand.place()
+                    && let Some(ty) = read_ty(mir, body.locals, place)
                 {
-                    found.push(MemberRead {
+                    found.push(OperandRead {
                         owner: body.owner,
                         block,
                         statement,
@@ -132,6 +236,21 @@ fn member_reads(mir: &Mir) -> Vec<MemberRead> {
     found
 }
 
+/// The type an operation reads `place` at: that of the local, or of the member
+/// at the instance that holds it.
+fn read_ty(mir: &Mir, locals: &[LocalDecl], place: &Place) -> Option<TypeId> {
+    match place {
+        Place::Field { .. }
+        | Place::Global {
+            projection: GlobalProjection::Field(_),
+            ..
+        } => member_ty(mir, locals, place),
+        Place::Local(_) | Place::Index { .. } | Place::Global { .. } => {
+            place_ty(mir, locals, place)
+        }
+    }
+}
+
 /// The type of the member `place` names at the instance that holds it.
 fn member_ty(mir: &Mir, locals: &[LocalDecl], place: &Place) -> Option<TypeId> {
     let owner = owner_ty(mir, locals, place)?;
@@ -146,48 +265,180 @@ fn member_ty(mir: &Mir, locals: &[LocalDecl], place: &Place) -> Option<TypeId> {
     Some(substitute_existing_type(mir, declared, &given))
 }
 
-/// Read each of `members` whose slot is erased now into a temporary of the type
-/// it had, before the operation that takes it.
-fn read_members_first(mir: &mut Mir, members: Vec<MemberRead>) {
-    let changed: Vec<MemberRead> = members
-        .into_iter()
-        .filter(|read| {
-            let is_erased = |ty: TypeId| mir.types.get(ty) == Some(&Type::Unknown);
-            !is_erased(read.ty)
-                && mir
-                    .body(read.owner)
-                    .and_then(|body| member_ty(mir, body.locals, &read.place))
-                    .is_some_and(is_erased)
-        })
-        .collect();
-    // The last first: a statement put before another moves those after it.
-    for read in changed.into_iter().rev() {
-        let body = match read.owner {
-            BodyOwner::Function(id) => mir
-                .functions
-                .iter_mut()
-                .find(|function| function.id == id)
-                .map(smelt_mir::MirFunction::as_mir_body_mut),
-            BodyOwner::Closure(id) => mir
-                .closures
-                .iter_mut()
-                .find(|closure| closure.id == id)
-                .map(smelt_mir::MirClosure::as_mir_body_mut),
+/// Give each operation that reads one of `members` in place the types the member
+/// has now ([`read_member_first`], [`answer_in_place`]). `containers` are the
+/// types this pass gave another storage.
+fn settle_operand_reads(
+    mir: &mut Mir,
+    members: Vec<OperandRead>,
+    containers: &HashMap<TypeId, TypeId>,
+) {
+    // Statements put before the operation that is settled last.
+    let mut before = 0_usize;
+    let mut last = None;
+    // The last first: a statement put beside another moves those after it.
+    for read in members.into_iter().rev() {
+        let operation = (read.owner, read.block, read.statement);
+        if last != Some(operation) {
+            before = 0;
+            last = Some(operation);
+        }
+        let Some(stored) = mir
+            .body(read.owner)
+            .and_then(|body| read_ty(mir, body.locals, &read.place))
+        else {
+            continue;
         };
-        if let Some(MirBodyMut { locals, blocks, .. }) = body {
-            read_member_first(locals, blocks, &read);
+        if stored == read.ty {
+            continue;
+        }
+        let moved = OperandRead {
+            statement: read.statement.map(|at| at.saturating_add(before)),
+            ..read
+        };
+        if is_erased_value(&mir.types, stored) {
+            let moved = OperandRead {
+                ty: replaced(&mut mir.types, moved.ty, containers),
+                ..moved
+            };
+            if let Some(MirBodyMut { locals, blocks, .. }) = body_mut(mir, moved.owner)
+                && read_member_first(locals, blocks, &moved)
+            {
+                before = before.saturating_add(1);
+            }
+        } else {
+            answer_in_place(mir, &moved, stored);
         }
     }
 }
 
+/// Whether `ty` is the erased value, or a union that has it as an arm.
+fn is_erased_value(types: &TypeInterner, ty: TypeId) -> bool {
+    match types.get(ty) {
+        Some(Type::Union(arms)) => arms
+            .iter()
+            .any(|arm| types.get(*arm) == Some(&Type::Unknown)),
+        kind => kind == Some(&Type::Unknown),
+    }
+}
+
+/// Let an operation on `member`, a container of type `stored` now, answer what
+/// the container holds: `m.get(k)` on a `Map<string, F>` stored as one of erased
+/// values is an erased value, converted to the `F | undefined` of the program
+/// after it.
+fn answer_in_place(mir: &mut Mir, member: &OperandRead, stored: TypeId) {
+    let mut slots = HashMap::new();
+    pair_types(&mir.types, member.ty, stored, &mut slots);
+    let answer = mir.body(member.owner).and_then(|body| {
+        let statements = &body.blocks.get(member.block)?.statements;
+        let Statement::Assign { dest, .. } = statements.get(member.statement?)? else {
+            return None;
+        };
+        let decl = body.locals.get(usize::try_from(dest.0).ok()?)?;
+        Some((*dest, decl.ty, decl.span))
+    });
+    let Some((dest, told, span)) = answer else {
+        return;
+    };
+    let answered = replaced(&mut mir.types, told, &slots);
+    if answered == told {
+        return;
+    }
+    let (Some(at), Some(MirBodyMut { locals, blocks, .. })) =
+        (member.statement, body_mut(mir, member.owner))
+    else {
+        return;
+    };
+    let (Ok(next), Some(block)) = (u32::try_from(locals.len()), blocks.get_mut(member.block))
+    else {
+        return;
+    };
+    let value = LocalId(next);
+    locals.push(LocalDecl {
+        ty: answered,
+        kind: LocalKind::Temp,
+        span,
+        init: LocalInit::Definite,
+    });
+    if let Some(Statement::Assign { dest: written, .. }) = block.statements.get_mut(at) {
+        *written = value;
+    }
+    block.statements.insert(
+        at.saturating_add(1),
+        Statement::Assign {
+            dest,
+            value: Rvalue::Use(Operand::Copy(Place::Local(value))),
+        },
+    );
+}
+
+/// Add to `slots` each part of `told` that `stored` has another type for.
+fn pair_types(
+    types: &TypeInterner,
+    told: TypeId,
+    stored: TypeId,
+    slots: &mut HashMap<TypeId, TypeId>,
+) {
+    if told == stored || slots.insert(told, stored).is_some() {
+        return;
+    }
+    let (Some(own), Some(held)) = (types.get(told), types.get(stored)) else {
+        return;
+    };
+    // The arms of a union stand in an order of their own.
+    if matches!(own, Type::Union(_)) || std::mem::discriminant(own) != std::mem::discriminant(held)
+    {
+        return;
+    }
+    for (part, slot) in own.children().zip(held.children()) {
+        pair_types(types, part, slot, slots);
+    }
+}
+
+/// `ty` with each type in `slots` replaced, interned.
+fn replaced(types: &mut TypeInterner, ty: TypeId, slots: &HashMap<TypeId, TypeId>) -> TypeId {
+    if let Some(slot) = slots.get(&ty) {
+        return *slot;
+    }
+    let Some(kind) = types.get(ty).cloned() else {
+        return ty;
+    };
+    match kind.try_map_children(|child| Some(replaced(types, child, slots))) {
+        Some(changed) if changed != kind => types.intern(changed),
+        _ => ty,
+    }
+}
+
+/// The body `owner` of `mir`.
+fn body_mut(mir: &mut Mir, owner: BodyOwner) -> Option<MirBodyMut<'_>> {
+    match owner {
+        BodyOwner::Function(id) => mir
+            .functions
+            .iter_mut()
+            .find(|function| function.id == id)
+            .map(smelt_mir::MirFunction::as_mir_body_mut),
+        BodyOwner::Closure(id) => mir
+            .closures
+            .iter_mut()
+            .find(|closure| closure.id == id)
+            .map(smelt_mir::MirClosure::as_mir_body_mut),
+    }
+}
+
 /// Put the read of `member` into a temporary before the operation that takes it.
-fn read_member_first(locals: &mut Vec<LocalDecl>, blocks: &mut [BasicBlock], member: &MemberRead) {
+///
+/// Answers whether it did: two operands of one operation can be the same member.
+fn read_member_first(
+    locals: &mut Vec<LocalDecl>,
+    blocks: &mut [BasicBlock],
+    member: &OperandRead,
+) -> bool {
     let (Some(block), Some(span), Ok(next)) = (
         blocks.get_mut(member.block),
         locals.first().map(|decl| decl.span),
         u32::try_from(locals.len()),
     ) else {
-        return;
+        return false;
     };
     let value = LocalId(next);
     let mut taken = false;
@@ -209,9 +460,8 @@ fn read_member_first(locals: &mut Vec<LocalDecl>, blocks: &mut [BasicBlock], mem
             }
         });
     }
-    // Two operands of one operation can be the same member.
     if !taken {
-        return;
+        return false;
     }
     locals.push(LocalDecl {
         ty: member.ty,
@@ -226,6 +476,28 @@ fn read_member_first(locals: &mut Vec<LocalDecl>, blocks: &mut [BasicBlock], mem
             value: Rvalue::Use(Operand::Copy(member.place.clone())),
         },
     );
+    true
+}
+
+/// The bases in `owners` the classes and interfaces of `mir` have, as types.
+fn heritage(mir: &Mir, owners: &HashSet<Symbol>) -> Vec<Type> {
+    let classes = mir
+        .classes
+        .iter()
+        .filter_map(|class| Some((class.base?, &class.base_args)));
+    let interfaces = mir
+        .interfaces
+        .iter()
+        .flat_map(|interface| &interface.extends)
+        .map(|heritage| (heritage.parent, &heritage.args));
+    classes
+        .chain(interfaces)
+        .filter(|(name, _)| owners.contains(name))
+        .map(|(name, args)| Type::Class {
+            name,
+            args: args.clone(),
+        })
+        .collect()
 }
 
 /// The arguments each class and interface of `mir` gives a base in `owners`.
@@ -250,7 +522,7 @@ fn heritage_arguments_mut<'mir>(
 /// `mir` as [`settle_function_arguments`] leaves it: borrowed when it has no
 /// such instance.
 pub(crate) fn settled(mir: &Mir) -> Cow<'_, Mir> {
-    if function_arguments(mir).is_empty() {
+    if function_arguments(mir, &generic_owners(mir)).is_empty() {
         return Cow::Borrowed(mir);
     }
     let mut copy = mir.clone();
@@ -273,48 +545,67 @@ fn generic_owners(mir: &Mir) -> HashSet<Symbol> {
     classes.chain(interfaces).collect()
 }
 
-/// The type arguments of the program's own classes and interfaces that hold a
-/// function.
-fn function_arguments(mir: &Mir) -> HashSet<TypeId> {
-    let owners = generic_owners(mir);
+/// The type arguments of the records in `owners` that hold a function.
+fn function_arguments(mir: &Mir, owners: &HashSet<Symbol>) -> HashSet<TypeId> {
+    let mut held = HashSet::new();
     if owners.is_empty() {
-        return HashSet::new();
+        return held;
+    }
+    let mut note = |args: &[TypeId]| {
+        held.extend(args.iter().filter(|arg| holds_bare_function(mir, **arg)));
+    };
+    for parent in heritage(mir, owners) {
+        if let Type::Class { args, .. } = parent {
+            note(&args);
+        }
     }
     let mut seen = HashSet::new();
-    let bases = mir
-        .classes
-        .iter()
-        .filter(|class| class.base.is_some_and(|base| owners.contains(&base)))
-        .flat_map(|class| &class.base_args);
-    let parents = mir
-        .interfaces
-        .iter()
-        .flat_map(|interface| &interface.extends)
-        .filter(|heritage| owners.contains(&heritage.parent))
-        .flat_map(|heritage| &heritage.args);
-    let mut held: HashSet<TypeId> = bases
-        .chain(parents)
-        .copied()
-        .filter(|arg| holds_bare_function(mir, *arg))
-        .collect();
     mir.visit_types(&mut |root| {
         let mut pending = vec![root];
         while let Some(ty) = pending.pop() {
-            if !seen.insert(ty) {
-                continue;
-            }
-            let Some(kind) = mir.types.get(ty) else {
+            let Some(kind) = mir.types.get(ty).filter(|_| seen.insert(ty)) else {
                 continue;
             };
             pending.extend(kind.children());
             if let Type::Class { name, args } = kind
                 && owners.contains(name)
             {
-                held.extend(args.iter().filter(|arg| holds_bare_function(mir, **arg)));
+                note(args);
             }
         }
     });
     held
+}
+
+/// The types of the fields and the signatures of the record `name`.
+fn member_types(mir: &Mir, name: Symbol) -> Vec<TypeId> {
+    let mut found = Vec::new();
+    for class in mir.classes.iter().filter(|class| class.name == name) {
+        found.extend(class.fields.iter().map(|field| field.ty));
+        let functions = class
+            .methods
+            .iter()
+            .chain(&class.constructor)
+            .filter_map(|id| mir.function(*id));
+        for function in functions {
+            found.push(function.return_ty);
+            found.extend(
+                function
+                    .params
+                    .iter()
+                    .filter_map(|param| function.locals.get(usize::try_from(param.0).ok()?))
+                    .map(|param| param.ty),
+            );
+        }
+    }
+    for interface in mir.interfaces.iter().filter(|record| record.name == name) {
+        found.extend(interface.fields.iter().map(|field| field.ty));
+        for method in &interface.methods {
+            found.push(method.return_ty);
+            found.extend(method.params.iter().map(|param| param.ty));
+        }
+    }
+    found
 }
 
 /// `ty` with the arguments in `held` of each class in `owners` it mentions

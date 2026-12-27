@@ -1,6 +1,6 @@
 //! Type parameters given a function type.
 
-use crate::common::TestResult;
+use crate::common::{TestResult, ensure};
 use crate::verified_program;
 
 /// Rule (#706): a type parameter given a function, or a function that can be
@@ -38,4 +38,24 @@ fn what_holds_functions_is_shared() -> TestResult {
     verified_program("function_type_argument_lists", &[])?;
     verified_program("function_type_argument_objects", &[])?;
     Ok(())
+}
+
+/// Rule (#706): a container of functions that such an instance holds has one
+/// stored type wherever the program names it, and a union with the type
+/// parameter keeps its generic enum there.
+///
+/// Behaviour, against Node: a `Map`, a `Set`, a dictionary and a list given
+/// another name, or passed to a function, are the member's own, for writes on
+/// both sides; the same with `T | string` as the element.
+///
+/// Type preservation: the instance at `number` beside it holds the enum at
+/// `number`, not the carrier.
+#[test]
+fn a_container_of_functions_is_one_object() -> TestResult {
+    verified_program("function_type_argument_containers", &[])?;
+    let generated = verified_program("function_type_argument_unions", &[])?;
+    ensure(
+        generated.contains("l: SmeltList<SmeltUnion") && generated.contains("Many<f64>"),
+        format!("the union beside the function is erased:\n{generated}"),
+    )
 }
