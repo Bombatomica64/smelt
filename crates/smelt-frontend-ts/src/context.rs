@@ -108,6 +108,20 @@ pub struct MutableGlobalRef {
     pub ty: TypeId,
 }
 
+/// Whether a call of a generic may answer a closer type than the one its result
+/// is lowered to, as `Exclude<T, S>` is a `T` until both are known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CloserResults {
+    /// The declared result is one type at any call.
+    None,
+    /// Part of the declared result is open until the call.
+    Some,
+    /// So it is, and the declaration's own body types every other call: only
+    /// one with a closer result has an instance.
+    Only,
+}
+
 /// A TypeScript overload signature attached to a concrete implementation item.
 #[derive(Debug, Clone)]
 pub struct OverloadSignature {
@@ -141,6 +155,8 @@ pub struct OverloadSignature {
     /// them, with their defaults, at [`Self::bindings`]; else one parameter for
     /// each argument of the call.
     pub keeps_arity: bool,
+    /// Which calls answer a closer type than the declared result.
+    pub closer_results: CloserResults,
     /// The parameters whose default such a body leaves out, as every call it is
     /// for gives them.
     pub given: Vec<usize>,

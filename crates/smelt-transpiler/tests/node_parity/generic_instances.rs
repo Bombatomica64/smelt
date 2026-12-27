@@ -352,3 +352,34 @@ fn a_dictionary_of_callbacks_is_the_callers() -> TestResult {
         format!("a callback is wrapped in:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: what a generic function answers where its declared
+/// result is a type only at a call (`Exclude<T, S>`): the numbers left of
+/// `string | number` are added, not joined, in a tuple, a list, a record, a
+/// promise and an interface.
+///
+/// Type preservation: such a call is of an instance whose result is that type.
+///
+/// Planted defects (2026-12-27, each restored after): the closer result of the
+/// checker not taken; records not compared by their properties; a parameter only
+/// the result names not bound; an async function's result compared as the
+/// promise.
+#[test]
+fn a_result_is_as_narrow_as_the_call_makes_it() -> TestResult {
+    let program = verified_program("narrowed_results", &[])?;
+    ensure_declared(
+        &program,
+        &[
+            "first_left_at(data: SmeltList<SmeltUnion>, test: &dyn Fn(SmeltUnion) -> bool) -> Option<f64>",
+            "halves_at(data: SmeltList<SmeltUnion>, test: &dyn Fn(SmeltUnion) -> bool) -> Halves<JsString, f64>",
+            "parts_at(data: SmeltList<SmeltUnion>, test: &dyn Fn(SmeltUnion) -> bool) -> (SmeltList<JsString>, SmeltList<f64>)",
+        ],
+    )?;
+    for named in ["pub(crate) fn grouped_at_", "pub(crate) async fn later_at_"] {
+        ensure(
+            program.contains(named),
+            format!("no `{named}` in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

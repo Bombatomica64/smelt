@@ -5,7 +5,7 @@
 use super::super::checker_types::iterator_shape::returned_expression_spans;
 use super::super::support::is_implemented_overload_signature;
 use super::super::{AssertionNarrowing, ModuleBuilder, RestParam};
-use crate::{OverloadSignature, SmeltError};
+use crate::{CloserResults, OverloadSignature, SmeltError};
 use oxc::ast::ast::{BindingPattern, Declaration, Expression, Program, Statement};
 use smelt_hir::{ErasureReason, Function, FunctionOwner, FunctionType, Item, Param, Type};
 use std::collections::HashSet;
@@ -177,6 +177,7 @@ impl ModuleBuilder<'_> {
                     .collect(),
                 bindings: Vec::new(),
                 keeps_arity: false,
+                closer_results: CloserResults::None,
                 given: Vec::new(),
             })
         })();

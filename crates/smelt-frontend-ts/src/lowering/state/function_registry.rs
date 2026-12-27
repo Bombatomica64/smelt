@@ -285,7 +285,7 @@ impl FunctionRegistry {
 #[cfg(test)]
 mod tests {
     use super::FunctionRegistry;
-    use crate::OverloadSignature;
+    use crate::{CloserResults, OverloadSignature};
     use smelt_hir::TypeId;
     use std::collections::HashSet;
 
@@ -303,6 +303,7 @@ mod tests {
             param_names: Vec::new(),
             bindings: Vec::new(),
             keeps_arity: false,
+            closer_results: CloserResults::None,
             given: Vec::new(),
         }
     }

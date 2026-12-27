@@ -7,7 +7,7 @@
 
 use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
-use crate::{OverloadSignature, SmeltError};
+use crate::{CloserResults, OverloadSignature, SmeltError};
 use smelt_hir::{Absence, Type, TypeId};
 use smelt_ts_model::{Instantiation, OverloadCall, TsTypeId, TsTypeKind};
 use std::collections::HashMap;
@@ -113,7 +113,9 @@ impl ModuleBuilder<'_> {
             }
             spelled.push(ty);
         }
-        if overload.keeps_arity {
+        // No slot binds what only an open result names: the record a call returns
+        // is another struct than the declared `{ kept: S[]; left: Exclude<T, S>[] }`.
+        if overload.keeps_arity || overload.closer_results != CloserResults::None {
             self.bind_as_inferred(&overload.type_params, instance, &mut bindings);
         }
         for name in overload.type_params.iter().map(|param| param.name) {
@@ -139,12 +141,28 @@ impl ModuleBuilder<'_> {
         }
         // The declared type keeps the names its source gives it (an alias, an
         // interface), so it is preferred wherever the bindings close it.
+        // A result keeps them only where the checker's says no more:
+        // `Exclude<T, S>[]` is declared as the `T[]` it is while `T` is open,
+        // and is `number[]` where `T` is `string | number` and `S` is `string`.
         let mut types = Vec::with_capacity(slots.len());
-        for ((declared, _), checker_ty) in slots.iter().zip(spelled) {
+        for (index, ((declared, _), checker_ty)) in slots.iter().zip(spelled).enumerate() {
             let bound = self.substitute_type_params(*declared, &bindings);
             let closed = !self.type_holds_erased_part(bound)
                 && !self.mentions_type_params(bound, &overload.type_params);
-            types.push(if closed { bound } else { checker_ty? });
+            let closest = checker_ty.filter(|resolved| {
+                index >= arguments.len() && self.is_closer_type(*resolved, bound)
+            });
+            if index >= arguments.len()
+                && overload.closer_results == CloserResults::Only
+                && closest.is_none()
+            {
+                return None;
+            }
+            types.push(match closest {
+                Some(resolved) => resolved,
+                None if closed => bound,
+                None => checker_ty?,
+            });
         }
         let return_ty = types.pop()?;
         if overload.keeps_arity {
@@ -175,6 +193,60 @@ impl ModuleBuilder<'_> {
             bindings: bindings.into_iter().collect(),
             ..overload.clone()
         })
+    }
+
+    /// Whether `ty` says more of a value than `wider` does: every value of it is
+    /// one of `wider`, and not the other way round.
+    fn is_closer_type(&mut self, ty: TypeId, wider: TypeId) -> bool {
+        !self.type_holds_erased_part(ty)
+            && self.accepts_by_structure(wider, ty, &mut Vec::new())
+            && !self.accepts_by_structure(ty, wider, &mut Vec::new())
+    }
+
+    /// [`Self::type_accepts_all_of`], where one object type also accepts another
+    /// that declares the same properties at types it accepts: `{ left: T[] }`
+    /// and the `{ left: number[] }` it is at a call are two structs. A pair in
+    /// `compared` is one a recursive type came back to.
+    fn accepts_by_structure(
+        &mut self,
+        wide: TypeId,
+        narrow: TypeId,
+        compared: &mut Vec<(TypeId, TypeId)>,
+    ) -> bool {
+        if self.type_accepts_all_of(wide, narrow) || compared.contains(&(wide, narrow)) {
+            return true;
+        }
+        compared.push((wide, narrow));
+        let types = &self.ctx.krate.types;
+        match (types.get(wide).cloned(), types.get(narrow).cloned()) {
+            (Some(Type::List(wide_item)), Some(Type::List(narrow_item)))
+            | (Some(Type::Set(wide_item)), Some(Type::Set(narrow_item)))
+            | (Some(Type::Future(wide_item)), Some(Type::Future(narrow_item)))
+            | (Some(Type::Optional(wide_item, _)), Some(Type::Optional(narrow_item, _))) => {
+                self.accepts_by_structure(wide_item, narrow_item, compared)
+            }
+            (
+                Some(Type::Class { name, args }),
+                Some(Type::Class {
+                    name: narrow_name,
+                    args: narrow_args,
+                }),
+            ) if name != narrow_name => {
+                let (Some(slots), Some(held)) = (
+                    self.declared_property_types(name, args),
+                    self.declared_property_types(narrow_name, narrow_args),
+                ) else {
+                    return false;
+                };
+                slots.len() == held.len()
+                    && slots.into_iter().all(|(property, slot)| {
+                        held.iter().any(|(own, ty)| {
+                            *own == property && self.accepts_by_structure(slot, *ty, compared)
+                        })
+                    })
+            }
+            _ => false,
+        }
     }
 
     /// The parameters of `overload` a type parameter types that `arguments`

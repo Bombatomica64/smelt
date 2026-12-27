@@ -56,7 +56,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::lowering::ModuleBuilder;
-use crate::{OverloadSignature, SmeltError};
+use crate::{CloserResults, OverloadSignature, SmeltError};
 use oxc::ast::ast::{BindingPattern, Declaration as Declared, Program, Statement};
 use smelt_hir::instances::{
     Binder, CallSignature, Declaration, InstanceId, InstanceKey, Outcome, Unresolved,
@@ -175,10 +175,7 @@ impl ModuleBuilder<'_> {
         name_text: &str,
         (item, implementation): (ItemId, &Function),
     ) {
-        if implementation.type_params.is_empty()
-            || function.r#async
-            || Self::function_reads_arguments(function)
-        {
+        if implementation.type_params.is_empty() || Self::function_reads_arguments(function) {
             return;
         }
         self.declare_instances_of(function, (item, implementation));
@@ -190,18 +187,35 @@ impl ModuleBuilder<'_> {
             .filter(|param| !spelled.contains(param.name.name.as_str()))
             .map(|param| self.span(param.span.start, param.span.end))
             .collect();
-        if self.type_params_named_at_each_call(implementation, &return_only)
-            && self.holds_its_types(implementation)
-        {
+        let types_its_calls = self.type_params_named_at_each_call(implementation, &return_only)
+            && self.holds_its_types(implementation);
+        let closer_results = match (self.may_answer_closer(function), types_its_calls) {
+            (true, true) => CloserResults::Only,
+            (true, false) => CloserResults::Some,
+            (false, _) => CloserResults::None,
+        };
+        if types_its_calls && closer_results == CloserResults::None {
             return;
         }
         let Some(mut own) = self.signature_of_lowered(function, implementation) else {
             return;
         };
         own.keeps_arity = !Self::takes_instances(function);
+        own.closer_results = closer_results;
         self.ctx.generic_signatures.insert(item, own.clone());
         let requested = self.requests_of_calls(item, name_text, &[own]);
         self.waiting_instances.extend(requested);
+    }
+
+    /// Whether a call of `function` may answer a closer type than the one its
+    /// return is lowered to: part of it is only a type once its type parameters
+    /// are (`Exclude<T, S>`, which is a `T` until then).
+    fn may_answer_closer(&self, function: &oxc::ast::ast::Function<'_>) -> bool {
+        use oxc::span::GetSpan as _;
+        function.return_type.as_ref().is_some_and(|returned| {
+            let span = returned.type_annotation.span();
+            self.type_node_is_deferred(span.start, span.end)
+        })
     }
 
     /// The signature `function`, lowered as `lowered`, declares. What it erases
@@ -825,11 +839,15 @@ impl ModuleBuilder<'_> {
     /// returns: the union of both, when nothing returned is erased. `sum` of
     /// an empty `bigint[]` returns the number `0` behind a `bigint` claim, and
     /// a port says `bigint | number`.
+    ///
+    /// A generator and an async function keep their claim: what they return is
+    /// not what a call gives.
     fn return_it_keeps(&mut self, instance: &Function) -> Option<TypeId> {
-        if matches!(
+        let is_generator = matches!(
             self.ctx.krate.types.get(instance.return_ty),
             Some(Type::Generator { .. })
-        ) {
+        );
+        if is_generator || instance.is_async {
             return None;
         }
         self.type_it_keeps(instance.return_ty, instance.body?)
@@ -1006,10 +1024,25 @@ impl ModuleBuilder<'_> {
             .collect()
     }
 
-    /// The type of each value `body` gives its caller, after the type the
-    /// return `returned` claims for it: what it returns, and what a generator
+    /// The type of each value `body`, the body of `function`, gives its caller,
+    /// after the type the return of `function` claims for it: what it returns,
+    /// what the promise of an async function settles with, and what a generator
     /// yields.
-    fn given_types(&mut self, returned: TypeId, body: BodyId) -> Vec<(TypeId, TypeId)> {
+    fn given_types(&mut self, function: &Function, body: BodyId) -> Vec<(TypeId, TypeId)> {
+        let returned = function.return_ty;
+        if function.is_async
+            && let Some(&Type::Future(settled)) = self.ctx.krate.types.get(returned)
+        {
+            let produced = self.produced_types(settled, body);
+            return produced
+                .into_iter()
+                .map(|ty| match self.ctx.krate.types.get(ty) {
+                    // A promise it returns is awaited.
+                    Some(Type::Future(awaited)) => (settled, *awaited),
+                    _ => (settled, ty),
+                })
+                .collect();
+        }
         let Some(&Type::Generator {
             yield_ty,
             return_ty,
@@ -1149,7 +1182,7 @@ impl ModuleBuilder<'_> {
         };
         !is_erased
             && !self
-                .given_types(function.return_ty, body)
+                .given_types(function, body)
                 .into_iter()
                 .any(|(claim, ty)| self.puts_another_type_in_a_param(claim, ty))
             && !self
@@ -1207,7 +1240,7 @@ impl ModuleBuilder<'_> {
         }) || static_calls::body_mentions_erased(&self.ctx.krate, id, admitted);
         let kept = !erased
             && self
-                .given_types(instance.return_ty, id)
+                .given_types(instance, id)
                 .into_iter()
                 .all(|(claim, ty)| self.type_accepts_all_of(claim, ty))
             && self.stores_only_accepted(id)
