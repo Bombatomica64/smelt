@@ -2,17 +2,17 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 71270,
+      "concrete": 71180,
       "generic": 2705,
       "erased": 4283
     },
     "reads": {
-      "concrete": 5470,
+      "concrete": 5459,
       "generic": 436,
       "erased": 112
     },
     "calls": {
-      "concrete": 18563,
+      "concrete": 18537,
       "generic": 421,
       "erased": 1012
     }
@@ -6708,23 +6708,6 @@
       },
       "reads": {
         "concrete": 3,
-        "generic": 0,
-        "erased": 0
-      },
-      "calls": {
-        "concrete": 26,
-        "generic": 0,
-        "erased": 0
-      }
-    },
-    "crates/smelt-transpiler/tests/fixtures/python-modules/nested_classes_of_another_module/main.py": {
-      "values": {
-        "concrete": 90,
-        "generic": 0,
-        "erased": 0
-      },
-      "reads": {
-        "concrete": 11,
         "generic": 0,
         "erased": 0
       },
