@@ -2241,6 +2241,13 @@ impl ModuleBuilder<'_> {
                 max_tuple_len
             };
             let tuple_index = self.static_tuple_index(index, body, tuple_len, member.span)?;
+            if let Some(ty) = self.item_of_tuple_arms(access_receiver_ty, tuple_index) {
+                return Ok(body.push_expr(Expr {
+                    kind: ExprKind::Index { receiver, index },
+                    ty,
+                    span: self.span(member.span.start, member.span.end),
+                }));
+            }
             let mut indexed_tys = Vec::new();
             // A tuple arm too short for the index reads `undefined` in
             // JavaScript (`[[h], stash] | [[h]]` read at `[1]` on the second

@@ -603,6 +603,7 @@ impl ModuleBuilder<'_> {
         lower: impl FnOnce(&mut Self, Vec<TypeParamDef>) -> Result<R, SmeltError>,
     ) -> Result<R, SmeltError> {
         let defs = self.push_function_type_parameter_scope(params, signature)?;
+        self.note_promised_params(signature.params);
         let result = lower(self, defs);
         self.pop_type_parameter_scope();
         result

@@ -17,15 +17,71 @@
 //!   keyword, `Promise<..>`, an array or a function type of those. Anything
 //!   else, and a type with a part not known here, leaves the test undecided and
 //!   the type erased as before.
+//! - A type parameter leaves the test undecided only where the answer depends on
+//!   it: every `Promise<R>` extends `Promise<any>`, whatever `R` is.
 //! - A union distributes over the test. It is decided where every arm gives the
 //!   same answer.
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
-use oxc::ast::ast::{TSConditionalType, TSType};
+use oxc::ast::ast::{FormalParameters, TSConditionalType, TSType, TSTypeName, TSTypeReference};
+use oxc::ast_visit::{Visit, walk};
 use smelt_hir::{Type, TypeId};
 
+/// The bare names given as type arguments, each with the name they are given
+/// to: `Promise` and `R` in `Promise<R>`.
+#[derive(Default)]
+struct BareArguments(Vec<(String, String)>);
+
+impl BareArguments {
+    /// The name `ty` is, when it is nothing else.
+    fn bare_name<'t>(ty: &'t TSType<'_>) -> Option<&'t str> {
+        match ty {
+            TSType::TSTypeReference(reference) if reference.type_arguments.is_none() => {
+                match &reference.type_name {
+                    TSTypeName::IdentifierReference(name) => Some(name.name.as_str()),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+}
+
+impl<'a> Visit<'a> for BareArguments {
+    fn visit_ts_type_reference(&mut self, it: &TSTypeReference<'a>) {
+        if let TSTypeName::IdentifierReference(given_to) = &it.type_name
+            && let Some(arguments) = &it.type_arguments
+        {
+            let names = arguments.params.iter().filter_map(Self::bare_name);
+            self.0
+                .extend(names.map(|name| (given_to.name.to_string(), name.to_owned())));
+        }
+        walk::walk_ts_type_reference(self, it);
+    }
+}
+
 impl ModuleBuilder<'_> {
+    /// Record the type parameters that a promise in `params` gives: `R` in
+    /// `(work: () => Promise<R>)`. A promise never gives a promise, so
+    /// `Awaited<R>` is `R`.
+    pub(in crate::lowering) fn note_promised_params(&mut self, params: &FormalParameters<'_>) {
+        if self.source_declares_type("Promise") {
+            return;
+        }
+        let mut names = BareArguments::default();
+        names.visit_formal_parameters(params);
+        for (given_to, name) in names.0 {
+            if !self.names_host(&given_to, "Promise") {
+                continue;
+            }
+            let ty = self.types.param_type(&name);
+            if let Some(Type::TypeParam { name }) = ty.and_then(|ty| self.ctx.krate.types.get(ty)) {
+                self.types.set_promised_param(*name);
+            }
+        }
+    }
+
     /// The branch `conditional` takes, lowered; `None` when it is not decided
     /// here.
     pub(in crate::lowering) fn decided_conditional_type(
@@ -36,7 +92,7 @@ impl ModuleBuilder<'_> {
         let checked = self.ts_type_to_hir(&conditional.check_type);
         self.ctx.krate.erasures.truncate(records);
         let checked = checked.ok()?;
-        if self.is_open_type(checked) || self.type_holds_erased_part(checked) {
+        if self.type_holds_erased_part(checked) {
             return None;
         }
         let taken = if self.extends(checked, &conditional.extends_type)? {
@@ -67,7 +123,18 @@ impl ModuleBuilder<'_> {
     fn awaited(&mut self, ty: TypeId) -> Option<TypeId> {
         let part = self.ctx.krate.types.get(ty)?.clone();
         match &part {
+            // What a promise gives is no promise, so a type parameter in one is
+            // what `await` gives.
+            Type::Future(item)
+                if matches!(
+                    self.ctx.krate.types.get(*item),
+                    Some(Type::TypeParam { .. })
+                ) =>
+            {
+                Some(*item)
+            }
             Type::Future(item) => self.awaited(*item),
+            Type::TypeParam { name } => self.types.is_promised_param(*name).then_some(ty),
             Type::Optional(item, absence) => {
                 let item = self.awaited(*item)?;
                 let types = &mut self.ctx.krate.types;
@@ -84,14 +151,6 @@ impl ModuleBuilder<'_> {
             }
             _ => (self.is_or_is_apart(&part, false, Some("then")) == Some(false)).then_some(ty),
         }
-    }
-
-    /// Whether `ty` mentions a type parameter.
-    fn is_open_type(&self, ty: TypeId) -> bool {
-        self.ctx.krate.types.get(ty).is_none_or(|part| {
-            matches!(part, Type::TypeParam { .. })
-                || part.children().any(|child| self.is_open_type(child))
-        })
     }
 
     /// Whether TypeScript says that `checked` extends `target`.

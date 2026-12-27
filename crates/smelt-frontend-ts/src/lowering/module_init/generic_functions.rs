@@ -143,8 +143,7 @@ impl ModuleBuilder<'_> {
             let Some(entry) = queue.generics.functions.get(index) else {
                 continue;
             };
-            let (own, function, statement) =
-                (entry.function.span, entry.function, entry.statement);
+            let (own, function, statement) = (entry.function.span, entry.function, entry.statement);
             let is_due = matches!(entry.state, State::Declared)
                 && own != span
                 && !statement.span().contains_inclusive(span)
@@ -158,7 +157,9 @@ impl ModuleBuilder<'_> {
             }
             self.lower_generics_before(own, queue, module_items);
             let anchor = self.span(statement.span().start, statement.span().end);
-            let lowered = self.with_erasure_anchor(anchor, |this| this.function_declaration(function));
+            let lowered = self.with_erasure_anchor(anchor, |this| {
+                this.settled_function(function, queue.generics.program)
+            });
             self.note_lowered_function(statement, module_items);
             if let Some(entry) = queue.generics.functions.get_mut(index) {
                 entry.state = State::Started(Some(lowered));
@@ -184,9 +185,21 @@ impl ModuleBuilder<'_> {
         if let Some(lowered) = queue.generics.take(function.span) {
             return lowered;
         }
-        let lowered = self.function_declaration(function);
+        let lowered = self.settled_function(function, queue.generics.program);
         self.settle_module_instances(queue.generics.program);
         lowered
+    }
+
+    /// Lower `function` of `program`, its calls reaching the instances they ask
+    /// for.
+    fn settled_function(
+        &mut self,
+        function: &Function<'_>,
+        program: &Program<'_>,
+    ) -> Result<ItemId, SmeltError> {
+        let item = self.function_declaration(function)?;
+        self.settle_calls_of((function, item), &|name| module_function(program, name))?;
+        Ok(item)
     }
 
     /// Lower the instances asked for of the functions of `program`.

@@ -166,7 +166,11 @@ impl ModuleBuilder<'_> {
         let shadowed = own_name
             .zip(reserved)
             .map(|(own, item)| (own, self.items.insert(own.to_owned(), item)));
+        let recorded = self.ctx.krate.erasures.len();
+        let outer = self.instance_wants.replace(Vec::new());
         let lowered = self.lower_function_declaration(function, name_text, None);
+        let wants = std::mem::replace(&mut self.instance_wants, outer).unwrap_or_default();
+        self.unsettled_calls = (wants, recorded..self.ctx.krate.erasures.len());
         if let Some((own, previous)) = shadowed {
             if let Some(item) = previous {
                 self.items.insert(own.to_owned(), item);

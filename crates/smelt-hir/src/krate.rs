@@ -122,6 +122,10 @@ pub struct Crate {
     /// The instances of generic declarations; see [`crate::instances`].
     #[serde(default, skip_serializing_if = "crate::instances::Instances::is_empty")]
     pub instances: crate::instances::Instances,
+    /// The records the compiler made while it lowered a body that may not have
+    /// been kept. The program has one only where something else mentions it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tried_records: Vec<ItemId>,
 }
 
 /// How one test module's tests run, in vitest's file model.

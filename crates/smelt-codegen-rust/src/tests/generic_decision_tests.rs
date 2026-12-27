@@ -265,10 +265,8 @@ fn a_seam_erases_only_where_somebody_can_tell() {
             "f<T>(items: Set<T>): Shelf<unknown> { return new Shelf<unknown>(items); }",
             Some(UseReason::CopiedIntoArgument),
         ),
-        (
-            "f<T>(item?: T): T { return item as T; }",
-            Some(UseReason::AssertedPresent),
-        ),
+        ("f<T>(item?: T): T { return item as T; }", None),
+        ("f<T>(item: T | null): T { return item as T; }", None),
         (
             "f<T>(other: T, item?: T): T { return item === undefined ? other : item; }",
             None,

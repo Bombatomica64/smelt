@@ -10,7 +10,10 @@ use smelt_hir::{Body, ErasureReason, Literal, Type};
 
 impl ModuleBuilder<'_> {
     /// Whether `member` is the host's `Array.isArray`.
-    pub(in crate::lowering) fn names_array_test(&self, member: &StaticMemberExpression<'_>) -> bool {
+    pub(in crate::lowering) fn names_array_test(
+        &self,
+        member: &StaticMemberExpression<'_>,
+    ) -> bool {
         matches!(&member.object, Expression::Identifier(object)
             if self.names_host(object.name.as_str(), "Array"))
             && member.property.name == "isArray"

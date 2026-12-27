@@ -1695,9 +1695,14 @@ struct ModuleBuilder<'ctx> {
     /// The overloaded functions whose overloads may still get no body of their
     /// own, with their names and overloads.
     waiting_overloads: Vec<(smelt_hir::ItemId, String, Vec<crate::OverloadSignature>)>,
-    /// The instances that the body of the instance being lowered calls and that
-    /// are not settled; `None` outside of one.
+    /// The instances that the function being lowered calls and that are not
+    /// settled; `None` where nothing lowers it again once they are.
     instance_wants: Option<decls::overload_bodies::Wanted>,
+    /// Whether the body of an instance is being lowered.
+    lowers_instance: bool,
+    /// What the function declaration lowered last calls and is not settled, and
+    /// the erasures recorded for it.
+    unsettled_calls: (decls::overload_bodies::Wanted, std::ops::Range<usize>),
     /// The generic functions of this module that can have instances.
     own_generics: HashSet<smelt_hir::ItemId>,
     /// Import specifiers naming modules the manifest excluded from the crate.

@@ -70,8 +70,6 @@ pub(crate) enum UseReason {
     RebuiltFromErased,
     /// `null` is stored where the only absent value is `undefined`.
     OtherAbsence,
-    /// An absent value is asserted to be a value of the parameter.
-    AssertedPresent,
     /// The parameter is the argument list of a function that is called with, or
     /// taken as one that gives, a list of erased values: only a list of known
     /// length can be a tuple.
@@ -100,7 +98,6 @@ impl UseReason {
             Self::CopiedIntoArgument => "a container of it would be copied into an erased argument",
             Self::RebuiltFromErased => "an erased container would be copied into a container of it",
             Self::OtherAbsence => "`null` is stored where its absent value is `undefined`",
-            Self::AssertedPresent => "a value of it that may be absent is asserted present",
             Self::ArgumentList => "its argument list is given as a list of erased values",
             Self::Claimed => "a value a callback gave an erased function is claimed to be of it",
             Self::ForwardedErased => {

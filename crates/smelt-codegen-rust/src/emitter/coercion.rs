@@ -239,22 +239,14 @@ impl FunctionEmitter<'_> {
             && scope.spells(*name)
         {
             // A `T | undefined` in a slot of `T` (`return record[key]`): a
-            // present value is already at the slot's type. Only the absent one
-            // needs the instantiation's spelling of `undefined`, which the
-            // parameter's conversion trait answers: `NaN` for a number,
-            // `"undefined"` for a string, a thrown `TypeError` for an object.
-            if matches!(
-                self.mir.types.get(source_ty),
-                Some(Type::Optional(inner, smelt_hir::Absence::Undefined)) if *inner == target
-            ) {
-                let parameter = crate::names::type_param(self.symbol_name(*name)?);
-                let absent = self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "<{parameter} as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Undefined)"
-                    ),
+            // present value is already at the slot's type.
+            if let Some(&Type::Optional(inner, absence)) = self.mir.types.get(source_ty)
+                && inner == target
+            {
+                let absent = self.absence_of_type_param(*name, absence)?;
+                return Ok(
+                    operand_expr.postfix(format!(".unwrap_or_else(|| {})", absent.delimited()))
                 );
-                return Ok(operand_expr.postfix(format!(".unwrap_or_else(|| {absent})")));
             }
             return self.rendered_at_type(&operand_expr, source_ty, target, scope);
         }

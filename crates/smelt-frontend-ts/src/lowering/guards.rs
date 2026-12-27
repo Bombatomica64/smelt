@@ -1289,7 +1289,7 @@ impl ModuleBuilder<'_> {
         // the body of an instance the type is one of the two, and an array is
         // no promise. What the function returns keeps both
         // (`decls/overload_bodies.rs`).
-        if self.instance_wants.is_some()
+        if self.lowers_instance
             && let Expression::ArrayExpression(_) = peel(expression, Wrappers::Parens)
             && matches!(self.ctx.krate.types.get(target), Some(Type::Future(_)))
             && let Some(awaited) = self.awaited_tuple(target)

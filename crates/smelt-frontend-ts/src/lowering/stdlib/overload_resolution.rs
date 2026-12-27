@@ -8,7 +8,7 @@
 use crate::lowering::ModuleBuilder;
 use crate::lowering::erasure::NotNewErasure;
 use crate::{OverloadSignature, SmeltError};
-use smelt_hir::{Type, TypeId};
+use smelt_hir::{Absence, Type, TypeId};
 use smelt_ts_model::{Instantiation, OverloadCall, TsTypeId, TsTypeKind};
 use std::collections::HashMap;
 
@@ -94,7 +94,22 @@ impl ModuleBuilder<'_> {
                 Some(*declared)
             };
             if let Some(ty) = ty {
-                self.collect_instance_bindings(*declared, ty, &mut bindings);
+                // The `undefined` of a parameter a call may leave out is the
+                // parameter's, not its type's: `T` is `string` in `value?: T |
+                // ((i: number) => T)` given a string.
+                let may_be_left_out = index < arguments.len()
+                    && overload
+                        .required_params
+                        .is_some_and(|required| index >= required)
+                    && !matches!(
+                        self.ctx.krate.types.get(*declared),
+                        Some(Type::Optional(..))
+                    );
+                let given = match self.ctx.krate.types.get(ty) {
+                    Some(Type::Optional(given, Absence::Undefined)) if may_be_left_out => *given,
+                    _ => ty,
+                };
+                self.collect_instance_bindings(*declared, given, &mut bindings);
             }
             spelled.push(ty);
         }

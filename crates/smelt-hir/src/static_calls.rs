@@ -92,8 +92,8 @@ use std::collections::HashMap;
 use crate::instances::{InstanceKey, Outcome};
 use crate::type_tests;
 use crate::{
-    AsyncOp, BinOp, Block, BlockId, Body, BodyId, CaptureMode, ClosureCapture, ClosureExpr, Crate, Expr,
-    ExprId, ExprKind, FileId, FunctionLength, FunctionType, Item, ItemId, Language, Literal,
+    AsyncOp, BinOp, Block, BlockId, Body, BodyId, CaptureMode, ClosureCapture, ClosureExpr, Crate,
+    Expr, ExprId, ExprKind, FileId, FunctionLength, FunctionType, Item, ItemId, Language, Literal,
     LocalDecl, LocalId, MutableGlobalInit, Param, Pattern, Span, Stmt, Symbol, Type, TypeArgument,
     TypeArgumentValue, TypeArguments, TypeId, UnresolvedTypeArgument,
 };

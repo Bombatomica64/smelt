@@ -6,8 +6,8 @@
 //! An importer therefore never looks a name up: two modules exporting the same
 //! name are two keys.
 
-use super::super::support::const_literal_from_item;
 use super::super::ModuleBuilder;
+use super::super::support::const_literal_from_item;
 use crate::context::{ModuleKey, QualifiedExport};
 use crate::lowering::scoped_references::statement_name_uses;
 use crate::lowering::support::source_spelling;

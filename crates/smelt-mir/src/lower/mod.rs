@@ -51,6 +51,8 @@ mod scope;
 mod stmt;
 /// Lowering of the operations the op table transcribes.
 mod transcribe;
+/// The records of bodies that were lowered and not kept.
+mod tried_records;
 /// Locals that can change while one expression is evaluated.
 mod volatile_locals;
 
@@ -454,6 +456,7 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         return Err(errors);
     }
     mir.functions = slots.finish()?;
+    tried_records::drop_unmentioned(krate, &mut mir);
     run_finalization_passes(&mut mir, &mut facts).map_err(|error| vec![error])?;
     mir.presence_fields = crate::presence::observed_fields(&mir);
     mir.json_extras_records = crate::json_extras::extras_records(&mir);
