@@ -193,6 +193,33 @@ impl Mir {
         self.classes.get(*self.lookups().names.classes.get(&name)?)
     }
 
+    /// The dictionary that holds the properties an index signature of the class or
+    /// interface `name`, its own or an inherited one, describes.
+    #[must_use]
+    pub fn index_dictionary(&self, name: Symbol) -> Option<smelt_hir::TypeId> {
+        let of = |fields: &[crate::MirField]| {
+            fields
+                .iter()
+                .find(|field| self.is_index_store(field))
+                .map(|field| field.ty)
+        };
+        if self.class_named(name).is_some() {
+            return self
+                .class_mro(name)
+                .into_iter()
+                .find_map(|class| of(&self.class_named(class)?.fields));
+        }
+        self.interface_named(name)
+            .and_then(|interface| of(&interface.fields))
+    }
+
+    /// Whether `field` is the hidden one that holds the properties an index
+    /// signature describes ([`Self::index_dictionary`]).
+    #[must_use]
+    pub fn is_index_store(&self, field: &crate::MirField) -> bool {
+        self.symbols.get(field.name) == Some(smelt_hir::CLASS_INDEX_STORE_FIELD)
+    }
+
     /// The method resolution order of class `name`: itself, then its program
     /// ancestors in C3 order (`smelt_hir::mro`), which is its base chain under
     /// single inheritance. A class absent from the program answers itself.

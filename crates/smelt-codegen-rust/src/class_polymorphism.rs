@@ -124,11 +124,7 @@ fn program_base<'mir>(mir: &'mir Mir, class: &MirClass) -> Option<&'mir MirClass
 ///   through a checked downcast and writes it through an upcast
 ///   ([`redeclared_field_storage`], `emitter::redeclared_field`).
 pub(crate) fn polymorphic_classes(mir: &Mir, references: &HashSet<Symbol>) -> HashSet<Symbol> {
-    let eligible = |class: &MirClass| {
-        is_instance_class(class)
-            && references.contains(&class.name)
-            && !crate::classify::class_has_index_store(mir, class.name)
-    };
+    let eligible = |class: &MirClass| is_instance_class(class) && references.contains(&class.name);
     let mut polymorphic = HashSet::new();
     for class in &mir.classes {
         if !eligible(class) {

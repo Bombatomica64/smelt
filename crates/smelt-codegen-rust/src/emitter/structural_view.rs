@@ -90,7 +90,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<crate::structural_views::AccessorNames, EmitError> {
         let shape = crate::structural_views::is_viewable_shape(self.mir, owner)
             .ok_or_else(|| EmitError::new("a view target is not an object shape"))?;
-        let fields = crate::classes::effective_interface_fields(self.mir, shape);
+        let fields = crate::structural_views::viewed_properties(self.mir, shape);
         crate::structural_views::accessor_names(self.mir, self.context, owner, &fields)
             .remove(&field)
             .ok_or_else(|| EmitError::new("a view target does not declare the property read"))
@@ -946,7 +946,7 @@ impl FunctionEmitter<'_> {
                 crate::structural_views::view_source_fields(self.mir, *from).unwrap_or_default();
             let declared = crate::structural_views::is_viewable_shape(self.mir, *to)
                 .map_or_default(|shape| {
-                    crate::classes::effective_interface_fields(self.mir, shape)
+                    crate::structural_views::viewed_properties(self.mir, shape)
                 });
             if declared
                 .iter()

@@ -3,6 +3,7 @@
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
+use crate::lowering::decls::types_iface::StructuralMembers;
 use crate::lowering::js_text::{has_lone_surrogate, js_str_text};
 use oxc::ast::ast::{TSSignature, TSType, TSTypeName};
 use smelt_hir::{ErasureReason, FunctionType, Type};
@@ -284,6 +285,18 @@ impl ModuleBuilder<'_> {
         let fields = self.type_literal_fields(literal)?;
         if let Some(record_ty) = self.anonymous_record_literal_type(literal, &fields) {
             return Ok(record_ty);
+        }
+        if Self::is_record_literal(&literal.members)
+            && fields.len()
+                == literal
+                    .members
+                    .iter()
+                    .filter(|member| !matches!(member, TSSignature::TSIndexSignature(_)))
+                    .count()
+        {
+            let mut members = StructuralMembers::default();
+            self.lower_structural_members(&literal.members, &mut members)?;
+            return Ok(self.mint_structural_record(members));
         }
         let mut key_ty = self.ctx.krate.types.intern(Type::String);
         let mut member_tys = Vec::new();

@@ -343,6 +343,9 @@ impl ModuleBuilder<'_> {
                 slot.optional &= field.optional;
             }
         }
+        if let Some(index) = interface.index {
+            members.index = Some(self.substitute_type_params(index, &substitutions));
+        }
         for method in self.substituted_methods(&interface.methods, &substitutions) {
             if kept.contains(&method.name)
                 && !members

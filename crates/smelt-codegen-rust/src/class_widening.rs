@@ -129,7 +129,6 @@ fn mentions_unknown(mir: &Mir, ty: TypeId, seen: &mut HashSet<TypeId>) -> bool {
 /// whose parameters are all elided has one handle type for every
 /// instantiation).
 fn widenable(
-    mir: &Mir,
     references: &HashSet<Symbol>,
     elision: &crate::generic_elision::TypeParamElision,
     class: &MirClass,
@@ -139,7 +138,6 @@ fn widenable(
             .retain_carried(class.name, class.type_params.iter().collect())
             .is_empty()
         && references.contains(&class.name)
-        && !crate::classify::class_has_index_store(mir, class.name)
 }
 
 /// The generic classes whose instances may be seen at other type arguments
@@ -166,7 +164,7 @@ pub(crate) fn widened_classes(
         let Some(class) = find_class(mir, *name) else {
             continue;
         };
-        if !widenable(mir, references, elision, class) {
+        if !widenable(references, elision, class) {
             continue;
         }
         let mut seen = HashSet::new();
@@ -186,7 +184,7 @@ pub(crate) fn widened_classes(
         else {
             continue;
         };
-        if widenable(mir, references, elision, base) && widened.insert(base.name) {
+        if widenable(references, elision, base) && widened.insert(base.name) {
             pending.push(base.name);
         }
     }

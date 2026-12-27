@@ -950,6 +950,8 @@ impl ModuleBuilder<'_> {
         } else {
             self.erased_receiver(&member.object, receiver, body)
         };
+        let field = self.intern_source_name(member.property.name.as_str());
+        let receiver = self.keyed_receiver(receiver, Some(field), body)?;
         let receiver_ty = Self::expr_ty(body, receiver);
         let optional_access = member.optional
             || matches!(
@@ -957,7 +959,6 @@ impl ModuleBuilder<'_> {
                 Some(Type::Optional(..))
             );
         let access_receiver_ty = self.optional_receiver_inner_type(receiver_ty);
-        let field = self.intern_source_name(member.property.name.as_str());
         // The text-codec and `Blob`/`File` data properties. Placed AFTER the
         // receiver is lowered, and reusing that receiver, because `length`,
         // `size`, `type` and `name` are members of almost every value: a
@@ -2102,6 +2103,7 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.static_computed_member_read(member, receiver, body)? {
             return Ok(expr);
         }
+        let receiver = self.keyed_receiver(receiver, None, body)?;
         let index = self.expression(&member.expression, body)?;
         let receiver_ty = Self::expr_ty(body, receiver);
         let optional_access = member.optional
@@ -2360,6 +2362,9 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let field = self.intern_symbol_key(&name);
+        if self.keyed_receiver(receiver, Some(field), body)? != receiver {
+            return Ok(None);
+        }
         let access_receiver_ty = self.optional_receiver_inner_type(receiver_ty);
         let Ok(field_ty) = self.class_field_type(access_receiver_ty, field) else {
             return Ok(None);

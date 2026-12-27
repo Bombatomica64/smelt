@@ -203,8 +203,8 @@ pub(crate) const OWN_ERASURE_METHOD: &str = "__smelt_own_into_smelt_unknown";
 
 /// The object shape named `name`, when it is one a view can stand for or
 /// over: an `interface` or object type literal that is not a
-/// class, not a callable object and has no index-signature store, nor, when it is
-/// generic, an accessor-backed property.
+/// class nor a callable object and, when it is generic, has no accessor-backed
+/// property.
 ///
 /// Those `emitter::live_view` makes live records, for the same reasons: each of the
 /// excluded kinds has storage or an erased form the shared cell does not spell. A
@@ -218,9 +218,18 @@ pub(crate) fn is_viewable_shape(mir: &Mir, name: Symbol) -> Option<&MirInterface
     (crate::classes::find_class(mir, name).is_none()
         && !crate::classify::is_callable_shape(mir, interface)
         && (interface.type_params.is_empty()
-            || !crate::classify::has_accessor_fields(mir, interface))
-        && !crate::classify::class_has_index_store(mir, name))
+            || !crate::classify::has_accessor_fields(mir, interface)))
     .then_some(interface)
+}
+
+/// The properties `shape` declares, which a view of it answers.
+///
+/// What its index signature describes is none of them: those keys are asked of the
+/// object itself, which the dictionary view that reads them is a view of.
+pub(crate) fn viewed_properties(mir: &Mir, shape: &MirInterface) -> Vec<MirField> {
+    let mut fields = crate::classes::effective_interface_fields(mir, shape);
+    fields.retain(|field| field.visibility.is_own_property());
+    fields
 }
 
 /// Whether a value of shape `source` can be viewed as shape `target` in
@@ -326,8 +335,7 @@ fn record_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option<ViewInst
         return None;
     }
     let source_fields = view_source_fields(mir, source)?;
-    let target_fields =
-        crate::classes::effective_interface_fields(mir, is_viewable_shape(mir, target)?);
+    let target_fields = viewed_properties(mir, is_viewable_shape(mir, target)?);
     let params = record_type_params(mir, target);
     let mut answers: HashMap<Symbol, Code> = HashMap::new();
     let pairs: Vec<(MirField, Option<TypeId>)> = target_fields
@@ -461,7 +469,7 @@ pub(crate) fn presence_of_sources(mir: &Mir) -> Vec<(Symbol, Symbol)> {
             let Some(shape) = is_viewable_shape(mir, *source) else {
                 continue;
             };
-            for field in crate::classes::effective_interface_fields(mir, shape) {
+            for field in viewed_properties(mir, shape) {
                 let optional = field.optional
                     && matches!(
                         mir.types.get(field.ty),
@@ -497,7 +505,7 @@ pub(crate) fn view_source_fields(mir: &Mir, name: Symbol) -> Option<Vec<MirField
         // A getter an object literal gives is no value to lend.
         let stored =
             |field: &MirField| !crate::accessor_prelude::is_accessor_field(mir, name, field.name);
-        let mut fields = crate::classes::effective_interface_fields(mir, shape);
+        let mut fields = viewed_properties(mir, shape);
         fields.retain(stored);
         return Some(fields);
     }
@@ -539,8 +547,7 @@ pub(crate) fn view_source_fields(mir: &Mir, name: Symbol) -> Option<Vec<MirField
 ///   the hierarchy implements the target's trait, and the conversion goes
 ///   through the cell trait's `smelt_as_<Target>` method. A subclass's cell
 ///   is `RefCell<SubInner>`, which dereferences to its base's fields;
-/// - no index-signature store or call signature (the same storage reasons as
-///   [`is_viewable_shape`]).
+/// - no call signature (the same storage reason as [`is_viewable_shape`]).
 ///
 /// The statics frame of a class a function evaluates per call qualifies too:
 /// it is the class value, and its cell holds the statics a view shares.
@@ -551,10 +558,7 @@ pub(crate) fn is_viewable_class(mir: &Mir, name: Symbol) -> Option<&smelt_mir::M
         .iter()
         .find(|interface| interface.name == name)
         .is_some_and(|interface| crate::classify::is_callable_shape(mir, interface));
-    (class.type_params.is_empty()
-        && !callable
-        && !crate::classify::class_has_index_store(mir, name))
-    .then_some(class)
+    (class.type_params.is_empty() && !callable).then_some(class)
 }
 
 /// The subclass relation of a program's classes, indexed once so the
@@ -619,23 +623,20 @@ fn lends_as_base(mir: &Mir, cell: Symbol, base: Symbol, target: Symbol) -> bool 
     ) else {
         return false;
     };
-    crate::classes::effective_interface_fields(mir, target_shape)
-        .iter()
-        .all(|wanted| {
-            let at = |fields: &[MirField]| {
-                fields
-                    .iter()
-                    .find(|field| field.name == wanted.name)
-                    .map(|field| field.ty)
-            };
-            if at(&base_fields).is_none() {
-                code::answers_beside_base(mir, (cell, target), wanted, at(&cell_fields))
-            } else {
-                at(&cell_fields) == at(&base_fields)
-            }
-        })
-        && record_instance(mir, cell, target).map(|found| found.args)
-            == record_instance(mir, base, target).map(|found| found.args)
+    viewed_properties(mir, target_shape).iter().all(|wanted| {
+        let at = |fields: &[MirField]| {
+            fields
+                .iter()
+                .find(|field| field.name == wanted.name)
+                .map(|field| field.ty)
+        };
+        if at(&base_fields).is_none() {
+            code::answers_beside_base(mir, (cell, target), wanted, at(&cell_fields))
+        } else {
+            at(&cell_fields) == at(&base_fields)
+        }
+    }) && record_instance(mir, cell, target).map(|found| found.args)
+        == record_instance(mir, base, target).map(|found| found.args)
 }
 
 /// Whether the `f64` named `number` is one of the integer type's: `-0`, `NaN`,
@@ -776,7 +777,7 @@ pub(crate) fn static_side_shares(mir: &Mir, class: Symbol, target: Symbol) -> bo
         return false;
     };
     let held = static_side_fields(mir, class);
-    let wanted = crate::classes::effective_interface_fields(mir, shape);
+    let wanted = viewed_properties(mir, shape);
     let properties = wanted
         .iter()
         .map(|field| (held.get(&field.name).copied(), field.ty));
@@ -1202,7 +1203,7 @@ impl StructuralViews {
             converted_fields.extend(
                 shape
                     .into_iter()
-                    .flat_map(|found| crate::classes::effective_interface_fields(mir, found))
+                    .flat_map(|found| viewed_properties(mir, found))
                     .map(|field| (*target, field.name)),
             );
         }
@@ -1222,7 +1223,7 @@ impl StructuralViews {
             let Some(shape) = is_viewable_shape(mir, *target) else {
                 continue;
             };
-            for wanted in crate::classes::effective_interface_fields(mir, shape) {
+            for wanted in viewed_properties(mir, shape) {
                 if crate::accessor_prelude::is_accessor_field(mir, *target, wanted.name) {
                     computed_fields.insert((*target, wanted.name), true);
                     converted_fields.insert((*target, wanted.name));
@@ -1508,6 +1509,7 @@ pub(crate) fn accessor_names(
     let named = |prefix: &str| -> HashMap<Symbol, AccessorNames> {
         fields
             .iter()
+            .filter(|field| field.visibility.is_own_property())
             .map(|field| {
                 let ident = plain(field);
                 let bare = ident.strip_prefix("r#").unwrap_or(&ident);

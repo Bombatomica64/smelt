@@ -705,6 +705,7 @@ impl ModuleBuilder<'_> {
         let receiver = self.inspected_value(body, receiver);
         let mut key = self.expression(key_expr, body)?;
         let receiver = self.present_in_receiver(receiver, span, body);
+        let receiver = self.keyed_receiver(receiver, None, body)?;
         let receiver_ty = Self::expr_ty(body, receiver);
         // An iterator result's own properties are fixed by the protocol, so a
         // literal key is answered without erasing the typed result.
@@ -1066,6 +1067,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let dict = self.expression(object, body)?;
+        let dict = self.keyed_receiver(dict, None, body)?;
         let key = match key {
             DeletedKey::Computed(expression) => self.expression(expression, body)?,
             DeletedKey::Named(property) => {

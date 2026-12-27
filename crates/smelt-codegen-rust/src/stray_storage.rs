@@ -285,6 +285,7 @@ impl StrayPlan {
             }
         }
         plan.find_in_dictionaries(mir, views);
+        plan.find_in_open_records(mir);
         for (record, absent) in crate::absent_properties::kept_absences(mir) {
             plan.stored
                 .extend(absent.into_iter().map(|field| (record.0, field.0)));
@@ -374,7 +375,7 @@ impl StrayPlan {
                 ))
             })
             .collect();
-        for own in crate::classes::effective_interface_fields(mir, shape) {
+        for own in structural_views::viewed_properties(mir, shape) {
             if !written.contains(&(target, own.name)) {
                 continue;
             }
@@ -428,6 +429,21 @@ impl StrayPlan {
             }
             self.stored
                 .extend(sources.into_iter().map(|source| (source.0, own.name.0)));
+        }
+    }
+
+    /// Add the named properties of every record with an index signature: a
+    /// key the program computes may be the name of one, and is written and
+    /// deleted at the type the signature states.
+    fn find_in_open_records(&mut self, mir: &Mir) {
+        for record in crate::classify::open_records(mir) {
+            let named = crate::classify::record_fields(mir, record);
+            self.stored.extend(
+                named
+                    .iter()
+                    .filter(|field| field.visibility.is_own_property())
+                    .map(|field| (record.0, field.name.0)),
+            );
         }
     }
 

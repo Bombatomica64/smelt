@@ -685,6 +685,7 @@ impl ModuleBuilder<'_> {
             extends: Vec::new(),
             fields,
             methods: Vec::new(),
+            index: None,
             decode_facts: Vec::new(),
         });
         self.interfaces.register_lowered(

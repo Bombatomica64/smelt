@@ -510,6 +510,7 @@ mod tests {
             extends: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
+            index: None,
             decode_facts: Vec::new(),
         }
     }

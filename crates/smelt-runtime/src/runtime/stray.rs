@@ -140,6 +140,9 @@ fn smelt_stray_clear(address: usize, key: &str) {
             let name = shape.deleted.remove(position);
             shape.order.retain(|other| *other != name);
             shape.order.push(name);
+        } else if !shape.order.iter().any(|name| name.as_js_str() == key) {
+            //~ One that was absent is new too.
+            shape.order.push(JsString::from(key));
         }
         shape.extras.iter().position(|(name, _)| name.as_js_str() == key).map(|position| shape.extras.remove(position))
     });

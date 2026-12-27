@@ -141,6 +141,8 @@ pub(crate) fn emit_structured_clone_support(
         text.push('\n');
         text.push_str(&record_impl_text(mir, context, *symbol, record)?);
     }
+    // One impl for each enum, however many instances of it are copied.
+    let mut copied = HashSet::new();
     for index in 0..mir.types.all().len() {
         let ty = TypeId(crate::error::compact_index(
             index,
@@ -149,15 +151,37 @@ pub(crate) fn emit_structured_clone_support(
         let Some(members) = emitter.concrete_union_members(ty) else {
             continue;
         };
-        if context.union_instance(mir, ty).is_some() {
-            continue;
-        }
         let arity = members.len();
         if !emitter.structured_cloneable_in(ty, &records, &mut HashSet::new())? {
             continue;
         }
+        let declared = context
+            .union_instance(mir, ty)
+            .map_or(ty, |instance| instance.generic);
+        if !copied.insert(declared) {
+            continue;
+        }
+        let params = emitter.union_type_params(declared)?;
+        let item = FunctionEmitter::for_generated_item(
+            mir,
+            context,
+            function,
+            params.iter().copied().collect(),
+        )?;
+        let bounds = params
+            .into_iter()
+            .map(|param| {
+                let ident = crate::names::type_param(item.symbol_name(param)?);
+                Ok(format!("{ident}: SmeltStructuredClone"))
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?;
         text.push('\n');
-        text.push_str(&union_impl_text(&context.union_name(mir, ty), arity));
+        text.push_str(&union_impl_text(
+            &item.union_impl_generics(declared)?,
+            item.union_declared_type(declared)?.as_ref(),
+            &bounds,
+            arity,
+        ));
     }
     Ok(text)
 }
@@ -270,9 +294,14 @@ fn record_impl_text(
     Ok(text)
 }
 
-/// `impl SmeltStructuredClone` for one concrete union enum: each member is
-/// copied as itself.
-fn union_impl_text(name: &str, arity: usize) -> String {
+/// `impl SmeltStructuredClone` for the concrete union enum `name`, generic as
+/// `generics` says where `bounds` hold: each member is copied as itself.
+fn union_impl_text(generics: &str, name: &str, bounds: &[String], arity: usize) -> String {
+    let held = if bounds.is_empty() {
+        String::new()
+    } else {
+        format!(" where {}", bounds.join(", "))
+    };
     let mut arms = String::new();
     for index in 0..arity {
         arms.push_str(&format!(
@@ -280,7 +309,7 @@ fn union_impl_text(name: &str, arity: usize) -> String {
         ));
     }
     format!(
-        "impl SmeltStructuredClone for {name} {{\n    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> {{\n        Ok(match self {{\n{arms}        }})\n    }}\n}}\n"
+        "impl{generics} SmeltStructuredClone for {name}{held} {{\n    fn smelt_clone_in(&self, memo: &mut SmeltCloneMemo) -> Result<Self, SmeltDataCloneError> {{\n        Ok(match self {{\n{arms}        }})\n    }}\n}}\n"
     )
 }
 

@@ -1,0 +1,100 @@
+-- What a read of a named property finds in an object whose type has an index signature beside its names
+-- (`{ [key: string]: number | string; count: number }`): `keep_open` and `store_open` in
+-- crates/smelt-mir/src/stray_properties.rs, `find_in_open_records` in stray_storage.rs of the code generator.
+--
+-- The object is a record: a named property has a field of its declared type. A key the program computes may be
+-- that name, and is written at the type of the signature, or deleted. A value the field cannot hold is kept
+-- beside the record. A value is a number here, which says what it is; `fits` says whether the field can hold it.
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+pub data Place : Type 0 where
+  field : ℕ → Place  -- in the field
+  kept : ℕ → Place   -- beside the record
+  gone : Place       -- nowhere: deleted
+
+-- where a value goes that is written by a computed key, or through a view that has another type for the name
+unfoldable pub put : (ℕ → Bool) → ℕ → Place
+put fits v = cond (fits v) (field v) (kept v)
+
+-- `opened`: the record's type has an index signature. `wide`: some other view may write another type, or delete
+mod _ (fits : ℕ → Bool) (opened wide : Bool) where
+  -- what the program has done so far: what JavaScript's object holds under the name, and where the record has it
+  pub data Run : Option ℕ → Place → Type 0 where
+    built : (v : ℕ) → fits v ≡ true → Run (some v) (field v)
+    typed : {held : Option ℕ} {at : Place} (v : ℕ) → Run held at → fits v ≡ true → Run (some v) (field v)
+    keyed : {held : Option ℕ} {at : Place} (v : ℕ) → Run held at → (opened || wide) ≡ true → Run (some v) (put fits v)
+    deleted : {held : Option ℕ} {at : Place} → Run held at → (opened || wide) ≡ true → Run none gone
+
+pub data Answer : Type 0 where
+  direct : Answer   -- the field is read, whatever is kept beside the record
+  checked : Answer  -- the read asks first whether something is
+
+unfoldable pub plan : Bool → Bool → Answer
+plan opened wide = cond (opened || wide) checked direct
+
+pub data Read : Type 0 where
+  value : ℕ → Read
+  throws : Read
+
+-- what a checked read gives, and a write by the name after it needs no more than the field
+unfoldable pub asks : Place → Read
+asks (field v) = value v
+asks (kept v) = throws
+asks gone = throws
+
+-- the object the record stands for
+unfoldable pub holds : Place → Option ℕ
+holds (field v) = some v
+holds (kept v) = some v
+holds gone = none
+
+put_holds : (fits : ℕ → Bool) (v : ℕ) (b : Bool) → holds (cond b (field v) (kept v)) ≡ some v
+unfolding holds
+put_holds fits v true = refl
+put_holds fits v false = refl
+
+-- No write is lost: whatever ran, the record and what is kept beside it are JavaScript's object.
+pub place_sound : (fits : ℕ → Bool) (opened wide : Bool) {held : Option ℕ} {at : Place}
+    → Run fits opened wide held at → holds at ≡ held
+unfolding holds put
+place_sound fits opened wide (built v f) = refl
+place_sound fits opened wide (typed v r f) = refl
+place_sound fits opened wide (keyed v r o) = put_holds fits v (fits v)
+place_sound fits opened wide (deleted r o) = refl
+
+put_field : (fits : ℕ → Bool) (v w : ℕ) (b : Bool) → fits v ≡ b
+    → asks (cond b (field v) (kept v)) ≡ value w → (some v ≡ some w) × (fits v ≡ true)
+unfolding asks
+put_field fits v w true f e = grind_qf (f, e)
+put_field fits v w false f e = absurd (grind_qf e)
+
+-- A checked read that does not throw gives what the object holds, and that is of the declared type.
+pub checked_sound : (fits : ℕ → Bool) (opened wide : Bool) {held : Option ℕ} {at : Place} (w : ℕ)
+    → Run fits opened wide held at → asks at ≡ value w → (held ≡ some w) × (fits w ≡ true)
+unfolding asks put
+checked_sound fits opened wide w (built v f) e = grind_qf (f, e)
+checked_sound fits opened wide w (typed v r f) e = grind_qf (f, e)
+checked_sound fits opened wide w (keyed v r o) e = let p = put_field fits v w (fits v) refl e in grind_qf (p.0, p.1)
+checked_sound fits opened wide w (deleted r o) e = absurd (grind_qf e)
+
+shut : (b : Bool) → cond b checked direct ≡ direct → b ≡ false
+shut true e = absurd (grind_qf e)
+shut false e = refl
+
+-- Where the plan answers `direct`, the value is in the field, so nothing has to be asked.
+pub direct_sound : (fits : ℕ → Bool) (opened wide : Bool) {held : Option ℕ} {at : Place}
+    → plan opened wide ≡ direct → Run fits opened wide held at
+    → (v : ℕ) × (at ≡ field v) × (held ≡ some v) × (fits v ≡ true)
+unfolding plan
+direct_sound fits opened wide p (built v f) = (v, refl, refl, f)
+direct_sound fits opened wide p (typed v r f) = (v, refl, refl, f)
+direct_sound fits opened wide p (keyed v r o) = let s = shut (opened || wide) p in absurd (grind_qf (s, o))
+direct_sound fits opened wide p (deleted r o) = let s = shut (opened || wide) p in absurd (grind_qf (s, o))
+
+-- to unfold this is to unfold the functions that a query runs
+unfoldable pub runs : Unit {0}
+unfolding plan
+runs = tt

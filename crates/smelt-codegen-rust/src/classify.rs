@@ -189,18 +189,11 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     // becomes a live view of the record, which only a reference record has
     // (`crate::dict_adoption`).
     references.extend(crate::dict_adoption::record_flows(mir).adopters);
-    // Before the index-store deviation below, so that deviation still has the
-    // final say for a class that carries a dynamic index signature.
+    // An object whose type has an index signature has keys only the running
+    // program knows; the dictionary that reads and writes them is a view of the
+    // object (`emitter::live_view`), which only a handle has.
+    references.extend(open_records(mir));
     close_over_heritage(mir, &mut references);
-    // V1 deviation: a class with a dynamic index-signature store
-    // (`[key: string]: T`) keeps its existing by-value struct emission. Its
-    // keyed access routes through the synthesized `__smelt_index_store` field
-    // by concrete struct access, which is not yet taught to project through the
-    // shared cell; lifting such a class would emit `bag.__smelt_index_store`
-    // against a handle that has no such field. Aliasing an index-signature class
-    // therefore does not share its store yet — a documented V1 limitation, not a
-    // regression from prior behavior.
-    references.retain(|name| !class_has_index_store(mir, *name));
     references
 }
 
@@ -585,19 +578,18 @@ fn close_over_heritage(mir: &Mir, references: &mut HashSet<Symbol>) {
     }
 }
 
+/// The classes and interfaces with an index signature.
+pub(crate) fn open_records(mir: &Mir) -> impl Iterator<Item = Symbol> {
+    let classes = mir.classes.iter().map(|class| class.name);
+    let interfaces = mir.interfaces.iter().map(|interface| interface.name);
+    classes
+        .chain(interfaces)
+        .filter(|name| class_has_index_store(mir, *name))
+}
+
 /// Return whether a class carries a synthesized dynamic index-signature store.
 pub(crate) fn class_has_index_store(mir: &Mir, name: Symbol) -> bool {
-    let has_index_store = |fields: &[smelt_mir::MirField]| {
-        fields
-            .iter()
-            .any(|field| mir.symbols.get(field.name) == Some(smelt_hir::CLASS_INDEX_STORE_FIELD))
-    };
-    crate::classes::find_class(mir, name).is_some_and(|class| has_index_store(&class.fields))
-        || mir
-            .interfaces
-            .iter()
-            .find(|interface| interface.name == name)
-            .is_some_and(|interface| has_index_store(&interface.fields))
+    mir.index_dictionary(name).is_some()
 }
 
 /// Record classes mutated through a field or index write after construction.

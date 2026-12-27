@@ -490,6 +490,11 @@ impl FunctionEmitter<'_> {
         let Some(Type::Class { name, args }) = self.mir.types.get(target) else {
             return Err(EmitError::new("internal: entries at no record"));
         };
+        if self.is_prop_key_record_key(source_key) {
+            let text = self.type_id(Type::String)?;
+            let stored = value_text.postfix(".smelt_storage()");
+            return self.record_of_entries(&stored, (text, source_value), target, scope);
+        }
         let record = self.entries_record((source_key, source_value), target)?;
         let entries = Entries {
             value: source_value,
@@ -717,10 +722,21 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let field = &property.field;
         let key = self.symbol_source_name(field.name)?;
-        let entry = || RustExpr::atom(entries.read(key, property.is_hidden));
+        let present = match self.mir.types.get(entries.value) {
+            Some(Type::Optional(inner, _)) if property.is_unwrapped => *inner,
+            _ => entries.value,
+        };
+        let entry = || {
+            let read = RustExpr::atom(entries.read(key, property.is_hidden));
+            if property.is_unwrapped {
+                read.postfix(".flatten()")
+            } else {
+                read
+            }
+        };
         let converted = |ty: TypeId| {
             let item = RustExpr::path("smelt_value");
-            self.rendered_at_type(&item, entries.value, ty, scope)
+            self.rendered_at_type(&item, present, ty, scope)
         };
         let framed =
             |ty: TypeId| self.conversion_framed(converted(ty)?, entries.is_erased, target, key, ty);

@@ -855,6 +855,8 @@ impl FunctionEmitter<'_> {
                 } else {
                     default
                 }
+            } else if self.mir.is_index_store(&field) {
+                self.default_value(field.ty)?
             } else {
                 return Ok(None);
             };

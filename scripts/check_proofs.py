@@ -42,11 +42,13 @@ BUILD_PROFILE = {
 
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
-              "views", "handles", "tuples", "keys", "seen", "plain", "generics", "called")
+              "views", "handles", "tuples", "keys", "seen", "plain", "generics", "called",
+              "open")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
 STORAGES = ("plain", "option")
+OPEN_ANSWERS = ("direct", "checked")
 REFERENCES = {"early": "false", "late": "true"}
 CALL_ANSWERS = ("writes", "keeps")
 MEMBERS = ("string", "number", "boolean")
@@ -668,6 +670,16 @@ def render_keys(case):
     return f"{answers} ≡ {wanted}"
 
 
+def render_open(case):
+    """The AnTT type of one case of open.json: may a read of a named property take what its field holds?"""
+    only_keys(case, ("name", "open", "wide", "answer"))
+    if not isinstance(case["open"], bool) or not isinstance(case["wide"], bool):
+        raise CaseError("whether a type has a signature or a wider view is `true` or `false`")
+    if case["answer"] not in OPEN_ANSWERS:
+        raise CaseError(f"`{case['answer']}` is no answer")
+    return f"Open.plan {str(case['open']).lower()} {str(case['wide']).lower()} ≡ Open.{case['answer']}"
+
+
 def render_called(case):
     """The AnTT type of one case of called.json: do all the functions the value can be take what a call gives?"""
     only_keys(case, ("name", "facts", "counting", "ask", "answer"))
@@ -724,6 +736,7 @@ from smelt.Interval use add, interval, join, mul, sub, widen
 use smelt.Interval
 from smelt.Keys use lacked
 use smelt.Keys
+use smelt.Open
 use smelt.Plain
 use smelt.Seen
 from smelt.Point use assign, assume, havoc
@@ -740,12 +753,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Seen.runs Tuples.runs View.runs
+  unfolding computes Answer.runs Called.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Open.runs Plain.runs Seen.runs Tuples.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           called):
+           called, opened):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -754,7 +767,8 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("cycle", cycles, render_cycle), ("default", defaults, render_default),
              ("view", views, render_view), ("handle", handles, render_handle), ("tuple", tuples, render_tuple),
              ("keys", keys, render_keys), ("seen", seen_as, render_seen), ("plain", texts, render_plain),
-             ("generic", generics, render_generic), ("called", called, render_called))
+             ("generic", generics, render_generic), ("called", called, render_called),
+             ("open", opened, render_open))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")
@@ -798,6 +812,9 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
     missing = set(CALLED_ANSWERS) - {case["answer"] for case in called}
     if missing:
         raise CaseError(f"no called case expects {sorted(missing)}")
+    missing = set(OPEN_ANSWERS) - {case["answer"] for case in opened}
+    if missing:
+        raise CaseError(f"no open case expects {sorted(missing)}")
     return "\n".join(text)
 
 

@@ -1784,6 +1784,7 @@ impl ModuleBuilder<'_> {
             extends: parents,
             fields,
             methods,
+            index: None,
             decode_facts: Vec::new(),
         }));
         self.items.insert(class_name_str.to_owned(), item);

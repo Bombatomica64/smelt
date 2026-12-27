@@ -930,6 +930,16 @@ impl FunctionEmitter<'_> {
                         "SmeltPropKeyRecord::from_shared_unknown({smelt_owned_text})", smelt_owned_text = smelt_owned_text.delimited()
                     ))));
                 }
+                // The object itself where it is one: its string-keyed view, whose keys
+                // are the spellings this record stores.
+                if crate::runtime_prelude::flag(self.context, "live_views") == Some(true) {
+                    let text_key = self.type_id(Type::String)?;
+                    let stored = self.mir.types.intern_late(Type::Dict(text_key, *item));
+                    let view = self.extract_rendered(&smelt_owned_text, stored, scope)?;
+                    return Ok(RustExpr::chain(self.carrier_format(self.carrier()?, format_args!(
+                        "SmeltPropKeyRecord::smelt_over({})", view.delimited()
+                    ))));
+                }
                 let item_text = self.extract_rendered(&RustExpr::path("smelt_value"), *item, scope)?;
                 if let Some(view) = self.accessor_view_text("smelt_values", item_text.as_str(), *item)? {
                     return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(

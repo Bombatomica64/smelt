@@ -867,8 +867,21 @@ fn lower_interface_table_entry(
     interface: &smelt_hir::Interface,
     flattening: &mut InterfaceFlattening,
 ) {
-    let fields =
+    let mut fields =
         lower_effective_interface_fields(krate, mir, interface, &HashMap::new(), flattening);
+    fields.extend(interface.index.map(|ty| {
+        smelt_hir::Field {
+            name: mir
+                .symbols
+                .intern_synthesized(&smelt_hir::SynthesizedName::new(
+                    smelt_hir::CLASS_INDEX_STORE_FIELD,
+                )),
+            ty,
+            visibility: smelt_hir::Visibility::Hidden,
+            optional: false,
+            span: interface.span,
+        }
+    }));
     mir.interfaces.push(crate::MirInterface {
         name: interface.name,
         type_params: interface.type_params.clone(),
