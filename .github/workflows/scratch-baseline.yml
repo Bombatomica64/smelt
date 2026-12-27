@@ -19,7 +19,7 @@ jobs:
           ref: scratch/own-names
       - run: |
           mkdir -p target/debug
-          gh run download 52182503246 -R $GITHUB_REPOSITORY -n bin-ow4 -D target/debug
+          gh run download 52185084052 -R $GITHUB_REPOSITORY -n bin-ow7 -D target/debug
           chmod +x target/debug/smelt
         env:
           GH_TOKEN: ${{ github.token }}
@@ -32,4 +32,4 @@ jobs:
         with:
           name: baseline-${{ matrix.lib }}
           path: baseline.json
-# 5
+# 6
