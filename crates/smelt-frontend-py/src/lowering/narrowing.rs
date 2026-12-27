@@ -346,9 +346,6 @@ impl ModuleBuilder<'_> {
             NarrowKey::Global(item) => !is_stored_variable(item),
             NarrowKey::GlobalField(item, field) => !is_stored_variable(item) && !symbols.get(*field).is_some_and(|name| attributes.contains(name)),
         });
-        if attributes.iter().any(|name| self.program_classes.writes_property(name)) {
-            self.program_code_ran();
-        }
     }
 
     /// The attributes `stmts` store to, of any object, nested functions aside.
