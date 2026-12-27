@@ -2965,6 +2965,9 @@ impl Respeller<'_, '_> {
 
     /// Spells literal and composite kinds.
     fn structure(&self, kind: &TsTypeKind, depth: usize) -> Option<String> {
+        if let Some(module) = self.builder.ctx.loaded_modules.namespace_typed(kind) {
+            return Some(crate::loaded_modules::stand_in_name(module));
+        }
         match kind {
             TsTypeKind::StringLiteral(text) => Some(string_literal(text)),
             TsTypeKind::NumberLiteral(value) => number_literal(*value),
@@ -3017,12 +3020,6 @@ impl Respeller<'_, '_> {
                 if self.records.get() && depth == 1 && is_empty_object(object) =>
             {
                 Some("{}".to_owned())
-            }
-            TsTypeKind::Object(TsObjectType {
-                symbol: Some(symbol),
-                ..
-            }) if let Some(module) = self.builder.ctx.loaded_modules.namespace_of(symbol) => {
-                Some(crate::loaded_modules::stand_in_name(module))
             }
             TsTypeKind::Object(object) => self.callable(object, depth).or_else(|| {
                 self.records

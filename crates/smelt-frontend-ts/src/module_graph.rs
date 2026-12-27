@@ -264,6 +264,15 @@ enum ReadTarget {
     Namespace(ModuleKey),
 }
 
+/// What an `import(..)` of a module that does not exist is rejected with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AbsentModule {
+    /// The error's `code`.
+    pub code: &'static str,
+    /// Its message.
+    pub message: String,
+}
+
 /// The module linking facts of a crate; see the module docs.
 #[derive(Debug, Default)]
 pub struct ModuleGraph {
@@ -274,6 +283,8 @@ pub struct ModuleGraph {
     /// handed directly to the frontend, whose relative specifiers name the
     /// files beside it.
     resolutions: Option<HashMap<ModuleKey, HashMap<String, ModuleKey>>>,
+    /// The specifiers a module asks for with `import(..)` that name nothing.
+    absent: HashMap<ModuleKey, HashMap<String, AbsentModule>>,
     /// The recursive type aliases among `modules`, found when first asked for
     /// and again after a module with other aliases is recorded.
     recursive_aliases: OnceCell<RecursiveAliases>,
@@ -305,6 +316,25 @@ impl ModuleGraph {
         self.resolutions
             .get_or_insert_default()
             .insert(importer, targets);
+    }
+
+    /// Record the specifiers the code of `importer` asks for that name nothing,
+    /// with what an `import(..)` of each is rejected with.
+    pub fn record_absent(
+        &mut self,
+        importer: &ModuleKey,
+        absent: impl IntoIterator<Item = (String, AbsentModule)>,
+    ) {
+        self.absent
+            .entry(importer.clone())
+            .or_default()
+            .extend(absent);
+    }
+
+    /// What an `import(specifier)` in `importer` is rejected with, when it names
+    /// nothing.
+    pub(crate) fn absent(&self, importer: &ModuleKey, specifier: &str) -> Option<&AbsentModule> {
+        self.absent.get(importer)?.get(specifier)
     }
 
     /// Resolve `specifier` in `importer` to `module` too.

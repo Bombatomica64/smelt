@@ -183,6 +183,51 @@ fn awaited_imports() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: an `import(..)` of a module that does not exist gives
+/// a promise rejected with Node's error, a new one each time, so a program goes
+/// on without what is optional. A relative path, a package and a `node:` name
+/// say what Node says of each.
+///
+/// Type preservation, on the same source: a function that falls back returns its
+/// declared type, and no path of the build is in the program.
+#[test]
+fn absent_imports() -> TestResult {
+    let program = verified_program("absent_imports", &[])?;
+    ensure(
+        !generated_fn(&program, "codec")?
+            .lines()
+            .next()
+            .is_some_and(|signature| signature.contains("SmeltUnknown"))
+            && program.contains("Cannot find module 'src/gone.ts' imported from src/main.ts"),
+        format!("the module that is not there changes a type, or its message is wrong:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: `import(..)` of a built-in module Smelt has, by each
+/// way its members are read, and its promise and namespace handed on.
+///
+/// Type preservation, on the same source: what is read off the module is what a
+/// static import of it gives.
+#[test]
+fn built_in_imports() -> TestResult {
+    let program = verified_program("built_in_imports", &[])?;
+    ensure(
+        [
+            "SmeltHash = smelt_hash_create(",
+            "= SmeltEventEmitter::new();",
+        ]
+        .iter()
+        .all(|typed| program.contains(typed))
+            && !program.contains("SmeltModule"),
+        format!("a member of a built-in module is not itself:\n{program}"),
+    )?;
+    let parent = generated_fn(&program, "parent")?;
+    ensure(
+        parent.contains("NodePathModule") && !parent.contains("SmeltUnknown"),
+        format!("the namespace of a built-in module is erased:\n{parent}"),
+    )
+}
+
 /// How a program ended: its exit code and what it printed.
 type Outcome = (Option<i32>, String);
 

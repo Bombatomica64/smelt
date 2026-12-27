@@ -961,7 +961,7 @@ fn rejects_an_import_call_of_a_module_outside_the_crate() -> Result<(), String> 
     ensure!(
         errors
             .iter()
-            .any(|error| error.message.contains("a module outside the crate")),
+            .any(|error| error.message.contains("is not in the crate")),
         "{errors:?}"
     );
     Ok(())

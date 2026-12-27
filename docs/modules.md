@@ -58,6 +58,13 @@ a value, because a field would not see the binding change.
 ## Not covered
 
 - `import(name)` with a specifier that is not a literal is refused.
+- `import(..)` of a module that Node would not find either gives a promise rejected with Node's error
+  (`code: "ERR_MODULE_NOT_FOUND"`), so `try { await import("./optional") } catch {}` goes on without it. The paths in the
+  message start at the manifest's directory and not at the root, and the error has no `url`.
+- `import(..)` of a module that exists and that Smelt does not have (an installed package that is no source, `node:fs`)
+  is an error of the build: to go on without it would be wrong.
+- `import("node:path")`, and any other built-in module Smelt has, gives what a static import of it gives. Its namespace
+  cannot go where a value of another type is wanted.
 - Reading the name of a late `import x = require(..)` before that statement throws a `ReferenceError` only while the
   module is not evaluated, and never for a function.
 - Several modules of an import cycle that awaits: one that is imported again meanwhile waits for itself only, not for

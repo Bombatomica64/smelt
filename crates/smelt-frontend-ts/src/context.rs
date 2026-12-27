@@ -179,6 +179,11 @@ impl ModuleKey {
         Self(normalized.display().to_string())
     }
 
+    /// The key of the built-in module `name`, which has no file.
+    pub(crate) fn built_in(name: &str) -> Self {
+        Self(name.to_owned())
+    }
+
     /// The modules a relative `specifier` written in this module can name, most
     /// specific first: the rule for a module handed to the frontend without a
     /// manifest, whose imports nothing resolved.

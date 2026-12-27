@@ -17,6 +17,7 @@ pub mod host_modules;
 pub mod host_object;
 pub mod js_regex;
 pub mod math;
+pub mod node_modules;
 pub mod py_exceptions;
 pub mod recognition;
 pub mod rules;
@@ -69,6 +70,7 @@ pub use host_object::{
     reflectively_constructible, typed_array_element, typed_array_host_objects,
 };
 pub use math::{MATH_FUNCTIONS, MathFunction, math_constant, math_function, number_constant};
+pub use node_modules::is_node_module;
 pub use recognition::{
     CallRecognition, MethodRecognition, TYPESCRIPT_CALLS, TYPESCRIPT_METHODS,
     TypeScriptReceiverKind, typescript_call_rule, typescript_method_rule,

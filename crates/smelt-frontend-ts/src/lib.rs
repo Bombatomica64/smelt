@@ -57,8 +57,8 @@ mod context;
 mod declared_types;
 mod error;
 mod global_declarations;
-mod ident;
 mod host_classes;
+mod ident;
 mod loaded_modules;
 mod lowering;
 mod merged_interfaces;
@@ -94,7 +94,7 @@ pub use lowering::{
     record_module_references, scan_declared_type_names, scan_sets_integrity_levels,
     scan_written_host_globals, to_hir, to_hir_with_options, to_hir_with_path,
 };
-pub use module_graph::{ModuleGraph, ModuleRecord};
+pub use module_graph::{AbsentModule, ModuleGraph, ModuleRecord};
 pub use module_requests::{ModuleRequest, ReExport, scan_module_requests, scan_re_exports};
 
 #[cfg(test)]

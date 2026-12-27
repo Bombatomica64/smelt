@@ -300,13 +300,19 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(import.span.start, import.span.end);
+        if let Some(promise) = self.import_without_a_file(import, span, body)? {
+            return Ok(promise);
+        }
         let asked_for = self
             .loaded_module(import)
             .and_then(|module| Some((*self.ctx.module_files.get(&module)?, module)));
         let Some((file, module)) = asked_for else {
             let reason = match &import.source {
-                oxc::ast::ast::Expression::StringLiteral(_) => "a module outside the crate",
-                _ => "a specifier that is not a literal",
+                oxc::ast::ast::Expression::StringLiteral(source) => format!(
+                    "`{}`, which exists and is not in the crate",
+                    crate::lowering::js_str_text(source.value)
+                ),
+                _ => "a specifier that is not a literal".to_owned(),
             };
             return Err(SmeltError::unsupported(
                 span,
@@ -347,6 +353,82 @@ impl ModuleBuilder<'_> {
             ty: self.ctx.krate.types.intern(Type::Future(ty)),
             span,
         }))
+    }
+
+    /// Lower an `import(..)` of a module that is no file: a built-in one, which
+    /// is there already, or one that does not exist, which rejects. `None` for
+    /// any other.
+    fn import_without_a_file(
+        &mut self,
+        import: &oxc::ast::ast::ImportExpression<'_>,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let oxc::ast::ast::Expression::StringLiteral(source) = &import.source else {
+            return Ok(None);
+        };
+        let specifier = crate::lowering::js_str_text(source.value);
+        let evaluates_here = crate::loaded_modules::evaluates_here(import);
+        let (op, settled) = if let Some(module) = crate::loaded_modules::built_in(&specifier) {
+            if evaluates_here {
+                return Ok(Some(body.push_expr(Expr {
+                    kind: ExprKind::Literal(Literal::Undefined),
+                    ty: self.ctx.krate.types.intern(Type::UNDEFINED),
+                    span,
+                })));
+            }
+            if self.ctx.loaded_modules.is_object(&module) {
+                return Err(SmeltError::unsupported(
+                    span,
+                    format!(
+                        "the built-in module `{specifier}` handed on as a value of another type"
+                    ),
+                ));
+            }
+            let ty = self.loaded_namespace_type(&module);
+            let namespace = body.push_expr(Expr {
+                kind: ExprKind::DictLit(Vec::new()),
+                ty,
+                span,
+            });
+            (smelt_hir::AsyncOp::Resolve, namespace)
+        } else if !evaluates_here
+            && let Some(absent) = self
+                .ctx
+                .module_graph
+                .absent(&self.module_key, &specifier)
+                .cloned()
+        {
+            let string = self.ctx.krate.types.intern(Type::String);
+            let message = body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::String(absent.message)),
+                ty: string,
+                span,
+            });
+            let code = body.push_expr(Expr {
+                kind: ExprKind::Literal(Literal::String(absent.code.to_owned())),
+                ty: string,
+                span,
+            });
+            let error = self.error_object_with(message, &[("code", code)], span, body);
+            (smelt_hir::AsyncOp::Reject, error)
+        } else {
+            return Ok(None);
+        };
+        let now = body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::Float(0.0)),
+            ty: self.ctx.krate.types.intern(Type::Float),
+            span,
+        });
+        let ty = Type::Future(Self::expr_ty(body, settled));
+        Ok(Some(body.push_expr(Expr {
+            kind: ExprKind::AsyncOp {
+                op,
+                args: vec![now, settled],
+            },
+            ty: self.ctx.krate.types.intern(ty),
+            span,
+        })))
     }
 
     /// The function whose body is `built`, which gives a value of the type `ty`.

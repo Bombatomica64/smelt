@@ -176,6 +176,8 @@ impl SeededLowering {
                         (import.specifier.as_str(), target)
                     })
                     .collect::<Vec<_>>();
+                let absent = source.absent_modules.iter().cloned();
+                self.ts.module_graph.record_absent(&importer, absent);
                 self.ts.module_graph.resolve_imports(importer, targets);
                 smelt_frontend_ts::record_module_declarations(
                     &source.source,
@@ -214,6 +216,11 @@ impl SeededLowering {
         let asked_for: Vec<&str> = loaded
             .iter()
             .filter_map(|module| module.order.last().copied())
+            .chain(
+                sources
+                    .iter()
+                    .flat_map(|source| source.loaded_host_modules.iter().map(String::as_str)),
+            )
             .collect();
         smelt_frontend_ts::record_loaded_modules(
             &typescript_sources,

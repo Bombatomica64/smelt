@@ -448,9 +448,7 @@ impl ModuleBuilder<'_> {
         if let TSTypeQueryExprName::TSImportType(_) = &query.expr_name
             && let Some(facts) = self.ts_facts
             && let Some(ty) = facts.type_node_at(&self.path, query.span.start, query.span.end)
-            && let smelt_ts_model::TsTypeKind::Object(object) = &ty.kind
-            && let Some(symbol) = &object.symbol
-            && let Some(module) = self.ctx.loaded_modules.namespace_of(symbol).cloned()
+            && let Some(module) = (self.ctx.loaded_modules).namespace_typed(&ty.kind).cloned()
         {
             return self.loaded_namespace_type(&module);
         }

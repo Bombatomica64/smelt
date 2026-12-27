@@ -31,6 +31,13 @@
 //! import("./page")`). What it holds has to be the object then, wherever it
 //! comes from, so all that passes from hand to hand for such a module has its
 //! members ([`LoadedModules::is_object`]).
+//!
+//! # A built-in module
+//!
+//! `import("node:path")` is the same with a module Smelt has in Rust
+//! ([`smelt_stdlib::host_module`]): its members are read off an import too, and
+//! there is nothing to evaluate. Where such a module says `export =` of one
+//! value, that value's type is the namespace's.
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -47,8 +54,8 @@ use oxc::ast::ast::{
     ExpressionStatement, FormalParameters, Function, FunctionBody, IdentifierName,
     ImportDeclaration, ImportDeclarationSpecifier, ImportExpression, ImportNamespaceSpecifier,
     ImportOrExportKind, ImportPhase, ObjectPattern, ObjectProperty, ObjectPropertyKind, Program,
-    PropertyDefinition, ReturnStatement, Statement, StringLiteral, TSTypeAnnotation,
-    VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
+    PropertyDefinition, ReturnStatement, Statement, StringLiteral, TSTypeAnnotation, TSTypeQuery,
+    TSTypeQueryExprName, VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
 };
 use oxc::ast::builder::AstBuilder;
 use oxc::ast_visit::{Visit, VisitMut, walk, walk_mut};
@@ -104,6 +111,8 @@ fn place(node: &impl GetSpan) -> Place {
 pub(crate) struct LoadedModules {
     /// The modules asked for: `import#0` is the first.
     modules: Vec<ModuleKey>,
+    /// The types of the built-in ones among them that are one value.
+    values: Vec<(TsSymbolRef, usize)>,
     /// What each module does with their namespaces.
     uses: HashMap<ModuleKey, NamespaceUses>,
     /// Those whose namespace goes, inside a promise, a function or a
@@ -116,6 +125,7 @@ impl LoadedModules {
     pub(crate) fn new(modules: Vec<ModuleKey>) -> Self {
         Self {
             modules,
+            values: Vec::new(),
             uses: HashMap::new(),
             objects: BTreeSet::new(),
         }
@@ -150,13 +160,72 @@ impl LoadedModules {
     }
 
     /// The module asked for whose namespace `symbol` is the type of.
-    pub(crate) fn namespace_of(&self, symbol: &TsSymbolRef) -> Option<&ModuleKey> {
-        // The checker names a module by its quoted path.
+    fn namespace_of(&self, symbol: &TsSymbolRef) -> Option<&ModuleKey> {
+        // The checker names a declared module by its quoted specifier. What an
+        // `import(..)` makes of one that is a value has that name in full only.
+        let declared = [&symbol.name, &symbol.qualified_name]
+            .into_iter()
+            .find_map(|name| built_in(name.strip_prefix('"')?.strip_suffix('"')?));
+        if let Some(module) = declared {
+            return self.modules.iter().find(|key| **key == module);
+        }
+        // And a module of the program by its quoted path.
         if !symbol.name.starts_with('"') {
-            return None;
+            let (_, index) = self.values.iter().find(|(value, _)| value == symbol)?;
+            return self.modules.get(*index);
         }
         let file = &symbol.declaration.as_ref()?.file;
         self.modules.iter().find(|key| same_file(file, key))
+    }
+
+    /// The module asked for whose namespace a value of the type `kind` is.
+    pub(crate) fn namespace_typed(&self, kind: &TsTypeKind) -> Option<&ModuleKey> {
+        match kind {
+            TsTypeKind::Object(object) => self.namespace_of(object.symbol.as_ref()?),
+            TsTypeKind::Named { symbol, .. } => self.namespace_of(symbol),
+            _ => None,
+        }
+    }
+
+    /// The module asked for that `specifier` names in `importer`.
+    fn asked_for(
+        &self,
+        graph: &ModuleGraph,
+        importer: &ModuleKey,
+        specifier: &str,
+    ) -> Option<usize> {
+        let module = graph
+            .resolve_specifier(importer, specifier)
+            .or_else(|| built_in(specifier))?;
+        self.position(&module)
+    }
+
+    /// Record the types of the built-in modules that are one value, as `facts`
+    /// give them to each `typeof import(..)` of `program`, the module at `path`.
+    /// A class is left out: what has its type is most often the class itself.
+    pub(crate) fn read_values(
+        &mut self,
+        program: &Program<'_>,
+        path: &str,
+        facts: Option<&TsTypeFacts>,
+    ) {
+        let mut found = BuiltInTypes(Vec::new());
+        found.visit_program(program);
+        for (module, span) in found.0 {
+            let ty = facts.and_then(|facts| facts.type_node_at(path, span.start, span.end));
+            let symbol = match ty.map(|ty| &ty.kind) {
+                Some(TsTypeKind::Object(object)) if object.construct_signatures.is_empty() => {
+                    object.symbol.clone()
+                }
+                Some(TsTypeKind::Named { symbol, .. }) => Some(symbol.clone()),
+                _ => None,
+            };
+            if let (Some(symbol), Some(index)) = (symbol, self.position(&module))
+                && self.namespace_of(&symbol).is_none()
+            {
+                self.values.push((symbol, index));
+            }
+        }
     }
 
     /// Each module asked for, with the specifier its added import names it by.
@@ -214,6 +283,7 @@ impl LoadedModules {
             modules,
             uses,
             objects,
+            ..
         } = self;
         uses.retain(|_, uses| {
             let held = uses.held.values().map(|held| held.module());
@@ -229,9 +299,34 @@ impl LoadedModules {
 }
 
 /// The specifier of the import added for the module `index` at `path`. It ends
-/// as the path does, which names the namespace's struct.
+/// as the path does, which names the namespace's struct. A built-in module is
+/// known by its own.
 fn specifier(index: usize, path: &str) -> String {
+    if smelt_stdlib::is_host_module(path) {
+        return path.to_owned();
+    }
     format!("{PREFIX}{index}{path}")
+}
+
+/// The built-in module `specifier` names, by the first of its names.
+pub(crate) fn built_in(specifier: &str) -> Option<ModuleKey> {
+    let module = smelt_stdlib::host_module(specifier)?;
+    module.specifiers.first().copied().map(ModuleKey::built_in)
+}
+
+/// Finds each `typeof import(..)` of a built-in module, and where it stands.
+struct BuiltInTypes(Vec<(ModuleKey, Span)>);
+
+impl<'a> Visit<'a> for BuiltInTypes {
+    fn visit_ts_type_query(&mut self, query: &TSTypeQuery<'a>) {
+        if let TSTypeQueryExprName::TSImportType(import) = &query.expr_name
+            && import.qualifier.is_none()
+            && let Some(module) = built_in(&js_str_text(import.source.value))
+        {
+            self.0.push((module, query.span));
+        }
+        walk::walk_ts_type_query(self, query);
+    }
 }
 
 /// `text` in Pascal case, as a type name starts.
@@ -327,10 +422,6 @@ impl NamespaceTypes<'_> {
     /// The namespace a value of the type `id` is.
     fn held_by(&self, id: TsTypeId) -> Option<Held> {
         match self.kind(id)? {
-            TsTypeKind::Object(object) => {
-                let module = self.modules.namespace_of(object.symbol.as_ref()?)?;
-                self.modules.position(module).map(Held::Namespace)
-            }
             TsTypeKind::Union { members, .. } => {
                 let mut found = None;
                 for member in members {
@@ -344,7 +435,10 @@ impl NamespaceTypes<'_> {
                 }
                 found.map(Held::OrAbsent)
             }
-            _ => None,
+            kind => {
+                let module = self.modules.namespace_typed(kind)?;
+                self.modules.position(module).map(Held::Namespace)
+            }
         }
     }
 
@@ -628,11 +722,10 @@ impl UseReader<'_, '_, '_> {
             && let Expression::ImportExpression(import) = &awaited.argument
             && let Expression::StringLiteral(source) = &import.source
         {
-            let module = self
-                .graph
-                .resolve_specifier(self.key, &js_str_text(source.value))?;
-            let index = self.types.modules.position(&module)?;
-            return Some(Held::Namespace(index));
+            let specifier = js_str_text(source.value);
+            return (self.types.modules)
+                .asked_for(self.graph, self.key, &specifier)
+                .map(Held::Namespace);
         }
         self.types.held_at(expression.span())
     }
@@ -742,7 +835,9 @@ impl UseReader<'_, '_, '_> {
             let Some(symbol) = local.symbol_id.get() else {
                 continue;
             };
-            if exported || !self.only_read(symbol) || self.graph.may_change(key, &name) {
+            let may_change =
+                || !smelt_stdlib::is_host_module(key.as_str()) && self.graph.may_change(key, &name);
+            if exported || !self.only_read(symbol) || may_change() {
                 continue;
             }
             self.uses.second_names.insert(local.span.start);
@@ -1098,6 +1193,29 @@ impl<'a> ExportReads<'_, 'a> {
         }
     }
 
+    /// What `callee`, written already as `(await m, import#0.f)`, evaluates
+    /// before the export it reads. The call then names the export itself.
+    fn evaluated_before(callee: &mut Expression<'a>) -> Option<Expression<'a>> {
+        let Expression::SequenceExpression(sequence) = callee.get_inner_expression_mut() else {
+            return None;
+        };
+        let [_, read] = sequence.expressions.as_slice() else {
+            return None;
+        };
+        let object = match read {
+            Expression::StaticMemberExpression(member) => &member.object,
+            Expression::ComputedMemberExpression(member) => &member.object,
+            _ => return None,
+        };
+        if !matches!(object, Expression::Identifier(name) if is_loaded_namespace(&name.name)) {
+            return None;
+        }
+        let export = sequence.expressions.pop()?;
+        let first = sequence.expressions.pop()?;
+        *callee = export;
+        Some(first)
+    }
+
     /// The object of the `?.` that a chain ending in `element` starts with,
     /// when it holds a namespace or nothing: that object, whose members are read
     /// off the import from then on.
@@ -1362,9 +1480,9 @@ impl<'a> VisitMut<'a> for ExportReads<'_, 'a> {
         }
         let evaluated = match expression {
             Expression::CallExpression(call) if !call.optional => {
-                self.read_member(&mut call.callee)
+                Self::evaluated_before(&mut call.callee)
             }
-            Expression::NewExpression(new) => self.read_member(&mut new.callee),
+            Expression::NewExpression(new) => Self::evaluated_before(&mut new.callee),
             Expression::ChainExpression(chain) => {
                 if let Some(object) = self.read_optional(&mut chain.expression) {
                     let builder = &self.builder;

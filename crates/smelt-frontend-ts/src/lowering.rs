@@ -1066,8 +1066,8 @@ pub fn record_module_declarations(source: &str, file_id: FileId, path: &str, ctx
 }
 
 /// Record what each module of `sources` (path, source, file) does with the
-/// namespaces of `loaded`, the paths of the modules some code asks for
-/// (`crate::loaded_modules`).
+/// namespaces of `loaded`, the paths of the modules some code asks for and the
+/// specifiers of the built-in ones (`crate::loaded_modules`).
 ///
 /// Every module must be recorded already ([`record_module_declarations`]); one
 /// that uses such a namespace is recorded again, with the import it reads it by.
@@ -1080,8 +1080,21 @@ pub fn record_loaded_modules(
     if loaded.is_empty() {
         return;
     }
-    let modules = loaded.iter().map(|path| ctx.module_key(path)).collect();
+    let mut modules = Vec::new();
+    for path in loaded {
+        let module = crate::loaded_modules::built_in(path).unwrap_or_else(|| ctx.module_key(path));
+        if !modules.contains(&module) {
+            modules.push(module);
+        }
+    }
+    let has_built_in = (modules.iter()).any(|key| smelt_stdlib::is_host_module(key.as_str()));
     let mut table = crate::loaded_modules::LoadedModules::new(modules);
+    for &(path, source, file_id) in sources.iter().filter(|_| has_built_in) {
+        let allocator = Allocator::default();
+        if let Ok((program, _)) = parse_module(&allocator, source, file_id, path, None) {
+            table.read_values(&program, path, ts_facts);
+        }
+    }
     for &(path, source, file_id) in sources {
         let key = ctx.module_key(path);
         let allocator = Allocator::default();
