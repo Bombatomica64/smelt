@@ -80,9 +80,11 @@ DEFECTS = {
  'stored-tag': ('crates/smelt-runtime/src/runtime/to_string_tag.rs', 'if let SmeltUnknown::String(tag) = smelt_get_object_field(map, "__smelt_symbol_to_string_tag")', 'if let Some(SmeltUnknown::String(tag)) = map.get("__smelt_symbol_to_string_tag")'),
  # --- the static side ---
  # the class value has no name
- 'side-name': (V, '"name" => Some(Self::Name),', '"name" => None,'),
+ 'side-name': (V, '"name" => Some(Self::Name),', '"name" if text.is_empty() => Some(Self::Name),'),
  # a static method is no property of the class
  'side-method': (V, 'if name == text {\n                return Some(Self::Method);', 'if name == text && text.is_empty() {\n                return Some(Self::Method);'),
+ # a class without a static field is a copy again
+ 'side-empty': (V, '    !properties.is_empty()\n        && properties', '    properties.iter().any(|(_, held)| matches!(held, SideHolds::Static(_)))\n        && properties'),
  # what the class value holds fits every type
  'side-fits': (V, 'Some(member) if member.fits(mir, field.ty) =>', 'Some(member) if member.fits(mir, field.ty) || true =>'),
  # a getter of the class is read as it is stored
@@ -110,4 +112,4 @@ path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
-# static side 3
+# static side 4

@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        name: [ side-name, side-method, side-fits, side-getter, side-setter, side-plain, side-mir, side-stands, side-in-place ]
+        name: [ side-name, side-stands, side-empty ]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -32,6 +32,6 @@ jobs:
           rm -rf code
           export RUSTFLAGS="$RUSTFLAGS -A warnings"
           cargo build -p smelt-codegen-rust 2>&1 | tail -30; test "${PIPESTATUS[0]}" = 0
-          cargo test -p smelt-codegen-rust --lib structural_view 2>&1 | grep -E '^test .*FAILED|^test result|^error' | tee -a out.txt || true
+          cargo test -p smelt-codegen-rust --lib structural_view_tests 2>&1 | grep -E '^test .*FAILED|^test result|^error' | tee -a out.txt || true
           cargo test -p smelt-transpiler --test node_parity_tests -- undeclared_properties 2>&1 | grep -E '^test .*FAILED|^test result|^error' | tee -a out.txt || true
           if grep -q FAILED out.txt; then echo "RESULT ${{ matrix.name }} FOUND"; else echo "RESULT ${{ matrix.name }} MISSED"; exit 1; fi
