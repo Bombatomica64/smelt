@@ -6371,6 +6371,12 @@ fn destructured_globals() -> TestResult {
     verified_program("destructured_globals", &[]).map(drop)
 }
 
+/// A `sort` comparator that takes one item, or none.
+#[test]
+fn short_comparators() -> TestResult {
+    verified_program("short_comparators", &[]).map(drop)
+}
+
 /// The refusal comes after the value of the write is evaluated.
 #[test]
 fn frozen_write_order() -> TestResult {
