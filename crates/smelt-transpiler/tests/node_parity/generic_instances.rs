@@ -91,6 +91,14 @@ fn an_instance_has_the_types_its_callers_ask_for() -> TestResult {
             "steps_at(from: f64, to: Option<f64>, value: SmeltUnion, by: Option<f64>) -> SmeltGenerator<JsString, (), SmeltUnknown>",
             "swap<A, B>(a: A, b: B, n: f64) -> JsString",
         ],
+    )?;
+    // The function inside `blended` is lifted out of each body tried for it, and
+    // the one kept needs no number to its name. Planted defect (2026-12-27,
+    // restored after): a body that is not taken back leaves six more of them,
+    // which nothing calls, and three records.
+    ensure(
+        program.contains("fn blendWithin(") && !program.contains("fn blendWithin_"),
+        "a body that was not kept left the function lifted out of it",
     )
 }
 

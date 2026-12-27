@@ -1209,8 +1209,9 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Empty `body`, the closures it makes and the functions lifted out of it,
-    /// which nothing calls: every body of the crate is in the program.
+    /// Empty `body` and the closures it makes, and leave the functions lifted
+    /// out of it without one, which nothing calls: every body of the crate is
+    /// in the program, and a function without one is not.
     fn take_back_body(&mut self, body: Option<BodyId>) {
         let mut pending: Vec<BodyId> = body.into_iter().collect();
         while let Some(id) = pending.pop() {
@@ -1229,8 +1230,9 @@ impl ModuleBuilder<'_> {
                     ExprKind::Closure(closure) => pending.push(closure.body),
                     // Each lifted function is taken once: it may call itself.
                     ExprKind::Item(item, _) if self.lifted_functions.remove(item) => {
-                        if let Item::Function(lifted) = self.item_ref(*item) {
-                            pending.extend(lifted.body);
+                        let at = usize::try_from(item.0).unwrap_or(usize::MAX);
+                        if let Some(Item::Function(lifted)) = self.ctx.krate.items.get_mut(at) {
+                            pending.extend(lifted.body.take());
                         }
                     }
                     _ => {}
