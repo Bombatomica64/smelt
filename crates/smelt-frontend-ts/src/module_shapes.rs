@@ -569,7 +569,7 @@ impl Members<'_> {
                 self.classes.insert(symbol);
             }
             if let Some((_, binding, class)) = class {
-                self.name_by_binding(binding, class, qualified(outer, binding.name.as_str()));
+                self.name_by_binding(binding, class, &qualified(outer, binding.name.as_str()));
             }
             let namespace = if outer.is_some() {
                 declared_namespace(statement).filter(|namespace| !namespace.declare)
@@ -904,21 +904,16 @@ impl Members<'_> {
 
     /// Name `class`, which has a name of its own, by the `binding` it initializes:
     /// `name`. JavaScript still calls it by its own.
-    fn name_by_binding(
-        &mut self,
-        binding: &BindingIdentifier<'_>,
-        class: &Class<'_>,
-        name: String,
-    ) {
+    fn name_by_binding(&mut self, binding: &BindingIdentifier<'_>, class: &Class<'_>, name: &str) {
         let Some(inner) = class.id.as_ref().and_then(|id| id.symbol_id.get()) else {
             return;
         };
         self.shapes
             .js_names
-            .insert(name.clone(), self.scoping.symbol_name(inner).to_owned());
-        self.names.insert(inner, name.clone());
+            .insert(name.to_owned(), self.scoping.symbol_name(inner).to_owned());
+        self.names.insert(inner, name.to_owned());
         if let Some(scope) = class.scope_id.get() {
-            self.rename_shadowing(scope, &name, binding.symbol_id.get(), SymbolFlags::all());
+            self.rename_shadowing(scope, name, binding.symbol_id.get(), SymbolFlags::all());
         }
     }
 
@@ -1131,8 +1126,8 @@ impl<'a> Visit<'a> for Members<'_> {
                     source.to_owned()
                 }
             });
-            self.names.insert(symbol, name.clone());
-            self.name_by_binding(binding, class, name);
+            self.name_by_binding(binding, class, &name);
+            self.names.insert(symbol, name);
         }
         walk::walk_variable_declarator(self, declarator);
     }

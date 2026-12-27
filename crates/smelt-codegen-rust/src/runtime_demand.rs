@@ -2453,16 +2453,15 @@ impl RuntimeDemand {
         }
         // The keys an untyped value has, or one of them, include the ones its kind
         // hides (`smelt_own_property_keys`).
-        if match value {
-            Rvalue::DictProjection { op, .. } => {
-                matches!(
-                    op,
-                    smelt_hir::DictProjectionOp::OwnKeys | smelt_hir::DictProjectionOp::OwnNames
-                )
+        if matches!(
+            value,
+            Rvalue::DictProjection {
+                op: smelt_hir::DictProjectionOp::OwnKeys | smelt_hir::DictProjectionOp::OwnNames,
+                ..
             }
-            Rvalue::DictContainsKey { dict, .. } => operand_is_erased_local(mir, locals, dict),
-            _ => false,
-        } {
+        ) || matches!(value, Rvalue::DictContainsKey { dict, .. }
+            if operand_is_erased_local(mir, locals, dict))
+        {
             self.add(Need::OwnNames);
         }
         // `json()` and friends read through the member's erased host method.

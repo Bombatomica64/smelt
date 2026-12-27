@@ -198,7 +198,7 @@ fn smelt_own_property_keys(value: &SmeltUnknown) -> Vec<SmeltUnknown> {
 }
 /// `Reflect.ownKeys(value)`, which takes objects only.
 fn smelt_reflect_own_keys(value: &SmeltUnknown) -> Vec<SmeltUnknown> {
-    if !matches!(smelt_typeof(value), "object" | "function") || matches!(value, SmeltUnknown::Null) { smelt_throw_builtin_error("TypeError", "Reflect.ownKeys called on non-object".to_owned()) }
+    if !matches!(value, SmeltUnknown::Object(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_)) { smelt_throw_builtin_error("TypeError", "Reflect.ownKeys called on non-object".to_owned()) }
     smelt_own_property_keys(value)
 }
 /// The names the object `map` owns that no enumeration lists, or that come before those.

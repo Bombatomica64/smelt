@@ -1628,13 +1628,9 @@ pub(crate) fn class_own_names<'mir>(
     let mut prototype = vec!["constructor"];
     let add = |names: &mut Vec<&'mir str>, name: Option<&'mir str>| {
         // A private member is no property.
-        if let Some(name) = name.filter(|name| !name.starts_with('#'))
-            && !names.contains(&name)
-        {
-            names.push(name);
-        }
+        names.extend(name.filter(|name| !name.starts_with('#') && !names.contains(name)));
     };
-    let member = |name| text(name).map(|name| accessor_property(name).unwrap_or(name));
+    let member = |symbol| text(symbol).map(|name| accessor_property(name).unwrap_or(name));
     for function in &mir.functions {
         match function.origin {
             HirOrigin::ClassStaticMethod {
@@ -1652,7 +1648,10 @@ pub(crate) fn class_own_names<'mir>(
             {
                 add(&mut prototype, member(method));
             }
-            _ => {}
+            HirOrigin::Body(_)
+            | HirOrigin::ClassConstructor { .. }
+            | HirOrigin::ClassMethod { .. }
+            | HirOrigin::ClassStaticMethod { .. } => {}
         }
     }
     for field in &class.static_fields {
