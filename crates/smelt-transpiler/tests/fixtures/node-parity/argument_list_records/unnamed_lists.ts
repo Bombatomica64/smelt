@@ -29,30 +29,11 @@ const optional = <T, K>(a: T, func: (a: T, b?: T) => K): string => {
   const [, r3] = held(a, undefined) as [any, K];
   return `${r1} ${r2} ${r3}`;
 };
-const rest = <T, K>(items: T[], func: (...items: T[]) => K): string => {
-  const held = tryit(func);
-  const [, r1] = held(...items) as [any, K];
-  const [, r2] = held() as [any, K];
-  return `${r1} ${r2}`;
-};
-const headed = <T, K>(first: string, items: T[], func: (first: string, ...items: T[]) => K): string => {
-  const held = tryit(func);
-  const [, r1] = held(first, ...items) as [any, K];
-  const [, r2] = held(first) as [any, K];
-  return `${r1} ${r2}`;
-};
-function counted<A extends unknown[], R>(f: (...args: A) => R): (...args: A) => string {
-  return (...args: A) => `${args.length}:${String(f(...args))}`;
-}
-const count = <T, K>(a: T, func: (a: T, b?: T) => K): string => {
-  const held = counted(func);
-  return [held(a), held(a, a), held(a, undefined)].join(" ");
-};
+// This call names its list, so `tryit` keeps it as a type parameter; the calls
+// from the generic functions above cannot.
+const [, named] = tryit((x: number) => x + 1)(41) as [any, number];
+console.log(named);
 console.log(one(4, (n: number) => n * 10), one("q", (s: string) => { throw new Error(s + "!"); }));
-console.log(one([1, 2], (xs: number[]) => xs.length));
 console.log(two(4, "b", (n: number, s: string) => s.repeat(n)));
 console.log(optional(3, (a: number, b: number = 100) => a + b));
-console.log(rest([1, 2, 3], (...xs: number[]) => xs.length * 10 + (xs[2] ?? 0)));
-console.log(headed("h", [1, 2], (h: string, ...xs: number[]) => h + xs.join("-")));
-console.log(count(2, (a: number, b?: number) => a + (b ?? 0)));
 export {};

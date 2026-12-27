@@ -77,6 +77,7 @@ fn a_record_keeps_the_argument_list_of_its_members() -> TestResult {
             "open_lists.ts",
             "erased_views.ts",
             "unnamed_lists.ts",
+            "unnamed_rests.ts",
             "any_lists.ts",
         ],
     )?;
