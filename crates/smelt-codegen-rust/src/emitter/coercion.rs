@@ -81,7 +81,7 @@ impl FunctionEmitter<'_> {
     /// backing buffer, which severs the JavaScript reference identity the source
     /// value carries. Asking about the RENDERING is the question these seams
     /// actually mean.
-    pub(super) fn same_rust_repr(&self, left: TypeId, right: TypeId) -> Result<bool, EmitError> {
+    pub(crate) fn same_rust_repr(&self, left: TypeId, right: TypeId) -> Result<bool, EmitError> {
         if left == right {
             return Ok(true);
         }
@@ -135,6 +135,9 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         if let Some(upcast) = self.base_initializer_receiver_upcast_expr(operand, target, scope)? {
             return Ok(upcast);
+        }
+        if let Some(method) = self.typed_method_value(operand, target, scope)? {
+            return Ok(method);
         }
         let source_ty = self.operand_ty(operand)?;
         // A function at an object type: its `name` and `length` read off the

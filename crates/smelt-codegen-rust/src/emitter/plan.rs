@@ -39,7 +39,8 @@ use crate::stored_shapes::StoredShapes;
 #[derive(Clone)]
 pub(crate) struct RepresentationPlan {
     /// The lists linked at an erased-element slot ([`crate::list_links::settle`]):
-    /// whether the runtime carries [`Need::ListLinks`], and which function
+    /// whether the runtime carries [`Need::ListLinks`] or
+    /// [`Need::FunctionListLinks`], and which function
     /// types convert both ways for it.
     list_links: SettledLinks,
     /// Whether a member is read through the bound of an erased parameter.
@@ -126,9 +127,9 @@ impl RepresentationPlan {
         // (`decide_call_monomorphization`), so the links stay settled.
         let mut decided_calls = call_decision::decide_calls(mir, &context)?;
         let list_links = list_links::settle(mir, &context, &decided_calls)?;
-        if list_links.links || !list_links.functions.is_empty() {
-            if list_links.links {
-                context.demand = context.demand.with_need(Need::ListLinks);
+        if list_links.needs().next().is_some() || !list_links.functions.is_empty() {
+            for need in list_links.needs() {
+                context.demand = context.demand.with_need(need);
             }
             context.linked_functions.clone_from(&list_links.functions);
             let linked = call_decision::decide_calls(mir, &context)?;
@@ -241,8 +242,8 @@ impl PlannedContext {
         context.generics.get_mut().clone_from(&plan.generics);
         context.generic_candidates = Rc::clone(&plan.candidates);
         context.body_analyses = Rc::clone(&plan.body_analyses);
-        if plan.list_links.links {
-            context.demand = context.demand.with_need(Need::ListLinks);
+        for need in plan.list_links.needs() {
+            context.demand = context.demand.with_need(need);
         }
         if plan.adopts_arguments {
             context.demand = context.demand.with_need(Need::ArgumentAliases);

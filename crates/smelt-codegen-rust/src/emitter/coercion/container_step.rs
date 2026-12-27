@@ -65,6 +65,8 @@ pub(in crate::emitter) enum ListStep {
     LinkedFromErased,
     /// Two lists of the same objects at two types, linked.
     LinkedObjects,
+    /// Two lists of the same functions at two types, linked.
+    LinkedFunctions,
     /// Its items convert to themselves: two types stored alike.
     Renamed,
     /// A new list of the converted items, with the identity of the first.
@@ -161,6 +163,12 @@ impl FunctionEmitter<'_> {
             && crate::list_links::shares_elements(self.mir, held, wanted)
         {
             return Ok(ListStep::LinkedObjects);
+        }
+        if self.context.demand().has(Need::FunctionListLinks)
+            && !renamed
+            && crate::list_links::links_functions(self.mir, held, wanted)
+        {
+            return Ok(ListStep::LinkedFunctions);
         }
         Ok(if renamed {
             ListStep::Renamed
@@ -436,6 +444,7 @@ impl FunctionEmitter<'_> {
             ListStep::LinkedToErased
             | ListStep::LinkedFromErased
             | ListStep::LinkedObjects
+            | ListStep::LinkedFunctions
             | ListStep::Copied => {}
         }
         let item = if self.boxes_nested_list(held, wanted) {
@@ -448,11 +457,18 @@ impl FunctionEmitter<'_> {
             ListStep::LinkedFromErased => {
                 self.list_linked_from_erased(&list, wanted, &item, scope)?
             }
-            ListStep::LinkedObjects => Some(crate::list_links::linked_record_list_expr(
-                &list,
-                &item,
-                &self.list_element_at(wanted, held, &self.render_scope())?,
-            )),
+            ListStep::LinkedObjects | ListStep::LinkedFunctions => {
+                Some(crate::list_links::linked_both_ways_expr(
+                    if step == ListStep::LinkedObjects {
+                        "into_linked_list"
+                    } else {
+                        "into_linked_function_list"
+                    },
+                    &list,
+                    &item,
+                    &self.list_element_at(wanted, held, &self.render_scope())?,
+                ))
+            }
             ListStep::Copied | ListStep::Alias { .. } | ListStep::Itself | ListStep::Renamed => {
                 None
             }

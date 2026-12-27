@@ -1518,7 +1518,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether a member emits `param`, at `target_ty`, as a borrowed callback
     /// (`&dyn Fn(..)`), the same ABI a free function gets.
-    fn member_borrows_callback(
+    pub(super) fn member_borrows_callback(
         &self,
         function: &MirFunction,
         param: LocalId,

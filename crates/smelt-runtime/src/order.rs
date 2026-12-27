@@ -121,6 +121,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltLiveList"),
     Entry::Item("smelt_list_sync"),
     Entry::Item("into_linked_list"),
+    Entry::Item("into_linked_function_list"),
     Entry::Item("smelt_list_foreign"),
     Entry::Item("into_viewed_list"),
     Entry::Item("into_linked_unknown_list"),

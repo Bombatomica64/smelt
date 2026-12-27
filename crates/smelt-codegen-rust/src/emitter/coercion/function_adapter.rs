@@ -368,23 +368,74 @@ impl FunctionEmitter<'_> {
         self.adapter_body(&plan, (wrapped.held, callee), &wanted, &self.render_scope())
     }
 
-    /// The arguments an erased call of the method `wrapped` passes to it.
+    /// The arguments an erased call of the method `wrapped` passes to it, each
+    /// owned.
     ///
     /// # Errors
     /// When one cannot be written.
     pub(in crate::emitter) fn erased_call_arguments(
         &self,
         wrapped: Wrapped<'_>,
-    ) -> Result<String, EmitError> {
+    ) -> Result<Vec<RustExpr>, EmitError> {
         let erased = self.erased_callable_type(true)?;
         let wanted = Wanted::erased(&erased);
-        let arguments = self
-            .adapter_plan(wrapped, &wanted)?
+        self.adapter_plan(wrapped, &wanted)?
             .arguments
             .iter()
             .map(|argument| self.write_adapter_argument(argument, &wanted, &self.render_scope()))
+            .map(|written| written.map(RustExpr::atom))
+            .collect()
+    }
+
+    /// A shared closure of the function type `target` that calls the method
+    /// `written`; `call` writes that call from its arguments, each owned.
+    ///
+    /// # Errors
+    /// When an argument or the answer cannot be written.
+    pub(in crate::emitter) fn method_closure(
+        &self,
+        written: &FunctionType,
+        target: TypeId,
+        scope: &RenderScope,
+        call: impl FnOnce(Vec<RustExpr>) -> Result<RustExpr, EmitError>,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(Type::Function(to)) = self.mir.types.get(target) else {
+            return Err(EmitError::new("internal: a method is a function"));
+        };
+        let wrapped = Wrapped {
+            abi: written,
+            params: &written.params,
+            held: Held::Written,
+        };
+        let wanted = Wanted {
+            abi: to,
+            params: to.params.clone(),
+            result: to.return_ty,
+            answered_union: None,
+            lasts_one_call: false,
+            takes_vector: false,
+        };
+        let plan = self.adapter_plan(wrapped, &wanted)?;
+        let arguments = plan
+            .arguments
+            .iter()
+            .map(|argument| self.write_adapter_argument(argument, &wanted, scope))
+            .map(|argument| argument.map(RustExpr::atom))
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(arguments.join(", "))
+        let answer = self.write_adapter_answer(&plan, &call(arguments)?, None, scope)?;
+        let caller_scope = self.current_function_type_params();
+        let parameters = self
+            .callback_arg_decls(
+                to,
+                &TypeSubstitution::lexical(&caller_scope),
+                MutablePrefix::Apply,
+            )?
+            .join(", ");
+        Ok(RustExpr::loose(format!(
+            "::std::rc::Rc::new(move |{parameters}| {}) as {}",
+            answer.delimited(),
+            self.rendered_type(target)?
+        )))
     }
 
     /// The adapter `closure` as a value of its own, tied to the function it

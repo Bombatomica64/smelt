@@ -433,7 +433,11 @@ impl FunctionEmitter<'_> {
             return Ok(ArgumentSource::Missing);
         };
         let given = self.parameter_passed(wanted.abi, index, declared);
-        let taken = self.parameter_passed(wrapped.abi, index, param);
+        let taken = if wrapped.held == Held::Written {
+            Passing::Value
+        } else {
+            self.parameter_passed(wrapped.abi, index, param)
+        };
         let is_lent = given == taken
             && match given {
                 Passing::Value | Passing::Arguments => false,

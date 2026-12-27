@@ -371,6 +371,27 @@ impl<S: Clone + 'static> SmeltList<S> {
 }
 // @smelt:item-end
 
+// @smelt:item into_linked_function_list when function_list_links
+/// Put back each function of `taken` that `before` had already: converted there
+/// and back it is an adapter of its own adapter, one deeper at every step.
+fn smelt_list_keep_functions<S, F: ?Sized + 'static>(taken: &mut [::std::rc::Rc<F>], before: &[::std::rc::Rc<F>], _source: &::std::cell::RefCell<Vec<S>>, _from: usize, _index: usize) {
+    let identity = |function: &::std::rc::Rc<F>| smelt_function_identity_of(::std::rc::Rc::as_ptr(function).cast::<()>() as usize);
+    let held = before.iter().map(|function| (identity(function), function)).collect::<::std::collections::HashMap<_, _>>();
+    for function in taken { if let Some(kept) = held.get(&identity(function)) { *function = ::std::rc::Rc::clone(kept); } }
+}
+impl<F: ?Sized + 'static> SmeltList<::std::rc::Rc<F>> {
+    //~ This list at a slot whose functions have another type (a `((n: number)
+    //~ => void)[]` at `((x: T) => void)[]` where `T` stays erased): the same
+    //~ array, linked to it (see `smelt_list_sync`). `forward` and `back` wrap one
+    //~ function each way, and a wrapped function is the function it wraps.
+    fn into_linked_function_list<G: ?Sized + 'static>(self, forward: impl Fn(::std::rc::Rc<F>) -> ::std::rc::Rc<G> + 'static, back: impl Fn(::std::rc::Rc<G>) -> ::std::rc::Rc<F> + 'static) -> SmeltList<::std::rc::Rc<G>> {
+        let own: ::std::rc::Rc<dyn ::std::any::Any> = self.storage();
+        if let Ok(same) = own.downcast() { return SmeltList::with_storage(self.id(), same); }
+        match self.try_linked_view((move |_, value| Ok(forward(value)), ::std::rc::Rc::new(smelt_list_keep_functions), |step| step()), (move |_, value| Ok(back(value)), ::std::rc::Rc::new(smelt_list_keep_functions), |step| step())) { Ok(view) => view, Err(error) => smelt_list_throw(error) }
+    }
+}
+// @smelt:item-end
+
 // @smelt:item smelt_list_foreign when unknown & typed_list_links
 //~ The link of a typed list to an erased-element slot.
 //~
