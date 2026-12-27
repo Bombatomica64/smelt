@@ -20,7 +20,8 @@ use crate::{
     CliResult, call_attribution_report,
     cli_parser::{Args, Command, GateArgs, HirMode, MessageFormat, ReportArgs},
     config::Config,
-    config_parser, diagnostics, erasure, list_escape_report, pipeline, probe,
+    config_parser, diagnostics, erasure, erasure_origins_report, list_escape_report, pipeline,
+    probe,
     report::{self, ReportFormat, write_report},
     source_files::SourceLang,
     test_report, typedness_report, unknown_report,
@@ -121,8 +122,23 @@ pub fn run() -> CliResult<()> {
             group,
             call_attribution,
             function,
+            erasure_origins,
+            against,
         } => {
             let input_paths = paths.iter().map(PathBuf::from).collect::<Vec<_>>();
+            if erasure_origins {
+                let origins = erasure_origins_report::erasure_origins_report(
+                    &erasure_origins_report::ErasureOriginsOptions {
+                        paths: &input_paths,
+                        defines: &define.values,
+                        format,
+                        groups: &group.groups,
+                        against: against.as_deref().map(Path::new),
+                    },
+                )?;
+                write_report(output.as_deref(), &origins)?;
+                return Ok(());
+            }
             if call_attribution {
                 let attribution = call_attribution_report::call_attribution_report(
                     &call_attribution_report::CallAttributionOptions {

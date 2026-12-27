@@ -271,7 +271,7 @@ JSON Schema in [`smelt-schema.json`](smelt-schema.json)). Every command takes
 | `smelt probe` | Report how far a project transpiles and group the remaining blockers by category (`--format md\|json`, `--run-tests`). |
 | `smelt rust-diagnostics --cargo-manifest <Cargo.toml>` | Run `cargo check` on a generated crate and write diagnostics grouped by rustc code, largest group first. |
 | `smelt rust-test-report` | Run generated tests (`--focus`, `--guard`, `--full`) and write a compact Markdown investigation report. |
-| `smelt typedness-report <path>` | Measure concrete/generic/erased counts; `--baseline`, `--fail-on-regression`, `--update-baseline`, `--group NAME=GLOB`. `--call-attribution` explains each call instead: what it enters and why that is erased. |
+| `smelt typedness-report <path>` | Measure concrete/generic/erased counts; `--baseline`, `--fail-on-regression`, `--update-baseline`, `--group NAME=GLOB`. `--call-attribution` explains each call instead: what it enters and why that is erased. `--erasure-origins` traces every erased use to the place its type was lost first ([format](docs/erasure-origins.md)). |
 | `smelt smelt-unknown-report <src>` | Classify `SmeltUnknown` in generated Rust; same flags. |
 | `smelt ts7-parity-report <path>...` | Compare Smelt's TypeScript types with the TypeScript 7 checker's. Method: [`blocker-logs/ts7-parity.md`](blocker-logs/ts7-parity.md). |
 | `smelt list-escape-report <Smelt.toml>` | Classify list-typed MIR locals as escaping, aliased or frame-local. |
@@ -372,28 +372,29 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 84.89% |
-| Lines | 87.47% |
-| Regions | 81.74% |
-| Branches | 77.97% |
+| Functions | 85.21% |
+| Lines | 87.73% |
+| Regions | 82.12% |
+| Branches | 78.26% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 94.33% | 90.81% | 81.85% |
-| `smelt-frontend-py` | 92.20% | 87.09% | 77.45% |
-| `smelt-frontend-ts` | 94.33% | 89.71% | 79.21% |
-| `smelt-hir` | 91.26% | 85.35% | 77.26% |
-| `smelt-mir` | 95.75% | 94.88% | 84.86% |
+| `smelt-codegen-rust` | 94.42% | 91.26% | 82.47% |
+| `smelt-frontend-py` | 93.15% | 88.25% | 78.25% |
+| `smelt-frontend-ts` | 94.34% | 89.75% | 79.27% |
+| `smelt-hir` | 91.14% | 85.29% | 77.39% |
+| `smelt-mir` | 95.77% | 94.89% | 84.88% |
 | `smelt-py-types` | 84.42% | 93.85% | 83.33% |
-| `smelt-runtime` | 36.79% | 43.42% | 44.97% |
-| `smelt-specialize` | 71.88% | 79.64% | 61.95% |
+| `smelt-runtime` | 36.57% | 43.20% | 44.78% |
+| `smelt-specialize` | 71.88% | 79.66% | 62.12% |
 | `smelt-stdlib` | 89.20% | 86.10% | 94.38% |
-| `smelt-transpiler` | 84.01% | 81.78% | 71.09% |
+| `smelt-transpiler` | 84.12% | 81.88% | 71.14% |
 | `smelt-ts-model` | 96.61% | 96.27% | 84.62% |
 | `smelt-ts-types` | 94.82% | 95.88% | 90.65% |
 <!-- COVERAGE:END -->
+
 
 
 

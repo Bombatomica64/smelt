@@ -6678,7 +6678,7 @@ impl SmeltLiveObject for Memo {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "entries" { smelt_object_entries.push(("entries", smelt_object_value.0.borrow().entries.clone().into_smelt_unknown())); }
+        if key == "entries" { smelt_object_entries.push(("entries", smelt_object_value.0.borrow().entries.clone().into_live_smelt_unknown())); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
@@ -6691,7 +6691,7 @@ impl SmeltLiveObject for Memo {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("entries", smelt_object_value.0.borrow().entries.clone().into_smelt_unknown()));
+        smelt_object_entries.push(("entries", smelt_object_value.0.borrow().entries.clone().into_live_smelt_unknown()));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -6712,6 +6712,7 @@ impl SmeltFromUnknown for Memo {
         let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Memo", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
+        if let Some(smelt_field) = smelt_erased_member(&smelt_object, "entries") { smelt_result.0.borrow_mut().entries = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("value", "Memo", "entries"); }
         smelt_result
     }
 }

@@ -1007,6 +1007,8 @@ pub struct RustType {
     spells_erased: bool,
     /// Whether the rendered type spells a type parameter anywhere inside it.
     spells_type_param: bool,
+    /// Whether an argument anywhere inside it is left to inference (`_`).
+    is_inferred: bool,
     /// For a nominal type spelled with type arguments ([`RustShape::GenericClass`]):
     /// its path and its argument list, kept apart so an expression position can
     /// spell the turbofish (`Name::<A, B>`) without re-parsing the text.
@@ -1069,6 +1071,7 @@ impl RustType {
             holds_carrier: shape == RustShape::Erased,
             spells_erased: matches!(shape, RustShape::Erased | RustShape::ErasedFunction),
             spells_type_param: shape == RustShape::Generic,
+            is_inferred: false,
             generic_parts: None,
         }
     }
@@ -1110,6 +1113,38 @@ impl RustType {
         }
     }
 
+    /// The type arguments as this type spells them, `<A, B>`; nothing for a type
+    /// that has none.
+    #[must_use]
+    pub fn argument_list(&self) -> String {
+        self.generic_parts
+            .as_ref()
+            .map_or_default(|parts| format!("<{}>", parts.args.join(", ")))
+    }
+
+    /// An argument left to inference.
+    #[must_use]
+    pub fn inferred() -> Self {
+        Self {
+            is_inferred: true,
+            ..Self::raw("_")
+        }
+    }
+
+    /// Whether an argument anywhere inside this type is left to inference: it
+    /// names no instantiation of its own, so it is not a different one from
+    /// another's.
+    #[must_use]
+    pub fn is_inferred(&self) -> bool {
+        self.is_inferred
+    }
+
+    /// Whether `self` and `other` are known to be two Rust types.
+    #[must_use]
+    pub fn differs_from(&self, other: &Self) -> bool {
+        self.text != other.text && !self.is_inferred && !other.is_inferred
+    }
+
     /// The runtime carrier.
     #[must_use]
     pub fn erased() -> Self {
@@ -1133,6 +1168,7 @@ impl RustType {
             self.holds_carrier |= part.holds_carrier;
             self.spells_erased |= part.spells_erased;
             self.spells_type_param |= part.spells_type_param;
+            self.is_inferred |= part.is_inferred;
         }
         self
     }

@@ -1256,7 +1256,7 @@ fn symbol(mir: &Mir, name: Symbol) -> String {
 }
 
 /// A function's name, a member's with its class.
-fn function_name(mir: &Mir, function: &MirFunction) -> String {
+pub(super) fn function_name(mir: &Mir, function: &MirFunction) -> String {
     match function.origin {
         HirOrigin::Body(_) => symbol(mir, function.name),
         HirOrigin::ClassConstructor { class, .. } => format!("new {}", symbol(mir, class)),
@@ -1284,7 +1284,7 @@ fn local_name(mir: &Mir, kind: LocalKind) -> String {
     clippy::use_debug,
     reason = "the variant's name in a diagnostic, which only its derived `Debug` spells"
 )]
-fn variant_name(value: &impl std::fmt::Debug) -> String {
+pub(super) fn variant_name(value: &impl std::fmt::Debug) -> String {
     /// Keeps the leading identifier and stops the formatting after it.
     struct Leading(String);
     impl std::fmt::Write for Leading {

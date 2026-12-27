@@ -53,10 +53,17 @@ impl ModuleBuilder<'_> {
         let parameters = function.parameters.as_mut();
         let receiver = parameters.posonlyargs.first_mut().or_else(|| parameters.args.first_mut())?;
         receiver.parameter.annotation = Some(Box::new(synthesized_expression(&annotation, receiver.range)?));
-        if let Some(declared) = &class.type_params {
+        let mut declared = class.type_params.clone();
+        // The class's own `TypeVarTuple`, which it holds as a tuple.
+        if let (Some(list), Some(tuple)) = (declared.as_deref_mut(), self.tuple_classes.get(class_name)) {
+            for param in list.type_params.iter_mut().filter(|param| param.name().as_str() == tuple.param) {
+                *param = ruff_python_ast::TypeParam::TypeVarTuple(ruff_python_ast::TypeParamTypeVarTuple { range: param.range(), node_index: ruff_python_ast::AtomicNodeIndex::NONE, name: param.name().clone(), default: None });
+            }
+        }
+        if let Some(list) = &declared {
             match &mut function.type_params {
-                Some(own) => own.type_params.extend(declared.type_params.iter().cloned()),
-                none => *none = Some(declared.clone()),
+                Some(own) => own.type_params.extend(list.type_params.iter().cloned()),
+                none => *none = Some(list.clone()),
             }
         }
         Some(function)
@@ -66,7 +73,7 @@ impl ModuleBuilder<'_> {
     /// ask for a copy of it.
     fn is_open_method(&self, function: &StmtFunctionDef) -> bool {
         let given = function.parameters.iter().skip(1).filter_map(|param| param.annotation());
-        self.has_overload_forms(function.name.as_str()) || !self.fixed_type_params(function).is_empty() || given.into_iter().any(|annotation| self.is_open_annotation(annotation) || is_class_annotation(annotation))
+        self.has_overload_forms(function.name.as_str()) || self.answers_open_callable(function) || !self.tuple_params_of(function).is_empty() || !self.fixed_type_params(function).is_empty() || given.into_iter().any(|annotation| self.is_open_annotation(annotation) || is_class_annotation(annotation))
     }
 
     /// The method that `call` runs, as a function of its instance, and the call

@@ -395,6 +395,10 @@ fn return_only_params_bound_at_every_call_site(
     })
 }
 
+/// The refusal of a type parameter that some call gives an erased argument.
+pub(crate) const ERASED_ARGUMENT: &str =
+    "a call site passes an erased argument at a type-parameter position";
+
 /// Why the type parameter `name` of `function` does not lift to a Rust
 /// generic: the first check of [`signature_type_params`] it fails, as a stable
 /// label for the `erased-generic` record's detail (the demotion-reason
@@ -419,7 +423,7 @@ pub(crate) fn type_param_refusal(
         .iter()
         .find(|param| param.name == name)?;
     if called_with_erased_type_param_argument_memoized(mir, function, facts) {
-        return Some("a call site passes an erased argument at a type-parameter position");
+        return Some(ERASED_ARGUMENT);
     }
     if !callback_only_params_are_pinned_at_every_call_site(
         mir,
@@ -837,7 +841,7 @@ fn bounded_type_param_liftable(
 
 /// Whether every occurrence of type parameter `name` in `ty` sits where a call
 /// site's argument type binds it structurally: `ty` is `name` itself, or a
-/// list, set, optional, tuple or dict (in its value) built from such
+/// list, set, optional, tuple, dict (in its value) or function built from such
 /// positions. See [`bind_type_param`].
 fn binds_through_containers(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
     if !generic_bindings::type_param_occurs(mir, ty, name) {
@@ -855,6 +859,9 @@ fn binds_through_containers(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
             !generic_bindings::type_param_occurs(mir, *key, name)
                 && binds_through_containers(mir, *value, name)
         }
+        Some(Type::Function(function)) => std::iter::once(&function.return_ty)
+            .chain(&function.params)
+            .all(|part| binds_through_containers(mir, *part, name)),
         _ => false,
     }
 }
@@ -914,6 +921,20 @@ fn bind_type_param(
             }),
         (Some(Type::Dict(_, param_value)), Some(Type::Dict(_, arg_value))) => {
             bind_type_param(mir, *param_value, *arg_value, name, bindings)
+        }
+        // A function is of one Rust type, so everywhere in it `T` is one type.
+        (Some(Type::Function(wanted)), Some(Type::Function(given)))
+            if wanted.params.len() == given.params.len() =>
+        {
+            let mut found = Vec::new();
+            let binds = std::iter::once((&wanted.return_ty, &given.return_ty))
+                .chain(wanted.params.iter().zip(&given.params))
+                .all(|(part, given_part)| {
+                    bind_type_param(mir, *part, *given_part, name, &mut found)
+                });
+            let is_one = found.windows(2).all(|pair| pair.first() == pair.last());
+            bindings.extend(found);
+            binds && is_one
         }
         _ => false,
     }

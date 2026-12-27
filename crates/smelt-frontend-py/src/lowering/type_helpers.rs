@@ -208,7 +208,8 @@ impl ModuleBuilder<'_> {
                     }
                 }
                 match distinct.as_slice() {
-                    [] => None,
+                    // No item of any type.
+                    [] => Some(self.intern_type(Type::UNDEFINED)),
                     [only] => Some(*only),
                     _ => Some(self.union_from_types(distinct, span)?),
                 }

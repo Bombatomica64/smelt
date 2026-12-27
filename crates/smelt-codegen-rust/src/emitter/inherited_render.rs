@@ -143,7 +143,9 @@ impl<'mir> FunctionEmitter<'mir> {
             self.role.inherited_type_args(),
         );
         let value_text = self.operand_expr(operand)?;
-        self.structural_record_adapter(&value_text, owner_ty, inherited, scope)
+        self.record_step(owner_ty, inherited, scope)?
+            .map(|step| self.write_record_step(step, &value_text, (owner_ty, inherited), scope))
+            .transpose()
     }
 
     /// The derived class's type, when `method` called with `args` answers the

@@ -479,7 +479,10 @@ pub fn to_hir_with_options(
         .file_stem()
         .and_then(|stem| stem.to_str())
         .unwrap_or("smelt_module");
-    let resolved_types = ty_resolve::ResolvedTypes::resolve(source, stem);
+    let program = std::rc::Rc::clone(&ctx.program_classes);
+    let resolved_types = program
+        .types_of(path, source)
+        .unwrap_or_else(|| ty_resolve::ResolvedTypes::resolve(source, stem));
     let analysis = lowering::ModuleAnalysis::new(resolved_types, &module_ast);
     let mut builder = ModuleBuilder::new(file_id, path.to_owned(), ctx, specialization, analysis);
     builder.module(&module_ast, options.is_entry)
@@ -501,6 +504,7 @@ pub(crate) mod name_resolution;
 pub(crate) mod package_shims;
 pub(crate) mod param_bounds;
 pub(crate) mod protocol_accessors;
+pub mod stub;
 #[doc(hidden)]
 pub mod test_support;
 pub(crate) mod ty_resolve;

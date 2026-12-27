@@ -308,17 +308,18 @@ fn unsupported_slice_forms_reject() -> TestResult {
     let step = lower_errors(
         py!(r"
 values: tuple[int, int, int] = (1, 2, 3)
-bad: tuple[int, int] = values[0:2:1]
+end: int = 2
+bad: tuple[int, int] = values[0:end:1]
 "),
         &mut ctx,
     )?;
-    // A list or string takes a step (sequence_indexing parity fixture); a
-    // tuple slice's type is computed from static bounds, so a step on it is
-    // still a named deferral.
+    // Corrected expectation: a tuple takes a step too (`type_var_tuple_functions`
+    // parity fixture). Its type is computed from static bounds, so one that is
+    // only known when it runs is still a named deferral.
     let error = first_error(&step)?;
     ensure(
-        error.message.contains("slice step needs a list or string"),
-        "expected slice step diagnostic",
+        error.message.contains("tuple slice bounds must be static"),
+        "expected tuple slice bound diagnostic",
     )
 }
 

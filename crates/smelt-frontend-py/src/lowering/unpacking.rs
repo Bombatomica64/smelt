@@ -285,6 +285,9 @@ impl ModuleBuilder<'_> {
                 body.push_stmt_to_block(block, HirStmt::Let { pat, ty: item_ty, value: Some(item) });
                 Ok(())
             }
+            Expr::Subscript(sub) if self.answers_item_method(&sub.value, "__setitem__", body) => {
+                self.item_method_store_of(element, item, body, block).map(|_| ())
+            }
             Expr::Attribute(_) | Expr::Subscript(_) => {
                 let read = self.expression(element, body)?;
                 let target = self.subscript_store_target(read, body)?;

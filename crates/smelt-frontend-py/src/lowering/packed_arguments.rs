@@ -115,6 +115,9 @@ impl ModuleBuilder<'_> {
     /// `[*xs, 3]`: the items of each part in a list, one after the other.
     fn starred_list(&mut self, list: &ruff_python_ast::ExprList, type_hint: Option<TypeId>, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         const PART: &str = "__smelt_part";
+        if self.unpacks_known_items(&list.elts, body) {
+            return self.unpacked_display(&list.elts, |elts| Self::list_display(elts, list.range), type_hint, body);
+        }
         let mut parts: Vec<Expr> = Vec::new();
         let mut plain: Vec<Expr> = Vec::new();
         for element in &list.elts {

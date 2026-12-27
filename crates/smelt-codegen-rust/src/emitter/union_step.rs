@@ -5,6 +5,7 @@
 //! What an arm holds is converted by [`FunctionEmitter::convert`] when it is
 //! written.
 
+use super::polymorphic_cast::Downcast;
 use super::render_scope::RenderScope;
 use super::*;
 use crate::rust::RustExpr;
@@ -502,7 +503,7 @@ impl FunctionEmitter<'_> {
             }
         }
         Ok(self
-            .class_below_in(held, target)?
+            .class_below_in(held, target)
             .map(|_| (None, ArmConversion::Downcast)))
     }
 
@@ -516,23 +517,16 @@ impl FunctionEmitter<'_> {
         )
     }
 
-    /// The one arm of the union `target` that is a class below `held`, with the
-    /// downcast of `smelt_struct_value` to it; `None` for none or several.
-    fn class_below_in(
-        &self,
-        held: TypeId,
-        target: TypeId,
-    ) -> Result<Option<(usize, String)>, EmitError> {
-        let mut found = None;
-        let arms = self.concrete_union_members(target).unwrap_or_default();
-        for (index, arm) in arms.iter().enumerate() {
-            if let Some(downcast) = self.polymorphic_downcast_expr(held, *arm)?
-                && found.replace((index, downcast)).is_some()
-            {
-                return Ok(None);
-            }
-        }
-        Ok(found)
+    /// The one arm of the union `target` that is a class below `held`: its place,
+    /// its type and its classes; `None` for none or several.
+    fn class_below_in(&self, held: TypeId, target: TypeId) -> Option<(usize, TypeId, Downcast)> {
+        let arms = self.concrete_union_members(target)?;
+        let mut below = arms.iter().enumerate().filter_map(|(index, arm)| {
+            self.downcast(held, *arm)
+                .map(|downcast| (index, *arm, downcast))
+        });
+        let found = below.next()?;
+        below.next().is_none().then_some(found)
     }
 
     /// The ways from the arms `members` of a union to a value of `target`, no
@@ -678,14 +672,12 @@ impl FunctionEmitter<'_> {
 
     /// Whether a value of type `source` converted to `target` is still that
     /// value: a number is, and an object when the conversion shares it
-    /// ([`Self::shared_object_expr`]).
+    /// ([`Self::shared_object`]).
     fn keeps_the_value(&self, source: TypeId, target: TypeId) -> Result<bool, EmitError> {
         if matches!(self.mir.types.get(target), Some(Type::Float)) {
             return Ok(true);
         }
-        Ok(self
-            .shared_object_expr(&RustExpr::path("value"), source, target)?
-            .is_some())
+        Ok(self.shared_object(source, target)?.is_some())
     }
 
     /// How a value of the array type `held` is one of the array type `wanted`,
@@ -1027,9 +1019,10 @@ impl FunctionEmitter<'_> {
     /// that is a class below it: the same instance when it is one of that class,
     /// else JavaScript's `TypeError`.
     fn write_arm_downcast(&self, held: TypeId, target: TypeId) -> Result<RustExpr, EmitError> {
-        let (index, downcast) = self
-            .class_below_in(held, target)?
+        let (index, arm, classes) = self
+            .class_below_in(held, target)
             .ok_or_else(|| EmitError::new("internal: a union has no arm below a class"))?;
+        let downcast = self.write_downcast(&classes, arm)?;
         self.context.note_emitted_need(Need::UnionArmExcluded);
         Ok(RustExpr::atom(format!(
             "{{ let smelt_struct_value = value; match {downcast} {{ Some(smelt_downcast) => {}::M{index}(smelt_downcast), None => smelt_throw_union_arm(\"{}\", \"{}\") }} }}",

@@ -22,7 +22,6 @@
 use smelt_hir::Symbol;
 use smelt_mir::{HirOrigin, Mir, MirClass, MirClassProtocol, MirFunction};
 
-use super::python_value::descendant_args;
 use super::{EmitContext, EmitError, FunctionEmitter};
 
 /// The `impl SmeltPyRepr for <class>` text, or nothing when the class has no
@@ -111,11 +110,10 @@ pub(crate) fn object_text_impl_text(
             context.polymorphic_classes(),
             class.name,
         ) {
-            if concrete != class.name
-                && class_has_python_repr(mir, context, concrete)
-                && let Some(args) = descendant_args(mir, context, concrete, class)?
-            {
-                below.push((context.names().type_name(concrete)?.as_str(), args));
+            if concrete != class.name && class_has_python_repr(mir, context, concrete) {
+                below.extend(crate::class_polymorphism::descendant_handles(
+                    mir, context, class, concrete,
+                )?);
             }
         }
     }
@@ -125,7 +123,7 @@ pub(crate) fn object_text_impl_text(
         }
         let probes = below
             .iter()
-            .map(|(name, args)| {
+            .map(|crate::class_polymorphism::DescendantHandle { name, args, .. }| {
                 format!(
                     "let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{name}Inner{args}>>() {{ Ok(smelt_cell) => return SmeltPyRepr::{method}(&{name}(smelt_cell)), Err(smelt_other) => smelt_other }}; "
                 )
