@@ -59,3 +59,31 @@ fn a_container_of_functions_is_one_object() -> TestResult {
         format!("the union beside the function is erased:\n{generated}"),
     )
 }
+
+/// Rule (#706): an operation on such a container answers the stored element, and
+/// where it may find none the absence is its own, beside any the element has.
+/// That holds for an operation that ends its block, inside a `try`, as well.
+///
+/// Behaviour, against Node: `find`, `pop`, `at`, a key read and an index read
+/// of a list, a `Map` and a dictionary of `F`, `F | null` and
+/// `F | null | undefined`, in a `try` with callbacks that throw and without; a
+/// function reached through a list and a `Map` is one function to `includes`.
+#[test]
+fn an_operation_answers_the_stored_element_or_nothing() -> TestResult {
+    verified_program("function_type_argument_aliases", &[])?;
+    verified_program("function_type_argument_nullable", &[])?;
+    verified_program("function_type_argument_searches", &[])?;
+    Ok(())
+}
+
+/// A container of erased values searched for a value that may be absent, and
+/// sorted with a comparator.
+///
+/// Behaviour, against Node: `includes`, `has`, `delete` and `get` find the
+/// value, or the `undefined` or `null` it is; a union's list finds its arm;
+/// `sort` puts each `undefined` last and asks no comparator about it.
+#[test]
+fn a_value_that_may_be_absent_is_searched_for_as_it_is() -> TestResult {
+    verified_program("search_for_an_optional_value", &[])?;
+    Ok(())
+}

@@ -958,8 +958,34 @@ impl FunctionEmitter<'_> {
         } else {
             ""
         };
+        let undefined_last = self.undefined_last_test(element_ty)?;
         Ok(list_text.postfix(format!(
-            ".sort_by(|smelt_left, smelt_right| {{ let smelt_ordering = ({comparator_ident})({left_arg}, {right_arg}){thrown}{ordering_coercion}; if smelt_ordering < 0.0 {{ std::cmp::Ordering::Less }} else if smelt_ordering > 0.0 {{ std::cmp::Ordering::Greater }} else {{ std::cmp::Ordering::Equal }} }})", left_arg = left_arg.delimited(), right_arg = right_arg.delimited()
+            ".sort_by(|smelt_left, smelt_right| {{ {undefined_last}let smelt_ordering = ({comparator_ident})({left_arg}, {right_arg}){thrown}{ordering_coercion}; if smelt_ordering < 0.0 {{ std::cmp::Ordering::Less }} else if smelt_ordering > 0.0 {{ std::cmp::Ordering::Greater }} else {{ std::cmp::Ordering::Equal }} }})", left_arg = left_arg.delimited(), right_arg = right_arg.delimited()
         )))
+    }
+
+    /// What a comparison of the elements `smelt_left` and `smelt_right` does
+    /// before it asks the comparator: JavaScript puts each `undefined` last and
+    /// calls no comparator for it. Empty where no element is `undefined`.
+    fn undefined_last_test(&self, element_ty: TypeId) -> Result<String, EmitError> {
+        let test = |side: &str| -> Result<String, EmitError> {
+            Ok(if self.is_undefined_optional(element_ty) {
+                format!("{side}.is_none()")
+            } else if self.renders_erased(element_ty)? {
+                self.carrier_format(
+                    self.carrier()?,
+                    format_args!("matches!({side}, SmeltUnknown::Undefined)"),
+                )
+            } else {
+                String::new()
+            })
+        };
+        let (left, right) = (test("smelt_left")?, test("smelt_right")?);
+        if left.is_empty() {
+            return Ok(String::new());
+        }
+        Ok(format!(
+            "if {left} || {right} {{ return {left}.cmp(&{right}); }} "
+        ))
     }
 }
