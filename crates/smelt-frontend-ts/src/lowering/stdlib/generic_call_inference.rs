@@ -484,6 +484,14 @@ impl ModuleBuilder<'_> {
         }) {
             found.clear();
         }
+        // Inference takes nothing from the parameters of a function, which
+        // bound a type from above. The checker's result is no candidate but
+        // this very return at the types of the call, so what stands where the
+        // return names a parameter is that parameter, there too: `allPass(fns)`
+        // is `(data: number) => boolean` for `(data: T) => boolean`.
+        if let Some(resolved) = resolved {
+            self.collect_instance_bindings(return_ty, resolved, &mut found);
+        }
         for name in open {
             let bound = found
                 .get(&name)
