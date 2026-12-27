@@ -22,7 +22,7 @@
 // @smelt:item SMELT_INTEGRITY when object_integrity
 thread_local! {
     /// The integrity level of each object that has one, by object identity.
-    static SMELT_INTEGRITY: ::std::cell::RefCell<::std::collections::HashMap<usize, u8>> = ::std::cell::RefCell::new(::std::collections::HashMap::new());
+    static SMELT_INTEGRITY: ::std::cell::RefCell<SmeltAddressMap<u8>> = ::std::cell::RefCell::default();
 }
 
 /// Raise the integrity level of the object `id` to at least `level`
@@ -62,58 +62,212 @@ fn smelt_integrity_test(id: Option<usize>, test: u8, has_properties: bool, has_w
     }
 }
 
-/// Check that the object `id` admits a change of its property `key`:
-/// `change` 0 writes an existing property, 1 adds one, 2 deletes one.
-/// A frozen object refuses every change, a sealed one adding and deleting,
-/// a non-extensible one adding; the refusal is the `TypeError` strict code
-/// throws, with Node's message, which calls the object `holder` (`#<Cat>`,
-/// `[object Array]`). Any other `change` changes no property of the object.
+/// Check that the object `id` admits a change of its properties. `refusal` answers, for
+/// the object's level, the message of the `TypeError` strict code throws; it runs only
+/// for an object that has a level.
 #[allow(dead_code)]
-fn smelt_integrity_guard(id: Option<usize>, change: u8, key: &str, holder: &str) -> Result<(), Box<dyn ::std::error::Error>> {
-    let Some(id) = id else { return Ok(()) };
-    let level = smelt_integrity_level(Some(id));
-    let message = match change {
-        0 if level >= 3 => format!("Cannot assign to read only property '{key}' of object '{holder}'"),
-        1 if level >= 1 => format!("Cannot add property {key}, object is not extensible"),
-        2 if level >= 2 => format!("Cannot delete property '{key}' of {holder}"),
-        _ => return Ok(()),
-    };
+fn smelt_integrity_guard(id: Option<usize>, refusal: impl FnOnce(u8) -> Option<String>) -> Result<(), Box<dyn ::std::error::Error>> {
+    let level = id.map_or(0, |id| smelt_integrity_level(Some(id)));
+    if level == 0 { return Ok(()); }
+    let Some(message) = refusal(level) else { return Ok(()) };
     Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))))
 }
 
-/// [`smelt_integrity_guard`] for an erased value, which says itself whether it has
-/// the property: a write of one it lacks adds it, and deleting one it lacks changes
+/// Node's message when an object of `level` refuses a change of its property `key`:
+/// `change` 0 writes an existing property, 1 adds one, 2 deletes one. A frozen object
+/// refuses every change, a sealed one adding and deleting, a non-extensible one adding.
+/// 4 is a field its class declares, and 5 one that a class it extends declares too.
+/// `holder` is what the message calls the object (`#<Cat>`, `[object Array]`). Any other
+/// `change` changes no property of the object.
+#[allow(dead_code)]
+fn smelt_refused_change(level: u8, change: u8, key: &str, holder: &str) -> Option<String> {
+    match change {
+        0 if level >= 3 => Some(format!("Cannot assign to read only property '{key}' of object '{holder}'")),
+        1 if level >= 1 => Some(format!("Cannot add property {key}, object is not extensible")),
+        2 if level >= 2 => Some(format!("Cannot delete property '{key}' of {holder}")),
+        4 if level >= 1 => Some(format!("Cannot define property {key}, object is not extensible")),
+        5 if level >= 2 => Some(format!("Cannot redefine property: {key}")),
+        _ => None,
+    }
+}
+
+/// [`smelt_refused_change`] of an erased value, which says itself whether it has the
+/// property: a write of one it lacks adds it, and deleting one it lacks changes
 /// nothing. An accessor's write stores nothing in the object.
 #[allow(dead_code)]
-fn smelt_unknown_integrity_guard(target: &SmeltUnknown, change: u8, key: &str) -> Result<(), Box<dyn ::std::error::Error>> {
-    let id = smelt_unknown_integrity_id(target);
-    if smelt_integrity_level(id) == 0 { return Ok(()); }
-    let (change, holder) = match target {
+fn smelt_unknown_refused_change(level: u8, target: &SmeltUnknown, change: u8, key: &str) -> Option<String> {
+    let lacking = if change == 0 { 1 } else { 3 };
+    let change = if smelt_has_own_property(target, key) { change } else { lacking };
+    // `__proto__` is no property of the object: a write of it asks for another prototype.
+    if key == "__proto__" && change == 1 && level >= 1 {
+        let holder = if let SmeltUnknown::Object(object) = target { smelt_object_holder(object) } else { "[object Array]".to_owned() };
+        return Some(format!("{holder} is not extensible"));
+    }
+    // Node quotes the source of a function or a class, which a compiled one has not.
+    let text = "function () { [native code] }";
+    let refused_function = || if change == 0 && level >= 3 { Some(format!("Cannot assign to read only property '{key}' of function '{text}'")) } else { smelt_refused_change(level, change, key, text) };
+    match target {
+        //~ A typed array ignores a write past its end, and its elements stay writable.
+        SmeltUnknown::Object(object) if key.parse::<usize>().is_ok() && smelt_host_buffer_is_view(target) && !object.contains_key("__smelt_dataview") => None,
         SmeltUnknown::Object(object) => {
-            if change == 0 && smelt_written_accessor(object, &key.into()).is_some() { return Ok(()); }
-            let class = match object.get("__smelt_class") { Some(SmeltUnknown::String(name)) => name.to_string_lossy(), _ => "Object".to_owned() };
-            (match change { 0 if !object.contains_key(key) => 1, 2 if !object.contains_key(key) => 3, change => change }, format!("#<{class}>"))
+            if change <= 1 && smelt_written_accessor(object, &key.into()).is_some() { return None; }
+            if object.contains_key("__smelt_class_value") { return refused_function(); }
+            smelt_refused_change(level, change, key, &smelt_object_holder(object))
         }
-        // A method that rewrites an array names its first element, which an empty one lacks.
-        SmeltUnknown::Array(array) => {
-            let adds = change == 0 && key != "length" && !array.is_empty() && !key.parse::<usize>().is_ok_and(|index| index < array.len());
-            (if adds { 1 } else { change }, "[object Array]".to_owned())
+        SmeltUnknown::Array(_) => smelt_refused_change(level, change, key, "[object Array]"),
+        SmeltUnknown::Function(_) => refused_function(),
+        _ => None,
+    }
+}
+
+/// What Node's messages call an object: `#<Cat>`, `#<Object>`.
+#[allow(dead_code)]
+fn smelt_object_holder(object: &SmeltObject) -> String {
+    match object.get("__smelt_class") { Some(SmeltUnknown::String(name)) => format!("#<{}>", name.to_string_lossy()), _ => "#<Object>".to_owned() }
+}
+
+/// What an operation changes of an array.
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+enum SmeltListChange {
+    /// `xs[at] = v`.
+    Write(f64),
+    /// `delete xs[at]`.
+    Delete(f64),
+    /// `push` of this many items.
+    Push(usize),
+    /// `unshift` of this many items.
+    Unshift(usize),
+    Pop,
+    Shift,
+    /// `splice(start, count, ..)` with this many items.
+    Splice(f64, f64, usize),
+    /// `sort` and `reverse`.
+    Reorder,
+    /// `fill(v, start, end)`.
+    Fill(f64, f64),
+    /// `copyWithin(target, start, end)`.
+    CopyWithin(f64, f64, f64),
+    /// `xs.length = n`.
+    Resize(f64),
+}
+
+/// Node's message when an array of `level` and `len` elements refuses `change`: it names
+/// the element at which JavaScript's algorithm for the method first fails.
+//~
+//~ Each algorithm is a sequence of element writes, additions and deletions, and ends by
+//~ writing `length`. No change both adds and deletes, so its first write and its first
+//~ addition or deletion say where any level stops it; a frozen array stops at whichever
+//~ comes first, `length` last.
+#[allow(dead_code)]
+fn smelt_refused_list_change(level: u8, len: usize, change: SmeltListChange) -> Option<String> {
+    let within = |at: f64, len: usize| smelt_erased_relative_position(Some(&SmeltUnknown::Number(at)), len, len);
+    let position = |at: f64| within(at, len);
+    // Adding zero makes `-0` the element `0`.
+    let element = |at: f64| (at + 0.0).to_string();
+    let exists = |key: &str| key.parse::<usize>().is_ok_and(|index| index < len);
+    let last = len.saturating_sub(1);
+    // (change, element) in the order they are made, and whether `length` is written.
+    let (steps, resizes): (Vec<(u8, String)>, bool) = match change {
+        SmeltListChange::Write(at) => { let key = element(at); (vec![(u8::from(!exists(&key)), key)], false) },
+        SmeltListChange::Delete(at) => { let key = element(at); (if exists(&key) { vec![(2, key)] } else { Vec::new() }, false) },
+        SmeltListChange::Push(0) | SmeltListChange::Unshift(0) => (Vec::new(), true),
+        SmeltListChange::Push(_) => (vec![(1, len.to_string())], true),
+        SmeltListChange::Unshift(count) => (vec![(1, if len == 0 { 0 } else { last + count }.to_string())], true),
+        SmeltListChange::Pop => (if len == 0 { Vec::new() } else { vec![(2, last.to_string())] }, true),
+        SmeltListChange::Shift => (match len { 0 => Vec::new(), 1 => vec![(2, "0".to_owned())], _ => vec![(0, "0".to_owned()), (2, last.to_string())] }, true),
+        SmeltListChange::Splice(start, count, added) => {
+            let start = position(start);
+            let removed = within(count.max(0.0), len - start);
+            let tail = len - start - removed;
+            let mut steps = Vec::new();
+            if added < removed {
+                if tail > 0 { steps.push((0, (start + added).to_string())); }
+                steps.push((2, last.to_string()));
+            } else if added > removed && tail > 0 {
+                steps.push((1, (last + added - removed).to_string()));
+            } else if added > 0 {
+                if removed > 0 { steps.push((0, start.to_string())); }
+                if added > removed { steps.push((1, len.to_string())); }
+            }
+            (steps, true)
         }
-        _ => return Ok(()),
+        SmeltListChange::Reorder => (if len < 2 { Vec::new() } else { vec![(0, "0".to_owned())] }, false),
+        SmeltListChange::Fill(start, end) => { let start = position(start); (if start < position(end) { vec![(0, start.to_string())] } else { Vec::new() }, false) }
+        SmeltListChange::CopyWithin(target, start, end) => {
+            let (to, from) = (position(target), position(start));
+            let count = position(end).saturating_sub(from).min(len - to);
+            // An overlap is copied from its end.
+            let first = if from < to && to < from + count { to + count.saturating_sub(1) } else { to };
+            (if count == 0 { Vec::new() } else { vec![(0, first.to_string())] }, false)
+        }
+        SmeltListChange::Resize(_) if level >= 3 => (Vec::new(), true),
+        SmeltListChange::Resize(length) => (if position(length) < len { vec![(2, last.to_string())] } else { Vec::new() }, true),
     };
-    smelt_integrity_guard(id, change, key, &holder)
+    let resize = resizes.then(|| (0, "length".to_owned()));
+    steps.into_iter().chain(resize).find_map(|(change, key)| smelt_refused_change(level, change, &key, "[object Array]"))
 }
 
-/// The identity of an erased value, for the integrity table: an object's or
-/// an array's `id`; a primitive has none.
+/// Refuse the call of the array method `name` that a frozen, sealed or non-extensible
+/// erased array does not admit.
 #[allow(dead_code)]
-const fn smelt_unknown_integrity_id(value: &SmeltUnknown) -> Option<usize> {
-    match value { SmeltUnknown::Object(object) => Some(object.id), SmeltUnknown::Array(array) => Some(array.id()), _ => None }
+fn smelt_guard_array_method(array: &SmeltArray, name: &str, args: &[SmeltUnknown]) {
+    let number = |at: usize, missing: f64| match args.get(at) { None | Some(SmeltUnknown::Undefined) => missing, Some(value) => smelt_erased_integer(value) };
+    let change = match name {
+        "push" => SmeltListChange::Push(args.len()),
+        "unshift" => SmeltListChange::Unshift(args.len()),
+        "pop" => SmeltListChange::Pop,
+        "shift" => SmeltListChange::Shift,
+        "splice" => SmeltListChange::Splice(number(0, 0.0), match args.len() { 0 => 0.0, 1 => f64::INFINITY, _ => number(1, 0.0) }, args.len().saturating_sub(2)),
+        "sort" | "reverse" => SmeltListChange::Reorder,
+        "fill" => SmeltListChange::Fill(number(1, 0.0), number(2, f64::INFINITY)),
+        "copyWithin" => SmeltListChange::CopyWithin(number(0, 0.0), number(1, 0.0), number(2, f64::INFINITY)),
+        _ => return,
+    };
+    if let Err(refused) = smelt_integrity_guard(Some(array.id()), |level| smelt_refused_list_change(level, array.len(), change)) { smelt_panic_throw(refused); }
 }
 
-/// Whether an erased value has an own property, for the integrity tests.
+/// The identity of an erased value, for the integrity table: the id of its object; a
+/// primitive has none.
 #[allow(dead_code)]
-fn smelt_unknown_has_own_property(value: &SmeltUnknown) -> bool {
-    match value { SmeltUnknown::Object(object) => object.iter().any(|(key, _)| !key.starts_with("__smelt")), SmeltUnknown::Array(_) => true, _ => false }
+fn smelt_unknown_integrity_id(value: &SmeltUnknown) -> Option<usize> {
+    match value { SmeltUnknown::Object(object) => Some(object.id), SmeltUnknown::Array(array) => Some(array.id()), SmeltUnknown::Function(function) => Some(smelt_canonical_function_identity(function).object_id()), _ => None }
+}
+
+/// [`smelt_integrity_raise`] of an erased value. The elements of a typed array cannot be
+/// made read-only.
+#[allow(dead_code)]
+fn smelt_unknown_integrity_raise(value: &SmeltUnknown, level: u8) {
+    let has_elements = smelt_host_buffer_own_elements(value).is_some_and(|elements| !elements.is_empty());
+    smelt_integrity_raise(smelt_unknown_integrity_id(value), if has_elements { 1 } else { level });
+    if has_elements && level > 1 { smelt_throw_builtin_error("TypeError", format!("Cannot {} array buffer views with elements", if level == 2 { "seal" } else { "freeze" })); }
+}
+
+/// [`smelt_integrity_test`] of an erased value.
+#[allow(dead_code)]
+fn smelt_unknown_integrity_test(value: &SmeltUnknown, test: u8) -> bool {
+    let elements = smelt_host_buffer_own_elements(value);
+    let (has_properties, has_writable) = match (value, &elements) {
+        (_, Some(elements)) => (false, !elements.is_empty()),
+        (SmeltUnknown::Object(object), None) => { let has = object.iter().any(|(key, _)| !key.starts_with("__smelt")); (has, has) }
+        (SmeltUnknown::Array(array), None) => (!array.is_empty(), !array.is_empty()),
+        (SmeltUnknown::Function(_), None) => (true, true),
+        _ => (false, false),
+    };
+    smelt_integrity_test(smelt_unknown_integrity_id(value), test, has_properties, has_writable)
+}
+
+/// Refuse to define the property `key` of `target` as `descriptor` says where its level
+/// does: a non-extensible object takes no new property, a sealed one keeps what its
+/// properties are, and a frozen one their values too.
+#[allow(dead_code)]
+fn smelt_guard_define(target: &SmeltUnknown, key: &str, descriptor: &SmeltObject) {
+    let level = smelt_unknown_integrity_id(target).map_or(0, |id| smelt_integrity_level(Some(id)));
+    if level == 0 { return; }
+    if !smelt_has_own_property(target, key) { smelt_throw_builtin_error("TypeError", format!("Cannot define property {key}, object is not extensible")); }
+    let asks = |flag: &str| descriptor.get(flag).map(|value| smelt_erased_truthy(&value));
+    let changes_kind = asks("configurable") == Some(true) || asks("enumerable") == Some(false) || descriptor.contains_key("get") || descriptor.contains_key("set");
+    let changes_value = asks("writable") == Some(true) || descriptor.get("value").is_some_and(|value| !smelt_js_same_value(&value, &smelt_index_key(target, SmeltUnknown::String(key.into()))));
+    if (level >= 2 && changes_kind) || (level >= 3 && changes_value) { smelt_throw_builtin_error("TypeError", format!("Cannot redefine property: {key}")); }
 }
 // @smelt:item-end

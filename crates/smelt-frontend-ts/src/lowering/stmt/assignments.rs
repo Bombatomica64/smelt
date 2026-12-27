@@ -775,8 +775,8 @@ impl ModuleBuilder<'_> {
             _ => None,
         };
         // A length of zero only removes, and is the splice a program that
-        // empties its list writes.
-        let (kind, ty) = if literal == Some(0.0_f64) {
+        // empties its list writes. A frozen list says which of the two it refuses.
+        let (kind, ty) = if literal == Some(0.0_f64) && !self.ctx.sets_integrity_levels {
             let splice = ExprKind::ListSplice {
                 list,
                 start: value,
@@ -1605,9 +1605,6 @@ impl ModuleBuilder<'_> {
         target: &AssignmentTarget<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        if let Some(member) = target.as_member_expression() {
-            self.guard_member_write(member, body)?;
-        }
         match target {
             AssignmentTarget::AssignmentTargetIdentifier(ident) => self.identifier_expression(
                 ident.name.as_str(),
@@ -1637,54 +1634,12 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Guard the write of the member `member` names, in a crate that sets
-    /// integrity levels (`ModuleBuilder::guard_property_change`): a write of
-    /// a frozen object's property throws a `TypeError`. A static member of a
-    /// class (`C.count = 1`) is the class's storage, not an object property,
-    /// and a private field (`this.#n = 1`) is no property at all.
-    fn guard_member_write(
-        &mut self,
-        member: &oxc::ast::ast::MemberExpression<'_>,
-        body: &mut Body,
-    ) -> Result<(), SmeltError> {
-        if !self.ctx.sets_integrity_levels {
-            return Ok(());
-        }
-        if let Expression::Identifier(object) = member.object()
-            && matches!(
-                self.resolve_value(object.name.as_str()),
-                crate::lowering::resolve::ValueBinding::Class
-            )
-        {
-            return Ok(());
-        }
-        let (key, index) = match member {
-            oxc::ast::ast::MemberExpression::ComputedMemberExpression(computed) => {
-                ("", Some(&computed.expression))
-            }
-            oxc::ast::ast::MemberExpression::PrivateFieldExpression(_) => return Ok(()),
-            oxc::ast::ast::MemberExpression::StaticMemberExpression(field) => {
-                (field.property.name.as_str(), None)
-            }
-        };
-        self.guard_property_change(
-            member.object(),
-            smelt_hir::IntegrityOp::Write,
-            key,
-            index,
-            body,
-        )
-    }
-
     /// Convert simple assignment target to expression.
     pub(in crate::lowering) fn simple_assignment_target_expr(
         &mut self,
         target: &SimpleAssignmentTarget<'_>,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        if let Some(member) = target.as_member_expression() {
-            self.guard_member_write(member, body)?;
-        }
         match target {
             SimpleAssignmentTarget::AssignmentTargetIdentifier(ident) => self
                 .identifier_expression(ident.name.as_str(), ident.span.start, ident.span.end, body),

@@ -581,7 +581,8 @@ impl ModuleBuilder<'_> {
 
     /// A class name in a slot of an object type (`const o: { version: number }
     /// = Config`) is read at that type: the object the slot takes is the class
-    /// itself, whose properties are its statics.
+    /// itself, whose properties are its statics. A union (`Named | string`) takes it
+    /// as the one of its arms that is an object type.
     pub(in crate::lowering) fn class_at_object_slot(
         &self,
         value: smelt_hir::ExprId,
@@ -591,9 +592,23 @@ impl ModuleBuilder<'_> {
         let Some(slot) = slot else {
             return;
         };
-        let object = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, slot).0;
-        if matches!(self.ctx.krate.types.get(object), Some(Type::Class { .. }))
-            && self.is_structural_object_type(object)
+        let present = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, slot).0;
+        let arms = match self.ctx.krate.types.get(present) {
+            Some(Type::Union(arms)) => arms.as_slice(),
+            _ => std::slice::from_ref(&present),
+        };
+        // A function type among them takes the class as its constructor.
+        if arms
+            .iter()
+            .any(|arm| matches!(self.ctx.krate.types.get(*arm), Some(Type::Function(_))))
+        {
+            return;
+        }
+        let mut objects = arms.iter().copied().filter(|arm| {
+            matches!(self.ctx.krate.types.get(*arm), Some(Type::Class { .. }))
+                && self.is_structural_object_type(*arm)
+        });
+        if let (Some(object), None) = (objects.next(), objects.next())
             && let Some(read) = body.expr_at_mut(value)
             && matches!(read.kind, ExprKind::ClassValue { .. })
         {

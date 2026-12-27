@@ -95,7 +95,7 @@ impl FunctionEmitter<'_> {
         clippy::wildcard_enum_match_arm,
         reason = "single-shape recogniser: only class handles and the containers with an object id carry a JavaScript identity"
     )]
-    pub(super) fn identity(&self, ty: TypeId) -> Option<Identity> {
+    pub(in crate::emitter) fn identity(&self, ty: TypeId) -> Option<Identity> {
         match self.mir.types.get(ty)? {
             Type::List(_) => Some(Identity::ObjectId),
             Type::Generator {
@@ -209,7 +209,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The identity of `value`, read where `identity` says.
-    pub(super) fn write_identity(
+    pub(in crate::emitter) fn write_identity(
         &self,
         identity: &Identity,
         value: &RustExpr,

@@ -2602,25 +2602,20 @@ macro_rules! op_group_transcribed {
                 op: [$crate::IntegrityOp],
             }
                 => (format!("object_integrity_test_{op:?} {object}"));
-            /// Check that an object admits a property change (`op`: write, add or
-            /// delete) before it is made; throws the strict-mode `TypeError` when
-            /// the object's integrity level refuses it. Emitted only in a crate
-            /// that sets integrity levels.
+            /// Check that an object admits a change of its properties before it is
+            /// made; throws the strict-mode `TypeError` when the object's integrity
+            /// level refuses it. Only in a crate that sets integrity levels.
             ObjectIntegrityGuard {
                 /// The object about to change.
                 object: one,
                 /// The change.
-                op: [$crate::IntegrityOp],
-                /// The changed property's key, which the error names; empty for a
-                /// computed key, which `index` holds.
-                key: [String],
-                /// A computed key (`xs[i] = v`): at or past a list's length it adds
-                /// an element instead.
-                index: many,
+                change: [$crate::PropertyChange],
+                /// The operands of the change.
+                args: many,
             }
                 fallible(true)
                 call("@object_integrity_guard".to_owned())
-                => (format!("object_integrity_guard_{op:?} {object} {key:?} [{}]", index.join(", ")));
+                => (format!("object_integrity_guard_{change:?} {object} [{}]", args.join(", ")));
             /// A freshly constructed `Map`/`Set` (a `JsMap`/`Set` value) made a
             /// `WeakMap`/`WeakSet`: the same keyed store, but an instance of the weak
             /// class only, erased under its own marker.

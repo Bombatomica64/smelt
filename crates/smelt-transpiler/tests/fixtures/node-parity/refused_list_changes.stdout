@@ -1,0 +1,162 @@
+0 frozen push | Cannot add property 0, object is not extensible | []
+0 frozen push2 | Cannot add property 0, object is not extensible | []
+0 frozen unshift | Cannot add property 0, object is not extensible | []
+0 frozen pop | Cannot assign to read only property 'length' of object '[object Array]' | []
+0 frozen shift | Cannot assign to read only property 'length' of object '[object Array]' | []
+0 frozen splice(0,1) | Cannot assign to read only property 'length' of object '[object Array]' | []
+0 frozen splice(1,0) | Cannot assign to read only property 'length' of object '[object Array]' | []
+0 frozen splice(0,1,7) | Cannot add property 0, object is not extensible | []
+0 frozen splice(1,0,7) | Cannot add property 0, object is not extensible | []
+0 frozen splice(0,2,7) | Cannot add property 0, object is not extensible | []
+0 frozen splice(1) | Cannot assign to read only property 'length' of object '[object Array]' | []
+0 frozen sort | ok [] | []
+0 frozen reverse | ok [] | []
+0 frozen fill | ok [] | []
+0 frozen fill(5,1,1) | ok [] | []
+0 frozen copyWithin | ok [] | []
+0 frozen length=0 | Cannot assign to read only property 'length' of object '[object Array]' | []
+0 frozen length=5 | Cannot assign to read only property 'length' of object '[object Array]' | []
+0 sealed push | Cannot add property 0, object is not extensible | 0
+0 sealed push2 | Cannot add property 0, object is not extensible | 0
+0 sealed unshift | Cannot add property 0, object is not extensible | 0
+0 sealed pop | ok undefined | 0
+0 sealed shift | ok undefined | 0
+0 sealed splice(0,1) | ok [] | 0
+0 sealed splice(1,0) | ok [] | 0
+0 sealed splice(0,1,7) | Cannot add property 0, object is not extensible | 0
+0 sealed splice(1,0,7) | Cannot add property 0, object is not extensible | 0
+0 sealed splice(0,2,7) | Cannot add property 0, object is not extensible | 0
+0 sealed splice(1) | ok [] | 0
+0 sealed sort | ok [] | 0
+0 sealed reverse | ok [] | 0
+0 sealed fill | ok [] | 0
+0 sealed fill(5,1,1) | ok [] | 0
+0 sealed copyWithin | ok [] | 0
+0 sealed length=0 | ok undefined | 0
+0 sealed length=5 | ok undefined | 5
+0 fixed push | Cannot add property 0, object is not extensible | []
+0 fixed push2 | Cannot add property 0, object is not extensible | []
+0 fixed unshift | Cannot add property 0, object is not extensible | []
+0 fixed pop | ok undefined | []
+0 fixed shift | ok undefined | []
+0 fixed splice(0,1) | ok [] | []
+0 fixed splice(1,0) | ok [] | []
+0 fixed splice(0,1,7) | Cannot add property 0, object is not extensible | []
+0 fixed splice(1,0,7) | Cannot add property 0, object is not extensible | []
+0 fixed splice(0,2,7) | Cannot add property 0, object is not extensible | []
+0 fixed splice(1) | ok [] | []
+0 fixed sort | ok [] | []
+0 fixed reverse | ok [] | []
+0 fixed fill | ok [] | []
+0 fixed fill(5,1,1) | ok [] | []
+0 fixed copyWithin | ok [] | []
+0 fixed length=0 | ok undefined | []
+0 fixed length=5 | ok undefined | [null,null,null,null,null]
+1 frozen push | Cannot add property 1, object is not extensible | [1]
+1 frozen push2 | Cannot add property 1, object is not extensible | [1]
+1 frozen unshift | Cannot add property 1, object is not extensible | [1]
+1 frozen pop | Cannot delete property '0' of [object Array] | [1]
+1 frozen shift | Cannot delete property '0' of [object Array] | [1]
+1 frozen splice(0,1) | Cannot delete property '0' of [object Array] | [1]
+1 frozen splice(1,0) | Cannot assign to read only property 'length' of object '[object Array]' | [1]
+1 frozen splice(0,1,7) | Cannot assign to read only property '0' of object '[object Array]' | [1]
+1 frozen splice(1,0,7) | Cannot add property 1, object is not extensible | [1]
+1 frozen splice(0,2,7) | Cannot assign to read only property '0' of object '[object Array]' | [1]
+1 frozen splice(1) | Cannot assign to read only property 'length' of object '[object Array]' | [1]
+1 frozen sort | ok [1] | [1]
+1 frozen reverse | ok [1] | [1]
+1 frozen fill | Cannot assign to read only property '0' of object '[object Array]' | [1]
+1 frozen fill(5,1,1) | ok [1] | [1]
+1 frozen copyWithin | ok [1] | [1]
+1 frozen length=0 | Cannot assign to read only property 'length' of object '[object Array]' | [1]
+1 frozen length=5 | Cannot assign to read only property 'length' of object '[object Array]' | [1]
+1 sealed push | Cannot add property 1, object is not extensible | 1
+1 sealed push2 | Cannot add property 1, object is not extensible | 1
+1 sealed unshift | Cannot add property 1, object is not extensible | 1
+1 sealed pop | Cannot delete property '0' of [object Array] | 1
+1 sealed shift | Cannot delete property '0' of [object Array] | 1
+1 sealed splice(0,1) | Cannot delete property '0' of [object Array] | 1
+1 sealed splice(1,0) | ok [] | 1
+1 sealed splice(0,1,7) | ok [1] | 1
+1 sealed splice(1,0,7) | Cannot add property 1, object is not extensible | 1
+1 sealed splice(0,2,7) | ok [1] | 1
+1 sealed splice(1) | ok [] | 1
+1 sealed sort | ok [1] | 1
+1 sealed reverse | ok [1] | 1
+1 sealed fill | ok [5] | 1
+1 sealed fill(5,1,1) | ok [1] | 1
+1 sealed copyWithin | ok [1] | 1
+1 sealed length=0 | Cannot delete property '0' of [object Array] | 1
+1 sealed length=5 | ok undefined | 5
+1 fixed push | Cannot add property 1, object is not extensible | [1]
+1 fixed push2 | Cannot add property 1, object is not extensible | [1]
+1 fixed unshift | Cannot add property 1, object is not extensible | [1]
+1 fixed pop | ok 1 | []
+1 fixed shift | ok 1 | []
+1 fixed splice(0,1) | ok [1] | []
+1 fixed splice(1,0) | ok [] | [1]
+1 fixed splice(0,1,7) | ok [1] | [7]
+1 fixed splice(1,0,7) | Cannot add property 1, object is not extensible | [1]
+1 fixed splice(0,2,7) | ok [1] | [7]
+1 fixed splice(1) | ok [] | [1]
+1 fixed sort | ok [1] | [1]
+1 fixed reverse | ok [1] | [1]
+1 fixed fill | ok [5] | [5]
+1 fixed fill(5,1,1) | ok [1] | [1]
+1 fixed copyWithin | ok [1] | [1]
+1 fixed length=0 | ok undefined | []
+1 fixed length=5 | ok undefined | [1,null,null,null,null]
+3 frozen push | Cannot add property 3, object is not extensible | [3,1,2]
+3 frozen push2 | Cannot add property 3, object is not extensible | [3,1,2]
+3 frozen unshift | Cannot add property 3, object is not extensible | [3,1,2]
+3 frozen pop | Cannot delete property '2' of [object Array] | [3,1,2]
+3 frozen shift | Cannot assign to read only property '0' of object '[object Array]' | [3,1,2]
+3 frozen splice(0,1) | Cannot assign to read only property '0' of object '[object Array]' | [3,1,2]
+3 frozen splice(1,0) | Cannot assign to read only property 'length' of object '[object Array]' | [3,1,2]
+3 frozen splice(0,1,7) | Cannot assign to read only property '0' of object '[object Array]' | [3,1,2]
+3 frozen splice(1,0,7) | Cannot add property 3, object is not extensible | [3,1,2]
+3 frozen splice(0,2,7) | Cannot assign to read only property '1' of object '[object Array]' | [3,1,2]
+3 frozen splice(1) | Cannot delete property '2' of [object Array] | [3,1,2]
+3 frozen sort | Cannot assign to read only property '0' of object '[object Array]' | [3,1,2]
+3 frozen reverse | Cannot assign to read only property '0' of object '[object Array]' | [3,1,2]
+3 frozen fill | Cannot assign to read only property '0' of object '[object Array]' | [3,1,2]
+3 frozen fill(5,1,1) | ok [3,1,2] | [3,1,2]
+3 frozen copyWithin | Cannot assign to read only property '0' of object '[object Array]' | [3,1,2]
+3 frozen length=0 | Cannot assign to read only property 'length' of object '[object Array]' | [3,1,2]
+3 frozen length=5 | Cannot assign to read only property 'length' of object '[object Array]' | [3,1,2]
+3 sealed push | Cannot add property 3, object is not extensible | 3
+3 sealed push2 | Cannot add property 3, object is not extensible | 3
+3 sealed unshift | Cannot add property 3, object is not extensible | 3
+3 sealed pop | Cannot delete property '2' of [object Array] | 3
+3 sealed shift | Cannot delete property '2' of [object Array] | 3
+3 sealed splice(0,1) | Cannot delete property '2' of [object Array] | 3
+3 sealed splice(1,0) | ok [] | 3
+3 sealed splice(0,1,7) | ok [3] | 3
+3 sealed splice(1,0,7) | Cannot add property 3, object is not extensible | 3
+3 sealed splice(0,2,7) | Cannot delete property '2' of [object Array] | 3
+3 sealed splice(1) | Cannot delete property '2' of [object Array] | 3
+3 sealed sort | ok [1,2,3] | 3
+3 sealed reverse | ok [2,1,3] | 3
+3 sealed fill | ok [5,5,5] | 3
+3 sealed fill(5,1,1) | ok [3,1,2] | 3
+3 sealed copyWithin | ok [1,2,2] | 3
+3 sealed length=0 | Cannot delete property '2' of [object Array] | 3
+3 sealed length=5 | ok undefined | 5
+3 fixed push | Cannot add property 3, object is not extensible | [3,1,2]
+3 fixed push2 | Cannot add property 3, object is not extensible | [3,1,2]
+3 fixed unshift | Cannot add property 3, object is not extensible | [3,1,2]
+3 fixed pop | ok 2 | [3,1]
+3 fixed shift | ok 3 | [1,2]
+3 fixed splice(0,1) | ok [3] | [1,2]
+3 fixed splice(1,0) | ok [] | [3,1,2]
+3 fixed splice(0,1,7) | ok [3] | [7,1,2]
+3 fixed splice(1,0,7) | Cannot add property 3, object is not extensible | [3,1,2]
+3 fixed splice(0,2,7) | ok [3,1] | [7,2]
+3 fixed splice(1) | ok [1,2] | [3]
+3 fixed sort | ok [1,2,3] | [1,2,3]
+3 fixed reverse | ok [2,1,3] | [2,1,3]
+3 fixed fill | ok [5,5,5] | [5,5,5]
+3 fixed fill(5,1,1) | ok [3,1,2] | [3,1,2]
+3 fixed copyWithin | ok [1,2,2] | [1,2,2]
+3 fixed length=0 | ok undefined | []
+3 fixed length=5 | ok undefined | [3,1,2,null,null]

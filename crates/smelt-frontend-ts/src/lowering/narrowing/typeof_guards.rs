@@ -118,12 +118,30 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether a value of `ty` can be a class: `ty` is an interface, and a class of the
-    /// program has static properties ([`crate::ClassObjects`]).
+    /// Whether a value of `ty` can be a class: `ty` is an interface, and the program
+    /// uses a class as a value that may have what it requires ([`crate::ClassObjects`]).
     pub(in crate::lowering) fn may_be_a_class(&self, ty: smelt_hir::TypeId) -> bool {
-        self.ctx.class_objects == crate::ClassObjects::MaybeSeen
-            && matches!(self.ctx.krate.types.get(ty), Some(&Type::Class { name, .. })
-                if self.find_class(name).is_none() && self.find_interface(name).is_some())
+        let Some(&Type::Class { name, .. }) = self.ctx.krate.types.get(ty) else {
+            return false;
+        };
+        if self.find_class(name).is_some() {
+            return false;
+        }
+        self.find_interface(name).is_some_and(|interface| {
+            let krate = &self.ctx.krate;
+            let fields = interface.fields.iter().filter_map(|field| {
+                let is_optional =
+                    smelt_hir::type_normalize::peel_optional(&krate.types, field.ty).1;
+                (!is_optional).then_some(field.name)
+            });
+            let required = fields
+                .chain(interface.methods.iter().map(|method| method.name))
+                .filter_map(|member| {
+                    let written = krate.names.get(member);
+                    written.or_else(|| krate.symbols.source(member))
+                });
+            self.ctx.class_objects.may_have(required)
+        })
     }
 
     /// Whether the union arm `ty` can hold a class ([`Self::may_be_a_class`]): itself, or
