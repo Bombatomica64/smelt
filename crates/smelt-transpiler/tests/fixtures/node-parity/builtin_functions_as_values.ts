@@ -3,6 +3,7 @@ const describe = (held: any): string => `${typeof held} ${held?.name} ${held?.le
 
 const functions: any = {
   ownKeys: Reflect.ownKeys,
+  prototypeOf: Reflect.getPrototypeOf,
   names: Object.getOwnPropertyNames,
   symbols: Object.getOwnPropertySymbols,
   define: Object.defineProperty,
@@ -17,6 +18,8 @@ for (const key of Object.keys(functions)) console.log(key, describe(functions[ke
 const mark = Symbol("mark");
 const held: any = { a: 1, [mark]: 2 };
 console.log(functions.ownKeys(held), functions.names(held), functions.symbols(held));
+class Made {}
+console.log(functions.prototypeOf(new Made()) === Made.prototype);
 console.log([{ x: 1 }, { y: 2 }].map(Object.getOwnPropertyNames));
 functions.define(held, "b", { value: 5, enumerable: true, writable: true, configurable: true });
 functions.define(held, mark, { value: 7, enumerable: true, writable: true, configurable: true });

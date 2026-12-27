@@ -188,7 +188,8 @@ impl ModuleBuilder<'_> {
             }
             ("Object", "defineProperties") => Some(self.define_properties_value(span, outer_body)),
             ("Object", "defineProperty") => Some(self.define_property_value(span, outer_body)),
-            ("Object", "assign" | "create" | "getPrototypeOf" | "setPrototypeOf") => {
+            ("Object", "assign" | "create" | "getPrototypeOf" | "setPrototypeOf")
+            | ("Reflect", "getPrototypeOf") => {
                 self.object_link_function_value(member.property.name.as_str(), span, outer_body)
             }
             // `Object.freeze(o)` and the like: the level is set, or asked for,
