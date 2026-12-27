@@ -495,7 +495,7 @@ impl<T> SmeltPyWideSet<T> {
 }
 
 /// The set of dynamic values with `entries`, each in its own slot.
-#[allow(dead_code)]
+#[allow(dead_code, clippy::mutable_key_type)]
 fn smelt_py_dynamic_set(id: usize, entries: SmeltSlots<SmeltPyValue>) -> SmeltPrimSet<SmeltPyValue> {
     let index = (0..entries.slot_count()).filter_map(|slot| Some((entries.get(slot)?.clone(), slot))).collect();
     let set = SmeltPrimSet::with_id(id);

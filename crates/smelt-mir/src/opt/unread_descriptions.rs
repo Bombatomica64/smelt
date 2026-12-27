@@ -75,7 +75,7 @@ fn reads_descriptions(block: &BasicBlock) -> bool {
 }
 
 /// Whether `value` describes a function.
-fn describes(value: &Rvalue) -> bool {
+const fn describes(value: &Rvalue) -> bool {
     matches!(
         value,
         Rvalue::PyCallBinding {
