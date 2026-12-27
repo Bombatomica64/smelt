@@ -368,6 +368,11 @@ fn record_instance(mir: &Mir, source: Symbol, target: Symbol) -> Option<ViewInst
     let args = params
         .iter()
         .map(|param| match bindings.get(*param)? {
+            // No instance of the program's holds a function
+            // (`crate::function_arguments`).
+            TypeParamBinding::Concrete(bound) if holds_bare_function(mir, bound) => {
+                mir.types.lookup(&Type::Unknown)
+            }
             TypeParamBinding::Concrete(bound) => Some(bound),
             // The source stores `unknown` there.
             TypeParamBinding::Erased => mir.types.lookup(&Type::Unknown),

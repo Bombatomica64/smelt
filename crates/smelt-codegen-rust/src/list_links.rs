@@ -115,8 +115,8 @@ pub(crate) fn links_elements(mir: &Mir, source: TypeId, target: TypeId) -> bool 
 /// Whether a list of `source`s at a slot whose elements are `target`s is the
 /// same array there because its elements are the same OBJECTS at another type:
 /// a record of the program and a dictionary of its fields (a live record's
-/// typed view, `crate::dict_adoption`), in either direction, or lists or
-/// optionals of them. Each converts to the object the other one stands for,
+/// typed view, `crate::dict_adoption`), in either direction, or lists,
+/// optionals or tuples of them. Each converts to the object the other one stands for,
 /// both ways, so the link (`SmeltList::into_linked_list`) hands every element
 /// across without copying it. Two record types are not: a value built as the
 /// narrower one has no way to be the wider one.
@@ -131,8 +131,34 @@ pub(crate) fn shares_elements(mir: &Mir, source: TypeId, target: TypeId) -> bool
         (Some(Type::Optional(from, held)), Some(Type::Optional(to, wanted))) => {
             held == wanted && shares_elements(mir, *from, *to)
         }
+        // A tuple is written item by item both ways.
+        (Some(Type::Tuple(from)), Some(Type::Tuple(to))) => {
+            from != to
+                && from.len() == to.len()
+                && from
+                    .iter()
+                    .zip(to)
+                    .all(|(held, wanted)| held == wanted || shares_item(mir, *held, *wanted))
+        }
         _ => false,
     }
+}
+
+/// Whether an item of a tuple is the same object at both types: as
+/// [`shares_elements`], or a function and the erased value a class at that
+/// function type holds (`crate::function_arguments`), which answer each other's
+/// function.
+fn shares_item(mir: &Mir, source: TypeId, target: TypeId) -> bool {
+    let is_erased = |ty: TypeId| {
+        matches!(
+            mir.types.get(ty),
+            Some(Type::Unknown | Type::TypeParam { .. })
+        )
+    };
+    let is_function = |ty: TypeId| matches!(mir.types.get(ty), Some(Type::Function(_)));
+    is_erased(source) && is_function(target)
+        || is_function(source) && is_erased(target)
+        || shares_elements(mir, source, target)
 }
 
 /// Whether some value flow of the program hands a list of a concrete element

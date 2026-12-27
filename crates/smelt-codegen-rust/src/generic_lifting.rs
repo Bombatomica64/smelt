@@ -1239,7 +1239,7 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
     for caller in mir.static_callers(function.id) {
         for block in &caller.blocks {
             let Some(Terminator::Call {
-                callee: smelt_mir::Callee::Static(target, _),
+                callee: smelt_mir::Callee::Static(target, stated),
                 args,
                 ..
             }) = &block.terminator
@@ -1254,10 +1254,10 @@ fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> 
             // by (`Default`, `IntoSmeltUnknown`, `SmeltFromUnknown`), and
             // a list or a map of functions has them only when its elements
             // do: no `T` exists for it, so it crosses as the erased carrier.
-            let binds_function = binds_a_bare_function(mir, &explicit, &declared, args, &|arg| {
-                generic_bindings::operand_type(mir, caller, arg).ok()
-            });
-            if binds_function {
+            let type_of = |arg: &Operand| generic_bindings::operand_type(mir, caller, arg).ok();
+            if binds_a_bare_function(mir, &explicit, &declared, args, &type_of)
+                || states_a_bare_function(mir, &explicit, stated, &declared, args, &type_of)
+            {
                 return true;
             }
             for &position in &bare_type_param_positions {
@@ -1357,6 +1357,44 @@ fn binds_a_bare_function(
     })
 }
 
+/// Whether the type arguments a call states make one of `params`, which its
+/// arguments say nothing of, a type that holds a function:
+/// `same<(() => void) | null>(null)` passes none.
+///
+/// The parameters after `stated` are those of [`binds_a_bare_function`].
+fn states_a_bare_function(
+    mir: &Mir,
+    params: &[Symbol],
+    stated: &smelt_hir::TypeArguments,
+    declared: &[(usize, TypeId)],
+    args: &[Operand],
+    type_of: &dyn Fn(&Operand) -> Option<TypeId>,
+) -> bool {
+    params.iter().any(|param| {
+        let holds_one = matches!(
+            stated.of(*param),
+            Some(smelt_hir::TypeArgumentValue::Resolved(ty)) if holds_bare_function(mir, ty)
+        );
+        holds_one
+            && declared.iter().all(|(position, pattern)| {
+                let Some(actual) = args.get(*position).and_then(type_of) else {
+                    return true;
+                };
+                let (given, ..) = smelt_hir::type_normalize::peel_optional(&mir.types, actual);
+                let bindings = generic_bindings::collect_bindings_from_types(
+                    mir,
+                    params,
+                    &[*pattern],
+                    &[Some(given)],
+                );
+                matches!(
+                    bindings.get(*param),
+                    None | Some(generic_bindings::TypeParamBinding::Unbound)
+                ) || matches!(mir.types.get(given), Some(Type::None(_)))
+            })
+    })
+}
+
 /// Whether a call of `function` inside a closure gives one of `params` a value
 /// no lifted type parameter can hold ([`binds_a_bare_function`]).
 fn closure_passes_a_bare_function(
@@ -1368,18 +1406,19 @@ fn closure_passes_a_bare_function(
     mir.static_closure_callers(function.id).any(|caller| {
         caller.blocks.iter().any(|block| {
             let Some(Terminator::Call {
-                callee: smelt_mir::Callee::Static(target, _),
+                callee: smelt_mir::Callee::Static(target, stated),
                 args,
                 ..
             }) = &block.terminator
             else {
                 return false;
             };
+            let type_of = |arg: &Operand| {
+                generic_bindings::operand_type_in(mir, &caller.locals, function.language, arg).ok()
+            };
             *target == function.id
-                && binds_a_bare_function(mir, params, declared, args, &|arg| {
-                    generic_bindings::operand_type_in(mir, &caller.locals, function.language, arg)
-                        .ok()
-                })
+                && (states_a_bare_function(mir, params, stated, declared, args, &type_of)
+                    || binds_a_bare_function(mir, params, declared, args, &type_of))
         })
     })
 }

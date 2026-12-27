@@ -779,6 +779,14 @@ pub(crate) fn widened_fields(
     Ok(fields)
 }
 
+/// What the generic list `text` holds between its outer `<` and `>`; its last
+/// bound can end in a `>` of its own.
+pub(crate) fn between_brackets(text: &str) -> &str {
+    text.strip_prefix('<')
+        .and_then(|rest| rest.strip_suffix('>'))
+        .unwrap_or(text)
+}
+
 /// `text` with every whole-word occurrence of a parameter in `idents` renamed
 /// to its source-side spelling (`SmeltW<ident>`), the view's second set of
 /// parameters.
@@ -896,13 +904,10 @@ pub(crate) fn widened_items_text(class: &WidenedClass<'_>, fields: &[WidenedFiel
     let source_bounds = source_side(impl_generics, idents);
     let view_generics = format!(
         "<{}, {}>",
-        impl_generics.trim_start_matches('<').trim_end_matches('>'),
-        source_bounds.trim_start_matches('<').trim_end_matches('>')
+        between_brackets(impl_generics),
+        between_brackets(&source_bounds)
     );
-    let source_generics = format!(
-        "<{}>",
-        source_bounds.trim_start_matches('<').trim_end_matches('>')
-    );
+    let source_generics = &source_bounds;
     let gap = format!("smelt_widened_view_storage({source_name:?})");
     // The view trait (object-safe, per instantiation) and its impl over a
     // source at other arguments.
@@ -1173,7 +1178,7 @@ pub(crate) fn viewable_instantiations(
 /// The bare parameter list `params` (`<A, B>`) with each parameter bounded by
 /// `'static`; a list that already carries bounds is kept as it is.
 pub(crate) fn static_params(params: &str) -> String {
-    let inner = params.trim_start_matches('<').trim_end_matches('>');
+    let inner = between_brackets(params);
     if inner.is_empty() || inner.contains(':') {
         return params.to_owned();
     }

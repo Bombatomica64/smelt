@@ -242,7 +242,9 @@ impl FunctionEmitter<'_> {
         if source == target && !is_function && !self.call_rebinds(source, scope) {
             return Ok(Conversion::Same);
         }
-        if self.is_one_keyed_container(source, target, scope)? {
+        if self.is_one_keyed_container(source, target, scope)?
+            || self.is_one_tuple(source, target, scope)?
+        {
             return Ok(Conversion::Same);
         }
         if let Some(layers) = self.layers_over_own_value(source, target) {

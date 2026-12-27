@@ -250,6 +250,11 @@ pub(crate) fn emit_reference_record_storage(
             .collect::<Result<Vec<_>, _>>()?,
     );
     let phantom_args = record_param_idents.join(", ");
+    // The policy of a parameter's absent values is a parameter of its own.
+    let viewed_param_idents: Vec<String> = record_param_idents
+        .iter()
+        .flat_map(|param| param.split(", ").map(str::to_owned))
+        .collect();
 
     // The handle newtype. `#[derive(Clone)]` is intentionally NOT used: a derived
     // clone would require `Inner: Clone` and clone the cell contents. We hand-
@@ -536,7 +541,7 @@ pub(crate) fn emit_reference_record_storage(
         writer.line(crate::class_widening::widened_items_text(
             &crate::class_widening::WidenedClass {
                 name,
-                idents: &record_param_idents,
+                idents: &viewed_param_idents,
                 impl_generics,
                 type_args,
                 source_name,
