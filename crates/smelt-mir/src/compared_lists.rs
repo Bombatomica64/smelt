@@ -13,8 +13,12 @@
 //! primitive, which holds none of the list's elements. The conversion can copy
 //! the elements, as a hand-written port would.
 //!
-//! [`lists_only_compared`] finds these temporaries. Its rule, for a list
-//! `t` assigned once and read once:
+//! A dictionary of lists is the same case. `groupBy(xs, f)` answers a record of
+//! erased arrays, `expect(groupBy(xs, f)).toEqual({ a: [1] })` reads it at
+//! `Record<string, number[]>`, and the lists inside are gone with it.
+//!
+//! [`lists_only_compared`] finds these temporaries. Its rule, for a list or a
+//! dictionary `t` assigned once and read once:
 //!
 //! 1. the read is an operation that only looks at `t`'s elements, keeps no
 //!    handle on it, takes no function and cannot throw
@@ -44,7 +48,8 @@ use smelt_hir::{Type, TypeId, TypeInterner};
 use crate::opt::element_only_consumer;
 use crate::{Body, LocalDecl, LocalId, LocalKind, Operand, Place, Rvalue, Statement, Terminator};
 
-/// The list locals of `body` that are only compared; see the module docs.
+/// The list and dictionary locals of `body` that are only compared; see the
+/// module docs.
 #[must_use]
 pub fn lists_only_compared(body: Body<'_>, types: &TypeInterner) -> HashSet<LocalId> {
     let assigned = body.assignment_counts();
@@ -95,8 +100,9 @@ pub fn lists_only_compared(body: Body<'_>, types: &TypeInterner) -> HashSet<Loca
             {
                 found.extend(unwritten.iter().copied().filter(|list| {
                     once(*list)
-                        && local_ty(body.locals, *list)
-                            .is_some_and(|ty| matches!(types.get(ty), Some(Type::List(_))))
+                        && local_ty(body.locals, *list).is_some_and(|ty| {
+                            matches!(types.get(ty), Some(Type::List(_) | Type::Dict(..)))
+                        })
                         && element_only_consumer(body.locals, statement, *list, types)
                 }));
             }
@@ -161,21 +167,30 @@ fn builds_only(locals: &[LocalDecl], statement: &Statement, types: &TypeInterner
             items.iter().all(|item| quiet(item, slot))
         }
         Rvalue::Tuple(items) => items.iter().all(|item| quiet(item, None)),
-        // An object literal; a key is written as a constant or a string.
-        Rvalue::Dict(entries) => entries
-            .iter()
-            .all(|(key, item)| quiet(key, None) && quiet(item, None)),
+        // An object literal: a key converts to a property key, and a value to
+        // the type of the dictionary's values.
+        Rvalue::Dict(entries) => {
+            let slot = match dest_ty {
+                Some(Type::Dict(_, item)) => Some(*item),
+                _ => None,
+            };
+            entries
+                .iter()
+                .all(|(key, item)| quiet(key, None) && quiet(item, slot))
+        }
         Rvalue::Struct { fields, .. } => fields.iter().all(|(_, item)| quiet(item, None)),
         _ => false,
     }
 }
 
 /// Whether a value of type `ty` converts to any slot without running source
-/// code: a primitive, or lists, tuples and optionals of them. An object may
+/// code: a primitive, a symbol included, or lists, tuples and optionals of them. An object may
 /// have a getter, an erased value may be an object, and a function is code.
 fn converts_quietly(types: &TypeInterner, ty: TypeId) -> bool {
     match types.get(ty) {
-        Some(Type::Bool | Type::Int | Type::Float | Type::String | Type::None(_)) => true,
+        Some(
+            Type::Bool | Type::Int | Type::Float | Type::String | Type::Symbol | Type::None(_),
+        ) => true,
         Some(held @ (Type::List(_) | Type::Tuple(_) | Type::Optional(..))) => {
             held.children().all(|child| converts_quietly(types, child))
         }
