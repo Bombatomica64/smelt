@@ -1342,52 +1342,62 @@ impl StructuralViews {
         let subclasses = Subclasses::of(mir);
         let facts = RecordFacts::default();
         let assigned = code::Assigned::of(mir);
-        crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
-            for_each_record_pair(mir, &facts, source, slot, 0, &mut |from, to| {
-                if !judged.insert((from, to)) {
-                    return;
-                }
-                // One record at other type arguments: its handle is wrapped
-                // (`crate::view_retarget`).
-                if from == to {
-                    if crate::view_retarget::wrappable(mir, to)
-                        && let Some(index) = position.get(&to)
-                    {
-                        open_edges.insert((*index, *index));
-                    }
-                    return;
-                }
-                // A value of a class with subclasses may be an instance of
-                // any of them: each one's cell is viewed as `to` too.
-                let below = subclasses.descendants(from);
-                if shares(mir, from, to)
-                    && below.iter().all(|cell| lends_as_base(mir, *cell, from, to))
+        let mut consider = |from: Symbol, to: Symbol| {
+            if !judged.insert((from, to)) {
+                return;
+            }
+            // One record at other type arguments: its handle is wrapped
+            // (`crate::view_retarget`).
+            if from == to {
+                if crate::view_retarget::wrappable(mir, to)
+                    && let Some(index) = position.get(&to)
                 {
-                    let cells: Vec<Symbol> = std::iter::once(from).chain(below).collect();
-                    let mut answers = cells
-                        .iter()
-                        .flat_map(|cell| answering_code(mir, *cell, to))
-                        .peekable();
-                    let asked = answers.peek().is_some();
-                    // A copy would copy the records it holds, and theirs, and the value a
-                    // getter answers.
-                    let always =
-                        !nested::names(mir, from, to).is_empty() || answers.any(Code::is_getter);
-                    for cell in cells {
-                        if let (Some(from_index), Some(to_index)) =
-                            (position.get(&cell), position.get(&to))
-                        {
-                            let edge = (*from_index, *to_index);
-                            if (asked || is_generic(mir, cell) || is_generic(mir, to)) && !always {
-                                open_edges.insert(edge);
-                            } else {
-                                edges.insert(edge);
-                            }
+                    open_edges.insert((*index, *index));
+                }
+                return;
+            }
+            // A value of a class with subclasses may be an instance of
+            // any of them: each one's cell is viewed as `to` too.
+            let below = subclasses.descendants(from);
+            if shares(mir, from, to) && below.iter().all(|cell| lends_as_base(mir, *cell, from, to))
+            {
+                let cells: Vec<Symbol> = std::iter::once(from).chain(below).collect();
+                let mut answers = cells
+                    .iter()
+                    .flat_map(|cell| answering_code(mir, *cell, to))
+                    .peekable();
+                let asked = answers.peek().is_some();
+                // A copy would copy the records it holds, and theirs, and the value a
+                // getter answers.
+                let always =
+                    !nested::names(mir, from, to).is_empty() || answers.any(Code::is_getter);
+                for cell in cells {
+                    if let (Some(from_index), Some(to_index)) =
+                        (position.get(&cell), position.get(&to))
+                    {
+                        let edge = (*from_index, *to_index);
+                        if (asked || is_generic(mir, cell) || is_generic(mir, to)) && !always {
+                            open_edges.insert(edge);
+                        } else {
+                            edges.insert(edge);
                         }
                     }
                 }
-            });
+            }
+        };
+        crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
+            for_each_record_pair(mir, &facts, source, slot, 0, &mut consider);
         });
+        // What a value without a type holds may come back as any record made from one.
+        let mut untyped: Vec<Symbol> = crate::untyped_records::of(mir).into_iter().collect();
+        untyped.sort_by_key(|name| position.get(name).copied());
+        for from in &untyped {
+            for to in &untyped {
+                if from != to {
+                    consider(*from, *to);
+                }
+            }
+        }
         // A view of a generic class sees the records in its fields so too.
         open_edges.extend(
             crate::class_widening::viewed_records(mir)
