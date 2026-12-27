@@ -65,6 +65,9 @@ enum ImportedName {
     Named(String),
     /// The whole module, as a namespace object (`* as ns`).
     Namespace,
+    /// What `require` of the module gives: the value of its `export =`, or its
+    /// namespace object.
+    Required,
 }
 
 /// A request for an export of the module `specifier` names.
@@ -255,14 +258,14 @@ pub struct ModuleGraph {
     /// `modules` by the file the checker knows each as, found when first asked
     /// for and again after another module is recorded.
     files: OnceCell<HashMap<String, ModuleKey>>,
-}
-
-impl ModuleGraph {
     /// The global types among those of `modules`, found when first asked for and
     /// again after a module that declares some is recorded.
     global_types: OnceCell<GlobalTypes>,
     /// The names of those that are declared outside the crate too.
     outside_globals: HashSet<String>,
+}
+
+impl ModuleGraph {
     /// Install the manifest layer's resolution of the import specifiers of the
     /// module `importer`: pairs of a specifier as written and the module it
     /// names.
@@ -313,10 +316,10 @@ impl ModuleGraph {
         }
         if !self.modules.contains_key(&key) {
             self.files.take();
+            self.global_types.take();
         }
         self.modules.insert(key, record);
     }
-            self.global_types.take();
 
     /// The module the checker knows as `file`.
     fn module_of_file(&self, file: &str) -> Option<&ModuleKey> {
@@ -424,15 +427,15 @@ impl ModuleGraph {
         let Some(record) = self.modules.get(module) else {
             return Vec::new();
         };
-        record
-            .interface_additions
-            .iter()
         let globals = record.global_types().filter_map(|(_, _, local)| {
             match self.global_home(module, local)? {
                 Home::Declared(home) if home.module != *module => Some(home.clone()),
                 _ => None,
             }
         });
+        record
+            .interface_additions
+            .iter()
             .filter_map(
                 |(specifier, name)| match self.resolve_import(module, specifier, name)? {
                     ExportResolution::Found(ExportTarget::Binding(declared)) => Some(declared),
@@ -797,8 +800,44 @@ impl ModuleGraph {
         };
         match &import.name {
             ImportedName::Named(name) => self.resolve_export_in(&target, name, aliases, asked),
-            ImportedName::Namespace => ExportResolution::Found(ExportTarget::Namespace(target)),
+            ImportedName::Required if self.is_value(&target) => {
+                self.resolve_export_in(&target, DEFAULT_EXPORT, aliases, asked)
+            }
+            ImportedName::Namespace | ImportedName::Required => {
+                ExportResolution::Found(ExportTarget::Namespace(target))
+            }
         }
+    }
+
+    /// Whether what `module` requires by `specifier` is one value, which an
+    /// `import` declaration gives as the default export: the value of an
+    /// `export =`, or a module of Node's.
+    pub(crate) fn requires_value(&self, module: &ModuleKey, specifier: &str) -> bool {
+        self.resolve_specifier(module, specifier)
+            .is_none_or(|target| self.is_value(&target))
+    }
+
+    /// Whether the namespace object that `module` binds to `local` has the
+    /// property `__esModule`, which `require` adds for a module with a default
+    /// export.
+    pub(crate) fn has_es_module_mark(&self, module: &ModuleKey, local: &str) -> bool {
+        self.modules
+            .get(module)
+            .and_then(|record| record.imports.get(local))
+            .filter(|import| import.name == ImportedName::Required)
+            .and_then(|import| self.resolve_specifier(module, &import.specifier))
+            .is_some_and(|target| {
+                self.modules
+                    .get(&target)
+                    .is_some_and(|record| record.exports.contains_key(DEFAULT_EXPORT))
+            })
+    }
+
+    /// Whether `module` is the value of its `export =`.
+    fn is_value(&self, module: &ModuleKey) -> bool {
+        self.modules
+            .get(module)
+            .is_some_and(|record| record.shapes.is_value)
     }
 
     /// Every export of the namespace object of `module`: the name and what it
@@ -1364,6 +1403,7 @@ impl ModuleRecord {
             record.collect_initialization(statement);
         }
         record.ambient = declaration_file && !module_syntax;
+        declared.retain(|name| !shapes.globals.values().any(|global| global == name));
         record.collect_shapes(shapes, &mut declared);
         record.type_declarations = TypeDeclaration::collect(program);
         record.declared_types = DeclaredTypes::collect(program);
@@ -1403,7 +1443,6 @@ impl ModuleRecord {
 
     /// Whether evaluating `expression` reads a `let` or `var`, the module's
     /// own or an imported one.
-        declared.retain(|name| !shapes.globals.values().any(|global| global == name));
     fn reads_changing(&self, expression: &Expression<'_>) -> bool {
         reads_any(expression, &self.reassignable) || reads_any(expression, &self.changing_imports)
     }
@@ -1691,6 +1730,24 @@ impl ModuleRecord {
 
     /// Record one top-level statement, and the names it declares in `declared`.
     fn collect_statement(&mut self, statement: &Statement<'_>, declared: &mut Vec<String>) {
+        if let Some((import, specifier)) = crate::commonjs_modules::required(statement) {
+            let local = import.id.name.to_string();
+            if import.import_kind == ImportOrExportKind::Type {
+                self.type_only_imports.insert(local.clone());
+            }
+            if matches!(statement, Statement::ExportDeclaration(_)) {
+                self.exports
+                    .insert(local.clone(), ExportEntry::Local(local.clone()));
+            }
+            self.imports.insert(
+                local,
+                ImportRequest {
+                    specifier: js_str_text(specifier.value).into_owned(),
+                    name: ImportedName::Required,
+                },
+            );
+            return;
+        }
         match statement {
             Statement::ImportDeclaration(import) => {
                 let specifier = js_str_text(import.source.value);

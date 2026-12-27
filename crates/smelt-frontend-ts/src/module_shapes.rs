@@ -96,6 +96,9 @@ pub(crate) struct ModuleShapes {
     /// dotted name it names: its references read `A.B` itself, which is exact
     /// when `A.B` is a namespace object (lowering checks that it is).
     pub(crate) imported_aliases: Vec<(oxc::span::Span, String)>,
+    /// Whether the module is the value of its `export =`, which is its default
+    /// export here.
+    pub(crate) is_value: bool,
 }
 
 /// Rewrite the declarations of `program` to one shape; see the module docs.
@@ -119,10 +122,10 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
     if shadowed.is_empty()
         && !program.body.iter().any(|statement| {
             flattened_namespace(statement, &split).is_some()
+                || matches!(statement, Statement::TSGlobalDeclaration(_))
                 || bound_class_statement(statement).is_some()
                 || aliased_class_statement(statement).is_some()
                 || import_equals(statement).is_some()
-                || matches!(statement, Statement::TSGlobalDeclaration(_))
         })
     {
         return ModuleShapes::default();
@@ -540,12 +543,12 @@ impl Members<'_> {
     /// the body of, if any.
     fn collect(&mut self, body: &[Statement<'_>], outer: Option<&str>) {
         for statement in body {
-            let exported = matches!(statement, Statement::ExportDeclaration(_));
-            if let Some(outer) = outer {
-                self.refuse_this_function(statement, outer);
             if let Statement::TSGlobalDeclaration(global) = statement {
                 self.collect_globals(global);
             }
+            let exported = matches!(statement, Statement::ExportDeclaration(_));
+            if let Some(outer) = outer {
+                self.refuse_this_function(statement, outer);
             }
             if exported
                 && let (Some(outer), Statement::ExportDeclaration(export)) = (outer, statement)
@@ -638,9 +641,6 @@ impl Members<'_> {
         }
     }
 
-    /// Record `statement` as an alias when it is a `const alias = Class` of a
-    /// class in [`Self::settled`], and keep that set to the classes declared
-    /// since code last ran.
     /// Collect what `global` declares for the whole program.
     fn collect_globals(&mut self, global: &TSGlobalDeclaration<'_>) {
         let Some(scope) = global.scope_id.get() else {
@@ -663,6 +663,9 @@ impl Members<'_> {
         }
     }
 
+    /// Record `statement` as an alias when it is a `const alias = Class` of a
+    /// class in [`Self::settled`], and keep that set to the classes declared
+    /// since code last ran.
     ///
     /// The alias is the class: the same value for good, read where the class
     /// is. It names the class by the class's name, so only a name no other
@@ -1348,15 +1351,15 @@ fn hoist<'a>(
         hoist_body(namespace.unbox().body, bindings, into, allocator);
         return;
     }
-    let aliases_class = aliased_statement(&statement)
-        .and_then(|(binding, _)| binding.symbol_id.get())
-        .is_some_and(|symbol| bindings.aliases.contains(&symbol));
     if let Statement::TSGlobalDeclaration(global) = statement {
         for declared in global.unbox().body.body {
             into.extend(ambient_declaration(declared));
         }
         return;
     }
+    let aliases_class = aliased_statement(&statement)
+        .and_then(|(binding, _)| binding.symbol_id.get())
+        .is_some_and(|symbol| bindings.aliases.contains(&symbol));
     if let Some(import) = import_equals(&statement)
         && let Some(target) = import
             .id
@@ -1383,9 +1386,6 @@ fn hoist<'a>(
     });
 }
 
-/// Push the statements of a namespace body to `into`.
-fn hoist_body<'a>(
-    body: TSNamespaceDeclarationBody<'a>,
 /// The declaration of `statement`, which stands in a `declare global` block:
 /// what it declares exists elsewhere.
 fn ambient_declaration(statement: Statement<'_>) -> Option<Statement<'_>> {
@@ -1404,6 +1404,9 @@ fn ambient_declaration(statement: Statement<'_>) -> Option<Statement<'_>> {
     Some(declaration.into())
 }
 
+/// Push the statements of a namespace body to `into`.
+fn hoist_body<'a>(
+    body: TSNamespaceDeclarationBody<'a>,
     bindings: &Bindings,
     into: &mut ArenaVec<'a, Statement<'a>>,
     allocator: &'a Allocator,

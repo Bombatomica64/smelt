@@ -70,7 +70,14 @@ pub fn scan_module_requests(source: &str, declaration: bool) -> Vec<ModuleReques
                     names: None,
                     type_only: export.export_kind == ImportOrExportKind::Type,
                 }),
-                _ => None,
+                other => {
+                    let (import, required) = crate::commonjs_modules::required(other)?;
+                    Some(ModuleRequest {
+                        specifier: specifier(required),
+                        names: None,
+                        type_only: import.import_kind == ImportOrExportKind::Type,
+                    })
+                }
             })
             .collect()
     })

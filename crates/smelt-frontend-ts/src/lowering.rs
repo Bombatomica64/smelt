@@ -878,7 +878,11 @@ fn parse_module<'a>(
         .parse();
     if parsed.diagnostics.is_empty() {
         crate::asserted_targets::unwrap(&mut parsed.program, allocator);
-        let shapes = module_shapes::normalize(&mut parsed.program, allocator);
+        // A declaration file says `export =` of a value the crate does not have.
+        let is_value = !parsed.program.source_type.is_typescript_definition()
+            && crate::commonjs_modules::export_the_value(&mut parsed.program, allocator);
+        let mut shapes = module_shapes::normalize(&mut parsed.program, allocator);
+        shapes.is_value = is_value;
         crate::merged_interfaces::merge(&mut parsed.program, allocator);
         return Ok((parsed.program, shapes));
     }
@@ -975,6 +979,12 @@ fn link_module<'a>(
     if let Some(recorded) = ctx.module_graph.module(&key) {
         record.adopt_graph_facts(recorded);
     }
+    crate::commonjs_modules::import_the_required(
+        program,
+        |specifier| ctx.module_graph.requires_value(&key, specifier),
+        allocator,
+    );
+    crate::global_declarations::place(program, &key, &ctx.module_graph, allocator);
     module_shapes::name_constant_keys(
         program,
         allocator,
