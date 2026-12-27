@@ -897,9 +897,12 @@ impl ModuleBuilder<'_> {
                 if let (Some(claimed), Some(closure)) = (claimed, closure) {
                     return self.produces_erased(claimed, closure);
                 }
-                self.value_type(body, expr)
-                    .is_none_or(|ty| self.type_holds_erased_part(ty))
-                    && !static_calls::erased_only_as_caught(&self.ctx.krate, body, expr)
+                let Some(ty) = self.value_type(body, expr) else {
+                    return true;
+                };
+                self.holds_undeclared_part(ty)
+                    || self.type_holds_erased_part(ty)
+                        && !static_calls::erased_only_as_caught(&self.ctx.krate, body, expr)
             })
     }
 
@@ -1303,16 +1306,28 @@ impl ModuleBuilder<'_> {
             }) => [*yield_ty, *return_ty]
                 .into_iter()
                 .any(|part| self.holds_erased_part_beside(part, admitted)),
-            Some(Type::Class { .. })
-                if self.stdlib_class_of_type(ty).is_none()
-                    && self.class_type_erases_to_unknown(ty) =>
-            {
-                true
-            }
+            Some(Type::Class { .. }) if self.is_undeclared(ty) => true,
             Some(other) => other
                 .children()
                 .any(|child| self.holds_erased_part_beside(child, admitted)),
         }
+    }
+
+    /// Whether the class type `ty` is one nothing in the program declares.
+    fn is_undeclared(&self, ty: TypeId) -> bool {
+        self.stdlib_class_of_type(ty).is_none() && self.class_type_erases_to_unknown(ty)
+    }
+
+    /// Whether `ty` is or holds a type nothing in the program declares. What a
+    /// body caught has no type to lose; this one had one, so a value of it is
+    /// never excused as caught.
+    fn holds_undeclared_part(&self, ty: TypeId) -> bool {
+        self.ctx.krate.types.get(ty).is_some_and(|held| {
+            matches!(held, Type::Class { .. }) && self.is_undeclared(ty)
+                || held
+                    .children()
+                    .any(|child| self.holds_undeclared_part(child))
+        })
     }
 
     /// Whether Rust infers each type parameter of the overload body `function`
