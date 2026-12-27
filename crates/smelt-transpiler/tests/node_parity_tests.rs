@@ -6377,6 +6377,12 @@ fn short_comparators() -> TestResult {
     verified_program("short_comparators", &[]).map(drop)
 }
 
+/// `Object.hasOwn`, `hasOwnProperty` and `in` of the elements of a typed array.
+#[test]
+fn typed_array_own_elements() -> TestResult {
+    verified_program("typed_array_own_elements", &[]).map(drop)
+}
+
 /// The refusal comes after the value of the write is evaluated.
 #[test]
 fn frozen_write_order() -> TestResult {
