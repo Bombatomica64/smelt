@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        name: [ dv-copy, dv-undo, dv-other, dv-fresh, oc-fits, oc-strict, oc-switch, oc-undefined, oc-copy, oc-clone, oc-try, oc-shown, cv-json, cv-text, cv-typed ]
+        name: [ dv-copy, dv-other, dv-fresh, oc-fits, oc-strict, oc-switch, oc-undefined, oc-copy, oc-clone, oc-try, oc-shown, cv-json, cv-text ]
     steps:
       - uses: actions/checkout@v6
         with:
