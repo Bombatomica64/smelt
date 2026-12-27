@@ -400,7 +400,7 @@ impl ModuleBuilder<'_> {
         declared: &QualifiedExport,
         interface: &oxc::ast::ast::TSInterfaceDeclaration<'_>,
     ) -> Result<Option<smelt_hir::ItemId>, SmeltError> {
-        let target = self.type_symbol_of(&declared);
+        let target = self.type_symbol_of(declared);
         // The declarations of one interface have the same type parameters.
         for param in interface
             .type_parameters

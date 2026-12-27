@@ -93,7 +93,7 @@ pub(crate) fn import_the_required<'a>(
         };
         let source = reference.unbox().expression;
         let (span, name, place) = (import.span, import.id.name, import.id.span);
-        let specifier = if is_value(&crate::lowering::js_str_text(source.value)) {
+        let imported = if is_value(&crate::lowering::js_str_text(source.value)) {
             ImportDeclarationSpecifier::ImportDefaultSpecifier(ImportDefaultSpecifier::boxed(
                 place, import.id, &builder,
             ))
@@ -106,7 +106,7 @@ pub(crate) fn import_the_required<'a>(
             .body
             .push(Statement::ImportDeclaration(ImportDeclaration::boxed(
                 span,
-                Some(ArenaVec::from_array_in([specifier], &allocator)),
+                Some(ArenaVec::from_array_in([imported], &allocator)),
                 source,
                 None,
                 None,
@@ -157,24 +157,21 @@ fn runs_nothing(statement: &Statement<'_>) -> bool {
         Statement::ExportDeclaration(export) => Some(&export.declaration),
         other => other.as_declaration(),
     };
-    match declaration {
-        Some(declaration) => {
-            declaration.declare()
-                || matches!(
-                    declaration,
-                    Declaration::FunctionDeclaration(_)
-                        | Declaration::TSInterfaceDeclaration(_)
-                        | Declaration::TSTypeAliasDeclaration(_)
-                        | Declaration::TSGlobalDeclaration(_)
-                )
-        }
-        None => matches!(
-            statement,
-            Statement::ImportDeclaration(_)
-                | Statement::ExportNamedDeclaration(_)
-                | Statement::ExportFromDeclaration(_)
-                | Statement::ExportAllDeclaration(_)
-                | Statement::EmptyStatement(_)
-        ),
-    }
+    declaration.is_some_and(|declared| {
+        declared.declare()
+            || matches!(
+                declared,
+                Declaration::FunctionDeclaration(_)
+                    | Declaration::TSInterfaceDeclaration(_)
+                    | Declaration::TSTypeAliasDeclaration(_)
+                    | Declaration::TSGlobalDeclaration(_)
+            )
+    }) || matches!(
+        statement,
+        Statement::ImportDeclaration(_)
+            | Statement::ExportNamedDeclaration(_)
+            | Statement::ExportFromDeclaration(_)
+            | Statement::ExportAllDeclaration(_)
+            | Statement::EmptyStatement(_)
+    )
 }

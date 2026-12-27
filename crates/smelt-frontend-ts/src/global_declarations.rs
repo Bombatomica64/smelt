@@ -51,14 +51,12 @@ impl GlobalTypes {
     ) -> Self {
         let mut homes = HashMap::new();
         for (name, declaration) in declared {
-            if !homes.contains_key(&name) {
-                let home = if outside(&name) {
-                    Home::Outside
-                } else {
-                    Home::Declared(declaration)
-                };
-                homes.insert(name, home);
-            }
+            let is_outside = outside(&name);
+            homes.entry(name).or_insert(if is_outside {
+                Home::Outside
+            } else {
+                Home::Declared(declaration)
+            });
         }
         Self(homes)
     }

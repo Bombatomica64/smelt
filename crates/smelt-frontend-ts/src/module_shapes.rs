@@ -118,10 +118,10 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
         allocator,
     );
     let shadowed = shadowed_imports(program);
-    let split = split_namespaces(&program.body);
+    let written_in_blocks = split_namespaces(&program.body);
     if shadowed.is_empty()
         && !program.body.iter().any(|statement| {
-            flattened_namespace(statement, &split).is_some()
+            flattened_namespace(statement, &written_in_blocks).is_some()
                 || matches!(statement, Statement::TSGlobalDeclaration(_))
                 || bound_class_statement(statement).is_some()
                 || aliased_class_statement(statement).is_some()
@@ -148,7 +148,7 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
         copies: HashMap::new(),
         import_aliases: HashSet::new(),
         imported_aliases: HashMap::new(),
-        split,
+        split: written_in_blocks,
         shapes: ModuleShapes::default(),
     };
     members.collect(&program.body, None);

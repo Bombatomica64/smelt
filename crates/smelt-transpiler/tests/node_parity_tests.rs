@@ -117,11 +117,12 @@ fn build_fixture(name: &str, modules: &[&str]) -> TestResult<(FixtureFiles, Temp
         fs::write(root.join("src").join(file), text)?;
     }
     // No import names a file of ambient declarations.
-    let ambient: String = modules
+    let ambient = modules
         .iter()
         .filter(|module| module.ends_with(".d.ts"))
         .map(|module| format!(", \"src/{module}\""))
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     fs::write(
         root.join("Smelt.toml"),
         format!(

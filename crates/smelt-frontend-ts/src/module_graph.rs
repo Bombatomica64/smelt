@@ -595,8 +595,8 @@ impl ModuleGraph {
                     let record = self.modules.get(&declared.module)?;
                     if !record.shapes.namespaces.contains_key(&declared.name) {
                         let name = segments
-                            .fold(member_path(&declared.name, member), |path, segment| {
-                                member_path(&path, segment)
+                            .fold(member_path(&declared.name, member), |outer, segment| {
+                                member_path(&outer, segment)
                             });
                         return record
                             .declared_types
