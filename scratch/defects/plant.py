@@ -158,7 +158,7 @@ DEFECTS = {
  # the prototype's name of an error is its own
  'fz-error-name': (FD, 'own.name == field && !(is_prototype_name && own.span == class.span)', 'own.name == field && !(is_prototype_name && false)'),
  # a private field is a property
- 'fz-hidden': (FD, "&& !name.starts_with('#')", ""),
+ 'fz-hidden': (FD, "!name.starts_with('#')", "!name.starts_with('@')"),
  # a field without an initializer is not defined
  'fz-absent': (CC, '                    if was_seen {', '                    if was_seen && false {'),
  # nor is that of a parameter
@@ -178,4 +178,4 @@ path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
-# frozen writes 4
+# frozen writes 5
