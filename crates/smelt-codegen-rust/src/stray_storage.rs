@@ -388,7 +388,7 @@ impl StrayPlan {
                         .any(|through| written.contains(&(*through, field.name)));
                     let key = (class.0, field.name.0);
                     match held {
-                        SideHolds::ClassValue => {
+                        SideHolds::ClassValue | SideHolds::Accessor => {
                             self.sides.insert(key, Side::Kept(field.ty));
                         }
                         SideHolds::Nowhere if assigned || open => {
@@ -1176,6 +1176,22 @@ impl AbsentField<'_> {
             return Ok(absent.to_owned());
         }
         let key = key_text(self.crossing.mir, self.name);
+        if let Keeper::Class(side) = self.keeper
+            && !self.keyed
+            && !may_be_missing(self.crossing.mir, self.wanted.0)
+        {
+            // The class has it, unless it was deleted.
+            return Ok(format!(
+                "{{ let smelt_stray = smelt_side_get(&{side}::class_value(), {key}).flatten(); {} }}",
+                seen_text(
+                    self.crossing.mir,
+                    self.name,
+                    self.wanted.0,
+                    &self.crossing.taken(self.wanted, "smelt_present")?,
+                    false
+                )
+            ));
+        }
         let take = self.crossing.taken(self.wanted, "smelt_present")?;
         let replaced = if write {
             replaced_arm(self.crossing.mir, self.wanted, absent, self.keyed)
@@ -1223,6 +1239,15 @@ impl AbsentField<'_> {
         } else {
             format!("{};", store(&format!("Some({erased})")))
         })
+    }
+
+    /// The statement assigning `smelt_value`, no read before it, in the class value.
+    pub(crate) fn assigned(&self) -> Result<String, EmitError> {
+        let Keeper::Class(side) = self.keeper else {
+            return Err(EmitError::new("only a class value is assigned at once"));
+        };
+        let erased = self.crossing.erased(self.wanted.0, "smelt_value")?;
+        Ok(format!("{};", self.put(side, &format!("Some({erased})"))))
     }
 
     /// The [`store_method`] of the cell. `order` answers the object's own keys

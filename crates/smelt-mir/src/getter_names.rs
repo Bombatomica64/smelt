@@ -163,10 +163,10 @@ const GETTER: [Half; 1] = [(SMELT_GET, "get")];
 const ACCESSOR: [Half; 2] = [(SMELT_GET, "get"), (SMELT_SETTER, "set")];
 
 /// What the name of a class's static getter starts with, before the property's.
-const STATIC_GETTER: &str = "__smelt_get_";
+pub(crate) const STATIC_GETTER: &str = "__smelt_get_";
 
 /// What the name of a class's static setter starts with.
-const STATIC_SETTER: &str = "__smelt_set_";
+pub(crate) const STATIC_SETTER: &str = "__smelt_set_";
 
 /// Getter names as the source spells them.
 #[derive(Debug, Default)]

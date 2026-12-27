@@ -31,3 +31,13 @@ class Failing { static w = 1; static get risky(): string { throw new Error("no")
 interface Risky { w: number; risky: string }
 const risky: Risky = Failing;
 try { console.log(risky.risky); } catch (error) { console.log((error as Error).message); }
+// A plain write runs the setter alone, and one that reads runs both.
+class Logged { static w = 1; static get level(): number { console.log("get"); return Logged.w; } static set level(v: number) { console.log("set"); Logged.w = v; } }
+interface Leveled { w: number; level: number }
+const leveled: Leveled = Logged;
+leveled.level = 5; console.log(Logged.w);
+leveled.level += 1; console.log(leveled.w);
+// `length` without a constructor, and a method assigned through the view.
+interface Sized { w: number; length?: number; make?: () => string }
+const sized: Sized = plain; console.log(sized.length);
+sized.make = () => "new"; console.log(sized.make?.(), made.make?.());

@@ -785,6 +785,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::Construct, &[Need::Unknown, Need::ThisChannel]),
     (Need::InstanceOfValue, &[Need::Unknown]),
     (Need::ClassValue, &[Need::Unknown]),
+    (Need::SideProperties, &[Need::ClassValue]),
     (Need::VitestMock, &[Need::Unknown]),
     (Need::FastCheck, &[Need::Unknown, Need::VitestMock]),
     (Need::HostOverride, &[Need::Unknown]),
@@ -1262,7 +1263,6 @@ impl RuntimeDemand {
             demand.add(Need::Strays);
             if strays.sides_keep() {
                 demand.add(Need::SideProperties);
-                demand.add(Need::ClassValue);
             }
         }
         // A dictionary kept beside an object is kept as the object it is.

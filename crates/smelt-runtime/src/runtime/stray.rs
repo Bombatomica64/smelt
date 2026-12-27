@@ -35,7 +35,7 @@ fn smelt_stray_get(address: usize, key: &str) -> Option<Option<SmeltUnknown>> {
 /// The property `key` of the class value `class`, which is no static field of the class.
 #[allow(clippy::option_option)]
 fn smelt_side_get(class: &SmeltUnknown, key: &str) -> Option<Option<SmeltUnknown>> {
-    match class { SmeltUnknown::Object(held) => match smelt_get_object_field(held, key) { SmeltUnknown::Undefined if !held.contains_key(key) => None, value => Some(Some(value)) }, _ => None }
+    match class { SmeltUnknown::Object(held) => match smelt_get_unknown_field(class, key) { SmeltUnknown::Undefined if !held.contains_key(key) => None, value => Some(Some(value)) }, _ => None }
 }
 /// Assign that property, or delete it.
 fn smelt_side_put(class: &SmeltUnknown, key: &str, value: Option<SmeltUnknown>) {

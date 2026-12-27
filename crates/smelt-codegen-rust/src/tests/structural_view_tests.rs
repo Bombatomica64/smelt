@@ -265,8 +265,8 @@ fn an_undeclared_optional_property_is_a_view_that_keeps_what_untyped_code_wrote(
         ("const o: Bare = CountSide; use(o);", Slot::Copy),
         ("const o: Bare = MethodSide; use(o);", Slot::Copy),
         // Whatever else the class holds is asked of its class value.
-        ("const o: Bare = FixedSide; use(o);", Slot::Kept),
-        ("const o: Bare = GetterSide; use(o);", Slot::Kept),
+        ("const o: Bare = FixedSide; use(o);", Slot::View),
+        ("const o: Bare = GetterSide; use(o);", Slot::View),
         (
             "const o: Bare = Side; const c: Count = Side; c.b = 5; use(o);",
             Slot::Copy,

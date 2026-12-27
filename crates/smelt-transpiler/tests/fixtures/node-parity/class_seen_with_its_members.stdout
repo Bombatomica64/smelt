@@ -11,3 +11,10 @@ function c
 10 20 7
 true
 no
+set
+5
+get
+set
+6
+0
+new new

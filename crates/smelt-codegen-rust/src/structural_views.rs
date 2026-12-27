@@ -768,9 +768,11 @@ fn static_side_fields(mir: &Mir, class: Symbol) -> HashMap<Symbol, TypeId> {
 pub(crate) enum SideHolds {
     /// In a static field that a view reaches ([`static_side_fields`]), of this type.
     Static(TypeId),
-    /// In the class value: a static method or accessor, a `readonly` static, and the
-    /// `name`, `length` and `prototype` of every class.
+    /// In the class value: a static method, a `readonly` static, and the `name`,
+    /// `length` and `prototype` of every class.
     ClassValue,
+    /// In the class value, as an accessor.
+    Accessor,
     /// Nowhere, until one is assigned.
     Nowhere,
     /// Where no view reaches it: at a type the shape does not have, or in the prototype
@@ -795,7 +797,7 @@ pub(crate) fn static_side_shares(mir: &Mir, class: Symbol, target: Symbol) -> bo
     seen_in_place(&mir.types, statics)
         && properties.iter().all(|(field, held)| match held {
             SideHolds::Static(_) => true,
-            SideHolds::ClassValue => closed,
+            SideHolds::ClassValue | SideHolds::Accessor => closed,
             SideHolds::Nowhere => {
                 closed
                     && matches!(
@@ -835,6 +837,8 @@ pub(crate) fn static_side_properties(
 enum ClassMember {
     /// A value of this type.
     Of(TypeId),
+    /// What an accessor of this type answers.
+    Accessor(TypeId),
     /// The class's name.
     Name,
     /// The number of its constructor's parameters.
@@ -886,7 +890,7 @@ impl ClassMember {
                     let index = usize::try_from(param.0).ok()?;
                     Some(function.locals.get(index)?.ty)
                 });
-                Self::Of(taken.unwrap_or(function.return_ty))
+                Self::Accessor(taken.unwrap_or(function.return_ty))
             })
         })
     }
@@ -900,7 +904,7 @@ impl ClassMember {
             _ => {}
         }
         match self {
-            Self::Of(held) => field_access(mir, held, wanted).is_some(),
+            Self::Of(held) | Self::Accessor(held) => field_access(mir, held, wanted).is_some(),
             Self::Name => mir.types.get(wanted).is_some_and(Type::is_text),
             Self::Length => matches!(mir.types.get(wanted), Some(Type::Float | Type::Int)),
             Self::Method => matches!(mir.types.get(wanted), Some(Type::Function(_))),
@@ -916,7 +920,10 @@ fn other_side_property(mir: &Mir, class: Symbol, field: &MirField) -> SideHolds 
     let of_functions = smelt_stdlib::is_object_prototype_member(text)
         || matches!(text, "apply" | "arguments" | "bind" | "call" | "caller");
     match ClassMember::of(mir, class, field.name) {
-        Some(member) if member.fits(mir, field.ty) => SideHolds::ClassValue,
+        Some(member) if member.fits(mir, field.ty) => match member {
+            ClassMember::Accessor(_) => SideHolds::Accessor,
+            _ => SideHolds::ClassValue,
+        },
         None if !of_functions => SideHolds::Nowhere,
         _ => SideHolds::OutOfReach,
     }
@@ -1408,7 +1415,17 @@ impl StructuralViews {
                     .map(|field| (*target, field.name)),
             );
         }
-        let mut computed_fields = HashMap::new();
+        let mut computed_fields: HashMap<(Symbol, Symbol), bool> = static_sides
+            .iter()
+            .flat_map(|(class, targets)| targets.iter().map(move |target| (*class, *target)))
+            .flat_map(|(class, target)| {
+                static_side_properties(mir, class, target)
+                    .into_iter()
+                    .flatten()
+                    .filter(|(_, held)| *held == SideHolds::Accessor)
+                    .map(move |(field, _)| ((target, field.name), true))
+            })
+            .collect();
         for (target, sources) in &implementors {
             for source in sources {
                 let instance = view_instance(mir, *source, *target);
@@ -2154,19 +2171,21 @@ fn assignment_text(
     } else {
         ""
     };
+    let value = scoped_type_text(mir, context, field.ty, &HashSet::new())?;
+    Ok(Some(Method::new(
+        assignment_signature(accessors, &value),
+        format!("*self.{}({cell}) = {given};", accessors.get_mut),
+    )))
+}
+
+/// The signature of [`assignment_text`] for a value of the Rust type `value`.
+fn assignment_signature(accessors: &AccessorNames, value: &str) -> String {
     let receiver = if accessors.computed {
         "self: ::std::rc::Rc<Self>"
     } else {
         "&self"
     };
-    Ok(Some(Method::new(
-        format!(
-            "fn {}({receiver}, smelt_value: {})",
-            accessors.set,
-            scoped_type_text(mir, context, field.ty, &HashSet::new())?
-        ),
-        format!("*self.{}({cell}) = {given};", accessors.get_mut),
-    )))
+    format!("fn {}({receiver}, smelt_value: {value})", accessors.set)
 }
 
 /// The guard of a write of a property that is `current` and is stored by `on_write`.
@@ -2501,6 +2520,9 @@ fn static_side_methods(
             format!("SmeltFieldRead::Owned({current})"),
         ));
         methods.push(Method::new(write, guard));
+        if accessors.assigned && same_name.is_none() {
+            methods.push(property.assignment(accessors)?);
+        }
         if context.strays().leaves(target, field.name) {
             methods.push(store);
         }
@@ -2622,13 +2644,7 @@ impl SideProperty<'_> {
             scope,
         } = *self.crossing;
         let wanted_text = scoped_type_text(mir, context, self.field.ty, scope)?;
-        let absent = crate::stray_storage::AbsentField {
-            crossing: self.crossing,
-            keeper: crate::stray_storage::Keeper::Class(self.side),
-            name: self.field.name,
-            wanted: (self.field.ty, &wanted_text),
-            keyed: self.keyed,
-        };
+        let absent = self.in_class_value(&wanted_text);
         let kept = context.strays().side_keeps(self.class, self.field.name);
         let guard = converted_write(
             accessors,
@@ -2643,6 +2659,36 @@ impl SideProperty<'_> {
             absent.current(kept, false)?,
             guard,
             absent.store_method(&accessors.get_mut, ""),
+        ))
+    }
+}
+
+impl<'text> SideProperty<'text> {
+    /// The property as one of the class value, `wanted_text` being its type as Rust.
+    const fn in_class_value(
+        &self,
+        wanted_text: &'text str,
+    ) -> crate::stray_storage::AbsentField<'text> {
+        crate::stray_storage::AbsentField {
+            crossing: self.crossing,
+            keeper: crate::stray_storage::Keeper::Class(self.side),
+            name: self.field.name,
+            wanted: (self.field.ty, wanted_text),
+            keyed: self.keyed,
+        }
+    }
+
+    /// The method that assigns it in the class value, whose accessor it may be.
+    fn assignment(&self, accessors: &AccessorNames) -> Result<Method, crate::EmitError> {
+        let Crossing {
+            mir,
+            context,
+            scope,
+        } = *self.crossing;
+        let wanted_text = scoped_type_text(mir, context, self.field.ty, scope)?;
+        Ok(Method::new(
+            assignment_signature(accessors, &wanted_text),
+            self.in_class_value(&wanted_text).assigned()?,
         ))
     }
 }

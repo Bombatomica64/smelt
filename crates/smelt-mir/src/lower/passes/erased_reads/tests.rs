@@ -222,6 +222,27 @@ fn an_accessor_behind_an_interface_is_guarded() {
     assert_eq!(guarded(&plain).len(), 0);
 }
 
+/// So is a property a class seen as an object answers with a static accessor. One the
+/// class has as a plain static, and one of a class that does not fit, are left alone.
+#[test]
+fn a_static_accessor_behind_an_interface_is_guarded() {
+    let guards = |class: &str, body: &str| {
+        let mir = lower_source(&format!(
+            "interface Has {{ n: number; w: number }}\nclass Held {{ {class} }}\n\
+             function f(h: Has): number {{ try {{ {body} }} catch {{ return 0; }} return 1; }}\n"
+        ));
+        guarded(&mir).len()
+    };
+    let getter = "static w = 1; static get n(): number { return 1; }";
+    assert_eq!(guards(getter, "return h.n;"), 1);
+    assert_eq!(guards(getter, "h.n = 2;"), 1);
+    assert_eq!(guards("static w = 1; static n = 1;", "h.n = 2;"), 0);
+    assert_eq!(
+        guards("static get n(): number { return 1; }", "return h.n;"),
+        0
+    );
+}
+
 /// A class seen as an object keeps its static at the static's own type, so a write or a
 /// `delete` its view admits may be refused, and is guarded. A write at the static's own
 /// type is left alone.
