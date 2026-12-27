@@ -484,6 +484,9 @@ impl RuntimeDemand {
                     // An idle event loop waits for the response (`SmeltIoGuard`).
                     self.add(Need::Timers);
                 }
+                if op.is_python() {
+                    self.add(Need::PyTask);
+                }
                 if op.arms_a_timer() {
                     self.add(Need::Timers);
                 }

@@ -75,28 +75,26 @@ impl FunctionEmitter<'_> {
                 )))
             }
             smelt_hir::AsyncOp::CreateTask => {
-                let Some(future) = args.first() else {
-                    return Err(EmitError::new(
-                        "async task creation requires a future operand",
-                    ));
-                };
-                let future_text = self.await_operand_expr(future)?;
-                Ok(RustExpr::atom(format!(
-                    "SmeltFuture::from_future_primed(Box::pin(async move {{ {future_text}.await }}))",
-                    future_text = future_text.tight()
-                )))
+                Ok(self.future_operand(args, 0)?.postfix(".smelt_py_task()"))
+            }
+            smelt_hir::AsyncOp::PyRun => Ok(RustExpr::atom(format!(
+                "SmeltFuture::from_future(Box::pin(smelt_py_run({})))",
+                self.future_operand(args, 0)?.delimited()
+            ))),
+            smelt_hir::AsyncOp::PySleep => self.py_sleep_expr(args, dest_ty),
+            smelt_hir::AsyncOp::PyGather | smelt_hir::AsyncOp::PyGatherSettled => {
+                self.py_gather_expr(args, dest_ty, op == smelt_hir::AsyncOp::PyGatherSettled)
             }
             smelt_hir::AsyncOp::WaitFor => {
-                let [future, timeout, ..] = args else {
-                    return Err(EmitError::new(
-                        "async wait_for requires a future and timeout operand",
-                    ));
-                };
-                let future_text = self.await_operand_expr(future)?;
+                let timeout = args
+                    .get(1)
+                    .ok_or_else(|| EmitError::new("async wait_for requires a timeout operand"))?;
+                let seconds = self.type_id(Type::Float)?;
+                let limit = self.type_id(Type::Optional(seconds, smelt_hir::Absence::Undefined))?;
                 Ok(RustExpr::atom(format!(
-                    "SmeltFuture::from_future(Box::pin(async move {{ tokio::time::timeout(::std::time::Duration::from_millis({} as u64), async move {{ {future_text}.await }}).await.expect(\"async timeout\")? }}))",
-                    self.operand_expr(timeout)?.as_cast_operand(),
-                    future_text = future_text.tight()
+                    "smelt_py_wait_for({}, {})",
+                    self.future_operand(args, 0)?.delimited(),
+                    self.value_at_type(timeout, limit)?.delimited()
                 )))
             }
             smelt_hir::AsyncOp::HttpFetch => self.http_fetch_async_expr(args),
@@ -484,8 +482,15 @@ impl FunctionEmitter<'_> {
             && !function.is_generator
             && !matches!(function.origin, HirOrigin::ClassMethod { .. })
         {
+            // JavaScript that calls Python starts the body, as it starts its own.
+            let language = if self.function.language == smelt_hir::Language::Python {
+                function.language
+            } else {
+                self.function.language
+            };
             Ok(RustExpr::atom(format!(
-                "SmeltFuture::from_future_primed(Box::pin({call_text}))",
+                "{}(Box::pin({call_text}))",
+                Self::called_body_constructor(language),
                 call_text = call_text.delimited()
             )))
         } else {
@@ -507,10 +512,8 @@ impl FunctionEmitter<'_> {
         {
             return self.default_value(dest_ty);
         }
-        Ok(RustExpr::loose(format!(
-            "{}.await?",
-            self.await_operand_expr(operand)?.tight()
-        )))
+        let awaited = self.awaited(&self.await_operand_expr(operand)?);
+        Ok(RustExpr::loose(format!("{}?", awaited.tight())))
     }
 
     /// A built-in async operation at its destination.
@@ -536,6 +539,164 @@ impl FunctionEmitter<'_> {
             )));
         }
         Ok(text)
+    }
+
+    /// The awaited value of `future`, which stands in this function's body: a
+    /// `Result`. Python and JavaScript start and resume what they await by
+    /// different rules (`smelt-runtime`, `py_task.rs`).
+    pub(super) fn awaited(&self, future: &RustExpr) -> RustExpr {
+        if self.function.language == smelt_hir::Language::Python {
+            RustExpr::chain(format!("{}.smelt_py_await().await", future.tight()))
+        } else {
+            RustExpr::chain(format!("{}.await", future.tight()))
+        }
+    }
+
+    /// The constructor of what a call of this async function answers: in
+    /// JavaScript its body starts at the call, in Python where it is awaited.
+    pub(super) const fn called_body_constructor(language: smelt_hir::Language) -> &'static str {
+        match language {
+            smelt_hir::Language::Python => "smelt_py_coroutine",
+            smelt_hir::Language::TypeScript => "SmeltFuture::from_future_primed",
+        }
+    }
+
+    /// The future that is operand `index` of `args`.
+    fn future_operand(&self, args: &[Operand], index: usize) -> Result<RustExpr, EmitError> {
+        let future = args
+            .get(index)
+            .ok_or_else(|| EmitError::new("an async operation lacks its future operand"))?;
+        self.await_operand_expr(future)
+    }
+
+    /// `asyncio.sleep`, whose answer is `None`.
+    fn py_sleep_expr(&self, args: &[Operand], dest_ty: TypeId) -> Result<RustExpr, EmitError> {
+        let [seconds] = args else {
+            return Err(EmitError::new("asyncio.sleep requires a duration operand"));
+        };
+        let answer = match self.mir.types.get(dest_ty) {
+            Some(Type::Future(item)) => self.default_value(*item)?,
+            _ => RustExpr::atom("()"),
+        };
+        Ok(RustExpr::atom(format!(
+            "smelt_py_sleep({}, {})",
+            self.operand_expr(seconds)?.delimited(),
+            answer.delimited()
+        )))
+    }
+
+    /// `asyncio.gather`: every coroutine becomes a task now, and the answer is
+    /// read once they all ended. `keeps_errors` is `return_exceptions=True`.
+    fn py_gather_expr(
+        &self,
+        args: &[Operand],
+        dest_ty: TypeId,
+        keeps_errors: bool,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(&Type::Future(output)) = self.mir.types.get(dest_ty) else {
+            return Err(EmitError::new("asyncio.gather must answer a future"));
+        };
+        // One list of futures (`gather(*futures)`).
+        if let [packed] = args
+            && let Some(future) = self.async_list_operand_item_type(packed)?
+        {
+            let Some(&Type::List(item)) = self.mir.types.get(output) else {
+                return Err(EmitError::new(
+                    "asyncio.gather of a list must answer a list",
+                ));
+            };
+            let answer =
+                self.gathered_answer(&RustExpr::path("smelt_child"), future, item, keeps_errors)?;
+            return Ok(RustExpr::atom(format!(
+                "{{ let smelt_children: Vec<_> = IntoIterator::into_iter({list}).map(SmeltFuture::smelt_py_ensure).collect(); smelt_py_gather(smelt_children.iter().map(|smelt_child| ::std::rc::Rc::new(smelt_child.clone()) as ::std::rc::Rc<dyn SmeltPyAwaited>).collect(), {keeps_errors}, move || Ok(SmeltList::from(smelt_children.iter().map(|smelt_child| Ok({answer})).collect::<Result<Vec<_>, {ERROR_BOX}>>()?))) }}",
+                list = self.await_operand_expr(packed)?.delimited(),
+                answer = answer.delimited(),
+            )));
+        }
+        let (is_list, items) = match self.mir.types.get(output) {
+            Some(Type::List(item)) => (true, vec![*item; args.len()]),
+            Some(Type::Tuple(items)) => (false, items.clone()),
+            _ => {
+                return Err(EmitError::new(
+                    "asyncio.gather must answer a list or a tuple",
+                ));
+            }
+        };
+        let mut children = String::new();
+        let mut handles = Vec::new();
+        let mut answers = Vec::new();
+        for (index, (arg, item)) in args.iter().zip(items).enumerate() {
+            let child = RustExpr::path(format!("smelt_child_{index}"));
+            let future = match arg {
+                Operand::Copy(_) => self.await_operand_expr(arg)?.cloned_value(),
+                Operand::Move(_) | Operand::Const(_) => self.await_operand_expr(arg)?,
+            };
+            children.push_str(&format!(
+                "let {} = {}.smelt_py_ensure(); ",
+                child.delimited(),
+                future.tight()
+            ));
+            handles.push(format!(
+                "::std::rc::Rc::new({}) as ::std::rc::Rc<dyn SmeltPyAwaited>",
+                child.cloned_value().delimited()
+            ));
+            answers.push(
+                self.gathered_answer(&child, self.operand_ty(arg)?, item, keeps_errors)?
+                    .into_string(),
+            );
+        }
+        let answer = match (is_list, answers.as_slice()) {
+            (true, _) => format!("SmeltList::from(::std::vec![{}])", answers.join(", ")),
+            (false, []) => "()".to_owned(),
+            (false, _) => format!("({},)", answers.join(", ")),
+        };
+        Ok(RustExpr::atom(format!(
+            "{{ {children}smelt_py_gather(::std::vec![{handles}], {keeps_errors}, move || Ok({answer})) }}",
+            handles = handles.join(", "),
+        )))
+    }
+
+    /// What `child`, a future of type `future` that ended, adds to the answer of
+    /// a gather as an `item`: its value, or its exception where that is kept.
+    fn gathered_answer(
+        &self,
+        child: &RustExpr,
+        future: TypeId,
+        item: TypeId,
+        keeps_errors: bool,
+    ) -> Result<RustExpr, EmitError> {
+        let Some(&Type::Future(settled)) = self.mir.types.get(future) else {
+            return Err(EmitError::new("asyncio.gather needs futures"));
+        };
+        let result = format!("{}.smelt_py_result()", child.tight());
+        let scope = self.render_scope();
+        if !keeps_errors {
+            return self.rendered_at_type(
+                &RustExpr::chain(format!("{result}?")),
+                settled,
+                item,
+                &scope,
+            );
+        }
+        let value = self.rendered_at_type(&RustExpr::path("smelt_value"), settled, item, &scope)?;
+        let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.mir.types, item);
+        let exception = self
+            .concrete_union_members(present)
+            .map_or_else(|| vec![present], <[TypeId]>::to_vec)
+            .into_iter()
+            .find(|member| self.is_py_exception_type(*member))
+            .ok_or_else(|| EmitError::new("a gather that keeps exceptions must answer them"))?;
+        let error = self.rendered_at_type(
+            &RustExpr::atom("SmeltPyException::from_error(&*smelt_error)"),
+            exception,
+            item,
+            &scope,
+        )?;
+        Ok(RustExpr::atom(format!(
+            "match {result} {{ Ok(smelt_value) => {}, Err(smelt_error) => {} }}",
+            value.delimited(),
+            error.delimited()
+        )))
     }
 
     /// `Promise.all` and `Promise.allSettled`.

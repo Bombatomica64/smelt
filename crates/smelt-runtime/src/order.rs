@@ -244,6 +244,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("impl_std_fmt_Debug_for_SmeltUnknown"),
     Entry::Item("impl_PartialEq_for_SmeltUnknown"),
     Entry::Item("SmeltTimer"),
+    Entry::Item("SmeltPyTask"),
     Entry::Item("impl_SmeltUnknown"),
     Entry::Item("impl_std_fmt_Display_for_SmeltUnknown"),
     Entry::Item("SmeltThrown"),

@@ -9,9 +9,8 @@
 // where the program can first see the exception: at an `except` that catches it,
 // or where it leaves a handler.
 //
-// A coroutine that its caller awaits runs above the handlers of that caller. A
-// task runs above none, and what it raises gets a context again where it is
-// awaited; those are refused.
+// A coroutine runs above the handlers of what awaits it and a task above none:
+// the runtime keeps what each is handling (`smelt-runtime`, `py_task.rs`).
 
 impl ModuleBuilder<'_> {
     /// Whether the program reads the `__context__` of an exception.
@@ -44,19 +43,6 @@ impl ModuleBuilder<'_> {
         if self.names_exception_context() {
             self.push_handling_step(smelt_hir::PyHandlingStep::Noted, caught, body, block);
         }
-    }
-
-    /// Refuses a coroutine that is not awaited where it is called, in a program
-    /// that reads a `__context__`: its own depends on where it is awaited.
-    fn require_awaited_coroutine(&self, value: smelt_hir::ExprId, is_awaited: bool, body: &Body) -> Result<(), SmeltError> {
-        let is_coroutine = matches!(self.ctx.krate.types.get(Self::expr_ty(body, value)), Some(Type::Future(_)));
-        if is_awaited || !is_coroutine || !self.names_exception_context() {
-            return Ok(());
-        }
-        Err(SmeltError::unsupported(
-            Self::expr_span(body, value),
-            "a program that reads `__context__` must await a coroutine where it calls it: what a task or a stored coroutine raises has another `__context__`, which is not supported",
-        ))
     }
 
     /// The block for what handles the exception in `caught`, run by `outer`.

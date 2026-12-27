@@ -83,7 +83,7 @@ impl ModuleBuilder<'_> {
     /// Refuses an `==` or an `in` that may ask an exception of the builtin type
     /// and another exception whether they are equal when a class of the program
     /// writes an `__eq__`: they are compared by which object each is.
-    fn require_equality_of_exceptions(&mut self, op: CmpOp, compared: (smelt_hir::ExprId, smelt_hir::ExprId), span: Span, body: &Body) -> Result<(), SmeltError> {
+    fn require_equality_of_exceptions(&self, op: CmpOp, compared: (smelt_hir::ExprId, smelt_hir::ExprId), span: Span, body: &Body) -> Result<(), SmeltError> {
         let asks = matches!(op, CmpOp::Eq | CmpOp::NotEq | CmpOp::In | CmpOp::NotIn);
         let written = self.exception_classes.keys().filter(|class| asks && self.program_classes.equality_family(class).is_some()).min().cloned();
         let Some(class) = written else {

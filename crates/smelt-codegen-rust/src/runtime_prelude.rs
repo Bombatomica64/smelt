@@ -503,6 +503,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_exception" => Need::PyException,
         "py_exception_context" => Need::PyExceptionContext,
         "py_exception_class" => Need::PyExceptionClass,
+        "py_task" => Need::PyTask,
         "py_int" => Need::PyInt,
         "py_str_methods" => Need::PyStrMethods,
         "py_str_positions" => Need::PyStrPositions,

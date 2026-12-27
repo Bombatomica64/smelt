@@ -1071,11 +1071,9 @@ impl FunctionEmitter<'_> {
                 } else {
                     format!("{} ", async_capture_lines.join(" "))
                 };
-                // This is a genuine async-closure body, so prime it: calling the
-                // closure runs its synchronous prefix at call time (JS
-                // eager-async-prefix semantics; see `from_future_primed`).
+                let constructor = Self::called_body_constructor(function.language);
                 format!(
-                    "|{params_text}| {{ {owned_param_prelude}{async_capture_prelude}SmeltFuture::from_future_primed(Box::pin(async move {{{keep_alive_uses}\n        let smelt_async_value{async_value_annotation_text} = {{\n{body_text}        }};\n        {return_value}\n    }}) as ::std::pin::Pin<Box<dyn ::std::future::Future<Output = {return_ty}>>>) }}"
+                    "|{params_text}| {{ {owned_param_prelude}{async_capture_prelude}{constructor}(Box::pin(async move {{{keep_alive_uses}\n        let smelt_async_value{async_value_annotation_text} = {{\n{body_text}        }};\n        {return_value}\n    }}) as ::std::pin::Pin<Box<dyn ::std::future::Future<Output = {return_ty}>>>) }}"
                 )
             } else if function.can_throw {
                 // A fallible closure returns `Result<T, Box<dyn Error>>`. When its
@@ -1778,7 +1776,7 @@ impl FunctionEmitter<'_> {
                 // return `Result`, so propagate the await error exactly as the
                 // ordinary control-flow emitter does instead of assigning the
                 // whole `Result` into the destination's `T` local.
-                let value = self.await_operand_expr(future)?.postfix(".await?");
+                let value = self.awaited(&self.await_operand_expr(future)?).postfix("?");
                 self.emit_closure_binding(*dest, local.ty, &value, out)?;
                 self.emit_closure_block_inner(self.block(*target)?, out, active, stop, in_loop)
             }

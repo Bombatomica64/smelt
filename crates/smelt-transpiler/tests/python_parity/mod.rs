@@ -55,6 +55,7 @@ mod stored_attributes;
 mod stored_class_attributes;
 mod subclass_slots;
 mod super_members;
+mod tasks;
 mod text_appends;
 mod text_walks;
 mod tuple_keys;

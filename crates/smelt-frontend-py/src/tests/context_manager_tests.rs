@@ -69,24 +69,6 @@ fn an_exit_that_answers_none_is_not_tested() -> TestResult {
 }
 
 #[test]
-fn a_task_is_refused_where_contexts_are_read() -> TestResult {
-    let program = |call: &str| {
-        format!(
-            "import asyncio\n\nasync def child() -> None:\n    await asyncio.sleep(0)\n\nasync def main() -> None:\n    {call}\n    try:\n        await child()\n    except ValueError as e:\n        print(e.__context__)\n\nasyncio.run(main())\n"
-        )
-    };
-    statements(&program("await child()"))?;
-    for call in ["await asyncio.create_task(child())", "kept = child()"] {
-        let refused = refusal(&program(call))?;
-        ensure(
-            refused.contains("must await a coroutine where it calls it"),
-            format!("unexpected refusal: {refused}"),
-        )?;
-    }
-    Ok(())
-}
-
-#[test]
 fn equality_of_builtin_exceptions_with_a_written_eq_is_refused() -> TestResult {
     for (one, compared) in [
         ("Exception", "a == b"),

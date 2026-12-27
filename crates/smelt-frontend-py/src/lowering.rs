@@ -288,9 +288,6 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// The caught-exception local of each enclosing `except` clause, innermost
     /// last, which a bare `raise` re-raises.
     handled_exceptions: Vec<smelt_hir::LocalId>,
-    /// Where the operand of the `await` being lowered is written, until it is
-    /// lowered itself.
-    awaited_operand: Option<TextRange>,
     /// Whether the module body awaits (`asyncio.run`), which makes it async.
     module_awaits: bool,
     /// Whether a function or method declared now has its body queued in
@@ -661,7 +658,6 @@ impl<'ctx> ModuleBuilder<'ctx> {
             exception_args_getters: HashMap::new(),
             exception_context_getters: HashMap::new(),
             handled_exceptions: Vec::new(),
-            awaited_operand: None,
             module_awaits: false,
             defer_bodies: BodyLowering::Eager,
             deferred_bodies: Vec::new(),

@@ -128,10 +128,8 @@ impl FunctionEmitter<'_> {
         } else {
             ""
         };
-        let raw_value = RustExpr::loose(format!(
-            "{}.await?",
-            self.await_operand_expr(future)?.tight()
-        ));
+        let awaited = self.awaited(&self.await_operand_expr(future)?);
+        let raw_value = RustExpr::loose(format!("{}?", awaited.tight()));
         let source_ty = self.awaited_output_ty(future)?;
         let value = self.rendered_at_type(&raw_value, source_ty, local.ty, &self.render_scope())?;
         if self.assign_escaping_result(dest, &value, out)? {
@@ -288,7 +286,7 @@ impl FunctionEmitter<'_> {
             Some(self.rendered_type(ty)?.into_string())
         };
         Ok(Attempt {
-            result: RustExpr::chain(format!("{}.await", awaited.tight())),
+            result: self.awaited(&awaited),
             value,
             dest_type,
             failures: Failures::Error,

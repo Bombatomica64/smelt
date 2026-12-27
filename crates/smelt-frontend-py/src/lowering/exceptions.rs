@@ -864,6 +864,9 @@ impl ModuleBuilder<'_> {
         names
             .into_iter()
             .map(|name| {
+                if let Some(chain) = self.asyncio_exception_chain(name) {
+                    return Ok(chain);
+                }
                 let class = match name {
                     Expr::Name(own) => own.id.to_string(),
                     other => self.attribute_class(other).ok_or_else(|| {
@@ -881,6 +884,25 @@ impl ModuleBuilder<'_> {
                 })
             })
             .collect()
+    }
+
+    /// The chain of an exception class of `asyncio` that `name` spells.
+    fn asyncio_exception_chain(&self, name: &Expr) -> Option<Vec<String>> {
+        let Expr::Attribute(attr) = name else {
+            return None;
+        };
+        let Expr::Name(module) = attr.value.as_ref() else {
+            return None;
+        };
+        if !self.name_denotes_module(module.id.as_str(), "asyncio") {
+            return None;
+        }
+        match attr.attr.as_str() {
+            "CancelledError" => Some(vec!["CancelledError".to_owned(), "BaseException".to_owned()]),
+            // The builtin class under another name.
+            "TimeoutError" => builtin_exception_chain("TimeoutError"),
+            _ => None,
+        }
     }
 
     /// Lower a Python `try` statement to [`HirStmt::TryCatch`].

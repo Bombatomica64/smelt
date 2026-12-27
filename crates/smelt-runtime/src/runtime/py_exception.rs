@@ -218,25 +218,27 @@ impl SmeltPyException {
 // @smelt:if py_exception_context
     //~ `e.__context__`.
     fn context(&self) -> Option<Self> {
-        self.context.0.borrow().as_deref().cloned()
+        self.context.0.borrow().as_ref()?.as_deref().cloned()
     }
 
     //~ This exception, which a `raise` raises: it says which exception was
     //~ being handled.
     fn raised(self) -> Self {
-        match smelt_py_handled(|handled| handled.last().cloned()) {
-            Some(handled) => self.raised_during(&handled),
-            None => self,
-        }
+        let Some(handled) = smelt_py_handled(|handled| handled.last().cloned()) else {
+            self.context.0.borrow_mut().get_or_insert_default();
+            return self;
+        };
+        self.raised_during(&handled)
     }
 
     //~ This exception, which the runtime may have raised: the first of its
-    //~ chain is what was raised while another was being handled.
+    //~ chain is what was raised while another was being handled, unless a
+    //~ `raise` raised it.
     fn noted(self) -> Self {
         let Some(handled) = smelt_py_handled(|handled| handled.last().cloned()) else { return self };
         let chain = self.chain();
         if !chain.iter().any(|raised| raised.is(&handled))
-            && let Some(first) = chain.into_iter().next_back()
+            && let Some(first) = chain.into_iter().next_back().filter(|first| first.context.0.borrow().is_none())
         {
             first.raised_during(&handled);
         }
@@ -259,10 +261,10 @@ impl SmeltPyException {
             //~ of contexts never comes back to where it starts.
             for earlier in handled.chain() {
                 if earlier.context().is_some_and(|context| context.is(&self)) {
-                    earlier.context.0.replace(None);
+                    earlier.context.0.replace(Some(None));
                 }
             }
-            self.context.0.replace(Some(Box::new(handled.clone())));
+            self.context.0.replace(Some(Some(Box::new(handled.clone()))));
         }
         self
     }
@@ -532,13 +534,14 @@ impl IntoSmeltUnknown for SmeltPyTraceback {
 
 // @smelt:item SmeltPyExceptionContext when py_exception_context
 /// Where a Python exception keeps its `__context__`: the exception that was
-/// being handled when it was raised.
+/// being handled when it was raised, if there was one. Nothing until a `raise`
+/// or a handler tells.
 #[derive(Clone, Debug, Default)]
-struct SmeltPyExceptionContext(::std::rc::Rc<::std::cell::RefCell<Option<Box<SmeltPyException>>>>);
+struct SmeltPyExceptionContext(::std::rc::Rc<::std::cell::RefCell<Option<Option<Box<SmeltPyException>>>>>);
 thread_local! {
     /// The exceptions being handled, the innermost last.
-    //~ A generator that is suspended and a coroutine keep their own part
-    //~ (`SmeltGenerator::try_resume`, `smelt_promise_body`).
+    //~ A generator and a coroutine keep their own part while they are suspended
+    //~ (`SmeltGenerator::try_resume`, `smelt_py_body`).
     static SMELT_PY_HANDLED: ::std::cell::RefCell<Vec<SmeltPyException>> = const { ::std::cell::RefCell::new(Vec::new()) };
 }
 fn smelt_py_handled<T>(act: impl FnOnce(&mut Vec<SmeltPyException>) -> T) -> T { SMELT_PY_HANDLED.with(|handled| act(&mut handled.borrow_mut())) }

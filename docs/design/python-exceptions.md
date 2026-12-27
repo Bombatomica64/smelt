@@ -158,14 +158,20 @@ handler calls. The steps are `ExprKind::PyExceptionHandling`:
   it where the program can first see it: where an `except` catches it or where it leaves a handler.
 - A generator that is suspended in a handler takes what it is handling off the stack, and puts it back above that of
   whoever resumes it (`SmeltGenerator::try_resume`).
-- A coroutine awaited where it is called runs on the stack of the code that awaits it. No other coroutine runs while it
-  is suspended (see below), so the stack stays as it left it.
+- A coroutine does the same (`smelt_py_body`): it runs above the handlers of the code that awaits it, wherever it was
+  called, and takes its own part with it while it is suspended.
 - CPython never lets a chain come back to its start, and neither does `raised_during`: `raise first` while handling
   `second`, whose context is `first`, clears the link from `second`.
 
-A task runs above no handler, and awaiting it replaces the context of what it raised. A coroutine kept in a variable
-runs above the handlers of whoever awaits it later. In a program that reads `__context__`, both are refused: every call
-of an `async def` must be the operand of an `await` or of `asyncio.run`.
+A task (`runtime/py_task.rs`) is a job of the event loop, so it runs above no handler but those around `asyncio.run`.
+Awaiting it raises what it ended with again (`smelt_py_raise`), which gives the exception the context of the code that
+awaits it. That is one more `raise` for each `await` of the same task.
+
+A wait that ends with an exception, of a task that failed or a `CancelledError`, resumes the coroutines of a task from
+the inside out, as CPython throws into them. During that turn a coroutine sees its own handlers and not those of the
+code that awaits it, and an exception that leaves it is raised again in the next one, above that one's own handlers if
+it is in one (`smelt_py_thrown`). From the next turn on it is an
+ordinary coroutine again, so an exception that leaves it then keeps its context.
 
 ## 6. What stays refused
 
@@ -188,6 +194,7 @@ restored) are listed in the PR that landed this.
 
 `with`: `managers_on_every_way_out.py`, `managers_that_see_the_exception.py`, `managers_of_related_classes.py`,
 `managers_typed_as_protocols.py`, `manager_targets.py` and `async_managers.py`. `exception_contexts.py`,
-`exception_contexts_across_calls.py` and `exception_contexts_of_coroutines.py` have the chains of `__context__`,
+`exception_contexts_across_calls.py`, `exception_contexts_of_coroutines.py`, `exception_contexts_of_tasks.py`,
+`exception_contexts_of_cancelled_code.py` and `exception_contexts_around_the_loop.py` have the chains of `__context__`,
 `exceptions_in_declared_slots.py` and `exceptions_in_unions.py` the user exceptions in builtin slots, and
 `assertions_raise.py` the `AssertionError` of a failed `assert`.

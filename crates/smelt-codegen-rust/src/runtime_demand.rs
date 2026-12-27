@@ -310,6 +310,8 @@ declare_needs! {
     PyExceptionContext,
     /// The class and the traceback of a Python exception as values.
     PyExceptionClass,
+    /// Python's coroutines, tasks and event loop.
+    PyTask,
     /// Python's arbitrary-precision `int`, `SmeltPyInt`.
     PyInt,
     /// A `bool` held by an `int` slot (`smelt_mir::int_bools`).
@@ -672,6 +674,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::PyException, &[Need::PyRepr]),
     (Need::PyExceptionClass, &[Need::PyException]),
     (Need::PyExceptionContext, &[Need::PyException]),
+    (Need::PyTask, &[Need::PyException, Need::Timers]),
     (Need::Record, &[Need::ObjectIds, Need::Slots]),
     (Need::PythonDivision, &[Need::PyException]),
     // An `int` raises Python's arithmetic errors and prints through `repr`.
@@ -1382,6 +1385,9 @@ impl RuntimeDemand {
                 demand.add(Need::Unknown);
             }
             if function.language == smelt_hir::Language::Python {
+                if function.is_async {
+                    demand.add(Need::PyTask);
+                }
                 demand.add(Need::PyDictOrder);
                 // A Python string is a Rust `String`, numeric text converts
                 // through the `&str` rule directly.

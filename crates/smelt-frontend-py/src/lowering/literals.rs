@@ -261,11 +261,9 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let is_awaited = self.awaited_operand.take_if(|range| *range == expr.range()).is_some();
         let lowered = self
             .expression_shape_with_hint(expr, body, type_hint)
             .map_err(|error| error.at_if_unplaced(self.span(expr.range())))?;
-        self.require_awaited_coroutine(lowered, is_awaited && expr.is_call_expr(), body)?;
         let value = self.in_own_language_view(lowered, body);
         Ok(self.items_view(value, type_hint, body))
     }
@@ -418,7 +416,6 @@ impl ModuleBuilder<'_> {
                         "await expressions are only supported inside async functions",
                     ));
                 }
-                self.awaited_operand = Some(await_expr.value.range());
                 let awaited = self.expression(&await_expr.value, body)?;
                 self.program_code_ran();
                 let awaited_ty = Self::expr_ty(body, awaited);
@@ -429,8 +426,7 @@ impl ModuleBuilder<'_> {
                     )
                 })?;
                 let span = self.span(await_expr.range);
-                let result = body.push_expr(HirExpr { kind: ExprKind::Await(awaited), ty, span });
-                Ok(self.gather_result_as_list(awaited, result, body))
+                Ok(body.push_expr(HirExpr { kind: ExprKind::Await(awaited), ty, span }))
             }
 
             // --- Attribute access: `obj.field` ---
