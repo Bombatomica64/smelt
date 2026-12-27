@@ -441,6 +441,8 @@ struct OpenPartText {
     remove: String,
     /// The method that lists them.
     entries: String,
+    /// The dictionary that holds them.
+    part: String,
 }
 
 impl Default for OpenPartText {
@@ -451,6 +453,7 @@ impl Default for OpenPartText {
             write: "        Err(value)\n".to_owned(),
             remove: "false".to_owned(),
             entries: String::new(),
+            part: String::new(),
         }
     }
 }
@@ -669,6 +672,7 @@ impl FunctionEmitter<'_> {
                 typed.delimited()
             ),
             remove: format!("{open} smelt_open.remove({lent}).is_some()"),
+            part: held,
             entries: format!(
                 "    #[allow(unused_mut)]\n    fn smelt_open_entries(&self) -> Vec<(JsString, SmeltUnknown)> {{ {open} smelt_open.iter().into_iter().map(|(smelt_key, smelt_held)| ({spelled}, {})).collect() }}\n{owned_symbols}",
                 erased.delimited()
@@ -858,6 +862,7 @@ impl FunctionEmitter<'_> {
             write,
             remove,
             entries: open_entries,
+            part,
         } = open.unwrap_or_default();
         let remove_method = if remove_arms.is_empty() && !is_open {
             String::new()
@@ -876,6 +881,7 @@ impl FunctionEmitter<'_> {
                 "self.0.clone()"
             };
         let live_address = cases::address_text(self.context, name, "self");
+        let keyed = self.keyed_record_impl_text((name, rust_name), &part)?;
         // The whole impl is the typed-to-erased crossing of this record, which
         // `smelt-unknown-report` classifies by the `impl SmeltLiveObject for`
         // marker.
@@ -909,7 +915,7 @@ impl FunctionEmitter<'_> {
                  \x20   fn smelt_live_address(&self) -> usize {{ {live_address} }}\n\
                  \x20   fn smelt_live_handle(&self) -> &dyn ::std::any::Any {{ self }}\n\
                  {always_present_method}{open_entries}{remove_method}\
-                 }}\n"
+                 }}\n{keyed}"
             ),
         ))
     }

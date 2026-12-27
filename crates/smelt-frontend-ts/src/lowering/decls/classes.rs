@@ -848,24 +848,13 @@ impl ModuleBuilder<'_> {
                     &method_sigs,
                     &virtual_method_fields,
                 );
-                // Runtime keyed store for a class index signature.
-                //
-                // A class declaring `[key: string]: T` (or `[key: number]: T`) needs a
-                // real backing store so dynamic keyed writes round-trip at runtime:
-                // `x[k] = v; x[k]` must return `v`, and a missing key must read as
-                // `undefined`. The store is a synthesized private `Record<string, T>`
-                // field that sits ALONGSIDE the declared named fields (which stay
-                // concrete). It is added to the class field list here, so it flows
-                // through MIR, struct emission, the `Default`/`Clone` derives, and the
-                // constructor's default struct literal automatically; codegen only has
-                // to route keyed access to it. The field is `Hidden` so it is excluded
-                // from erased object projection. Number-keyed signatures still use a
-                // string-keyed store because JavaScript object property keys are strings.
-                //
-                // Value type `T` stays concrete (`string`, `number`, a class, ...). A
-                // union index value type (`[key: string]: string | number`) has the same
-                // limitation as a plain union-typed class field: the generated union enum
-                // lacks `Debug`/`Default`, so a struct storing it does not derive them.
+                // The properties a class index signature describes are in a dictionary of
+                // their own, a field beside the declared ones: `x[k] = v; x[k]` gives `v`,
+                // and a missing key `undefined`. The field is `Hidden`, so it is no property
+                // of the object. JavaScript's keys are strings, so a number-keyed signature
+                // has a string-keyed store too. A key the program computes may name a
+                // declared field, so an access goes through the object seen as a dictionary
+                // (`keyed_receiver`), never to this field.
                 if let Some(value_ty) = class_index_value_ty {
                     let store_name = this.intern_synthesized_name(CLASS_INDEX_STORE_FIELD);
                     let key_ty = this.ctx.krate.types.intern(Type::String);
@@ -907,13 +896,8 @@ impl ModuleBuilder<'_> {
                 // class's own method bodies are still being lowered, and so later
                 // modules see it too. Named fields resolve first; this is the fallback.
                 //
-                // This drives the *type* level of the index signature: the
-                // statically known value type `T` types keyed reads as `Optional<T>`
-                // (missing key -> undefined) and undeclared member reads as `T`, while
-                // declared named fields keep their concrete types. The matching runtime
-                // keyed *store* — the synthesized `__smelt_index_store` field added above
-                // — makes dynamic writes round-trip: codegen routes `x[k] = v` to
-                // `x.__smelt_index_store.insert(k, v)` and `x[k]` to a store lookup.
+                // It is the type of a keyed read (`T | undefined`) and of an undeclared
+                // member read, while declared fields keep their own.
                 if let Some(value_ty) = class_index_value_ty {
                     this.classes.set_index_value(class_name, value_ty);
                     this.ctx

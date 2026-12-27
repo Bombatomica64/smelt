@@ -316,19 +316,13 @@ impl FunctionEmitter<'_> {
                 };
                 match field_ty {
                     Some(ty) => Ok(ty),
-                    // An undeclared member on an index-signature class is
-                    // a keyed store read; its type is the store's value
-                    // type `T`, not an erased `Unknown`.
-                    None => match self.class_index_store_types(base_ty) {
-                        Some((_key_ty, value_ty)) => Ok(value_ty),
-                        None => self.erased_fallback_ty(|| {
-                            format!(
-                                "the read of `{}` on `{}`, which declares no such member",
-                                self.symbol_name(field).unwrap_or("<unnamed>"),
-                                self.blocker_type_text(base_ty)
-                            )
-                        }),
-                    },
+                    None => self.erased_fallback_ty(|| {
+                        format!(
+                            "the read of `{}` on `{}`, which declares no such member",
+                            self.symbol_name(field).unwrap_or("<unnamed>"),
+                            self.blocker_type_text(base_ty)
+                        )
+                    }),
                 }
             }
             _ => self.erased_fallback_ty(|| {

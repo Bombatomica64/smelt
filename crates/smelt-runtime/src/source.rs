@@ -275,6 +275,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/key_eq.rs"),
     },
     RuntimeModule {
+        name: "keyed_record",
+        source: include_str!("runtime/keyed_record.rs"),
+    },
+    RuntimeModule {
         name: "list",
         source: include_str!("runtime/list.rs"),
     },

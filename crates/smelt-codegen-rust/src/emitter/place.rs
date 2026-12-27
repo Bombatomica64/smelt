@@ -2033,31 +2033,6 @@ impl FunctionEmitter<'_> {
         {
             return Ok(self.null_value()?);
         }
-        // A dotted read of an UNDECLARED member on an index-signature
-        // class (`bag.name` where `name` is not a struct field) is a
-        // keyed lookup into the runtime store. Declared
-        // fields keep their concrete struct access via the fallback
-        // below; only names with no matching field route to the store.
-        if let Some((key_ty, value_ty)) = self.class_index_store_types(base_ty)
-            && !self.class_has_named_field(base_ty, field)
-        {
-            let base_text = self.local_value(base)?;
-            let key = self.dict_field_key_expr(key_ty, field)?;
-            let store_text = base_text.postfix(format!(".{}", smelt_hir::CLASS_INDEX_STORE_FIELD));
-            let default_value = self.default_value(value_ty)?;
-            let string_key_ty = self.type_id(Type::String)?;
-            let getter = if self.dict_uses_smelt_record(string_key_ty)
-                || self.dict_uses_js_key_map(string_key_ty)
-            {
-                store_text.postfix(format!(".get(&{key})", key = key.tight()))
-            } else {
-                store_text.postfix(format!(".get(&{key}).cloned()", key = key.tight()))
-            };
-            return Ok(getter.postfix(format!(
-                ".unwrap_or({default_value})",
-                default_value = default_value.delimited()
-            )));
-        }
         // A dotted read of a member a CALLABLE-OBJECT record does not
         // declare. JavaScript lets a function own arbitrary properties,
         // and TypeScript accepts such a read wherever the receiver's
@@ -2297,41 +2272,6 @@ impl FunctionEmitter<'_> {
             Some(Type::Tuple(items)) => {
                 let tuple_index = self.tuple_index(index, items.len())?;
                 Ok(RustExpr::tuple_field(&self.local_value(base)?, tuple_index))
-            }
-            // A class with an index signature backs keyed reads with a
-            // real store field. A non-optional keyed read
-            // (declared value type has no `undefined`) reads the store by
-            // key, defaulting a missing key to the value type's default.
-            Some(Type::Class { .. }) if self.class_index_store_types(base_ty).is_some() => {
-                let (key_ty, value_ty) = self
-                    .class_index_store_types(base_ty)
-                    .ok_or_else(|| EmitError::new("class index store types missing"))?;
-                let base_text = self.local_value(base)?;
-                let store_text =
-                    base_text.postfix(format!(".{}", smelt_hir::CLASS_INDEX_STORE_FIELD));
-                let result_ty = match self.mir.types.get(value_ty) {
-                    Some(Type::Optional(inner, _)) => *inner,
-                    _ => value_ty,
-                };
-                let optional_read = self.dict_index_optional_read_expr(
-                    &store_text,
-                    (key_ty, value_ty),
-                    index,
-                    result_ty,
-                )?;
-                // An optional store value has already been flattened by
-                // the read, so the result IS the value type — a missing
-                // key and a stored `undefined` are the same `None`. Its
-                // default is that `None`, so defaulting again would try
-                // to `unwrap_or` an `Option<inner>` with an `Option`.
-                if matches!(self.mir.types.get(value_ty), Some(Type::Optional(..))) {
-                    return Ok(optional_read);
-                }
-                let default_value = self.default_value(value_ty)?;
-                Ok(optional_read.postfix(format!(
-                    ".unwrap_or({default_value})",
-                    default_value = default_value.delimited()
-                )))
             }
             // A class receiver read with a RUN-TIME key. The key can
             // name any declared member (a field, a method, a host

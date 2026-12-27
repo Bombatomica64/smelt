@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::rust::RustExpr;
-use smelt_hir::CLASS_INDEX_STORE_FIELD;
 
 impl FunctionEmitter<'_> {
     /// Emits Rust for an optional-chain field read coerced to a destination type.
@@ -932,25 +931,6 @@ impl FunctionEmitter<'_> {
             && self.is_match_class_symbol(*name)?
         {
             return self.match_index_expr(receiver_text, index);
-        }
-        // A class with an index signature backs keyed reads with a real store
-        // field. A dynamic `bag[key]` read returns the store value
-        // for the key or `None` (missing key -> `undefined`), giving the honest
-        // `Option<T>` round-trip result rather than a stub.
-        if let Some((key_ty, value_ty)) = self.class_index_store_types(receiver_ty) {
-            let store_text = RustExpr::field_on(
-                &receiver_text,
-                format!(
-                    "{receiver_text}.{CLASS_INDEX_STORE_FIELD}",
-                    receiver_text = receiver_text.tight()
-                ),
-            );
-            return self.dict_index_optional_read_expr(
-                &store_text,
-                (key_ty, value_ty),
-                index,
-                result_ty,
-            );
         }
         match self.mir.types.get(receiver_ty) {
             Some(Type::List(item_ty)) => {

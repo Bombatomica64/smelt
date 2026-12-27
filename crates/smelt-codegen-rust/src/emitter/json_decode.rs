@@ -557,7 +557,7 @@ impl FunctionEmitter<'_> {
         };
         let item_call = self.json_decode_call(*value_ty, &RustExpr::loose("&item"), deps);
         format!(
-            "    for (key, item) in object.iter() {{ if {declared}.iter().any(|name: &&str| key == **name) {{ continue; }} let mark = smelt_decode_enter_key(path, &key.to_string_lossy()); {item_call}?; path.truncate(mark); }}\n",
+            "    for (key, item) in object.iter() {{ if ({declared}).iter().any(|name: &&str| key == **name) {{ continue; }} let mark = smelt_decode_enter_key(path, &key.to_string_lossy()); {item_call}?; path.truncate(mark); }}\n",
             declared = crate::json_extras::declared_keys(self.mir, name),
         )
     }

@@ -94,6 +94,57 @@ direct_sound fits opened wide p (typed v r f) = (v, refl, refl, f)
 direct_sound fits opened wide p (keyed v r o) = let s = shut (opened || wide) p in absurd (grind_qf (s, o))
 direct_sound fits opened wide p (deleted r o) = let s = shut (opened || wide) p in absurd (grind_qf (s, o))
 
+-- Where a key lives (`SmeltKeyed` in crates/smelt-runtime/src/runtime/keyed_record.rs). An operation on one key asks
+-- the open part first: the dictionary of the properties the type does not name. `beside` are the values kept beside
+-- the record, `named` the names the type declares, and `fields` what those hold.
+unfoldable pub orElse : Option ℕ → Option ℕ → Option ℕ
+orElse (some v) other = some v
+orElse none other = other
+
+-- the property the object has under `k`
+unfoldable pub looks : (ℕ → Bool) → (ℕ → Option ℕ) → (ℕ → Option ℕ) → (ℕ → Option ℕ) → ℕ → Option ℕ
+looks named beside fields part k = orElse (beside k) (cond (named k) (fields k) (part k))
+
+-- the open part after a write of `v` under `k`; `same` says whether two keys are one
+unfoldable pub stores : (ℕ → ℕ → Bool) → (ℕ → Option ℕ) → ℕ → ℕ → ℕ → Option ℕ
+stores same part k v j = cond (same j k) (some v) (part j)
+
+both_ways : (b : Bool) → b ≡ true → b ≡ false → false ≡ true
+both_ways true t f = absurd (grind_qf f)
+both_ways false t f = absurd (grind_qf t)
+
+stores_other : (v : ℕ) (held : Option ℕ) (b : Bool) → held ≡ none → (b ≡ true → false ≡ true)
+    → cond b (some v) held ≡ none
+stores_other v held true e hit = absurd (grind_qf (hit refl))
+stores_other v held false e hit = e
+
+-- The open part never has a name the type declares: a write puts only other keys there.
+pub part_stays_open : (named : ℕ → Bool) (same : ℕ → ℕ → Bool) (part : ℕ → Option ℕ) (k v : ℕ)
+    → ((j : ℕ) → same j k ≡ true → named j ≡ named k)
+    → ((j : ℕ) → named j ≡ true → part j ≡ none) → named k ≡ false
+    → (j : ℕ) → named j ≡ true → stores same part k v j ≡ none
+unfolding stores
+part_stays_open named same part k v one clean new j d =
+  stores_other v (part j) (same j k) (clean j d) (λ s. both_ways (named j) d (grind_qf (one j s, new)))
+
+entry : (named : Bool) (own held : Option ℕ) (v : ℕ)
+    → (named ≡ true → held ≡ none) → held ≡ some v → cond named own held ≡ some v
+entry true own held v clean e = absurd (grind_qf (clean refl, e))
+entry false own held v clean e = e
+
+nothing_beside : (kept other : Option ℕ) (v : ℕ) → kept ≡ none → other ≡ some v → orElse kept other ≡ some v
+unfolding orElse
+nothing_beside none other v b e = e
+nothing_beside (some w) other v b e = absurd (grind_qf b)
+
+-- With nothing beside the record, what the open part has under a key is the property.
+pub entry_sound : (named : ℕ → Bool) (beside fields part : ℕ → Option ℕ) (k v : ℕ)
+    → ((j : ℕ) → named j ≡ true → part j ≡ none) → beside k ≡ none → part k ≡ some v
+    → looks named beside fields part k ≡ some v
+unfolding looks
+entry_sound named beside fields part k v clean b e =
+  nothing_beside (beside k) (cond (named k) (fields k) (part k)) v b (entry (named k) (fields k) (part k) v (clean k) e)
+
 -- to unfold this is to unfold the functions that a query runs
 unfoldable pub runs : Unit {0}
 unfolding plan

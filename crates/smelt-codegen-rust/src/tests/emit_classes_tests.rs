@@ -74,12 +74,12 @@ fn mixed_size(bag: MixedBag) -> f64"
     );
     assert!(source.contains("size: f64"), "{source}");
     assert!(
-        source.contains(".__smelt_index_store.get(&"),
-        "the keyed read routes to the store:\n{source}"
+        source.contains(": SmeltKeyed<StringBag>"),
+        "a keyed access takes the record itself:\n{source}"
     );
     assert!(
-        source.contains(".__smelt_index_store.insert("),
-        "the keyed write routes to the store:\n{source}"
+        source.contains("fn smelt_open_part(&self) -> SmeltRecord<JsString, JsString>"),
+        "the store keeps the declared type:\n{source}"
     );
 }
 

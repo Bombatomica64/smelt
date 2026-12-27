@@ -757,11 +757,7 @@ pub(crate) fn emit_reference_record_storage(
         );
     }
 
-    if needs_unknown
-        && (context.is_map_viewed_class(*declared_name)
-            || context.is_live_class(*declared_name)
-            || context.is_live_record(*declared_name))
-    {
+    if needs_unknown && context.has_live_object(*declared_name) {
         let host = mir
             .functions
             .first()

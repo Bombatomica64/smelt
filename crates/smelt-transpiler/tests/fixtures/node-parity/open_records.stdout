@@ -1,0 +1,36 @@
+4.0 CHANGED y 9 count,name,x,z
+2,7,count,name,x,z,opt,w,-1,01 {"2":"two","7":3,"count":4,"name":"changed","x":"y","z":9,"opt":4,"w":1,"-1":"minus","01":"text"} true true false true
+2,7,name,x,z,opt,w,-1,01 undefined false
+2,7,name,z,w,-1,01,count,x undefined {"2":"two","7":3,"name":"changed","z":9,"w":1,"-1":"minus","01":"text","count":5,"x":"again"}
+2,7,name,z,w,-1,01,count,x,opt
+2 two
+7 3
+name changed
+z 9
+w 1
+-1 minus
+01 text
+count 5
+x again
+opt 6
+2=two&7=3&name=changed&z=9&w=1&-1=minus&01=text&count=5&x=again&opt=6 two,3,changed,9,1,minus,text,5,again,6
+changed {"2":"two","7":3,"z":9,"w":1,"-1":"minus","01":"text","count":5,"x":"again","opt":6}
+{"2":"two","7":3,"name":"changed","z":0,"w":1,"-1":"minus","01":"text","count":8,"x":"again","opt":6} 9
+text {"2":"two","7":3,"name":"changed","z":9,"w":1,"-1":"minus","01":"text","count":"text","x":"again","opt":6}
+true
+2 1
+true
+{
+  '2': 'two',
+  '7': 3,
+  z: 9,
+  w: 1,
+  '-1': 'minus',
+  '01': 'text',
+  count: 1,
+  x: 'again',
+  opt: 6
+}
+50 f 50 true true true
+true 1
+{"name":"b","count":2,"extra":1} 11,3
