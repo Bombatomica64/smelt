@@ -307,7 +307,7 @@ impl FunctionEmitter<'_> {
                         if self.current_function_type_params().contains(own));
             let pins_a_type = callee_bindings.is_none()
                 && is_a_type
-                && !self.argument_binds_alone(function, index, *name)?;
+                && !self.argument_binds_itself(function, (index, *name), source_ty)?;
             return Ok(if pins_a_type {
                 StaticArgumentKind::Erased
             } else {

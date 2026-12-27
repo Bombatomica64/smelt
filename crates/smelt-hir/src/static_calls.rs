@@ -1634,11 +1634,10 @@ impl Evaluator<'_> {
     }
 
     /// Whether an argument of type `arg` at a parameter typed as the bare type
-    /// parameter `param` would not pin it in the emitted Rust: a union or an
-    /// erased value, or a type parameter of the caller at a bounded one. The
-    /// emitter erases a function called that way (`smelt_codegen_rust`'s
-    /// `called_with_erased_type_param_argument`), so the call would cost the
-    /// callee the generic it has today.
+    /// parameter `param` would not pin it in the emitted Rust: an erased value,
+    /// or a union or a type parameter of the caller at a bounded one, which has
+    /// no `impl` of the bound's trait. The emitter makes such a call at the
+    /// erased value, which is what a specialized call exists to avoid.
     fn unpinned_at_bare_type_param(
         &self,
         param: TypeId,
@@ -1652,8 +1651,8 @@ impl Evaluator<'_> {
             return false;
         };
         match self.krate.types.get(arg) {
-            Some(Type::Unknown | Type::Never | Type::Union(_)) | None => true,
-            Some(Type::TypeParam { .. }) => declared.constraint.is_some(),
+            Some(Type::Unknown | Type::Never) | None => true,
+            Some(Type::Union(_) | Type::TypeParam { .. }) => declared.constraint.is_some(),
             Some(_) => false,
         }
     }

@@ -146,7 +146,6 @@ impl EmitContext {
                     &self.owned_callback_params,
                     &self.bound_traits,
                     &self.type_param_elision,
-                    &self.lifting_facts,
                 );
                 if allowed.is_empty() {
                     continue;
@@ -288,47 +287,34 @@ impl EmitContext {
         if lifted.is_empty() {
             return Ok(Vec::new());
         }
-        // A caller that erases the bounded parameter it forwards passes an
-        // erased value, which implements no bound trait.
+        // What a callback gave an erased function is of the parameter only by
+        // that function's word.
         let mut found: Vec<TypeParamUse> = graph
-            .forwards
+            .claimed
             .get(&function.id)
             .into_iter()
             .flatten()
-            .filter(|forward| {
-                lifted.contains(&forward.param)
+            .filter(|taken| {
+                lifted.contains(&taken.param)
                     && !self
-                        .lifted_type_params(forward.caller)
-                        .contains(&forward.given)
+                        .lifted_type_params(taken.callee)
+                        .contains(&taken.returned)
             })
-            .map(|forward| TypeParamUse {
-                param: forward.param,
+            .map(|taken| TypeParamUse {
+                param: taken.param,
                 site: None,
-                reason: UseReason::ForwardedErased,
+                reason: UseReason::Claimed,
             })
             .collect();
-        // What a callback gave an erased function is of the parameter only by
-        // that function's word.
-        found.extend(
-            graph
-                .claimed
-                .get(&function.id)
-                .into_iter()
-                .flatten()
-                .filter(|taken| {
-                    lifted.contains(&taken.param)
-                        && !self
-                            .lifted_type_params(taken.callee)
-                            .contains(&taken.returned)
-                })
-                .map(|taken| TypeParamUse {
-                    param: taken.param,
-                    site: None,
-                    reason: UseReason::Claimed,
-                }),
-        );
         found.extend(type_param_seams::seams(mir, self, function, &lifted)?);
         Ok(found)
+    }
+
+    /// The functions some call gives erased values for their type parameters.
+    pub(super) fn erased_callees(&self) -> impl Iterator<Item = FuncId> {
+        self.call_decisions
+            .iter()
+            .flat_map(|decisions| super::erased_calls(decisions).map(|(callee, ..)| callee))
     }
 
     /// The type parameters the function `id` declares as Rust generics.
@@ -360,7 +346,6 @@ impl EmitContext {
             &self.owned_callback_params,
             &self.bound_traits,
             &self.type_param_elision,
-            &self.lifting_facts,
             name,
         )
     }
@@ -407,24 +392,12 @@ impl EmitContext {
     }
 }
 
-/// A caller that hands its own bounded type parameter to one of a callee's.
-struct Forward {
-    /// The callee's parameter.
-    param: Symbol,
-    /// The function that calls it.
-    caller: FuncId,
-    /// The caller's parameter.
-    given: Symbol,
-}
-
 /// Which functions' answers each function's answer depends on.
 struct DecisionGraph {
     /// The functions with something to decide.
     functions: Vec<FuncId>,
     /// What each one depends on, in program order.
     depends_on: HashMap<FuncId, Vec<FuncId>>,
-    /// The bounded parameters forwarded to each function.
-    forwards: HashMap<FuncId, Vec<Forward>>,
     /// The calls of each function whose result is only claimed to be of one of
     /// its parameters.
     claimed: BTreeMap<FuncId, Vec<ClaimedResult>>,
@@ -435,31 +408,18 @@ impl DecisionGraph {
     fn of(mir: &Mir, candidates: &GenericDecision) -> Self {
         let functions: Vec<FuncId> = candidates.lifted.keys().copied().collect();
         let mut depends_on = HashMap::new();
-        let mut forwards = HashMap::new();
         for function in functions.iter().filter_map(|id| mir.function(*id)) {
-            let forwarded: Vec<Forward> =
-                crate::generic_lifting::bound_forwarding_callers(mir, function)
-                    .into_iter()
-                    .map(|(param, caller, given)| Forward {
-                        param,
-                        caller,
-                        given,
-                    })
-                    .collect();
             let mut needed: Vec<FuncId> = functions_called(mir, function)
                 .into_iter()
-                .chain(forwarded.iter().map(|forward| forward.caller))
                 .filter(|id| candidates.lifted.contains_key(id))
                 .collect();
             needed.sort_unstable();
             needed.dedup();
             depends_on.insert(function.id, needed);
-            forwards.insert(function.id, forwarded);
         }
         Self {
             functions,
             depends_on,
-            forwards,
             claimed: claimed_results(mir),
         }
     }

@@ -1411,11 +1411,13 @@ impl ModuleBuilder<'_> {
     /// own type names it. One the signature does not mention at all (the `T
     /// extends string` of a `text: T` lowered as a string) needs no inference.
     ///
-    /// A type parameter met only in the returned function (`takeLast<T>(n):
-    /// (data: T[]) => T[]`) is not inferable from the arguments, and the
-    /// emitter erases one met in a callback below a container (`fns: ((data: T)
-    /// => boolean)[]`), so either body would be the implementation's erased
-    /// computation over again (`smelt_codegen_rust::generic_lifting`).
+    /// A callback may be one that is left out (`keyOf?: (item: T) => K`), an
+    /// element of a list or an arm of a union: the emitter stores it typed, and
+    /// a call names the type an omitted one would have given. A type parameter
+    /// met only in the returned function (`takeLast<T>(n): (data: T[]) => T[]`)
+    /// is not inferable from the arguments, and the emitter erases one met in a
+    /// callback below a record, so either body would be the implementation's
+    /// erased computation over again (`smelt_codegen_rust::generic_lifting`).
     fn type_params_inferable_from_arguments(&self, function: &Function) -> bool {
         function
             .type_params
@@ -1453,22 +1455,46 @@ impl ModuleBuilder<'_> {
             || function.params.iter().any(|param| {
                 self.type_param_in_value_position(param.ty, name)
                     || self.type_param_inferable_from_callback(param.ty, name)
-            }) && !function.params.iter().any(|param| {
-                let is_callback = |part: &Type| matches!(part, Type::Function(_));
-                !self.ctx.krate.types.get(param.ty).is_some_and(is_callback)
-                    && self.type_param_below(param.ty, name, is_callback)
-            })
+            }) && function
+                .params
+                .iter()
+                .all(|param| self.stores_its_callbacks(param.ty, name))
     }
 
-    /// Whether a parameter of type `ty` is a callback whose own parameter or
-    /// return types hold the type parameter `name` in a value position.
+    /// Whether every callback in a parameter of type `ty` that spells the type
+    /// parameter `name` is stored typed: it is the parameter itself, or what an
+    /// absence, a list or a union holds
+    /// (`smelt_codegen_rust::generic_lifting`'s `stored_callback_is_liftable`).
+    fn stores_its_callbacks(&self, ty: TypeId, name: Symbol) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Function(_)) | None => true,
+            Some(Type::Optional(held, _) | Type::List(held)) => {
+                self.stores_its_callbacks(*held, name)
+            }
+            Some(Type::Union(arms)) => arms.iter().all(|arm| self.stores_its_callbacks(*arm, name)),
+            Some(_) => !self.type_param_below(ty, name, |part| matches!(part, Type::Function(_))),
+        }
+    }
+
+    /// Whether a parameter of type `ty` is or holds a callback whose own
+    /// parameter or return types hold the type parameter `name` in a value
+    /// position.
     ///
     /// Not inside a union (`flatMap`'s `(item: T) => U | readonly U[]`): what
     /// a closure returns there is one arm or the other, which names no `U`
     /// for Rust, so the emitter erases it.
     fn type_param_inferable_from_callback(&self, ty: TypeId, name: Symbol) -> bool {
-        let Some(Type::Function(callback)) = self.ctx.krate.types.get(ty) else {
-            return false;
+        let callback = match self.ctx.krate.types.get(ty) {
+            Some(Type::Function(callback)) => callback,
+            Some(Type::Optional(held, _) | Type::List(held)) => {
+                return self.type_param_inferable_from_callback(*held, name);
+            }
+            Some(Type::Union(arms)) => {
+                return arms
+                    .iter()
+                    .any(|arm| self.type_param_inferable_from_callback(*arm, name));
+            }
+            _ => return false,
         };
         callback
             .params

@@ -205,6 +205,14 @@ impl CalleeTypeParamBindings {
             .all(|(_, binding)| matches!(binding, TypeParamBinding::Concrete(_)))
     }
 
+    /// The type of each parameter that has one.
+    pub(crate) fn concrete(&self) -> impl Iterator<Item = TypeId> + '_ {
+        self.bindings.values().filter_map(|binding| match binding {
+            TypeParamBinding::Concrete(ty) => Some(*ty),
+            _ => None,
+        })
+    }
+
     /// Record evidence for one declared parameter.
     fn observe(&mut self, name: Symbol, observation: TypeParamBinding) {
         if let Some(binding) = self.bindings.get_mut(&name) {

@@ -645,6 +645,41 @@ impl FunctionEmitter<'_> {
         Some(self.mir.types.intern_late(rebuilt))
     }
 
+    /// Whether the generic that `function` emits for `param` can be a `ty`: it
+    /// has the trait of the parameter's bound, where that names members.
+    fn takes_bound(
+        &self,
+        function: &MirFunction,
+        param: &smelt_hir::TypeParamDef,
+        ty: TypeId,
+    ) -> bool {
+        let Some(bound) = crate::bound_traits::constraint_bound(self.mir, param.constraint) else {
+            return true;
+        };
+        // A parameter that is erased has no bound to meet.
+        !self
+            .context
+            .lifted_type_params(function.id)
+            .contains(&param.name)
+            || self.has_bound(ty, bound)
+    }
+
+    /// Whether an argument of type `ty`, whose parameter alone spells the type
+    /// parameter `name` ([`Self::argument_binds_alone`]), is passed as it is.
+    pub(super) fn argument_binds_itself(
+        &self,
+        function: &MirFunction,
+        (index, name): (usize, Symbol),
+        ty: TypeId,
+    ) -> Result<bool, EmitError> {
+        let takes = function
+            .type_params
+            .iter()
+            .find(|param| param.name == name)
+            .is_none_or(|param| self.takes_bound(function, param, ty));
+        Ok(takes && self.argument_binds_alone(function, index, name)?)
+    }
+
     /// Whether the emitted signature of `function` spells its type parameter
     /// `name` at parameter `index` and nowhere else.
     ///
@@ -652,7 +687,7 @@ impl FunctionEmitter<'_> {
     /// still passes the argument at its own type: `fill<T, U>(xs: (T | U)[],
     /// value: U)` whose `T` stays erased emits an erased list and a `value: U`,
     /// and the string passed for `value` stays a string.
-    pub(super) fn argument_binds_alone(
+    fn argument_binds_alone(
         &self,
         function: &MirFunction,
         index: usize,
@@ -709,9 +744,10 @@ impl FunctionEmitter<'_> {
                     .iter()
                     .position(|own| own.name == *name)
                 && let Some(slot) = given.get_mut(position)
-                && self.argument_binds_alone(function, index, *name)?
+                && let ty = self.operand_ty(arg)?
+                && self.argument_binds_itself(function, (index, *name), ty)?
             {
-                *slot = Some(self.operand_ty(arg)?);
+                *slot = Some(ty);
             }
         }
         Ok(given)
@@ -770,6 +806,29 @@ impl FunctionEmitter<'_> {
         } = *site;
         // (4) — every type parameter pinned, or the site demotes.
         if !bindings.all_concrete() {
+            return Ok(None);
+        }
+        // A function value (`same(callback)`) is an `Rc<dyn Fn(..)>`, which has
+        // none of the traits a Rust generic is bounded by (`Default`,
+        // `IntoSmeltUnknown`, `SmeltFromUnknown`), and a list or a map of
+        // functions has them only when its elements do: this call passes it as
+        // the erased value, and the others keep their types.
+        if bindings
+            .concrete()
+            .any(|ty| crate::generic_lifting::holds_bare_function(self.mir, ty))
+        {
+            return Ok(None);
+        }
+        // Nor is there one at a type without the trait of the parameter's bound:
+        // this call looks the members up on the erased value.
+        if function
+            .type_params
+            .iter()
+            .any(|param| match bindings.get(param.name) {
+                Some(TypeParamBinding::Concrete(ty)) => !self.takes_bound(function, param, ty),
+                _ => false,
+            })
+        {
             return Ok(None);
         }
         // (4b) — the instantiated signature keeps each absent value in the

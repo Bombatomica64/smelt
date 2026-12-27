@@ -23,10 +23,7 @@
     reason = "crate-visible items are shared with the crate root and the emitter shards"
 )]
 
-use std::{
-    cell::{OnceCell, RefCell},
-    collections::{HashMap, HashSet},
-};
+use std::{cell::OnceCell, collections::HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
@@ -47,10 +44,6 @@ use crate::{
 /// What the lifting asks of the whole program, each computed on first ask.
 #[derive(Debug, Default)]
 pub(crate) struct LiftingFacts {
-    /// Per function, whether a call site passes an erased argument at a bare
-    /// type-parameter position. Every call site asks about its callee, and the
-    /// answer scans the callee's callers, so it is computed once per function.
-    erased_arguments: RefCell<HashMap<FuncId, bool>>,
     /// The functions that may hand back a missing value.
     missing: OnceCell<MissingElements>,
     /// The type parameters that stand only for record keys.
@@ -183,11 +176,15 @@ pub(crate) fn type_mentions_erasure(mir: &Mir, ty: TypeId, own: Symbol) -> bool 
 ///
 /// A type parameter qualifies when EVERY condition below holds for it; the
 /// others erase alone and lower through the same path as those of an erased
-/// function. Two gates are function-wide and erase them all at once:
-/// `called_with_erased_type_param_argument` and
+/// function. One gate is function-wide and erases them all at once:
 /// `callback_only_params_are_pinned_at_every_call_site`.
+///
+/// What a call passes is no condition: one that gives no type, or a type
+/// without the bound's trait, instantiates the function at the erased carrier
+/// (`FunctionEmitter::decide_call_monomorphization`), and the others keep
+/// theirs.
 /// - **a bound that renders**: a constrained parameter needs a generated trait
-///   that every use and every call site can go through
+///   that every use can go through
 ///   ([`bounded_type_param_liftable`]);
 /// - **a source**: Rust infers it from an argument ([`is_inferable`]), or each
 ///   call names it ([`is_named_by_calls`]). A parameter with neither is `E0283`;
@@ -203,20 +200,17 @@ pub(crate) fn signature_type_params(
     owned_callback_params: &HashSet<(FuncId, LocalId)>,
     bounds: &BoundTraitPlan,
     elision: &TypeParamElision,
-    facts: &LiftingFacts,
 ) -> HashSet<Symbol> {
     if function.type_params.is_empty() {
         return HashSet::new();
     }
 
-    if called_with_erased_type_param_argument_memoized(mir, function, facts)
-        || !callback_only_params_are_pinned_at_every_call_site(
-            mir,
-            function,
-            owned_callback_params,
-            elision,
-        )
-    {
+    if !callback_only_params_are_pinned_at_every_call_site(
+        mir,
+        function,
+        owned_callback_params,
+        elision,
+    ) {
         return HashSet::new();
     }
 
@@ -225,8 +219,8 @@ pub(crate) fn signature_type_params(
         .iter()
         .filter(|type_param| {
             // A constrained parameter erases, but only it, unless its bound is a
-            // class or interface with a generated trait that every use and every
-            // call site can go through (see `bounded_type_param_liftable`).
+            // class or interface with a generated trait that every use can go
+            // through (see `bounded_type_param_liftable`).
             if !constraint_admits_lift(mir, function, type_param, bounds) {
                 return false;
             }
@@ -454,25 +448,6 @@ pub(crate) fn return_only_bindings(
     )
 }
 
-/// The type parameters of the class whose `impl<T>` holds `function`, an
-/// instance method or a constructor. That `impl` declares them whatever the
-/// method does with them, so its body can always spell them. A method copied
-/// from a base spells the base's, which the copy's class gives arguments.
-fn impl_type_params(mir: &Mir, function: &MirFunction) -> HashSet<Symbol> {
-    let (smelt_mir::HirOrigin::ClassMethod { class, .. }
-    | smelt_mir::HirOrigin::ClassConstructor { class, .. }) = function.origin
-    else {
-        return HashSet::new();
-    };
-    let wrote = crate::classes::inherited_member_declaring_class(mir, function, class);
-    crate::classes::find_class(mir, wrote.unwrap_or(class))
-        .map_or_default(|found| found.type_params.iter().map(|param| param.name).collect())
-}
-
-/// The refusal of a type parameter that some call gives an erased argument.
-pub(crate) const ERASED_ARGUMENT: &str =
-    "a call site passes an erased argument at a type-parameter position";
-
 /// Why the type parameter `name` of `function` does not lift to a Rust
 /// generic: the first check of [`signature_type_params`] it fails, as a stable
 /// label for the `erased-generic` record's detail (the demotion-reason
@@ -486,7 +461,6 @@ pub(crate) fn type_param_refusal(
     owned_callback_params: &HashSet<(FuncId, LocalId)>,
     bounds: &BoundTraitPlan,
     elision: &TypeParamElision,
-    facts: &LiftingFacts,
     name: Symbol,
 ) -> Option<&'static str> {
     if !may_declare_own_generics(mir, function) {
@@ -496,9 +470,6 @@ pub(crate) fn type_param_refusal(
         .type_params
         .iter()
         .find(|param| param.name == name)?;
-    if called_with_erased_type_param_argument_memoized(mir, function, facts) {
-        return Some(ERASED_ARGUMENT);
-    }
     if !callback_only_params_are_pinned_at_every_call_site(
         mir,
         function,
@@ -713,8 +684,7 @@ fn collect_rest_slot_params(mir: &Mir, ty: TypeId, lists: &mut HashSet<Symbol>) 
 /// Whether `type_param`'s constraint leaves it free to lift: one naming no
 /// member ([`crate::bound_traits::constraint_names_no_member`]: none, an open
 /// `object` bound, or a key space carried by the runtime's `SmeltToPropKey`),
-/// or a class, interface or `Date` bound whose trait every use and call site
-/// goes through ([`bounded_type_param_liftable`]).
+/// or a class, interface or `Date` bound whose trait every use goes through ([`bounded_type_param_liftable`]).
 ///
 /// A key bound needs no call-site check: every type it admits renders as a
 /// Rust type implementing `SmeltToPropKey`, the erased carrier included, so
@@ -746,15 +716,11 @@ fn constraint_admits_lift(
 /// 3. no place projects a field or index off a value of the parameter's type,
 ///    except a write `a.legs = 1` of a field the trait writes (a raw place read
 ///    would render the erased member lookup against a generic `A`);
-/// 4. every static call — from a function or a closure — passes, in each bare
-///    position, a type that implements the trait, the function's own `A`
-///    (recursion), or a type parameter of the calling free function bounded
-///    by the same bound. That last case lifts only if the caller's parameter
-///    lifts too, which `EmitContext::decide_generics` enforces
-///    crate-wide (see [`bound_forwarding_callers`]).
 ///
-/// Anything else keeps the erased fallback, so `D extends Date` (no class
-/// item, no trait) erases exactly as before.
+/// A call that passes a value without the trait (an `any`, a union, a class the
+/// trait cannot be implemented on) is made at the erased carrier, which
+/// implements every such trait by looking the member up
+/// (`emitter::bound_dispatch`).
 fn bounded_type_param_liftable(
     mir: &Mir,
     function: &MirFunction,
@@ -764,130 +730,42 @@ fn bounded_type_param_liftable(
     let Some(bound) = crate::bound_traits::constraint_bound(mir, type_param.constraint) else {
         return false;
     };
-    // `D extends Date` goes through the prelude's `DateLike`, which only
-    // `SmeltDate` implements; a class or interface bound needs its planned trait.
+    // `D extends Date` goes through the prelude's `DateLike`; a class or
+    // interface bound needs its planned trait.
     let date_bound = crate::bound_traits::constraint_is_date(mir, type_param.constraint);
     let planned = bounds.trait_for(bound);
     if planned.is_none() && !date_bound {
         return false;
     }
-    let implemented_by = |ty: TypeId| match planned {
-        Some(trait_plan) => trait_plan.implemented_by(mir, ty),
-        None => {
-            matches!(mir.types.get(ty), Some(Type::Class { name, args }) if *name == bound && args.is_empty())
-        }
-    };
     let name = type_param.name;
-    // Every parameter `T` occurs in, with its type: bare (`a: A`) or inside a
+    // Every parameter `T` occurs in spells it bare (`a: A`) or inside a
     // container the call site's argument binds it through (`xs: T[]`,
     // `pair: [T, string]`, `byId: Record<string, T>`). A position the binding
-    // cannot read (a callback's parameter, a class argument) keeps `T` erased.
-    let mut bound_positions = Vec::new();
-    for (index, param) in function.params.iter().enumerate() {
-        let Some(ty) = id_index(param.0, "local index does not fit usize")
-            .ok()
-            .and_then(|slot| function.locals.get(slot))
-            .map(|local| local.ty)
-        else {
+    // cannot read (a class argument) keeps `T` erased.
+    let mut is_bound = false;
+    for param in &function.params {
+        let Some(local) = function.locals.get(param.index()) else {
             return false;
         };
-        if !generic_bindings::type_param_occurs(mir, ty, name) {
-            continue;
-        }
-        if !binds_through_containers(mir, ty, name) {
-            return false;
-        }
-        bound_positions.push((index, ty));
-    }
-    if bound_positions.is_empty() {
-        return false;
-    }
-    let mut seen = HashSet::new();
-    if !body_uses_bound_only_through_trait(
-        mir,
-        &function.locals,
-        &function.blocks,
-        &BoundUse {
-            name,
-            bound,
-            planned,
-        },
-        &mut seen,
-    ) {
-        return false;
-    }
-
-    let callers = mir
-        .functions
-        .iter()
-        .map(|caller| {
-            (
-                Some(caller),
-                caller.locals.as_slice(),
-                caller.blocks.as_slice(),
-            )
-        })
-        .chain(
-            mir.closures
-                .iter()
-                .map(|closure| (None, closure.locals.as_slice(), closure.blocks.as_slice())),
-        );
-    for (caller, locals, blocks) in callers {
-        for block in blocks {
-            let Some(Terminator::Call {
-                callee: smelt_mir::Callee::Static(target, _),
-                args,
-                ..
-            }) = &block.terminator
-            else {
-                continue;
-            };
-            if *target != function.id {
-                continue;
+        if generic_bindings::type_param_occurs(mir, local.ty, name) {
+            if !binds_through_containers(mir, local.ty, name) {
+                return false;
             }
-            for &(position, param_ty) in &bound_positions {
-                let Some(Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))) =
-                    args.get(position)
-                else {
-                    return false;
-                };
-                let Some(arg_ty) = id_index(local.0, "local index does not fit usize")
-                    .ok()
-                    .and_then(|index| locals.get(index))
-                    .map(|decl| decl.ty)
-                else {
-                    return false;
-                };
-                let mut bindings = Vec::new();
-                if !bind_type_param(mir, param_ty, arg_ty, name, &mut bindings) {
-                    return false;
-                }
-                for bound_ty in bindings {
-                    if implemented_by(bound_ty) {
-                        continue;
-                    }
-                    let Some(Type::TypeParam { name: arg_param }) = mir.types.get(bound_ty) else {
-                        return false;
-                    };
-                    let forwarded_by_caller = caller.is_some_and(|calling| {
-                        (calling.id == function.id && *arg_param == name)
-                            || (matches!(calling.origin, smelt_mir::HirOrigin::Body(_))
-                                && calling.type_params.iter().any(|declared| {
-                                    declared.name == *arg_param
-                                        && crate::bound_traits::constraint_bound(
-                                            mir,
-                                            declared.constraint,
-                                        ) == Some(bound)
-                                }))
-                    });
-                    if !forwarded_by_caller {
-                        return false;
-                    }
-                }
-            }
+            is_bound = true;
         }
     }
-    true
+    is_bound
+        && body_uses_bound_only_through_trait(
+            mir,
+            &function.locals,
+            &function.blocks,
+            &BoundUse {
+                name,
+                bound,
+                planned,
+            },
+            &mut HashSet::new(),
+        )
 }
 
 /// Whether every occurrence of type parameter `name` in `ty` sits where a call
@@ -913,80 +791,6 @@ fn binds_through_containers(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
         Some(Type::Function(function)) => std::iter::once(&function.return_ty)
             .chain(&function.params)
             .all(|part| binds_through_containers(mir, *part, name)),
-        _ => false,
-    }
-}
-
-/// The types an argument of type `arg` binds type parameter `name` to, read
-/// by matching it against the parameter type `param` arm by arm (a `User[]`
-/// argument at `xs: T[]` binds `T` to `User`). `false` when the shapes do not
-/// line up, so the binding cannot be read and `T` stays erased.
-fn bind_type_param(
-    mir: &Mir,
-    param: TypeId,
-    arg: TypeId,
-    name: Symbol,
-    bindings: &mut Vec<TypeId>,
-) -> bool {
-    if !generic_bindings::type_param_occurs(mir, param, name) {
-        return true;
-    }
-    match (mir.types.get(param), mir.types.get(arg)) {
-        (Some(Type::TypeParam { name: found }), _) if *found == name => {
-            bindings.push(arg);
-            true
-        }
-        (Some(Type::List(param_item)), Some(Type::List(arg_item)))
-        | (Some(Type::Set(param_item)), Some(Type::Set(arg_item)))
-        | (Some(Type::Optional(param_item, _)), Some(Type::Optional(arg_item, _))) => {
-            bind_type_param(mir, *param_item, *arg_item, name, bindings)
-        }
-        // A present value handed to an optional parameter binds its inner type.
-        (Some(Type::Optional(param_item, _)), Some(_)) => {
-            bind_type_param(mir, *param_item, arg, name, bindings)
-        }
-        (Some(Type::Tuple(param_items)), Some(Type::Tuple(arg_items)))
-            if param_items.len() == arg_items.len() =>
-        {
-            param_items
-                .iter()
-                .zip(arg_items)
-                .all(|(param_item, arg_item)| {
-                    bind_type_param(mir, *param_item, *arg_item, name, bindings)
-                })
-        }
-        (
-            Some(Type::Class {
-                name: wanted,
-                args: param_args,
-            }),
-            Some(Type::Class {
-                name: given,
-                args: given_args,
-            }),
-        ) if wanted == given && param_args.len() == given_args.len() => param_args
-            .iter()
-            .zip(given_args)
-            .all(|(param_arg, given_arg)| {
-                bind_type_param(mir, *param_arg, *given_arg, name, bindings)
-            }),
-        (Some(Type::Dict(_, param_value)), Some(Type::Dict(_, arg_value))) => {
-            bind_type_param(mir, *param_value, *arg_value, name, bindings)
-        }
-        // A function is of one Rust type, so everywhere in it `T` is one type.
-        (Some(Type::Function(wanted)), Some(Type::Function(given)))
-            if wanted.params.len() == given.params.len() =>
-        {
-            let mut found = Vec::new();
-            let binds = std::iter::once((&wanted.return_ty, &given.return_ty))
-                .chain(wanted.params.iter().zip(&given.params))
-                .all(|(part, given_part)| {
-                    bind_type_param(mir, *part, *given_part, name, &mut found)
-                });
-            let is_one = found.windows(2).all(|pair| pair.first() == pair.last());
-            bindings.extend(found);
-            binds && is_one
-        }
         _ => false,
     }
 }
@@ -1121,320 +925,6 @@ fn body_uses_bound_only_through_trait(
     true
 }
 
-/// The call sites that forward a calling free function's own type parameter
-/// into a bare bounded position of `function`: `(parameter, caller, caller's
-/// parameter)`.
-///
-/// [`bounded_type_param_liftable`] accepts such an argument when the caller's
-/// parameter has the same bound, but the lifted signature is only callable
-/// with it while the CALLER's parameter is itself a real generic carrying the
-/// same trait. Whether it is depends on what the caller
-/// decides, so `EmitContext::decide_generics` erases the parameter whenever a
-/// caller listed here erases its own.
-pub(crate) fn bound_forwarding_callers(
-    mir: &Mir,
-    function: &MirFunction,
-) -> Vec<(Symbol, FuncId, Symbol)> {
-    let bounded = crate::bound_traits::declared_bounds(mir, &function.type_params);
-    if bounded.is_empty() {
-        return Vec::new();
-    }
-    let bare_positions: Vec<(usize, Symbol)> = function
-        .params
-        .iter()
-        .enumerate()
-        .filter_map(|(index, param)| {
-            let ty = function
-                .locals
-                .get(id_index(param.0, "local index does not fit usize").ok()?)?
-                .ty;
-            match mir.types.get(ty) {
-                Some(Type::TypeParam { name }) if bounded.contains_key(name) => {
-                    Some((index, *name))
-                }
-                _ => None,
-            }
-        })
-        .collect();
-    let mut found = Vec::new();
-    for caller in mir.static_callers(function.id) {
-        if caller.id == function.id {
-            continue;
-        }
-        for block in &caller.blocks {
-            let Some(Terminator::Call {
-                callee: smelt_mir::Callee::Static(target, _),
-                args,
-                ..
-            }) = &block.terminator
-            else {
-                continue;
-            };
-            if *target != function.id {
-                continue;
-            }
-            for &(position, param) in &bare_positions {
-                if let Some(arg) = args.get(position)
-                    && let Ok(arg_ty) = generic_bindings::operand_type(mir, caller, arg)
-                    && let Some(Type::TypeParam { name }) = mir.types.get(arg_ty)
-                    && caller
-                        .type_params
-                        .iter()
-                        .any(|declared| declared.name == *name)
-                {
-                    found.push((param, caller.id, *name));
-                }
-            }
-        }
-    }
-    found
-}
-
-/// Return whether any call site in the crate passes an *erased* argument into a
-/// position typed as one of `function`'s own type parameters.
-///
-/// Rust must be able to infer a unique concrete type argument at every call
-/// site. When a generic free function is invoked with an argument whose static
-/// type is already erased — `SmeltUnknown`, a union (also emitted as
-/// `SmeltUnknown`), or a type parameter from a *different* scope — the emitted
-/// argument does not pin the callee's type parameter, so monomorphization fails
-/// with `E0283` ("type annotations needed"). Such a function cannot safely emit
-/// real generics; it must fall back to the fully erased signature so its
-/// parameter accepts the erased value directly.
-///
-/// This scans every function's `Call` terminators for calls that resolve to
-/// `function` and checks the argument at each of its type-parameter positions.
-fn called_with_erased_type_param_argument_memoized(
-    mir: &Mir,
-    function: &MirFunction,
-    facts: &LiftingFacts,
-) -> bool {
-    let known = facts.erased_arguments.borrow().get(&function.id).copied();
-    known.unwrap_or_else(|| {
-        let answer = called_with_erased_type_param_argument(mir, function);
-        facts
-            .erased_arguments
-            .borrow_mut()
-            .insert(function.id, answer);
-        answer
-    })
-}
-
-/// Whether some call passes an erased value at a bare type-parameter position.
-fn called_with_erased_type_param_argument(mir: &Mir, function: &MirFunction) -> bool {
-    // Parameter positions whose declared type is exactly one of the function's
-    // own type parameters (`x: T`). Nested shapes (`T[]`) still bind `T` from
-    // the argument's element type, so only bare-parameter positions are checked.
-    let own_params: HashSet<Symbol> = function
-        .type_params
-        .iter()
-        .map(|param| param.name)
-        .collect();
-    // An implicit parameter (`x: any`, `docs/design/any-as-generic.md`) bound
-    // to the erased carrier at a call site is what the source said: that
-    // caller passes an `any`, and Rust infers `SmeltUnknown` for it. It never
-    // demotes the function.
-    let implicit: HashSet<Symbol> = function
-        .type_params
-        .iter()
-        .filter(|param| param.implicit_param.is_some())
-        .map(|param| param.name)
-        .collect();
-    // Unbounded parameters: the erased carrier itself (`SmeltUnknown`)
-    // satisfies every bound such a `T` carries, so an argument of exactly that
-    // type instantiates it (`T = SmeltUnknown`) at its call site.
-    let unbounded: HashSet<Symbol> = function
-        .type_params
-        .iter()
-        .filter(|param| param.constraint.is_none())
-        .map(|param| param.name)
-        .collect();
-    let explicit: Vec<Symbol> = function
-        .type_params
-        .iter()
-        .map(|param| param.name)
-        .filter(|name| !implicit.contains(name))
-        .collect();
-    let mut bare_type_param_positions: Vec<usize> = Vec::new();
-    // The type of each position, less its absence.
-    let mut declared: Vec<(usize, TypeId)> = Vec::new();
-    let mut unbounded_positions: HashSet<usize> = HashSet::new();
-    for (index, param) in function.params.iter().enumerate() {
-        let Some(local) = id_index(param.0, "local index does not fit usize")
-            .ok()
-            .and_then(|local| function.locals.get(local))
-        else {
-            continue;
-        };
-        let (payload, ..) = smelt_hir::type_normalize::peel_optional(&mir.types, local.ty);
-        if function.rest.is_none_or(|rest| rest != index) {
-            declared.push((index, payload));
-        }
-        if let Some(Type::TypeParam { name }) = mir.types.get(local.ty)
-            && own_params.contains(name)
-            && !implicit.contains(name)
-        {
-            bare_type_param_positions.push(index);
-            if unbounded.contains(name) {
-                unbounded_positions.insert(index);
-            }
-        }
-    }
-    if explicit.is_empty() {
-        return false;
-    }
-    if closure_passes_a_bare_function(mir, function, &explicit, &declared) {
-        return true;
-    }
-
-    for caller in mir.static_callers(function.id) {
-        for block in &caller.blocks {
-            let Some(Terminator::Call {
-                callee: smelt_mir::Callee::Static(target, _),
-                args,
-                ..
-            }) = &block.terminator
-            else {
-                continue;
-            };
-            if *target != function.id {
-                continue;
-            }
-            // A function value (`same(callback)`) is an `Rc<dyn Fn(..)>`,
-            // which has none of the traits a lifted parameter is bounded
-            // by (`Default`, `IntoSmeltUnknown`, `SmeltFromUnknown`), and
-            // a list or a map of functions has them only when its elements
-            // do: no `T` exists for it, so it crosses as the erased carrier.
-            let binds_function = binds_a_bare_function(mir, &explicit, &declared, args, &|arg| {
-                generic_bindings::operand_type(mir, caller, arg).ok()
-            });
-            if binds_function {
-                return true;
-            }
-            for &position in &bare_type_param_positions {
-                let Some(arg) = args.get(position) else {
-                    continue;
-                };
-                // A RECURSIVE call passing the function's own `T` (`mk(x)`
-                // inside `mk<T>(x: T)`) pins `T` to itself: the parameter is
-                // from this scope, not another one, so Rust infers it.
-                if caller.id == function.id
-                    && generic_bindings::operand_type(mir, caller, arg).is_ok_and(|ty| {
-                        matches!(
-                            mir.types.get(ty),
-                            Some(Type::TypeParam { name }) if own_params.contains(name)
-                        )
-                    })
-                {
-                    continue;
-                }
-                // A calling free function forwarding its OWN type parameter,
-                // bounded by the same class or interface as this position's,
-                // pins the parameter as long as the caller's parameter is a
-                // real generic too — which `decide_generics`
-                // enforces through `bound_forwarding_callers`.
-                if forwards_same_bound(mir, function, position, caller, arg) {
-                    continue;
-                }
-                // An `any`/`unknown` argument (a JSON value, an untyped
-                // source) at an unbounded `x: T` is emitted as the carrier
-                // itself, a concrete Rust type: it pins `T = SmeltUnknown` at
-                // this call, where the value really is erased, and leaves the
-                // definition generic for every typed caller. The caller's own
-                // type parameter pins it the same way whichever way the
-                // caller renders: a lifted `U` is the Rust type `U`, an erased
-                // one is the carrier. One the caller does not declare (an
-                // argument lowered against the callee's own `T`), a union
-                // stored erased or a projection still demotes: its emitted
-                // argument does not name one type rustc can infer.
-                if unbounded_positions.contains(&position)
-                    && !matches!(arg, Operand::Const(_))
-                    && generic_bindings::operand_type(mir, caller, arg).is_ok_and(|ty| {
-                        match mir.types.get(ty) {
-                            Some(Type::Unknown) => true,
-                            Some(Type::TypeParam { name }) => {
-                                caller
-                                    .type_params
-                                    .iter()
-                                    .any(|declared| declared.name == *name)
-                                    || impl_type_params(mir, caller).contains(name)
-                            }
-                            _ => false,
-                        }
-                    })
-                {
-                    continue;
-                }
-                if operand_type_is_erased(mir, caller, arg) {
-                    return true;
-                }
-            }
-        }
-    }
-    false
-}
-
-/// Whether a call's arguments make one of `params` a type that holds a function
-/// value ([`holds_bare_function`]).
-///
-/// `declared` are the callee's positions, each with its type less its absence.
-/// The list of a `T[]` binds `T` as an argument of `T` does.
-fn binds_a_bare_function(
-    mir: &Mir,
-    params: &[Symbol],
-    declared: &[(usize, TypeId)],
-    args: &[Operand],
-    type_of: &dyn Fn(&Operand) -> Option<TypeId>,
-) -> bool {
-    declared.iter().any(|(position, pattern)| {
-        let Some(actual) = args.get(*position).and_then(type_of) else {
-            return false;
-        };
-        let (given, ..) = smelt_hir::type_normalize::peel_optional(&mir.types, actual);
-        let bindings =
-            generic_bindings::collect_bindings_from_types(mir, params, &[*pattern], &[Some(given)]);
-        params.iter().any(|param| match bindings.get(*param) {
-            Some(generic_bindings::TypeParamBinding::Concrete(ty)) => holds_bare_function(mir, ty),
-            Some(generic_bindings::TypeParamBinding::Conflict { first, second }) => {
-                holds_bare_function(mir, first) || holds_bare_function(mir, second)
-            }
-            Some(
-                generic_bindings::TypeParamBinding::Unbound
-                | generic_bindings::TypeParamBinding::Erased
-                | generic_bindings::TypeParamBinding::Unsupported(_),
-            )
-            | None => false,
-        })
-    })
-}
-
-/// Whether a call of `function` inside a closure gives one of `params` a value
-/// no lifted type parameter can hold ([`binds_a_bare_function`]).
-fn closure_passes_a_bare_function(
-    mir: &Mir,
-    function: &MirFunction,
-    params: &[Symbol],
-    declared: &[(usize, TypeId)],
-) -> bool {
-    mir.static_closure_callers(function.id).any(|caller| {
-        caller.blocks.iter().any(|block| {
-            let Some(Terminator::Call {
-                callee: smelt_mir::Callee::Static(target, _),
-                args,
-                ..
-            }) = &block.terminator
-            else {
-                return false;
-            };
-            *target == function.id
-                && binds_a_bare_function(mir, params, declared, args, &|arg| {
-                    generic_bindings::operand_type_in(mir, &caller.locals, function.language, arg)
-                        .ok()
-                })
-        })
-    })
-}
-
 /// Whether a value of `ty` holds a typed callable (`Rc<dyn Fn(..)>`) outside a
 /// type that converts by its own impl (a class, a union enum). A callable has
 /// neither `IntoSmeltUnknown` nor `SmeltFromUnknown`: its erasure is the adapter
@@ -1446,91 +936,6 @@ pub(crate) fn holds_bare_function(mir: &Mir, ty: TypeId) -> bool {
         Some(other) => other
             .children()
             .any(|child| holds_bare_function(mir, child)),
-    }
-}
-
-/// Whether argument `arg` of a call from `caller` into position `position` of
-/// `function` is the caller's own type parameter bounded by the same class or
-/// interface as the callee's bare parameter at that position.
-fn forwards_same_bound(
-    mir: &Mir,
-    function: &MirFunction,
-    position: usize,
-    caller: &MirFunction,
-    arg: &Operand,
-) -> bool {
-    let declared_bound = function
-        .params
-        .get(position)
-        .and_then(|param| function.locals.get(usize::try_from(param.0).ok()?))
-        .and_then(|local| match mir.types.get(local.ty) {
-            Some(Type::TypeParam { name }) => function
-                .type_params
-                .iter()
-                .find(|declared| declared.name == *name)
-                .and_then(|declared| {
-                    crate::bound_traits::constraint_bound(mir, declared.constraint)
-                }),
-            _ => None,
-        });
-    let Some(callee_bound) = declared_bound else {
-        return false;
-    };
-    matches!(caller.origin, smelt_mir::HirOrigin::Body(_))
-        && generic_bindings::operand_type(mir, caller, arg).is_ok_and(|ty| {
-            matches!(mir.types.get(ty), Some(Type::TypeParam { name }) if caller
-                .type_params
-                .iter()
-                .any(|declared| declared.name == *name
-                    && crate::bound_traits::constraint_bound(mir, declared.constraint) == Some(callee_bound)))
-        })
-}
-
-/// Return whether an operand's static type is erased for codegen purposes
-/// (`SmeltUnknown`, `Never`, a union emitted as `SmeltUnknown`, or a type
-/// parameter that is not resolvable to a concrete type at the call site).
-///
-/// The place arm and the erasure test are shared with
-/// [`crate::generic_bindings`] so this scan and the call-site binding matcher
-/// cannot grow different notions of "erased argument". The three-valued binding
-/// result collapses onto this boolean as follows:
-///
-/// | shared result | here | why |
-/// | --- | --- | --- |
-/// | resolved type | [`generic_bindings::actual_type_is_erased`] | the shared classifier |
-/// | `Err(ProjectedOperand)` | erased | a field/index projection carries no type of its own |
-/// | `Err(ShapeMismatch)` | erased | the caller local is missing, so nothing pins the parameter |
-/// | `Err(MissingLiteralType)` | unreachable | constants short-circuit below |
-///
-/// The `Operand::Const` arm is deliberately *not* delegated. This scan treats
-/// every literal as pinning, while `generic_bindings` resolves a real `TypeId`
-/// and therefore classifies a JS symbol literal (`Type::Unknown`) as erased.
-/// Widening this arm would demote functions that are generic today, so it stays
-/// frozen until the increment that rewrites this predicate's caller.
-fn operand_type_is_erased(mir: &Mir, caller: &MirFunction, operand: &Operand) -> bool {
-    // Literal constants (numbers, strings, booleans) are concrete and pin
-    // the type parameter, so they never force erasure.
-    if matches!(operand, Operand::Const(_)) {
-        return false;
-    }
-    match generic_bindings::operand_type(mir, caller, operand) {
-        // A union with an arm typed by the caller's own parameter is one Rust
-        // type whichever way the caller renders that parameter, as a bare
-        // parameter of the caller is.
-        Ok(ty) => generic_bindings::actual_type_is_erased(mir, ty, &|union| {
-            crate::union_storage::union_is_concrete(mir, union, &|name| {
-                caller
-                    .type_params
-                    .iter()
-                    .any(|declared| declared.name == name)
-            })
-        }),
-        // A missing local or a field/index projection is conservatively erased.
-        Err(
-            generic_bindings::BindingUnsupportedReason::ProjectedOperand
-            | generic_bindings::BindingUnsupportedReason::ShapeMismatch,
-        ) => true,
-        Err(_) => false,
     }
 }
 
@@ -1842,24 +1247,19 @@ fn returned_callable_is_bridged(mir: &Mir, function: &MirFunction, name: Symbol)
 ///
 /// §4.4 of `estk-callback-generics-plan.md` (in git history) scopes callback-borne
 /// generics to a **direct, required, borrowed, non-rest** `Type::Function`
-/// parameter. A parameter that mentions `name` inside a function type in any
-/// other shape demotes the whole function to erasure, because the callee
+/// parameter. A callback stored behind an absence, in a list or as an arm of a
+/// union is held as an `Rc` ([`stored_callback_is_liftable`]). A parameter that
+/// mentions `name` inside a function type in any other shape demotes the whole function to erasure, because the callee
 /// signature and the call-site argument would be rendered by two different
 /// paths that cannot agree:
 ///
-/// * **optional** (`Type::Optional(Function, _)`) — lowers to
-///   `Option<Rc<dyn Fn(T) -> _>>`. An omitted argument is `None`, which carries
-///   no closure and therefore no `T`; the call site must name a concrete
-///   element type for the `None` and picks the erased one (`E0308`, and `E0631`
-///   on the synthesized default closure). This is also exactly the shape
-///   `emitter::callee_param_is_owned_callback_sink` classifies as an owned sink.
 /// * **owned or escaping** is allowed since the async-callback rule: the
 ///   emitter's ownership fixpoint decided this parameter is stored, returned,
 ///   captured or awaited across, so it lowers to an owned `Rc<dyn Fn(..)>`;
 ///   its call sites adapt the argument to the instantiated slot
 ///   (`StaticArgumentKind::OwnedGenericCallback`, see
 ///   [`owned_callback_param_is_liftable`]).
-/// * **nested inside a container, or inside another function type** — the
+/// * **nested in a record or a map, or inside another function type** — the
 ///   occurrence is behind a wrapper the adapter renderers do not walk into, so
 ///   the callee would advertise `T` in a position no call site substitutes.
 /// * **rest** (`function.rest == Some(index)`) — a packed rest parameter is
@@ -1896,12 +1296,21 @@ fn callback_occurrences_are_liftable(
         // A callback that is one arm of a union parameter (`test: ((item: T)
         // => boolean) | T`) is stored as that arm of the generic enum,
         // `SmeltUnionN<T>::Mk(Rc<dyn Fn(&T) -> bool>)`, never as an `&F{n}`
-        // bound, and so it is in a list of such unions or an optional one. A
-        // call site builds the enum at the type it gives `T`.
-        if let Some(Type::Union(arms)) = mir.types.get(held_type(mir, local.ty)) {
+        // bound, and so it is in a list of such unions or an optional one. One
+        // that may be left out (`toKey?: (item: T) => K`) is an
+        // `Option<Rc<dyn Fn(&T) -> K>>`, and a list holds each as its `Rc`. A
+        // call site builds the value at the type it gives `T`, and names the
+        // type only an omitted callback would have told it.
+        let held = held_type(mir, local.ty);
+        let stored = match mir.types.get(held) {
+            Some(Type::Union(arms)) => Some(arms.as_slice()),
+            Some(Type::Function(_)) if held != local.ty => Some(std::slice::from_ref(&held)),
+            _ => None,
+        };
+        if let Some(arms) = stored {
             if arms
                 .iter()
-                .all(|arm| union_arm_callback_is_liftable(mir, *arm, name))
+                .all(|arm| stored_callback_is_liftable(mir, *arm, name))
             {
                 continue;
             }
@@ -1949,17 +1358,17 @@ fn held_type(mir: &Mir, ty: TypeId) -> TypeId {
     }
 }
 
-/// Whether one arm of a union parameter carries `name` in a callback the
-/// generic enum can store: no callback at all (a value arm such as `T` or
-/// `T[]`), or a function arm that has `name` at its own top level, as a
+/// Whether `arm`, what a parameter holds or one arm of it, carries `name` in a
+/// callback that can be stored: no callback at all (a value arm such as `T` or
+/// `T[]`), or a function that has `name` at its own top level, as a
 /// direct callback parameter must (no function type nested in its
 /// parameters mentions it, and its result is liftable).
 ///
 /// Behavioral requirement: none, the rule chooses a signature. Type
-/// preservation: the arm renders `Rc<dyn Fn(&T, ..) -> R>` in the enum the
-/// call site instantiates at the bound `T`, so the argument closure is
+/// preservation: it renders `Rc<dyn Fn(&T, ..) -> R>` in the value the call
+/// site instantiates at the bound `T`, so the argument closure is
 /// adapted to exactly that slot, as an owned generic callback is.
-fn union_arm_callback_is_liftable(mir: &Mir, arm: TypeId, name: Symbol) -> bool {
+fn stored_callback_is_liftable(mir: &Mir, arm: TypeId, name: Symbol) -> bool {
     match mir.types.get(arm) {
         Some(Type::Function(callback)) => {
             !callback

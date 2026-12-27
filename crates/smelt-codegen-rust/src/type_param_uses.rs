@@ -77,8 +77,6 @@ pub(crate) enum UseReason {
     /// A function that keeps the parameter erased gives a value it only claims
     /// to be of it ([`crate::claimed_params`]).
     Claimed,
-    /// A caller forwards its own bounded parameter without keeping it generic.
-    ForwardedErased,
     /// A recursion calls the function with ever larger types built from the
     /// parameter ([`crate::growing_instances`]).
     GrowsInRecursion,
@@ -100,9 +98,6 @@ impl UseReason {
             Self::OtherAbsence => "`null` is stored where its absent value is `undefined`",
             Self::ArgumentList => "its argument list is given as a list of erased values",
             Self::Claimed => "a value a callback gave an erased function is claimed to be of it",
-            Self::ForwardedErased => {
-                "a caller forwards it a bounded parameter that caller does not lift"
-            }
             Self::GrowsInRecursion => "a recursion instantiates it without end",
         }
     }
