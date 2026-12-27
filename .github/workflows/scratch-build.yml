@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/static-side
+          ref: scratch/frozen-writes
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -35,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/static-side
+          ref: scratch/frozen-writes
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -47,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/static-side
+          ref: scratch/frozen-writes
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -55,5 +55,5 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests -- undeclared_properties refused_writes instances_as_any typeof class static function object_ interface
-# build 39
+      - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests -- integrity frozen freeze seal accessor undeclared_properties refused_writes refused_list instances_as_any class static assign reflect delete array_ list_ splice define
+# build 40
