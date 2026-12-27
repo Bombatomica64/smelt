@@ -162,6 +162,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("impl_From_SmeltList_T_for_Vec_T"),
     Entry::Item("impl_serde_Serialize_for_SmeltList_T"),
     Entry::Item("SmeltPromiseFuture"),
+    Entry::Item("SmeltModule"),
     Entry::Item("impl_SmeltPromise"),
     Entry::Item("impl_std_fmt_Debug_for_SmeltPromise"),
     Entry::Item("smelt_settled_result"),

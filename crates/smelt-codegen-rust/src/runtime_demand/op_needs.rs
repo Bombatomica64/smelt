@@ -470,6 +470,12 @@ impl RuntimeDemand {
             }
             Rvalue::AsyncOp { op, .. } => {
                 self.add(Need::DepTokio);
+                if matches!(
+                    op,
+                    smelt_hir::AsyncOp::ImportModule(_) | smelt_hir::AsyncOp::EvaluateModule(_)
+                ) {
+                    self.add(Need::ModuleState);
+                }
                 if matches!(op, smelt_hir::AsyncOp::AllSettled) {
                     self.add(Need::AllSettled);
                 }

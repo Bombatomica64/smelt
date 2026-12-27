@@ -66,6 +66,9 @@ pub(crate) struct ManifestSource {
     /// value imports name. A barrel's re-exported files are not among them, as
     /// the barrel itself says which of those it evaluates.
     pub(crate) evaluated_imports: Vec<PathBuf>,
+    /// The modules this one evaluates when its code asks for them
+    /// (`import("./m")`), each once.
+    pub(crate) loaded_imports: Vec<PathBuf>,
     /// Import specifiers in this file that resolve wholly to excluded modules.
     ///
     /// `[sources] exclude` prunes the dependency closure, not only the roots
@@ -136,6 +139,9 @@ pub(crate) struct ManifestImport {
     /// Whether the statement is TypeScript `import type` / `export type .. from`,
     /// which is erased and imports no value.
     pub(crate) type_only: bool,
+    /// Whether the module is evaluated when code asks for it
+    /// (`smelt_frontend_ts::ModuleRequest::on_demand`).
+    pub(crate) on_demand: bool,
 }
 
 /// DFS colour of a manifest source in [`ManifestGraphVisit::marks`].
@@ -217,6 +223,7 @@ fn scanned_source(
         excluded_targets: Vec::new(),
         value_dependencies: Vec::new(),
         evaluated_imports: Vec::new(),
+        loaded_imports: Vec::new(),
         excluded_imports: Vec::new(),
         unresolved_packages: Vec::new(),
         typed_version,
@@ -406,6 +413,7 @@ impl DependencyCollector {
         let mut excluded_targets = Vec::new();
         let mut value_dependencies = Vec::new();
         let mut evaluated_imports = Vec::new();
+        let mut loaded_imports = Vec::new();
         let mut excluded_imports = Vec::new();
         let mut unresolved_packages = Vec::new();
         for import in &source.imports {
@@ -422,7 +430,12 @@ impl DependencyCollector {
             }
             if !import.type_only {
                 value_dependencies.extend(included.iter().cloned());
-                evaluated_imports.extend(included.first().cloned());
+                let evaluated = if import.on_demand {
+                    &mut loaded_imports
+                } else {
+                    &mut evaluated_imports
+                };
+                evaluated.extend(included.first().cloned());
             }
             if let Some(target) = included.first() {
                 resolved_imports.push(ResolvedImport {
@@ -449,6 +462,7 @@ impl DependencyCollector {
         source.excluded_targets = excluded_targets;
         source.value_dependencies = value_dependencies;
         source.evaluated_imports = evaluated_imports;
+        source.loaded_imports = loaded_imports;
         source.excluded_imports = excluded_imports;
         source.unresolved_packages = unresolved_packages;
         self.sources.push(source);
@@ -551,6 +565,7 @@ impl DependencyCollector {
             names: import.names.clone(),
             python_relative_level: None,
             type_only: false,
+            on_demand: false,
         };
         let canonical_entry = entry.canonicalize()?;
         if let Some(mut targets) =
@@ -586,6 +601,7 @@ impl DependencyCollector {
             names: import.names.clone(),
             python_relative_level: None,
             type_only: false,
+            on_demand: false,
         };
         let canonical_entry = entry.canonicalize()?;
         if let Some(mut targets) =
@@ -982,6 +998,7 @@ fn scan_typescript_imports(source: &str, declaration: bool) -> Vec<ManifestImpor
             names: request.names,
             python_relative_level: None,
             type_only: request.type_only,
+            on_demand: request.on_demand,
         })
         .collect()
 }

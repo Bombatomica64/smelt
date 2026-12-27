@@ -5,6 +5,7 @@ use super::*;
 use crate::crate_builder::{FreeFunctionHome, emit_root};
 use crate::emitter::plan::RepresentationPlan;
 use crate::runtime_demand::{GenericsCarrier, RuntimeDemand};
+use crate::startup::Startup;
 use crate::{SettledProgram, emit_source, measure_typedness};
 
 /// See [`an_emission_retried_with_the_carrier_keeps_the_plan`].
@@ -69,7 +70,7 @@ fn an_emission_retried_with_the_carrier_keeps_the_plan() {
     let Ok(root) = emit_root(
         &program,
         GeneratedAllocator::System,
-        Vec::new(),
+        Startup::default(),
         |_function, _context| FreeFunctionHome::Root,
     ) else {
         panic!("emission failed");

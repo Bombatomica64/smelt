@@ -81,6 +81,7 @@ mod list_arguments;
 mod list_copies;
 mod list_identity;
 mod live_record_arguments;
+mod loaded_modules;
 mod loops;
 mod method_values;
 mod module_functions;

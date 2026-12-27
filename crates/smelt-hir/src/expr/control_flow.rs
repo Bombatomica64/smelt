@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::FileId;
+
 /// Runtime-backed async operation represented in HIR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AsyncOp {
@@ -78,6 +80,12 @@ pub enum AsyncOp {
     /// because a `Response` whose only use is `.text()` can still be lowered to
     /// it later without changing this op's meaning.
     HttpFetch,
+    /// `import("./m")`: the promise of the operand, which stands for the
+    /// namespace of the module of this file, once the module is evaluated.
+    ImportModule(FileId),
+    /// `require("./m")` after code that runs: evaluate the module of this file
+    /// here. No promise: it throws what the module throws.
+    EvaluateModule(FileId),
 }
 
 impl AsyncOp {

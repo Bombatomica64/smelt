@@ -686,17 +686,10 @@ impl ModuleBuilder<'_> {
             // module.
             Statement::TSImportEqualsDeclaration(import) => Err(SmeltError::unsupported(
                 self.statement_span(statement),
-                match &import.module_reference {
-                    oxc::ast::ast::TSModuleReference::ExternalModuleReference(_) => format!(
-                        "`import {} = require(..)` after code that runs is not lowered yet: move it \
-                         before that code",
-                        self.spelled(import.id.span.start, import.id.span.end, &import.id.name)
-                    ),
-                    _ => format!(
-                        "`import {} = ...` of a namespace another module declares is not lowered yet",
-                        self.spelled(import.id.span.start, import.id.span.end, &import.id.name)
-                    ),
-                },
+                format!(
+                    "`import {} = ...` of a namespace another module declares is not lowered yet",
+                    self.spelled(import.id.span.start, import.id.span.end, &import.id.name)
+                ),
             )),
             _ => Err(SmeltError::unsupported(
                 self.statement_span(statement),
@@ -786,7 +779,6 @@ impl ModuleBuilder<'_> {
             || self.inline_runtime_lifecycle_setup(expression, body, block)?
             || self.is_test_framework_statement(expression)
             || Self::is_vitest_mock_statement(expression)
-            || Self::is_top_level_dynamic_import_await(expression)
         {
             return Ok(());
         }
@@ -998,16 +990,6 @@ impl ModuleBuilder<'_> {
         self.statement_into_block(&while_stmt.body, body, loop_body)?;
         let (update_target, update_value) = self.assignment_parts(assign, body)?;
         Ok(Some((cond, loop_body, update_target, update_value)))
-    }
-
-    /// Return whether this is a top-level `await import("...")` side-effect load.
-    pub(in crate::lowering) fn is_top_level_dynamic_import_await(
-        expression: &Expression<'_>,
-    ) -> bool {
-        let Expression::AwaitExpression(await_expr) = expression else {
-            return false;
-        };
-        matches!(&await_expr.argument, Expression::ImportExpression(_))
     }
 
     /// Lower a statement in the current scope.

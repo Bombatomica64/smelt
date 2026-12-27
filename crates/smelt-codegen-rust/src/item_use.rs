@@ -532,6 +532,7 @@ impl<'mir> ItemUse<'mir> {
             | AsyncOp::Then
             | AsyncOp::Catch
             | AsyncOp::Finally
+            | AsyncOp::ImportModule(_)
             | AsyncOp::WaitFor => Answer::Moves,
             // Hands over a function or a task, and gives a handle of its own.
             AsyncOp::SpawnLocal
@@ -540,6 +541,7 @@ impl<'mir> ItemUse<'mir> {
             | AsyncOp::SetInterval => Answer::Makes,
             AsyncOp::Sleep
             | AsyncOp::ExitDrain
+            | AsyncOp::EvaluateModule(_)
             | AsyncOp::ClearTimeout
             | AsyncOp::ClearInterval
             | AsyncOp::HttpGetText

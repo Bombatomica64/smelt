@@ -944,14 +944,26 @@ fn skips_vitest_mock_dynamic_import_registration() -> Result<(), String> {
 import { vi } from "vitest";
 
 vi.mock(import("./index.ts"), () => ({ add: 1 }));
-
-await import("./test.ts");
 "#),
         &mut ctx,
     )?;
     let _module = module(&ctx, module_id)?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     ensure_no_exprs!(&ctx, Closure, ClosureCall, Await);
+    Ok(())
+}
+
+/// A module the crate does not have cannot be evaluated: the build says so
+/// instead of leaving the statement out.
+#[test]
+fn rejects_an_import_call_of_a_module_outside_the_crate() -> Result<(), String> {
+    let errors = lowering_errors(ts!(r#"await import("./missing.ts");"#), &mut HirCtx::new())?;
+    ensure!(
+        errors
+            .iter()
+            .any(|error| error.message.contains("a module outside the crate")),
+        "{errors:?}"
+    );
     Ok(())
 }
 

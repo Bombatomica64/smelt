@@ -1,0 +1,96 @@
+-- When a read through the namespace of a module that code asks for finds what the module assigns. The
+-- promise of `import("./m")` gives the namespace once `m` is evaluated; an import of the namespace itself
+-- has it from the start, while `m` may still run. `takes_namespace` in module_graph.rs asks whether there
+-- is such an import, and `with_loaded` in absent_reads.rs counts what `m` assigns where there is none.
+--
+-- That evaluating `m` assigns the bindings it is credited with is the walk of its body, not this model.
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+pub data Step : Type 0 where
+  assigns : ℕ → Step  -- some code assigns a binding
+  finishes : Step     -- the module is evaluated
+  gives : Step        -- the promise gives the namespace
+  imports : Step      -- an import has the namespace
+
+-- the bindings assigned so far
+abbrev pub Assigned : Type 0
+Assigned = ℕ → Bool
+
+unfoldable pub add : Assigned → ℕ → Assigned
+add a b k = eqb b k || a k
+
+unfoldable pub all_of : Assigned → List ℕ → Bool
+all_of a [] = true
+all_of a (b ∷ bs) = a b && all_of a bs
+
+-- a run from what is assigned, whether the module is evaluated and whether code has its namespace
+pub data Run (needs : List ℕ) : List Step → Assigned → Bool → Bool → Assigned → Bool → Bool → Type 0 where
+  stop : {a : Assigned} {d h : Bool} → Run needs [] a d h a d h
+  assigned : {rest : List Step} {a c : Assigned} {d h e i : Bool} {b : ℕ}
+      → Run needs rest (add a b) d h c e i → Run needs (assigns b ∷ rest) a d h c e i
+  finished : {rest : List Step} {a c : Assigned} {d h e i : Bool}
+      → all_of a needs ≡ true → Run needs rest a true h c e i → Run needs (finishes ∷ rest) a d h c e i
+  given : {rest : List Step} {a c : Assigned} {h e i : Bool}
+      → Run needs rest a true true c e i → Run needs (gives ∷ rest) a true h c e i
+  imported : {rest : List Step} {a c : Assigned} {d h e i : Bool}
+      → Run needs rest a d true c e i → Run needs (imports ∷ rest) a d h c e i
+
+-- the answer: nothing imports the namespace
+unfoldable pub promised : List Step → Bool
+promised [] = true
+promised (assigns b ∷ rest) = promised rest
+promised (finishes ∷ rest) = promised rest
+promised (gives ∷ rest) = promised rest
+promised (imports ∷ rest) = false
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true b e = (refl, e)
+both false b e = absurd (grind_qf e)
+
+pair : (a b : Bool) → a ≡ true → b ≡ true → (a && b) ≡ true
+pair true b e f = f
+pair false b e f = absurd (grind_qf e)
+
+wider : (x y : Bool) → y ≡ true → (x || y) ≡ true
+wider true y e = refl
+wider false y e = e
+
+-- what is assigned stays so
+grows : (a : Assigned) (b : ℕ) (needs : List ℕ) → all_of a needs ≡ true → all_of (add a b) needs ≡ true
+unfolding all_of add
+grows a b [] e = refl
+grows a b (n ∷ ns) e =
+    let q = both (a n) (all_of a ns) e in
+    pair (add a b n) (all_of (add a b) ns) (wider (eqb b n) (a n) q.0) (grows a b ns q.1)
+
+-- code that has the namespace, which nothing imports, finds everything the module assigns
+kept : (needs : List ℕ) (steps : List Step) (a c : Assigned) (d h e i : Bool)
+    → promised steps ≡ true
+    → (d ≡ true → all_of a needs ≡ true) → (h ≡ true → all_of a needs ≡ true)
+    → Run needs steps a d h c e i → i ≡ true → all_of c needs ≡ true
+unfolding promised
+kept needs [] a c d h e i p f g stop t = g t
+kept needs (assigns b ∷ rest) a c d h e i p f g (assigned r) t =
+    kept needs rest (add a b) c d h e i p (λ x. grows a b needs (f x)) (λ x. grows a b needs (g x)) r t
+kept needs (finishes ∷ rest) a c d h e i p f g (finished q r) t =
+    kept needs rest a c true h e i p (λ x. q) g r t
+kept needs (gives ∷ rest) a c d h e i p f g (given r) t =
+    kept needs rest a c true true e i p f f r t
+kept needs (imports ∷ rest) a c d h e i p f g (imported r) t = absurd (grind_qf p)
+
+pub promised_sound : (needs : List ℕ) (steps : List Step) (c : Assigned) (e : Bool)
+    → promised steps ≡ true → Run needs steps (λ k. false) false false c e true → all_of c needs ≡ true
+promised_sound needs steps c e p r =
+    kept needs steps (λ k. false) c false false e true p
+      (λ x. absurd (grind_qf x)) (λ x. absurd (grind_qf x)) r refl
+
+-- one import is enough for code to have it before anything is assigned, so the answer is no there
+pub imported_early : (b : ℕ)
+    → Run (b ∷ []) (imports ∷ []) (λ k. false) false false (λ k. false) false true
+      × (all_of (λ k. false) (b ∷ []) ≡ false)
+unfolding all_of
+imported_early b = (imported stop, refl)

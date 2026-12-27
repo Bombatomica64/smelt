@@ -290,6 +290,15 @@ impl Crate {
     /// Python is excluded on purpose: a coroutine nobody awaits never runs
     /// there, so a drain at exit would run code Python itself never runs.
     pub fn drain_promises_at_exit(&mut self) {
+        for index in 0..self.modules.len() {
+            if self
+                .modules
+                .get(index)
+                .is_some_and(|module| module.run_order.is_none() && module.on_demand.is_some())
+            {
+                self.remove_exit_drain(index);
+            }
+        }
         let Some(last) = self
             .modules
             .iter()
@@ -358,24 +367,33 @@ impl Crate {
     /// its end like any other, and its callbacks run after the entry's body. A
     /// body that awaits on its own keeps its suspension, and stays async.
     fn drain_once_at_exit(&mut self, last: usize) {
-        for (index, module) in self.modules.iter_mut().enumerate() {
-            if index == last
-                || !module.is_async
-                || module.run_order.is_none()
-                || module.source.language != Language::TypeScript
+        for index in 0..self.modules.len() {
+            if index != last
+                && self
+                    .modules
+                    .get(index)
+                    .is_some_and(|module| module.run_order.is_some())
             {
-                continue;
+                self.remove_exit_drain(index);
             }
-            let Some(body) = module
-                .body
-                .and_then(|id| usize::try_from(id.0).ok())
-                .and_then(|id| self.bodies.get_mut(id))
-            else {
-                continue;
-            };
-            if body.remove_exit_drain() {
-                module.is_async = false;
-            }
+        }
+    }
+
+    /// Takes the exit drain out of the body of the module at `index`, whose
+    /// end is not the program's.
+    fn remove_exit_drain(&mut self, index: usize) {
+        let Some(module) = self.modules.get_mut(index) else {
+            return;
+        };
+        if !module.is_async || module.source.language != Language::TypeScript {
+            return;
+        }
+        let body = module
+            .body
+            .and_then(|id| usize::try_from(id.0).ok())
+            .and_then(|id| self.bodies.get_mut(id));
+        if body.is_some_and(Body::remove_exit_drain) {
+            module.is_async = false;
         }
     }
 }
@@ -420,6 +438,14 @@ pub struct Module {
     /// in that order from `main`.
     #[serde(default)]
     pub run_order: Option<u32>,
+    /// The files of the modules this one imports, in source order, when code can
+    /// ask for this module while the program runs (`import("./m")`), directly
+    /// or through one that imports it. `None` when only start-up evaluates it.
+    ///
+    /// Such a module is evaluated once, by whoever asks first, start-up
+    /// included ([`crate::AsyncOp::ImportModule`]).
+    #[serde(default)]
+    pub on_demand: Option<Vec<FileId>>,
 }
 
 impl Module {
@@ -432,6 +458,7 @@ impl Module {
             source,
             is_async: false,
             run_order: None,
+            on_demand: None,
             imports: Vec::new(),
             items: Vec::new(),
             reexports: Vec::new(),

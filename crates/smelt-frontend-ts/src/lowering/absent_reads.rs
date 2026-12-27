@@ -72,6 +72,18 @@
 //!    one nothing calls or names runs, if ever, then too: both are walked with
 //!    the set at the end of the run.
 //!
+//! 6. **Modules evaluated on demand.** `import("./m")` evaluates `m` and what
+//!    it imports some time after the expression runs, and an
+//!    `import m = require("./m")` after code that runs evaluates them there.
+//!    The set only grows, so each of their bodies is walked with the set at
+//!    that expression and what the bodies before it assign. A module that asks
+//!    for `m`, directly or through others, may still be running then: what its
+//!    body assigns is not counted. What evaluating `m` assigns whatever ran
+//!    before is assigned after an `await import("./m")`, and wherever code reads
+//!    through the namespace the promise gives, since it gives it once `m` is
+//!    evaluated. The second holds only when nothing imports the namespace
+//!    itself: such an import has it at once.
+//!
 //! What is not modeled is treated conservatively: a construct this module does
 //! not follow is walked for its reads and the functions it names, but credits
 //! no assignment, so a read can only lose its proof, never gain one.
@@ -83,8 +95,8 @@ use oxc::ast::ast::{
     AssignmentOperator, AssignmentTarget, BinaryExpression, BinaryOperator, BindingPattern,
     CallExpression, Class, ClassElement, Declaration, Expression, ForStatementInit,
     ForStatementLeft, FormalParameters, Function, FunctionBody, IdentifierReference,
-    LogicalOperator, ObjectPropertyKind, Program, PropertyKey, PropertyKind,
-    SimpleAssignmentTarget, Statement, StaticMemberExpression, UnaryOperator,
+    ImportExpression, LogicalOperator, ObjectPropertyKind, Program, PropertyKey, PropertyKind,
+    SimpleAssignmentTarget, Statement, StaticMemberExpression, StringLiteral, UnaryOperator,
     VariableDeclarationKind,
 };
 use oxc::ast_visit::{Visit, walk};
@@ -197,6 +209,16 @@ pub(super) struct ProgramRun {
     pub(super) order: Vec<ModuleKey>,
 }
 
+/// A module code asks for while the program runs (proof 6).
+pub(super) struct LoadedModule {
+    /// The modules evaluating it evaluates, in order, its own last.
+    pub(super) order: Vec<ModuleKey>,
+    /// The modules that may not have finished when it is evaluated.
+    pub(super) running: Vec<ModuleKey>,
+    /// Whether evaluating it can run one that asks for it.
+    pub(super) cyclic: bool,
+}
+
 /// Analyze the program `modules` over each of its `runs`, linked by `graph`:
 /// the proofs of each module. A read is proven when every run that reaches it
 /// finds it assigned (see the module docs).
@@ -204,6 +226,7 @@ pub(super) fn program_proofs(
     graph: &ModuleGraph,
     modules: &[ProgramModule<'_>],
     runs: &[ProgramRun],
+    loaded: &[LoadedModule],
 ) -> HashMap<ModuleKey, AssignmentProofs> {
     let (scopings, nodes): (Vec<Scoping>, Vec<AstNodes<'_>>) = modules
         .iter()
@@ -237,6 +260,7 @@ pub(super) fn program_proofs(
     if let Some(mut walker) = Walker::new(graph, modules, &scopings, &nodes)
         && !walker.candidates.is_empty()
     {
+        walker.record_loaded(loaded);
         for run in runs {
             let order: Vec<usize> = run
                 .order
@@ -292,7 +316,7 @@ pub(in crate::lowering) fn module_proofs(program: &Program<'_>, source: &str) ->
         roots: vec![key.clone()],
         order: vec![key.clone()],
     };
-    program_proofs(&ModuleGraph::default(), &modules, &[run])
+    program_proofs(&ModuleGraph::default(), &modules, &[run], &[])
         .remove(&key)
         .unwrap_or_default()
 }
@@ -579,6 +603,24 @@ struct Walker<'a, 's> {
     unproven: HashMap<(usize, u32), Unproven>,
     /// The reads reached so far in this run, by module and start.
     reached: HashSet<(usize, u32)>,
+    /// The modules code asks for, by position (proof 6).
+    loaded: HashMap<usize, Loaded>,
+    /// The sets each was evaluated with, in this run.
+    loaded_with: HashMap<usize, Vec<Assigned>>,
+}
+
+/// What evaluating a module code asks for does (proof 6).
+#[derive(Clone, Default)]
+struct Loaded {
+    /// The modules it evaluates, in order, and whether what each assigns
+    /// counts: not of one that may not have finished.
+    order: Vec<(usize, bool)>,
+    /// Whether it may be running already where code asks for it.
+    cyclic: bool,
+    /// What evaluating it assigns, whatever ran before.
+    assigns: Assigned,
+    /// Whether code can have its namespace only from the promise.
+    promised: bool,
 }
 
 impl<'a, 's> Walker<'a, 's> {
@@ -623,6 +665,8 @@ impl<'a, 's> Walker<'a, 's> {
             context: Unproven::Statement { module: 0, at: 0 },
             unproven: HashMap::new(),
             reached: HashSet::new(),
+            loaded: HashMap::new(),
+            loaded_with: HashMap::new(),
         };
         for (position, module) in modules.iter().enumerate() {
             walker.in_module(position, |walker| walker.declare_module(module.program));
@@ -900,35 +944,15 @@ impl<'a, 's> Walker<'a, 's> {
         order: &[usize],
         roots: &[usize],
     ) -> (HashMap<(usize, u32), Unproven>, HashSet<(usize, u32)>) {
-        self.escaped.clear();
-        self.escaped_inline.clear();
-        self.pending.clear();
-        self.followed.clear();
-        self.declared.clear();
-        self.unproven.clear();
-        self.reached.clear();
+        self.start_run();
         let mut assigned = Assigned::new();
         for &module in order {
-            let Some(program) = self.programs.get(module).copied() else {
-                continue;
-            };
-            let completed = self.in_module(module, |walker| {
-                for statement in &program.body {
-                    walker.context = Unproven::Statement {
-                        module,
-                        at: statement.span().start,
-                    };
-                    match walker.statement(statement, assigned.clone()).normal {
-                        Some(after) => assigned = after,
-                        // A statement that never completes: nothing after it runs.
-                        None => return false,
-                    }
-                    walker.declare_lets(statement);
+            match self.evaluate(module, assigned.clone()) {
+                Ok(after) => assigned = after,
+                Err(before) => {
+                    assigned = before;
+                    break;
                 }
-                true
-            });
-            if !completed {
-                break;
             }
         }
         // Once every module has run, whatever is still to run can (proof 4).
@@ -960,7 +984,15 @@ impl<'a, 's> Walker<'a, 's> {
         }
         // A body nothing in the program reached runs, if ever, once every
         // module has run.
-        let in_run: HashSet<usize> = order.iter().copied().collect();
+        let mut in_run: HashSet<usize> = order.iter().copied().collect();
+        let mut asked_for: Vec<usize> = self.loaded_with.keys().copied().collect();
+        asked_for.sort_unstable();
+        for root in asked_for {
+            if let Some(loaded) = self.loaded.get(&root) {
+                in_run.extend(loaded.order.iter().map(|(asked, _)| *asked));
+                assigned.extend(&loaded.assigns);
+            }
+        }
         let mut uncalled: Vec<(Binding, String)> = self
             .units
             .iter()
@@ -981,6 +1013,143 @@ impl<'a, 's> Walker<'a, 's> {
             std::mem::take(&mut self.unproven),
             std::mem::take(&mut self.reached),
         )
+    }
+
+    /// Forget what the last run found.
+    fn start_run(&mut self) {
+        self.escaped.clear();
+        self.escaped_inline.clear();
+        self.pending.clear();
+        self.followed.clear();
+        self.declared.clear();
+        self.unproven.clear();
+        self.reached.clear();
+        self.loaded_with.clear();
+    }
+
+    /// Walk the body of `module` as run with `assigned`: the set after it, or,
+    /// when a statement never completes, the set before that one.
+    fn evaluate(&mut self, module: usize, mut assigned: Assigned) -> Result<Assigned, Assigned> {
+        let Some(program) = self.programs.get(module).copied() else {
+            return Ok(assigned);
+        };
+        self.in_module(module, |walker| {
+            for statement in &program.body {
+                walker.context = Unproven::Statement {
+                    module,
+                    at: statement.span().start,
+                };
+                match walker.statement(statement, assigned.clone()).normal {
+                    Some(after) => assigned = after,
+                    None => return Err(assigned),
+                }
+                walker.declare_lets(statement);
+            }
+            Ok(assigned)
+        })
+    }
+
+    /// Record the modules code asks for, and what evaluating each assigns when
+    /// nothing is assigned before (proof 6).
+    fn record_loaded(&mut self, loaded: &[LoadedModule]) {
+        let position = |walker: &Self, key: &ModuleKey| walker.keys.get(key).copied();
+        for module in loaded {
+            let Some(root) = module.order.last().and_then(|key| position(self, key)) else {
+                continue;
+            };
+            let order = module
+                .order
+                .iter()
+                .filter_map(|key| Some((position(self, key)?, !module.running.contains(key))))
+                .collect();
+            let record = Loaded {
+                order,
+                cyclic: module.cyclic,
+                assigns: Assigned::new(),
+                promised: module
+                    .order
+                    .last()
+                    .is_some_and(|key| !self.graph.takes_namespace(key)),
+            };
+            self.loaded.insert(root, record);
+        }
+        let mut roots: Vec<usize> = self.loaded.keys().copied().collect();
+        roots.sort_unstable();
+        for root in roots {
+            self.start_run();
+            let assigns = self.load(root, &Assigned::new());
+            if let Some(record) = self.loaded.get_mut(&root) {
+                record.assigns = assigns;
+            }
+        }
+    }
+
+    /// Walk what evaluating `module` on demand runs, with `assigned` (proof 6):
+    /// the set after it.
+    fn load(&mut self, module: usize, assigned: &Assigned) -> Assigned {
+        let mut set = assigned.clone();
+        let seen = self.loaded_with.entry(module).or_default();
+        if seen.iter().any(|earlier| earlier.is_subset(assigned)) {
+            return set;
+        }
+        seen.push(assigned.clone());
+        let order = self.loaded.get(&module).cloned().unwrap_or_default().order;
+        let context = self.context.clone();
+        // The body reads no parameter of a call being followed.
+        let constants = std::mem::take(&mut self.constants);
+        for (evaluated, counts) in order {
+            let after = self.evaluate(evaluated, set.clone());
+            match after {
+                Ok(after) if counts => set = after,
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        self.constants = constants;
+        self.context = context;
+        set
+    }
+
+    /// Walk the module `import` asks for as evaluated with `assigned`.
+    fn load_import(&mut self, import: &ImportExpression<'a>, assigned: &Assigned) -> Option<usize> {
+        match &import.source {
+            Expression::StringLiteral(source) => self.load_specifier(source, assigned),
+            _ => None,
+        }
+    }
+
+    /// Walk the module the current one names by `specifier` as evaluated with
+    /// `assigned`: that module, if code asks for it.
+    fn load_specifier(
+        &mut self,
+        specifier: &StringLiteral<'_>,
+        assigned: &Assigned,
+    ) -> Option<usize> {
+        self.fire(assigned);
+        let importer = self.module_keys.get(self.current)?;
+        let text = super::js_str_text(specifier.value);
+        let key = self.graph.resolve_specifier(importer, &text)?;
+        let module = *self.keys.get(&key)?;
+        if !self.loaded.contains_key(&module) {
+            return None;
+        }
+        self.load(module, assigned);
+        Some(module)
+    }
+
+    /// What a read through `member` finds assigned besides `assigned`: the
+    /// promised namespace of a module is there once the module is evaluated.
+    fn with_loaded(&self, member: &StaticMemberExpression<'_>, assigned: &Assigned) -> Assigned {
+        let mut set = assigned.clone();
+        if let Expression::Identifier(object) = member.object.without_parentheses()
+            && crate::loaded_modules::is_loaded_namespace(&object.name)
+            && let Some(Target::Namespace(module)) = self.target(object)
+            && let Some(loaded) = self.loaded.get(&module)
+            && loaded.promised
+        {
+            set.extend(&loaded.assigns);
+        }
+        set
     }
 
     /// Whether `reference` names the global `name`: it is spelled so and no
@@ -1543,6 +1712,20 @@ impl<'a, 's> Walker<'a, 's> {
                 self.scan(|visitor| visitor.visit_expression(&statement.test), &set);
                 flow
             }
+            // A `require` evaluates its module where it stands, unless that is
+            // running already (proof 6).
+            Statement::TSImportEqualsDeclaration(_) => {
+                let mut after = assigned;
+                let required = crate::commonjs_modules::required(statement);
+                if let Some((_, specifier)) = required
+                    && let Some(module) = self.load_specifier(specifier, &after)
+                    && let Some(loaded) = self.loaded.get(&module)
+                    && !loaded.cyclic
+                {
+                    after.extend(&loaded.assigns);
+                }
+                Flow::normal(after)
+            }
             // Other loops, labels and anything else: walked for reads, credit
             // nothing (a loop body may run zero times). A `return` inside returns with
             // at least the set before it.
@@ -1843,11 +2026,28 @@ impl<'a, 's> Walker<'a, 's> {
                         Some(elements) => self.all_settled(call, elements, assigned),
                         None => self.call(call, assigned, Awaited::Yes),
                     },
+                    // The module is evaluated once the `await` completes.
+                    Expression::ImportExpression(import) => {
+                        let module = self.load_import(import, &assigned);
+                        let loaded = module.and_then(|module| self.loaded.get(&module));
+                        let mut after = assigned;
+                        after.extend(loaded.into_iter().flat_map(|loaded| &loaded.assigns));
+                        after
+                    }
                     _ => self.expression(&inner.argument, assigned),
                 };
                 // Other code runs while the caller waits (proof 4).
                 self.fire(&entry);
                 after
+            }
+            Expression::ImportExpression(import) => {
+                self.load_import(import, &assigned);
+                assigned
+            }
+            Expression::StaticMemberExpression(member) => {
+                let set = self.with_loaded(member, &assigned);
+                self.scan(|visitor| visitor.visit_expression(expression), &set);
+                set
             }
             _ => {
                 let set = assigned;
@@ -2082,7 +2282,10 @@ impl<'a, 's> Walker<'a, 's> {
         }) else {
             return Err(assigned);
         };
-        let mut set = assigned;
+        let mut set = match call.callee.without_parentheses() {
+            Expression::StaticMemberExpression(member) => self.with_loaded(member, &assigned),
+            _ => assigned,
+        };
         let mut constants = HashMap::new();
         let mut spread = false;
         for argument in &call.arguments {
@@ -2605,17 +2808,19 @@ impl<'a> Visit<'a> for Scan<'_, 'a, '_> {
         match self.walker.member_target(member) {
             Some(Target::Binding(binding)) => {
                 let start = member.span.start;
-                self.walker.read_binding(binding, start, &self.assigned);
-                self.walker.name(
-                    binding,
-                    member.property.name.as_str(),
-                    start,
-                    &self.assigned,
-                );
+                let assigned = self.walker.with_loaded(member, &self.assigned);
+                self.walker.read_binding(binding, start, &assigned);
+                self.walker
+                    .name(binding, member.property.name.as_str(), start, &assigned);
             }
             Some(Target::Namespace(_)) => {}
             None => walk::walk_static_member_expression(self, member),
         }
+    }
+
+    fn visit_import_expression(&mut self, import: &ImportExpression<'a>) {
+        let assigned = self.assigned.clone();
+        self.walker.load_import(import, &assigned);
     }
 
     fn visit_return_statement(&mut self, statement: &oxc::ast::ast::ReturnStatement<'a>) {

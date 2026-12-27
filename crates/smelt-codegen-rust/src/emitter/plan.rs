@@ -32,7 +32,7 @@ use crate::EmitError;
 use crate::list_links::{self, SettledLinks};
 use crate::prepared::PreparedProgram;
 use crate::runtime_demand::{self, GenericsCarrier, Need, RuntimeDemand};
-use crate::startup::StartupBody;
+use crate::startup::Startup;
 use crate::stored_shapes::StoredShapes;
 
 /// The final representation decision of one settled program.
@@ -224,7 +224,7 @@ impl PlannedContext {
             program.mir(),
             program.plan(),
             GenericsCarrier::Always,
-            Vec::new(),
+            Startup::default(),
         )
     }
 
@@ -234,7 +234,7 @@ impl PlannedContext {
         mir: &Mir,
         plan: &RepresentationPlan,
         carrier: GenericsCarrier,
-        startup: Vec<StartupBody>,
+        startup: Startup,
     ) -> Result<Self, EmitError> {
         let mut context =
             EmitContext::new_with(mir, carrier, bound_read_needs(plan.erases_bound_reads))?;
@@ -255,6 +255,9 @@ impl PlannedContext {
         context.absences = Rc::clone(&plan.absences);
         if !plan.absences.is_empty() {
             context.demand = context.demand.with_need(Need::Absences);
+        }
+        if startup.has_states() {
+            context.demand = context.demand.with_need(Need::ModuleState);
         }
         context.set_startup(startup);
         Ok(Self(context))

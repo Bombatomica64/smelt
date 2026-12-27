@@ -85,9 +85,13 @@ pub(crate) use self::absent_reads::AssignmentProofs;
     clippy::redundant_pub_crate,
     reason = "the module graph reads them; `pub` here would be an unreachable_pub"
 )]
-pub(crate) use self::{js_text::js_str_text, support::module_export_name};
+pub(crate) use self::{
+    js_text::{js_str_text, static_name_text},
+    support::module_export_name,
+};
 
 use crate::context::ModuleKey;
+use crate::loaded_modules::NamespaceUses;
 use crate::module_graph::{self, ModuleRecord};
 use crate::module_references::ModuleReferences;
 use crate::module_shapes::{self, ModuleShapes};
@@ -539,7 +543,8 @@ pub fn to_hir_with_options(
         )));
     }
     let allocator = Allocator::default();
-    let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
+    let (mut program, shapes) =
+        parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))?;
     container_classes::declare_container_classes(&program, ctx)?;
     // `import X = A.B` reads `A.B` where its references stand, which is
     // what JavaScript's copy reads when `A.B` is a namespace object.
@@ -750,7 +755,8 @@ fn predeclare_due_types(
         return Ok(());
     }
     let allocator = Allocator::default();
-    let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
+    let (mut program, shapes) =
+        parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))?;
     container_classes::declare_container_classes(&program, ctx)?;
     link_module(&mut program, shapes, &allocator, path, ctx, ts_facts);
     // Arrow-valued fields the whole program never writes are methods.
@@ -861,12 +867,14 @@ pub fn predeclare_program_types(
 }
 
 /// Parse the TypeScript module `source` at `path`, its declarations in one shape
-/// ([`module_shapes`]).
+/// ([`module_shapes`]). `loaded` says what it does with the modules it asks for
+/// while it runs.
 fn parse_module<'a>(
     allocator: &'a Allocator,
     source: &'a str,
     file_id: FileId,
     path: &str,
+    loaded: Option<&NamespaceUses>,
 ) -> Result<(Program<'a>, ModuleShapes), Vec<SmeltError>> {
     let source_type = if is_typescript_declaration_path(path) {
         SourceType::d_ts()
@@ -877,6 +885,10 @@ fn parse_module<'a>(
         .with_options(ParseOptions::default())
         .parse();
     if parsed.diagnostics.is_empty() {
+        if let Some(uses) = loaded {
+            crate::loaded_modules::read_exports(&mut parsed.program, uses, allocator);
+        }
+        crate::type_imports::declare(&mut parsed.program, allocator);
         crate::asserted_targets::unwrap(&mut parsed.program, allocator);
         // A declaration file says `export =` of a value the crate does not have.
         let is_value = !parsed.program.source_type.is_typescript_definition()
@@ -925,7 +937,8 @@ pub fn declare_early_bindings(
         return Ok(());
     }
     let allocator = Allocator::default();
-    let (mut program, shapes) = parse_module(&allocator, source, file_id, path)?;
+    let (mut program, shapes) =
+        parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))?;
     link_module(
         &mut program,
         shapes,
@@ -1035,16 +1048,61 @@ pub fn record_module_declarations(source: &str, file_id: FileId, path: &str, ctx
     }
     let declaration_file = is_typescript_declaration_path(path);
     let allocator = Allocator::default();
-    let Ok((program, shapes)) = parse_module(&allocator, source, file_id, path) else {
+    let Ok((program, shapes)) =
+        parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))
+    else {
         return;
     };
     let key = ctx.module_key(path);
+    ctx.module_files.insert(key.clone(), file_id);
     ctx.module_graph.record(
         key,
         ModuleRecord::collect(&program, declaration_file, shapes),
     );
     if !declaration_file {
         symbol_consts::record_unique_symbol_consts(&program, file_id, path, ctx);
+    }
+}
+
+/// Record what each module of `sources` (path, source, file) does with the
+/// namespaces of `loaded`, the paths of the modules some code asks for
+/// (`crate::loaded_modules`).
+///
+/// Every module must be recorded already ([`record_module_declarations`]); one
+/// that uses such a namespace is recorded again, with the import it reads it by.
+pub fn record_loaded_modules(
+    sources: &[(&str, &str, FileId)],
+    loaded: &[&str],
+    ts_facts: Option<&smelt_ts_model::TsTypeFacts>,
+    ctx: &mut HirCtx,
+) {
+    if loaded.is_empty() {
+        return;
+    }
+    let modules = loaded.iter().map(|path| ctx.module_key(path)).collect();
+    let mut table = crate::loaded_modules::LoadedModules::new(modules);
+    for &(path, source, file_id) in sources {
+        let key = ctx.module_key(path);
+        let allocator = Allocator::default();
+        if !is_typescript_declaration_path(path)
+            && !is_generated_declaration_file(path, source)
+            && let Ok((program, _)) = parse_module(&allocator, source, file_id, path, None)
+        {
+            table.read_uses(&program, (&key, path), ts_facts, &ctx.module_graph);
+        }
+    }
+    table.name_imports();
+    ctx.loaded_modules = table;
+    for &(path, source, file_id) in sources {
+        let key = ctx.module_key(path);
+        if ctx.loaded_modules.uses(&key).is_none() {
+            continue;
+        }
+        for (specifier, module) in ctx.loaded_modules.specifiers() {
+            ctx.module_graph
+                .resolve_also(key.clone(), specifier, module.clone());
+        }
+        record_module_declarations(source, file_id, path, ctx);
     }
 }
 
@@ -1056,7 +1114,9 @@ pub fn record_module_references(source: &str, file_id: FileId, path: &str, ctx: 
     }
     let allocator = Allocator::default();
     // A module that does not parse is reported when it lowers.
-    let Ok((program, shapes)) = parse_module(&allocator, source, file_id, path) else {
+    let Ok((program, shapes)) =
+        parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))
+    else {
         return;
     };
     let namespaces = shapes
@@ -1086,6 +1146,20 @@ pub struct ProgramRun<'p> {
     pub public: bool,
 }
 
+/// A module evaluated when code asks for it (`import("./m")`), for
+/// [`analyze_program`] and [`HirCtx::find_early_reads`].
+#[derive(Debug, Clone)]
+pub struct LoadedModule<'p> {
+    /// The paths of the modules evaluating it evaluates, in evaluation order,
+    /// its own last.
+    pub order: Vec<&'p str>,
+    /// The paths of the modules that can be running meanwhile, each after what
+    /// it imports: those that ask for it, directly or through others.
+    pub running: Vec<&'p str>,
+    /// Whether evaluating it can run one that asks for it.
+    pub cyclic: bool,
+}
+
 /// Decide what only the whole program says: which reads of a module `var` or
 /// uninitialized `let` find it assigned, and what importers do with an exported
 /// object literal (`literal_record_uses`).
@@ -1099,6 +1173,7 @@ pub struct ProgramRun<'p> {
 pub fn analyze_program(
     sources: &[(&str, &str, FileId)],
     runs: &[ProgramRun<'_>],
+    loaded: &[LoadedModule<'_>],
     ctx: &mut HirCtx,
 ) {
     let kept: Vec<_> = sources
@@ -1113,7 +1188,8 @@ pub fn analyze_program(
         .iter()
         .zip(&allocators)
         .filter_map(|((path, source, file_id), allocator)| {
-            let (program, _) = parse_module(allocator, source, *file_id, path).ok()?;
+            let (program, _) =
+                parse_module(allocator, source, *file_id, path, ctx.loaded_uses(path)).ok()?;
             Some((*path, *source, program))
         })
         .collect();
@@ -1141,8 +1217,17 @@ pub fn analyze_program(
             order: keys(&run.order),
         })
         .collect();
+    let loaded: Vec<_> = loaded
+        .iter()
+        .map(|module| absent_reads::LoadedModule {
+            order: keys(&module.order),
+            running: keys(&module.running),
+            cyclic: module.cyclic,
+        })
+        .collect();
     ctx.exported_literals = ExportedLiterals::collect(&ctx.module_graph, &modules, &public);
-    ctx.assignment_proofs = absent_reads::program_proofs(&ctx.module_graph, &modules, &runs);
+    ctx.assignment_proofs =
+        absent_reads::program_proofs(&ctx.module_graph, &modules, &runs, &loaded);
 }
 
 /// Scan one TypeScript source for modeled host constructors it reassigns via
@@ -1291,7 +1376,7 @@ pub fn scan_declared_type_names(source: &str, path: &str) -> ScannedTypeNames {
     }
     let allocator = Allocator::default();
     // The spans name no file: only the names are read.
-    let Ok((program, shapes)) = parse_module(&allocator, source, FileId(0), path) else {
+    let Ok((program, shapes)) = parse_module(&allocator, source, FileId(0), path, None) else {
         return ScannedTypeNames::default();
     };
     let record = ModuleRecord::collect(&program, is_typescript_declaration_path(path), shapes);

@@ -78,6 +78,9 @@ pub enum IdentitySlotKey {
     Item(ItemId),
     /// An object namespace of methods, by its first member's function item.
     Namespace(ItemId),
+    /// The namespace object of a module, and whether it is the one `require`
+    /// gives, with `__esModule`.
+    Module(FileId, bool),
 }
 
 /// Static object-constant metadata preserved across TypeScript modules.
@@ -400,6 +403,10 @@ pub struct HirCtx {
     /// What each module imports and exports, and which declaration an import
     /// names. The only answer to that question; see `crate::module_graph`.
     pub module_graph: crate::ModuleGraph,
+    /// The modules code asks for while it runs; see `crate::loaded_modules`.
+    pub(crate) loaded_modules: crate::loaded_modules::LoadedModules,
+    /// The file of each TypeScript module of the crate.
+    pub(crate) module_files: HashMap<ModuleKey, FileId>,
     /// The item of each exported binding of the modules lowered so far, by
     /// declaring module and declared name. A type alias, and a function an
     /// import cycle reads early, is here from predeclaration on.
@@ -859,14 +866,35 @@ impl HirCtx {
     /// and what each reads
     /// ([`record_module_references`](crate::record_module_references)), and
     /// the bindings one module assigns that another declares.
-    pub fn find_early_reads<'a>(&mut self, paths: impl IntoIterator<Item = &'a str>) {
-        let order = paths
-            .into_iter()
-            .map(|path| self.module_key(path))
-            .collect::<Vec<_>>();
-        self.early_reads = self
-            .module_graph
-            .early_reads(&order, &self.module_references);
+    ///
+    /// Evaluating a module of `loaded` is an order of its own: the modules that
+    /// asked for it may not have finished.
+    pub fn find_early_reads<'a>(
+        &mut self,
+        paths: impl IntoIterator<Item = &'a str>,
+        loaded: &[crate::LoadedModule<'_>],
+    ) {
+        let mut keys = |order: &[&str]| -> Vec<ModuleKey> {
+            order.iter().map(|path| self.module_key(path)).collect()
+        };
+        let mut orders = vec![keys(&paths.into_iter().collect::<Vec<_>>())];
+        for module in loaded {
+            let (order, running) = (keys(&module.order), keys(&module.running));
+            let finished = order.iter().filter(|key| !running.contains(key));
+            orders.push(finished.chain(&running).cloned().collect());
+            // What asks for the module finds it not evaluated until then.
+            let root = order.last().cloned();
+            orders.push(running.iter().cloned().chain(root).collect());
+            orders.push(order);
+        }
+        let mut early = EarlyReads::default();
+        for order in orders {
+            early.add(
+                self.module_graph
+                    .early_reads(&order, &self.module_references),
+            );
+        }
+        self.early_reads = early;
         self.assigned_elsewhere = self
             .module_graph
             .assigned_elsewhere(&self.module_references);
@@ -880,6 +908,8 @@ impl HirCtx {
             type_declarations: crate::type_declarations::TypeDeclarationIndex::default(),
             module_keys: ModuleKeys::default(),
             module_graph: crate::ModuleGraph::default(),
+            loaded_modules: crate::loaded_modules::LoadedModules::default(),
+            module_files: HashMap::new(),
             module_bindings: HashMap::new(),
             early_declarations: HashMap::new(),
             reserved_items: HashMap::new(),
@@ -967,6 +997,11 @@ impl HirCtx {
     /// compile.
     pub fn module_key(&mut self, path: &str) -> ModuleKey {
         self.module_keys.of_path(path).clone()
+    }
+
+    /// What the module at `path` does with the modules it asks for.
+    pub(crate) fn loaded_uses(&self, path: &str) -> Option<&crate::loaded_modules::NamespaceUses> {
+        self.loaded_modules.uses(self.module_keys.0.get(path)?)
     }
 
     /// The item of the declaration `declared`, once its module published it.

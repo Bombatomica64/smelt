@@ -3018,6 +3018,12 @@ impl Respeller<'_, '_> {
             {
                 Some("{}".to_owned())
             }
+            TsTypeKind::Object(TsObjectType {
+                symbol: Some(symbol),
+                ..
+            }) if let Some(module) = self.builder.ctx.loaded_modules.namespace_of(symbol) => {
+                Some(crate::loaded_modules::stand_in_name(module))
+            }
             TsTypeKind::Object(object) => self.callable(object, depth).or_else(|| {
                 self.records
                     .get()

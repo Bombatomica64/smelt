@@ -380,7 +380,7 @@ pub(crate) struct EmitContext {
     /// (`this_frame`).
     this_channel: smelt_mir::this_channel::ThisChannelPlan,
     /// The module bodies `main` runs at start, in order (`crate::startup`).
-    startup: Vec<crate::startup::StartupBody>,
+    startup: crate::startup::Startup,
     /// The generated traits of class- and interface-bounded type parameters
     /// (see [`crate::bound_traits`]).
     pub(crate) bound_traits: crate::bound_traits::BoundTraitPlan,
@@ -825,7 +825,7 @@ impl EmitContext {
             demand,
             this_channel: smelt_mir::this_channel::ThisChannelPlan::new(mir),
             minted: render_state::MintedItems::default(),
-            startup: Vec::new(),
+            startup: crate::startup::Startup::default(),
         };
         if live_view::holds_live_dicts(mir, &context) {
             context.demand = context.demand.with_need(Need::LiveDicts);
@@ -834,12 +834,12 @@ impl EmitContext {
     }
 
     /// The module bodies `main` runs at start, in order (`crate::startup`).
-    pub(crate) fn startup(&self) -> &[crate::startup::StartupBody] {
+    pub(crate) const fn startup(&self) -> &crate::startup::Startup {
         &self.startup
     }
 
     /// Set the module bodies `main` runs at start.
-    pub(crate) fn set_startup(&mut self, startup: Vec<crate::startup::StartupBody>) {
+    pub(crate) fn set_startup(&mut self, startup: crate::startup::Startup) {
         self.startup = startup;
     }
 
