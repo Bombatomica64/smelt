@@ -217,7 +217,7 @@ DEFECTS = {
  # a class is not known by its name inside itself
  'ug-class': ('crates/smelt-frontend-ts/src/lowering/resolve.rs', 'Some(ClassState::Lowered(_) | ClassState::Declared)', 'Some(ClassState::Lowered(_))'),
  # assign as a value takes the sources as one
- 'ug-assign': (SV, 'sources: vec![source],\n                merge', 'sources: vec![sources],\n                merge'),
+ 'ug-assign': (SV, 'sources: vec![source],\n                merge', 'sources: { let _ = source; vec![sources] },\n                merge'),
 }
 path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
