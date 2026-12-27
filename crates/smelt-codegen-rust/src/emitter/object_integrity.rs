@@ -283,7 +283,9 @@ impl FunctionEmitter<'_> {
             PropertyChange::Fill => format!("Fill({numbers})"),
             PropertyChange::CopyWithin => format!("CopyWithin({numbers})"),
             PropertyChange::Resize => format!("Resize({numbers})"),
-            _ => return Err(EmitError::new("a list has no such change")),
+            PropertyChange::Define | PropertyChange::Redefine | _ => {
+                return Err(EmitError::new("a list has no such change"));
+            }
         };
         Ok(format!("SmeltListChange::{named}"))
     }
