@@ -21,4 +21,6 @@ const instance: any = new Even(), its: Tagged = instance.constructor; its.v = 6;
 interface Inner { n: number } interface Outer { v: number; inner?: Inner }
 class Keeper { static v = 1; } const kept: any = Keeper, outer: Outer = kept, inner: Inner = { n: 1 };
 outer.inner = inner; outer.inner.n = 5; console.log(inner.n, outer.inner === inner, kept.inner.n);
+interface Marked { v: number; mark?: string } class Loose { static v = 1; }
+const loose: any = Loose, marked: Marked = loose; marked.mark = "x"; delete marked.mark; console.log("mark" in loose, "mark" in Loose, marked.mark);
 export {};
