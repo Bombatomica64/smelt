@@ -229,8 +229,21 @@ pub(crate) struct InspectedContents {
 pub(crate) struct InspectedSubclass {
     /// The subclass's Rust type name.
     pub rust_name: String,
+    /// Its type arguments.
+    pub params: SubclassParams,
+}
+
+/// The type arguments of a subclass that a base class's handle can hold.
+pub(crate) enum SubclassParams {
     /// The parameters of the base each of its own is, by position.
-    pub params: Vec<usize>,
+    OfBase(Vec<usize>),
+    /// Types that the program names.
+    Given {
+        /// Their list, as `<A, B>`.
+        args: String,
+        /// The function that draws a value of each.
+        inspectors: Vec<String>,
+    },
 }
 
 impl InspectedInstance {
@@ -274,25 +287,28 @@ impl InspectedInstance {
             "        let smelt_instance_any = ::std::rc::Rc::clone(&self.0).smelt_any();\n"
                 .to_owned();
         for InspectedSubclass { rust_name, params } in &self.subclasses {
-            let names = params
-                .iter()
-                .filter_map(|index| generics?.listed.get(*index).map(String::as_str))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let (args, draw) = if params.is_empty() {
-                (
-                    names,
-                    format!("{INSPECT_TRAIT}::smelt_inspect(&smelt_instance, ctx, depth)"),
-                )
+            let (args, inspectors) = match params {
+                SubclassParams::OfBase(positions) => {
+                    let names = positions
+                        .iter()
+                        .filter_map(|index| generics?.listed.get(*index).map(String::as_str))
+                        .collect::<Vec<_>>();
+                    let args = if names.is_empty() {
+                        String::new()
+                    } else {
+                        format!("<{}>", names.join(", "))
+                    };
+                    let inspectors = positions.iter().map(|index| param_inspector_name(*index));
+                    (args, inspectors.collect::<Vec<_>>())
+                }
+                SubclassParams::Given { args, inspectors } => (args.clone(), inspectors.clone()),
+            };
+            let draw = if inspectors.is_empty() {
+                format!("{INSPECT_TRAIT}::smelt_inspect(&smelt_instance, ctx, depth)")
             } else {
-                let inspectors = params
-                    .iter()
-                    .map(|index| param_inspector_name(*index))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                (
-                    format!("<{names}>"),
-                    format!("smelt_instance.{INSPECT_WITH_METHOD}(ctx, depth, {inspectors})"),
+                format!(
+                    "smelt_instance.{INSPECT_WITH_METHOD}(ctx, depth, {})",
+                    inspectors.join(", ")
                 )
             };
             text.push_str(&format!(

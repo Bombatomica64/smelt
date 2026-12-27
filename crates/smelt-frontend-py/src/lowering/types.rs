@@ -214,12 +214,23 @@ impl ModuleBuilder<'_> {
     /// and is dropped, so the source annotation (or the explicit-annotation
     /// requirement) decides instead of a guess.
     fn resolved_spelling_to_hir(&mut self, spelling: &str) -> Option<TypeId> {
-        let parsed = ruff_python_parser::parse_expression(spelling).ok()?;
+        let written = with_parameter_lists_written(spelling);
+        let parsed = ruff_python_parser::parse_expression(written.as_deref().unwrap_or(spelling)).ok()?;
         let expr = parsed.syntax().body.as_ref();
         if self.mentions_nested_class_short_name(expr) || self.mentions_builtin_iterator_class(expr) {
             return None;
         }
-        self.annotation_to_hir(expr).ok()
+        let mut spelled = expr.clone();
+        if !self.tuple_classes.is_empty() {
+            let grouping = TupleClasses { classes: &self.tuple_classes, aliases: &self.tuple_aliases, param: None };
+            ruff_python_ast::visitor::transformer::Transformer::visit_expr(&grouping, &mut spelled);
+        }
+        if !self.spec_classes.is_empty() {
+            let classes = self.spec_classes.keys().cloned().collect();
+            let packing = SpecClasses { classes: &classes, spec: None, packed: HashSet::new() };
+            ruff_python_ast::visitor::transformer::Transformer::visit_expr(&packing, &mut spelled);
+        }
+        self.annotation_to_hir(&spelled).ok()
     }
 
     /// Whether a `ty` type spelling names one of the builtin iterator classes
@@ -515,6 +526,7 @@ impl ModuleBuilder<'_> {
                     self.collect_alias_params(element, params);
                 }
             }
+            Expr::Starred(starred) => self.collect_alias_params(&starred.value, params),
             // A quoted annotation names what its text does.
             Expr::StringLiteral(text) => {
                 if let Ok(parsed) = ruff_python_parser::parse_expression(text.value.to_str()) {
@@ -879,4 +891,120 @@ fn is_float_like(ty: &Type) -> bool {
 fn relocated_annotation(mut expr: Expr, range: TextRange) -> Expr {
     ruff_python_ast::relocate::relocate_expr(&mut expr, range);
     expr
+}
+
+/// `spelling` with each parameter list that `ty` spells for a `ParamSpec`
+/// (`Counted[(a: int, /, b: str = "x"), bool]`) as the list an annotation
+/// writes. `None` when it has none, or one that a list cannot say.
+fn with_parameter_lists_written(spelling: &str) -> Option<String> {
+    let mut written = String::with_capacity(spelling.len());
+    let mut rest = spelling;
+    let mut is_changed = false;
+    while let Some((before, after)) = rest.split_once('(') {
+        let end = closing_bracket(after)?;
+        let (listed, remaining) = (after.get(..end)?, after.get(end..)?.strip_prefix(')')?);
+        // `(int, /) -> str` is a callable, and `(A | B)` a group.
+        let is_argument = before.trim_end().ends_with(['[', ',']) && !remaining.trim_start().starts_with("->");
+        if !is_argument {
+            return None;
+        }
+        let params = split_at_commas(listed).into_iter().filter(|param| *param != "/").map(written_parameter).collect::<Option<Vec<_>>>()?;
+        written.push_str(before);
+        written.push('[');
+        written.push_str(&params.join(", "));
+        written.push(']');
+        rest = remaining;
+        is_changed = true;
+    }
+    written.push_str(rest);
+    is_changed.then_some(written)
+}
+
+/// `spelling` with each `(int, /) -> str`, as `ty` spells a `Callable[[int], str]`,
+/// written as one. `None` for a function whose parameters have names, as a call
+/// of it may pass one by name, which no annotation says.
+fn with_callables_written(spelling: &str) -> Option<String> {
+    if !spelling.contains("->") {
+        return Some(spelling.to_owned());
+    }
+    let group = spelling.strip_prefix('(').and_then(|after| {
+        let end = closing_bracket(after)?;
+        Some((after.get(..end)?, after.get(end..)?.strip_prefix(')')?))
+    });
+    match group {
+        Some((inside, "")) => with_callables_written(inside),
+        Some((inside, rest)) if rest.starts_with(" -> ") => {
+            let mut takes = split_at_commas(inside);
+            if takes.pop_if(|last| *last == "/").is_none() && !takes.is_empty() {
+                return None;
+            }
+            let params = takes.into_iter().map(with_callables_written).collect::<Option<Vec<_>>>()?;
+            let returned = with_callables_written(rest.strip_prefix(" -> ")?)?;
+            Some(format!("{SYNTHESIZED_CALLABLE}[[{}], {returned}]", params.join(", ")))
+        }
+        _ => {
+            let arms = split_outside_brackets(spelling, '|');
+            let written = (arms.len() > 1).then(|| arms.into_iter().map(with_callables_written).collect::<Option<Vec<_>>>())??;
+            Some(written.join(" | "))
+        }
+    }
+}
+
+/// The names in the parameter list among the type arguments of `spelling`, an
+/// instance generic over a `ParamSpec`. `None` when one has no name.
+fn spelled_parameter_names(spelling: &str) -> Option<Vec<String>> {
+    let (_, after) = spelling.split_once('[')?;
+    let arguments = split_at_commas(after.get(..closing_bracket(after)?)?);
+    let listed = arguments.iter().find_map(|argument| argument.strip_prefix('(')?.strip_suffix(')'))?;
+    let params = split_at_commas(listed);
+    let is_plain = params.iter().all(|param| !param.starts_with('*') && *param != "/");
+    let names = params.iter().map(|param| Some(param.split_once(": ")?.0.to_owned())).collect::<Option<Vec<_>>>();
+    names.filter(|_| is_plain)
+}
+
+/// The type of the parameter that `ty` spells as `param`. `None` for one
+/// passed by name only, and for `*args` and `**kwargs`.
+fn written_parameter(param: &str) -> Option<String> {
+    if param.starts_with('*') {
+        return None;
+    }
+    let named = param.split_once(": ").filter(|(name, _)| name.chars().all(|letter| letter == '_' || letter.is_alphanumeric()));
+    let typed = named.map_or(param, |(_, ty)| ty);
+    if typed.contains('(') {
+        return None;
+    }
+    Some(typed.split_once(" = ").map_or_else(|| typed.to_owned(), |(ty, _)| format!("{SYNTHESIZED_OMITTABLE}[{ty}]")))
+}
+
+/// Where the bracket that `text` starts inside of closes.
+fn closing_bracket(text: &str) -> Option<usize> {
+    let mut depth = 0_u32;
+    for (index, letter) in text.char_indices() {
+        match letter {
+            '(' | '[' => depth = depth.saturating_add(1),
+            ')' | ']' if depth == 0 => return Some(index),
+            ')' | ']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The parts of `text` between its commas, those inside brackets aside.
+fn split_at_commas(text: &str) -> Vec<&str> {
+    split_outside_brackets(text, ',')
+}
+
+/// The parts of `text` between each `separator` that is not inside brackets.
+fn split_outside_brackets(text: &str, separator: char) -> Vec<&str> {
+    let mut depth = 0_i32;
+    let parts = text.split(|letter| {
+        match letter {
+            '(' | '[' => depth = depth.saturating_add(1),
+            ')' | ']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        letter == separator && depth == 0_i32
+    });
+    parts.map(str::trim).filter(|part| !part.is_empty()).collect()
 }

@@ -18,6 +18,15 @@
 // parameter names, is always the type of the call: the function's body uses
 // what only the concrete type has.
 
+/// Whether `expr` is `[]` or `{}`, whose items are of any type.
+fn is_empty_display(expr: &Expr) -> bool {
+    match expr {
+        Expr::List(list) => list.elts.is_empty(),
+        Expr::Dict(dict) => dict.items.is_empty(),
+        _ => false,
+    }
+}
+
 /// The container an abstract collection annotation stands for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AbstractCollection {
@@ -409,13 +418,14 @@ impl ModuleBuilder<'_> {
     /// The type parameters of `function` that are always the type of the call:
     /// those with a bound or constraints, and those a `type[T]` names.
     fn fixed_type_params(&self, function: &StmtFunctionDef) -> Vec<(String, TypeParamFacts)> {
+        let is_concrete = self.concrete_forms.contains(function.name.as_str());
         let names = self.function_type_param_names(function);
         let facts = self.type_param_facts(&names, function.type_params.as_deref());
         let classes = function.parameters.iter().filter_map(|param| param.annotation()).filter(|annotation| is_class_annotation(annotation)).collect::<Vec<_>>();
         names
             .into_iter()
             .zip(facts)
-            .filter(|(name, known)| known.bound.is_some() || !known.constraints.is_empty() || classes.iter().any(|annotation| mentions_one_of(annotation, [name.as_str()])))
+            .filter(|(name, known)| is_concrete || known.bound.is_some() || !known.constraints.is_empty() || classes.iter().any(|annotation| mentions_one_of(annotation, [name.as_str()])))
             .collect()
     }
 
@@ -546,22 +556,44 @@ impl ModuleBuilder<'_> {
         result
     }
 
-    /// Record that a `type[T]` parameter is given a class by name: the copy
-    /// names the class itself.
-    fn solve_class(&mut self, argument: &GivenArgument, function: &StmtFunctionDef, (solution, evidence): (&mut CallSolution, &mut Instantiation)) {
-        let (Expr::Name(class), Expr::Subscript(annotation)) = (&argument.value, &argument.annotation) else {
-            return;
+    /// The name of the class that `value` is, `Item` or `lib.Item`. A class only
+    /// its module names is known here by both names together.
+    fn class_argument(&mut self, value: &Expr) -> Option<String> {
+        if let Expr::Attribute(member) = value {
+            let name = dotted_name(value)?;
+            let root = name.split_once('.').map_or(name.as_str(), |(root, _)| root);
+            let item = self.module_member_item(member).filter(|_| !self.scope.locals.contains_key(root))?;
+            if !matches!(self.item_ref(item), Item::Class(_)) {
+                return None;
+            }
+            let own = member.attr.as_str();
+            if self.class_named(own) && self.items.get(own) == Some(&item) {
+                return Some(own.to_owned());
+            }
+            self.items.insert(name.clone(), item);
+            return Some(name);
+        }
+        let Expr::Name(class) = value else {
+            return None;
         };
         let name = class.id.as_str();
         let is_builtin = matches!(name, "int" | "str" | "float" | "bool") && !self.program_binds_name(name);
-        let is_class = is_builtin || self.class_named(name);
-        if !is_class || !Self::single_binding_names(&[argument.name.as_str()], &function.body).contains(argument.name.as_str()) {
+        (is_builtin || self.class_named(name)).then(|| name.to_owned())
+    }
+
+    /// Record that a `type[T]` parameter is given a class by name: the copy
+    /// names the class itself.
+    fn solve_class(&mut self, argument: &GivenArgument, function: &StmtFunctionDef, (solution, evidence): (&mut CallSolution, &mut Instantiation)) {
+        let (Some(name), Expr::Subscript(annotation)) = (self.class_argument(&argument.value), &argument.annotation) else {
+            return;
+        };
+        if !Self::single_binding_names(&[argument.name.as_str()], &function.body).contains(argument.name.as_str()) {
             return;
         }
         let Ok(ty) = self.annotation_to_hir(&argument.value) else {
             return;
         };
-        solution.classes.insert(argument.name.clone(), name.to_owned());
+        solution.classes.insert(argument.name.clone(), name);
         if let Expr::Name(param) = annotation.slice.as_ref() {
             let symbol = self.intern_name(param.id.as_str());
             if evidence.params.contains(&symbol) {
@@ -641,9 +673,10 @@ impl ModuleBuilder<'_> {
     }
 
     /// The type `argument` has, which its lowering tells: the call lowers it
-    /// again. `None` for one that has a type only where it goes, as a lambda.
+    /// again. `None` for one that has a type only where it goes, as a lambda
+    /// and an empty list.
     fn argument_type(&mut self, argument: &GivenArgument, body: &mut Body) -> Option<TypeId> {
-        if argument.value.is_lambda_expr() {
+        if argument.value.is_lambda_expr() || is_empty_display(&argument.value) {
             return None;
         }
         let key = (argument.value.range(), self.local_types_in(&argument.value, body));
@@ -763,17 +796,16 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
-        // Another module may still call what this one does not.
-        for (name, error) in self.lowered_per_call.clone() {
-            if self.is_entry && !self.function_instances.keys().any(|(function, _)| *function == name) {
-                self.failed_definitions.insert(name.clone());
-                errors.push(error);
-            }
-            if let Some(item) = self.items.get(&name).copied() {
+        // Another module may still call what this one does not
+        // ([`ProgramClasses::uncalled_definitions`]).
+        let per_call = std::mem::take(&mut self.lowered_per_call);
+        for name in per_call.keys() {
+            if let Some(item) = self.items.get(name).copied() {
                 module.items.retain(|kept| *kept != item);
             }
-            self.drop_body(module, &name);
+            self.drop_body(module, name);
         }
+        self.lowered_per_call = per_call;
     }
 
     /// Whether `expr` names a value of another iterable type than a list: a

@@ -69,6 +69,10 @@ optimization work, define the benchmark and acceptance criteria before changing 
 implementation; accept improvements only while behavioral and type-preservation checks
 still pass.
 
+To find where a program's types are lost, and what a change did to the causes, trace it with
+`typedness-report --erasure-origins` ([erasure-origins.md](erasure-origins.md)); it explains the counts and gates
+nothing.
+
 Report exactly what the evidence establishes and what remains unchecked. Tests cover their
 exercised cases; proofs cover their stated properties under their assumptions. Neither a
 clean audit round nor successful compilation establishes complete correctness. Formal

@@ -67,6 +67,7 @@ use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::int_bools::operand_ty;
 use smelt_mir::{Mir, MirBody, Operand, Place, Rvalue};
 
+use super::field_entry::FieldEntry;
 use super::{EmitContext, EmitError, FunctionEmitter, helper_reservation};
 use crate::rust::RustExpr;
 
@@ -428,46 +429,29 @@ pub(crate) fn erased_value_is(mir: &Mir, value: &str, ty: TypeId) -> Option<Stri
     })
 }
 
-/// A field statement of the snapshot view, with its entry keyed by the
-/// property name's literal instead of an owned copy of it: the live impl's
-/// sinks take `(&'static str, SmeltUnknown)`, so a read allocates no key.
-///
-/// Only the first entry is the field's own. The field's value follows its key,
-/// and a value that is itself a record builds its own `Vec<(String, _)>` of
-/// entries, which may hold a field of the same name (`content.video.content`):
-/// that nested entry keeps its owned key.
-fn static_key_entry(key: &str, statement: &str) -> String {
-    statement.replacen(
-        &format!("smelt_object_entries.push(({key:?}.to_owned(), "),
-        &format!("smelt_object_entries.push(({key:?}, "),
-        1,
-    )
-}
-
 impl FunctionEmitter<'_> {
-    /// The instance `value` of a map-viewed class ([`map_viewed_classes`]), as
-    /// the object a typed dictionary `target` reads and writes. `None` for any
-    /// other source or target.
+    /// Whether `source` is a map-viewed class ([`map_viewed_classes`]) and
+    /// `target` a typed dictionary, which reads and writes its instance.
+    pub(in crate::emitter) fn is_map_viewed(&self, source: TypeId, target: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(source),
+            Some(Type::Class { name, .. }) if self.context.is_map_viewed_class(*name)
+        ) && crate::classify::is_typed_dictionary(self.mir, target)
+    }
+
+    /// The instance `value` of a map-viewed class, as the object a typed
+    /// dictionary reads and writes ([`Self::is_map_viewed`]).
     pub(in crate::emitter) fn map_view_of_instance(
         &self,
         value: &RustExpr,
-        source: TypeId,
-        target: TypeId,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        let viewed = matches!(
-            self.mir.types.get(source),
-            Some(Type::Class { name, .. }) if self.context.is_map_viewed_class(*name)
-        );
-        if !viewed || !crate::classify::is_typed_dictionary(self.mir, target) {
-            return Ok(None);
-        }
-        Ok(Some(RustExpr::atom(self.carrier_format(
+    ) -> Result<RustExpr, EmitError> {
+        Ok(RustExpr::atom(self.carrier_format(
             self.carrier()?,
             format_args!(
                 "{{ let smelt_instance = {instance}; SmeltUnknown::Object(SmeltObject::smelt_live_view(smelt_reference_object_identity(&smelt_instance.0), smelt_instance)) }}",
                 instance = value.cloned_value().delimited()
             ),
-        ))))
+        )))
     }
 
     /// Whether a value of type `source` is a view under the typed dictionary
@@ -573,40 +557,6 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// The field statements of [`Self::record_view_field_statements`] built
-    /// from each field's type alone (`record_field_unknown_expr`), which
-    /// cannot fail: the erasure a reference record's generated
-    /// `IntoSmeltUnknown` impl used before it had a live view.
-    fn type_directed_field_statements(
-        &self,
-        name: Symbol,
-        target: TypeId,
-    ) -> Result<Vec<(String, String)>, EmitError> {
-        self.class_or_interface_fields(name)
-            .iter()
-            .filter(|field| field.visibility.is_own_property())
-            .map(|field| {
-                let key = self.symbol_source_name(field.name)?.to_owned();
-                let value = super::record_coercion::record_field_unknown_expr(
-                    self.mir,
-                    &RustExpr::chain(self.reference_field_read_place(
-                        "smelt_object_value",
-                        target,
-                        field.name,
-                    )?)
-                    .cloned_value(),
-                    field.ty,
-                )
-                .unwrap_or_else(|_| RustExpr::atom("SmeltUnknown::Null"));
-                let statement = format!(
-                    "smelt_object_entries.push(({key:?}.to_owned(), {value}));",
-                    value = value.delimited()
-                );
-                Ok((key, statement))
-            })
-            .collect()
-    }
-
     /// The source spellings of the stray-capable properties of the record `name`
     /// (`crate::stray_storage`).
     fn stray_keys(&self, name: Symbol) -> Result<Vec<String>, EmitError> {
@@ -620,8 +570,8 @@ impl FunctionEmitter<'_> {
     /// Render `impl SmeltLiveObject` for the live record `name`, whose Rust
     /// type is `rust_name`.
     ///
-    /// Reads reuse the per-field erase statements of the snapshot view
-    /// ([`Self::record_view_field_statements`]), so a live read and a snapshot
+    /// Reads reuse the per-field entries of the snapshot view
+    /// ([`Self::record_field_entries`]), so a live read and a snapshot
     /// agree on every field, an absent optional included. A write of a value
     /// of the field's kind ([`erased_value_fits`]) converts it to the field's
     /// declared type with the same checked conversion a typed assignment from
@@ -645,19 +595,13 @@ impl FunctionEmitter<'_> {
             crate::structural_views::own_generics_text(self.mir, self.context, name)?;
         let impl_generics =
             crate::structural_views::own_impl_generics_text(self.mir, self.context, name)?;
-        let entry =
+        let conversion_frame =
             helper_reservation::push_entry(&self.conversions.record_conversion_stack, target);
         self.recovers_type_params.set(true);
-        let rendered = self.record_view_field_statements(target, name);
+        let rendered = self.record_field_entries(target, name);
         self.recovers_type_params.set(false);
-        drop(entry);
-        // A field the emitter cannot erase in this scope must not sink the
-        // record: it falls back to the type-directed erasure the record's
-        // `IntoSmeltUnknown` impl has always used, field by field.
-        let mut statements = match rendered {
-            Ok(statements) => statements,
-            Err(_) => self.type_directed_field_statements(name, target)?,
-        };
+        drop(conversion_frame);
+        let mut entries = rendered?;
         let class = crate::classes::find_class(self.mir, name);
         // A closure capturing the instance weakly holds it strongly once it is
         // reachable from an erased view (`emitter::weak_receiver`).
@@ -668,11 +612,10 @@ impl FunctionEmitter<'_> {
                 .is_weak_field(name, field.name)
             {
                 let key = self.symbol_source_name(field.name)?;
-                for (_, statement) in statements.iter_mut().filter(|(own, _)| own == key) {
-                    *statement = format!(
-                        "if let Some(smelt_kept) = {{ let mut smelt_object_entries = SmeltLiveSlot(None); {} smelt_object_entries.0 }} {{ smelt_object_entries.push(({key:?}, smelt_keep_receiver_alive(smelt_kept, self))); }}",
-                        static_key_entry(key, statement)
-                    );
+                for entry in entries.iter_mut().filter(|entry| entry.key == key) {
+                    *entry = entry.clone().kept_as(RustExpr::chain(
+                        "smelt_keep_receiver_alive(smelt_kept, self)",
+                    ));
                 }
             }
         }
@@ -681,34 +624,28 @@ impl FunctionEmitter<'_> {
             for own in crate::class_proto::own_method_entries(self.mir, self.context, declared)? {
                 let at = own
                     .anchor
-                    .and_then(|anchor| statements.iter().position(|(key, _)| *key == anchor))
-                    .unwrap_or(statements.len());
-                let statement =
-                    format!("smelt_object_entries.push(({:?}, {}));", own.key, own.value);
-                statements.insert(at, (own.key, statement));
+                    .and_then(|anchor| entries.iter().position(|entry| entry.key == anchor))
+                    .unwrap_or(entries.len());
+                entries.insert(at, FieldEntry::always(own.key, RustExpr::opaque(own.value)));
             }
         }
-        let names = statements
+        let names = entries
             .iter()
-            .map(|(key, _)| format!("{key:?}"))
+            .map(|entry| format!("{:?}", entry.key))
             .collect::<Vec<_>>()
             .join(", ");
         // A single-key read runs that key's statement into a one-value slot.
-        let get_arms = statements
+        let get_arms = entries
             .iter()
-            .map(|(key, statement)| {
-                format!(
-                    "if key == {key:?} {{ {} }}",
-                    static_key_entry(key, statement)
-                )
-            })
+            .map(|entry| format!("if key == {:?} {{ {} }}", entry.key, entry.borrowed()))
             .collect::<Vec<_>>()
             .join(" else ");
         let stray = self.stray_keys(name)?;
-        let all = statements
+        let all = entries
             .iter()
-            .map(|(key, statement)| {
-                let listed = static_key_entry(key, statement);
+            .map(|entry| {
+                let key = &entry.key;
+                let listed = entry.borrowed();
                 // What the object keeps for such a property is listed beside
                 // its fields (`crate::stray_storage`).
                 if stray.contains(key) {
@@ -778,7 +715,7 @@ impl FunctionEmitter<'_> {
             };
             // The slot of an overridable method is the typed callers' side of
             // the write; the object gets an own property that hides the method.
-            let (written, taken) = if statements.iter().any(|(own, _)| own == key) {
+            let (written, taken) = if entries.iter().any(|entry| entry.key == key) {
                 ("", "return Ok(());")
             } else {
                 (
@@ -791,15 +728,11 @@ impl FunctionEmitter<'_> {
                 converted = converted.delimited()
             ));
         }
-        // Every statement that is an unconditional push names a property
-        // no value of the record can lack, so the record's own keys are its
-        // declared names and a view lists them without reading a value
-        // (`smelt_live_keys` in the runtime). A statement that may push
-        // nothing (an optional property) leaves the default, which asks.
-        let always_present = stray.is_empty()
-            && statements
-                .iter()
-                .all(|(_, statement)| statement.starts_with("smelt_object_entries.push(("));
+        // Where no value of the record can lack a property, the record's own
+        // keys are its declared names and a view lists them without reading a
+        // value (`smelt_live_keys` in the runtime). A property that may be
+        // missing (an optional one) leaves the default, which asks.
+        let always_present = stray.is_empty() && entries.iter().all(FieldEntry::is_always_present);
         let always_present_method = if always_present {
             "    fn smelt_fields_always_present(&self) -> bool { true }\n"
         } else {

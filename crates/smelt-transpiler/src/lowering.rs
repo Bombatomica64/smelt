@@ -38,6 +38,9 @@ use crate::ts_facts::TsCheck;
 use crate::type_gate::{CheckReport, Checked};
 
 mod driver;
+mod intake;
+
+pub(crate) use intake::{CheckerTypes, TakenSource};
 
 use driver::{
     ManifestSeed, ModuleInputs, PredeclaredLowering, RecoverableLowering, SeededLowering,
@@ -104,6 +107,11 @@ impl LoweredSources {
             texts: texts.into_iter().collect(),
             tests: HashSet::new(),
         }
+    }
+
+    /// The text every file was lowered from.
+    pub(crate) const fn texts(&self) -> &HashMap<FileId, String> {
+        &self.texts
     }
 
     /// The text the file `file` was lowered from.

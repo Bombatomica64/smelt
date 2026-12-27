@@ -172,7 +172,7 @@ fn retype_copy(mir: &mut Mir, method: FuncId, copy: &CopyTypes) {
         receiver.ty = copy.owner;
     }
     let mut created = created_closures(&function.blocks)
-        .map(|closure| (closure, LocalId(0)))
+        .map(|closure| (closure, Some(LocalId(0))))
         .collect::<Vec<_>>();
     while let Some((id, receiver)) = created.pop() {
         let Some(closure) = usize::try_from(id.0)
@@ -183,18 +183,18 @@ fn retype_copy(mir: &mut Mir, method: FuncId, copy: &CopyTypes) {
         };
         closure.map_types(&mut |ty| copy.of(&mut mir.types, ty));
         map_stated_types(&mut closure.blocks, |ty| copy.of(&mut mir.types, ty));
+        // A closure that doesn't use the receiver can still create one whose
+        // types name the base's parameters.
         let captured = closure
             .captures
             .iter_mut()
-            .find(|capture| capture.source_local == receiver);
-        let Some(target) = captured.and_then(|capture| {
+            .find(|capture| Some(capture.source_local) == receiver);
+        let target = captured.and_then(|capture| {
             capture.ty = copy.owner;
             capture.target_local
-        }) else {
-            continue;
-        };
-        if let Some(local) = usize::try_from(target.0)
-            .ok()
+        });
+        if let Some(local) = target
+            .and_then(|local| usize::try_from(local.0).ok())
             .and_then(|index| closure.locals.get_mut(index))
         {
             local.ty = copy.owner;

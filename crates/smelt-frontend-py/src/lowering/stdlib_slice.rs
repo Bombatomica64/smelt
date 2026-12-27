@@ -149,6 +149,12 @@ impl ModuleBuilder<'_> {
             .transpose()?;
 
         if let Some(step_expr) = slice.step.as_deref() {
+            if let Some(Type::Tuple(items)) = self.ctx.krate.types.get(receiver_ty) {
+                let taken = Self::stepped_items(items.len(), slice)?.ok_or_else(|| {
+                    SmeltError::unsupported(self.span(slice.range), "tuple slice bounds must be static integer literals")
+                })?;
+                return self.tuple_reads(receiver, taken, |elts| Self::tuple_display(elts, sub.range), body).map(Some);
+            }
             if !matches!(self.ctx.krate.types.get(receiver_ty), Some(Type::List(_) | Type::PyStr)) {
                 return Err(SmeltError::unsupported(
                     self.span(slice.range),
@@ -222,6 +228,33 @@ impl ModuleBuilder<'_> {
                 "slicing requires a list, string, or tuple receiver",
             )),
         }
+    }
+
+    /// The places that `slice`, which has a step, takes of `len` items. `None`
+    /// when a bound is not written as a number.
+    fn stepped_items(len: usize, slice: &ruff_python_ast::ExprSlice) -> Result<Option<Vec<usize>>, SmeltError> {
+        let written = |bound: Option<&Expr>| bound.map(Self::static_int_literal).transpose();
+        let (lower, upper, step) = (written(slice.lower.as_deref())?, written(slice.upper.as_deref())?, written(slice.step.as_deref())?);
+        let (Some(Some(by)), false, Ok(count)) = (step, lower == Some(None) || upper == Some(None), i64::try_from(len)) else {
+            return Ok(None);
+        };
+        if by == 0 {
+            return Ok(None);
+        }
+        let (least, most) = if by > 0 { (0, count) } else { (-1, count.saturating_sub(1)) };
+        let place = |bound: Option<Option<i64>>, open: i64| match bound.flatten() {
+            Some(index) if index < 0 => index.saturating_add(count).clamp(least, most),
+            Some(index) => index.clamp(least, most),
+            None => open,
+        };
+        let (start, end) = if by > 0 { (place(lower, least), place(upper, most)) } else { (place(lower, most), place(upper, least)) };
+        let mut taken = Vec::new();
+        let mut index = start;
+        while if by > 0 { index < end } else { index > end } {
+            taken.extend(usize::try_from(index));
+            index = index.saturating_add(by);
+        }
+        Ok(Some(taken))
     }
 
     /// Lower and validate a Python slice bound.

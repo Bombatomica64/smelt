@@ -314,11 +314,12 @@ impl ModuleBuilder<'_> {
             return Ok(Some(expr));
         }
         let source = self.drained_iterable(arg, body)?;
-        self.new_list_of(source, body, span)
+        self.new_list_of(source, arg.range(), body, span)
     }
 
-    /// The items `source` iterates over, as a list nothing else holds.
-    fn new_list_of(&mut self, source: smelt_hir::ExprId, body: &mut Body, span: Span) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+    /// The items `source`, written at `range`, iterates over, as a list nothing
+    /// else holds.
+    fn new_list_of(&mut self, source: smelt_hir::ExprId, range: TextRange, body: &mut Body, span: Span) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         if let Some(collected) = self.generator_as_list(source, body) {
             return Ok(Some(collected));
         }
@@ -350,6 +351,10 @@ impl ModuleBuilder<'_> {
                     },
                     self.intern_type(Type::List(key_ty)),
                 )
+            }
+            Some(Type::Tuple(items)) if Self::homogeneous_tuple_item_ty(items, span).is_err() => {
+                let every = (0..items.len()).collect();
+                return self.tuple_reads(source, every, |elts| Self::list_display(elts, range), body).map(Some);
             }
             Some(Type::Tuple(items)) => {
                 let item_ty = Self::homogeneous_tuple_item_ty(items, span)?;
@@ -1096,6 +1101,11 @@ impl ModuleBuilder<'_> {
                     self.intern_type(Type::Set(item_ty)),
                 )
             }
+            Some(Type::Tuple(items)) if !items.is_empty() && Self::homogeneous_tuple_item_ty(items, span).is_err() => {
+                let every = (0..items.len()).collect();
+                let display = |elts| Expr::Set(ruff_python_ast::ExprSet { node_index: ruff_python_ast::AtomicNodeIndex::NONE, range: arg.range(), elts });
+                return self.tuple_reads(source, every, display, body).map(Some);
+            }
             Some(Type::Tuple(items)) => {
                 let item_ty = Self::homogeneous_tuple_item_ty(items, span)?;
                 (
@@ -1176,7 +1186,7 @@ impl ModuleBuilder<'_> {
         }
         let written = type_hint.filter(|hint| matches!(self.ctx.krate.types.get(*hint), Some(Type::Tuple(_))));
         let Some(tuple_ty) = written else {
-            let list = self.new_list_of(drained, body, span)?;
+            let list = self.new_list_of(drained, arg.range(), body, span)?;
             return Ok(list.map(|items| self.tuple_of_items(items, body)));
         };
         let source = self.generator_as_list(drained, body).unwrap_or(drained);

@@ -203,6 +203,12 @@ impl ModuleBuilder<'_> {
 
     /// [`Self::static_receiver_type`], a tuple of any length as itself.
     fn static_held_type(&mut self, receiver: &Expr, body: &Body) -> Option<TypeId> {
+        // A test may have proved more of a module variable or an attribute.
+        if let Some(key @ (NarrowKey::Global(_) | NarrowKey::Field(..) | NarrowKey::GlobalField(..))) = self.narrowing_key(receiver)
+            && let Some(proved) = self.scope.narrowed.get(key)
+        {
+            return Some(proved);
+        }
         match receiver {
             Expr::Name(name) => {
                 if let Some(&local) = self.scope.locals.get(name.id.as_str()) {
@@ -233,6 +239,12 @@ impl ModuleBuilder<'_> {
                     _ => None,
                 }
             }
+            // `lib.app`, a variable of another module.
+            Expr::Attribute(attr) if let Some(item) = self.module_member_item(attr) => match self.item_ref(item) {
+                Item::MutableGlobal(global) => Some(global.ty),
+                Item::Const(constant) => Some(constant.ty),
+                _ => None,
+            },
             Expr::Attribute(attr) => {
                 let owner = self.static_receiver_type(&attr.value, body)?;
                 let field = self.intern_name(attr.attr.as_str());
@@ -702,6 +714,7 @@ impl ModuleBuilder<'_> {
                 // one the type argument of a type parameter's value answers.
                 for arg in &mut args {
                     *arg = self.held(*arg, body);
+                    self.special_methods_ran(&[*arg], TEXT_METHODS, body);
                     if self.prints_through_text(Self::expr_ty(body, *arg)) {
                         let arg_span = Self::expr_span(body, *arg);
                         *arg = self.python_text_expr(*arg, false, arg_span, body)?;
@@ -807,8 +820,11 @@ impl ModuleBuilder<'_> {
             rest.index = rest.index.saturating_sub(receiver);
             rest.value_ty = self.instantiate(rest.value_ty, &known);
         }
-        let packed = self.packed_member_call(call, &param_names, &params)?;
-        let call = packed.as_ref().unwrap_or(call);
+        let packed = self.packed_member_call(call, &param_names, &params, body)?;
+        let given = packed.as_ref().map_or(call, |made| &made.call);
+        let named = param_names.iter().cloned().zip(declared.iter().map(|param| param.ty)).collect::<Vec<_>>();
+        let unpacking = self.unpacking_call(given, &named, &params, body);
+        let direct = unpacking.as_ref().unwrap_or(given);
         let required = function.required_params.map_or(params.len(), |count| count.saturating_sub(receiver));
         let defaults = params
             .iter()
@@ -821,8 +837,8 @@ impl ModuleBuilder<'_> {
                 defaulted.then(|| body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: *param, span }))
             })
             .collect::<Vec<_>>();
-        self.instantiated_call_args(
-            call,
+        let (mut args, instantiation) = self.instantiated_call_args(
+            direct,
             body,
             &CallableCallSignature {
                 params: &params,
@@ -835,7 +851,13 @@ impl ModuleBuilder<'_> {
                 type_params: &type_params,
                 destination: None,
             },
-        )
+        )?;
+        if let Some(block) = packed.as_ref().and_then(|made| made.held)
+            && let Some(first) = args.first_mut()
+        {
+            *first = Self::block_result(Some(block), *first, body)?;
+        }
+        Ok((args, instantiation))
     }
 
     /// How many leading parameters of `function` no source argument binds: the
@@ -1672,6 +1694,7 @@ impl ModuleBuilder<'_> {
         let hint = param.filter(|ty| !self.mentions_unbound(*ty, instantiation));
         if let Expr::Lambda(lambda) = arg
             && hint.is_none()
+            && lambda.parameters.is_some()
             && param.is_some_and(|ty| self.callable_type(ty).is_some())
         {
             return Ok(CallArgument::Lambda(lambda));
@@ -1679,8 +1702,17 @@ impl ModuleBuilder<'_> {
         if hint.is_none() && param.is_some() && Self::is_typed_by_its_slot(arg) {
             return Ok(CallArgument::Waiting(arg));
         }
-        if let Some(reference) = param.and_then(|ty| self.unpacking_reference(arg, ty, body)) {
+        if let Some(reference) = param.and_then(|ty| {
+            let expected = self.instantiate(ty, instantiation);
+            self.unpacking_reference(arg, ty, expected, body)
+        }) {
             return Ok(CallArgument::Reference(Box::new(reference)));
+        }
+        if let Expr::Lambda(lambda) = arg
+            && hint.is_none()
+            && param.is_some_and(|ty| self.callable_type(ty).is_some())
+        {
+            return Ok(CallArgument::Lambda(lambda));
         }
         if hint.is_none()
             && let Some(arity) = param.and_then(|ty| self.callable_type(ty)).map(|callable| callable.params.len())
@@ -1755,7 +1787,8 @@ impl ModuleBuilder<'_> {
                         }
                         self.solve_type_evidence(instantiation);
                     }
-                    let closure = self.lambda_argument(lambda, param, instantiation, body)?;
+                    let unpacking = if let CallArgument::Lambda(own) = waiting { self.unpacking_lambda(own, param, instantiation, body) } else { None };
+                    let closure = self.lambda_argument(unpacking.as_ref().map_or(lambda, |reference| &reference.lambda), param, instantiation, body)?;
                     args[index] = Some(closure.expr);
                     // Only what the lambda returns is news: it receives what
                     // this call told it to.

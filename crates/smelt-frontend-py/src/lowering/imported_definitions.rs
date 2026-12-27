@@ -42,6 +42,14 @@ struct ImportedDefinition {
     type_var: Option<TypeParamFacts>,
     /// Whether it is a `ParamSpec`.
     is_param_spec: bool,
+    /// Whether it is a `TypeVarTuple`.
+    is_tuple_param: bool,
+    /// The `ParamSpec` of the class.
+    spec_class: Option<String>,
+    /// The `TypeVarTuple` of the class.
+    tuple_class: Option<TupleClass>,
+    /// The type alias generic over a `TypeVarTuple`.
+    tuple_alias: Option<TupleAlias>,
     /// What the others name.
     named: OutsideNames,
 }
@@ -129,8 +137,8 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Take over which classes of the modules lowered so far are exceptions and
-    /// named tuples: a value of one needs no import.
+    /// Take over which classes of the modules lowered so far are exceptions,
+    /// named tuples and generic over a `TypeVarTuple` or a `ParamSpec`: a value of one needs no import.
     fn take_special_classes(&mut self, module: &ModModule) {
         let own = module.body.iter().filter_map(|stmt| if let Stmt::ClassDef(class) = stmt { Some(class.name.as_str()) } else { None }).collect::<HashSet<_>>();
         let program = std::rc::Rc::clone(&self.program_classes);
@@ -140,6 +148,8 @@ impl ModuleBuilder<'_> {
             self.exception_classes.extend(known.classes.iter().filter(|(name, _)| is_free(name)).map(|(name, chain)| (name.clone(), chain.clone())));
             self.exception_constructors.extend(known.constructors.iter().filter(|(name, _)| is_free(name)).map(|(name, made)| (name.clone(), *made)));
             self.exception_args_getters.extend(known.args_getters.iter().filter(|(name, _)| is_free(name)).map(|(name, getter)| (name.clone(), *getter)));
+            self.tuple_classes.extend(written.names.tuple_classes.iter().filter(|(name, _)| is_free(name)).map(|(name, class)| (name.clone(), class.clone())));
+            self.spec_classes.extend(written.names.spec_classes.iter().filter(|(name, _)| is_free(name)).map(|(name, spec)| (name.clone(), spec.clone())));
             self.named_tuple_fields.extend(written.names.named_tuple_fields.iter().filter(|(name, _)| is_free(name)).map(|(name, fields)| (name.clone(), fields.clone())));
         }
     }
@@ -176,6 +186,12 @@ impl ModuleBuilder<'_> {
         if definition.is_param_spec {
             self.param_specs.insert(local.to_owned());
         }
+        if definition.is_tuple_param {
+            self.tuple_params.insert(local.to_owned());
+        }
+        self.spec_classes.extend(definition.spec_class.map(|spec| (local.to_owned(), spec)));
+        self.tuple_aliases.extend(definition.tuple_alias.map(|alias| (local.to_owned(), alias)));
+        self.tuple_classes.extend(definition.tuple_class.map(|class| (local.to_owned(), class)));
         if let Some(facts) = definition.type_var {
             self.record_type_var(local, facts);
         }
@@ -194,12 +210,22 @@ impl ModuleBuilder<'_> {
             alias: self.type_aliases.get(name).cloned(),
             protocol: self.callable_protocols.get(name).cloned(),
             is_param_spec: self.param_specs.contains(name),
+            is_tuple_param: self.tuple_params.contains(name),
+            spec_class: self.spec_classes.get(name).cloned(),
+            tuple_class: self.tuple_classes.get(name).cloned(),
             ..ImportedDefinition::default()
         };
         if let Some(function) = self.generic_functions.get(name).cloned() {
             let (spelled, named) = self.spelled_out(&function);
             definition.function = Some(spelled);
             definition.named = named;
+        }
+        if let Some(mut alias) = self.tuple_aliases.get(name).cloned() {
+            let (spelling, named) = self.outside_names([&alias.value], &alias.params);
+            ruff_python_ast::visitor::transformer::Transformer::visit_expr(&spelling, &mut alias.value);
+            definition.named.aliases.extend(named.aliases);
+            definition.named.imports.extend(named.imports);
+            definition.tuple_alias = Some(alias);
         }
         if let Some(mut facts) = self.type_var_facts.get(name).cloned() {
             let spelled = self.outside_names(facts.expressions(), &[]);
@@ -235,13 +261,19 @@ impl ModuleBuilder<'_> {
         {
             params.push(name.clone());
         }
+        let tuples = self.tuple_params_of(function);
         let mut facts = self.type_param_facts(&params, function.type_params.as_deref());
         let annotations = outside.parameters.iter().filter_map(|param| param.annotation()).chain(outside.returns.as_deref()).chain(facts.iter().flat_map(TypeParamFacts::expressions)).cloned().collect::<Vec<_>>();
         let (spelling, named) = self.outside_names(annotations.iter(), &params);
         for known in &mut facts {
             known.transform(&spelling);
         }
-        outside.type_params = declared_params(&params, facts, spec.as_deref(), function.range);
+        let declared = params.iter().map(|name| match name {
+            packs if spec.as_ref() == Some(packs) => format!("**{packs}"),
+            unpacks if tuples.contains(unpacks) => format!("*{unpacks}"),
+            plain => plain.clone(),
+        });
+        outside.type_params = declared_params(&declared.collect::<Vec<_>>(), facts, function.range);
         let parameters = outside.parameters.as_mut();
         let positional = parameters.posonlyargs.iter_mut().chain(&mut parameters.args).chain(&mut parameters.kwonlyargs).map(|param| &mut param.parameter);
         for param in positional.chain(parameters.vararg.as_deref_mut()).chain(parameters.kwarg.as_deref_mut()) {
@@ -315,6 +347,9 @@ impl ModuleBuilder<'_> {
         if let Some(function) = self.generic_functions.get(name) {
             return Some(StmtFunctionDef::clone(function));
         }
+        if let Some((described, counts)) = name.rsplit_once(ITEMS) {
+            return self.form_of_name(described, counts);
+        }
         if let Some((described, number)) = name.rsplit_once(FORM) {
             let index = number.parse::<usize>().ok()?.checked_sub(1)?;
             let function = self.definition(described)?;
@@ -372,14 +407,12 @@ impl ModuleBuilder<'_> {
     }
 }
 
-/// The type parameters `params`, of which `spec` is a `ParamSpec`, as a `def`
-/// declares them.
-fn declared_params(params: &[String], facts: Vec<TypeParamFacts>, spec: Option<&str>, range: TextRange) -> Option<Box<ruff_python_ast::TypeParams>> {
+/// The type parameters `params` (`T`, `**P`, `*Ts`), as a `def` declares them.
+fn declared_params(params: &[String], facts: Vec<TypeParamFacts>, range: TextRange) -> Option<Box<ruff_python_ast::TypeParams>> {
     if params.is_empty() {
         return None;
     }
-    let list = params.iter().map(|name| if Some(name.as_str()) == spec { format!("**{name}") } else { name.clone() }).collect::<Vec<_>>();
-    let Some(Stmt::FunctionDef(function)) = synthesized_statements(&format!("def f[{}](): pass", list.join(", ")), range).pop() else {
+    let Some(Stmt::FunctionDef(function)) = synthesized_statements(&format!("def f[{}](): pass", params.join(", ")), range).pop() else {
         return None;
     };
     let mut declared = function.type_params?;
@@ -459,7 +492,7 @@ impl ProgramClasses {
     pub fn uncalled_definitions(&self) -> Vec<SmeltError> {
         let modules = self.modules.borrow();
         let unused = modules.iter().map(|written| &written.names).flat_map(|names| {
-            let is_called = |name: &str| names.function_instances.keys().any(|(function, _)| function == name) && !names.uncopied_calls.iter().any(|(_, callee)| callee == name);
+            let is_called = |name: &str| names.function_instances.keys().any(|(function, _)| is_instance_of(function, name)) && !names.uncopied_calls.iter().any(|(_, callee)| callee == name);
             names.lowered_per_call.iter().filter(move |(name, _)| !is_called(name)).map(|(_, error)| error.clone())
         });
         unused.collect()

@@ -211,6 +211,7 @@ impl ModuleBuilder<'_> {
     /// `hash(value)` of a value only running tells how to hash, or that it
     /// cannot be.
     fn dynamic_hash(&mut self, value: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        self.special_methods_ran(&[value], LOOKUP_METHODS, body);
         let dynamic = self.intern_type(Type::PyValue);
         let held = self.at_dynamic_slot(value, dynamic, body)?;
         Ok(self.py_numeric_call(PyNumericOp::HashValue, vec![held], span, body))

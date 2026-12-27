@@ -41,6 +41,13 @@ impl ModuleBuilder<'_> {
                     let passed = binding.positional.iter().cloned().chain(params.iter().cloned()).chain(keywords).collect::<Vec<_>>();
                     return Self::reference_lambda(&format!("lambda {list}: {}({})", binding.callee, passed.join(", ")), name.range, None);
                 }
+                if self.may_be_copied(spelled) {
+                    // One that lowers per call has no value of its own.
+                    self.lower_queued_body(spelled);
+                    if self.needs_copies(spelled) {
+                        return Self::reference_lambda(&format!("lambda {list}: {spelled}({list})"), name.range, None);
+                    }
+                }
                 let takes = match self.items.get(spelled).map(|item| self.item_ref(*item)) {
                     Some(Item::Class(class)) => {
                         let constructor = class.constructor;
@@ -67,7 +74,9 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether `arg` names a function that packs its arguments as the functions
-    /// of type `slot` do: it takes the packed ones as they are.
+    /// of type `slot`, which a protocol describes, do: it takes the packed ones
+    /// as they are. A `Callable[[tuple[int, ...]], None]` passes a tuple as one
+    /// item.
     fn packs_as_its_slot(&self, arg: &Expr, slot: TypeId) -> bool {
         let Expr::Name(name) = arg else {
             return false;
@@ -80,7 +89,9 @@ impl ModuleBuilder<'_> {
             Item::Function(function) => function.params.iter().map(|param| param.ty),
             _ => return false,
         };
-        self.variadics_of(item).is_some() && takes.eq(expected.params.iter().copied())
+        let described = self.program_classes.described_callables.borrow();
+        let is_packed = described.get(&slot).is_some_and(|forms| forms.iter().any(|form| form.vararg.is_some() || form.kwarg.is_some()));
+        is_packed && self.variadics_of(item).is_some() && takes.eq(expected.params.iter().copied())
     }
 
     /// The nested function `name` for a caller that passes only `params`: the
@@ -317,7 +328,12 @@ impl ModuleBuilder<'_> {
     /// Evaluate `value` in `block` and make it the local that holds the result.
     /// The name of the local and its type.
     fn hold_value(&mut self, value: &mut Expr, block: smelt_hir::BlockId, body: &mut Body) -> Result<(String, TypeId), SmeltError> {
-        let held = self.expression(value, body)?;
+        self.hold_typed(value, None, block, body)
+    }
+
+    /// [`Self::hold_value`] of a value that goes in a slot of type `type_hint`.
+    fn hold_typed(&mut self, value: &mut Expr, type_hint: Option<TypeId>, block: smelt_hir::BlockId, body: &mut Body) -> Result<(String, TypeId), SmeltError> {
+        let held = self.expression_with_hint(value, body, type_hint)?;
         let (ty, span) = (Self::expr_ty(body, held), Self::expr_span(body, held));
         let local = body.push_local(LocalDecl { name: None, ty, mutable: false, span });
         let pat = body.push_pattern(HirPattern::Binding(local));

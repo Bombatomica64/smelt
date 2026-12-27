@@ -1,5 +1,6 @@
 //! Classes and protocols with type parameters.
 
+use super::class_methods_across_modules::verified_modules;
 use crate::common::{TestResult, ensure, generated_fn, smelt, utf8_path};
 use crate::{python_fixtures, verified_program, verified_source};
 
@@ -138,4 +139,23 @@ fn what_a_generic_base_gives_has_the_types_of_the_class() -> TestResult {
         }
     }
     Ok(())
+}
+
+/// Behaviour, against `CPython`: a class method and an override of a generic
+/// class, called on the class and on an instance held at it, in a class that
+/// fixes the type parameter.
+/// Types: the copy in that class takes the type it fixes.
+#[test]
+fn classes_that_fix_a_type_parameter() -> TestResult {
+    let program = verified_program("classes_that_fix_a_type_parameter")?;
+    ensure(
+        program.contains("fn of(x: SmeltPyInt) -> Seq<SmeltPyInt>") && program.contains("fn of<T"),
+        format!("`of` is not typed in:\n{program}"),
+    )
+}
+
+/// The same for a class method another module writes.
+#[test]
+fn class_methods_at_type_arguments() -> TestResult {
+    verified_modules("class_methods_at_type_arguments")
 }

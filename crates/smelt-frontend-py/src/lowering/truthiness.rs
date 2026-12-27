@@ -38,6 +38,9 @@ impl ModuleBuilder<'_> {
         let given = self.items_view(held, None, body);
         let operand = self.member_number(given, body);
         let operand_ty = Self::expr_ty(body, operand);
+        if !matches!(self.ctx.krate.types.get(operand_ty), Some(Type::List(_) | Type::Dict(_, _) | Type::Set(_) | Type::Tuple(_))) {
+            self.special_methods_ran(&[operand], TRUTH_METHODS, body);
+        }
         let bool_ty = self.intern_type(Type::Bool);
         match self.ctx.krate.types.get(operand_ty).cloned() {
             Some(Type::Bool) => Ok(operand),

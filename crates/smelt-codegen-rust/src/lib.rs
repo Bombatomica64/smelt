@@ -108,6 +108,7 @@ pub(crate) mod generic_elision;
 pub(crate) mod generic_inspection;
 pub(crate) mod generic_lifting;
 pub(crate) mod globals;
+mod growing_instances;
 mod implicit_generics;
 pub(crate) mod int_enums;
 pub(crate) mod item_use;
@@ -179,6 +180,9 @@ pub use emitter::call_attribution::{
     CallAttribution, CallAttributions, CallKind, CallTarget, Cause, CauseStage,
     DestinationArgument, Implementation, ImplementationKind, Slot, StatedArgument, TypeArgument,
     TypeView,
+};
+pub use emitter::erasure_view::{
+    ErasedUse, ErasureView, LossStage, Lowered, Origin, PlannedSignature, UseKind,
 };
 pub use emitter::typedness::{KindCounts, Typedness, TypednessCounts, TypednessMeasurement};
 /// Prelude helpers that alias an erased generic list into another erased slot.

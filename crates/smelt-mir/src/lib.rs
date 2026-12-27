@@ -90,7 +90,7 @@ pub use closure_sites::{
 };
 pub use compared_lists::lists_only_compared;
 pub use compile::{CompileError, compile, compile_observed};
-pub use format::format_compact;
+pub use format::{format_compact, type_display};
 pub use getter_names::GetterNames;
 pub use list_escape::{
     BodyKey, BodyListEscape, EscapeReason, ListLocalClass, ListLocalFact, ReadOnlyArguments,

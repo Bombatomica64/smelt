@@ -39,6 +39,7 @@ mod const_objects;
 mod constructor_calls;
 mod container_classes;
 mod control_flow;
+mod copied_records;
 mod declarations;
 mod deleted_list_slots;
 mod destination_instances;

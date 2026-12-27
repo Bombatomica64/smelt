@@ -127,6 +127,9 @@ impl ModuleBuilder<'_> {
                     }
                     return Ok(());
                 }
+                if self.item_method_store(target_expr, &s.value, body, block)? {
+                    return Ok(());
+                }
                 if let Expr::Subscript(sub) = target_expr
                     && matches!(sub.slice.as_ref(), Expr::Slice(_))
                 {
@@ -410,7 +413,7 @@ impl ModuleBuilder<'_> {
                     "only `del dict[key]` deletion is supported",
                 ));
             };
-            if self.py_collection_delete(sub, body, block)? {
+            if self.item_method_delete(sub, body, block)? || self.py_collection_delete(sub, body, block)? {
                 continue;
             }
             if let Expr::Slice(slice) = sub.slice.as_ref() {

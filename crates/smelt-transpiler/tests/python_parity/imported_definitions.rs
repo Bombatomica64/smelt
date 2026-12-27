@@ -79,3 +79,10 @@ fn a_function_no_module_calls_is_reported() -> TestResult {
     )?;
     smelt_in(root, &["build"]).map(|_| ())
 }
+
+/// Behaviour, against `CPython`: a class given to a function as `lib.Item`,
+/// under any name of the module, as by its own name.
+#[test]
+fn classes_named_by_their_module() -> TestResult {
+    verified_modules("classes_named_by_their_module")
+}

@@ -183,7 +183,7 @@ fn a_function_is_converted_by_the_shape_wanted() {
         (typed, "Callable", "Callable(Interface)"),
         (typed, "Callable | undefined", "Callable(Interface)"),
         (typed, "Point", "Callable(Properties)"),
-        ("Point", "Record<string, number>", "Undecided(RecordAsDict)"),
+        ("Point", "Record<string, number>", "ThroughErased"),
     ]);
 }
 
@@ -225,11 +225,11 @@ fn a_container_is_converted_by_its_kind() {
         ("[number, number]", "number[]", "Container(TupleToList)"),
         ("number[]", "[number, number]", "Container(ListToTuple)"),
         ("Promise<T>", "Promise<unknown>", "Container(Future)"),
-        // The rules of records decide it, which are still to move.
+        // No view of the one reads as the other.
         (
             "Record<string, T>",
             "Record<string, unknown>",
-            "Undecided(Record)",
+            "Container(DictEntries)",
         ),
     ]);
 }
@@ -325,6 +325,71 @@ fn a_union_takes_each_arm_to_its_own() {
             "string | number",
             "string | number | undefined",
             "Present { layers: 1 }",
+        ),
+    ]);
+}
+
+#[test]
+fn a_record_stays_the_same_object_where_rust_has_a_type_for_it() {
+    // A write through the parameter is seen by the caller, so the shapes are
+    // handles.
+    let views = "interface Named { name: string }\n\
+        interface Pet { name: string; age: number }\n\
+        interface Box<V> { held: V }\n\
+        class Base { id = 1; label(): string { return \"b\"; } }\n\
+        class Sub extends Base { extra = 2; label(): string { return \"s\"; } }\n\
+        class Other extends Base { more = 3; label(): string { return \"o\"; } }\n\
+        export function rename(n: Named): void { n.name = \"x\"; }\n\
+        export function use(p: Pet): string { rename(p); return p.name; }\n\
+        export function fill(b: Box<unknown>): void { b.held = 1; }\n\
+        export function filled(b: Box<number>): number { fill(b); return b.held; }\n\
+        export function shown(b: Base): string { b.id += 1; return b.label(); }\n\
+        export function all(): string { return shown(new Sub()) + shown(new Other()); }\n";
+    assert_conversions_beside(
+        views,
+        &[
+            ("Pet", "Named", "Record(Shared(Viewed))"),
+            ("Box<number>", "Box<unknown>", "Record(Shared(Retargeted"),
+            ("Sub", "Base", "Record(Shared(Upcast))"),
+            ("Base", "Sub", "Record(Copied)"),
+            ("Sub", "Other", "Record(Impossible)"),
+            // They have no property in common.
+            ("Point", "Named", "Same"),
+        ],
+    );
+}
+
+#[test]
+fn a_record_is_built_where_it_cannot_be_the_same_object() {
+    assert_conversions_beside(
+        "interface Far { x: number; y?: string }\n\
+        interface Init { status?: number; statusText?: string }\n",
+        &[
+            ("Point", "Far", "Record(Copied)"),
+            ("Response", "Init", "Record(HostMembers)"),
+            ("Record<string, number>", "Point", "Record(OfEntries)"),
+            ("Record<string, unknown>", "Far", "Record(OfEntries)"),
+        ],
+    );
+}
+
+#[test]
+fn a_dictionary_at_an_arm_of_its_values_is_that_dictionary() {
+    assert_conversions(&[
+        (
+            "Record<string, string | string[]>",
+            "Record<string, string[]>",
+            "Record(DictView)",
+        ),
+        (
+            "Record<string, string[]>",
+            "Record<string, string | string[]>",
+            "Record(DictView)",
+        ),
+        (
+            "Record<string, number>",
+            "Record<string, string>",
+            "Container(DictEntries)",
         ),
     ]);
 }

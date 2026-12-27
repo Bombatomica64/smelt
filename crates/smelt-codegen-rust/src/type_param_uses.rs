@@ -81,6 +81,9 @@ pub(crate) enum UseReason {
     Claimed,
     /// A caller forwards its own bounded parameter without keeping it generic.
     ForwardedErased,
+    /// A recursion calls the function with ever larger types built from the
+    /// parameter ([`crate::growing_instances`]).
+    GrowsInRecursion,
 }
 
 impl UseReason {
@@ -103,6 +106,7 @@ impl UseReason {
             Self::ForwardedErased => {
                 "a caller forwards it a bounded parameter that caller does not lift"
             }
+            Self::GrowsInRecursion => "a recursion instantiates it without end",
         }
     }
 }
@@ -214,7 +218,7 @@ pub(crate) fn inspections(
 pub(crate) fn for_each_body_of(
     mir: &Mir,
     function: &MirFunction,
-    mut visit: impl FnMut(&[smelt_mir::LocalDecl], &[BasicBlock], TypeId),
+    mut visit: impl FnMut(&[LocalDecl], &[BasicBlock], TypeId),
 ) {
     visit(&function.locals, &function.blocks, function.return_ty);
     let mut seen = HashSet::new();
@@ -363,14 +367,38 @@ impl BodyWalk<'_> {
     /// Whether `operand` reads a local whose type mentions the parameter.
     ///
     /// A projection is attributed to its base local's type, except for a field
-    /// whose declared type mentions no type parameter at all (`box.label` of a
-    /// `Box<T>`): that one holds no `T` whatever the record's is. A global's cell
-    /// has no local and its type is no lifting candidate.
+    /// that holds none (`box.label` of a `Box<T>`, [`Self::field_holds_none`]).
+    /// A global's cell has no local and its type is no lifting candidate.
     fn mentions(&self, operand: &Operand) -> bool {
         base_local(operand).is_some_and(|local| self.local_mentions(local))
-            && !self.field_ty(operand).is_some_and(|ty| {
-                !crate::generic_bindings::visit_type_params(self.mir, ty, &mut |_| true)
-            })
+            && !self.field_holds_none(operand)
+    }
+
+    /// Whether `operand` reads a field that holds no value of a type parameter:
+    /// its declared type names none, or only ones of the record that the record
+    /// has at a type without any (`pair.count` of a `Pair<T, int>` declared
+    /// `count: U`).
+    fn field_holds_none(&self, operand: &Operand) -> bool {
+        let Some(ty) = self.field_ty(operand) else {
+            return false;
+        };
+        let names_none = |held: TypeId| {
+            !crate::generic_bindings::visit_type_params(self.mir, held, &mut |_| true)
+        };
+        let owner = operand
+            .place()
+            .and_then(|place| crate::place_types::owner_ty(self.mir, self.locals, place));
+        let Some(Type::Class { name, args }) = owner.and_then(|held| self.mir.types.get(held))
+        else {
+            return names_none(ty);
+        };
+        let declared = crate::structural_views::record_type_params(self.mir, *name);
+        !crate::generic_bindings::visit_type_params(self.mir, ty, &mut |param| {
+            let position = declared.iter().position(|own| *own == param);
+            !position
+                .and_then(|index| args.get(index))
+                .is_some_and(|arg| names_none(*arg))
+        })
     }
 
     /// The declared type of the field `operand` reads, if it reads one that

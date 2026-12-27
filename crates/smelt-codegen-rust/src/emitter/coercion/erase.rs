@@ -2,6 +2,7 @@
 //! identity keys and object forms a boxed value keeps.
 
 use super::*;
+use crate::emitter::field_entry::FieldEntry;
 
 impl FunctionEmitter<'_> {
     /// The adapter method that erases a `Map` or `Set` whose element types
@@ -905,21 +906,19 @@ impl FunctionEmitter<'_> {
             .unwrap_or_default()
     }
 
-    /// One statement per own-property field of the record `target` (named
-    /// `record`), each pushing that field's erased entry onto
-    /// `smelt_object_entries` from the value bound as `smelt_object_value`,
-    /// paired with the property's source spelling.
+    /// The own properties of the record `target` (named `record`), each with
+    /// its erased value read from the value bound as `smelt_object_value`.
     ///
-    /// A statement may push nothing: an optional property that is absent has
-    /// no key. Both erasures of a record are built from these statements, so
+    /// An optional property that is absent has no key. Both erasures of a
+    /// record are built from these entries, so
     /// they agree field by field: the snapshot view
     /// ([`Self::class_unknown_object_expr`]) runs them all, and a live record
     /// (`emitter::live_view`) runs the one a key names.
-    pub(in crate::emitter) fn record_view_field_statements(
+    pub(in crate::emitter) fn record_field_entries(
         &self,
         target: TypeId,
         record: Symbol,
-    ) -> Result<Vec<(String, String)>, EmitError> {
+    ) -> Result<Vec<FieldEntry>, EmitError> {
         let name = &record;
         // Field types at the value's own type arguments: `LazyMany<R>` stores
         // `next: SmeltList<R>`, not the declaration's `SmeltList<T>`, and each
@@ -1018,7 +1017,8 @@ impl FunctionEmitter<'_> {
                 }
                 let field = &stored_field;
                 let source_name = self.symbol_source_name(field.name)?;
-                let statement: Result<String, EmitError> = (|| {
+                let own_key = source_name.to_owned();
+                (|| {
                     let field_name = self.context.names().field_text(self.mir, field.name);
                     // An error's `name` is inherited from its built-in base's
                     // prototype unless a constructor assigned one: own, and
@@ -1033,15 +1033,12 @@ impl FunctionEmitter<'_> {
                     {
                         let read = field_place(field.name, &field_name)?.cloned_value();
                         let field_value = self.erase_rendered(&read, field.ty)?;
-                        return Ok(format!(
-                            "if {read} != {base:?} {{ smelt_object_entries.push(({source_name:?}.to_owned(), {field_value})); }}",
-                            read = read.delimited(),
-                            field_value = field_value.delimited()
-                        ));
+                        let assigned = format!("if {} != {base:?}", read.delimited());
+                        return Ok(FieldEntry::when(own_key, assigned, field_value));
                     }
                     if self.reads_accessor(target, field.name) {
                         let slot = RustExpr::field_on(&field_base, format!("{field_base}.{field_name}", field_base = field_base.tight()));
-                        return self.accessor_property_statement(*name, field, &slot);
+                        return self.accessor_property_entry(*name, field, &slot);
                     }
                     let stored = field_place(field.name, &field_name)?.cloned_value();
                     // A callable field is erased at the ABI its class declares
@@ -1068,12 +1065,16 @@ impl FunctionEmitter<'_> {
                         };
                         let present_ty = crate::presence_storage::stored_value_type(self.mir, field.ty);
                         let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), present_ty)?;
-                        return Ok(format!(
-                            "if {present} {{ smelt_object_entries.push(({source_name:?}.to_owned(), match {read} {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Undefined }})); }}",
-                            present = crate::presence_storage::is_present_expr(&storage).delimited(),
+                        let present = format!(
+                            "if {}",
+                            crate::presence_storage::is_present_expr(&storage).delimited()
+                        );
+                        let held = RustExpr::opaque(format!(
+                            "match {read} {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Undefined }}",
                             read = crate::presence_storage::read_place(&storage).cloned_value().delimited(),
                             field_value = field_value.delimited()
                         ));
+                        return Ok(FieldEntry::when(own_key, present, held));
                     }
                     if let Some(&Type::Optional(inner, _)) = self.mir.types.get(field.ty) {
                         let field_value = self.erase_rendered(&RustExpr::path("smelt_value"), inner)?;
@@ -1083,18 +1084,19 @@ impl FunctionEmitter<'_> {
                         if self.field_absent_is_null(*name, field.name)
                             || self.mir.types.absent_is_null(field.ty)
                         {
-                            return Ok(self.carrier_format(self.carrier()?, format_args!(
-                                "smelt_object_entries.push(({source_name:?}.to_owned(), match {optional_read} {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Null }}));", optional_read = optional_read.delimited(), field_value = field_value.delimited()
-                            )));
+                            let held = self.carrier_format(self.carrier()?, format_args!(
+                                "match {optional_read} {{ Some(smelt_value) => {field_value}, None => SmeltUnknown::Null }}", optional_read = optional_read.delimited(), field_value = field_value.delimited()
+                            ));
+                            return Ok(FieldEntry::always(own_key, RustExpr::opaque(held)));
                         }
                         if !crate::presence_storage::omits_empty(self.mir, *name, field) {
-                            return Ok(self.carrier_format(self.carrier()?, format_args!(
-                                "smelt_object_entries.push(({source_name:?}.to_owned(), {optional_read}.map(|smelt_value| {field_value}).unwrap_or_default()));", optional_read = optional_read.tight(), field_value = field_value.delimited()
-                            )));
+                            let held = self.carrier_format(self.carrier()?, format_args!(
+                                "{optional_read}.map(|smelt_value| {field_value}).unwrap_or_default()", optional_read = optional_read.tight(), field_value = field_value.delimited()
+                            ));
+                            return Ok(FieldEntry::always(own_key, RustExpr::chain(held)));
                         }
-                        return Ok(format!(
-                            "if let Some(smelt_value) = {optional_read} {{ smelt_object_entries.push(({source_name:?}.to_owned(), {field_value})); }}", optional_read = optional_read.delimited(), field_value = field_value.delimited()
-                        ));
+                        let present = format!("if let Some(smelt_value) = {}", optional_read.delimited());
+                        return Ok(FieldEntry::when(own_key, present, field_value));
                     }
                     let field_value = if let Some(value) =
                         self.virtual_method_storage_field_expr(target, target, field.name)?
@@ -1110,11 +1112,8 @@ impl FunctionEmitter<'_> {
                             field.ty,
                         )?
                     };
-                    Ok(format!(
-                        "smelt_object_entries.push(({source_name:?}.to_owned(), {field_value}));", field_value = field_value.delimited()
-                    ))
-                })();
-                Ok((source_name.to_owned(), statement?))
+                    Ok(FieldEntry::always(own_key, field_value))
+                })()
             })
             .collect()
     }
@@ -1212,12 +1211,9 @@ impl FunctionEmitter<'_> {
         }
         let conversion_entry =
             helper_reservation::push_entry(&self.conversions.record_conversion_stack, target);
-        let entries_result = self.record_view_field_statements(target, *name);
+        let entries_result = self.record_field_entries(target, *name);
         drop(conversion_entry);
-        let mut statements: Vec<String> = entries_result?
-            .into_iter()
-            .map(|(_, statement)| statement)
-            .collect();
+        let mut statements: Vec<String> = entries_result?.iter().map(FieldEntry::owned).collect();
         // What the object keeps in place of a field's value, as the record's
         // `IntoSmeltUnknown` lists it (`crate::stray_storage`).
         if self.context.strays().stores_any(*name) && self.is_reference_class_type(target) {

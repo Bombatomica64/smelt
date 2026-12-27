@@ -51,21 +51,14 @@ impl ModuleBuilder<'_> {
         }
         let mut held = call.clone();
         let block = body.push_block(self.span(call.range()));
+        let mut names = Vec::new();
         for arg in &mut held.arguments.args {
-            let value = if let Expr::Starred(starred) = arg { starred.value.as_mut() } else { arg };
-            self.hold_in_place(value, body, block)?;
+            self.hold_in_place(arg, (&mut names, block), None, body)?;
         }
         for keyword in held.arguments.keywords.iter_mut().filter(|keyword| is_computed(keyword)) {
-            self.hold_in_place(&mut keyword.value, body, block)?;
+            self.hold_in_place(&mut keyword.value, (&mut names, block), None, body)?;
         }
         Ok(Some((held, block)))
-    }
-
-    /// Evaluate `value` in `block`, and leave the name that reads it in its place.
-    fn hold_in_place(&mut self, value: &mut Expr, body: &mut Body, block: smelt_hir::BlockId) -> Result<(), SmeltError> {
-        let lowered = self.expression(value, body)?;
-        *value = name_expr(&self.held_argument(lowered, body, block), value.range());
-        Ok(())
     }
 
     /// `print(a, *xs, sep=s)` as `print(s.join([str(a), *[str(x) for x in xs]]))`,
@@ -257,6 +250,9 @@ impl ModuleBuilder<'_> {
     /// `[*xs, 3]`: the items of each part in a list, one after the other.
     fn starred_list(&mut self, list: &ruff_python_ast::ExprList, type_hint: Option<TypeId>, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         const PART: &str = "__smelt_part";
+        if self.unpacks_known_items(&list.elts, body) {
+            return self.unpacked_display(&list.elts, |elts| Self::list_display(elts, list.range), type_hint, body);
+        }
         let mut parts: Vec<Expr> = Vec::new();
         let mut plain: Vec<Expr> = Vec::new();
         for element in &list.elts {

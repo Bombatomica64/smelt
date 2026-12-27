@@ -9,8 +9,16 @@
 // parameters are called and which may be left out. It is an alias of the
 // function's type; a parameter of that type is called with what else it says.
 
-/// The `__call__` of `class`, when it is a protocol with no other member.
+/// The `__call__` of `class` that is one function's type, when it is a protocol
+/// with no other member.
 fn callable_protocol_method(class: &StmtClassDef) -> Option<&StmtFunctionDef> {
+    // A method generic on its own is called at a type of its own each time
+    // (`lowering/polymorphic_protocols.rs`).
+    lone_call_method(class).filter(|method| method.type_params.is_none())
+}
+
+/// The `__call__` of `class`, when it is a protocol with no other member.
+fn lone_call_method(class: &StmtClassDef) -> Option<&StmtFunctionDef> {
     let bases = class.arguments.as_ref()?.args.iter().map(|base| expr_type_name(ruff_python_ast::helpers::map_subscript(base))).collect::<Vec<_>>();
     if !bases.contains(&Some("Protocol")) || !bases.iter().all(|base| matches!(base, Some("Protocol" | "Generic"))) {
         return None;
@@ -19,8 +27,7 @@ fn callable_protocol_method(class: &StmtClassDef) -> Option<&StmtFunctionDef> {
     let (Some(Stmt::FunctionDef(method)), None) = (members.next(), members.next()) else {
         return None;
     };
-    // A method generic on its own is called at a type of its own each time.
-    let is_plain = method.name.as_str() == "__call__" && method.decorator_list.is_empty() && method.type_params.is_none();
+    let is_plain = method.name.as_str() == "__call__" && method.decorator_list.is_empty();
     let names_itself = method.parameters.iter().filter_map(|param| param.annotation()).chain(method.returns.as_deref()).any(|annotation| mentions_one_of(annotation, [class.name.as_str()]));
     (is_plain && !names_itself).then_some(method)
 }

@@ -133,7 +133,7 @@ impl ModuleBuilder<'_> {
         }
         // `@wraps` names the undecorated function.
         let kept = func.decorator_list.iter().filter(|decorator| self.wrapped_function(&decorator.expression).is_some()).cloned().collect::<Vec<_>>();
-        let mut stmts = if has_typed_decorators(&applied, &self.generic_functions) {
+        let mut stmts = if has_typed_decorators(&applied, &self.decorators.functions) {
             self.decorated_function(&applied)
         } else {
             decorated_assignment(&applied)
@@ -156,7 +156,7 @@ impl ModuleBuilder<'_> {
     fn is_program_decorator(&self, expr: &Expr) -> bool {
         match expr {
             Expr::Call(call) => self.is_program_decorator(&call.func),
-            Expr::Attribute(attribute) => self.is_program_decorator(&attribute.value),
+            Expr::Attribute(attribute) => self.is_program_decorator(&attribute.value) || self.decorators.is_typed(expr),
             Expr::Name(name) => self.scope.locals.contains_key(name.id.as_str()) || self.items.contains_key(name.id.as_str()) || self.generic_functions.contains_key(name.id.as_str()),
             _ => false,
         }

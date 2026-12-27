@@ -78,6 +78,12 @@ struct WrittenNames {
     spec_classes: std::collections::BTreeMap<String, String>,
     /// Its `ParamSpec`s.
     param_specs: std::collections::BTreeSet<String>,
+    /// Its `TypeVarTuple`s.
+    tuple_params: std::collections::BTreeSet<String>,
+    /// Its classes generic over one.
+    tuple_classes: std::collections::BTreeMap<String, TupleClass>,
+    /// Its type aliases generic over one.
+    tuple_aliases: std::collections::BTreeMap<String, TupleAlias>,
     /// The copies of its functions.
     function_instances: HashMap<(String, CallSolution), String>,
     /// Its functions that run only as copies.
@@ -151,6 +157,9 @@ impl ModuleBuilder<'_> {
         std::mem::swap(&mut self.module_classes, &mut names.module_classes);
         std::mem::swap(&mut self.spec_classes, &mut names.spec_classes);
         std::mem::swap(&mut self.param_specs, &mut names.param_specs);
+        std::mem::swap(&mut self.tuple_params, &mut names.tuple_params);
+        std::mem::swap(&mut self.tuple_classes, &mut names.tuple_classes);
+        std::mem::swap(&mut self.tuple_aliases, &mut names.tuple_aliases);
         std::mem::swap(&mut self.function_instances, &mut names.function_instances);
         std::mem::swap(&mut self.lowered_per_call, &mut names.lowered_per_call);
         std::mem::swap(&mut self.uncopied_calls, &mut names.uncopied_calls);
@@ -248,7 +257,9 @@ impl ModuleBuilder<'_> {
             let giver = bare_class_name(writer).to_owned();
             let method = self.intern_name(function.name.as_str());
             let (return_ty, span) = self.with_names_of(&giver, class_name, |this| {
-                let returned = this.resolve_return_ty(function, function.returns.as_deref(), ReturnOwner::Method);
+                let own = this.own_class_type(class);
+                let copy = this.at_arguments_of(own, &giver, function);
+                let returned = this.resolve_return_ty(&copy, copy.returns.as_deref(), ReturnOwner::Method);
                 (returned.unwrap_or_else(|| this.intern_type(Type::UNDEFINED)), this.span(function.range))
             });
             let slot = self.ctx.krate.push_item(Item::Function(Function {
@@ -278,7 +289,8 @@ impl ModuleBuilder<'_> {
             .map(|copy| {
                 let queued = self.deferred_bodies.len();
                 let lowered = self.with_names_of(&copy.giver, target.name, |this| {
-                    this.class_method_with_receiver(target.name, target.symbol, target.ty, &copy.function, false, Some(copy.slot))
+                    let function = this.at_arguments_of(target.ty, &copy.giver, &copy.function);
+                    this.class_method_with_receiver(target.name, target.symbol, target.ty, &function, false, Some(copy.slot))
                 });
                 for body in self.deferred_bodies.iter_mut().skip(queued) {
                     body.written_beside = Some((copy.giver.clone(), target.name.to_owned()));

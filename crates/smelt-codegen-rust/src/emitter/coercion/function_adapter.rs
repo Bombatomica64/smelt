@@ -581,8 +581,15 @@ impl FunctionEmitter<'_> {
                 let received = self.received_argument(wanted, index);
                 let converted = self.argument_converted(argument, &received, declared, scope)?;
                 if is_kept {
+                    // Rust may learn the type only from the call, too late for
+                    // a method of the value.
+                    let copy = if argument.is_inferred {
+                        "::std::clone::Clone::clone(&smelt_list)"
+                    } else {
+                        "smelt_list.clone()"
+                    };
                     RustExpr::atom(format!(
-                        "{{ let smelt_list = {}; {}.set(Some(smelt_list.clone())); smelt_list }}",
+                        "{{ let smelt_list = {}; {}.set(Some({copy})); smelt_list }}",
                         converted.delimited(),
                         view_name(index)
                     ))

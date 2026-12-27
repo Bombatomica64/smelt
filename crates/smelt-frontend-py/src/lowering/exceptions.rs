@@ -692,6 +692,7 @@ impl ModuleBuilder<'_> {
         if !repr && value_ty == str_ty {
             return Ok(value);
         }
+        self.special_methods_ran(&[value], TEXT_METHODS, body);
         // A class instance's text is its own `__str__`/`__repr__`.
         if let Some(method) = self.class_text_method(value_ty, repr) {
             return self.protocol_method_expr(

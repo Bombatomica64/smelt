@@ -41,6 +41,7 @@
 use super::*;
 use crate::console_inspect_prelude::{
     self, InspectField, InspectGenerics, InspectedContents, InspectedInstance, InspectedSubclass,
+    SubclassParams,
 };
 
 /// A generated record struct, as the inspect impl needs to see it.
@@ -344,13 +345,13 @@ impl FunctionEmitter<'_> {
                 let Some(below) = records.get(&concrete) else {
                     continue;
                 };
-                if self.record_is_inspectable(below, records, &mut HashSet::new())
-                    && let Some(params) = self.params_from_ancestor(concrete, below, symbol, record)
-                {
-                    instance.subclasses.push(InspectedSubclass {
+                if self.record_is_inspectable(below, records, &mut HashSet::new()) {
+                    let held = self.subclass_params((concrete, below), (symbol, record))?;
+                    let subclasses = held.into_iter().map(|params| InspectedSubclass {
                         rust_name: below.rust_name.clone(),
                         params,
                     });
+                    instance.subclasses.extend(subclasses);
                 }
             }
         } else if self.context.carries_class_identity(symbol) {
@@ -394,6 +395,46 @@ impl FunctionEmitter<'_> {
             helper,
             inspectors,
         }))
+    }
+
+    /// The type arguments `concrete` may have in a handle of `ancestor`: those
+    /// that follow from the ancestor's, or, where `concrete` bounds one by more
+    /// than the ancestor does, each that the program names.
+    fn subclass_params(
+        &self,
+        (concrete, below): (Symbol, &InspectRecord),
+        (ancestor, above): (Symbol, &InspectRecord),
+    ) -> Result<Vec<SubclassParams>, EmitError> {
+        use crate::class_polymorphism::{asks_more, descendant_binding, descendant_handles};
+        let (Some(declared), Some(upper)) = (
+            crate::classes::find_class(self.mir, concrete),
+            crate::classes::find_class(self.mir, ancestor),
+        ) else {
+            return Ok(Vec::new());
+        };
+        let asks = descendant_binding(self.mir, concrete, ancestor)
+            .is_some_and(|binding| asks_more(self.mir, self.context, upper, (concrete, &binding)));
+        if !asks {
+            let positions = self.params_from_ancestor(concrete, below, ancestor, above);
+            return Ok(positions.map(SubclassParams::OfBase).into_iter().collect());
+        }
+        let handles = descendant_handles(self.mir, self.context, upper, concrete)?;
+        let given = handles.into_iter().map(|handle| {
+            let params = declared.type_params.iter().zip(&handle.given);
+            let inspectors = params
+                .filter(|(param, _)| below.params.contains(&param.name))
+                .map(|(_, ty)| {
+                    let drawn = self.console_inspector_in(*ty, &[])?;
+                    let drawn = drawn.unwrap_or_else(|| "SmeltInspect::smelt_inspect".to_owned());
+                    Ok(format!("&{drawn}"))
+                })
+                .collect::<Result<_, EmitError>>()?;
+            Ok(SubclassParams::Given {
+                args: handle.args,
+                inspectors,
+            })
+        });
+        given.collect()
     }
 
     /// The position, among the parameters `ancestor`'s struct declares, of each

@@ -26,6 +26,7 @@ use super::call::RenderedCall;
 use super::render_scope::RenderScope;
 use super::representation::Erased;
 use super::{EmitContext, EmitError, FunctionEmitter, Need};
+use crate::class_polymorphism::{DescendantHandle, descendant_handles};
 use crate::contract::{
     PYTHON_TESTED_READ_FN, PYTHON_VALUE_FROM_ERASED_FN, PYTHON_VALUE_INTO_ERASED_FN,
     PYTHON_VALUE_INTO_JS_FN, PYTHON_VALUE_READ_FN, PYTHON_VALUE_STORE_FN,
@@ -767,22 +768,26 @@ pub(crate) fn python_typed_class_impl_text(
             if concrete == class.name {
                 continue;
             }
-            let Some(args) = descendant_args(mir, context, concrete, class)? else {
-                continue;
-            };
-            let name = emitter.type_rust_name(concrete)?;
-            upward.push_str(&format!(
-                "        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{name}Inner{args}>>() {{ Ok(smelt_cell) => return SmeltPyTyped::into_py_value({name}(smelt_cell)), Err(smelt_other) => smelt_other }};\n"
-            ));
-            downward.push_str(&format!(
-                ".or_else(|| value.stored_as::<{name}{args}>().map(|smelt_value| {}))",
-                crate::class_polymorphism::upcast_handle_expr(
-                    context,
-                    concrete,
-                    class.name,
-                    "smelt_value"
-                )?
-            ));
+            let upcast = crate::class_polymorphism::upcast_handle_expr(
+                context,
+                concrete,
+                class.name,
+                "smelt_value",
+            )?;
+            for DescendantHandle {
+                name, args, is_own, ..
+            } in descendant_handles(mir, context, class, concrete)?
+            {
+                upward.push_str(&format!(
+                    "        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<{name}Inner{args}>>() {{ Ok(smelt_cell) => return SmeltPyTyped::into_py_value({name}(smelt_cell)), Err(smelt_other) => smelt_other }};\n"
+                ));
+                let found = format!("value.stored_as::<{name}{args}>()");
+                downward.push_str(&if is_own {
+                    format!(".or_else(|| {found}.map(|smelt_value| {upcast}))")
+                } else {
+                    format!(".or_else(|| {found}.and_then(|smelt_value| (&{upcast} as &dyn ::std::any::Any).downcast_ref::<Self>().cloned()))")
+                });
+            }
         }
         upward = format!(
             "        let smelt_any = self.0.clone().smelt_any();\n{upward}        let _ = smelt_any;\n"
@@ -972,44 +977,6 @@ fn class_and_bases(mir: &Mir, class: &smelt_mir::MirClass) -> Vec<Symbol> {
         }
     }
     names
-}
-
-/// The type arguments of `concrete`, a class below `class`, in terms of
-/// `class`'s own parameters, as `<A, B>` or nothing; `None` when they do not
-/// follow from them.
-pub(super) fn descendant_args(
-    mir: &Mir,
-    context: &EmitContext,
-    concrete: Symbol,
-    class: &smelt_mir::MirClass,
-) -> Result<Option<String>, EmitError> {
-    let Some(binding) = crate::class_polymorphism::descendant_binding(mir, concrete, class.name)
-    else {
-        return Ok(None);
-    };
-    if !binding.fixed.is_empty() {
-        return Ok(None);
-    }
-    let idents = crate::classes::type_param_idents(mir, &class.type_params, "class")?;
-    let mut args = Vec::new();
-    for source in binding.param_sources {
-        let Some((name, param)) = idents.get(source) else {
-            return Ok(None);
-        };
-        args.push(super::record_absence::listed_param(
-            mir,
-            context,
-            class.name,
-            *name,
-            param.clone(),
-        )?);
-    }
-    let kept = context.type_param_elision().retain_carried(concrete, args);
-    Ok(Some(if kept.is_empty() {
-        String::new()
-    } else {
-        format!("<{}>", kept.join(", "))
-    }))
 }
 
 /// A class's own `__add__` for an operand of no static type: `None` for an
