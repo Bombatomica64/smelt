@@ -7173,8 +7173,7 @@ impl Context {
     return this;
     }
     fn header(&self, value: JsString) -> () {
-    let mut _smelt_tmp_2: SmeltList<JsString> = self.0.borrow().headers.clone();
-    let _smelt_tmp_3: f64 = { let smelt_push_item = value; _smelt_tmp_2.push_item(smelt_push_item); _smelt_tmp_2.len() as f64 };
+    let _smelt_tmp_3: f64 = { let smelt_push_item = value; self.0.borrow().headers.push_item(smelt_push_item); self.0.borrow().headers.len() as f64 };
     let _smelt_tmp_4: f64 = self.0.borrow().count.clone() + 1.0;
     self.0.borrow_mut().count = _smelt_tmp_4;
     return;
@@ -7245,7 +7244,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     back = __smelt_from_unknown_record_0((err).into_smelt_unknown());
     back.0.borrow_mut().res = JsString::from("from-catch");
     let _ = back.header(JsString::from("x-one"));
-    _smelt_tmp_12 = JsString::join(c.0.borrow().headers.clone().borrow().iter(), &JsString::from(","));
+    _smelt_tmp_12 = JsString::join(c.0.borrow().headers.borrow().iter(), &JsString::from(","));
     _smelt_tmp_13 = (::std::rc::Rc::as_ptr(&(back).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(c.clone()).0) as *const () as usize);
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&c.0.borrow().res.clone()), SmeltFormatArg::Text(&_smelt_tmp_12), SmeltFormatArg::Number(c.0.borrow().count.clone()), SmeltFormatArg::Bool(_smelt_tmp_13)]); };
         }
@@ -7271,7 +7270,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     back_1 = __smelt_from_unknown_record_0((err_1).into_smelt_unknown());
     let _ = back_1.header(JsString::from("x-two"));
-    _smelt_tmp_19 = JsString::join(c.0.borrow().headers.clone().borrow().iter(), &JsString::from(","));
+    _smelt_tmp_19 = JsString::join(c.0.borrow().headers.borrow().iter(), &JsString::from(","));
     _smelt_tmp_20 = (::std::rc::Rc::as_ptr(&(back_1.clone()).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(c.clone()).0) as *const () as usize);
     _smelt_tmp_21 = !((::std::rc::Rc::as_ptr(&(back_1).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(c.clone()).0) as *const () as usize));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_19), SmeltFormatArg::Number(c.0.borrow().count.clone()), SmeltFormatArg::Bool(_smelt_tmp_20), SmeltFormatArg::Bool(_smelt_tmp_21)]); };

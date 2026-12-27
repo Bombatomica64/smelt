@@ -6724,15 +6724,13 @@ impl Table {
     let mut _smelt_tmp_20: JsString;
     let mut _smelt_tmp_21: f64;
     let mut _smelt_tmp_23: HandlerParamsSet;
-    let mut _smelt_tmp_24: SmeltList<SmeltRecord<JsString, HandlerSet>>;
     let mut found: Vec<JsString> = Vec::new();
     let mut i: usize = 0;
     loop {
-    _smelt_tmp_7 = self.0.borrow().methods.clone().len();
+    _smelt_tmp_7 = self.0.borrow().methods.len();
     _smelt_tmp_8 = i < _smelt_tmp_7;
     if !(_smelt_tmp_8) { break; }
-    _smelt_tmp_24 = self.0.borrow().methods.clone();
-    m = _smelt_tmp_24.borrow().get(i).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined"));
+    m = self.0.borrow().methods.borrow().get(i).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined"));
     _smelt_tmp_11 = m.clone().get(&method.clone());
     _smelt_tmp_13 = m.get(&JsString::from("ALL"));
     _smelt_tmp_14 = _smelt_tmp_11.or(_smelt_tmp_13);

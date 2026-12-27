@@ -149,8 +149,19 @@ impl LoweringCtx<'_> {
         if !value.is_fallible() {
             return self.place_callback_op(expr.ty, expr.span, value);
         }
-        let dest = self.push_temp(expr.ty, expr.span);
-        let target = self.function.push_block(expr.span);
+        self.finish_fallible_op(expr.ty, expr.span, value)
+    }
+
+    /// Places an op that can throw into a temporary of type `ty`, with the
+    /// active handler as its unwind edge.
+    pub(super) fn finish_fallible_op(
+        &mut self,
+        ty: TypeId,
+        span: Span,
+        value: Rvalue,
+    ) -> Result<Operand, LowerError> {
+        let dest = self.push_temp(ty, span);
+        let target = self.function.push_block(span);
         self.terminate(Terminator::Call {
             callee: Callee::Op(Box::new(value), None),
             args: Vec::new(),
