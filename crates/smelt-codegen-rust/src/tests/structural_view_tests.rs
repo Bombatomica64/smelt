@@ -399,6 +399,50 @@ fn an_undeclared_optional_property_is_a_view_that_keeps_what_untyped_code_wrote(
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// The interfaces, by name, that TypeScript `body` sees the class `Side` through as the
+/// class itself.
+fn sides_of(body: &str) -> String {
+    let Some(mir) = optimized_mir(&format!(
+        "interface Count {{ a: number; b?: number }}\ninterface Text {{ a: number; b?: string }}\n\
+         interface Named {{ name: string }}\ninterface Made {{ make(): number }}\ninterface Empty {{}}\n\
+         class Side {{ static a = 1; static make(): number {{ return 1; }} }}\n\
+         function run(): void {{ {body} }}\n"
+    )) else {
+        return String::new();
+    };
+    let views = StructuralViews::plan(&mir);
+    let mut names: Vec<&str> = mir
+        .interfaces
+        .iter()
+        .filter(|target| !views.static_sides_of(&mir, target.name).is_empty())
+        .filter_map(|target| mir.symbols.get(target.name))
+        .collect();
+    names.sort_unstable();
+    names.join(" ")
+}
+
+/// A class is itself behind an interface, also one that asks for no static property. Two
+/// interfaces that give a property the class lacks different types get a copy each.
+#[test]
+fn a_class_is_seen_as_itself_where_its_properties_have_one_type() {
+    for (body, sides) in [
+        ("const c: Count = Side; c.b = 5;", "Count"),
+        ("const n: Named = Side; console.log(n.name);", "Named"),
+        ("const m: Made = Side; console.log(m.make());", "Made"),
+        ("const e: Empty = Side; console.log(typeof e);", ""),
+        (
+            "const c: Count = Side; const n: Named = Side; c.b = 5; console.log(n.name);",
+            "Count Named",
+        ),
+        (
+            "const c: Count = Side; const t: Text = Side; c.b = 5; console.log(t.b);",
+            "",
+        ),
+    ] {
+        assert_eq!(sides_of(body), sides, "{body}");
+    }
+}
+
 /// The cases that the model of this rule answers too (`proofs/src/View.antt`), each
 /// as a program: its records, a function for each view between two of them, and
 /// one that takes the type from each untyped record.
