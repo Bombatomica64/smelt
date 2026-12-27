@@ -839,7 +839,9 @@ impl ModuleBuilder<'_> {
     /// `pick<T, K extends keyof T>(x: T, k: K): T[K]` answers `x[k]`, which is
     /// `number` at the call `pick(pair, 1)` and any item of the pair in the
     /// body. The body is no proof of the claim, and at the wider type the call
-    /// would lose what the checker knows of it.
+    /// would lose what the checker knows of it. What a call answers is no such
+    /// read: its type is the return its callee keeps, so a `bigint` claimed
+    /// over a call answering `bigint | number` is a claim the call breaks.
     fn is_claimed_closer(&mut self, claim: TypeId, body: BodyId) -> bool {
         let claimed = match self.ctx.krate.types.get(claim) {
             Some(Type::Function(claimed)) => Some(claimed.return_ty),
@@ -854,6 +856,12 @@ impl ModuleBuilder<'_> {
                 });
                 if let (Some(claimed), Some(closure)) = (claimed, closure) {
                     return self.is_claimed_closer(claimed, closure);
+                }
+                if self
+                    .expr_in(body, expr)
+                    .is_some_and(|node| matches!(node.kind, ExprKind::Call { .. }))
+                {
+                    return false;
                 }
                 self.value_type(body, expr).is_some_and(|ty| {
                     self.type_accepts_all_of(ty, claim) && !self.type_accepts_all_of(claim, ty)

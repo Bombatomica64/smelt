@@ -73,7 +73,7 @@ def odds[T](items: list[T], at: int) -> list[T]:
 
 
 def outer[T](item: T) -> tuple[list[str], list[T]]:
-    def inner[T](held: T) -> list[T]:
+    def inner[T](held: T) -> list[T]:  # ty: ignore[shadowed-type-variable]
         return [held]
 
     return inner("s"), inner(item)
