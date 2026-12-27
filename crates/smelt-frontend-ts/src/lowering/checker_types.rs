@@ -3958,7 +3958,7 @@ impl DeclaredMember {
 }
 
 /// Whether checker type `id` is `undefined`/`void` or a union with such a member.
-fn checker_type_admits_undefined(facts: &TsTypeFacts, id: TsTypeId) -> bool {
+pub(super) fn checker_type_admits_undefined(facts: &TsTypeFacts, id: TsTypeId) -> bool {
     match facts.types.get(id).map(|ty| &ty.kind) {
         Some(TsTypeKind::Undefined | TsTypeKind::Void) => true,
         Some(TsTypeKind::Union { members, .. }) => members.iter().any(|member| {

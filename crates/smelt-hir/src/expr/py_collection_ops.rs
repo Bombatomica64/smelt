@@ -1,5 +1,5 @@
 //! Operations on Python's `collections` containers (`deque`, `Counter`,
-//! `defaultdict`, `OrderedDict`).
+//! `defaultdict`, `OrderedDict`) and on a tuple of any length.
 //!
 //! Each container is a concrete generic runtime type (`smelt-runtime`'s
 //! `py_collections.rs`), so an operation on one is selected statically, as a
@@ -26,6 +26,8 @@ pub enum PyCollectionCtor {
     DefaultDict,
     /// `OrderedDict(pairs)`: `[pairs: list[tuple[K, V]]]`.
     OrderedDict,
+    /// A tuple of any length: `[items: list[T]]`, a list nothing else holds.
+    Tuple,
 }
 
 impl PyCollectionCtor {
@@ -33,7 +35,9 @@ impl PyCollectionCtor {
     #[must_use]
     pub const fn rust_name(self) -> &'static str {
         match self {
-            Self::Deque | Self::Counter | Self::DefaultDict | Self::OrderedDict => "new",
+            Self::Deque | Self::Counter | Self::DefaultDict | Self::OrderedDict | Self::Tuple => {
+                "new"
+            }
             Self::CounterFromCounts => "from_counts",
         }
     }
@@ -53,6 +57,7 @@ impl PyCollectionCtor {
             Self::CounterFromCounts => "counter_from_counts",
             Self::DefaultDict => "defaultdict",
             Self::OrderedDict => "ordered_dict",
+            Self::Tuple => "tuple",
         }
     }
 }
@@ -107,6 +112,7 @@ pub enum PyCollectionMethod {
     /// `d.maxlen`: `[]`, an optional `int`.
     MaxLen,
     /// A deque's elements, or a mapping's `items()` pairs: `[]`, a new list.
+    /// A tuple's items: the list that holds them, which nothing writes to.
     Items,
     /// A mapping's or counter's keys in order: `[]`, a new list.
     Keys,

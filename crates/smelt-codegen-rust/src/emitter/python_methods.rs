@@ -143,7 +143,7 @@ fn method_call(
 
 /// The parameter list of a Python function, for the runtime that binds a call
 /// to it.
-fn call_shape_text(shape: &smelt_hir::PyCallShape) -> String {
+pub(super) fn call_shape_text(shape: &smelt_hir::PyCallShape) -> String {
     format!(
         "SmeltPyCallShape {{ callee: {:?}, parameters: &{:?}, positional_only: {}, positional: {}, takes_items: {}, takes_names: {}, is_plain_class: {} }}",
         shape.callee,

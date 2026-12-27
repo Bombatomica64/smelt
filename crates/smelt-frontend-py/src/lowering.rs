@@ -261,8 +261,6 @@ pub(crate) struct ModuleBuilder<'ctx> {
     pytest_fixtures: IndexMap<String, PytestFixture>,
     /// Whether this module should use pytest-specific test discovery rules.
     pytest_mode: bool,
-    /// Variadic parameter metadata for top-level Python function items.
-    function_variadics: HashMap<String, FunctionVariadics>,
     /// Materialized final bindings for this source module.
     specialization: Option<SpecializationData>,
     /// `ty`-resolved types for this module (empty unless the `ty` feature is on).
@@ -343,6 +341,9 @@ struct FnScope {
     kind: FnKind,
     /// Call-packing metadata of callable locals, by name.
     local_callbacks: HashMap<String, LocalCallback>,
+    /// The function each name bound once to one stands for, by that name
+    /// (`g = add`).
+    aliases: HashMap<String, String>,
     /// The default of each parameter of a nested function, by the function's
     /// name: a literal, or the name of the local that holds its value.
     default_sources: HashMap<String, Vec<Option<Expr>>>,
@@ -377,6 +378,12 @@ struct FnScope {
     /// `name = functools.partial(...)` bindings of this scope, by name
     /// (`lowering/functools.rs`).
     partials: HashMap<String, PartialBinding>,
+    /// The `__qualname__` of the function being lowered; none for the module
+    /// body.
+    qualname: Option<String>,
+    /// The block that checks the arguments of the call being lowered, when it
+    /// passes none that the block could come with.
+    check_before_call: Option<smelt_hir::BlockId>,
 }
 
 /// What the `break`s of a loop being lowered tell the code after it.
@@ -427,6 +434,8 @@ struct LocalCallback {
     vararg: Option<VarArgParam>,
     /// Keyword vararg metadata when the source closure uses `**kwargs`.
     kwarg: Option<KwArgParam>,
+    /// The parameter list as its source declares it, when known.
+    shape: Option<smelt_hir::PyCallShape>,
 }
 
 /// What a Python arithmetic operator lowers to.
@@ -448,7 +457,7 @@ enum PythonArithmetic {
 
 /// A Python `*args` parameter represented as one list argument.
 #[derive(Debug, Clone, Copy)]
-struct VarArgParam {
+pub(crate) struct VarArgParam {
     /// Parameter index of the packed positional list in the lowered closure.
     index: usize,
     /// How many positional parameters stand before it. One after it is given
@@ -460,7 +469,7 @@ struct VarArgParam {
 
 /// A Python `**kwargs` parameter represented as one dictionary argument.
 #[derive(Debug, Clone, Copy)]
-struct KwArgParam {
+pub(crate) struct KwArgParam {
     /// Parameter index of the packed keyword dictionary in the lowered closure.
     index: usize,
     /// Value type accepted by each source-language keyword argument.
@@ -469,7 +478,7 @@ struct KwArgParam {
 
 /// Python top-level function variadic parameters represented after lowering.
 #[derive(Debug, Clone, Copy, Default)]
-struct FunctionVariadics {
+pub(crate) struct FunctionVariadics {
     /// Positional `*args` packing metadata.
     vararg: Option<VarArgParam>,
     /// Keyword `**kwargs` packing metadata.
@@ -488,6 +497,8 @@ struct CallableCallSignature<'a> {
     kwarg: Option<KwArgParam>,
     /// Default argument expressions in lowered parameter order.
     defaults: &'a [Option<smelt_hir::ExprId>],
+    /// The callee's parameter list as its source declares it, when known.
+    shape: Option<&'a smelt_hir::PyCallShape>,
     /// Diagnostic label for this kind of callable.
     label: &'a str,
     /// The type parameters the callee declares, which each call solves from
@@ -635,7 +646,6 @@ impl<'ctx> ModuleBuilder<'ctx> {
             failed_definitions: HashSet::new(),
             enclosing_loops: Vec::new(),
             pytest_fixtures: IndexMap::new(),
-            function_variadics: HashMap::new(),
             specialization,
             resolved_types: analysis.resolved_types,
             bindings: analysis.bindings,
@@ -1039,8 +1049,14 @@ include!("lowering/call.rs");
 include!("lowering/list.rs");
 // Classes, builtins and methods named as callbacks.
 include!("lowering/callable_references.rs");
+// Tuples of any length (`*args`, `tuple[T, ...]`).
+include!("lowering/any_length_tuples.rs");
 // `*xs` and `**d` at a call, and values only their slot types.
 include!("lowering/packed_arguments.rs");
+// Calls whose argument count only the run tells.
+include!("lowering/run_time_calls.rs");
+// Those of a function value.
+include!("lowering/held_calls.rs");
 
 // Python lambdas and nested `def`s as closures.
 include!("lowering/call_instances.rs");

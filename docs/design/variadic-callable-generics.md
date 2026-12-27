@@ -100,6 +100,28 @@ declaration's own closures (`return (...args: A) => ..`).
   `&SmeltUnknown`). An argument tuple of any arity converts to and from the
   erased value (`impl_SmeltUnknown_for_wide_tuples`).
 
+### Rule A in a record
+
+A type parameter of an interface or type alias is an argument list under the
+same condition, asked of its members: `type Handle<A extends any[]> = { call:
+(...args: A) => void }`, or one that hands its own to another record's list
+(`type Pair<A extends any[]> = { first: Handle<A> }`).
+
+- **Kept.** `struct Handle<A> { call: Rc<dyn Fn(A)> }`. A read of the slot has
+  the member's type with `A` replaced, so `h.call(1, "x")` on a
+  `Handle<[number, string]>` packs its arguments: `(h.call)((1.0, "x".into()))`.
+- **When.** Every use of the record in the program gives the list a tuple, a
+  list of items of a known type, or an argument list that is kept itself. The
+  values that meet in the slot have one form, so one use at anything else
+  erases the record's list and every list the program gives it
+  (`refused_record_lists`), in the same fixpoint as the lists of functions.
+- **Erased.** The slot takes the erased rest list and the record loses the type
+  parameter. The checker still types a call through it by its positions, so the
+  call packs them in the list (`packed_calls.rs`).
+- **From one generic function to another.** `pair` handing its `f: (...args: A)
+  => R` to `relay` binds `relay`'s list to `A`, a list of the caller's own: it
+  is kept when the caller's is.
+
 ## Rule B: callable-bounded type parameters
 
 A type parameter `F` whose constraint lowers to one function type taking any

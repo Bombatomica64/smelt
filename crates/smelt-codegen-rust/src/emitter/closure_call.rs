@@ -185,7 +185,7 @@ impl FunctionEmitter<'_> {
             // each argument is bridged across that seam as it is forwarded
             // (`apply: (fn: (value: T) => T) => T` at `T = number` wants
             // `Fn(&f64)` callbacks, the wrapper receives `Fn(f64)` ones).
-            let forwarded_args = function
+            let bridged_args = function
                 .params
                 .iter()
                 .enumerate()
@@ -196,9 +196,10 @@ impl FunctionEmitter<'_> {
                         *param,
                         RustExpr::path(format!("smelt_bound_arg_{index}")),
                     )
-                    .map(RustExpr::into_string)
                 })
-                .collect::<Result<Vec<_>, EmitError>>()?
+                .collect::<Result<Vec<_>, EmitError>>()?;
+            let forwarded_args = self
+                .arguments_as_slot_takes_them(callee, bridged_args)?
                 .join(", ");
             let direct_call = RustExpr::atom(format!("(smelt_bound_callee)({forwarded_args})"));
             let forwarded = if self.declared_slot_return_is_erased(callee, &function) {
@@ -375,6 +376,27 @@ impl FunctionEmitter<'_> {
             "smelt_named_function({value}, {name:?})",
             value = value.delimited()
         )))
+    }
+
+    /// `callback`, the shared callback of the erased function made for `closure`,
+    /// registered under its name as a typed one is
+    /// ([`Self::register_typed_function_name`]).
+    pub(super) fn named_callback(
+        &self,
+        closure: &MirClosure,
+        callback: String,
+    ) -> Result<String, EmitError> {
+        if !self.context.demand().has(Need::FunctionNames)
+            || self.captures_borrowed_callback(closure)?
+        {
+            return Ok(callback);
+        }
+        Ok(match self.static_name_of(closure)? {
+            Some(name) if !name.is_empty() => {
+                format!("smelt_named_function({callback}, {name:?})")
+            }
+            Some(_) | None => callback,
+        })
     }
 
     /// [`Self::closure_value_expr`] before its name registration.
@@ -558,7 +580,8 @@ impl FunctionEmitter<'_> {
             // with `o` as its `this`.
             let call_text =
                 self.call_where_callable((callee, &callee_text), &raw_call, answer_ty, dest_ty)?;
-            return self.with_member_call_receiver(callee, call_text);
+            let counted = self.counted_call(callee, args, call_text, dest_ty)?;
+            return self.with_member_call_receiver(callee, counted);
         }
         // A callable-object record IS callable: its synthetic
         // `__smelt_call` slot holds the underlying function. Falling
@@ -575,7 +598,8 @@ impl FunctionEmitter<'_> {
             return self.rendered_at_type(&call_text, unknown_ty, dest_ty, &self.render_scope());
         }
         let call_text = self.typed_closure_call_expr(callee, args, dest_ty, callee_ty)?;
-        self.with_member_call_receiver(callee, call_text)
+        let counted = self.counted_call(callee, args, call_text, dest_ty)?;
+        self.with_member_call_receiver(callee, counted)
     }
 
     /// `receiver.call(..)` / `receiver.apply(..)` on an erased receiver
@@ -803,7 +827,9 @@ impl FunctionEmitter<'_> {
         {
             rendered_args.clear();
         }
-        let args_text = rendered_args.join(", ");
+        let args_text = self
+            .arguments_as_slot_takes_them(callee, rendered_args)?
+            .join(", ");
         let callee_is_erased_rest = matches!(
             self.mir.types.get(callee_ty),
             Some(Type::Function(function))

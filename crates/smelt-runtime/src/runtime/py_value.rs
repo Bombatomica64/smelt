@@ -255,6 +255,10 @@ pub struct SmeltPyCallable {
     typed: ::std::rc::Rc<dyn ::std::any::Any>,
     //~ The address of the function, which is its identity.
     address: usize,
+    // @smelt:if function_identity
+    //~ What the program notes about the function.
+    identity: SmeltFunctionIdentity,
+    // @smelt:end
     call: ::std::rc::Rc<dyn Fn(Vec<SmeltPyValue>) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>>>,
 }
 
@@ -870,6 +874,39 @@ impl<K: SmeltPyTyped + SmeltJsKeyEq, V: SmeltPyTyped> SmeltPyTyped for SmeltJsMa
 }
 // @smelt:end
 
+// @smelt:if py_tuple
+impl<T: SmeltPyTyped> SmeltPyTyped for SmeltPyTuple<T> {
+    // @smelt:if py_value_ops
+    fn smelt_len(&self) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> { Ok(SmeltPyInt::from(self.items.borrow().len())) }
+    // @smelt:end
+    fn is_builtin(&self, builtin: SmeltPyBuiltin) -> bool { matches!(builtin, SmeltPyBuiltin::Tuple) }
+    fn py_type_name() -> &'static str { "tuple" }
+    fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::container(SmeltPyContainer {
+            value: self,
+            name: "tuple",
+            parts: |tuple| SmeltPyParts::Tuple(tuple.items.borrow().iter().cloned().map(SmeltPyTyped::into_py_value).collect()),
+            shown: None,
+            identity: |_| None,
+            // @smelt:if py_value_ops
+            change: None,
+            // @smelt:end
+            // @smelt:if py_value_methods
+            methods: None,
+            // @smelt:end
+            // @smelt:if py_wide
+            wide: None,
+            // @smelt:end
+        })
+    }
+    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
+        value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Tuple(items) => items.iter().map(T::from_py_value).collect::<Option<Vec<T>>>().map(|items| Self::new(items.into())), _ => None })
+    }
+    fn from_py_key(value: &SmeltPyValue) -> Option<Self> {
+        value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Tuple(items) => items.iter().map(T::from_py_key).collect::<Option<Vec<T>>>().map(|items| Self::new(items.into())), _ => None })
+    }
+}
+// @smelt:end
+
 //~ `collections`' types keep their own `repr` and are read back as themselves.
 //~ The three mappings are dicts: they equal one with the same entries, and a
 //~ `dict` slot reads one as a new dict.
@@ -1118,7 +1155,7 @@ macro_rules! smelt_py_typed_function {
             }
             fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
                 let SmeltPyValue::Callable(function) = value else { return None; };
-                Some(function.typed.downcast_ref::<Self>().cloned().unwrap_or_else(|| { let call = function.call.clone(); ::std::rc::Rc::new(move |$($value: $name),*| call(vec![$($value.into_py_value()),*]).and_then(|result| smelt_py_value_read(&result)).unwrap_or_else(|error| smelt_panic_throw(error))) }))
+                Some(function.typed.downcast_ref::<Self>().cloned().unwrap_or_else(|| { let call = function.call.clone(); let read: Self = ::std::rc::Rc::new(move |$($value: $name),*| call(vec![$($value.into_py_value()),*]).and_then(|result| smelt_py_value_read(&result)).unwrap_or_else(|error| smelt_panic_throw(error))); smelt_py_read_callable(function, &read); read }))
             }
         }
         impl<R: SmeltPyTyped, $($name: SmeltPyTyped),*> SmeltPyTyped for ::std::rc::Rc<dyn Fn($($name),*) -> Result<R, Box<dyn ::std::error::Error>>> {
@@ -1129,7 +1166,7 @@ macro_rules! smelt_py_typed_function {
             }
             fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
                 let SmeltPyValue::Callable(function) = value else { return None; };
-                Some(function.typed.downcast_ref::<Self>().cloned().unwrap_or_else(|| { let call = function.call.clone(); ::std::rc::Rc::new(move |$($value: $name),*| call(vec![$($value.into_py_value()),*]).and_then(|result| smelt_py_value_read(&result))) }))
+                Some(function.typed.downcast_ref::<Self>().cloned().unwrap_or_else(|| { let call = function.call.clone(); let read: Self = ::std::rc::Rc::new(move |$($value: $name),*| call(vec![$($value.into_py_value()),*]).and_then(|result| smelt_py_value_read(&result))); smelt_py_read_callable(function, &read); read }))
             }
         }
     };
@@ -1140,20 +1177,51 @@ smelt_py_typed_function!(2: A smelt_a, B smelt_b);
 smelt_py_typed_function!(3: A smelt_a, B smelt_b, C smelt_c);
 smelt_py_typed_function!(4: A smelt_a, B smelt_b, C smelt_c, D smelt_d);
 
-/// A function held in a dynamic slot, which takes exactly `count` arguments.
+/// The `TypeError` of a call that passes `given` arguments to a function of
+/// `count`.
+#[allow(dead_code)]
+fn smelt_py_count_error(count: usize, given: usize) -> Box<dyn ::std::error::Error> {
+    SmeltPyException::new(&["TypeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&format!("function takes {count} positional arguments but {given} were given"))]).into_error()
+}
+
+/// A function held in a dynamic slot, of `count` parameters.
 #[allow(dead_code)]
 fn smelt_py_callable<F: ?Sized + 'static>(function: ::std::rc::Rc<F>, count: usize, call: impl Fn(Vec<SmeltPyValue>) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> + 'static) -> SmeltPyValue {
     // @smelt:if function_identity
     //~ An adapter between two callable types is the function it was made from.
-    let address = smelt_canonical_function_identity(&function).key();
+    let identity = smelt_canonical_function_identity(&function);
+    let address = identity.key();
     // @smelt:else
     let address = ::std::rc::Rc::as_ptr(&function).cast::<()>().addr();
+    // @smelt:end
+    // @smelt:if py_held_call
+    let described = smelt_py_described_call::<SmeltPyValue>(&identity);
+    let call = move |items: Vec<SmeltPyValue>| match &described {
+        Some(whole) => whole(SmeltList::new(items), SmeltRecord::new()),
+        None if items.len() == count => call(items),
+        None => Err(smelt_py_count_error(count, items.len())),
+    };
+    // @smelt:else
+    let call = move |items: Vec<SmeltPyValue>| if items.len() == count { call(items) } else { Err(smelt_py_count_error(count, items.len())) };
     // @smelt:end
     SmeltPyValue::Callable(SmeltPyCallable {
         typed: ::std::rc::Rc::new(function),
         address,
-        call: ::std::rc::Rc::new(move |items| if items.len() == count { call(items) } else { Err(SmeltPyException::new(&["TypeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&format!("function takes {count} positional arguments but {} were given", items.len()))]).into_error()) }),
+        // @smelt:if function_identity
+        identity,
+        // @smelt:end
+        call: ::std::rc::Rc::new(call),
     })
+}
+
+/// Make `read`, the function `held` at another callable type, that function.
+#[allow(dead_code)]
+fn smelt_py_read_callable<F: ?Sized + 'static>(held: &SmeltPyCallable, read: &::std::rc::Rc<F>) {
+    // @smelt:if function_identity
+    smelt_link_function_identity_key(read, held.identity.clone());
+    // @smelt:else
+    let _ = (held, read);
+    // @smelt:end
 }
 
 /// The next argument of a dynamic call, at its declared type.

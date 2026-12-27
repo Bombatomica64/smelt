@@ -1013,7 +1013,7 @@ pub(crate) fn emit_function_field(
             if let Some(flag) = whole {
                 held.line(format!(
                     "if !(matches!(smelt_field, SmeltUnknown::Function(_)) || matches!(&smelt_field, SmeltUnknown::Object(smelt_object) if smelt_object.contains_key({:?}))) {{ {flag} = false; }}",
-                    smelt_stdlib::runtime_symbols::markers::SMELT_CALL
+                    SMELT_CALL
                 ));
             }
             held.line(format!("{place} = {filled};"));

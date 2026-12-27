@@ -40,11 +40,23 @@
 //! every restart of it drops at least one view no earlier restart dropped, so
 //! the pass runs at most `(views + 1) * (lists + 1)` rounds.
 //!
+//! A record keeps an argument list too (`type Handle<A extends any[]> = { call:
+//! (...args: A) => void }` is `struct Handle<A>` with a slot `Rc<dyn Fn(A)>`),
+//! under a condition of its own: every use of the record gives the list a tuple,
+//! or an argument list that is kept itself. At anything else the slot would hold
+//! a callable of ONE erased value, so the record's list is erased, and with it
+//! every list the program gives it: the values that meet in the slot have one
+//! form ([`refused_record_lists`]).
+//!
 //! Requirements (checked by the `argument_lists` tests and the corpora): a
 //! function whose argument list lifts takes the caller's argument tuple
 //! (`Fn((f64,)) -> bool`), and a function whose argument list does not lift,
 //! or whose callable view is dropped, emits exactly what it emitted before the
 //! frontend kept the parameter.
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "crate-visible items are shared with the packing of record calls"
+)]
 
 use std::collections::{HashMap, HashSet};
 
@@ -169,13 +181,24 @@ fn settle_lists(
             let unknown = mir.types.intern(Type::Unknown);
             let rest_list = mir.types.intern(Type::List(unknown));
             rewrites.extend(erased.iter().map(|list| (*list, rest_list)));
+            crate::packed_calls::pack_erased_slot_calls(&mut mir, &erased, rest_list);
         }
         rewrite_type_params(&mut mir, &rewrites);
         let mut candidates = argument_list_params(&mir);
+        let lists = record_lists(&mir);
+        if !lists.is_empty() {
+            mir.visit_types(&mut |ty| collect_argument_lists(&mir, &lists, ty, &mut candidates));
+            candidates.extend(lists.into_values().flatten().map(|(_, list)| list));
+        }
         candidates.retain(|name| !rewrites.contains_key(name));
         candidates.extend(view_parts.keys().copied());
         if candidates.is_empty() {
             return Ok((mir, records, HashSet::new()));
+        }
+        let refused = refused_record_lists(&mir, &candidates, &mut records);
+        if !refused.is_empty() {
+            erased.extend(refused);
+            continue;
         }
         let unlifted = unlifted_type_params(&mir, &candidates, &view_parts, &mut records)?;
         let dropped: HashSet<Symbol> = unlifted
@@ -189,6 +212,162 @@ fn settle_lists(
             return Ok((mir, records, dropped));
         }
         erased.extend(unlifted);
+    }
+}
+
+/// The argument lists of each record, by position (see [`record_lists`]).
+pub(crate) type RecordLists = HashMap<Symbol, Vec<(usize, Symbol)>>;
+
+/// The argument lists each record declares, with their positions among its type
+/// parameters: the ones a rest slot of its own members spells, and the ones it
+/// gives to another record's argument list.
+pub(crate) fn record_lists(mir: &Mir) -> RecordLists {
+    let mut lists: RecordLists = HashMap::new();
+    loop {
+        let mut found = false;
+        for interface in &mir.interfaces {
+            let mut spelled = HashSet::new();
+            let mut visit = |ty| collect_argument_lists(mir, &lists, ty, &mut spelled);
+            for field in &interface.fields {
+                visit(field.ty);
+            }
+            for (index, param) in interface.type_params.iter().enumerate() {
+                let known = lists.entry(interface.name).or_default();
+                if spelled.contains(&param.name) && !known.contains(&(index, param.name)) {
+                    known.push((index, param.name));
+                    found = true;
+                }
+            }
+        }
+        if !found {
+            lists.retain(|_, params| !params.is_empty());
+            return lists;
+        }
+    }
+}
+
+/// Add to `spelled` each type parameter `ty` puts in a rest slot or gives to
+/// one of the argument lists in `lists`.
+pub(crate) fn collect_argument_lists(
+    mir: &Mir,
+    lists: &RecordLists,
+    ty: TypeId,
+    spelled: &mut HashSet<Symbol>,
+) {
+    let Some(kind) = mir.types.get(ty) else {
+        return;
+    };
+    if let Type::Function(function) = kind {
+        let list = crate::generic_bindings::argument_list_slot(mir, function);
+        spelled.extend(list.map(|(_, name)| name));
+    } else if let Type::Class { name, args } = kind {
+        let given = lists
+            .get(name)
+            .into_iter()
+            .flatten()
+            .filter_map(|(index, _)| type_param_name(mir, *args.get(*index)?));
+        spelled.extend(given);
+    }
+    for child in kind.children() {
+        collect_argument_lists(mir, lists, child, spelled);
+    }
+}
+
+/// The type parameter `ty` is.
+fn type_param_name(mir: &Mir, ty: TypeId) -> Option<Symbol> {
+    if let Type::TypeParam { name } = mir.types.get(ty)? {
+        Some(*name)
+    } else {
+        None
+    }
+}
+
+/// The argument lists of `mir`'s records that some use gives neither a tuple
+/// nor one of `candidates`, each with every list given to it (see the module
+/// docs). Records why, once per record.
+///
+/// An argument list one record gives to another is refused by a later round:
+/// its own uses then give it the erased rest list.
+fn refused_record_lists(
+    mir: &Mir,
+    candidates: &HashSet<Symbol>,
+    records: &mut Vec<ErasureRecord>,
+) -> HashSet<Symbol> {
+    let lists = record_lists(mir);
+    if lists.is_empty() {
+        return HashSet::new();
+    }
+    let mut uses: HashMap<Symbol, HashSet<Option<TypeId>>> = HashMap::new();
+    let mut seen = HashSet::new();
+    mir.visit_types(&mut |ty| collect_record_uses(mir, &lists, ty, &mut seen, &mut uses));
+    for interface in &mir.interfaces {
+        for heritage in &interface.extends {
+            for (index, list) in lists.get(&heritage.parent).into_iter().flatten() {
+                let given = heritage.args.get(*index).copied();
+                uses.entry(*list).or_default().insert(given);
+            }
+        }
+    }
+    let is_kept = |given: Option<TypeId>| match given.and_then(|ty| mir.types.get(ty)) {
+        Some(Type::Tuple(_)) => true,
+        Some(Type::List(item)) => !matches!(mir.types.get(*item), Some(Type::Unknown)),
+        Some(Type::TypeParam { name }) => candidates.contains(name),
+        _ => false,
+    };
+    let mut refused = HashSet::new();
+    for interface in &mir.interfaces {
+        for (index, list) in lists.get(&interface.name).into_iter().flatten() {
+            let given = uses
+                .get(list)
+                .map_or_default(|given| given.iter().copied().collect::<Vec<_>>());
+            if given.iter().all(|ty| is_kept(*ty)) {
+                continue;
+            }
+            refused.insert(*list);
+            refused.extend(
+                given
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|ty| type_param_name(mir, ty)),
+            );
+            let Some(param) = interface.type_params.get(*index) else {
+                continue;
+            };
+            let name = mir.symbols.get(*list).unwrap_or("?");
+            let owner = mir.symbols.get(interface.name).unwrap_or("?");
+            records.push(ErasureRecord::new(
+                ErasureReason::ErasedGeneric,
+                param.span,
+                format!("{name} of {owner}: a use gives it no argument tuple"),
+            ));
+        }
+    }
+    refused
+}
+
+/// Add what each use of a record in `ty` gives its argument lists to `uses`.
+fn collect_record_uses(
+    mir: &Mir,
+    lists: &RecordLists,
+    ty: TypeId,
+    seen: &mut HashSet<TypeId>,
+    uses: &mut HashMap<Symbol, HashSet<Option<TypeId>>>,
+) {
+    if !seen.insert(ty) {
+        return;
+    }
+    let Some(kind) = mir.types.get(ty) else {
+        return;
+    };
+    if let Type::Class { name, args } = kind {
+        for (index, list) in lists.get(name).into_iter().flatten() {
+            uses.entry(*list)
+                .or_default()
+                .insert(args.get(*index).copied());
+        }
+    }
+    for child in kind.children() {
+        collect_record_uses(mir, lists, child, seen, uses);
     }
 }
 
@@ -253,18 +432,36 @@ fn unlifted_type_params(
             ));
         }
     }
-    // A list no function declares (a class method's own parameter, which a
-    // method slot cannot keep) is spelled by no Rust item.
+    declared.extend(
+        record_lists(mir)
+            .into_values()
+            .flatten()
+            .map(|(_, list)| list),
+    );
+    // A list no function or record declares (a class method's own parameter,
+    // which a method slot cannot keep) is spelled by no Rust item.
     erased.extend(candidates.difference(&declared).copied());
     Ok(erased)
 }
 
 /// Rewrite every occurrence of each parameter in `rewrites` to its type,
-/// drop it from its declaration, and clear every callable view: a settled
-/// program has none.
+/// drop it from its declaration and a record's from every use, and clear every
+/// callable view: a settled program has none.
 fn rewrite_type_params(mir: &mut Mir, rewrites: &HashMap<Symbol, TypeId>) {
-    let mut memo: HashMap<TypeId, TypeId> = HashMap::new();
-    mir.map_types(|types, ty| rewrite_in(types, ty, rewrites, &mut memo));
+    let mut dropped: HashMap<Symbol, HashSet<usize>> = HashMap::new();
+    for interface in &mir.interfaces {
+        for (index, param) in interface.type_params.iter().enumerate() {
+            if rewrites.contains_key(&param.name) {
+                dropped.entry(interface.name).or_default().insert(index);
+            }
+        }
+    }
+    let mut rewriting = Rewriting {
+        rewrites,
+        dropped: &dropped,
+        memo: HashMap::new(),
+    };
+    mir.map_types(|types, ty| rewriting.apply(types, ty));
     for function in &mut mir.functions {
         function
             .type_params
@@ -278,32 +475,66 @@ fn rewrite_type_params(mir: &mut Mir, rewrites: &HashMap<Symbol, TypeId>) {
             .type_params
             .retain(|param| !rewrites.contains_key(&param.name));
     }
+    for interface in &mut mir.interfaces {
+        interface
+            .type_params
+            .retain(|param| !rewrites.contains_key(&param.name));
+        for heritage in &mut interface.extends {
+            if let Some(positions) = dropped.get(&heritage.parent) {
+                heritage.args = without_positions(&heritage.args, positions);
+            }
+        }
+    }
     mir.align_type_arguments();
 }
 
-/// `ty` with every parameter in `rewrites` replaced by its type, interned.
-fn rewrite_in(
-    types: &mut TypeInterner,
-    ty: TypeId,
-    rewrites: &HashMap<Symbol, TypeId>,
-    memo: &mut HashMap<TypeId, TypeId>,
-) -> TypeId {
-    if let Some(done) = memo.get(&ty) {
-        return *done;
-    }
-    let Some(kind) = types.get(ty).cloned() else {
-        return ty;
-    };
-    let rewritten = if let Type::TypeParam { name } = &kind
-        && let Some(replacement) = rewrites.get(name)
-    {
-        *replacement
-    } else {
-        match kind.try_map_children(|child| Some(rewrite_in(types, child, rewrites, memo))) {
-            Some(mapped) if mapped != kind => types.intern(mapped),
-            _ => ty,
+/// `args` without the ones at `positions`.
+fn without_positions(args: &[TypeId], positions: &HashSet<usize>) -> Vec<TypeId> {
+    args.iter()
+        .enumerate()
+        .filter(|(index, _)| !positions.contains(index))
+        .map(|(_, arg)| *arg)
+        .collect()
+}
+
+/// One rewrite of the program's types.
+struct Rewriting<'run> {
+    /// What each parameter becomes.
+    rewrites: &'run HashMap<Symbol, TypeId>,
+    /// The type arguments each record no longer takes, by position.
+    dropped: &'run HashMap<Symbol, HashSet<usize>>,
+    /// The types already rewritten.
+    memo: HashMap<TypeId, TypeId>,
+}
+
+impl Rewriting<'_> {
+    /// `ty` rewritten, interned.
+    fn apply(&mut self, types: &mut TypeInterner, ty: TypeId) -> TypeId {
+        if let Some(done) = self.memo.get(&ty) {
+            return *done;
         }
-    };
-    memo.insert(ty, rewritten);
-    rewritten
+        let Some(mut kind) = types.get(ty).cloned() else {
+            return ty;
+        };
+        let rewritten = if let Type::TypeParam { name } = &kind
+            && let Some(replacement) = self.rewrites.get(name)
+        {
+            *replacement
+        } else {
+            let changed = if let Type::Class { name, args } = &mut kind
+                && let Some(positions) = self.dropped.get(name)
+            {
+                *args = without_positions(args, positions);
+                true
+            } else {
+                false
+            };
+            match kind.try_map_children(|child| Some(self.apply(types, child))) {
+                Some(mapped) if changed || mapped != kind => types.intern(mapped),
+                _ => ty,
+            }
+        };
+        self.memo.insert(ty, rewritten);
+        rewritten
+    }
 }

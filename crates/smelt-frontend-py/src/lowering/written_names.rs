@@ -48,8 +48,6 @@ struct WrittenNames {
     module_namespaces: HashMap<String, HashMap<String, ItemId>>,
     /// What it imports each name from.
     import_aliases: HashMap<String, String>,
-    /// How its functions pack their arguments.
-    function_variadics: HashMap<String, FunctionVariadics>,
     /// Its shared default values.
     shared_defaults: Vec<(TextRange, ItemId)>,
     /// The types `ty` found in it.
@@ -136,7 +134,6 @@ impl ModuleBuilder<'_> {
         std::mem::swap(&mut self.type_param_names, &mut names.type_param_names);
         std::mem::swap(&mut self.module_namespaces, &mut names.module_namespaces);
         std::mem::swap(&mut self.import_aliases, &mut names.import_aliases);
-        std::mem::swap(&mut self.function_variadics, &mut names.function_variadics);
         std::mem::swap(&mut self.shared_defaults, &mut names.shared_defaults);
         std::mem::swap(&mut self.resolved_types, &mut names.resolved_types);
         std::mem::swap(&mut self.bindings, &mut names.bindings);

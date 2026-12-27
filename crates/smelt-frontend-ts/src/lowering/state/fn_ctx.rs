@@ -102,11 +102,6 @@ pub(in crate::lowering) struct FnCtx {
     /// Set by the body's lowering once the accumulator locals exist, so it is
     /// always `None` on entry.
     pub(in crate::lowering) generator: Option<GeneratorYieldAccumulator>,
-    /// Fixed arity of the `arguments` object visible in the body, if any.
-    ///
-    /// A `function` body sets its own once its parameters are bound; an arrow
-    /// inherits the enclosing one.
-    pub(in crate::lowering) arguments_arity: Option<usize>,
     /// Where synthesized statements go; see [`StmtSink`].
     stmt_sink: StmtSink,
     /// How postfix updates store; see [`UpdateMode`].
@@ -158,23 +153,21 @@ impl FnCtx {
     /// describes.
     ///
     /// This is the single place that decides what crosses a body boundary: an
-    /// arrow keeps the lexical `arguments` object and the specialization
-    /// receiver; every other fact starts fresh.
+    /// arrow keeps the specialization receiver; every other fact starts fresh.
     pub(in crate::lowering) fn nested(
         &self,
         kind: BodyKind,
         is_async: bool,
         return_ty: Option<TypeId>,
     ) -> Self {
-        let (arguments_arity, preserve_receiver) = match kind {
-            BodyKind::Arrow => (self.arguments_arity, self.preserve_receiver),
-            BodyKind::Function | BodyKind::Method => (None, false),
+        let preserve_receiver = match kind {
+            BodyKind::Arrow => self.preserve_receiver,
+            BodyKind::Function | BodyKind::Method => false,
         };
         Self {
             is_async,
             return_ty,
             generator: None,
-            arguments_arity,
             stmt_sink: StmtSink::Root,
             update_mode: UpdateMode::Immediate,
             preserve_receiver,

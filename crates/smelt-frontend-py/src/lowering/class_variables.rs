@@ -62,6 +62,8 @@ pub struct ProgramClasses {
     /// `(receiver, method)` for every method call: the receiver when it is a
     /// name, else nothing.
     calls: HashSet<(String, String)>,
+    /// Whether the program calls function values with unpacked arguments.
+    held_calls: HeldCallNames,
     /// Whether the program names an `__eq__` (`super().__eq__(other)`) rather
     /// than only writing `==`.
     names_equality: bool,
@@ -92,6 +94,11 @@ pub struct ProgramClasses {
     waiting_errors: std::cell::RefCell<Vec<SmeltError>>,
     /// The names of the copies of functions the program has.
     copies: std::cell::RefCell<HashSet<String>>,
+    /// How a call of a value of each type that a protocol describes binds its
+    /// arguments.
+    described_callables: std::cell::RefCell<HashMap<TypeId, Vec<LocalCallback>>>,
+    /// How a call of each function lowered so far binds its arguments.
+    call_shapes: std::cell::RefCell<HashMap<ItemId, CallShape>>,
 }
 
 impl ProgramClasses {
@@ -103,6 +110,7 @@ impl ProgramClasses {
         for source in sources {
             if let Ok(parsed) = ruff_python_parser::parse_module(source) {
                 program.add(ClassAttributeStores::of(parsed.syntax()));
+                program.held_calls.read(parsed.syntax());
             }
         }
         program.add_copied_stores();

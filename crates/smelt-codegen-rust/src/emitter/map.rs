@@ -1180,6 +1180,8 @@ impl FunctionEmitter<'_> {
                 // `{ weight: number }` spread into an erased merge) is still
                 // copied, each value converted to the target value type.
                 converted
+            } else if let Some(items) = self.list_spread_expr(source, target_ty)? {
+                items
             } else {
                 // No record, or two records whose keys do not convert into each
                 // other's (a number-keyed source into a string-keyed target):
@@ -1252,6 +1254,36 @@ impl FunctionEmitter<'_> {
         Ok(Some(receiver.postfix(format!(
             ".iter().map(|(smelt_key, smelt_value)| ({key_text}, {value_text}))",
             key_text = key_text.delimited(),
+            value_text = value_text.delimited()
+        ))))
+    }
+
+    /// The own properties of a list, as `(index, item)` pairs of the record type
+    /// `target_ty`, or `None` for another source or a record not keyed by text.
+    fn list_spread_expr(
+        &self,
+        source: &Operand,
+        target_ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let (Some(Type::List(item)), Some(Type::Dict(key, value))) = (
+            self.mir.types.get(self.operand_ty(source)?),
+            self.mir.types.get(target_ty),
+        ) else {
+            return Ok(None);
+        };
+        if !self.mir.types.get(*key).is_some_and(Type::is_text) {
+            return Ok(None);
+        }
+        let value_text = self.rendered_at_type(
+            &RustExpr::path("smelt_value"),
+            *item,
+            *value,
+            &self.render_scope(),
+        )?;
+        let items = list_read_expr(&self.operand_expr(source)?);
+        Ok(Some(items.postfix(format!(
+            ".iter().cloned().enumerate().map(|(smelt_index, smelt_value)| ({key_text}, {value_text}))",
+            key_text = self.text_from_string("smelt_index.to_string()"),
             value_text = value_text.delimited()
         ))))
     }

@@ -27,12 +27,10 @@ use super::render_scope::RenderScope;
 use super::representation::Erased;
 use super::{EmitContext, EmitError, FunctionEmitter, Need};
 use crate::class_polymorphism::{DescendantHandle, descendant_handles};
-use crate::classes::effective_class_fields;
 use crate::contract::{
     PYTHON_TESTED_READ_FN, PYTHON_VALUE_FROM_ERASED_FN, PYTHON_VALUE_INTO_ERASED_FN,
     PYTHON_VALUE_INTO_JS_FN, PYTHON_VALUE_READ_FN, PYTHON_VALUE_STORE_FN,
 };
-use crate::derive_impls::type_supports_partial_eq;
 use crate::runtime_demand::RuntimeDemand;
 use crate::rust::RustExpr;
 
@@ -985,12 +983,10 @@ pub(crate) fn python_typed_class_impl_text(
             }
         ));
     }
-    let same = if !equality.is_empty() {
-        "SmeltPyTyped::smelt_eq"
-    } else if has_no_equality(mir, context, class) {
-        "|left, right| ::std::ptr::eq(left, right)"
+    let same = if equality.is_empty() {
+        crate::dataclass_equality::same_value(mir, context, class)
     } else {
-        "|left, right| left == right"
+        "SmeltPyTyped::smelt_eq".to_owned()
     };
     Ok(format!(
         "\nimpl{impl_generics} SmeltPyTyped for {own_type} {{\n    fn py_type_name() -> &'static str {{ {source_name:?} }}\n    fn class_names(&self) -> &'static [&'static str] {{ {class_names} }}\n    fn into_py_value(self) -> SmeltPyValue {{\n{upward}        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance {{ value: self, name: {source_name:?}, repr: {repr}, text: {text}, same: {same}, identity: {identity}{fields} }}))\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ value.stored_as::<Self>(){downward} }}\n{equality}{typed_operators}}}\n"
@@ -1283,15 +1279,4 @@ pub(crate) fn instantiates_one_class_twice(mir: &Mir, left: TypeId, right: TypeI
             (Some(Type::Class { name, args }), Some(Type::Class { name: other, .. }))
                 if name == other && !args.is_empty() && mir.has_class(*name)
         )
-}
-
-/// Whether two values of `class` have no `==`: one stored by value with a
-/// function in it, which is itself alone.
-fn has_no_equality(mir: &Mir, context: &EmitContext, class: &smelt_mir::MirClass) -> bool {
-    let compares = |ty| type_supports_partial_eq(mir, context, ty, &mut Vec::new());
-    !context.is_reference_class(class.name)
-        && crate::dataclass_equality::compared_fields(mir, class.name).is_none()
-        && !effective_class_fields(mir, class)
-            .iter()
-            .all(|field| compares(field.ty))
 }

@@ -34,13 +34,22 @@ fn view_name(index: usize) -> String {
     format!("smelt_kept_list{index}")
 }
 
+/// `adapter`, lent to a call when it is a stored one ([`FunctionEmitter::may_count`]).
+fn lent_handle(adapter: RustExpr, is_stored: bool) -> RustExpr {
+    if is_stored {
+        RustExpr::loose(format!("&*({})", adapter.delimited()))
+    } else {
+        adapter
+    }
+}
+
 impl FunctionEmitter<'_> {
     /// The function `value` of type `source`, a value inside another one, as one
     /// of the function type `target`.
     ///
     /// # Errors
     /// When an argument or the result cannot be written.
-    pub(super) fn adapted_function(
+    pub(in crate::emitter) fn adapted_function(
         &self,
         value: &RustExpr,
         (source, target): (TypeId, TypeId),
@@ -106,13 +115,15 @@ impl FunctionEmitter<'_> {
             params: &function.params,
             held,
         };
-        let wanted = Wanted {
+        let mut wanted = Wanted {
             abi: function,
             params: function.params.clone(),
             result: function.return_ty,
             lasts_one_call: true,
             takes_vector: false,
         };
+        wanted.lasts_one_call = !self.may_count(wrapped, &wanted);
+        let is_stored = !wanted.lasts_one_call;
         let plan = self.adapter_plan(wrapped, &wanted)?;
         let caller_scope = self.current_function_type_params();
         self.write_adapter(
@@ -129,6 +140,7 @@ impl FunctionEmitter<'_> {
                 slot: None,
             },
         )
+        .map(|adapter| lent_handle(adapter, is_stored))
     }
 
     /// How a function of type `function` is held; `is_borrowed` when a
@@ -179,7 +191,7 @@ impl FunctionEmitter<'_> {
             params: &at_site.params,
             held: self.held(from, is_parameter || place_text.is_borrowed_callback()),
         };
-        let wanted = Wanted {
+        let mut wanted = Wanted {
             abi: to,
             params: to
                 .params
@@ -190,6 +202,8 @@ impl FunctionEmitter<'_> {
             lasts_one_call: lent,
             takes_vector: false,
         };
+        let is_stored = lent && self.may_count(wrapped, &wanted);
+        wanted.lasts_one_call = lent && !is_stored;
         // The adapter's declarations spell the callee's types at what this call
         // fills them with, else at the caller's own parameters, which is how
         // the arguments beside it are converted.
@@ -224,7 +238,8 @@ impl FunctionEmitter<'_> {
             result: self.callback_return_annotation(to, callee_bindings)?,
             slot: None,
         };
-        self.write_adapter(&plan, wrapped, &wanted, &site).map(Some)
+        let adapter = self.write_adapter(&plan, wrapped, &wanted, &site)?;
+        Ok(Some(lent_handle(adapter, is_stored)))
     }
 
     /// The function type a nested base level declares for the slot `operand`
@@ -414,8 +429,25 @@ impl FunctionEmitter<'_> {
             // the slot's types are. `smelt-unknown-report` recognises the line
             // by `boundary::ERASED_CALLABLE_NARROWING`. Its length is a field
             // of the handle, which the adapter's own handle has not.
-            Tie::Erased => format!(
-                "{{ {before}let smelt_source_length = {HELD_FUNCTION}.length; let {TIED_FUNCTION} = {HELD_FUNCTION}{marker}{typed}; smelt_link_function_identity(&smelt_narrowed_callable, &{TIED_FUNCTION}); {register}(&smelt_narrowed_callable, smelt_source_length); smelt_narrowed_callable }}",
+            Tie::Erased | Tie::Counting => format!(
+                "{{ {before}{whole}let smelt_source_length = {HELD_FUNCTION}.length; let {TIED_FUNCTION} = {HELD_FUNCTION}{marker}{typed}; {narrowed}smelt_link_function_identity(&smelt_narrowed_callable, &{TIED_FUNCTION}); {register}(&smelt_narrowed_callable, smelt_source_length); smelt_narrowed_callable }}",
+                whole = if tie == Tie::Counting {
+                    format!(
+                        "let smelt_whole = {}; ",
+                        self.erase_rendered(
+                            &RustExpr::path(HELD_FUNCTION).cloned_value(),
+                            site.source
+                        )?
+                        .delimited()
+                    )
+                } else {
+                    String::new()
+                },
+                narrowed = if tie == Tie::Counting {
+                    "smelt_register_narrowed_callable(&smelt_narrowed_callable, smelt_whole); "
+                } else {
+                    ""
+                },
                 marker = smelt_stdlib::runtime_symbols::boundary::ERASED_CALLABLE_NARROWING,
                 register = smelt_stdlib::runtime_symbols::function_length::REGISTER_ONCE,
             ),
@@ -507,6 +539,26 @@ impl FunctionEmitter<'_> {
         }
     }
 
+    /// The adapter's rest parameter `list` as a list, which it is given erased
+    /// where it stands for a whole argument list of no known type.
+    fn received_rest(
+        &self,
+        wanted: &Wanted<'_>,
+        list: usize,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        let is_erased = wanted
+            .params
+            .get(list)
+            .is_some_and(|rest| self.is_erased_here(*rest));
+        if !is_erased {
+            return Ok(RustExpr::path(format!("smelt_arg{list}")));
+        }
+        let unknown = self.type_id(Type::Unknown)?;
+        let items = self.mir.types.intern_late(Type::List(unknown));
+        self.rendered_at_type(&self.received_argument(wanted, list), unknown, items, scope)
+    }
+
     /// The text of `argument`, as the wrapped function takes it.
     ///
     /// # Errors
@@ -549,7 +601,8 @@ impl FunctionEmitter<'_> {
                 let read = if wanted.takes_vector {
                     format!("smelt_args.get({offset}).cloned()")
                 } else {
-                    format!("smelt_arg{list}.get_index({offset})")
+                    let rest = self.received_rest(wanted, list, scope)?;
+                    format!("{}.get_index({offset})", rest.tight())
                 };
                 self.element_argument(argument, &RustExpr::chain(read), item, scope)?
             }
@@ -562,16 +615,21 @@ impl FunctionEmitter<'_> {
                 let taken = if wanted.takes_vector {
                     format!("smelt_args.iter().skip({offset}).cloned()")
                 } else {
-                    format!("smelt_arg{list}.to_vec().into_iter().skip({offset})")
+                    let rest = self.received_rest(wanted, list, scope)?;
+                    format!("{}.to_vec().into_iter().skip({offset})", rest.tight())
                 };
                 let spread =
                     self.spread_at(&taken, (item, element), argument.is_inferred, scope)?;
-                RustExpr::chain(format!("{spread}.collect::<{list_type}<_>>()"))
+                let tail = RustExpr::chain(format!("{spread}.collect::<{list_type}<_>>()"));
+                self.list_at_param(argument, tail, element, scope)?
             }
             ArgumentSource::Collected {
                 from,
                 wanted: element,
-            } => self.collected_arguments(argument, wanted, (from, element), scope)?,
+            } => {
+                let list = self.collected_arguments(argument, wanted, (from, element), scope)?;
+                self.list_at_param(argument, list, element, scope)?
+            }
             ArgumentSource::Missing => self.default_value(param)?,
         };
         // A borrowed temporary lives to the end of the call it is an argument of.
@@ -580,6 +638,25 @@ impl FunctionEmitter<'_> {
             Passing::Shared => format!("&({})", value.delimited()),
             Passing::Mutable => format!("&mut ({})", value.delimited()),
         })
+    }
+
+    /// `list`, of items of type `item`, as the parameter `argument` is for takes
+    /// it: a type parameter that stands for the argument list is their tuple.
+    fn list_at_param(
+        &self,
+        argument: &Argument,
+        list: RustExpr,
+        item: TypeId,
+        scope: &RenderScope,
+    ) -> Result<RustExpr, EmitError> {
+        if !matches!(
+            self.mir.types.get(argument.param),
+            Some(Type::TypeParam { .. })
+        ) {
+            return Ok(list);
+        }
+        let erased = self.erase_rendered(&list, self.mir.types.intern_late(Type::List(item)))?;
+        self.argument_converted(argument, &erased, self.type_id(Type::Unknown)?, scope)
     }
 
     /// `value`, of type `given`, at the parameter `argument` is for.
@@ -603,7 +680,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether a value of type `ty` is the erased one here: `unknown`, or a type
     /// parameter that has no name here.
-    fn is_erased_here(&self, ty: TypeId) -> bool {
+    pub(super) fn is_erased_here(&self, ty: TypeId) -> bool {
         matches!(self.mir.types.get(ty), Some(Type::Unknown | Type::Never)) || self.is_unspelled(ty)
     }
 

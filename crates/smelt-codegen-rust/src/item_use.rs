@@ -519,6 +519,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::JsonParse { .. }
             | Rvalue::PyFormat { .. }
             | Rvalue::PyFormatDynamic { .. }
+            | Rvalue::PyCallBinding { .. }
             | Rvalue::GlobalTextPush { .. } => Self::new(Answer::Reads),
         }
     }

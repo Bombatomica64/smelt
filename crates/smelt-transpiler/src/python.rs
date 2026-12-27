@@ -418,9 +418,7 @@ pub(crate) fn check_sources(
 }
 
 /// The Python sources (modules and stubs) among `sources`.
-fn python_sources<'source>(
-    sources: &[&'source crate::manifest::ManifestSource],
-) -> Vec<&'source crate::manifest::ManifestSource> {
+fn python_sources<'source>(sources: &[&'source ManifestSource]) -> Vec<&'source ManifestSource> {
     sources
         .iter()
         .copied()

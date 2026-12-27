@@ -87,18 +87,8 @@ impl ModuleBuilder<'_> {
     /// `class_name` is, binds its arguments on a value of no static type.
     fn record_method_parameters(&mut self, method: ItemId, class_name: &str, function: &StmtFunctionDef) {
         let parameters = &function.parameters;
-        let written = parameters.iter_non_variadic_params().collect::<Vec<_>>();
-        let shape = smelt_hir::PyCallShape {
-            module: self.module_name(),
-            callee: format!("{class_name}.{}", function.name),
-            parameters: written.iter().map(|param| (param.name().to_string(), param.default.is_some())).collect(),
-            positional_only: parameters.posonlyargs.len(),
-            positional: positional_parameters(parameters),
-            takes_items: parameters.vararg.is_some(),
-            takes_names: parameters.kwarg.is_some(),
-            is_plain_class: false,
-        };
-        let none_by_default = written.iter().map(|param| matches!(param.default.as_deref(), Some(Expr::NoneLiteral(_)))).collect();
+        let shape = call_shape((self.module_name(), format!("{class_name}.{}", function.name)), parameters);
+        let none_by_default = parameters.iter_non_variadic_params().map(|param| matches!(param.default.as_deref(), Some(Expr::NoneLiteral(_)))).collect();
         self.ctx.krate.python_methods.push((method, smelt_hir::PyMethodParameters { shape, none_by_default }));
     }
 

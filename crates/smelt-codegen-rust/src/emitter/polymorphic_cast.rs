@@ -2,6 +2,7 @@
 //! (`crate::class_polymorphism`): an upcast re-views the same shared cell, a
 //! downcast checks the cell's concrete class.
 
+use super::coercion::{Held, Wanted, Wrapped};
 use super::*;
 use crate::class_polymorphism::{
     asks_more, concrete_classes, descendant_binding, descendant_handles, polymorphic_ancestors,
@@ -375,6 +376,16 @@ impl FunctionEmitter<'_> {
     /// owner's, or at each the program gives it (`Self::forwarded_classes`).
     /// Empty when nothing is forwarded.
     pub(super) fn override_dispatch_prologue(&self) -> Result<String, EmitError> {
+        self.override_dispatch(None)
+    }
+
+    /// [`Self::override_dispatch_prologue`], or, for a call that gives only
+    /// `given_count` arguments, its part for the overrides that count them
+    /// ([`super::given_arguments`]).
+    pub(super) fn override_dispatch(
+        &self,
+        given_count: Option<usize>,
+    ) -> Result<String, EmitError> {
         let HirOrigin::ClassMethod { method, .. } = self.function.origin else {
             return Ok(String::new());
         };
@@ -394,10 +405,7 @@ impl FunctionEmitter<'_> {
         let Some(owner) = self.method_impl_owner() else {
             return Ok(String::new());
         };
-        if self.function.is_async
-            || self.function.is_generator
-            || !self.context.is_polymorphic_class(owner)
-        {
+        if !self.context.is_polymorphic_class(owner) {
             return Ok(String::new());
         }
         let own_generic = !self.method_own_generics_declared().is_empty();
@@ -433,10 +441,13 @@ impl FunctionEmitter<'_> {
                 continue;
             };
             if Some(implementation) == own_implementation
-                || self.context.is_generic_function(implementation) != own_generic
-                || self
-                    .function_by_id(implementation)
-                    .is_none_or(|function| function.is_async || function.is_generator)
+                // One that takes erased what this takes at any type is reached
+                // all the same (`say(...all: any[])` for `say<U>(text: U)`).
+                || (self.context.is_generic_function(implementation) && !own_generic)
+                || (given_count.is_some()
+                    && !self
+                        .function_by_id(implementation)
+                        .is_some_and(counted_calls::counts_arguments))
             {
                 continue;
             }
@@ -485,7 +496,7 @@ impl FunctionEmitter<'_> {
                 let Some(forward) = self.override_forward_expr(
                     implementation,
                     &format!("{concrete_type}{turbofish}(smelt_cell).{method_name}{absences}"),
-                    own_throws,
+                    (own_throws, given_count),
                     &types,
                     &scope,
                 )?
@@ -598,12 +609,13 @@ impl FunctionEmitter<'_> {
     /// by value, or only the override can throw).
     ///
     /// JavaScript passes arguments by position: an argument the override does
-    /// not declare is dropped, a parameter it adds takes its default.
+    /// not declare is dropped, a parameter it adds takes its default. With a
+    /// `given_count` the call has only that many.
     fn override_forward_expr(
         &self,
         implementation: FuncId,
         callee: &str,
-        own_throws: bool,
+        (own_throws, given_count): (bool, Option<usize>),
         types: &OverrideTypes,
         scope: &RenderScope,
     ) -> Result<Option<String>, EmitError> {
@@ -621,9 +633,93 @@ impl FunctionEmitter<'_> {
         if target_throws && !own_throws {
             return Ok(None);
         }
-        let own_params = self.function.params.get(1..).unwrap_or_default();
+        let declared_params = self.function.params.get(1..).unwrap_or_default();
+        let given_params = given_count.unwrap_or(declared_params.len());
+        let own_params = declared_params
+            .get(..given_params)
+            .unwrap_or(declared_params);
         let mut args = Vec::new();
-        for (index, param) in target.params.iter().skip(1).enumerate() {
+        let mut bound = String::new();
+        // One of the two collects arguments where the other takes them one by
+        // one: the call is the one a function at another function type makes.
+        if target.rest != self.function.rest {
+            let parameters = target.params.get(1..).unwrap_or_default();
+            for param in parameters {
+                if self.parameter_needs_mutable_reference_in(target, *param) {
+                    return Ok(None);
+                }
+            }
+            for param in own_params {
+                if self.parameter_needs_mutable_reference_in(self.function, *param) {
+                    return Ok(None);
+                }
+            }
+            let taken = self.receiver_bound_type(target, target_throws)?;
+            let taken_params: Vec<TypeId> =
+                taken.params.iter().map(|ty| in_owner_scope(*ty)).collect();
+            let mut given = self.receiver_bound_type(self.function, own_throws)?;
+            given.params.truncate(own_params.len());
+            // A type parameter the override fixes (`T` where it takes `number`)
+            // is that type only at run time: its values cross erased.
+            let mut kept = HashSet::new();
+            for ty in &taken_params {
+                crate::generic_bindings::collect_type_param_occurrences(self.mir, *ty, &mut kept);
+            }
+            let mut fixed = HashSet::new();
+            for ty in &given.params {
+                crate::generic_bindings::collect_type_param_occurrences(self.mir, *ty, &mut fixed);
+            }
+            fixed.retain(|param| !kept.contains(param));
+            let crossing = if fixed.is_empty() {
+                given.params.clone()
+            } else {
+                let unknown = self.type_id(Type::Unknown)?;
+                let erased =
+                    CalleeTypeParamBindings::stated(fixed.iter().map(|param| (*param, unknown)));
+                given
+                    .params
+                    .iter()
+                    .map(|ty| {
+                        crate::generic_bindings::substituted_type_id_interning(
+                            self.mir, *ty, &erased,
+                        )
+                        .unwrap_or(*ty)
+                    })
+                    .collect()
+            };
+            let wanted = Wanted {
+                abi: &given,
+                params: crossing.clone(),
+                result: given.return_ty,
+                lasts_one_call: false,
+                takes_vector: false,
+            };
+            let wrapped = Wrapped {
+                abi: &taken,
+                params: &taken_params,
+                held: Held::Written,
+            };
+            for (index, param) in own_params.iter().enumerate() {
+                let name = self.local_name(*param)?;
+                let own = RustExpr::path(name.as_ref()).cloned_value();
+                let value = match (given.params.get(index), crossing.get(index)) {
+                    (Some(from), Some(to)) if from != to => {
+                        self.rendered_at_type(&own, *from, *to, scope)?
+                    }
+                    _ => own,
+                };
+                bound.push_str(&format!("let smelt_arg{index} = {}; ", value.delimited()));
+            }
+            for argument in self.adapter_plan(wrapped, &wanted)?.arguments {
+                args.push(self.write_adapter_argument(&argument, &wanted, scope)?);
+            }
+        }
+        let by_position = if bound.is_empty() && args.is_empty() {
+            target.params.get(1..).unwrap_or_default()
+        } else {
+            &[]
+        };
+        for (index, param) in by_position.iter().enumerate() {
             let target_ty = in_owner_scope(self.function_local_decl(target, *param)?.ty);
             let target_mut = self.parameter_needs_mutable_reference_in(target, *param);
             let Some(own) = own_params.get(index) else {
@@ -680,30 +776,64 @@ impl FunctionEmitter<'_> {
             args.join(", "),
             if target_throws { "?" } else { "" }
         );
-        let target_return_ty = in_owner_scope(target.return_ty);
-        let value = if target_return_ty == self.function.return_ty {
+        let own_return_ty = self.answered_type(self.function, self.function.return_ty);
+        let target_return_ty = self.answered_type(target, in_owner_scope(target.return_ty));
+        let answer = if target_return_ty == own_return_ty {
             call
-        } else if self.is_fixed_type(
-            self.function.return_ty,
-            target_return_ty,
-            &types.fixed,
-            scope,
-        ) {
-            self.at_fixed_type(&call, self.function.return_ty)?
+        } else if self.is_fixed_type(own_return_ty, target_return_ty, &types.fixed, scope) {
+            self.at_fixed_type(&call, own_return_ty)?
         } else {
             self.rendered_at_type(
                 &RustExpr::atom(call),
                 target_return_ty,
-                self.function.return_ty,
+                own_return_ty,
                 scope,
             )?
             .into_string()
         };
-        Ok(Some(if own_throws {
-            format!("Ok({value})")
+        let value = if own_throws {
+            format!("Ok({answer})")
         } else {
+            answer
+        };
+        Ok(Some(if bound.is_empty() {
             value
+        } else {
+            format!("{{ {bound}{value} }}")
         }))
+    }
+
+    /// What a call of `method` answers, which declares `settled`: an async one
+    /// answers a promise of it.
+    fn answered_type(&self, method: &MirFunction, settled: TypeId) -> TypeId {
+        if method.is_async && !method.is_generator {
+            self.mir.types.intern_late(Type::Future(settled))
+        } else {
+            settled
+        }
+    }
+
+    /// The type of the method `method` bound to its receiver.
+    fn receiver_bound_type(
+        &self,
+        method: &MirFunction,
+        may_throw: bool,
+    ) -> Result<smelt_hir::FunctionType, EmitError> {
+        let params = method.params.get(1..).unwrap_or_default();
+        Ok(smelt_hir::FunctionType {
+            params: params
+                .iter()
+                .map(|param| Ok(self.function_local_decl(method, *param)?.ty))
+                .collect::<Result<_, EmitError>>()?,
+            rest: method.rest.and_then(|rest| rest.checked_sub(1)),
+            required_params: method
+                .required_params
+                .map(|required| required.min(params.len())),
+            mutable_params: Vec::new(),
+            return_ty: method.return_ty,
+            is_async: method.is_async,
+            may_throw,
+        })
     }
 
     /// Whether `own`, a type of this method, is `target` in a class that gives

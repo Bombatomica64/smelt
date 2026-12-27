@@ -429,7 +429,8 @@ impl ModuleBuilder<'_> {
                     "a starred exception constructor argument is not supported",
                 ));
             }
-            let value = self.expression(arg, body)?;
+            let given = self.expression(arg, body)?;
+            let value = self.whole_tuple(given, body);
             self.require_exception_arg_text(value, arg.range(), body)?;
             lowered.push(value);
         }
@@ -602,7 +603,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Dict(key, value)) => self.has_python_text(*key) && self.has_python_text(*value),
             // A class instance shows its `__repr__` inside a container, or
             // what `object` writes: its class and its address.
-            Some(Type::Class { args, .. }) if self.py_collection_item_type(ty).is_some() => {
+            Some(Type::Class { args, .. }) if self.py_collection_item_type(ty).is_some() || self.any_length_item(ty).is_some() => {
                 let items = args.clone();
                 items.iter().all(|arg| self.has_python_text(*arg))
             }
@@ -627,6 +628,7 @@ impl ModuleBuilder<'_> {
         self.class_text_method(ty, false).is_some()
             || self.has_object_text(ty)
             || self.py_collection_item_type(ty).is_some()
+            || self.any_length_item(ty).is_some()
             || self.holds_type_param(ty) && self.has_python_text(ty)
     }
 

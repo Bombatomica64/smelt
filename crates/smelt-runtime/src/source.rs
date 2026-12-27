@@ -335,12 +335,20 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_format.rs"),
     },
     RuntimeModule {
+        name: "py_held_call",
+        source: include_str!("runtime/py_held_call.rs"),
+    },
+    RuntimeModule {
         name: "py_json",
         source: include_str!("runtime/py_json.rs"),
     },
     RuntimeModule {
         name: "py_memo",
         source: include_str!("runtime/py_memo.rs"),
+    },
+    RuntimeModule {
+        name: "py_tuple",
+        source: include_str!("runtime/py_tuple.rs"),
     },
     RuntimeModule {
         name: "py_value",

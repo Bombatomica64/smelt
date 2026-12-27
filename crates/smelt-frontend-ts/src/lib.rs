@@ -56,6 +56,7 @@ mod commonjs_modules;
 mod context;
 mod declared_types;
 mod error;
+mod generator_params;
 mod global_declarations;
 mod ident;
 mod lowering;
@@ -66,6 +67,7 @@ mod module_requests;
 mod module_shapes;
 mod program_facts;
 mod recursive_aliases;
+mod reflect_calls;
 #[doc(hidden)]
 pub mod test_support;
 mod type_declarations;
