@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ref: scratch/own-names, name: bin-ow1 }
+          - { ref: scratch/own-names, name: bin-ow2 }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -63,4 +63,4 @@ jobs:
         with:
           node-version: 24
       - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests
-# build 69
+# build 70
