@@ -68,6 +68,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
 | `Seen` | `seen_as` in `record_views.rs`: is an object seen at another record type one object there, though its properties hold records that are seen at others in turn? | `viewed_sound`: where the plan answers `viewed`, no chain of reads through the view, however long, comes to a property the object does not answer. So a type that holds itself may be taken for a view while it is asked, and nothing is copied at any depth |
 | `Plain` | `Definitions::plain` in `plain_text.rs`: can the first text of a `console` call hold a `%`, which makes it a format? | `plain_sound`: where the plan answers `printed`, the variable holds no `%` at any point of any run, whatever order the assignments run in and however often. `slice_taken`: a slice of a text holds no `%` of its own |
+| `Requests` | `grows_from` and `embeds` in `instances.rs`: a body that asks for its own function at a type one asked for before is embedded in does not get it | `asking_ends`: every way of asking ends, whatever the bodies ask for. `taken_sound`: what the check takes is what the theorem calls taken |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
 those programs, and the shared cases run them.
@@ -155,6 +156,11 @@ The proofs do not show that the Rust is correct. Trusted are:
   and global write that gives a variable a text is among its definitions, and which operand the characters of a result
   come from (`slice`, `trim`, `repeat`, `toUpperCase`, `join`, NFC and NFD add no `%` of their own; NFKC can, so it
   counts as a text from elsewhere, and so does everything that is not listed);
+- for `Requests`, Kruskal's theorem: among endlessly many types made by finitely many constructors, one is embedded in
+  a later one. The theorem takes it as its premise `Full`, so it is not an axiom. Also trusted: that a program has
+  finitely many constructors (`same_label` counts a record the compiler made by the names of its fields), and that a
+  record that holds itself is compared as embedded where the two are alike all the way round, which only ever refuses more.
+  A mistake there is a compiler that does not stop; a use that gets no body of its own reaches the generic one;
 - for `TypeTests`: what each type says (`truth`, `member` and `is_kind`), which is a table in the model. It says nothing of a
   property an object type does not declare, as an object can hold more than its type. Also trusted: that reading a property
   it answers for runs no code and does not throw, and that a statement or expression it does not list ends the search;
@@ -432,6 +438,19 @@ covers both operands: the model takes it, and the Rust has to find it.
 
 `a_function_is_generic_as_its_proof_says` in `generic_decision_tests.rs` writes each case as a TypeScript program.
 
+### `requests.json`
+
+```json
+{"name": "list_of_itself", "asks": ["number", ["list", "number"]], "taken": 1}
+```
+
+- `asks`: the types one function is asked for at, each by the body made for the one before. A type is `"number"`,
+  `"text"`, or a list of `"list"`, `"set"` or `"tuple"` and the types it holds.
+- `taken`: how many are taken before the first that is not. More than the file says is a compiler that **may not
+  stop**; fewer is a body less.
+
+The Rust test is `requests_are_taken_as_the_shared_cases_say` in `instances/tests.rs` of `smelt-hir`.
+
 ### `type_tests.json`
 
 ```json
@@ -509,6 +528,19 @@ In `Plain` (2026-12-25):
 | the set is not checked at the end | `plain_sound` | 0: enough rounds ran |
 | only the first definition of a variable takes it out, which the check at the end makes sound | none | 2 |
 | one round, which the check at the end makes sound | none | 1: `given_two_away_from_another`, added for it |
+
+In `Requests` (2026-12-27). What `embeds` says is not what the theorem is about, so only the cases see the first five:
+
+| Planted | Refused at | Cases |
+| --- | --- | --- |
+| the constructor is not compared | none | 4 |
+| the types beside a part are not looked at | none | 2 |
+| a type is not looked for inside the larger one | none | 6 |
+| no part of the larger one may be left out | none | 3 |
+| what is taken is not remembered | none | 8 |
+| only the last request is looked at | `taken_sound` | 1: `the_first_of_three` |
+| the smaller and the larger swapped | `taken_sound` | 9 |
+| `Full` with its second relation turned round | `ends_from` | 0: it is no program |
 
 In `Shrink` and `Store` (2026-12-24):
 

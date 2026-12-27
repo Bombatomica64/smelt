@@ -321,10 +321,13 @@ fn a_type_hir_has_and_optimized_mir_does_not_is_lost_there() {
     }
 }
 
-/// A bounded type parameter is erased for the erased argument one call passes:
-/// what is behind it is that argument, however far it was handed on.
+/// An erased argument is lost where it is given: the generic functions it goes
+/// through keep their type parameters, so nothing in them is erased for it.
+///
+/// Corrected expectation. Old requirement: one erased argument erased `inner`
+/// and `middle` for every caller, and each use there named the argument.
 #[test]
-fn a_parameter_erased_by_its_caller_has_the_loss_of_the_argument() {
+fn an_erased_argument_is_lost_in_its_caller_alone() {
     let program = typescript(
         "function inner<T extends object>(value: T): T {\n  return value;\n}\n\
          function middle<T extends object>(value: T): T {\n  return inner(value);\n}\n\
@@ -333,12 +336,8 @@ fn a_parameter_erased_by_its_caller_has_the_loss_of_the_argument() {
     let view = program.traced();
     for owner in ["inner", "middle"] {
         assert_eq!(
-            lost(&program, origin(&view, UseKind::Value, (owner, "value"))),
-            (
-                LossStage::Source,
-                "external-type",
-                "middle(JSON.parse(text))"
-            ),
+            uses(&view, UseKind::Value, (owner, "value")).len(),
+            0,
             "{owner}"
         );
     }

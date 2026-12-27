@@ -613,15 +613,12 @@ const doubled = mapArr(nums, (x) => x * 2);
     );
 }
 
-/// A constrained type parameter erases only itself; an unconstrained sibling still lifts to
-/// a real Rust generic, so `fallback: T` and the return stay directly inferable.
+/// A constrained type parameter is generic beside its siblings, whatever one call gives it.
 ///
-/// `K`'s bound is an object-literal type, which has no liftable bound trait. It was
-/// `K extends PropertyKey` until a key-space bound started lifting with `SmeltToPropKey`
-/// (`bound_traits::constraint_is_property_key`); `K` then lifts too and the test would no
-/// longer show one parameter erasing alone. The pinned signature is unchanged.
+/// Corrected expectation. Old requirement: `K` erases, as the record the call's callback answers
+/// is not of the type of its bound. New requirement: that call alone is made at the erased value.
 #[test]
-fn constrained_type_param_erases_without_demoting_its_siblings() {
+fn constrained_type_param_is_generic_whatever_a_call_gives_it() {
     let source = source_for(
         r"
 function pickFirst<T, K extends { tag: string }>(arr: T[], key: (item: T) => K, fallback: T): T {
@@ -633,9 +630,13 @@ const v = pickFirst(nums, (n) => ({ tag: n > 1 ? 'big' : 'small' }), 0);
 ",
     );
 
-    assert_eq!(
-        rust_items(&source, &["sig pick_first"]),
-        r"fn pick_first<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T) -> SmeltUnknown + ?Sized>(arr: SmeltList<T>, key: &F0, fallback: T) -> T"
+    let signature = rust_items(&source, &["sig pick_first"]);
+    assert!(
+        signature.contains("K: SmeltRecord")
+            && signature.contains(
+                "F0: Fn(&T) -> K + ?Sized>(arr: SmeltList<T>, key: &F0, fallback: T) -> T"
+            ),
+        "{signature}"
     );
 }
 

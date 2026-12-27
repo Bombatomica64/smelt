@@ -5,7 +5,9 @@
     reason = "a test fails fast on an instance that is not there"
 )]
 
-use super::{Binder, CallSignature, Declaration, InstanceKey, Instances, Outcome, Unresolved};
+use super::{
+    Binder, CallSignature, Declaration, InstanceKey, Instances, MadeOf, Outcome, Unresolved,
+};
 use crate::{ItemId, Symbol, Type, TypeId, TypeInterner};
 
 /// The type parameters of the tests' declarations.
@@ -191,7 +193,7 @@ fn a_type_an_argument_mentioned_first_is_the_spelled_one() {
 fn chain(
     types: &mut TypeInterner,
     start: TypeId,
-    grow: impl Fn(&mut TypeInterner, TypeId) -> TypeId,
+    mut grow: impl FnMut(&mut TypeInterner, TypeId) -> TypeId,
 ) -> (usize, Option<Outcome>) {
     let of_t = types.intern(Type::TypeParam { name: T });
     let declared = signature(&[of_t], of_t);
@@ -228,6 +230,89 @@ fn a_chain_of_ever_larger_types_is_cut_at_the_first_that_grows() {
         chain(&mut types, number, |_, ty| ty),
         (1, Some(Outcome::Pending))
     );
+}
+
+/// Two records that hold lists of themselves are alike all the way round, and a
+/// record that holds none is below neither. A walk that forgot where it had
+/// been would never come back from either question.
+#[test]
+fn records_that_hold_themselves_are_compared_once() {
+    let mut types = TypeInterner::default();
+    let number = types.intern(Type::Float);
+    let text = types.intern(Type::String);
+    let (value, kids) = (Symbol(10), Symbol(11));
+    let mut tree = |name: Symbol, held: TypeId| {
+        let own = types.intern(Type::Class {
+            name,
+            args: Vec::new(),
+        });
+        let list = types.intern(Type::List(own));
+        (own, name, vec![(value, held), (kids, list)])
+    };
+    let of_numbers = tree(Symbol(20), number);
+    let of_texts = tree(Symbol(21), text);
+    let of_trees = tree(Symbol(22), of_numbers.0);
+    let more_numbers = tree(Symbol(23), number);
+    let records = [&of_numbers, &of_texts, &of_trees, &more_numbers];
+    let shape = |name: Symbol| {
+        let record = records.iter().find(|record| record.1 == name)?;
+        Some(record.2.clone())
+    };
+    let made_of = MadeOf {
+        types: &types,
+        shape: &shape,
+    };
+    assert!(made_of.embeds(of_numbers.0, of_trees.0));
+    assert!(made_of.embeds(of_numbers.0, more_numbers.0));
+    assert!(!made_of.embeds(of_numbers.0, of_texts.0));
+    assert!(!made_of.embeds(of_trees.0, of_numbers.0));
+}
+
+/// The type a case of `proofs/cases/requests.json` writes.
+fn written_type(types: &mut TypeInterner, written: &serde_json::Value) -> TypeId {
+    let parts: &[serde_json::Value] = written.as_array().map_or(&[], Vec::as_slice);
+    let made_by = parts.first().unwrap_or(written).as_str();
+    let held: Vec<TypeId> = parts
+        .iter()
+        .skip(1)
+        .map(|part| written_type(types, part))
+        .collect();
+    let only = held.first().copied();
+    let ty = match (made_by.expect("a type has a name"), only) {
+        ("number", None) => Type::Float,
+        ("text", None) => Type::String,
+        ("list", Some(item)) => Type::List(item),
+        ("set", Some(item)) => Type::Set(item),
+        ("tuple", _) => Type::Tuple(held),
+        (other, _) => panic!("unknown type `{other}`"),
+    };
+    types.intern(ty)
+}
+
+/// The shared cases of `proofs/cases/requests.json`, which `AnTT` runs on the
+/// model that `asking_ends` is about.
+#[test]
+fn requests_are_taken_as_the_shared_cases_say() {
+    let text = include_str!("../../../../proofs/cases/requests.json");
+    let file: serde_json::Value = serde_json::from_str(text).expect("the cases are JSON");
+    let cases = file.get("cases").and_then(serde_json::Value::as_array);
+    for case in cases.expect("a list of cases") {
+        let asks = case.get("asks").and_then(serde_json::Value::as_array);
+        let mut asks = asks.expect("a list of types").iter();
+        let first = asks.next().expect("a first request");
+        let mut types = TypeInterner::default();
+        let start = written_type(&mut types, first);
+        let (asked, last) = chain(&mut types, start, |types, ty| {
+            asks.next().map_or(ty, |next| written_type(types, next))
+        });
+        // A chain that runs out of types asks for its last once more.
+        let taken = case.get("taken").and_then(serde_json::Value::as_u64);
+        assert_eq!(
+            Some(asked),
+            taken.and_then(|count| usize::try_from(count).ok()),
+            "{case}: {last:?}"
+        );
+    }
 }
 
 /// Two uses that no body leads from one to the other are no recursion.

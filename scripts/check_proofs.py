@@ -42,7 +42,7 @@ BUILD_PROFILE = {
 
 # The files of proofs/cases, in the order `render` takes them.
 CASE_FILES = ("zones", "intervals", "calls", "captures", "int32", "integers", "cycles", "defaults",
-              "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests")
+              "views", "handles", "tuples", "keys", "seen", "plain", "generics", "type_tests", "requests")
 ANSWERS = ("proved", "unproved", "unreachable")
 COMPARISONS = {"<": "lt", "<=": "le", ">": "gt", ">=": "ge", "==": "eq", "!=": "ne"}
 COLLECTIONS = ("plain", "traced", "malformed")
@@ -71,6 +71,8 @@ TESTED_TYPES = {
     "object": (None, None, (None, None, None, None)),
     "undefined": (False, False, (None, None, None, None)),
 }
+# How many types each way of making one takes, for requests.json; `None` is any number.
+REQUESTED = {"number": 0, "text": 0, "list": 1, "set": 1, "tuple": None}
 GENERIC_ANSWERS = ("generic", "erased")
 GENERIC_STEPS = ("read", "push", "inspect", "keep")
 CAPTURE_STEPS = ("assign", "start", "other")
@@ -632,6 +634,29 @@ def render_generic(case):
             f"≡ Generics.{case['answer']}")
 
 
+def render_request(case):
+    """The AnTT type of one case of requests.json."""
+    only_keys(case, ("name", "asks", "taken"))
+    if type(case["taken"]) is not int or not 0 <= case["taken"] <= len(case["asks"]):
+        raise CaseError(f"{case['taken']!r} is no number of the requests")
+    size = 0
+
+    def parts(types):
+        nonlocal size
+        text = "Requests.end"
+        for ty in reversed(types):
+            label, *held = [ty] if isinstance(ty, str) else ty
+            if label not in REQUESTED or REQUESTED[label] not in (None, len(held)):
+                raise CaseError(f"unknown type `{ty}`")
+            size += 1
+            text = f"(Requests.part {list(REQUESTED).index(label)} {parts(held)} {text})"
+        return text
+
+    asks = ", ".join(parts([ty]) for ty in case["asks"])
+    # Each step of the comparison leaves one part of one of the types behind.
+    return f"Requests.taken {size + 1} [] [ {asks} ] ≡ {case['taken']}"
+
+
 def render_tuple(case):
     """The AnTT type of one case of tuples.json."""
     only_keys(case, ("name", "places", "flows", "writes", "ask", "answer"))
@@ -754,6 +779,7 @@ use smelt.Interval
 from smelt.Keys use lacked
 use smelt.Keys
 use smelt.Plain
+use smelt.Requests
 use smelt.Seen
 from smelt.Point use assign, assume, havoc
 from smelt.Shrink use mask, quotient, remainder, shift
@@ -770,12 +796,12 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Seen.runs Tuples.runs TypeTests.runs View.runs
+  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Requests.runs Seen.runs Tuples.runs TypeTests.runs View.runs
 """
 
 
 def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults, views, handles, tuples, keys, seen_as, texts, generics,
-           type_tests):
+           type_tests, requests):
     """The text of the AnTT module `Cases`."""
     text = [HEADER]
     seen = set()
@@ -784,7 +810,8 @@ def render(zones, intervals, calls, captures, int32s, integers, cycles, defaults
              ("cycle", cycles, render_cycle), ("default", defaults, render_default),
              ("view", views, render_view), ("handle", handles, render_handle), ("tuple", tuples, render_tuple),
              ("keys", keys, render_keys), ("seen", seen_as, render_seen), ("plain", texts, render_plain),
-             ("generic", generics, render_generic), ("type_test", type_tests, render_type_test))
+             ("generic", generics, render_generic), ("type_test", type_tests, render_type_test),
+             ("request", requests, render_request))
     for prefix, cases, one in kinds:
         if not cases:
             raise CaseError(f"no {prefix} cases")

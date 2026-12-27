@@ -3162,6 +3162,7 @@ version = "0.1.1"
 dependencies = [
  "elsa",
  "serde",
+ "serde_json",
  "smelt-stdlib",
  "workspace-hack",
 ]

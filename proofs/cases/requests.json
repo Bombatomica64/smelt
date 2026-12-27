@@ -1,0 +1,17 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "list_of_itself", "asks": ["number", ["list", "number"]], "taken": 1},
+    {"name": "same_depth_other_label", "asks": [["list", "number"], ["set", "number"], "text"], "taken": 3},
+    {"name": "smaller_each_time", "asks": [["list", ["list", "number"]], ["list", "number"], "number"], "taken": 3},
+    {"name": "grows_after_shrinking", "asks": [["list", ["list", "number"]], ["list", "number"], ["list", ["set", "number"]]], "taken": 2},
+    {"name": "one_more_item", "asks": [["tuple", "number"], ["tuple", "number", "text"]], "taken": 1},
+    {"name": "one_item_in_front", "asks": [["tuple", "number", "text"], ["tuple", ["list", "text"], "number", "text"]], "taken": 1},
+    {"name": "items_swapped", "asks": [["tuple", "number", "text"], ["tuple", "text", "number"]], "taken": 2},
+    {"name": "two_items_in_one", "asks": [["tuple", "number", "text"], ["tuple", ["tuple", "number", "text"], "number"]], "taken": 1},
+    {"name": "one_item_twice", "asks": [["tuple", "number", "number"], ["tuple", "number", "text"]], "taken": 2},
+    {"name": "parts_apart", "asks": [["tuple", ["list", "number"], ["list", "text"]], ["tuple", ["list", "text"], ["list", "number"], ["list", ["list", "text"]]]], "taken": 1},
+    {"name": "the_first_of_three", "asks": ["number", "text", ["list", "number"]], "taken": 2},
+    {"name": "below_two", "asks": [["set", "number"], ["list", ["tuple", "text", ["set", ["list", "number"]]]]], "taken": 1}
+  ]
+}

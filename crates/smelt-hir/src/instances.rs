@@ -338,6 +338,15 @@ fn same_constructor(one: &Type, other: &Type) -> bool {
 /// other class.
 pub type Shape<'a> = dyn Fn(Symbol) -> Option<Vec<(Symbol, TypeId)>> + 'a;
 
+/// A pair of types [`MadeOf::embeds`] is being asked of.
+struct Asked {
+    /// The smaller and the larger type.
+    pair: (TypeId, TypeId),
+    /// Whether the two are being compared part by part, not the smaller one
+    /// with a part of the larger.
+    is_matched: bool,
+}
+
 /// What types are made of.
 struct MadeOf<'a> {
     /// The types.
@@ -352,21 +361,46 @@ impl MadeOf<'_> {
     /// `number` in `[number]`, `Map<string, T>` in `Map<string, T[]>`, and
     /// `[A]` in `[A, B]`.
     fn embeds(&self, small: TypeId, large: TypeId) -> bool {
+        self.embeds_below(small, large, &mut Vec::new())
+    }
+
+    /// [`Self::embeds`], asked while the pairs of `asked` are.
+    ///
+    /// A record may hold itself, so a pair can lead back to itself. If two
+    /// types made the same way were met in between, the records are alike all
+    /// the way round and the pair holds. If not, the way only went down into
+    /// the parts of `large` and found nothing.
+    fn embeds_below(&self, small: TypeId, large: TypeId, asked: &mut Vec<Asked>) -> bool {
         if small == large {
             return true;
+        }
+        let pair = (small, large);
+        if let Some(from) = asked.iter().position(|earlier| earlier.pair == pair) {
+            return asked.iter().skip(from).any(|earlier| earlier.is_matched);
         }
         let (Some(inner), Some(outer)) = (self.types.get(small), self.types.get(large)) else {
             return false;
         };
         let (inner_parts, outer_parts) = (self.parts(inner), self.parts(outer));
-        if outer_parts.iter().any(|part| self.embeds(small, *part)) {
-            return true;
+        asked.push(Asked {
+            pair,
+            is_matched: false,
+        });
+        let is_below = outer_parts
+            .iter()
+            .any(|part| self.embeds_below(small, *part, asked));
+        if let Some(own) = asked.last_mut() {
+            own.is_matched = true;
         }
         let mut held = outer_parts.iter();
-        self.same_label(inner, outer)
-            && inner_parts
-                .iter()
-                .all(|part| held.by_ref().any(|other| self.embeds(*part, *other)))
+        let is_embedded = is_below
+            || self.same_label(inner, outer)
+                && inner_parts.iter().all(|part| {
+                    held.by_ref()
+                        .any(|other| self.embeds_below(*part, *other, asked))
+                });
+        asked.pop();
+        is_embedded
     }
 
     /// The types `ty` is made of.

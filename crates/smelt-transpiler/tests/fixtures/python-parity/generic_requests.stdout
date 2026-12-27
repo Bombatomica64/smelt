@@ -1,0 +1,10 @@
+40 1 1 9
+0 True 3
+[40, 40] 2 x|1
+3 2
+True a ['a'] ['even 0', 'odd 1', 'even 2', 'odd 3', 'even 0', 'odd 1', 'even 0', 'odd 1', 'even 2']
+['s'] 41 True
+True a 4
+LookupError refused
+Parcel(id=3, weight=99) aa None
+True 7 1 True
