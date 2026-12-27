@@ -717,7 +717,9 @@ fn smelt_entry_as<V>(value: &SmeltUnknown, convert: impl Fn(SmeltUnknown) -> V, 
     //~ The typed form of a container is that container from its first read on.
     let _shares = matches!(value, SmeltUnknown::Array(_) | SmeltUnknown::Object(_)).then(smelt_share_containers);
     let typed = convert(value.clone());
-    if !matches!(value, SmeltUnknown::Undefined) && !smelt_entry_fits(value, &erase(&typed)) { smelt_throw_builtin_error("TypeError", format!("an entry of this dictionary holds {}, which its declared type does not allow", smelt_held_text(Some(value)))); }
+    //~ As text it is the empty one, falsy as `undefined` is, and not its name.
+    if matches!(value, SmeltUnknown::Undefined) { return if matches!(erase(&typed), SmeltUnknown::String(_)) { convert(SmeltUnknown::Null) } else { typed }; }
+    if !smelt_entry_fits(value, &erase(&typed)) { smelt_throw_builtin_error("TypeError", format!("an entry of this dictionary holds {}, which its declared type does not allow", smelt_held_text(Some(value)))); }
     typed
 }
 /// `value`, just read from `object`, as `wrap` gives it to a view. `undefined`, where the
