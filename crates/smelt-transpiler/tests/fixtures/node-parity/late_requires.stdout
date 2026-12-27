@@ -1,0 +1,15 @@
+use starts
+cyc runs
+obj runs object
+obj 4obj
+ns runs
+ns 2 6
+same true
+part runs
+other runs
+part firstother
+main 7
+uses-bad starts
+bad runs
+true bad module
+true bad module

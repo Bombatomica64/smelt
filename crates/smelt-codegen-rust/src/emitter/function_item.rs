@@ -121,7 +121,7 @@ impl FunctionEmitter<'_> {
             out.push_str(&crate::startup::startup_calls(
                 self.mir,
                 self.context,
-                Some(self.function.id),
+                Some(self.function),
                 self.function.can_throw,
             )?);
             if split {

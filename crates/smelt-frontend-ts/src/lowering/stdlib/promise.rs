@@ -229,6 +229,8 @@ impl ModuleBuilder<'_> {
             }
             AsyncOp::Sleep
             | AsyncOp::ExitDrain
+            | AsyncOp::ImportModule(_)
+            | AsyncOp::EvaluateModule(_)
             | AsyncOp::Resolve
             | AsyncOp::Reject
             | AsyncOp::CreateTask

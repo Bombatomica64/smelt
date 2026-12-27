@@ -351,6 +351,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_memo.rs"),
     },
     RuntimeModule {
+        name: "module_state",
+        source: include_str!("runtime/module_state.rs"),
+    },
+    RuntimeModule {
         name: "py_tuple",
         source: include_str!("runtime/py_tuple.rs"),
     },

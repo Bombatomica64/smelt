@@ -49,7 +49,7 @@ pub fn emit_source_with_allocator(
     let source = emit_root(
         &settled.prepare()?,
         allocator,
-        Vec::new(),
+        crate::startup::Startup::default(),
         |_function, _context| FreeFunctionHome::Root,
     )?
     .source();
@@ -69,7 +69,7 @@ pub fn emit_source_with_allocator(
 pub(crate) fn emit_root(
     program: &PreparedProgram<'_>,
     allocator: GeneratedAllocator,
-    startup: Vec<crate::startup::StartupBody>,
+    startup: crate::startup::Startup,
     mut route_free_function: impl FnMut(&MirFunction, &EmitContext) -> FreeFunctionHome,
 ) -> Result<EmittedRoot, EmitError> {
     let mir = program.mir();
@@ -668,6 +668,8 @@ impl CrateBuilder<'_, HoistedItemsWritten> {
     fn finish(mut self) -> Result<FinishedRoot, EmitError> {
         self.splice_console_inspect()?;
         self.emit_main_fallback()?;
+        self.out
+            .push_str(&crate::startup::module_states(self.mir, self.context)?);
         self.settle_prelude()?;
         let body = self.out.split_off(CRATE_HEADER.len());
         Ok((

@@ -58,7 +58,9 @@ mod declared_types;
 mod error;
 mod generator_params;
 mod global_declarations;
+mod host_classes;
 mod ident;
+mod loaded_modules;
 mod lowering;
 mod merged_interfaces;
 mod module_graph;
@@ -71,6 +73,7 @@ mod reflect_calls;
 #[doc(hidden)]
 pub mod test_support;
 mod type_declarations;
+mod type_imports;
 mod untyped_imports;
 pub use program_facts::{
     AbstractMembers, ClassObjects, OwnMethodFields, TypeOnlyBrands, analyze_abstract_members,
@@ -86,14 +89,14 @@ pub use error::SmeltError;
 pub use ident::camel_to_snake;
 pub use lowering::{
     ConstCollection, ConstLiteral, DeclaredTypeName, EnumFacts, FrontendOptions,
-    InterfaceHeritageRef, ProgramRun, RestParam, ScannedTypeNames, SourceTrust,
+    InterfaceHeritageRef, LoadedModule, ProgramRun, RestParam, ScannedTypeNames, SourceTrust,
     ambient_test_globals, analyze_program, declare_early_bindings, modeled_module_declarations,
     predeclare_program_types, predeclare_type_declarations_with_facts,
-    predeclare_type_declarations_with_path, record_module_declarations, record_module_references,
-    scan_declared_type_names, scan_sets_integrity_levels, scan_written_host_globals, to_hir,
-    to_hir_with_options, to_hir_with_path,
+    predeclare_type_declarations_with_path, record_loaded_modules, record_module_declarations,
+    record_module_references, scan_declared_type_names, scan_sets_integrity_levels,
+    scan_written_host_globals, to_hir, to_hir_with_options, to_hir_with_path,
 };
-pub use module_graph::{ModuleGraph, ModuleRecord};
+pub use module_graph::{AbsentModule, ModuleGraph, ModuleRecord};
 pub use module_requests::{ModuleRequest, ReExport, scan_module_requests, scan_re_exports};
 
 #[cfg(test)]

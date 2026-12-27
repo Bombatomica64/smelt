@@ -26,8 +26,36 @@ impl FunctionEmitter<'_> {
                 dest_ty,
                 smelt_stdlib::runtime_symbols::timers::PROMISE_ANY,
             ),
+            smelt_hir::AsyncOp::ImportModule(file) => {
+                let [namespace] = args else {
+                    return Err(EmitError::new("a module import gives one namespace"));
+                };
+                // A function builds the namespace once the module is evaluated.
+                let import = match self.mir.types.get(self.operand_ty(namespace)?) {
+                    Some(Type::Function(_)) => "import_object",
+                    _ => "import",
+                };
+                Ok(RustExpr::atom(format!(
+                    "SmeltModule::{import}(&{}, {})",
+                    self.context.startup().state(file)?,
+                    self.operand_expr(namespace)?.delimited()
+                )))
+            }
+            smelt_hir::AsyncOp::EvaluateModule(file) => Ok(RustExpr::atom(format!(
+                "SmeltModule::require(&{})",
+                self.context.startup().state(file)?
+            ))),
+            // The entry is evaluated once its last statement has run, before
+            // what is left on the event loop.
             smelt_hir::AsyncOp::ExitDrain => Ok(RustExpr::atom(format!(
-                "SmeltFuture::from_future(Box::pin(async move {{ {exit_drain}().await; Ok::<_, {ERROR_BOX}>(()) }}))",
+                "SmeltFuture::from_future(Box::pin(async move {{ {finished}{exit_drain}().await; Ok::<_, {ERROR_BOX}>(()) }}))",
+                finished = self
+                    .context
+                    .startup()
+                    .state_path_of(self.function.id)
+                    .map_or_else(String::new, |state| format!(
+                        "SmeltModule::finish(&{state}); "
+                    )),
                 exit_drain = smelt_stdlib::runtime_symbols::timers::RUN_UNTIL_EXIT,
             ))),
             smelt_hir::AsyncOp::Sleep => self.sleep_expr(args),
@@ -1073,7 +1101,7 @@ impl FunctionEmitter<'_> {
                 ));
             }
         };
-        let Some(Type::Future(_)) = self.mir.types.get(self.operand_ty(future)?) else {
+        let Some(Type::Future(value_ty)) = self.mir.types.get(self.operand_ty(future)?) else {
             return Err(EmitError::new("Promise.then receiver must be a future"));
         };
         let future_text = self.await_operand_expr(future)?;
@@ -1081,7 +1109,7 @@ impl FunctionEmitter<'_> {
         let invocation = self.promise_callback_invocation_with(
             callback,
             &RustExpr::opaque(callback_expr),
-            &RustExpr::path("smelt_value"),
+            &self.promised_argument(callback, *value_ty)?,
         )?;
         let Some(Type::Future(output_ty)) = self.mir.types.get(dest_ty) else {
             return Err(EmitError::new("Promise.then result must be a future"));
@@ -1121,6 +1149,27 @@ impl FunctionEmitter<'_> {
             future_text = future_text.tight(),
             output = output.delimited()
         )))
+    }
+
+    /// What a promise of a `value_ty` gives `callback`: `smelt_value` as the type
+    /// its parameter is declared with (`.then((user: unknown) => ..)`).
+    fn promised_argument(
+        &self,
+        callback: &Operand,
+        value_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let value = RustExpr::path("smelt_value");
+        match self.mir.types.get(self.operand_ty(callback)?) {
+            Some(Type::Function(function)) if function.rest != Some(0) => {
+                match function.params.first() {
+                    Some(parameter) if *parameter != value_ty => {
+                        self.rendered_at_type(&value, value_ty, *parameter, &self.render_scope())
+                    }
+                    _ => Ok(value),
+                }
+            }
+            _ => Ok(value),
+        }
     }
 
     /// `.catch`: the promise settles with the receiver's value or the

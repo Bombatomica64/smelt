@@ -516,6 +516,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "list_order" => Need::ListOrder,
         "py_tuple" => Need::PyTuple,
         "py_memo" => Need::PyMemo,
+        "module_state" => Need::ModuleState,
         "py_value" => Need::PyValue,
         "py_typed_params" => Need::PyTypedParams,
         "py_value_ops" => Need::PyValueOps,

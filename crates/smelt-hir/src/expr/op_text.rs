@@ -938,6 +938,8 @@ impl AsyncOp {
             Self::AllSettled => "async_all_settled",
             Self::Sleep => "async_sleep",
             Self::ExitDrain => "async_exit_drain",
+            Self::ImportModule(_) => "import_module",
+            Self::EvaluateModule(_) => "evaluate_module",
             Self::SetTimeout => "async_set_timeout",
             Self::ClearTimeout => "async_clear_timeout",
             Self::SetInterval => "async_set_interval",

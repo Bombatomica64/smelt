@@ -157,6 +157,7 @@ mod runtime {
     include!("runtime/py_int.rs");
     include!("runtime/py_range.rs");
     include!("runtime/py_memo.rs");
+    include!("runtime/module_state.rs");
     include!("runtime/py_call_binding.rs");
     include!("runtime/py_held_call.rs");
     include!("runtime/py_tuple.rs");

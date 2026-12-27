@@ -267,6 +267,7 @@ mod tests {
         function.blocks[0].terminator = Some(Terminator::Return(copy(RESULT)));
         Mir {
             container_classes: Vec::new(),
+            has_module_states: false,
             functions: vec![function],
             classes: Vec::new(),
             interfaces: Vec::new(),

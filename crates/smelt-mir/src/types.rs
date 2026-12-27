@@ -121,6 +121,10 @@ pub struct Mir {
     /// [`smelt_hir::Crate::container_classes`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub container_classes: Vec<(Symbol, String)>,
+    /// Whether some module has a state of its own, because code asks for it while
+    /// it runs or because evaluating it waits ([`smelt_hir::Module::on_demand`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_module_states: bool,
     /// The names of the getters a record of the program can store.
     #[serde(default)]
     pub stored_getters: crate::GetterNames,
@@ -234,6 +238,7 @@ impl Mir {
             names,
             accessor_fields: Vec::new(),
             container_classes: Vec::new(),
+            has_module_states: false,
             stored_getters: crate::GetterNames::default(),
             declared_getters: crate::GetterNames::default(),
             accessor_names: crate::GetterNames::default(),

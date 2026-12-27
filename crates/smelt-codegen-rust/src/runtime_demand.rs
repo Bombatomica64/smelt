@@ -337,6 +337,9 @@ declare_needs! {
     PyCollections,
     /// Python's `range` as a loop walks it (`py_range.rs`).
     PyRange,
+    /// The evaluation of a module code asks for while it runs (`SmeltModule`),
+    /// or one start-up waits for (`Mir::has_module_states`).
+    ModuleState,
     /// Python's order of two lists.
     ListOrder,
     /// A Python tuple of any length (`py_tuple.rs`).
@@ -810,6 +813,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::AbsentRead, &[Need::PanicRaise]),
     (Need::Accessors, &[Need::PanicRaise]),
     (Need::MethodCheck, &[Need::Unknown]),
+    // The error of a module is a thrown value, caught across an unwind too.
+    (Need::ModuleState, &[Need::Timers, Need::PanicRaise]),
     (Need::UnionArmExcluded, &[Need::PanicRaise]),
     (Need::RecordViews, &[Need::UnionArmExcluded]),
     (Need::ListLength, &[Need::PanicRaise]),
@@ -1329,6 +1334,10 @@ impl RuntimeDemand {
         // through the erased carrier and the live view's element rules.
         if crate::list_links::program_links_lists(mir) {
             demand.add(Need::ListLinks);
+        }
+        // The state of a module holds what its evaluation threw.
+        if mir.has_module_states {
+            demand.add(Need::ModuleState);
         }
         if smelt_mir::wide_stores::stores_through_a_wider_name(mir) {
             demand.add(Need::PyWide);
