@@ -58,6 +58,7 @@ mod declared_types;
 mod error;
 mod global_declarations;
 mod ident;
+mod host_classes;
 mod loaded_modules;
 mod lowering;
 mod merged_interfaces;

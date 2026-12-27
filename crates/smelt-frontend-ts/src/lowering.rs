@@ -888,6 +888,7 @@ fn parse_module<'a>(
         if let Some(uses) = loaded {
             crate::loaded_modules::read_exports(&mut parsed.program, uses, allocator);
         }
+        crate::host_classes::read_by_name(&mut parsed.program, allocator);
         crate::type_imports::declare(&mut parsed.program, allocator);
         crate::asserted_targets::unwrap(&mut parsed.program, allocator);
         // A declaration file says `export =` of a value the crate does not have.
