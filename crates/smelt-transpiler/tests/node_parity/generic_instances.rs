@@ -236,3 +236,22 @@ fn a_list_of_callbacks_crosses_a_generic_call_as_itself() -> TestResult {
     }
     Ok(())
 }
+
+/// Rule: a union of two generic records is generic itself, so a function that
+/// maps one arm and hands the other on has one body for all its callers.
+///
+/// Behaviour, against Node: numbers and two record types in the arms, a mapped
+/// result mapped again, and the untouched arm holds the object that came in.
+/// Before, the caller gave the function a union of erased records, which did
+/// not compile.
+#[test]
+fn a_union_of_generic_records_is_mapped_at_its_own_types() -> TestResult {
+    let program = verified_program("generic_result_union", &[])?;
+    ensure_declared(
+        &program,
+        &[
+            "map<T, U, E, F0: Fn(&T) -> U + ?Sized>(result: SmeltUnion<T, E>, change: &F0) -> SmeltUnion<E, U>",
+            "or<T, E>(result: SmeltUnion<T, E>, fallback: T) -> T",
+        ],
+    )
+}
