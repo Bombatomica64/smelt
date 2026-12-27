@@ -37,3 +37,25 @@ fn an_instance_has_the_types_its_callers_ask_for() -> TestResult {
     }
     Ok(())
 }
+
+/// Rule: a nested `def` that names its type parameter as the function around it
+/// does has its own, also where it reads a local of the outer one's type.
+///
+/// Behaviour, against `CPython`: what each prints. Type preservation: both
+/// parameters are generics of the function the nested one becomes. Before, Rust
+/// refused the name declared twice.
+#[test]
+fn a_nested_function_may_reuse_the_name_of_a_type_parameter() -> TestResult {
+    let program = verified_program("shadowed_type_parameters")?.replace(BOUNDS, "");
+    for signature in [
+        "fn inner__smelt_of_outer<T>(n: SmeltPyInt, held: T) -> ",
+        "fn shown__smelt_of_twin<T, T2>(item: T, held: T2) -> String {",
+        "fn shown__smelt_of_layered<T, T2>(others: SmeltList<T>, held: T2, more: SmeltList<T2>) -> ",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("no `{signature}`:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
