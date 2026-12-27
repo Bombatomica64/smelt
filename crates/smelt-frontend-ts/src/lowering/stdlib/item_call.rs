@@ -380,9 +380,12 @@ impl ModuleBuilder<'_> {
             // `ov(f: (v: unknown) => unknown, 0)`, whatever `0` alone says).
             // So is a value the arguments leave a part of open and the checker
             // knows whole: `R | F` of `first(text(), none)`, whose `none`
-            // answers nothing, is `string | undefined`.
+            // answers nothing, is `string | undefined`. A return the
+            // declaration does not compute is no such part: the checker's is
+            // what the overload claims there, which its body may not keep.
             let substituted = self.substitute_type_params(declared, &bindings);
-            let is_value = !matches!(self.ctx.krate.types.get(declared), Some(Type::Function(_)));
+            let is_value = !matches!(self.ctx.krate.types.get(declared), Some(Type::Function(_)))
+                && !self.type_holds_erased_part(declared);
             let is_open = |builder: &ModuleBuilder<'_>, ty| {
                 builder.type_holds_erased_part(ty)
                     || builder.overload_constraint_contains_unresolved_type_param(ty)

@@ -355,12 +355,21 @@ impl ModuleBuilder<'_> {
         self.note_tried_records(items);
         let mut signature = signature?;
         // Called at its own type parameters, it is the declaration. One that
-        // binds none may still be asked for at other types: a type parameter
-        // its bound stands for is part of no binding.
-        let is_declaration = !signature.bindings.is_empty()
-            && signature.bindings.iter().all(|(param, bound)| {
+        // binds none is asked for at other types where a type parameter is its
+        // bound (`words<S extends string>(text: S): Words<S>`), but for a
+        // function whose own parameters name or erase one (`(T | string)[]`):
+        // the call left it open. An overload has no body to be.
+        let is_declaration = if signature.bindings.is_empty() {
+            overload.is_none()
+                && declared.params.iter().any(|ty| {
+                    self.mentions_type_params(*ty, &declared.type_params)
+                        || self.type_holds_erased_part(*ty)
+                })
+        } else {
+            signature.bindings.iter().all(|(param, bound)| {
                 matches!(self.ctx.krate.types.get(*bound), Some(Type::TypeParam { name }) if name == param)
-            });
+            })
+        };
         if is_declaration {
             return None;
         }

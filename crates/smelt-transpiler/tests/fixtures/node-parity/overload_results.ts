@@ -91,3 +91,14 @@ function spread<T, U, D extends number = 1>(
   );
 }
 console.log(JSON.stringify(spread([1, 2], (n) => [n, n * 10])), JSON.stringify(spread(["a"], (text) => [[text]], 2)));
+// The condition holds, and what it answers is a name of the library alone: the
+// value may still be absent.
+type Only<T> = T extends unknown ? FlatArray<T[], 0> : never;
+function only<T extends object>(data: T, keep: (data: T) => boolean): Only<T>;
+function only<T extends object>(keep: (data: T) => boolean): (data: T) => Only<T>;
+function only(...given: readonly unknown[]): unknown {
+  return dataFirstOrLast(onlyIf, given);
+}
+const onlyIf = (data: object, keep: (data: object) => boolean): object | undefined => (keep(data) ? data : undefined);
+const sign = Symbol("sign");
+console.log(JSON.stringify(only({ [sign]: 1 }, () => false)), JSON.stringify(only({ [sign]: 1 }, () => true)));

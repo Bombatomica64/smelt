@@ -648,6 +648,7 @@ impl FunctionEmitter<'_> {
                         abi: function_ty,
                         params: function_ty.params.clone(),
                         result: function_ty.return_ty,
+                        answered_union: None,
                         lasts_one_call: false,
                         takes_vector: false,
                     };

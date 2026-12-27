@@ -946,6 +946,7 @@ impl FunctionEmitter<'_> {
                 && !crate::generic_bindings::callback_matches_where_bound(
                     self.mir, *target_ty, actual_ty, &bindings,
                 )
+                && !self.callback_answers_union(*target_ty, actual_ty, &bindings)
             {
                 return Ok(None);
             }

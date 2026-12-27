@@ -755,7 +755,7 @@ impl FunctionEmitter<'_> {
     /// The single arm of `targets` that instantiates the same named class or
     /// interface as `member` with different type arguments, if exactly one
     /// does.
-    fn union_member_same_nominal(
+    pub(super) fn union_member_same_nominal(
         &self,
         member: TypeId,
         targets: &[TypeId],

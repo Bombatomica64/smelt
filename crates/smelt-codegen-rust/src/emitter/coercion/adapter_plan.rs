@@ -24,6 +24,7 @@
 //! Type preservation: only a pair of types that differ is converted. An
 //! argument both sides take by reference is lent on untouched.
 
+use crate::generic_bindings::CalleeTypeParamBindings;
 use smelt_hir::{Absence, FunctionType, Type, TypeId};
 
 use super::super::FunctionEmitter;
@@ -226,6 +227,9 @@ pub(in crate::emitter) struct Wanted<'a> {
     pub(in crate::emitter) params: Vec<TypeId>,
     /// The type of its result at this call.
     pub(in crate::emitter) result: TypeId,
+    /// What the callee's type parameters are where `result` is a generic union
+    /// of the callee ([`FunctionEmitter::callback_union_bindings`]).
+    pub(in crate::emitter) answered_union: Option<CalleeTypeParamBindings>,
     /// Whether the adapter is lent to one call, and dropped when that returns.
     pub(in crate::emitter) lasts_one_call: bool,
     /// Whether its arguments arrive as the one vector of an erased call,
@@ -240,6 +244,7 @@ impl<'a> Wanted<'a> {
             abi: erased,
             params: erased.params.clone(),
             result: erased.return_ty,
+            answered_union: None,
             lasts_one_call: false,
             takes_vector: true,
         }

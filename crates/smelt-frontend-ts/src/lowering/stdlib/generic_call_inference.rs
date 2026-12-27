@@ -489,7 +489,9 @@ impl ModuleBuilder<'_> {
         // this very return at the types of the call, so what stands where the
         // return names a parameter is that parameter, there too: `allPass(fns)`
         // is `(data: number) => boolean` for `(data: T) => boolean`.
-        if let Some(resolved) = resolved {
+        if let Some(resolved) = resolved
+            && matches!(self.ctx.krate.types.get(return_ty), Some(Type::Function(_)))
+        {
             self.collect_instance_bindings(return_ty, resolved, &mut found);
         }
         for name in open {

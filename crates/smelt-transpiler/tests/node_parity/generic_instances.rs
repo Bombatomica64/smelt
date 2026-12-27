@@ -256,20 +256,49 @@ fn a_union_of_generic_records_is_mapped_at_its_own_types() -> TestResult {
     )
 }
 
+/// Rule: a callback that answers its slot's generic union at the types of the
+/// call says what they are, though the program's own union of those types is
+/// another enum: the answer enters the callee's arm by arm.
+///
+/// Behaviour, against Node: a step made by a generic function, one written out,
+/// one over two type parameters, through a function and a method, and the same
+/// steps over items of no static type. On main the program does not compile.
+///
+/// Planted defects (2026-12-27, each restored after): such a callback not taken
+/// as evidence makes the typed calls at the erased value; its answer converted
+/// as any other value does not compile (`E0308`); an erased call that does not
+/// know a record's arm by its name does not either.
+#[test]
+fn a_callback_answers_the_generic_union_of_its_slot() -> TestResult {
+    let program = verified_program("generic_union_callbacks", &[])?;
+    ensure_declared(
+        &program,
+        &[
+            "drained<T, F0: Fn(&T, f64, &SmeltList<T>) -> SmeltUnion<T> + ?Sized>(items: SmeltList<T>, take: &F0) -> SmeltList<T>",
+        ],
+    )?;
+    ensure(
+        program.contains(": SmeltList<f64> = drained(_smelt_tmp"),
+        format!("the typed call is at an erased value:\n{program}"),
+    )
+}
+
 /// Rule: a call of an overload is typed by what the checker resolved it to,
 /// also where the arguments alone do not say: a type parameter its bound stands
 /// for, one only the returned function takes, one a function that answers
 /// nothing gives. A type nothing declares is no reason for a body per call.
 ///
 /// Behaviour, against Node: data first and data last, an empty list, two record
-/// types, a fallback that answers `undefined`.
+/// types, a fallback that answers `undefined`, a value that is absent although
+/// its type, which nothing declares, does not say so.
 ///
 /// Planted defects (2026-12-27, each restored after): a call that binds no type
 /// parameter taken for the declaration itself calls the erased `average`; a
 /// result inferred without the parameters of the function it is adapts
 /// `passes(..)` to an erased argument; a fallback inferred from the arguments
 /// alone leaves `text` erased; a value of an undeclared type excused as a
-/// caught one gives `spread` a body per call.
+/// caught one gives `spread` a body per call; a condition decided at a branch nothing
+/// declares gives `JSON.stringify` a value that cannot be absent.
 #[test]
 fn an_overload_is_typed_where_the_arguments_leave_it_open() -> TestResult {
     let program = verified_program("overload_results", &[])?;

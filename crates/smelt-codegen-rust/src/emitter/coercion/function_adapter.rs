@@ -60,6 +60,7 @@ impl FunctionEmitter<'_> {
             abi: to,
             params: to.params.clone(),
             result: to.return_ty,
+            answered_union: None,
             lasts_one_call: false,
             takes_vector: false,
         };
@@ -110,6 +111,7 @@ impl FunctionEmitter<'_> {
             abi: function,
             params: function.params.clone(),
             result: function.return_ty,
+            answered_union: None,
             lasts_one_call: true,
             takes_vector: false,
         };
@@ -179,6 +181,8 @@ impl FunctionEmitter<'_> {
             params: &at_site.params,
             held: self.held(from, is_parameter || place_text.is_borrowed_callback()),
         };
+        let answered_union =
+            self.callback_union_bindings(from.return_ty, to.return_ty, callee_bindings);
         let wanted = Wanted {
             abi: to,
             params: to
@@ -186,7 +190,13 @@ impl FunctionEmitter<'_> {
                 .iter()
                 .map(|param| self.substituted_param_ty(*param, callee_bindings))
                 .collect(),
-            result: self.substituted_param_ty(to.return_ty, callee_bindings),
+            // The callee's enum is named by the union it declares.
+            result: if answered_union.is_some() {
+                to.return_ty
+            } else {
+                self.substituted_param_ty(to.return_ty, callee_bindings)
+            },
+            answered_union,
             lasts_one_call: lent,
             takes_vector: false,
         };
@@ -207,7 +217,9 @@ impl FunctionEmitter<'_> {
             for (index, (param, filled)) in to.params.iter().zip(&wanted.params).enumerate() {
                 self.debug_assert_adapter_param_agrees(index, *param, *filled, &substitution);
             }
-            self.debug_assert_adapter_return_agrees(to.return_ty, wanted.result, &substitution);
+            if wanted.answered_union.is_none() {
+                self.debug_assert_adapter_return_agrees(to.return_ty, wanted.result, &substitution);
+            }
         }
         let plan = self.adapter_plan(wrapped, &wanted)?;
         let function = if is_parameter {
@@ -320,7 +332,7 @@ impl FunctionEmitter<'_> {
         } else {
             RustExpr::atom(format!("({})({arguments})", callee.delimited()))
         };
-        self.write_adapter_answer(plan, &call, scope)
+        self.write_adapter_answer(plan, &call, wanted.answered_union.as_ref(), scope)
     }
 
     /// The type of an erased callable, which answers a `Result` where it
@@ -428,23 +440,30 @@ impl FunctionEmitter<'_> {
         &self,
         plan: &AdapterPlan,
         call: &RustExpr,
+        union: Option<&CalleeTypeParamBindings>,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
         let answered = match plan.errors {
-            CallErrors::None => self.write_answer_value(plan.answer, call, scope)?,
+            CallErrors::None => self.write_answer_value(plan.answer, call, union, scope)?,
             CallErrors::Propagated => self.write_answer_value(
                 plan.answer,
                 &RustExpr::atom(format!("{}?", call.tight())),
+                union,
                 scope,
             )?,
             CallErrors::Thrown => self.write_answer_value(
                 plan.answer,
                 &call.postfix(".unwrap_or_else(|error| smelt_panic_throw(error))"),
+                union,
                 scope,
             )?,
             CallErrors::Rejected => {
-                let settled =
-                    self.write_answer_value(plan.answer, &RustExpr::path("smelt_value"), scope)?;
+                let settled = self.write_answer_value(
+                    plan.answer,
+                    &RustExpr::path("smelt_value"),
+                    union,
+                    scope,
+                )?;
                 RustExpr::atom(format!(
                     "match {} {{ Ok(smelt_value) => {}, Err(smelt_error) => SmeltFuture::rejected(smelt_error.as_ref()) }}",
                     call.delimited(),
@@ -459,13 +478,21 @@ impl FunctionEmitter<'_> {
         })
     }
 
-    /// The value of the call `value` as `answer` says.
+    /// The value of the call `value` as `answer` says, in the callee's generic
+    /// union at the bindings `union` where it answers one.
     fn write_answer_value(
         &self,
         answer: Answer,
         value: &RustExpr,
+        union: Option<&CalleeTypeParamBindings>,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
+        if let (Answer::Value { from, wanted }, Some(bindings)) = (answer, union)
+            && let Some(entered) =
+                self.generic_union_argument_expr(value, from, wanted, bindings)?
+        {
+            return Ok(entered);
+        }
         Ok(match answer {
             Answer::Nothing { wanted, is_promise } => {
                 let nothing = self.default_value(wanted)?;
