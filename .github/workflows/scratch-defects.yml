@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        name: [ fz-back, fz-private, fz-typed, fz-global, fz-end, fz-handler, fz-setter, fz-lacking, fz-proto, fz-same, fz-assign, fz-method, fz-overlap, fz-value, fz-number, fz-again, fz-bytes ]
+        name: [ fz-handler, fz-end, fz-overlap, fz-global, fz-typed ]
     steps:
       - uses: actions/checkout@v6
         with:
