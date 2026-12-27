@@ -7,7 +7,7 @@ use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::spread_arguments::CallArg;
 use crate::lowering::{ModuleBuilder, RestParam};
 use crate::{OverloadSignature, SmeltError};
-use oxc::ast::ast::Argument;
+use oxc::ast::ast::{Argument, Expression};
 use smelt_hir::{Body, ErasureReason, Expr, ExprKind, FunctionType, Item, Type, TypeParamDef};
 use std::collections::HashMap;
 
@@ -530,8 +530,8 @@ impl ModuleBuilder<'_> {
         // their hint substituted from the bindings the value arguments
         // imply.
         //
-        // Only syntactic function literals are deferred. Constructing a
-        // closure cannot observe or mutate state, so moving it after its
+        // Only syntactic function literals, and lists of nothing else, are
+        // deferred. Constructing one cannot observe or mutate state, so moving it after its
         // siblings preserves JavaScript's left-to-right argument
         // evaluation order; any other argument keeps its source position.
         let defer_literal_callbacks = params
@@ -632,12 +632,7 @@ impl ModuleBuilder<'_> {
                 lowered[index] = Some(self.lower_call_arg(*arg, None, body)?);
                 continue;
             };
-            if defer_literal_callbacks
-                && matches!(
-                    source,
-                    Argument::ArrowFunctionExpression(_) | Argument::FunctionExpression(_)
-                )
-            {
+            if defer_literal_callbacks && source.as_expression().is_some_and(only_makes_functions) {
                 deferred.push(index);
                 continue;
             }
@@ -887,5 +882,21 @@ impl ModuleBuilder<'_> {
             body,
         )?;
         self.erased_value_call(callee, callee_ident.span, call, body)
+    }
+}
+
+/// Whether evaluating `expression` makes functions and nothing else: a function
+/// literal, or a list literal of some (`[(n) => n > 1, (n) => n < 9]`).
+fn only_makes_functions(expression: &Expression<'_>) -> bool {
+    match expression {
+        Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_) => true,
+        Expression::ArrayExpression(array) => {
+            !array.elements.is_empty()
+                && array
+                    .elements
+                    .iter()
+                    .all(|element| element.as_expression().is_some_and(only_makes_functions))
+        }
+        _ => false,
     }
 }

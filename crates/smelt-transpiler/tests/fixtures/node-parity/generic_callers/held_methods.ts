@@ -17,3 +17,6 @@ console.log(shelf.each(), shelf.each((p, at) => { p.id += at; seen.push(`${p.id}
 const tall = new Tall<number>(); tall.put([1, 2]); tall.put([3]);
 console.log(tall.mapped(0, (row) => row.length), tall.kept([(row) => row.includes(3)]), tall.deepest());
 console.log(through(shelf), through(shelf, (p) => String(p.id)), through(new Shelf<number>().put(4), (n) => n.toFixed(1)));
+// A list of functions is typed by the arguments beside it, as a function is.
+function chosen<T>(items: T[], tests: ((item: T) => boolean)[]): T[] { return items.filter((item) => tests.every((test) => test(item))); }
+console.log(chosen([1, 5, 9], [(n) => n < 9, (n) => n > 1]), chosen(shelf.items, [(p) => p.id === 3])[0] === shelf.items[1], chosen(["a"], []));

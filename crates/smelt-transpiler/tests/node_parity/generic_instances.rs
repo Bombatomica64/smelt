@@ -121,6 +121,7 @@ fn a_dynamic_caller_erases_its_own_call_only() -> TestResult {
             "largest<T>(items: SmeltList<T>, measure: Option<::std::rc::Rc<dyn Fn(&T) -> f64>>) -> Option<T>",
             "relay<T>(items: SmeltList<T>, measure: Option<::std::rc::Rc<dyn Fn(&T) -> f64>>) -> Option<T>",
             "passes<T>(value: T, mut tests: SmeltList<::std::rc::Rc<dyn Fn(&T) -> bool>>) -> bool",
+            "chosen<T>(items: SmeltList<T>, tests: SmeltList<::std::rc::Rc<dyn Fn(&T) -> bool>>) -> SmeltList<T>",
             "through<V>(shelf: Shelf<V>, read: Option<::std::rc::Rc<dyn Fn(&V) -> JsString>>) -> JsString",
         ],
     )

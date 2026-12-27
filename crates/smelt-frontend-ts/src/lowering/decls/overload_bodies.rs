@@ -166,14 +166,6 @@ impl ModuleBuilder<'_> {
         name_text: &str,
         (item, implementation): (ItemId, &Function),
     ) {
-        if std::env::var_os("SMELT_C_TRACE").is_some() {
-            eprintln!(
-                "CTRACE {name_text} params {} takes {} holds {}",
-                implementation.type_params.len(),
-                Self::takes_instances(function),
-                self.holds_its_types(implementation)
-            );
-        }
         if implementation.type_params.is_empty()
             || function.r#async
             || Self::function_reads_arguments(function)
@@ -317,32 +309,12 @@ impl ModuleBuilder<'_> {
         let items = self.ctx.krate.items.len();
         let mut requested: Vec<Requested> = Vec::new();
         for declared in signatures {
-            if std::env::var_os("SMELT_C_TRACE").is_some() {
-                eprintln!(
-                    "CTRACE {name_text} calls {} declared {:?}",
-                    facts.calls_of_overload(&declared.declared_at).len(),
-                    declared
-                );
-            }
             for (path, span, call) in facts.calls_of_overload(&declared.declared_at) {
                 let instance = facts.instantiation(path, span.0, span.1);
                 let Some(signature) = self.overload_at_call(declared, call, instance) else {
-                    if std::env::var_os("SMELT_C_TRACE").is_some() {
-                        eprintln!(
-                            "CTRACE {name_text} no signature at {path} {span:?}: {:?} args {:?}",
-                            call.signature, call.arguments
-                        );
-                    }
                     continue;
                 };
                 let name = format!("{name_text}_at_{}", requested.len());
-                if std::env::var_os("SMELT_C_TRACE").is_some() {
-                    eprintln!(
-                        "CTRACE {name_text} key {:?} for {:?}",
-                        self.instance_key(item, &signature),
-                        signature
-                    );
-                }
                 requested.extend(self.request_body(item, (name_text, name), &signature));
             }
         }
@@ -444,24 +416,6 @@ impl ModuleBuilder<'_> {
                     .item()
                     .is_some_and(|item| self.own_generics.contains(&item)) =>
             {
-                if std::env::var_os("SMELT_C_TRACE").is_some() && signature.is_some() {
-                    eprintln!(
-                        "CTRACE FOREIGN {} in {} {:?} open {}",
-                        key.item()
-                            .and_then(|item| self.ctx.krate.items.get(item.0 as usize))
-                            .and_then(|item| match item {
-                                Item::Function(function) =>
-                                    self.ctx.krate.symbols.get(function.name),
-                                _ => None,
-                            })
-                            .unwrap_or("?"),
-                        self.path,
-                        key.binding(),
-                        signature
-                            .as_ref()
-                            .is_some_and(|signature| !signature.type_params.is_empty())
-                    );
-                }
                 return None;
             }
             None => {}
@@ -793,11 +747,6 @@ impl ModuleBuilder<'_> {
         // A kept body holds no erased value, so what lowering it recorded
         // erased is not in the program.
         self.ctx.krate.erasures.truncate(erasures);
-        if let Err(error) = &lowered
-            && std::env::var_os("SMELT_C_TRACE").is_some()
-        {
-            eprintln!("CTRACE {name} does not lower: {error:?}");
-        }
         let lowered = lowered.ok()?.function;
         let (_, wanted) = static_calls::specialize_calls_in(
             &mut self.ctx.krate,
@@ -880,18 +829,6 @@ impl ModuleBuilder<'_> {
             .any(|ty| !self.type_accepts_all_of(claim, *ty));
         if !breaks || self.produces_erased(claim, body) {
             return None;
-        }
-        if std::env::var_os("SMELT_C_TRACE").is_some() {
-            let w = self.widened(claim, &produced);
-            eprintln!(
-                "CTRACE keeps claim {claim:?} {} produced {:?} -> {w:?} {}",
-                self.c_trace(claim),
-                produced
-                    .iter()
-                    .map(|t| self.c_trace(*t))
-                    .collect::<Vec<_>>(),
-                self.c_trace(w)
-            );
         }
         Some(self.widened(claim, &produced))
     }
@@ -1241,57 +1178,6 @@ impl ModuleBuilder<'_> {
             && self.stores_only_accepted(id)
             && self.asserts_only_related(id)
             && self.type_params_inferable_from_arguments(instance);
-        if !kept && std::env::var_os("SMELT_C_TRACE").is_some() {
-            let produced = self.produced_types(instance.return_ty, id);
-            let stores = self.stores_only_accepted(id);
-            let mut ids = vec![id];
-            while let Some(id) = ids.pop() {
-                let body = self.ctx.krate.bodies[id.0 as usize].clone();
-                for (i, local) in body.locals.iter().enumerate() {
-                    if self.type_holds_erased_part(local.ty) {
-                        eprintln!(
-                            "  B{} local {i} {:?} {}",
-                            id.0,
-                            self.ctx
-                                .krate
-                                .symbols
-                                .source(local.name.unwrap_or(instance.name)),
-                            self.c_trace(local.ty)
-                        );
-                    }
-                }
-                for (i, e) in body.exprs.iter().enumerate() {
-                    if let ExprKind::Closure(c) = &e.kind {
-                        ids.push(c.body);
-                    }
-                    if self.type_holds_erased_part(e.ty) {
-                        eprintln!("  B{} #{i} {} : {:?}", id.0, self.c_trace(e.ty), e.kind);
-                    }
-                }
-                eprintln!(
-                    "  B{} blocks {:?} stmts {:?}",
-                    id.0, body.blocks, body.stmts
-                );
-            }
-            eprintln!(
-                "CTRACE dropped {:?} erased {erased} body-erased {} stores {} asserts {} inferable {}\n  return {}\n  produced {:?}\n  params {:?}",
-                self.ctx.krate.symbols.source(instance.name),
-                static_calls::body_mentions_erased(&self.ctx.krate, id, admitted),
-                stores,
-                self.asserts_only_related(id),
-                self.type_params_inferable_from_arguments(instance),
-                self.c_trace(instance.return_ty),
-                produced
-                    .iter()
-                    .map(|ty| self.c_trace(*ty))
-                    .collect::<Vec<_>>(),
-                instance
-                    .params
-                    .iter()
-                    .map(|p| self.c_trace(p.ty))
-                    .collect::<Vec<_>>(),
-            );
-        }
         if !kept {
             self.take_back_body(Some(id));
         }
@@ -1354,21 +1240,6 @@ impl ModuleBuilder<'_> {
             .map(|(_, index)| ItemId(index))
             .collect();
         self.ctx.krate.tried_records.extend(records);
-    }
-
-    /// TEMPORARY.
-    fn c_trace(&self, ty: TypeId) -> String {
-        match self.ctx.krate.types.get(ty) {
-            Some(part) => {
-                let kids: Vec<_> = part.children().map(|c| self.c_trace(c)).collect();
-                let head: String = format!("{part:?}")
-                    .chars()
-                    .take_while(|c| c.is_alphanumeric())
-                    .collect();
-                format!("{head}<{}>", kids.join(", "))
-            }
-            None => "?".into(),
-        }
     }
 
     /// Whether `ty` mentions a type parameter `instance` does not declare: the
