@@ -6,6 +6,7 @@
 
 mod any_calls;
 mod argument_types;
+mod assertion_errors;
 mod bool_in_an_int;
 mod bounds;
 mod call_arguments;

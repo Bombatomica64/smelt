@@ -970,7 +970,6 @@ fn type_argument_answers(used: &ItemUse<'_>, value: &Rvalue) -> bool {
                 | Rvalue::PyValueContains { .. }
                 | Rvalue::PyValueIterate { .. }
                 | Rvalue::PyValueUnpack { .. }
-                | Rvalue::PyValueTuple { .. }
                 | Rvalue::PyValueRead { .. }
                 | Rvalue::PySorted { .. }
                 | Rvalue::PyExtremum { .. }
@@ -1013,7 +1012,7 @@ const fn is_scalar(kind: &Type) -> bool {
     clippy::wildcard_enum_match_arm,
     reason = "every other operation is none of a date"
 )]
-const fn date_read(value: &Rvalue) -> Option<&Operand> {
+pub(crate) const fn date_read(value: &Rvalue) -> Option<&Operand> {
     match value {
         Rvalue::PrimitiveCast { operand: date, .. }
         | Rvalue::DateFromValue { value: date }

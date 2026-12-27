@@ -747,7 +747,7 @@ impl FunctionEmitter<'_> {
             if self.symbol_source_name(field.name)? == key
                 && matches!(
                     self.mir.types.get(field.ty),
-                    Some(Type::Optional(_, smelt_hir::Absence::Undefined))
+                    Some(Type::Optional(_, Absence::Undefined))
                 )
             {
                 return Ok(Some(field.name));
@@ -2251,7 +2251,7 @@ impl FunctionEmitter<'_> {
             // The absent value of a `T | null` has a text, `null`.
             let always_has_text = matches!(
                 self.mir.types.get(value_ty),
-                Some(Type::Optional(_, smelt_hir::Absence::Null))
+                Some(Type::Optional(_, Absence::Null))
             );
             if optional_text && !always_has_text {
                 let text = self.text_from_string("smelt_text");

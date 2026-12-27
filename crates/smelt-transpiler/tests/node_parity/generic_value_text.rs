@@ -43,3 +43,21 @@ fn the_text_of_a_type_parameter_keeps_it_generic() -> TestResult {
     }
     Ok(())
 }
+
+/// Rule: the text of a value with two absences is one `match`: a word for each
+/// absence, and the text its value has alone.
+///
+/// Behaviour, against Node: primitives, a list, records and instances, one with
+/// a `toString`, given, `null` and left out. Before, a program with no other
+/// use of the erased runtime did not compile ("a use of the `Unknown` runtime
+/// family, which the runtime demand scan did not predict").
+#[test]
+fn the_text_of_a_value_with_two_absences_matches_them() -> TestResult {
+    let program = verified_program("text_of_two_absences", &[])?;
+    ensure(
+        program.contains(
+            "{ None => JsString::from(\"undefined\"), Some(None) => JsString::from(\"null\"), ",
+        ),
+        format!("the text is not one match:\n{program}"),
+    )
+}

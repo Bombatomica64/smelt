@@ -447,6 +447,8 @@ impl FunctionEmitter<'_> {
                 // is already built here, so the check renders nothing twice.
                 #[cfg(debug_assertions)]
                 self.debug_assert_substituted_binding_is_not_erased(param, bound, &rendered);
+                #[cfg(not(debug_assertions))]
+                let _ = param;
                 Ok(rendered)
             }
             Representation::Record { name, args } => {

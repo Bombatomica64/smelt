@@ -336,12 +336,6 @@ impl FunctionEmitter<'_> {
                 value: tested,
                 targets,
             } => self.python_value_instance(tested, targets),
-            Rvalue::PyValueTuple { items } => Ok(RustExpr::chain(format!(
-                "smelt_py_tuple_value({})",
-                self.operand_borrow_expr(items)?
-                    .postfix(".to_vec()")
-                    .tight()
-            ))),
             // `repr(n)` of an `int` is `str(n)`, its decimal digits.
             Rvalue::PyRepr { value: number }
                 if self.mir.types.get(self.operand_ty(number)?) == Some(&Type::PyInt) =>

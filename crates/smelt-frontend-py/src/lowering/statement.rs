@@ -898,7 +898,9 @@ impl ModuleBuilder<'_> {
         })
     }
 
-    /// Lower a Python assert statement to a conditional failure path.
+    /// Lower `assert test, message`: `if not test: raise AssertionError(message)`.
+    ///
+    /// The message is evaluated only where the test fails.
     fn assert_statement(
         &mut self,
         assert_stmt: &StmtAssert,
@@ -916,15 +918,11 @@ impl ModuleBuilder<'_> {
             span: self.span(assert_stmt.range),
         });
         let failure_block = body.push_block(self.span(assert_stmt.range));
-        let message = assert_stmt
-            .msg
-            .as_deref()
-            .map(|expr| self.expression(expr, body))
-            .transpose()?
-            .unwrap_or_else(|| {
-                self.string_literal_expr("assertion failed", assert_stmt.range, body)
-            });
-        body.push_stmt_to_block(failure_block, HirStmt::Throw(message));
+        let span = self.span(assert_stmt.range);
+        let message = assert_stmt.msg.as_deref().map_or(&[][..], std::slice::from_ref);
+        let args = self.exception_args_values(message, body)?;
+        let error = self.builtin_exception_with_args("AssertionError", args, span, body);
+        body.push_stmt_to_block(failure_block, HirStmt::Throw(error));
         body.push_stmt_to_block(
             block,
             HirStmt::If {

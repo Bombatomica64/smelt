@@ -52,6 +52,26 @@ pub(in crate::emitter) enum Truth {
     Present(Box<Self>),
 }
 
+impl Truth {
+    /// Whether no value is asked by the tag of its erased form.
+    pub(in crate::emitter) fn is_typed(&self) -> bool {
+        match self {
+            Self::Flag
+            | Self::Integer
+            | Self::BigInteger
+            | Self::Python { .. }
+            | Self::Number
+            | Self::Text
+            | Self::Key
+            | Self::Always
+            | Self::Never => true,
+            Self::Arms { arms, .. } => arms.iter().all(Self::is_typed),
+            Self::Tag { .. } => false,
+            Self::Present(held) => held.is_typed(),
+        }
+    }
+}
+
 /// What a test that every value passes, or none, does with the value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::emitter) enum Untested {

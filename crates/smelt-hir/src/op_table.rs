@@ -3337,13 +3337,6 @@ macro_rules! op_group_transcribed {
                 fallible(true)
                 call("@py_value unpack".to_owned())
                 => (format!("py_value_unpack {value} into {count}"));
-            /// Python's `tuple(items)` of a list of dynamic values, whose length
-            /// is known when the program runs: a dynamic value.
-            PyValueTuple {
-                /// The items.
-                items: one @READ,
-            }
-                => (format!("py_value_tuple {items}"));
             /// The iterator of a loop over a dynamic value.
             PyValueIterate {
                 /// The dynamic value.

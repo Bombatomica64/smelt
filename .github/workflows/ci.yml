@@ -165,6 +165,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo check -p smelt-transpiler --lib --no-default-features
 
+      # `publish-smelt.yml` builds the released binary without debug assertions.
+      # Everything else here has them on, so only this sees production code that
+      # calls something compiled for the assertions alone.
+      - name: The released binary compiles (no debug assertions)
+        if: ${{ !cancelled() }}
+        run: cargo check --release --bin smelt
+
   # The only job that compiles the workspace for its tests (`lint` checks it).
   #
   # Package selection (QUICK mode) is scripts/ci_affected_packages.py: the

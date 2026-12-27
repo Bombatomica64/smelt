@@ -170,7 +170,11 @@ impl FunctionEmitter<'_> {
     }
 
     /// The first answer `ask` gives for `ty` or a type inside it.
-    fn find_component<T>(&self, ty: TypeId, ask: impl Fn(&Type) -> Option<T>) -> Option<T> {
+    pub(in crate::emitter) fn find_component<T>(
+        &self,
+        ty: TypeId,
+        ask: impl Fn(&Type) -> Option<T>,
+    ) -> Option<T> {
         let mut pending = vec![ty];
         let mut seen = HashSet::new();
         while let Some(current) = pending.pop() {

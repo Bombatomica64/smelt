@@ -359,6 +359,32 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// The values that cross when the slot `field` of the record `target`
+    /// is a method of an instance of `source`: each argument, and the answer.
+    /// `None` when the slot and the method do not take the same arguments.
+    pub(super) fn method_slot_moves(
+        &self,
+        source: TypeId,
+        field: &MirField,
+    ) -> Result<Option<Vec<(TypeId, TypeId)>>, EmitError> {
+        let (Some(slot), Some(function)) = (
+            self.optional_callable(field.ty).1,
+            self.class_for_type(source)
+                .and_then(|class| self.find_class_method_function(class.name, field.name)),
+        ) else {
+            return Ok(None);
+        };
+        let method = self.method_callable_type(source, function)?;
+        if slot.rest.is_some() || method.rest.is_some() || slot.params.len() != method.params.len()
+        {
+            return Ok(None);
+        }
+        let answered = self.source_method_substituted_ty(source, function, function.return_ty);
+        let mut moves: Vec<_> = slot.params.iter().copied().zip(method.params).collect();
+        moves.push((answered, slot.return_ty));
+        Ok(Some(moves))
+    }
+
     /// The slot closure behind [`Self::virtual_method_storage_field_expr`],
     /// with the receiver it dispatches on chosen by `receiver`.
     fn virtual_method_slot_closure(

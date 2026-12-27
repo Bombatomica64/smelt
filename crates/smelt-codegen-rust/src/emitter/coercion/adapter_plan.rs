@@ -237,6 +237,17 @@ pub(in crate::emitter) struct Wanted<'a> {
 }
 
 impl<'a> Wanted<'a> {
+    /// A function of type `declared` that is a value of its own.
+    pub(in crate::emitter) fn stored(declared: &'a FunctionType) -> Self {
+        Self {
+            abi: declared,
+            params: declared.params.clone(),
+            result: declared.return_ty,
+            lasts_one_call: false,
+            takes_vector: false,
+        }
+    }
+
     /// The erased callable of type `erased`, called with one vector.
     pub(in crate::emitter) fn erased(erased: &'a FunctionType) -> Self {
         Self {

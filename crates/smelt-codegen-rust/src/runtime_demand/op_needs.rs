@@ -561,7 +561,6 @@ impl RuntimeDemand {
             Rvalue::PythonListRead { .. } => {
                 self.add(Need::PythonListRead);
             }
-            Rvalue::PyValueTuple { .. } => self.add(Need::PyValueOps),
             Rvalue::PythonUnpack { .. } => self.add(Need::PythonUnpack),
             Rvalue::PyValueUnpack { .. } => {
                 self.add(Need::PyValueMethods);

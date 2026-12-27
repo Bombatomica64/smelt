@@ -341,7 +341,6 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::PyValueContains { .. }
             | Rvalue::PyValueIterate { .. }
             | Rvalue::PyValueUnpack { .. }
-            | Rvalue::PyValueTuple { .. }
             | Rvalue::PyValueRead { .. } => Self::new(Answer::Asks),
 
             // Text, numbers, dates, the host: the value itself.

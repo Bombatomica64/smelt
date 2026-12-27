@@ -29,6 +29,20 @@ struct AdapterSite<'a> {
     slot: Option<String>,
 }
 
+/// The adapter one argument asks for ([`FunctionEmitter::with_adapter`]).
+pub(in crate::emitter) struct AskedAdapter<'a> {
+    /// How it calls the function it wraps.
+    pub(in crate::emitter) plan: &'a AdapterPlan,
+    /// The function it wraps.
+    wrapped: Wrapped<'a>,
+    /// The type it has.
+    pub(in crate::emitter) wanted: &'a Wanted<'a>,
+    /// What spells the types of its parameters.
+    pub(in crate::emitter) substitution: &'a TypeSubstitution<'a>,
+    /// The text of the function it wraps.
+    function: RustExpr,
+}
+
 /// The adapter's binding that keeps the list converted for parameter `index`.
 fn view_name(index: usize) -> String {
     format!("smelt_kept_list{index}")
@@ -65,13 +79,7 @@ impl FunctionEmitter<'_> {
             params: &from.params,
             held: self.held(from, value.is_borrowed_callback()),
         };
-        let wanted = Wanted {
-            abi: to,
-            params: to.params.clone(),
-            result: to.return_ty,
-            lasts_one_call: false,
-            takes_vector: false,
-        };
+        let wanted = Wanted::stored(to);
         let plan = self.adapter_plan(wrapped, &wanted)?;
         let caller_scope = self.current_function_type_params();
         self.write_adapter(
@@ -88,6 +96,23 @@ impl FunctionEmitter<'_> {
                 slot: Some(self.rendered_type(target)?.into_string()),
             },
         )
+    }
+
+    /// How a stored function of type `from` is called as one of type `to`.
+    ///
+    /// # Errors
+    /// A type the program does not have.
+    pub(in crate::emitter) fn plan_between(
+        &self,
+        from: &FunctionType,
+        to: &FunctionType,
+    ) -> Result<AdapterPlan, EmitError> {
+        let wrapped = Wrapped {
+            abi: from,
+            params: &from.params,
+            held: self.held(from, false),
+        };
+        self.adapter_plan(wrapped, &Wanted::stored(to))
     }
 
     /// The function `value` of type `ty`, lent to a parameter that borrows one.
@@ -170,6 +195,35 @@ impl FunctionEmitter<'_> {
         lent: bool,
         callee_bindings: Option<&CalleeTypeParamBindings>,
     ) -> Result<Option<RustExpr>, EmitError> {
+        self.with_adapter(operand, target, lent, callee_bindings, |asked| {
+            let site = AdapterSite {
+                function: &asked.function,
+                source: self.operand_ty(operand)?,
+                length: self.operand_function_length(operand)?,
+                substitution: asked.substitution,
+                scope: &self.render_scope(),
+                result: self.callback_return_annotation(asked.wanted.abi, callee_bindings)?,
+                slot: None,
+            };
+            let is_stored = lent && !asked.wanted.lasts_one_call;
+            let adapter = self.write_adapter(asked.plan, asked.wrapped, asked.wanted, &site)?;
+            Ok(lent_handle(adapter, is_stored))
+        })
+    }
+
+    /// What `then` answers about the adapter
+    /// [`Self::function_shape_adapter`] writes; `None` where it writes none.
+    ///
+    /// # Errors
+    /// When the function cannot be named, or `then` fails.
+    pub(in crate::emitter) fn with_adapter<Answered>(
+        &self,
+        operand: &Operand,
+        target: TypeId,
+        lent: bool,
+        callee_bindings: Option<&CalleeTypeParamBindings>,
+        then: impl FnOnce(&AskedAdapter<'_>) -> Result<Answered, EmitError>,
+    ) -> Result<Option<Answered>, EmitError> {
         let source = self.operand_ty(operand)?;
         let (Some(Type::Function(at_site)), Some(Type::Function(to)), Some(place)) = (
             self.mir.types.get(source),
@@ -229,17 +283,14 @@ impl FunctionEmitter<'_> {
         } else {
             place_text
         };
-        let site = AdapterSite {
-            function: &function,
-            source,
-            length: self.operand_function_length(operand)?,
+        then(&AskedAdapter {
+            plan: &plan,
+            wrapped,
+            wanted: &wanted,
             substitution: &substitution,
-            scope: &self.render_scope(),
-            result: self.callback_return_annotation(to, callee_bindings)?,
-            slot: None,
-        };
-        let adapter = self.write_adapter(&plan, wrapped, &wanted, &site)?;
-        Ok(Some(lent_handle(adapter, is_stored)))
+            function,
+        })
+        .map(Some)
     }
 
     /// The function type a nested base level declares for the slot `operand`
