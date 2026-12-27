@@ -8,68 +8,254 @@
 //! ```
 //!
 //! `typeof` of an interface value is `"object"` for every record and every instance.
-//! In a program where no class has a static property, no class is seen through an
-//! interface with properties, and the type decides `typeof`. In any other the
-//! question stays in the program, and the emitter, which knows the objects behind
-//! each interface, answers it.
+//! A class gets behind an interface only where the program uses the class as a value,
+//! whatever the interface asks of it: a static, a static method, or the `name` every
+//! class has. In a program that only builds, extends, tests for and reads members of
+//! its classes the type decides `typeof`. In any other the question stays in the
+//! program, and the emitter, which knows the objects behind each interface, answers it.
+
+use std::collections::HashSet;
 
 use oxc::allocator::Allocator;
-use oxc::ast::ast::{ClassElement, MethodDefinitionKind};
-use oxc::ast_visit::Visit;
+use oxc::ast::ast::{
+    BinaryExpression, Class, ComputedMemberExpression, ExportNamedDeclaration, ExportSpecifier,
+    Expression, IdentifierReference, ImportDefaultSpecifier, ImportSpecifier, MethodDefinition,
+    NewExpression, PropertyDefinition, StaticBlock, StaticMemberExpression, TSClassImplements,
+    TSInterfaceDeclaration, TSType, TSTypeAliasDeclaration, TSTypeParameterInstantiation,
+    ThisExpression, VariableDeclarator,
+};
+use oxc::ast_visit::{Visit, walk};
 use oxc::parser::Parser;
 use oxc::span::SourceType;
+use oxc::syntax::operator::BinaryOperator;
 
 /// Whether a class can be the object behind an interface.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ClassObjects {
-    /// No class has a static property, which an interface could ask for.
+    /// The program uses no class as a value.
     #[default]
     Unseen,
-    /// A class has one.
+    /// It may use one.
     MaybeSeen,
 }
 
-/// What the classes of `sources` (path, text) say, an accessor being a property
-/// too. A module that does not parse is reported when it lowers.
+/// What the modules `sources` (path, text) do with their classes. A module that does
+/// not parse is reported when it lowers.
 #[must_use]
 pub fn analyze_class_objects(sources: &[(&str, &str)]) -> ClassObjects {
-    let has_static = sources
-        .iter()
-        .filter(|(_, text)| text.contains("static"))
-        .any(|(_, text)| {
-            let allocator = Allocator::default();
-            let source_type = SourceType::default().with_typescript(true);
-            let parsed = Parser::new(&allocator, text, source_type).parse();
-            let mut finder = StaticProperties::default();
-            finder.visit_program(&parsed.program);
-            finder.found
-        });
-    if has_static {
-        ClassObjects::MaybeSeen
-    } else {
-        ClassObjects::Unseen
+    let mut names = ClassNames::default();
+    for (_, text) in sources {
+        visit_module(text, &mut names);
+    }
+    if names.classes.is_empty() {
+        return ClassObjects::Unseen;
+    }
+    let mut uses = ClassUses {
+        classes: names.classes,
+        in_static: false,
+        found: false,
+    };
+    for (_, text) in sources {
+        visit_module(text, &mut uses);
+        if uses.found {
+            return ClassObjects::MaybeSeen;
+        }
+    }
+    ClassObjects::Unseen
+}
+
+/// Has `visitor` see the module `text`.
+fn visit_module(text: &str, visitor: &mut impl for<'a> Visit<'a>) {
+    let allocator = Allocator::default();
+    let source_type = SourceType::default().with_typescript(true);
+    visitor.visit_program(&Parser::new(&allocator, text, source_type).parse().program);
+}
+
+/// Collects the names a class of the program goes by.
+#[derive(Default)]
+struct ClassNames {
+    /// The names found; two classes of one name are one entry.
+    classes: HashSet<String>,
+}
+
+impl<'a> Visit<'a> for ClassNames {
+    fn visit_class(&mut self, class: &Class<'a>) {
+        // An unnamed class is found where it is written, so any name does for it.
+        let name = class.id.as_ref().map_or("default", |id| id.name.as_str());
+        self.classes.insert(name.to_owned());
+        walk::walk_class(self, class);
+    }
+
+    fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
+        if let (Some(name), Some(Expression::ClassExpression(_))) =
+            (declarator.id.get_identifier_name(), &declarator.init)
+        {
+            self.classes.insert(name.to_string());
+        }
+        walk::walk_variable_declarator(self, declarator);
+    }
+
+    /// A renamed import may name a class: the name it is used by counts as one, as
+    /// those of a default import and of a renamed export do.
+    fn visit_import_specifier(&mut self, specifier: &ImportSpecifier<'a>) {
+        if specifier.imported.name() != specifier.local.name {
+            self.classes.insert(specifier.local.name.to_string());
+        }
+    }
+
+    fn visit_import_default_specifier(&mut self, specifier: &ImportDefaultSpecifier<'a>) {
+        self.classes.insert(specifier.local.name.to_string());
+    }
+
+    fn visit_export_specifier(&mut self, specifier: &ExportSpecifier<'a>) {
+        if specifier.exported.name() != specifier.local.name() {
+            self.classes.insert(specifier.exported.name().to_string());
+        }
     }
 }
 
-/// Finds a static property.
-#[derive(Default)]
-struct StaticProperties {
-    /// Whether one was found.
+/// Finds a class used as a value: anywhere but as the class of a `new`, a base class,
+/// the right side of an `instanceof` or the object of a member.
+struct ClassUses {
+    /// The names a class goes by.
+    classes: HashSet<String>,
+    /// Whether `this` is a class.
+    in_static: bool,
+    /// Whether a use was found.
     found: bool,
 }
 
-impl<'a> Visit<'a> for StaticProperties {
-    /// Records a static property of a class.
-    fn visit_class_element(&mut self, element: &ClassElement<'a>) {
-        self.found |= match element {
-            ClassElement::PropertyDefinition(property) => property.r#static,
-            ClassElement::AccessorProperty(accessor) => accessor.r#static,
-            ClassElement::MethodDefinition(method) => {
-                method.r#static && method.kind != MethodDefinitionKind::Method
-            }
-            _ => false,
-        };
-        oxc::ast_visit::walk::walk_class_element(self, element);
+impl ClassUses {
+    /// Visits `expression`, a place that takes a class by its name without using it as
+    /// a value.
+    fn visit_class_place(&mut self, expression: &Expression<'_>) {
+        if !matches!(
+            expression,
+            Expression::Identifier(_) | Expression::ThisExpression(_)
+        ) {
+            self.visit_expression(expression);
+        }
+    }
+
+    /// Has `visit` see a part of a class whose `this` is the class where `is_static`.
+    fn within(&mut self, is_static: bool, visit: impl FnOnce(&mut Self)) {
+        let outer = std::mem::replace(&mut self.in_static, is_static);
+        visit(self);
+        self.in_static = outer;
+    }
+
+    /// Visits what `class` holds.
+    fn visit_class_parts(&mut self, class: &Class<'_>) {
+        self.visit_decorators(&class.decorators);
+        if let Some(heritage) = &class.heritage {
+            self.visit_class_place(&heritage.expression);
+        }
+        self.visit_class_body(&class.body);
+    }
+}
+
+impl<'a> Visit<'a> for ClassUses {
+    fn visit_identifier_reference(&mut self, name: &IdentifierReference<'a>) {
+        self.found |= self.classes.contains(name.name.as_str());
+    }
+
+    fn visit_this_expression(&mut self, _this: &ThisExpression) {
+        self.found |= self.in_static;
+    }
+
+    fn visit_class(&mut self, class: &Class<'a>) {
+        // An expression that is not the start of a variable is a value of its own.
+        self.found |= class.is_expression();
+        self.visit_class_parts(class);
+    }
+
+    fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
+        if let Some(Expression::ClassExpression(class)) = &declarator.init {
+            self.visit_class_parts(class);
+        } else {
+            walk::walk_variable_declarator(self, declarator);
+        }
+    }
+
+    fn visit_new_expression(&mut self, new: &NewExpression<'a>) {
+        self.visit_class_place(&new.callee);
+        self.visit_arguments(&new.arguments);
+    }
+
+    fn visit_binary_expression(&mut self, binary: &BinaryExpression<'a>) {
+        self.visit_expression(&binary.left);
+        if binary.operator == BinaryOperator::Instanceof {
+            self.visit_class_place(&binary.right);
+        } else {
+            self.visit_expression(&binary.right);
+        }
+    }
+
+    /// `C.member`; and `module.C`, which names the class through its module.
+    fn visit_static_member_expression(&mut self, member: &StaticMemberExpression<'a>) {
+        self.found |= self.classes.contains(member.property.name.as_str());
+        self.visit_class_place(&member.object);
+    }
+
+    fn visit_computed_member_expression(&mut self, member: &ComputedMemberExpression<'a>) {
+        self.visit_class_place(&member.object);
+        self.visit_expression(&member.expression);
+    }
+
+    fn visit_method_definition(&mut self, method: &MethodDefinition<'a>) {
+        self.within(method.r#static, |uses| {
+            walk::walk_method_definition(uses, method);
+        });
+    }
+
+    fn visit_property_definition(&mut self, property: &PropertyDefinition<'a>) {
+        self.within(property.r#static, |uses| {
+            walk::walk_property_definition(uses, property);
+        });
+    }
+
+    fn visit_static_block(&mut self, block: &StaticBlock<'a>) {
+        self.within(true, |uses| walk::walk_static_block(uses, block));
+    }
+
+    // `export { C }` only names the class, and a type uses no value.
+    fn visit_export_named_declaration(&mut self, _export: &ExportNamedDeclaration<'a>) {}
+    fn visit_ts_type(&mut self, _ty: &TSType<'a>) {}
+    fn visit_ts_class_implements(&mut self, _implements: &TSClassImplements<'a>) {}
+    fn visit_ts_interface_declaration(&mut self, _interface: &TSInterfaceDeclaration<'a>) {}
+    fn visit_ts_type_alias_declaration(&mut self, _alias: &TSTypeAliasDeclaration<'a>) {}
+    fn visit_ts_type_parameter_instantiation(&mut self, _types: &TSTypeParameterInstantiation<'a>) {
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ClassObjects, analyze_class_objects};
+
+    /// Every use that hands a class on, beside those that do not.
+    #[test]
+    fn a_class_is_seen_only_where_it_is_a_value() {
+        let class = "class Pet { static make() { return new Pet(); } name = 1; }";
+        let cases = [
+            ("new Pet(); class Cat extends Pet {}", false),
+            ("export { Pet }; Pet.make(); Pet['make']();", false),
+            ("let pet: Pet | null = null; pet instanceof Pet;", false),
+            ("type Of = typeof Pet; let all: Array<Pet> = [];", false),
+            ("const Cat = class { me() { return this; } };", false),
+            ("const seen: { name: string } = Pet;", true),
+            ("use(Pet);", true),
+            ("const all = [new Pet(), Pet];", true),
+            ("new Map([[Pet, 1]]);", true),
+            ("use(class {});", true),
+            ("class Cat { static me() { return this; } }", true),
+            ("import * as pets from './pets'; use(pets.Pet);", true),
+            ("import Animal from './pets'; use(Animal);", true),
+            ("import { Pet as Animal } from './pets'; use(Animal);", true),
+        ];
+        for (program, seen) in cases {
+            let found = analyze_class_objects(&[("pet.ts", class), ("main.ts", program)]);
+            assert_eq!(found == ClassObjects::MaybeSeen, seen, "{program}");
+        }
     }
 }

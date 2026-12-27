@@ -101,6 +101,13 @@ fn a_class_is_seen_with_its_members() -> TestResult {
     verified_program("class_seen_with_its_members", &[]).map(drop)
 }
 
+/// An interface that asks for a static method, or for the `name` every class has, sees
+/// the class itself, in a program where no class has a static property.
+#[test]
+fn a_class_is_seen_without_static_properties() -> TestResult {
+    verified_program("class_seen_without_statics", &[]).map(drop)
+}
+
 /// A static holds only values of its own type. A write through a wider view of the
 /// class that it has no room for, and a `delete` of it, throw a `TypeError` the program
 /// can catch and leave the static as it was, where Node changes it.

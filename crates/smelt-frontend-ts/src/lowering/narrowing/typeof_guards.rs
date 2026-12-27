@@ -106,8 +106,8 @@ impl ModuleBuilder<'_> {
         self.type_matches_typeof(ty, kind) && !self.may_be_a_class(ty)
     }
 
-    /// Whether a value of `ty` can be a class: `ty` is an interface, and a class of the
-    /// program has static properties ([`crate::ClassObjects`]).
+    /// Whether a value of `ty` can be a class: `ty` is an interface, and the program
+    /// uses a class as a value ([`crate::ClassObjects`]).
     pub(in crate::lowering) fn may_be_a_class(&self, ty: smelt_hir::TypeId) -> bool {
         self.ctx.class_objects == crate::ClassObjects::MaybeSeen
             && matches!(self.ctx.krate.types.get(ty), Some(&Type::Class { name, .. })

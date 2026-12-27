@@ -788,15 +788,9 @@ pub(crate) fn static_side_shares(mir: &Mir, class: Symbol, target: Symbol) -> bo
         return false;
     };
     let closed = record_type_params(mir, target).is_empty();
-    let statics = properties.iter().filter_map(|(field, held)| {
-        let SideHolds::Static(held) = held else {
-            return None;
-        };
-        Some((Some(*held), field.ty))
-    });
-    seen_in_place(&mir.types, statics)
+    !properties.is_empty()
         && properties.iter().all(|(field, held)| match held {
-            SideHolds::Static(_) => true,
+            SideHolds::Static(held) => seen_in_place(&mir.types, [(Some(*held), field.ty)]),
             SideHolds::ClassValue | SideHolds::Accessor => closed,
             SideHolds::Nowhere => {
                 closed
