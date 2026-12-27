@@ -77,6 +77,7 @@ fn a_record_keeps_the_argument_list_of_its_members() -> TestResult {
             "open_lists.ts",
             "erased_views.ts",
             "unnamed_lists.ts",
+            "any_lists.ts",
         ],
     )?;
     for signature in [
@@ -84,6 +85,7 @@ fn a_record_keeps_the_argument_list_of_its_members() -> TestResult {
         "    send: ::std::rc::Rc<dyn Fn(A) -> JsString>,",
         "    alter: ::std::rc::Rc<dyn Fn(JsString, A) -> JsString>,",
         "    first: Sender<A>,",
+        "let first: Sender<(f64,)>;",
         "(cb: ::std::rc::Rc<dyn Fn(A) -> ()>) -> Handle<A> {",
         "(f: ::std::rc::Rc<dyn Fn(A) -> JsString>) -> Pair<A> {",
         "(f: ::std::rc::Rc<dyn Fn(A) -> JsString>) -> ::std::rc::Rc<dyn Fn(A) -> JsString> {",
