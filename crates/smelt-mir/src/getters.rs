@@ -694,7 +694,7 @@ mod tests {
             (leaf, class(&[middle], &[step])),
             (sibling, class(&[base], &[])),
         ]);
-        let found = Getters::of(&classes, &Vec::new(), &[]).members;
+        let found = Getters::of(&classes, &Classes::new(), &Vec::new(), &[]).members;
         for owner in [base, middle, leaf] {
             assert!(found.contains(&(owner, step)), "{owner:?} in {found:?}");
         }
