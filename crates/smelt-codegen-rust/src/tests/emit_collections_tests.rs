@@ -111,16 +111,16 @@ export function firstEntry(values: string[]): string | undefined {
         rust_items(&source, &["fn first_entry"]),
         r#"fn first_entry(values: SmeltList<JsString>) -> Option<JsString> {
 let _smelt_tmp_5: bool;
-let _smelt_tmp_7: Option<(i64, JsString)>;
-let _smelt_tmp_8: (i64, JsString);
+let _smelt_tmp_7: Option<(f64, JsString)>;
+let _smelt_tmp_8: (f64, JsString);
 let _smelt_tmp_9: JsString;
-let iterator: SmeltGenerator<(i64, JsString), (), ()> = smelt_live_iterator({ let smelt_source = values; move |smelt_at| smelt_source.get_index(smelt_at).map(|smelt_item| (smelt_at, (smelt_at as i64, smelt_item))) });
-let result: SmeltGeneratorResult<(i64, JsString), ()> = iterator.resume(SmeltGeneratorCommand::Next(None));
+let iterator: SmeltGenerator<(f64, JsString), (), ()> = smelt_live_iterator({ let smelt_source = values; move |smelt_at| smelt_source.get_index(smelt_at).map(|smelt_item| (smelt_at, (smelt_at as f64, smelt_item))) });
+let result: SmeltGeneratorResult<(f64, JsString), ()> = iterator.resume(SmeltGeneratorCommand::Next(None));
 _smelt_tmp_5 = matches!(result, SmeltGeneratorResult::Complete(_));
 if _smelt_tmp_5 {
 return None::<JsString>;
 } else {
-_smelt_tmp_7 = match result { SmeltGeneratorResult::Yielded(smelt_value) => Some(smelt_value), SmeltGeneratorResult::Complete(smelt_value) => None::<(i64, JsString)> };
+_smelt_tmp_7 = match result { SmeltGeneratorResult::Yielded(smelt_value) => Some(smelt_value), SmeltGeneratorResult::Complete(smelt_value) => None::<(f64, JsString)> };
 _smelt_tmp_8 = _smelt_tmp_7.expect("optional value was absent after narrowing");
 _smelt_tmp_9 = _smelt_tmp_8.1.clone();
 return Some(_smelt_tmp_9);

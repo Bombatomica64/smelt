@@ -1,0 +1,81 @@
+field_start [1, 4, 7] 7
+field_start_reversed [7, 4, 1] 7
+field_stop [0, 1, 2, 3] 8
+field_stop_reversed [3, 2, 1, 0] 8
+field_up_to [1, 3] 0
+field_up_to_reversed [3, 1] 0
+field_step [0, 4, 8] 1
+field_step_reversed [8, 4, 0] 1
+field_down [9, 6, 3] 5
+field_down_reversed [3, 6, 9] 5
+nested_start [1, 4, 7] 7
+nested_start_reversed [7, 4, 1] 7
+nested_stop [0, 1, 2, 3] 8
+nested_stop_reversed [3, 2, 1, 0] 8
+nested_up_to [1, 3] 0
+nested_up_to_reversed [3, 1] 0
+nested_step [0, 4, 8] 1
+nested_step_reversed [8, 4, 0] 1
+nested_down [9, 6, 3] 5
+nested_down_reversed [3, 6, 9] 5
+module_start [1, 4, 7] 7
+module_start_reversed [7, 4, 1] 7
+module_stop [0, 1, 2, 3] 8
+module_stop_reversed [3, 2, 1, 0] 8
+module_up_to [1, 3] 0
+module_up_to_reversed [3, 1] 0
+module_step [0, 4, 8] 1
+module_step_reversed [8, 4, 0] 1
+module_down [9, 6, 3] 5
+module_down_reversed [3, 6, 9] 5
+element_start [1, 4, 7] 7
+element_start_reversed [7, 4, 1] 7
+element_stop [0, 1, 2, 3] 8
+element_stop_reversed [3, 2, 1, 0] 8
+element_up_to [1, 3] 0
+element_up_to_reversed [3, 1] 0
+element_step [0, 4, 8] 1
+element_step_reversed [8, 4, 0] 1
+element_down [9, 6, 3] 5
+element_down_reversed [3, 6, 9] 5
+value_start [1, 4, 7] 7
+value_start_reversed [7, 4, 1] 7
+value_stop [0, 1, 2, 3] 8
+value_stop_reversed [3, 2, 1, 0] 8
+value_up_to [1, 3] 0
+value_up_to_reversed [3, 1] 0
+value_step [0, 4, 8] 1
+value_step_reversed [8, 4, 0] 1
+value_down [9, 6, 3] 5
+value_down_reversed [3, 6, 9] 5
+inside_start [1, 4, 7] 7
+inside_start_reversed [7, 4, 1] 7
+inside_stop [0, 1, 2, 3] 8
+inside_stop_reversed [3, 2, 1, 0] 8
+inside_up_to [1, 3] 0
+inside_up_to_reversed [3, 1] 0
+inside_step [0, 4, 8] 1
+inside_step_reversed [8, 4, 0] 1
+inside_down [9, 6, 3] 5
+inside_down_reversed [3, 6, 9] 5
+boxed_start [1, 4, 7] 7
+boxed_start_reversed [7, 4, 1] 7
+boxed_stop [0, 1, 2, 3] 8
+boxed_stop_reversed [3, 2, 1, 0] 8
+boxed_up_to [1, 3] 0
+boxed_up_to_reversed [3, 1] 0
+boxed_step [0, 4, 8] 1
+boxed_step_reversed [8, 4, 0] 1
+boxed_down [9, 6, 3] 5
+boxed_down_reversed [3, 6, 9] 5
+1
+2
+1
+2
+2
+1
+1
+4
+7
+10
+11

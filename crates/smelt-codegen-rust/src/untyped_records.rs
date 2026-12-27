@@ -88,6 +88,8 @@ enum Taken {
 fn taken(value: &Rvalue) -> Vec<(&Operand, Taken)> {
     match value {
         Rvalue::DictContainsKey { dict, .. }
+        | Rvalue::EnumeratedKeyKept { object: dict, .. }
+        | Rvalue::RemovalCount { object: dict }
         | Rvalue::DictProjection {
             op:
                 DictProjectionOp::Keys

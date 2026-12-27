@@ -210,6 +210,53 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// Emits whether a key `for...in` listed is still there
+    /// (`Rvalue::EnumeratedKeyKept`): an own property, or one inherited from a
+    /// plain prototype, which `for...in` lists too, unlike those of
+    /// `Object.prototype`.
+    pub(super) fn enumerated_key_kept_expr(
+        &self,
+        object: &Operand,
+        key: &Operand,
+        since: Option<&Operand>,
+    ) -> Result<RustExpr, EmitError> {
+        let object_ty = self.operand_ty(object)?;
+        let receiver = self.operand_borrow_expr(object)?;
+        let key_text = self.operand_expr(key)?;
+        let inherited = format!(
+            "&JsString::from(format!(\"{SMELT_PROTO}:{{}}\", {}))",
+            key_text.delimited()
+        );
+        let found = if let Some(Type::Dict(key_ty, _)) = self.mir.types.get(object_ty) {
+            let own = self.dict_contains_key_expr(object, key, PropertyLookup::Own)?;
+            if self.mir.types.get(*key_ty).is_some_and(Type::is_text)
+                && self.records_may_hold_markers(*key_ty)
+            {
+                format!(
+                    "{} || {}.contains_key({inherited})",
+                    own.as_binary_operand(),
+                    receiver.tight()
+                )
+            } else {
+                own.as_binary_operand()
+            }
+        } else {
+            format!(
+                "smelt_has_own_property(&{receiver}, &{key_text}) || matches!(&{receiver}, SmeltUnknown::Object(smelt_map) if smelt_map.contains_key({inherited}))",
+                receiver = receiver.tight(),
+                key_text = key_text.tight()
+            )
+        };
+        Ok(RustExpr::loose(match since {
+            Some(count) => format!(
+                "{}.kept_every_key({}) || {found}",
+                receiver.tight(),
+                self.operand_expr(count)?.delimited()
+            ),
+            None => found,
+        }))
+    }
+
     /// The declared data field of interface/shape `ty` whose JavaScript key is
     /// `key`, when it is optional (a property the value may lack).
     ///
@@ -345,12 +392,12 @@ impl FunctionEmitter<'_> {
             // dynamic property semantics; `null` is a value only a store puts
             // there, and the two differ under `===`.
             return Ok(RustExpr::postfix_on(
-                &self.operand_expr(dict)?,
+                &self.operand_borrow_expr(dict)?,
                 self.carrier_format(
                     self.carrier()?,
                     format_args!(
                         "{}.get({}).unwrap_or(SmeltUnknown::Undefined)",
-                        self.operand_expr(dict)?.tight(),
+                        self.operand_borrow_expr(dict)?.tight(),
                         key_text.delimited()
                     ),
                 ),
@@ -1519,13 +1566,17 @@ impl FunctionEmitter<'_> {
         };
         let step = match op {
             smelt_hir::ListProjectionOp::Keys => {
-                "(smelt_at < smelt_source.len()).then_some((smelt_at, smelt_at as i64))".to_owned()
+                let number = self.position_type(*yield_ty)?;
+                format!(
+                    "(smelt_at < smelt_source.len()).then_some((smelt_at, smelt_at as {number}))"
+                )
             }
             smelt_hir::ListProjectionOp::Values | smelt_hir::ListProjectionOp::Entries => {
                 let read = if erased { "get" } else { "get_index" };
                 let element_text = element.delimited();
                 let item = if op == smelt_hir::ListProjectionOp::Entries {
-                    format!("(smelt_at as i64, {element_text})")
+                    let number = self.position_type(*yield_ty)?;
+                    format!("(smelt_at as {number}, {element_text})")
                 } else {
                     element_text.to_owned()
                 };

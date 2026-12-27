@@ -4,29 +4,12 @@
 //! MIR pipeline and asserts how one list's element reads may borrow, in one
 //! function, with the verdict of each read in a statement that runs code.
 
-use smelt_frontend_ts::{HirCtx, to_hir};
-use smelt_hir::FileId;
-
 use super::{
     ElementBorrow, ElementLocalVerdict, HazardRoute, ListBorrowFacts, OwnedUse, RangeHazard,
     SiteVerdict, method_walks_that_write,
 };
-use crate::{BodyKey, LocalId, LocalKind, Mir, lower_hir, opt};
-
-/// Lower TypeScript source to the MIR the optimizer starts from.
-pub(super) fn lowered(source: &str) -> Result<Mir, String> {
-    let mut ctx = HirCtx::new();
-    to_hir(source, FileId(0), &mut ctx)
-        .map_err(|error| format!("HIR lowering failed: {error:?}"))?;
-    lower_hir(&ctx.krate).map_err(|errors| format!("MIR lowering failed: {errors:?}"))
-}
-
-/// Lower TypeScript source to optimized MIR.
-pub(super) fn mir_of(source: &str) -> Result<Mir, String> {
-    let mut mir = lowered(source)?;
-    opt::optimize(&mut mir);
-    Ok(mir)
-}
+use crate::test_programs::{lowered, mir_of};
+use crate::{BodyKey, LocalId, LocalKind};
 
 /// How a list's element reads borrow, and the verdict of each read that runs
 /// code.

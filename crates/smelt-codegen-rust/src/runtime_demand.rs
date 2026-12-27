@@ -333,6 +333,8 @@ declare_needs! {
     PySort,
     /// Python's `collections` containers (`py_collections.rs`).
     PyCollections,
+    /// Python's `range` as a loop walks it (`py_range.rs`).
+    PyRange,
     /// Python's order of two lists.
     ListOrder,
     /// A Python tuple of any length (`py_tuple.rs`).
@@ -476,6 +478,9 @@ declare_needs! {
     ViewedLists,
     /// The link itself, whatever the two element types (`smelt_list_sync`).
     LinkedLists,
+    /// A record's count of the properties taken from it, which a `for...in`
+    /// whose loop may delete reads (`SmeltRecord::removal_count`).
+    Removals,
     /// Which absent value the `None` of a type argument is (`SmeltAbsence`,
     /// `emitter::absence_policy`).
     Absences,
@@ -737,6 +742,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
             Need::SmeltList,
         ],
     ),
+    (Need::PyRange, &[Need::PyException, Need::PyInt]),
     (
         Need::PyTuple,
         &[
@@ -2085,6 +2091,7 @@ impl RuntimeDemand {
             ClassRuntime::Headers => self.add(Need::Headers),
             ClassRuntime::PyException => self.add(Need::PyException),
             ClassRuntime::PyCollections => self.add(Need::PyCollections),
+            ClassRuntime::PyRange => self.add(Need::PyRange),
             ClassRuntime::PyTuple => self.add(Need::PyTuple),
             ClassRuntime::Response => self.add(Need::Response),
             ClassRuntime::Request => self.add(Need::Request),

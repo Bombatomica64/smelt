@@ -886,6 +886,19 @@ impl ModuleBuilder<'_> {
         start: u32,
         end: u32,
     ) -> Option<TypeId> {
+        self.checker_return_spelled(start, end, false, |_, _| true)
+    }
+
+    /// The one return the checker gives the function at `start..end`, if it is
+    /// `wanted`, its plain records spelled as type literals when `records` is
+    /// set.
+    fn checker_return_spelled(
+        &mut self,
+        start: u32,
+        end: u32,
+        records: bool,
+        wanted: impl FnOnce(&TsTypeFacts, TsTypeId) -> bool,
+    ) -> Option<TypeId> {
         let facts = self.ts_facts?;
         let id = facts.type_id_at(&self.path, start, end)?;
         let Some(TsTypeKind::Object(object)) = facts.types.get(id).map(|ty| &ty.kind) else {
@@ -898,17 +911,33 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let return_type = signature.return_type;
-        if checker_type_joins_null_and_undefined(facts, return_type, 0) {
+        if !wanted(facts, return_type)
+            || checker_type_joins_null_and_undefined(facts, return_type, 0)
+        {
             return None;
         }
         let records_before = self.ctx.krate.erasures.len();
         let lowered = self
-            .respell_and_lower(facts, return_type, start, end)
+            .respell_and_lower_spelling(facts, return_type, start, end, records)
             .filter(|ty| !self.type_mentions_never(*ty));
         if lowered.is_none() {
             self.ctx.krate.erasures.truncate(records_before);
         }
         lowered
+    }
+
+    /// [`Self::checker_function_return_type`] where it is a tuple: itself,
+    /// awaited or in a container, or as one arm of a union. A record in it is
+    /// spelled as its literal: the callback's own elements may have no other
+    /// name for their type (`cells.map((c) => [c.id, c])` over object literals).
+    pub(in crate::lowering) fn checker_function_tuple_return(
+        &mut self,
+        start: u32,
+        end: u32,
+    ) -> Option<TypeId> {
+        self.checker_return_spelled(start, end, true, |facts, returned| {
+            checker_type_holds_tuple(facts, returned, 0)
+        })
     }
 
     /// Whether the checker types the function expression at `start..end` as
@@ -3813,6 +3842,32 @@ fn checker_type_joins_null_and_undefined(facts: &TsTypeFacts, id: TsTypeId, dept
     checker_type_children(facts, id)
         .into_iter()
         .any(|child| checker_type_joins_null_and_undefined(facts, child, depth + 1))
+}
+
+/// Whether checker type `id` is a tuple, a promise or a lib container of them
+/// (`Promise`, `Set`), an array of them, or a union with one of these as an arm.
+fn checker_type_holds_tuple(facts: &TsTypeFacts, id: TsTypeId, depth: usize) -> bool {
+    if depth > MAX_DEPTH {
+        return false;
+    }
+    let held = |part: TsTypeId| checker_type_holds_tuple(facts, part, depth + 1);
+    match facts.types.get(id).map(|ty| &ty.kind) {
+        Some(TsTypeKind::Tuple { .. }) => true,
+        Some(TsTypeKind::Array { element, .. }) => held(*element),
+        Some(TsTypeKind::Union { members, .. }) => members.iter().copied().any(held),
+        Some(TsTypeKind::Named {
+            symbol,
+            type_arguments,
+            ..
+        }) if symbol
+            .declaration
+            .as_ref()
+            .is_some_and(|declaration| is_lib_file(&declaration.file)) =>
+        {
+            type_arguments.iter().copied().any(held)
+        }
+        _ => false,
+    }
 }
 
 /// Whether checker type `id` holds an object with a REQUIRED property whose

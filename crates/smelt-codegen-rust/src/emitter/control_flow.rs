@@ -442,6 +442,10 @@ impl FunctionEmitter<'_> {
                 if self.is_folded_throw_payload(*dest) {
                     return Ok(());
                 }
+                // The operation that reads it writes the field in its place.
+                if self.is_named_field(*dest) {
+                    return Ok(());
+                }
                 let local = self.local_decl(*dest)?;
                 let name = self.local_name(*dest)?;
                 if matches!(value, Rvalue::Closure { .. })

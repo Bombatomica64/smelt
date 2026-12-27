@@ -378,7 +378,11 @@ impl FunctionEmitter<'_> {
             {
                 Some(Vec::new())
             }
-            Rvalue::DictContainsKey { dict, key, .. } | Rvalue::DictRemoveKey { dict, key } => self
+            Rvalue::DictContainsKey { dict, key, .. }
+            | Rvalue::EnumeratedKeyKept {
+                object: dict, key, ..
+            }
+            | Rvalue::DictRemoveKey { dict, key } => self
                 .entry_of(ty(dict)?)
                 .map(|(own, _)| Ok::<_, EmitError>(vec![(ty(key)?, own)]))
                 .transpose()?,
