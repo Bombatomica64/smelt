@@ -1064,13 +1064,12 @@ impl ModuleBuilder<'_> {
                 span,
                 outer_body,
             ),
-            // String-to-number parse functions used as values. Both expose a
-            // single string parameter here (`parseInt` with an absent radix);
-            // a callback position that passes the element index as the radix
-            // (`arr.map(parseInt)`) builds the two-parameter `parseInt` in
-            // `callbacks::dispatch`. The parameter is typed `string` so the
-            // parse runs on the real text instead of the erased-operand fallback.
-            "parseInt" => self.builtin_parse_int_closure_expression(false, span, outer_body),
+            // String-to-number parse functions used as values. A callback position
+            // that passes the element index as the radix (`arr.map(parseInt)`)
+            // builds its own `parseInt` in `callbacks::dispatch`. The parameter is typed
+            // `string` so the parse runs on the real text instead of the erased-operand
+            // fallback.
+            "parseInt" => self.parse_int_value(span, outer_body),
             "parseFloat" => self.builtin_string_cast_closure_expression(
                 PrimitiveCastOp::ParseFloat,
                 span,
@@ -1805,42 +1804,27 @@ impl ModuleBuilder<'_> {
         )
     }
 
-    /// Build the `parseInt` function value: `(value: string) => parseInt(value)`,
-    /// or with `with_radix` the two-parameter `(value: string, radix: number)`
-    /// form a callback position needs when its caller passes a second number.
+    /// Build the two-parameter `parseInt`, `(value: string, radix: number)`, that a
+    /// callback position needs when its caller passes a second number.
     pub(in crate::lowering) fn builtin_parse_int_closure_expression(
         &mut self,
-        with_radix: bool,
         span: Span,
         outer_body: &mut Body,
     ) -> smelt_hir::ExprId {
         let string_ty = self.ctx.krate.types.intern(Type::String);
         let float_ty = self.ctx.krate.types.intern(Type::Float);
-        let extra: &[(&str, smelt_hir::TypeId)] = if with_radix {
-            &[("radix", float_ty)]
-        } else {
-            &[]
-        };
-        let int_ty = self.ctx.krate.types.intern(Type::Int);
-        self.builtin_closure_expression(
-            ("value", string_ty),
-            extra,
+        self.builtin_value_closure(
+            [("value", string_ty), ("radix", float_ty)],
+            (None, 2),
             float_ty,
             span,
             outer_body,
-            false,
-            |body, value, extra_reads| {
-                let radix = extra_reads.first().copied().unwrap_or_else(|| {
-                    body.push_expr(Expr {
-                        kind: ExprKind::Literal(Literal::Int(0)),
-                        ty: int_ty,
-                        span,
-                    })
-                });
-                ExprKind::ParseIntRadix {
-                    operand: value,
-                    radix,
-                }
+            |_, body, [operand, radix]| {
+                body.push_expr(Expr {
+                    kind: ExprKind::ParseIntRadix { operand, radix },
+                    ty: float_ty,
+                    span,
+                })
             },
         )
     }

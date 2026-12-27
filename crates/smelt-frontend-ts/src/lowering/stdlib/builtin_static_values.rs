@@ -1,5 +1,5 @@
-//! Static functions of the `Promise`, `Array`, `Reflect`, `Object` and
-//! `Symbol` namespaces read as values (`const resolve = Promise.resolve`,
+//! Static functions of the `Promise`, `Array`, `Reflect`, `Object`, `Symbol`,
+//! `Number` and `String` namespaces read as values (`const resolve = Promise.resolve`,
 //! `items.map(Array.of)`, `const has = Reflect.has`).
 //!
 //! JavaScript hands out the builtin function object itself, so a call through
@@ -23,7 +23,7 @@ use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::Expression;
 use smelt_hir::{
     AsyncOp, Body, ErasureReason, Expr, ExprKind, FunctionType, IntegrityOp, Literal, LocalDecl,
-    Param, PropertyLookup, Span, Stmt, Type,
+    Param, PrimitiveCastOp, PropertyLookup, Span, Stmt, Type,
 };
 
 impl ModuleBuilder<'_> {
@@ -38,9 +38,11 @@ impl ModuleBuilder<'_> {
         let Expression::Identifier(object) = &member.object else {
             return None;
         };
-        let owner = ["Promise", "Array", "Reflect", "Object", "Symbol"]
-            .into_iter()
-            .find(|owner| self.names_host(object.name.as_str(), owner))?;
+        let owner = [
+            "Promise", "Array", "Reflect", "Object", "Symbol", "Number", "String",
+        ]
+        .into_iter()
+        .find(|owner| self.names_host(object.name.as_str(), owner))?;
         let span = self.span(member.span.start, member.span.end);
         let erased = |this: &mut Self, detail: &str| {
             this.erase_at(ErasureReason::RuntimeNarrowing, span, detail)
@@ -275,8 +277,79 @@ impl ModuleBuilder<'_> {
                     |this, body, [sym]| this.symbol_key_for_expr(sym, span, body),
                 ))
             }
+            // `Number.parseFloat` and `Number.parseInt` are the globals of the same name.
+            ("Number", "parseFloat") => Some(self.builtin_string_cast_closure_expression(
+                PrimitiveCastOp::ParseFloat,
+                span,
+                outer_body,
+            )),
+            ("Number", "parseInt") => Some(self.parse_int_value(span, outer_body)),
+            // `String.fromCharCode(...codes)`, over the list its rest parameter collects.
+            ("String", name) => {
+                let op = match name {
+                    "fromCharCode" => PrimitiveCastOp::FromCharCodes,
+                    "fromCodePoint" => PrimitiveCastOp::FromCodePoints,
+                    _ => return None,
+                };
+                let float_ty = self.ctx.krate.types.intern(Type::Float);
+                let codes_ty = self.ctx.krate.types.intern(Type::List(float_ty));
+                let string_ty = self.ctx.krate.types.intern(Type::String);
+                Some(self.builtin_value_closure(
+                    [("codes", codes_ty)],
+                    (Some(0), 0),
+                    string_ty,
+                    span,
+                    outer_body,
+                    |_, body, [operand]| {
+                        body.push_expr(Expr {
+                            kind: ExprKind::PrimitiveCast { op, operand },
+                            ty: string_ty,
+                            span,
+                        })
+                    },
+                ))
+            }
             _ => None,
         }
+    }
+
+    /// The function value `parseInt`. Without a radix, or with `0`, the text says the base.
+    pub(in crate::lowering) fn parse_int_value(
+        &mut self,
+        span: Span,
+        outer_body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let string_ty = self.ctx.krate.types.intern(Type::String);
+        let float_ty = self.ctx.krate.types.intern(Type::Float);
+        let radix_ty = self
+            .ctx
+            .krate
+            .types
+            .intern(Type::Optional(float_ty, smelt_hir::Absence::Undefined));
+        self.builtin_value_closure(
+            [("string", string_ty), ("radix", radix_ty)],
+            (None, 1),
+            float_ty,
+            span,
+            outer_body,
+            |_, body, [operand, optional]| {
+                let fallback = body.push_expr(Expr {
+                    kind: ExprKind::Literal(Literal::Float(0.0)),
+                    ty: float_ty,
+                    span,
+                });
+                let radix = body.push_expr(Expr {
+                    kind: ExprKind::OptionalCoalesce { optional, fallback },
+                    ty: float_ty,
+                    span,
+                });
+                body.push_expr(Expr {
+                    kind: ExprKind::ParseIntRadix { operand, radix },
+                    ty: float_ty,
+                    span,
+                })
+            },
+        )
     }
 
     /// Check the receiver at invocation time. All receiver-binding forms
@@ -310,7 +383,7 @@ impl ModuleBuilder<'_> {
     /// `(rest, required)`: the index of a rest parameter, and how many leading
     /// parameters a call must supply; the trailing ones read `undefined` when
     /// omitted, as a JavaScript builtin's optional parameters do.
-    fn builtin_value_closure<const N: usize>(
+    pub(in crate::lowering) fn builtin_value_closure<const N: usize>(
         &mut self,
         params: [(&str, smelt_hir::TypeId); N],
         (rest, required): (Option<usize>, usize),

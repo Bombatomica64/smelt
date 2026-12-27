@@ -6365,6 +6365,12 @@ fn second_views_through_untyped_values() -> TestResult {
     verified_program("second_views_through_untyped_values", &[]).map(drop)
 }
 
+/// `const { parse } = JSON` reads the members of the global.
+#[test]
+fn destructured_globals() -> TestResult {
+    verified_program("destructured_globals", &[]).map(drop)
+}
+
 /// The refusal comes after the value of the write is evaluated.
 #[test]
 fn frozen_write_order() -> TestResult {
