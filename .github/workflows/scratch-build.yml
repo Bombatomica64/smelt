@@ -62,4 +62,4 @@ jobs:
         with:
           node-version: 24
       - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests -- untyped destructured_globals comparator typed_array fields_on frozen_captured integrity frozen freeze seal accessor undeclared_properties refused_writes refused_list instances_as_any class static assign reflect delete array_ list_ splice define
-# build 43
+# build 44
