@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/frozen-writes
+          ref: scratch/untyped-sides
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -53,7 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/frozen-writes
+          ref: scratch/untyped-sides
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -61,5 +61,5 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests -- fields_on frozen_captured integrity frozen freeze seal accessor undeclared_properties refused_writes refused_list instances_as_any class static assign reflect delete array_ list_ splice define
-# build 42
+      - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests -- untyped destructured_globals comparator typed_array fields_on frozen_captured integrity frozen freeze seal accessor undeclared_properties refused_writes refused_list instances_as_any class static assign reflect delete array_ list_ splice define
+# build 43
