@@ -37,8 +37,8 @@ pub(in crate::emitter) enum RecordStep {
     /// A new record of the members an object of the runtime has.
     HostMembers,
     /// The record behind a view, which a test found to be one of the target. Its
-    /// properties do not pair up with the view's: `Cat` has no `age`, which the view
-    /// `Named` leaves optional.
+    /// properties do not pair up with the view's: `Cat` has `lives`, which the view
+    /// `Named` lacks, and no `age`, which the view leaves optional.
     Behind,
     /// A cast no object passes; see [`FunctionEmitter::share_no_instance`].
     Impossible,
