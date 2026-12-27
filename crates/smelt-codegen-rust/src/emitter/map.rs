@@ -17,9 +17,13 @@ use smelt_hir::{Absence, RecordMerge};
 /// A kind of scalar no value of another kind is equal to as a key.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ScalarKind {
+    /// A string.
     Text,
+    /// A number.
     Number,
+    /// A boolean.
     Bool,
+    /// `None`, `null` or `undefined`.
     Absent(Absence),
 }
 
