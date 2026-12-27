@@ -538,6 +538,12 @@ pub(crate) fn items_text(
         methods.extend(pair.into_iter().flatten());
     }
     methods.extend(further_views(mir, context, target, &spelling)?);
+    if context.structural_views().names_class(target) {
+        methods.push(format!(
+            "{} {{ self.source.0.smelt_viewed_class() }}",
+            structural_views::instance_of::CLASS_METHOD
+        ));
+    }
     let method_text = methods.join(" ");
     let codec_types = |carried: &[String]| {
         let each: Vec<String> = carried

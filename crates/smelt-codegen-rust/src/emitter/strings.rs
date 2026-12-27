@@ -1323,6 +1323,41 @@ impl FunctionEmitter<'_> {
         Ok(text)
     }
 
+    /// What `Object.prototype.toString` answers for `value`, a record of type `ty`: the
+    /// tag its class gives it, or that of what it is. A Rust `String`.
+    fn object_text(&self, value: &RustExpr, ty: TypeId) -> Result<RustExpr, EmitError> {
+        if let Some(tag) = self.class_tag_expr(value, ty)? {
+            return Ok(RustExpr::atom(format!(
+                "format!(\"[object {{}}]\", {})",
+                tag.delimited()
+            )));
+        }
+        Ok(match self.mir.types.get(ty) {
+            Some(Type::Class { name, .. }) => RustExpr::string_literal(&self.class_tag_text(*name)),
+            _ => RustExpr::chain("\"[object Object]\".to_owned()"),
+        })
+    }
+
+    /// What `Object.prototype.toString` answers for an instance of `class`, which
+    /// declares no tag of its own: that of the host class it is or extends, if any.
+    fn class_tag_text(&self, class: Symbol) -> String {
+        let mut link = class;
+        while let Some(declared) = crate::classes::find_class(self.mir, link)
+            && let Some(base) = declared.base
+        {
+            link = base;
+        }
+        let host = self
+            .symbol_name(link)
+            .ok()
+            .filter(|_| crate::classes::find_class(self.mir, link).is_none())
+            .and_then(smelt_stdlib::host_object_by_class);
+        format!(
+            "[object {}]",
+            host.map_or("Object", |entry| entry.to_string_tag)
+        )
+    }
+
     /// The string form of the object `value` of type `ty`, as JavaScript's
     /// `ToString` gives it; `None` when `ty` is not one of the modelled object
     /// types. A Rust `String`.
@@ -1415,12 +1450,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Dict(_, _)) if self.dict_may_convert_itself(ty) => {
                 self.dict_string_text(value, ty)?
             }
-            Some(Type::Dict(_, _) | Type::Class { .. }) => match self.class_tag_expr(value, ty)? {
-                Some(tag) => {
-                    RustExpr::atom(format!("format!(\"[object {{}}]\", {})", tag.delimited()))
-                }
-                None => RustExpr::chain("\"[object Object]\".to_owned()"),
-            },
+            Some(Type::Dict(_, _) | Type::Class { .. }) => self.object_text(value, ty)?,
             Some(Type::JsMap(_, _)) => RustExpr::chain("\"[object Map]\".to_owned()"),
             Some(Type::Future(_)) => RustExpr::chain("\"[object Promise]\".to_owned()"),
             Some(Type::Generator { is_async, .. }) => RustExpr::string_literal(if *is_async {
@@ -2346,9 +2376,9 @@ impl FunctionEmitter<'_> {
             Some(Type::Dict(_, _)) if self.dict_may_convert_itself(item_ty) => self
                 .dict_string_text(&RustExpr::path("smelt_item"), item_ty)?
                 .into_string(),
-            Some(Type::Dict(_, _) | Type::Class { .. }) => {
-                "\"[object Object]\".to_owned()".to_owned()
-            }
+            Some(Type::Dict(_, _) | Type::Class { .. }) => self
+                .object_text(&RustExpr::path("smelt_item"), item_ty)?
+                .into_string(),
             _ => {
                 return Err(EmitError::new(
                     "array join over an element type with no modelled string form",

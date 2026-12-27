@@ -1,0 +1,13 @@
+TypeError: Cannot assign to read only property 'level' of object '#<Object>' | TypeError: Cannot add property fresh, object is not extensible | TypeError: Cannot delete property 'level' of #<Object> | ok
+TypeError: Cannot set properties of null (setting 'level') | TypeError: Cannot create property 'level' on number '5'
+TypeError: Cannot assign to read only property '0' of object '[object Array]' | TypeError: Cannot assign to read only property '1' of object '[object Array]' | TypeError: Cannot add property 7, object is not extensible | TypeError: Cannot delete property '1' of [object Array]
+TypeError: Cannot assign to read only property 'plain' of object '#<Low>' | TypeError: Cannot assign to read only property 'extra' of object '#<Low>' | TypeError: Cannot add property fresh, object is not extensible | TypeError: Cannot delete property 'plain' of #<Low>
+ok 5 | TypeError: Cannot set property only of #<Gauge> which has only a getter | TypeError: Cannot set property own of #<Low> which has only a getter
+TypeError: Cannot set property only of #<Gauge> which has only a getter | TypeError: Cannot set property own of #<Low> which has only a getter | TypeError: Cannot set property only of #<Gauge> which has only a getter
+TypeError: Cannot assign to read only property 'plain' of object '#<Low>' | ok 6
+TypeError: Cannot assign to read only property 'plain' of object '#<Low>' | TypeError: Cannot assign to read only property 'plain' of object '#<Object>' 1 2
+TypeError: Cannot add property b, object is not extensible | ok 5 false | ok
+ok | TypeError: Cannot add property b, object is not extensible | TypeError: Cannot add property b, object is not extensible | ok 3 false
+TypeError: Cannot assign to read only property 'a' of object '#<Object>' | TypeError: Cannot delete property 'a' of #<Object> | ok 1
+TypeError: Cannot assign to read only property '1' of object '[object Array]' | TypeError: Cannot add property 5, object is not extensible | TypeError: Cannot assign to read only property 'length' of object '[object Array]' 2
+ok 0

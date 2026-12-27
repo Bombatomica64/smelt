@@ -15,7 +15,7 @@ fn unwrap_or (FuncId(0)) -> String
     switch move %2 ? bb1 : bb2
   bb1:
     %4 = unknown_cast move %0 as t9
-    %3 = primitive_cast_string copy %4.field3
+    %3 = primitive_cast_string copy %4.field2
     goto bb3
   bb2:
     %3 = move %1
@@ -29,7 +29,7 @@ fn new (FuncId(1)) -> Some<T>
     %1 param value: T
   bb0:
     %0 = struct0 {}
-    %0.field3 = move %1
+    %0.field2 = move %1
     return move %0
 
 fn describe (FuncId(2)) -> String
@@ -39,7 +39,7 @@ fn describe (FuncId(2)) -> String
     %2 temp: String
     %3 temp: String
   bb0:
-    %1 = primitive_cast_string copy %0.field3
+    %1 = primitive_cast_string copy %0.field2
     %2 = "Some(" + move %1
     %3 = move %2 + ")"
     return move %3
@@ -90,19 +90,19 @@ fn main (FuncId(5)) -> None
     %28 temp: None
   bb0:
     %3 = 12.0
-    %4 = call fn1<#1 = type 7>(move %3) -> bb1
+    %4 = call fn1<#3 = type 7>(move %3) -> bb1
   bb1:
     %0 = {"option": move %4}
-    %6 = union_method copy %0.field7.method2()
+    %6 = union_method copy %0.field7.method1()
     %7 = call fn0(copy %0.field7, "-") -> bb2
   bb2:
     %8 = call @console_log_format(move %6, move %7) -> bb3
   bb3:
     %9 = "a"
-    %10 = call fn1<#1 = type 1>(move %9) -> bb4
+    %10 = call fn1<#3 = type 1>(move %9) -> bb4
   bb4:
     %1 = move %10
-    %11 = union_method move %1.method2()
+    %11 = union_method move %1.method1()
     %12 = call @console_log(move %11) -> bb5
   bb5:
     %13 = call fn4() -> bb6
@@ -117,12 +117,12 @@ fn main (FuncId(5)) -> None
     %18 = call @console_log(move %15, move %17) -> bb9
   bb9:
     %19 = 1.0
-    %20 = call fn1<#1 = type 7>(move %19) -> bb10
+    %20 = call fn1<#3 = type 7>(move %19) -> bb10
   bb10:
     %21 = call fn4() -> bb11
   bb11:
     %22 = "b"
-    %23 = call fn1<#1 = type 1>(move %22) -> bb12
+    %23 = call fn1<#3 = type 1>(move %22) -> bb12
   bb12:
     %2 = [move %20, move %21, move %23]
     %25 = closure ClosureId(0) []
@@ -137,6 +137,6 @@ closure ClosureId(0) -> String
     %0 param item: None | Some<String | Float>
     %1 temp: String
   bb0:
-    %1 = union_method move %0.method2()
+    %1 = union_method move %0.method1()
     return move %1
 

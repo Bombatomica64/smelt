@@ -1,7 +1,7 @@
 1 old MyErr true MyErr: old
 2 new MyErr: new
 6 ro6 set5,set6 _v,log
-no throw
+TypeError Cannot set property ro of #<T> which has only a getter
 20 set2 ro2
 only 3
 undefined 0

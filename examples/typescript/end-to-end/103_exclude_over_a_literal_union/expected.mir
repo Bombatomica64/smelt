@@ -26,7 +26,7 @@ fn new (FuncId(1)) -> Reply
     %1 param status: Float
   bb0:
     %0 = struct0 {}
-    %0.field2 = move %1
+    %0.field1 = move %1
     return move %0
 
 fn describe (FuncId(2)) -> String
@@ -35,7 +35,7 @@ fn describe (FuncId(2)) -> String
     %1 temp: Float
     %2 temp: String
   bb0:
-    %1 = copy %0.field2 + 1.0
+    %1 = copy %0.field1 + 1.0
     %2 = "status=" + move %1
     return move %2
 

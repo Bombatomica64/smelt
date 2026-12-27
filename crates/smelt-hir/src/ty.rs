@@ -471,6 +471,17 @@ pub enum Absence {
     Null,
 }
 
+impl Absence {
+    /// What JavaScript's `typeof` answers for it.
+    #[must_use]
+    pub const fn typeof_name(self) -> &'static str {
+        match self {
+            Self::Undefined => "undefined",
+            Self::Null => "object",
+        }
+    }
+}
+
 /// The messages of the `TypeError` an absent value throws where JavaScript
 /// needs an object.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

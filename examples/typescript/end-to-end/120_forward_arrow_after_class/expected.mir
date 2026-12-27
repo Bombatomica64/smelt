@@ -46,7 +46,7 @@ fn all (FuncId(2)) -> Dict<String, String>
     %2 temp: Dict<String, String>
   bb0:
     %1 = {}
-    %2 = dict_assign move %1, [copy %0.field4], literal with own []
+    %2 = dict_assign move %1, [copy %0.field1], literal with own []
     return move %2
 
 fn header (FuncId(3)) -> Optional<String>
@@ -55,7 +55,7 @@ fn header (FuncId(3)) -> Optional<String>
     %1 param name: String
     %2 temp: Optional<String>
   bb0:
-    %2 = copy %0.field4?.[move %1]
+    %2 = copy %0.field1?.[move %1]
     return move %2
 
 fn new (FuncId(4)) -> Request
@@ -65,7 +65,7 @@ fn new (FuncId(4)) -> Request
   bb0:
     %0 = struct0 {}
     %1 = {"content-length": "12", "accept": "json"}
-    %0.field4 = move %1
+    %0.field1 = move %1
     return move %0
 
 async fn main (FuncId(5)) -> None throws

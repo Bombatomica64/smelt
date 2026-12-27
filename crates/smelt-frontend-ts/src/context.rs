@@ -251,6 +251,18 @@ pub struct QualifiedExport {
     pub name: String,
 }
 
+/// What an interface asks of a value, by names alone.
+#[derive(Debug, Clone, Default)]
+pub struct DeclaredInterface {
+    /// The members it requires itself.
+    pub required: HashSet<smelt_hir::Symbol>,
+    /// The interfaces it extends.
+    pub parents: HashSet<smelt_hir::Symbol>,
+    /// Whether it asks for more than names tell: an index, call or construct
+    /// signature, or a parent that is no plain name.
+    pub asks_more: bool,
+}
+
 /// A crate-wide table of facts about exported names, keyed by [`QualifiedExport`].
 pub type ExportTable<V> = Published<HashMap<QualifiedExport, V>>;
 
@@ -505,6 +517,9 @@ pub struct HirCtx {
     /// The abstract members subclasses answer another way than they are
     /// declared, decided with [`Self::own_method_fields`].
     abstract_members: crate::AbstractMembers,
+    /// Whether a value seen through an interface may be a class
+    /// (`crate::program_facts`).
+    pub(crate) class_objects: crate::ClassObjects,
     /// The program-wide facts of decision G (type-only brands of a class
     /// intersection, `crate::program_facts`), decided once over every
     /// module before any is lowered ([`Self::decide_own_method_fields`]).
@@ -604,6 +619,13 @@ pub struct HirCtx {
     /// The class each class names in its `extends` clause, and the type arguments
     /// it gives it, recorded with its members before any class lowers.
     pub class_bases: HashMap<smelt_hir::Symbol, (smelt_hir::Symbol, Vec<TypeId>)>,
+    /// The names of the instance members each class declaration spells, recorded
+    /// before any class lowers. A name is here even when its type is not known
+    /// yet (`lives = count()`), so this also tells which names are classes.
+    pub(crate) declared_class_members: HashMap<smelt_hir::Symbol, HashSet<smelt_hir::Symbol>>,
+    /// What each interface declaration asks of a value, recorded before any
+    /// interface lowers: a module of an import cycle may need it first.
+    pub declared_interfaces: HashMap<smelt_hir::Symbol, DeclaredInterface>,
     /// Whether the classes a subclass of `Map` or `Set` extends are lowered
     /// (`lowering::container_classes`).
     pub(crate) container_classes_declared: bool,
@@ -915,6 +937,7 @@ impl HirCtx {
             record_reads: RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
             abstract_members: crate::AbstractMembers::default(),
+            class_objects: crate::ClassObjects::default(),
             type_only_brands: crate::TypeOnlyBrands::default(),
             absent_frame_fields: HashSet::new(),
             item_predicates: HashMap::new(),
@@ -939,6 +962,8 @@ impl HirCtx {
             recursive_records: HashMap::new(),
             class_constructor_params: HashMap::new(),
             class_bases: HashMap::new(),
+            declared_class_members: HashMap::new(),
+            declared_interfaces: HashMap::new(),
             container_classes_declared: false,
             receiver_predicates: HashMap::new(),
             this_members: HashMap::new(),
@@ -1016,6 +1041,7 @@ impl HirCtx {
         self.own_method_fields = crate::analyze_own_method_fields(sources, facts);
         self.abstract_members = crate::analyze_abstract_members(sources, facts);
         self.type_only_brands = crate::analyze_type_only_brands(sources, facts);
+        self.class_objects = crate::analyze_class_objects(sources);
     }
 
     /// Rewrites the fields of `program` (declared in `path`) that lower as

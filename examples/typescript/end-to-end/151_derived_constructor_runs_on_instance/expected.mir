@@ -52,15 +52,15 @@ fn new (FuncId(2)) -> AppBase<E>
   bb0:
     %0 = struct5 {}
     %2 = []
-    %0.field7 = move %2
-    %0.field8 = ""
+    %0.field6 = move %2
+    %0.field7 = ""
     %3 = "base constructor for " + move %1
     %4 = call @console_log(move %3) -> bb1
   bb1:
     %5 = closure ClosureId(1) [copy %0]
-    %0.field9 = move %5
+    %0.field8 = move %5
     %6 = closure ClosureId(2) [copy %0]
-    %0.field10 = move %6
+    %0.field9 = move %6
     return move %0
 
 fn new (FuncId(3)) -> App<E>
@@ -73,7 +73,7 @@ fn new (FuncId(3)) -> App<E>
     %2 = call init fn2(move %0, "app") -> bb1
   bb1:
     %0 = move %2
-    %0.field8 = move %1
+    %0.field7 = move %1
     return move %0
 
 fn new (FuncId(4)) -> PlainApp
@@ -85,7 +85,7 @@ fn new (FuncId(4)) -> PlainApp
     %1 = call init fn2(move %0, "plain") -> bb1
   bb1:
     %0 = move %1
-    %0.field8 = "#"
+    %0.field7 = "#"
     return move %0
 
 fn new (FuncId(5)) -> Tally
@@ -96,11 +96,11 @@ fn new (FuncId(5)) -> Tally
     %3 temp: String
   bb0:
     %0 = struct14 {}
-    %0.field17 = 0.0
+    %0.field15 = 0.0
     %2 = call fn6(copy %0, move %1) -> bb1
   bb1:
-    %3 = "seeded " + copy %0.field17
-    %0.field18 = move %3
+    %3 = "seeded " + copy %0.field15
+    %0.field16 = move %3
     return move %0
 
 fn bump (FuncId(6)) -> None
@@ -109,8 +109,8 @@ fn bump (FuncId(6)) -> None
     %1 param by: Float
     %2 temp: Float
   bb0:
-    %2 = copy %0.field17 + move %1
-    %0.field17 = move %2
+    %2 = copy %0.field15 + move %1
+    %0.field15 = move %2
     return undefined
 
 fn new (FuncId(7)) -> DoubleTally
@@ -124,7 +124,7 @@ fn new (FuncId(7)) -> DoubleTally
   bb1:
     %0 = move %1
     %0.field20 = true
-    %2 = call fn6(copy %0, copy %0.field17) -> bb2
+    %2 = call fn6(copy %0, copy %0.field15) -> bb2
   bb2:
     return move %0
 
@@ -168,10 +168,10 @@ fn new (FuncId(10)) -> Point4
     %2 = call init fn9(move %0, 1.0, 2.0, 3.0) -> bb1
   bb1:
     %0 = move %2
-    %0.field28 = 9.0
-    %0.field27 = move %1
-    %3 = copy %0.field28 + copy %0.field25
-    %0.field28 = move %3
+    %0.field27 = 9.0
+    %0.field28 = move %1
+    %3 = copy %0.field27 + copy %0.field25
+    %0.field27 = move %3
     return move %0
 
 fn new (FuncId(11)) -> Counter
@@ -182,7 +182,7 @@ fn new (FuncId(11)) -> Counter
   bb0:
     %0 = struct29 {}
     %2 = move %1 * 10.0
-    %0.field31 = move %2
+    %0.field30 = move %2
     return move %0
 
 fn next (FuncId(12)) -> Float
@@ -190,9 +190,9 @@ fn next (FuncId(12)) -> Float
     %0 param this: Counter
     %1 temp: Float
   bb0:
-    %1 = copy %0.field31 + 2.0
-    %0.field31 = move %1
-    return copy %0.field31
+    %1 = copy %0.field30 + 2.0
+    %0.field30 = move %1
+    return copy %0.field30
 
 fn new (FuncId(13)) -> FromThree
   locals
@@ -211,7 +211,7 @@ fn new (FuncId(14)) -> Labelled<T>
     %1 param label: String
   bb0:
     %0 = struct33 {}
-    %0.field35 = move %1
+    %0.field34 = move %1
     return move %0
 
 fn new (FuncId(15)) -> Named
@@ -231,7 +231,7 @@ fn on_error (FuncId(16)) -> Router<E>
     %0 param this: Router<E>
     %1 param handler: String
   bb0:
-    %0.field39 = move %1
+    %0.field38 = move %1
     return move %0
 
 fn describe (FuncId(17)) -> String
@@ -240,8 +240,8 @@ fn describe (FuncId(17)) -> String
     %1 temp: String
     %2 temp: String
   bb0:
-    %1 = copy %0.field35 + ":"
-    %2 = move %1 + copy %0.field39
+    %1 = copy %0.field34 + ":"
+    %2 = move %1 + copy %0.field38
     return move %2
 
 fn new (FuncId(18)) -> Router<E>
@@ -249,8 +249,8 @@ fn new (FuncId(18)) -> Router<E>
     %0 user this: Router<E>
   bb0:
     %0 = struct37 {}
-    %0.field35 = "r"
-    %0.field39 = "default"
+    %0.field34 = "r"
+    %0.field38 = "default"
     return move %0
 
 fn new (FuncId(19)) -> RoutedApp<E>
@@ -262,7 +262,7 @@ fn new (FuncId(19)) -> RoutedApp<E>
     %1 = call init fn18(move %0) -> bb1
   bb1:
     %0 = move %1
-    %0.field35 = "app"
+    %0.field34 = "app"
     return move %0
 
 fn main (FuncId(20)) -> None throws
@@ -331,31 +331,31 @@ fn main (FuncId(20)) -> None throws
     %14 = call fn3<#12 = type 4>("/api") -> bb4
   bb4:
     %1 = move %14
-    %16 = closure_call copy %1.field9("/users")
-    %18 = closure_call copy %1.field9("/posts")
+    %16 = closure_call copy %1.field8("/users")
+    %18 = closure_call copy %1.field8("/posts")
     %19 = call @console_log(move %16, move %18) -> bb5
   bb5:
-    %21 = closure_call copy %1.field10("/users")
-    %23 = closure_call copy %1.field10("/nope")
+    %21 = closure_call copy %1.field9("/users")
+    %23 = closure_call copy %1.field9("/nope")
     %24 = call @console_log_format(move %21, move %23) -> bb6
   bb6:
     %25 = call fn4() -> bb7
   bb7:
     %2 = move %25
-    %27 = closure_call copy %2.field9("a")
-    %29 = closure_call copy %2.field10("a")
-    %30 = len copy %2.field7
+    %27 = closure_call copy %2.field8("a")
+    %29 = closure_call copy %2.field9("a")
+    %30 = len copy %2.field6
     %31 = call @console_log_format(move %29, move %30) -> bb8
   bb8:
     %32 = call fn7() -> bb9
   bb9:
     %3 = move %32
-    %33 = call @console_log(copy %3.field17, copy %3.field18, copy %3.field20) -> bb10
+    %33 = call @console_log(copy %3.field15, copy %3.field16, copy %3.field20) -> bb10
   bb10:
     %34 = call fn10("p") -> bb11
   bb11:
     %4 = move %34
-    %35 = call @console_log(copy %4.field22, copy %4.field23, copy %4.field25, copy %4.field28, copy %4.field27) -> bb12
+    %35 = call @console_log(copy %4.field22, copy %4.field23, copy %4.field25, copy %4.field27, copy %4.field28) -> bb12
   bb12:
     %36 = call fn13() -> bb13
   bb13:
@@ -368,7 +368,7 @@ fn main (FuncId(20)) -> None throws
   bb16:
     %40 = call fn15("forwarded") -> bb17
   bb17:
-    %41 = call @console_log(copy %40.field35) -> bb18
+    %41 = call @console_log(copy %40.field34) -> bb18
   bb18:
     %42 = call fn19<#43 = type 4>() -> bb19
   bb19:
@@ -410,11 +410,11 @@ closure ClosureId(1) -> Float
     %4 temp: Float
     %5 temp: Float
   bb0:
-    %2 = copy %1.field7
-    %3 = copy %1.field8 + move %0
+    %2 = copy %1.field6
+    %3 = copy %1.field7 + move %0
     %4 = list_push copy %2, move %3
-    %1.field7 = store_back move %2
-    %5 = len copy %1.field7
+    %1.field6 = store_back move %2
+    %5 = len copy %1.field6
     return move %5
 
 closure ClosureId(2) -> String
@@ -428,8 +428,8 @@ closure ClosureId(2) -> String
     %6 temp: String
     %7 temp: String
   bb0:
-    %2 = copy %1.field8 + move %0
-    %4 = list_contains copy %1.field7, copy %2
+    %2 = copy %1.field7 + move %0
+    %4 = list_contains copy %1.field6, copy %2
     switch move %4 ? bb1 : bb2
   bb1:
     %5 = "hit " + move %2

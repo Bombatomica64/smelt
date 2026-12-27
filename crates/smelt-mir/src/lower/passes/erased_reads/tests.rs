@@ -242,3 +242,45 @@ fn a_discarded_read_runs_its_getter() {
     assert_eq!(reads("get n() { return 1; }"), 2);
     assert_eq!(reads("n = 1;"), 0);
 }
+
+/// A write to an erased value or a record runs the accessor in the guard when the
+/// program has one of that name, a class's static one included, and stores the value
+/// only where the property holds one. Another name keeps its plain write.
+#[test]
+fn a_write_that_may_meet_an_accessor_is_guarded() {
+    let written = |accessor: &str, param: &str, body: &str| {
+        let mir = lower_source(&format!(
+            "{accessor}\nfunction f(o: {param}) {{ try {{ {body} }} catch {{ return; }} }}\n"
+        ));
+        guarded(&mir)
+            .iter()
+            .filter(|value| matches!(value, Rvalue::KeyedAccessorSet { .. }))
+            .count()
+    };
+    let class = "class C { set n(v: number) {} }";
+    assert_eq!(written(class, "any", "o.n = 1;"), 1);
+    assert_eq!(written(class, "any", "o.m = 1;"), 0);
+    assert_eq!(written(class, "Record<string, unknown>", "o.n = 1;"), 1);
+    assert_eq!(
+        written("class C { static set n(v: number) {} }", "any", "o.n = 1;"),
+        1
+    );
+    assert_eq!(written("class C { n = 1; }", "any", "o.n = 1;"), 0);
+}
+
+/// `Object.assign` writes whatever keys its sources have: it is guarded when the
+/// program has any accessor its target may store.
+#[test]
+fn an_assign_that_may_run_a_setter_is_guarded() {
+    let assigned = |declared: &str| {
+        let mir = lower_source(&format!(
+            "{declared}\nfunction f(o: Record<string, unknown>) {{ try {{ Object.assign(o, {{ n: 1 }}); }} catch {{ return; }} }}\n"
+        ));
+        guarded(&mir)
+            .iter()
+            .filter(|value| matches!(value, Rvalue::DictAssign { .. }))
+            .count()
+    };
+    assert_eq!(assigned("const s = { set n(v: number) {} };"), 1);
+    assert_eq!(assigned("const s = { n: 1 };"), 0);
+}
