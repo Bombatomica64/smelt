@@ -26,7 +26,7 @@ jobs:
           cp -a code/. . && rm -rf code
           . tools/scratch/corpora/runs
           gh run download $BASE -R $GITHUB_REPOSITORY -n ${BASE_NAME:-bin-base} -D bins/base
-          gh run download $MINE -R $GITHUB_REPOSITORY -n bin-h -D bins/mine
+          gh run download $MINE -R $GITHUB_REPOSITORY -n ${MINE_NAME:-bin-h} -D bins/mine
         env:
           GH_TOKEN: ${{ github.token }}
       - uses: ./.github/actions/corpus-checkout
