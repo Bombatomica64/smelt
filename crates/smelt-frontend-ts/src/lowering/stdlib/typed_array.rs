@@ -121,6 +121,14 @@ impl ModuleBuilder<'_> {
         })
     }
 
+    /// Whether `ty` is a typed array (a `Buffer` is one), which owns a property for each
+    /// element beside its declared members.
+    pub(in crate::lowering) fn is_typed_array_type(&self, ty: smelt_hir::TypeId) -> bool {
+        matches!(self.ctx.krate.types.get(ty), Some(Type::Class { name, .. })
+            if self.ctx.krate.symbols.get(*name)
+                .is_some_and(|class| smelt_stdlib::typed_array_element(class).is_some()))
+    }
+
     /// Return the modeled `ArrayBuffer` class type, which `.buffer` answers.
     pub(in crate::lowering) fn array_buffer_type(&mut self) -> smelt_hir::TypeId {
         self.typed_array_class_type("ArrayBuffer")

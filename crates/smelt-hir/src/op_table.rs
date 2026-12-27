@@ -561,7 +561,7 @@ macro_rules! op_group_transcribed {
                 );
             /// Compute the Euclidean norm of floating-point operands.
             NumericHypot {
-                /// Numeric operands to combine.
+                /// Numeric operands to combine. A list is all its elements.
                 args: many,
             }
                 => (format!("numeric_hypot {}", args.join(", ")));
@@ -1419,6 +1419,11 @@ macro_rules! op_group_transcribed {
                 name: [String],
             }
                 => (format!("process_env_read {name:?}"));
+            /// `process.env` read as a value: one dictionary for the whole run, which
+            /// `ProcessEnvRead` reads too in a program that has it. Typed
+            /// `Dict<String, Optional<String>>`.
+            ProcessEnv
+                => ("process_env".to_owned());
             /// `process.argv`: the executable path twice (it is both the
             /// runtime Node would name first and the script it would name
             /// second), then the arguments the program was started with, so

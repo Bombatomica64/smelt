@@ -756,11 +756,15 @@ impl ModuleBuilder<'_> {
         // declared instance surface (fields, methods, accessors, inherited
         // members, or a host class's spec surface) answers the test
         // statically. Erasing it first lost everything but the data fields,
-        // so `'method' in instance` answered `false`.
+        // so `'method' in instance` answered `false`. An element of a typed array is
+        // no declared member: how many it has is asked at run time.
+        let names_element =
+            |name: &str| self.is_typed_array_type(receiver_ty) && name.parse::<f64>().is_ok();
         if matches!(
             self.ctx.krate.types.get(receiver_ty),
             Some(Type::Union(_) | Type::Class { .. })
-        ) && matches!(&key_expr, Expression::StringLiteral(_))
+        ) && matches!(&key_expr, Expression::StringLiteral(name)
+            if !names_element(&js_str_text(name.value)))
         {
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::DictContainsKey {

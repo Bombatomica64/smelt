@@ -66,6 +66,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltHostText"),
     Entry::Item("SmeltPanic"),
     Entry::Item("smelt_panic_raise"),
+    Entry::Item("smelt_converted"),
     Entry::Item("smelt_throw_absent"),
     Entry::Item("smelt_throw_union_arm"),
     Entry::Item("smelt_array_length"),
@@ -200,6 +201,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_view_store"),
     Entry::Item("SmeltCodec"),
     Entry::Item("smelt_stray_get"),
+    Entry::Item("smelt_class_with_side"),
     Entry::Item("smelt_side_get"),
     Entry::Item("smelt_stray_refuse"),
     Entry::Item("smelt_stray_check"),
@@ -386,6 +388,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_json_bigint"),
     Entry::Item("smelt_stream_write"),
     Entry::Item("smelt_process_stream"),
+    Entry::Item("smelt_process_env"),
     Entry::Item("smelt_console"),
 ];
 

@@ -108,7 +108,7 @@ fn smelt_unknown_refused_change(level: u8, target: &SmeltUnknown, change: u8, ke
     let refused_function = || if change == 0 && level >= 3 { Some(format!("Cannot assign to read only property '{key}' of function '{text}'")) } else { smelt_refused_change(level, change, key, text) };
     match target {
         //~ A typed array ignores a write past its end, and its elements stay writable.
-        SmeltUnknown::Object(object) if key.parse::<usize>().is_ok() && smelt_host_buffer_is_view(target) && !object.contains_key("__smelt_dataview") => None,
+        SmeltUnknown::Object(object) if smelt_canonical_array_index(key).is_some() && smelt_host_buffer_is_view(target) && !object.contains_key("__smelt_dataview") => None,
         SmeltUnknown::Object(object) => {
             if change <= 1 && smelt_written_accessor(object, &key.into()).is_some() { return None; }
             if object.contains_key("__smelt_class_value") { return refused_function(); }
@@ -165,7 +165,7 @@ fn smelt_refused_list_change(level: u8, len: usize, change: SmeltListChange) -> 
     let position = |at: f64| within(at, len);
     // Adding zero makes `-0` the element `0`.
     let element = |at: f64| (at + 0.0).to_string();
-    let exists = |key: &str| key.parse::<usize>().is_ok_and(|index| index < len);
+    let exists = |key: &str| smelt_canonical_array_index(key).is_some_and(|index| (index as usize) < len);
     let last = len.saturating_sub(1);
     // (change, element) in the order they are made, and whether `length` is written.
     let (steps, resizes): (Vec<(u8, String)>, bool) = match change {

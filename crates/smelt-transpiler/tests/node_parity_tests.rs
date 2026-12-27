@@ -6376,6 +6376,79 @@ fn fields_on_a_frozen_instance() -> TestResult {
     verified_program("fields_on_a_frozen_instance", &[]).map(drop)
 }
 
+/// A class held by a value without a type reaches an interface as the class itself.
+#[test]
+fn classes_through_untyped_values() -> TestResult {
+    verified_program("classes_through_untyped_values", &[]).map(drop)
+}
+
+/// A record or an instance reaches a second interface through a value without a type.
+#[test]
+fn second_views_through_untyped_values() -> TestResult {
+    verified_program("second_views_through_untyped_values", &[]).map(drop)
+}
+
+/// `const { parse } = JSON` reads the members of the global.
+#[test]
+fn destructured_globals() -> TestResult {
+    verified_program("destructured_globals", &[]).map(drop)
+}
+
+/// A `sort` comparator that takes one item, or none.
+#[test]
+fn short_comparators() -> TestResult {
+    verified_program("short_comparators", &[]).map(drop)
+}
+
+/// `Object.hasOwn`, `hasOwnProperty` and `in` of the elements of a typed array.
+#[test]
+fn typed_array_own_elements() -> TestResult {
+    verified_program("typed_array_own_elements", &[]).map(drop)
+}
+
+/// `process.env` held, passed on, taken apart and written.
+#[test]
+fn process_env_values() -> TestResult {
+    verified_program("process_env_values", &[]).map(drop)
+}
+
+/// `Math.pow`, `atan2`, `imul`, `hypot` and `clz32` as values.
+#[test]
+fn math_function_values() -> TestResult {
+    verified_program("math_function_values", &[]).map(drop)
+}
+
+/// `Object.assign`, `create`, `getPrototypeOf` and `setPrototypeOf` as values.
+#[test]
+fn object_function_values() -> TestResult {
+    verified_program("object_function_values", &[]).map(drop)
+}
+
+/// A value a typed list cannot hold, written through an untyped name: the untyped
+/// name keeps it, whatever the write.
+#[test]
+fn list_writes_of_another_type() -> TestResult {
+    verified_program("list_writes_of_another_type", &[]).map(drop)
+}
+
+/// The same writes where the records are live.
+#[test]
+fn list_writes_of_another_type_with_live_records() -> TestResult {
+    verified_program("list_writes_of_another_type_with_live_records", &[]).map(drop)
+}
+
+/// Which text names an element, and what `for...in` over a typed array visits.
+#[test]
+fn canonical_element_keys() -> TestResult {
+    verified_program("canonical_element_keys", &[]).map(drop)
+}
+
+/// A class named as a value inside its own bodies.
+#[test]
+fn own_class_name_as_value() -> TestResult {
+    verified_program("own_class_name_as_value", &[]).map(drop)
+}
+
 /// The refusal comes after the value of the write is evaluated.
 #[test]
 fn frozen_write_order() -> TestResult {
