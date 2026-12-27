@@ -85,8 +85,8 @@ fn a_class_is_given_a_property() -> TestResult {
         format!("the class value keeps `tag`:\n{program}"),
     )?;
     ensure(
-        program.contains("tag: Option<JsString>,"),
-        format!("`tag` is an optional string:\n{program}"),
+        program.contains("tag: SmeltPresence<JsString>,"),
+        format!("`tag` is a string that may be missing:\n{program}"),
     )
 }
 
