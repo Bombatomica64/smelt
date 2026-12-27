@@ -446,12 +446,28 @@ fn answers_by_code(mir: &Mir, name: Symbol, property: Symbol) -> bool {
 /// The optional properties that must be stored with their presence because
 /// their record is seen as one whose property is (`crate::presence_storage`):
 /// `"v" in slot` asks the object, which was built as another record type.
+///
+/// So must one a class keeps for a shape it is seen as: `delete shape.v` and
+/// `shape.v = undefined` leave different keys, and whoever has the class may ask.
 pub(crate) fn presence_of_sources(mir: &Mir) -> Vec<(Symbol, Symbol)> {
-    if mir.presence_fields.is_empty() {
+    if mir.presence_fields.is_empty() && !reads_a_class(mir) {
         return Vec::new();
     }
     let views = StructuralViews::plan(mir);
     let mut found = BTreeSet::new();
+    for (class, shapes) in views.static_sides() {
+        for shape in shapes {
+            let properties = static_side_properties(mir, class, *shape);
+            found.extend(
+                properties
+                    .into_iter()
+                    .flatten()
+                    .filter(|(field, held)| field.optional && matches!(held, SideHolds::Nowhere))
+                    .map(|(field, _)| (shape.0, field.name.0)),
+            );
+        }
+    }
+    let kept = found.clone();
     for (target, sources) in &views.implementors {
         for source in sources {
             let Some(shape) = is_viewable_shape(mir, *source) else {
@@ -464,7 +480,8 @@ pub(crate) fn presence_of_sources(mir: &Mir) -> Vec<(Symbol, Symbol)> {
                         Some(Type::Optional(_, smelt_hir::Absence::Undefined))
                     );
                 if optional
-                    && crate::presence_storage::is_presence_field(mir, *target, field.name)
+                    && (crate::presence_storage::is_presence_field(mir, *target, field.name)
+                        || kept.contains(&(target.0, field.name.0)))
                     && !crate::presence_storage::is_presence_field(mir, *source, field.name)
                 {
                     found.insert((source.0, field.name.0));
@@ -476,6 +493,22 @@ pub(crate) fn presence_of_sources(mir: &Mir) -> Vec<(Symbol, Symbol)> {
         .into_iter()
         .filter(|(record, field)| !crate::presence_storage::is_presence_field(mir, *record, *field))
         .collect()
+}
+
+/// Whether some operation of `mir` reads a class as a value.
+fn reads_a_class(mir: &Mir) -> bool {
+    mir.bodies()
+        .flat_map(|body| body.blocks)
+        .flat_map(|block| &block.statements)
+        .any(|statement| {
+            matches!(
+                statement,
+                smelt_mir::Statement::Assign {
+                    value: smelt_mir::Rvalue::ClassValue { .. },
+                    ..
+                }
+            )
+        })
 }
 
 /// The properties a value of the record type `name` lends a view of it, when

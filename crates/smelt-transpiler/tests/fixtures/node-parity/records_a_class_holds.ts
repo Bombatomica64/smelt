@@ -7,4 +7,9 @@ console.log(one.n, bare.inner === one, (Bare as Outer).inner!.n, (Bare as Outer)
 const given: Outer = Given, two: Inner = { n: 7 }; given.inner = two; two.n = 8;
 console.log(Given.inner.n, given.inner === two, given.inner === Given.inner);
 delete bare.inner; console.log(bare.inner, "inner" in Bare, one.n);
+// Whoever has the class sees which keys it has, also after a delete.
+interface Tagged { v: number; tag?: string } class Bore { static v = 1; }
+const bore: Tagged = Bore; bore.tag = "x"; delete bore.tag; console.log("tag" in Bore, bore.tag);
+bore.tag = undefined; console.log("tag" in Bore, bore.tag);
+const plain: Tagged = { v: 2 }; plain.tag = "y"; delete plain.tag; console.log(plain, JSON.stringify(plain));
 export {};
