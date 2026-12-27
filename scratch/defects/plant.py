@@ -203,7 +203,7 @@ DEFECTS = {
  'uc-own': (OB, '|| self.is_typed_array_type(dict_shape_ty)', '|| false'),
  'uc-in': ('crates/smelt-frontend-ts/src/lowering/expr/operators.rs', 'self.is_typed_array_type(receiver_ty) && name', 'false && name'),
  # nor are the members it inherits
- 'uc-members': ('crates/smelt-stdlib/src/classes.rs', 'StdlibClass::TypedArray => &[TYPED_ARRAY_MEMBERS],', ''),
+ 'uc-members': ('crates/smelt-stdlib/src/classes.rs', 'StdlibClass::TypedArray => &[TYPED_ARRAY_MEMBERS],', 'StdlibClass::TypedArray => { let _ = TYPED_ARRAY_MEMBERS; return None; }'),
  # a comparator of one item gets the second
  'uc-item': (R + 'emitter/list_mutation.rs', '.zip(["smelt_left", "smelt_right"])', '.zip(["smelt_right", "smelt_left"])'),
 }
@@ -211,4 +211,4 @@ path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
-# untyped sides 2
+# untyped sides 3
