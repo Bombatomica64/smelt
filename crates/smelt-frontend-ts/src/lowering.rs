@@ -1285,16 +1285,27 @@ fn assignment_target_host_global_name<'a>(
 /// `enter_test_suite_class_scope`). Parse
 /// failures yield an empty list so scanning never blocks a build.
 #[must_use]
-pub fn scan_declared_type_names(source: &str, path: &str) -> Vec<String> {
+pub fn scan_declared_type_names(source: &str, path: &str) -> Vec<DeclaredTypeName> {
     if is_generated_declaration_file(path, source) {
         return Vec::new();
     }
     let allocator = Allocator::default();
     // The spans name no file: only the names are read.
-    let Ok((program, _)) = parse_module(&allocator, source, FileId(0), path) else {
+    let Ok((program, shapes)) = parse_module(&allocator, source, FileId(0), path) else {
         return Vec::new();
     };
-    crate::declared_types::DeclaredTypes::collect(&program).paths()
+    ModuleRecord::collect(&program, is_typescript_declaration_path(path), shapes)
+        .declared_type_names()
+}
+
+/// A type a module declares, as [`scan_declared_type_names`] reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredTypeName {
+    /// The path it is declared by (`Shop.Order`).
+    pub path: String,
+    /// Whether it is a global of the program: the modules that declare one by
+    /// this path declare one type.
+    pub is_global: bool,
 }
 
 /// AST collector for `globalThis.<HostName> = ...` writes anywhere in a program.

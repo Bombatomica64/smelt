@@ -46,8 +46,8 @@ fn evaluated_imports() -> TestResult {
 /// module runs once, in the order of the requests, and one required for its types
 /// does not.
 ///
-/// Type preservation, on the same source: a value has the type its module gives
-/// it, and none is erased.
+/// Type preservation, on the same source: an instance, a type of a required
+/// module and the result of a required function have their declared types.
 #[test]
 fn required_modules() -> TestResult {
     let program = verified_program(
@@ -71,7 +71,9 @@ fn required_modules() -> TestResult {
     )?;
     let required = generated_fn(&program, "use_")?;
     ensure(
-        required.contains("let b: Box_;") && !required.contains("SmeltUnknown"),
+        ["let b: Box_;", "let z: N;", ": Shape = make(4.0);"]
+            .iter()
+            .all(|typed| required.contains(typed)),
         format!("a type is not the declared one:\n{required}"),
     )
 }

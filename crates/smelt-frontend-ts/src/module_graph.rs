@@ -49,7 +49,7 @@ use crate::declared_types::{
     DeclaredTypes, member_path, module_program_relative, program_relative,
 };
 use crate::global_declarations::{GlobalTypes, Home};
-use crate::lowering::{js_str_text, module_export_name};
+use crate::lowering::{DeclaredTypeName, js_str_text, module_export_name};
 use crate::module_references::ModuleReferences;
 use crate::module_shapes::{ModuleShapes, aliased_name, split_declarations};
 use crate::recursive_aliases::{RecursiveAliases, TypeDeclaration};
@@ -1702,6 +1702,18 @@ impl ModuleRecord {
         self.declared_types
             .places()
             .filter_map(|(start, path)| Some((start, self.global_name(path)?, path)))
+    }
+
+    /// The types it declares, each once.
+    pub(crate) fn declared_type_names(&self) -> Vec<DeclaredTypeName> {
+        self.declared_types
+            .paths()
+            .into_iter()
+            .map(|path| DeclaredTypeName {
+                is_global: self.global_name(&path).is_some(),
+                path,
+            })
+            .collect()
     }
 
     /// The names the module declares its global types by.

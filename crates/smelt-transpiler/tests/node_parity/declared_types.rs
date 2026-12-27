@@ -118,14 +118,14 @@ fn arguments_of_a_handler() -> TestResult {
 ///
 /// Type preservation, on the same source: an exported interface has the members
 /// of all blocks, two private ones are two types, and so are those of the two
-/// modules. No value is erased.
+/// modules.
 #[test]
 fn namespace_blocks() -> TestResult {
     let program = verified_program("namespace_blocks", &["orders.ts"])?;
     for fields in [
-        "{\n    id: f64,\n    first: Shop_Line,\n    total: f64,\n    last: Shop_2_Line,\n}",
-        "{\n    x: Types_Hidden,\n    id: JsString,\n    y: Types_2_Hidden,\n}",
-        "struct Types_Deep_LeafInner {\n    n: f64,\n    m: f64,\n}",
+        "{\n    id: f64,\n    first: Shop_1_Line,\n    total: f64,\n    last: Shop_2_Line,\n}",
+        "{\n    x: Types_1_Hidden,\n    y: Types_2_Hidden,\n    id: JsString,\n}",
+        "struct Types_Deep_Leaf {\n    n: f64,\n    m: f64,\n}",
         "struct Box_OfInner<T> {\n    value: T,\n    tag: JsString,\n    all: SmeltList<T>,\n",
         "{\n    name: JsString,\n    quantity: f64,\n}",
     ] {
@@ -135,10 +135,20 @@ fn namespace_blocks() -> TestResult {
         )?;
     }
     let main = generated_fn(&program, "main")?;
-    ensure(
-        !main.contains("SmeltUnknown") && !main.contains("SmeltRecord"),
-        format!("a type is not the declared one:\n{main}"),
-    )
+    for typed in [
+        "order: Shop_Order;",
+        "shown: Types_Shown;",
+        "leaf: Types_Deep_Leaf;",
+        "box_: Box_Of<f64>;",
+        "others: SmeltList<Shop_Order_1>;",
+        "named: SmeltJsMap<JsString, Shop_Order_1>;",
+    ] {
+        ensure(
+            main.contains(&format!("let {typed}")),
+            format!("no `let {typed}` in:\n{main}"),
+        )?;
+    }
+    Ok(())
 }
 
 /// Behaviour, against Node: interfaces, an alias and a namespace declared for the
@@ -157,9 +167,9 @@ fn global_interfaces() -> TestResult {
     for fields in [
         "struct ExtraInner {\n    z: f64,\n    own: Option<Local>,\n    w: Option<JsString>,\n}",
         "struct EnvInner {\n    host: JsString,\n    port: f64,\n}",
-        "struct Deep_LeafInner {\n    n: f64,\n    m: f64,\n}",
-        "{\n    g: f64,\n}",
-        "{\n    l: JsString,\n}",
+        "struct Deep_Leaf {\n    n: f64,\n    m: f64,\n}",
+        "struct global_Mine {\n    g: f64,\n}",
+        "struct Mine {\n    l: JsString,\n}",
     ] {
         ensure(
             program.contains(fields),

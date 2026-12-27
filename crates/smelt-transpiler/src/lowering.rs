@@ -16,7 +16,7 @@ use std::{
 };
 
 use serde::Serialize;
-use smelt_frontend_ts::ModuleKey;
+use smelt_frontend_ts::{DeclaredTypeName, ModuleKey};
 use smelt_hir::{FileId, ModuleId};
 use smelt_stdlib::DiagnosticCategory;
 
@@ -1022,6 +1022,9 @@ fn manifest_module_identities(
 /// the LAST in dependency order keeps the bare name while earlier ones take a
 /// stable ordinal suffix (`Node_1`, `Node_2`, ...).
 ///
+/// A global type is one declaration, however many modules write a part of it
+/// (`declare global`), and has one spelling.
+///
 /// The result maps EVERY module that declares an ambiguous name, including the
 /// one whose rendering is the bare spelling (which maps the name to itself).
 /// The map is therefore also the answer to "does this module declare this
@@ -1034,20 +1037,33 @@ fn manifest_module_identities(
 /// that and JavaScript answers `Node` for both classes.
 fn manifest_type_renames(
     sources: &[&ManifestSource],
-    declared: &[Vec<String>],
+    declared: &[Vec<DeclaredTypeName>],
 ) -> HashMap<ModuleKey, HashMap<String, String>> {
     let mut totals = HashMap::<&str, usize>::new();
+    let mut globals = HashSet::new();
     for name in declared.iter().flatten() {
-        let total = totals.entry(name.as_str()).or_insert(0);
+        if name.is_global && !globals.insert(name.path.as_str()) {
+            continue;
+        }
+        let total = totals.entry(name.path.as_str()).or_insert(0);
         *total = total.saturating_add(1);
     }
+    let mut global_spellings = HashMap::<&str, String>::new();
     let mut seen = HashMap::<&str, usize>::new();
     let mut renames = HashMap::<ModuleKey, HashMap<String, String>>::new();
     for (source, names) in sources.iter().zip(declared) {
         let mut spellings = HashMap::new();
-        for name in names {
+        for DeclaredTypeName {
+            path: name,
+            is_global,
+        } in names
+        {
             let total = totals.get(name.as_str()).copied().unwrap_or(1);
             if total == 1 {
+                continue;
+            }
+            if *is_global && let Some(rendered) = global_spellings.get(name.as_str()) {
+                spellings.insert(name.clone(), rendered.clone());
                 continue;
             }
             let ordinal = seen.entry(name.as_str()).or_insert(0);
@@ -1066,6 +1082,9 @@ fn manifest_type_renames(
             } else {
                 format!("{name}_{ordinal}")
             };
+            if *is_global {
+                global_spellings.insert(name, rendered.clone());
+            }
             spellings.insert(name.clone(), rendered);
         }
         if !spellings.is_empty() {
@@ -1086,7 +1105,7 @@ fn manifest_type_renames(
 /// Each TypeScript source's top-level type names, in source order: the one
 /// scan both [`manifest_type_renames`] and `HirCtx::top_level_type_names`
 /// are derived from.
-fn manifest_declared_type_names(sources: &[&ManifestSource]) -> Vec<Vec<String>> {
+fn manifest_declared_type_names(sources: &[&ManifestSource]) -> Vec<Vec<DeclaredTypeName>> {
     sources
         .iter()
         .map(|source| {
