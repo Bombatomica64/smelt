@@ -56,7 +56,11 @@ impl FunctionEmitter<'_> {
             self.mark_local_declared(dest);
             return Ok(());
         }
-        let mut call_text = self.call_expr_for_dest(callee, args, local.ty)?;
+        let mut call_text = if self.in_closure {
+            self.closure_call_expr_for_dest(callee, args, local.ty)?
+        } else {
+            self.call_expr_for_dest(callee, args, local.ty)?
+        };
         // A fresh list the frame keeps in a plain `Vec<T>` takes the
         // returned list's elements (`emitter::vec_list_locals`).
         if self.local_is_vec_list(dest) {
@@ -345,7 +349,7 @@ impl FunctionEmitter<'_> {
         let declared_before_arms = self.declared_scope();
         let join = match continuation {
             Continuation::InLoop { .. } => loop_join,
-            Continuation::Block | Continuation::Region { .. } | Continuation::Closure { .. } => {
+            Continuation::Block | Continuation::Region { .. } => {
                 self.throwing_continuation_join(target, handler.catch_block, continuation)
             }
         };
@@ -356,11 +360,6 @@ impl FunctionEmitter<'_> {
                 visited: &fresh_visited,
             },
             Continuation::Region { visited, .. } => Continuation::Region { stop, visited },
-            Continuation::Closure { active, .. } => Continuation::Closure {
-                active,
-                stop: Some(stop),
-                in_loop: true,
-            },
             // The arms end at the join through the pending loop-body join
             // the caller registered (`loop_join_stop_hit`).
             Continuation::InLoop {

@@ -2199,11 +2199,6 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// Closure-body locals bound to a captured callback parameter that the
     /// emitted Rust keeps as a borrowed `Fn` value.
     borrowed_callback_locals: HashSet<LocalId>,
-    /// The `loop`s the closure-body emitter has open on the current path, by
-    /// header block, each with whether a labelled `continue` or `break` named
-    /// it, its exit join (`closure_loop_exit_join`), and whether an exit broke
-    /// to that join. See [`FunctionEmitter::emit_closure_block_inner`].
-    closure_loops: RefCell<Vec<(smelt_mir::BlockId, bool, Option<smelt_mir::BlockId>, bool)>>,
     /// Parameter locals whose emitted Rust binding is already a shared
     /// reference (`name: &T`) rather than an owned `T`.
     ///
@@ -2220,6 +2215,11 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// emitted as an `async` block. A function whose declared result is a
     /// promise inside a promise (Python's coroutines) hands it out instead.
     settles_returns: bool,
+    /// Whether the body written is a closure's, whose `return` names the type it
+    /// answers ([`Self::emit_closure_return_statement`]).
+    in_closure: bool,
+    /// The last `return` of the closure body being written.
+    last_closure_return: RefCell<Option<closures::ClosureReturn>>,
     /// The type ID of the None type.
     none_ty: TypeId,
     /// Synthetic unknown local used when malformed MIR references a missing local.

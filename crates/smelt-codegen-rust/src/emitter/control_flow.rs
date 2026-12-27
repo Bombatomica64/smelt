@@ -39,23 +39,6 @@ pub(super) enum Continuation<'a> {
         /// Blocks already rendered on the current path, to stop unstructured cycles.
         visited: &'a BlockIdSet,
     },
-    /// Emit the successor inside a Rust closure body.
-    ///
-    /// Closure bodies are rendered by their own recursive emitter
-    /// ([`FunctionEmitter::emit_closure_block_inner`]) because a closure block can
-    /// end as a Rust tail expression and its `Return` handling differs. Routing
-    /// the throwing-terminator emitters through this variant lets a closure body
-    /// reuse them verbatim instead of growing a second copy of their coercion
-    /// logic that could drift.
-    Closure {
-        /// Blocks currently on the closure emitter's emission stack.
-        active: &'a [smelt_mir::BlockId],
-        /// Block at which emission stops (the enclosing loop header, if any).
-        stop: Option<smelt_mir::BlockId>,
-        /// Whether emission is inside a generated `loop`, which forces a MIR
-        /// `Return` to render as an explicit `return` rather than a tail value.
-        in_loop: bool,
-    },
     /// Emit the successor as part of a forward region that ends at a join block.
     ///
     /// This is the non-loop sibling of [`Continuation::InLoop`]: an `if`/`else`
@@ -801,26 +784,6 @@ impl FunctionEmitter<'_> {
                     &mut (*visited).clone(),
                 )
             }
-            Continuation::Closure {
-                active,
-                stop,
-                in_loop,
-            } => {
-                // Each arm of the emitted `match` is its own path, so it gets its
-                // own copy of the emission stack for the same reason the loop case
-                // copies its visited set: a block legitimately reached from both
-                // the `Ok` and the `Err` arm is not a recursive cycle, and sharing
-                // one stack would make the second arm emit the closure emitter's
-                // "not structured yet" panic instead of its real continuation.
-                let mut arm_active = active.to_vec();
-                self.emit_closure_block_inner(
-                    self.block(target)?,
-                    out,
-                    &mut arm_active,
-                    *stop,
-                    *in_loop,
-                )
-            }
             Continuation::Region { stop, visited } => {
                 // Reaching the region's join block ends this arm: the join is
                 // emitted once by the caller after the whole region, so the arm
@@ -951,6 +914,11 @@ impl FunctionEmitter<'_> {
     /// A `return`, with the adoption and wrapping the function kind asks of it.
     fn emit_return_terminator(&self, operand: &Operand, out: &mut String) -> Result<(), EmitError> {
         let body_return_ty = self.body_return_ty();
+        if self.in_closure {
+            self.emit_closure_return_statement(operand, out)?;
+            self.flow.record(Flow::Diverges);
+            return Ok(());
+        }
         if let Some((settled, settled_ty)) = self.settled_return(operand, body_return_ty)? {
             self.binding_uses.record_early_return();
             if body_return_ty == self.none_ty {

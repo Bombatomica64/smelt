@@ -30,6 +30,7 @@ mod call_attribution;
 mod callable_interfaces;
 mod captured_variables;
 mod changed_lists;
+mod closure_bodies;
 mod coalesced_fallbacks;
 mod collection_walks;
 mod compared_functions;
