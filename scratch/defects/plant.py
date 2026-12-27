@@ -8,6 +8,9 @@ FZ = 'crates/smelt-mir/src/lower/passes/frozen_writes.rs'
 IN = 'crates/smelt-runtime/src/runtime/integrity.rs'
 FD = 'crates/smelt-frontend-ts/src/lowering/decls/field_definitions.rs'
 CC = 'crates/smelt-frontend-ts/src/lowering/decls/class_construction.rs'
+GD = 'crates/smelt-frontend-ts/src/lowering/global_destructuring.rs'
+OB = 'crates/smelt-frontend-ts/src/lowering/stdlib/objects.rs'
+SV = 'crates/smelt-frontend-ts/src/lowering/stdlib/builtin_static_values.rs'
 DEFECTS = {
  # every view stays a trait object
  'never-closed': (V, '        self.closed.contains(&name)', '        self.closed.contains(&name) && name.0 == u32::MAX'),
@@ -173,9 +176,41 @@ DEFECTS = {
  'fz-union': (R + 'emitter/object_integrity.rs', ') => self.integrity_id_text(&value, *member)?,', ') => RustExpr::path("None"),'),
  # nor has a value of a type parameter
  'fz-parameter-id': (R + 'reference_storage.rs', 'fn smelt_integrity_id(&self) -> Option<usize> {{ Some({}) }}', 'fn smelt_integrity_id(&self) -> Option<usize> {{ let _ = {}; None }}'),
+# --- untyped sides ---
+ # the class value does not say which class it is
+ 'uc-side': (R + 'emitter/construct.rs', 'if views.untyped_sides().contains(&class) {', 'if false && views.untyped_sides().contains(&class) {'),
+ # the conversion does not look for a static side
+ 'uc-origin': (V, 'if views.untyped_sides().contains(&class) {', 'if false && views.untyped_sides().contains(&class) {'),
+ # nor for an instance a view target can take back
+ 'uc-back': (R + 'emitter/coercion/record_adapter.rs', 'if !polymorphic && self.context.structural_views().is_target(*name) {', 'if false && self.context.structural_views().is_target(*name) {'),
+ # a shape that leads to one the class has no view as is not left out
+ 'uc-led': (V, """                if led_to
+                    .iter()
+                    .all(""", """                if led_to
+                    .iter()
+                    .any("""),
+ # a property without a field is not kept
+ 'uc-stray': (S.replace('/records.rs', '.rs'), 'let mut found = views.untyped_sides().clone();', 'let mut found = HashSet::new();'),
+ # a shadowed global is taken for the global
+ 'uc-shadow': (GD, '.symbol_id().is_none()', '.symbol_id().is_none() || true'),
+ # a default is lost
+ 'uc-default': (GD, 'let value = default.map_or_else(&read, |default| {', 'let value = default.filter(|_| false).map_or_else(&read, |default| {'),
+ # what the pattern still binds is lost
+ 'uc-rest': (GD, 'if !pattern.properties.is_empty() {', 'if false {'),
+ # parseInt as a value ignores its radix
+ 'uc-radix': (SV, 'ExprKind::ParseIntRadix { operand, radix }', '{ let _ = radix; ExprKind::ParseIntRadix { operand, radix: fallback } }'),
+ # a number is no property name
+ 'uc-number': (OB, 'if !is_named_key && matches!(self.ctx.krate.types.get(key_ty), Some(Type::String)) {', 'if false && matches!(self.ctx.krate.types.get(key_ty), Some(Type::String)) {'),
+ # the elements of a typed array are no properties
+ 'uc-own': (OB, '|| self.is_typed_array_type(dict_shape_ty)', '|| false'),
+ 'uc-in': ('crates/smelt-frontend-ts/src/lowering/expr/operators.rs', 'self.is_typed_array_type(receiver_ty) && name', 'false && name'),
+ # nor are the members it inherits
+ 'uc-members': ('crates/smelt-stdlib/src/classes.rs', 'StdlibClass::TypedArray => &[TYPED_ARRAY_MEMBERS],', ''),
+ # a comparator of one item gets the second
+ 'uc-item': (R + 'emitter/list_mutation.rs', '.zip(["smelt_left", "smelt_right"])', '.zip(["smelt_right", "smelt_left"])'),
 }
 path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
-# frozen writes 5
+# untyped sides 1
