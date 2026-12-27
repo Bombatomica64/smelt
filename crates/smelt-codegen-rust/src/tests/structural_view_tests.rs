@@ -632,12 +632,12 @@ fn a_union_field_is_stored_in_the_generic_enum() {
 
 /// No instance holds a bare function, which has none of the conversions a type
 /// argument needs (`crate::function_arguments`): the record is the instance at
-/// `unknown`, where the union dissolves. What the program prints is the parity
-/// fixture `function_type_argument_objects`.
+/// `unknown`, and its union the generic enum at `unknown`. What the program
+/// prints is the parity fixture `function_type_argument_unions`.
 #[test]
 fn a_union_field_at_a_function_is_the_instance_at_unknown() {
     let (source, read) = union_field("T | string", "() => number", "");
-    assert!(source.contains("held: SmeltUnknown,"), "{source}");
+    assert!(source.contains("held: SmeltUnion"), "{source}");
     assert!(read.contains("c: Cell<SmeltUnknown>"), "{read}");
 }
 
