@@ -86,9 +86,13 @@ DEFECTS = {
  # what the class value holds fits every type
  'side-fits': (V, 'Some(member) if member.fits(mir, field.ty) =>', 'Some(member) if member.fits(mir, field.ty) || true =>'),
  # a getter of the class is read as it is stored
- 'side-getter': ('crates/smelt-runtime/src/runtime/stray.rs', 'match smelt_get_object_field(held, key) {', 'match held.get(key).unwrap_or(SmeltUnknown::Undefined) {'),
+ 'side-getter': ('crates/smelt-runtime/src/runtime/stray.rs', 'match smelt_get_unknown_field(class, key) {', 'match held.get(key).unwrap_or(SmeltUnknown::Undefined) {'),
  # a setter of the class does not run
  'side-setter': ('crates/smelt-runtime/src/runtime/stray.rs', 'smelt_object_put(held, key, value)', '{ held.insert(key, value); }'),
+ # a plain write reads the property first
+ 'side-plain': (V, 'if accessors.assigned && same_name.is_none() {', 'if accessors.assigned && same_name.is_none() && accessors.set.is_empty() {'),
+ # a class as an object has no accessors in the guards
+ 'side-mir': ('crates/smelt-mir/src/getters.rs', 'side.getters.extend(named(property));', ''),
  # two views of a class with one property at types that do not fit
  'side-stands': (V, 'found.iter().filter(|view| stands(view)).copied().collect()', 'found.iter().filter(|view| stands(view) || true).copied().collect()'),
  # a static takes a value it cannot be
@@ -106,4 +110,4 @@ path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
-# static side 2
+# static side 3
