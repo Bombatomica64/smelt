@@ -113,6 +113,6 @@ try:
     checked(first, lambda p: p.weight < 0)
 except LookupError as error:
     print(type(error).__name__, error)
-print(largest([first, Parcel(3, 99)], lambda p: p.weight), largest(["aa", "b"], len), largest([], len))
+print(largest([first, Parcel(3, 99)], lambda p: p.weight), largest(["aa", "b"], len), largest(none, lambda t: t.seat))
 wild: Any = {"id": 7}
-print(same(wild) is wild, twice(wild, same)["id"], len(limited(1)(wild)), evens([wild])[0] is wild)
+print(same(wild) is wild, twice(wild, same) is wild, len(limited(1)(wild)), evens([wild])[0] is wild)

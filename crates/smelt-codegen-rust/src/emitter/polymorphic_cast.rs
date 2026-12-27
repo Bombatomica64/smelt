@@ -478,7 +478,7 @@ impl FunctionEmitter<'_> {
                             .iter()
                             .map(|param| types.substitution.get(&param.name).copied())
                             .collect();
-                        self.absence_turbofish(target, &given)?
+                        self.absence_turbofish(target, &given, target.params.len())?
                     }
                     None => String::new(),
                 };

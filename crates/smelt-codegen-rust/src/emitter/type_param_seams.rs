@@ -1189,6 +1189,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
             | StaticArgumentKind::BorrowedCallback { .. }
             | StaticArgumentKind::MemberCallback { .. }
             | StaticArgumentKind::OwnedGenericCallback { .. }
+            | StaticArgumentKind::HeldCallbacks { .. }
             | StaticArgumentKind::MonomorphizingPassthrough { .. }
             | StaticArgumentKind::ClassCallback { .. }
             | StaticArgumentKind::AsIs => false,

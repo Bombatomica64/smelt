@@ -146,15 +146,20 @@ function flatMapImplementation<T, U>(data: readonly T[], mapper: (item: T) => U 
 }
 console.log(dropWhile([1, 2, 3], (item) => item < 2).length);
 "))?;
-    for name in ["drop_while_overload_0", "drop_while_overload_1"] {
+    // Corrected expectation. Old requirement: `allPass` has no typed body, since a callback in a
+    // list erased its `T`. New requirement: a list holds each callback typed, so either form does.
+    for name in [
+        "drop_while_overload_0",
+        "drop_while_overload_1",
+        "all_pass_overload_0",
+        "all_pass_overload_1",
+    ] {
         let kept = function_named(&ctx, name).ok_or_else(|| format!("no body `{name}`"))?;
         ensure_eq!(kept.type_params.len(), 1);
     }
     ensure!(function_named(&ctx, "take_last_overload_0").is_some());
     for name in [
         "take_last_overload_1",
-        "all_pass_overload_0",
-        "all_pass_overload_1",
         "flat_map_overload_0",
         "flat_map_overload_1",
     ] {

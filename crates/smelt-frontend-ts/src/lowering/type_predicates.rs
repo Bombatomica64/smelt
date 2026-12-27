@@ -551,7 +551,9 @@ impl ModuleBuilder<'_> {
     /// K) => V)` for `Function`, `Promise<Order>` for `Promise<any>`).
     ///
     /// `None` when an arm may or may not be a `target`: an object can hold more
-    /// than its type declares.
+    /// than its type declares. A type parameter may be a function too, but says
+    /// nothing of how it is called: beside the one arm that does (`T | ((at:
+    /// number) => T)`), a call is a call of that arm.
     fn predicate_true_branch_type(
         &mut self,
         name: &str,
@@ -571,9 +573,14 @@ impl ModuleBuilder<'_> {
             Type::Union(arms) => arms.clone(),
             _ => vec![ty],
         };
+        let is_callable = |arm: &&TypeId| matches!(types.get(**arm), Some(Type::Function(_)));
+        let says_how_to_call = is_function && arms.iter().filter(is_callable).count() == 1;
         let mut kept = Vec::new();
         for arm in arms {
             let kind = types.get(arm)?;
+            if says_how_to_call && matches!(kind, Type::TypeParam { .. }) {
+                continue;
+            }
             if !has_known_kind(kind) {
                 return None;
             }

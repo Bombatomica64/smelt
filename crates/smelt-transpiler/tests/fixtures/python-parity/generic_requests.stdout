@@ -7,4 +7,4 @@ True a ['a'] ['even 0', 'odd 1', 'even 2', 'odd 3', 'even 0', 'odd 1', 'even 0',
 True a 4
 LookupError refused
 Parcel(id=3, weight=99) aa None
-True 7 1 True
+True True 1 True

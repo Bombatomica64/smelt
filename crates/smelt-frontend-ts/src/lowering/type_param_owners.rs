@@ -22,11 +22,15 @@
 //! same-named parameter of the item around it (`function f<T>() { const g =
 //! <T>(x: T) => x }`).
 //!
+//! Rust has one more rule: a method may not name a parameter as its class does
+//! (`class Shelf<T> { swapped<T>(item: T) .. }`), so the inner one is written
+//! under a free name.
+//!
 //! The scan is purely syntactic and runs once per parse, before any type
 //! parameter is interned; both the predeclaration pass and the body pass key
 //! the same declaration to the same owner.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use oxc::ast::ast::{
     ArrowFunctionExpression, Class, Function, FunctionType, MethodDefinition, MethodDefinitionKind,
@@ -37,9 +41,18 @@ use oxc::ast::ast::{
 use oxc::ast_visit::{Visit, walk};
 use oxc::semantic::ScopeFlags;
 
-/// Map every type parameter's span start to the owner path of the item that
-/// declares it (see the module docs).
-pub(super) fn type_param_owners(program: &Program<'_>) -> HashMap<u32, String> {
+/// Which type parameter a declaration makes, and how Rust spells it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct TypeParamOwner {
+    /// The owner path of the item that declares it.
+    pub(super) path: String,
+    /// The name it is written under, where its own is taken.
+    pub(super) written: Option<String>,
+}
+
+/// Map every type parameter's span start to the item that declares it (see the
+/// module docs).
+pub(super) fn type_param_owners(program: &Program<'_>) -> HashMap<u32, TypeParamOwner> {
     let mut collector = OwnerCollector::default();
     collector.visit_program(program);
     collector.owners
@@ -53,8 +66,12 @@ struct OwnerCollector {
     /// A segment chosen by the parent for the next owner node it visits
     /// (a class method's or interface member's name), consumed by that node.
     named_next: Option<String>,
-    /// Type-parameter span start -> owner path.
-    owners: HashMap<u32, String>,
+    /// Type-parameter span start -> owner.
+    owners: HashMap<u32, TypeParamOwner>,
+    /// The type parameters of the class or interface around the current item.
+    class_params: HashSet<String>,
+    /// Where the list that declares them starts.
+    class_list: Option<u32>,
 }
 
 impl OwnerCollector {
@@ -65,6 +82,22 @@ impl OwnerCollector {
         self.path.pop();
     }
 
+    /// Run `walk` over the members of a class or interface that declares
+    /// `params`.
+    fn within_class(
+        &mut self,
+        segment: String,
+        params: Option<&TSTypeParameterDeclaration<'_>>,
+        walk: impl FnOnce(&mut Self),
+    ) {
+        let own = names_of(params);
+        let around = std::mem::replace(&mut self.class_params, own);
+        let around_at = std::mem::replace(&mut self.class_list, params.map(|list| list.span.start));
+        self.within(segment, walk);
+        self.class_params = around;
+        self.class_list = around_at;
+    }
+
     /// The segment of an owner node: the name its parent chose, else `@offset`.
     fn segment_or_offset(&mut self, start: u32) -> String {
         self.named_next
@@ -73,11 +106,32 @@ impl OwnerCollector {
     }
 }
 
+/// The names `params` declares.
+fn names_of(params: Option<&TSTypeParameterDeclaration<'_>>) -> HashSet<String> {
+    params
+        .into_iter()
+        .flat_map(|list| &list.params)
+        .map(|param| param.name.name.to_string())
+        .collect()
+}
+
 impl<'a> Visit<'a> for OwnerCollector {
     fn visit_ts_type_parameter_declaration(&mut self, it: &TSTypeParameterDeclaration<'a>) {
-        let owner = self.path.join(".");
+        let path = self.path.join(".");
+        let mut taken = names_of(Some(it));
+        let is_the_class_list = self.class_list == Some(it.span.start);
         for param in &it.params {
-            self.owners.insert(param.span.start, owner.clone());
+            let name = param.name.name.as_str();
+            let written = (!is_the_class_list && self.class_params.contains(name)).then(|| {
+                let free = (2_u32..)
+                    .map(|number| format!("{name}{number}"))
+                    .find(|free| !taken.contains(free) && !self.class_params.contains(free));
+                free.unwrap_or_else(|| name.to_owned())
+            });
+            taken.extend(written.clone());
+            let path = path.clone();
+            self.owners
+                .insert(param.span.start, TypeParamOwner { path, written });
         }
         walk::walk_ts_type_parameter_declaration(self, it);
     }
@@ -112,7 +166,9 @@ impl<'a> Visit<'a> for OwnerCollector {
             (Some(id), true) => id.name.to_string(),
             _ => format!("@{}", it.span.start),
         };
-        self.within(segment, |this| walk::walk_class(this, it));
+        self.within_class(segment, it.type_parameters.as_deref(), |this| {
+            walk::walk_class(this, it);
+        });
     }
 
     fn visit_method_definition(&mut self, it: &MethodDefinition<'a>) {
@@ -145,7 +201,7 @@ impl<'a> Visit<'a> for OwnerCollector {
     fn visit_ts_interface_declaration(&mut self, it: &TSInterfaceDeclaration<'a>) {
         self.named_next = None;
         let segment = it.id.name.to_string();
-        self.within(segment, |this| {
+        self.within_class(segment, it.type_parameters.as_deref(), |this| {
             walk::walk_ts_interface_declaration(this, it);
         });
     }
@@ -222,7 +278,7 @@ impl<'a> Visit<'a> for OwnerCollector {
 
 #[cfg(test)]
 mod tests {
-    use super::type_param_owners;
+    use super::{TypeParamOwner, type_param_owners};
     use oxc::allocator::Allocator;
     use oxc::parser::Parser;
     use oxc::span::SourceType;
@@ -235,10 +291,10 @@ mod tests {
         let mut found = type_param_owners(&parsed.program)
             .into_iter()
             .collect::<Vec<_>>();
-        found.sort();
+        found.sort_by_key(|(start, _)| *start);
         found
             .into_iter()
-            .map(|(start, owner)| {
+            .map(|(start, TypeParamOwner { path: owner, .. })| {
                 let name = usize::try_from(start)
                     .ok()
                     .and_then(|start| source.get(start..))
@@ -249,6 +305,27 @@ mod tests {
                 (name, owner)
             })
             .collect()
+    }
+
+    /// A method's parameter named as its class's is written under a free name;
+    /// a function in a function may repeat the name.
+    #[test]
+    fn a_method_does_not_repeat_the_name_of_its_class() {
+        let source = "class Shelf<T, T2> { swap<T>(a: T): T { return a } keep<U>(a: U): void {} }\n\
+                      interface Rack<T> { swap<T>(a: T): T }\n\
+                      function outer<T>(a: T) { const g = <T>(x: T) => x; }";
+        let allocator = Allocator::default();
+        let parsed = Parser::new(&allocator, source, SourceType::ts()).parse();
+        let mut found: Vec<_> = type_param_owners(&parsed.program).into_iter().collect();
+        found.sort_by_key(|(start, _)| *start);
+        let written: Vec<_> = found
+            .iter()
+            .map(|(_, owner)| owner.written.as_deref())
+            .collect();
+        assert_eq!(
+            written,
+            [None, None, Some("T3"), None, None, Some("T2"), None, None]
+        );
     }
 
     /// Overload signatures of one function share the function as owner, while

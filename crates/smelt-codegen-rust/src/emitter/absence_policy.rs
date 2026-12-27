@@ -579,18 +579,22 @@ impl FunctionEmitter<'_> {
             .collect()
     }
 
-    /// The type arguments a method call spells to hand on its policies, or `""`
-    /// when the method entered declares none.
+    /// The type arguments a method call with `supplied` arguments, its receiver
+    /// counted, spells: to hand on its policies, and to name what only an
+    /// argument it leaves out mentions. `""` when there is neither.
     pub(super) fn absence_turbofish(
         &self,
         entered: &MirFunction,
         given: &[Option<TypeId>],
+        supplied: usize,
     ) -> Result<String, EmitError> {
         let absences = self.absence_arguments(entered, given)?;
-        if absences.is_empty() {
+        let named = self.params_named_at(entered, supplied)?;
+        let liftable = self.context.lifted_type_params(entered.id);
+        if absences.is_empty() && !named.iter().any(|name| liftable.contains(name)) {
             return Ok(String::new());
         }
-        self.turbofish(entered, given, absences)
+        self.turbofish(entered, &named, given, absences)
     }
 
     /// The policy that reads a `ty` as its source type says. A type no runtime

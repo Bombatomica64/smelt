@@ -439,7 +439,7 @@ impl FunctionEmitter<'_> {
             params: &written.params,
             held: coercion::Held::Written,
         })?;
-        let turbofish = self.absence_turbofish(function, &[])?;
+        let turbofish = self.absence_turbofish(function, &[], function.params.len())?;
         let call = RustExpr::chain(format!("smelt_receiver.{method_name}{turbofish}({args})"));
         // Rule (as `class_proto::erased_callable_adapter`): an async method's
         // MIR return is what its promise settles with, while the Rust method

@@ -2205,7 +2205,8 @@ impl ModuleBuilder<'_> {
     /// declaration: `return lazyEmpty` in a function returning
     /// `LazyEvaluator<S>` is `lazyEmpty` at `S`. A parameter nothing states
     /// stays the declaration's own, and so does the whole signature when one
-    /// is open: half an instance is the type of no use.
+    /// is open (half an instance is the type of no use) or when the function
+    /// may answer an element that is not there.
     fn function_at(
         &mut self,
         mut function: smelt_hir::Function,
@@ -2224,6 +2225,9 @@ impl ModuleBuilder<'_> {
         let Some(stated) = stated.filter(|stated| !stated.is_empty()) else {
             return function;
         };
+        if self.may_answer_missing_element(&function) {
+            return function;
+        }
         for param in &mut function.params {
             param.ty = self.substitute_type_params(param.ty, &stated);
         }

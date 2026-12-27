@@ -54,6 +54,7 @@ mod function_lengths;
 mod function_unions;
 mod generic_container_operations;
 mod generic_field_writes;
+mod generic_instances;
 mod generic_members;
 mod generic_union_arguments;
 mod generic_union_containers;

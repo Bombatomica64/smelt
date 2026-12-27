@@ -1480,16 +1480,16 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether every callback in a parameter of type `ty` that spells the type
-    /// parameter `name` is stored typed: it is the parameter itself, or what an
-    /// absence, a list or a union holds
-    /// (`smelt_codegen_rust::generic_lifting`'s `stored_callback_is_liftable`).
+    /// parameter `name` is stored typed whatever the body does: it is the
+    /// parameter itself, or what an absence or a list holds. One beside other
+    /// arms (`T | ((at: number) => T)`) is told from them by a test in the
+    /// body, which often reads the erased value.
     fn stores_its_callbacks(&self, ty: TypeId, name: Symbol) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(Type::Function(_)) | None => true,
             Some(Type::Optional(held, _) | Type::List(held)) => {
                 self.stores_its_callbacks(*held, name)
             }
-            Some(Type::Union(arms)) => arms.iter().all(|arm| self.stores_its_callbacks(*arm, name)),
             Some(_) => !self.type_param_below(ty, name, |part| matches!(part, Type::Function(_))),
         }
     }
@@ -1506,11 +1506,6 @@ impl ModuleBuilder<'_> {
             Some(Type::Function(callback)) => callback,
             Some(Type::Optional(held, _) | Type::List(held)) => {
                 return self.type_param_inferable_from_callback(*held, name);
-            }
-            Some(Type::Union(arms)) => {
-                return arms
-                    .iter()
-                    .any(|arm| self.type_param_inferable_from_callback(*arm, name));
             }
             _ => return false,
         };

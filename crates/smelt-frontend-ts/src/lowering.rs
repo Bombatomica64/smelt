@@ -27,6 +27,7 @@ mod literal_record_uses;
     reason = "the crate's context holds it; `pub` here would be an unreachable_pub"
 )]
 pub(crate) use literal_record_uses::ExportedLiterals;
+mod missing_reads;
 mod module_vars;
 mod namespace_value;
 mod narrowing;
@@ -1735,7 +1736,7 @@ struct ModuleBuilder<'ctx> {
     /// Owner path of every type parameter in this module, keyed by the
     /// parameter's span start (see `type_param_owners`): a type parameter's
     /// identity is its declaring item, not its declaration site.
-    type_param_owners: HashMap<u32, String>,
+    type_param_owners: HashMap<u32, type_param_owners::TypeParamOwner>,
     /// The type a TYPE ASSERTION gives the call it wraps
     /// (`differenceBy(..) as T[]`), keyed by the call's span so only THAT
     /// call (not one nested in its callee or arguments) reads it. A callee

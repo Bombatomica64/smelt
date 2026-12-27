@@ -1,0 +1,181 @@
+//! The instances of generic declarations: one answer for the same declaration
+//! at the same types, however a call reaches it.
+
+use std::collections::BTreeSet;
+
+use crate::common::{TestResult, ensure, ensure_eq};
+use crate::verified_program;
+
+/// What every type parameter of these fixtures is bounded by.
+const BOUNDS: &str = ": Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
+
+/// The signatures of the functions of `program`, without the numbers that tell
+/// apart unions and functions of one name, and without [`BOUNDS`].
+fn signatures(program: &str) -> BTreeSet<String> {
+    program
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("pub(crate) fn "))
+        .filter_map(|line| {
+            let name = line
+                .find(['<', '('])
+                .and_then(|end| line.split_at_checked(end));
+            let (name, rest) = name?;
+            let rest = rest.trim_end_matches([' ', '{']).replace(BOUNDS, "");
+            let mut parts = rest.split("SmeltUnion");
+            let first = parts.next()?.to_owned();
+            let unnumbered = parts.fold(first, |text, part| {
+                let part = part.trim_start_matches(|digit: char| digit.is_ascii_digit());
+                format!("{text}SmeltUnion{part}")
+            });
+            let name = name.trim_end_matches(|end: char| end.is_ascii_digit() || end == '_');
+            Some(format!("{name}{unnumbered}"))
+        })
+        .collect()
+}
+
+/// Checks that `program` declares each of `expected`.
+fn ensure_declared(program: &str, expected: &[&str]) -> TestResult {
+    let found = signatures(program);
+    for signature in expected {
+        ensure(
+            found.contains(*signature),
+            format!("no `{signature}` in {found:#?}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Rule: a generic whose own form does not have the types it states has an
+/// instance per type its callers ask for, wherever they ask from: a direct
+/// call, another generic, an overload, a member, a returned function.
+///
+/// Behaviour, against Node: records keep their identity and take writes,
+/// shadowed type parameters stay apart, recursion that asks for ever larger
+/// types ends, a class method may name its type parameter as its class does.
+/// Type preservation: the instances below spell the type they were asked at.
+#[test]
+fn an_instance_has_the_types_its_callers_ask_for() -> TestResult {
+    let program = verified_program(
+        "generic_instances",
+        &[
+            "apply_tuple.ts",
+            "blended.ts",
+            "erased_into_union.ts",
+            "evaluators.ts",
+            "filled.ts",
+            "foreign.ts",
+            "forwarded.ts",
+            "gates.ts",
+            "grouped.ts",
+            "growing.ts",
+            "grows_shape.ts",
+            "joined.ts",
+            "named.ts",
+            "pairs.ts",
+            "recview.ts",
+            "rest_shapes.ts",
+            "settings.ts",
+            "shadowed.ts",
+            "shapes.ts",
+            "unions.ts",
+            "value_at.ts",
+            "value_ident.ts",
+        ],
+    )?;
+    ensure_declared(
+        &program,
+        &[
+            "apply_all<A, R>(f: ::std::rc::Rc<dyn Fn(A) -> R>) -> ::std::rc::Rc<dyn Fn(A) -> R>",
+            "either<T>(a: T, b: T) -> T",
+            "steps_at(from: f64, to: Option<f64>, value: Option<SmeltUnion>, by: Option<f64>) -> SmeltGenerator<f64, (), SmeltUnknown>",
+            "steps_at(from: f64, to: Option<f64>, value: SmeltUnion, by: Option<f64>) -> SmeltGenerator<JsString, (), SmeltUnknown>",
+            "swap<A, B>(a: A, b: B, n: f64) -> JsString",
+        ],
+    )
+}
+
+/// Rule: what one call passes erases that call, not the function. A callback
+/// may be left out, held in a list or in an arm of a union, and the callers
+/// that know its type keep it.
+///
+/// Behaviour, against Node: typed and `any` callers of one function side by
+/// side. Before, one `any` argument erased the function for every caller, and a
+/// class method whose optional callback takes the class's `T` did not compile.
+#[test]
+fn a_dynamic_caller_erases_its_own_call_only() -> TestResult {
+    let program = verified_program(
+        "generic_callers",
+        &[
+            "bounded_mixed.ts",
+            "dates.ts",
+            "given_callbacks.ts",
+            "held_methods.ts",
+            "left_out.ts",
+            "mixed_callers.ts",
+            "overloaded.ts",
+        ],
+    )?;
+    ensure_declared(
+        &program,
+        &[
+            "largest<T>(items: SmeltList<T>, measure: Option<::std::rc::Rc<dyn Fn(&T) -> f64>>) -> Option<T>",
+            "relay<T>(items: SmeltList<T>, measure: Option<::std::rc::Rc<dyn Fn(&T) -> f64>>) -> Option<T>",
+            "passes<T>(value: T, mut tests: SmeltList<::std::rc::Rc<dyn Fn(&T) -> bool>>) -> bool",
+            "through<V>(shelf: Shelf<V>, read: Option<::std::rc::Rc<dyn Fn(&V) -> JsString>>) -> JsString",
+        ],
+    )
+}
+
+/// Rule: a container narrowed out of a union that may be absent is read as the
+/// arm it is.
+///
+/// Behaviour, against Node: the arm there, the other arm and the absent value
+/// at every read. Main refused two of these programs.
+#[test]
+fn an_arm_beside_an_absence_is_read_as_itself() -> TestResult {
+    verified_program("absent_arms", &["narrowed.ts", "narrowed_plain.ts"]).map(drop)
+}
+
+/// Rule: a function whose body is tried at a type and does not settle there
+/// leaves nothing of the attempt behind.
+///
+/// Behaviour, against Node: results, exceptions and promises of the wrapped
+/// function, called directly and inside other generics.
+#[test]
+fn an_attempt_that_does_not_settle_leaves_nothing() -> TestResult {
+    let program = verified_program("attempted_calls", &[])?;
+    ensure_declared(
+        &program,
+        &[
+            "attempted_at(work: ::std::rc::Rc<dyn Fn(Parcel) -> f64>) -> ::std::rc::Rc<dyn Fn(Parcel) -> SmeltUnknown>",
+        ],
+    )?;
+    verified_program("attempted_in_generics", &[]).map(drop)
+}
+
+/// Rule: the instances of a program do not depend on the order in which its
+/// modules are lowered.
+///
+/// Behaviour, against Node: the two programs differ in the order of their
+/// imports and print the same. Type preservation: they have the same
+/// signatures.
+#[test]
+fn the_order_of_modules_changes_no_instance() -> TestResult {
+    let modules = ["depot.ts", "loose.ts", "relay.ts", "typed.ts"];
+    let program = verified_program("request_order", &modules)?;
+    let reversed = verified_program("request_order_reversed", &modules)?;
+    ensure_declared(
+        &program,
+        &[
+            "kept<T>(item: T) -> T",
+            "limited<V>(count: f64) -> ::std::rc::Rc<dyn Fn(&V) -> Step<V>>",
+            "repeated_at(count: f64, item: SmeltUnion) -> SmeltList<f64>",
+            "two_of<W>(item: W) -> SmeltList<W>",
+        ],
+    )?;
+    ensure_eq(
+        &signatures(&reversed),
+        &signatures(&program),
+        "the order of the modules changes the signatures",
+    )
+}

@@ -132,9 +132,21 @@ impl NestedGenerics<'_> {
             return None;
         }
         let annotations = signature().chain(captured.iter().filter_map(|param| param.annotation.as_deref())).collect::<Vec<_>>();
+        let own_params = inner.type_params.iter().flat_map(|own| own.iter()).map(|own| own.name().as_str()).collect::<HashSet<_>>();
+        let of_captured = captured.iter().filter_map(|param| param.annotation.as_deref()).collect::<Vec<_>>();
         let mut params = Vec::new();
-        for param in &self.around {
+        for (depth, param) in self.around.iter().enumerate() {
             let param_name = param.name().as_str();
+            // A name means the innermost parameter that has it.
+            if self.around.iter().skip(depth.saturating_add(1)).any(|closer| closer.name().as_str() == param_name) {
+                continue;
+            }
+            if own_params.contains(param_name) {
+                if of_captured.iter().any(|annotation| mentions_one_of(annotation, [param_name])) {
+                    return None;
+                }
+                continue;
+            }
             if annotations.iter().any(|annotation| mentions_one_of(annotation, [param_name])) {
                 params.push(param.clone());
             } else if ruff_python_ast::helpers::any_over_body(&inner.body, |expr| matches!(expr, Expr::Name(read) if read.id.as_str() == param_name)) {

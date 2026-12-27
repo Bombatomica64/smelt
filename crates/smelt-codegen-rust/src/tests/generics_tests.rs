@@ -1444,7 +1444,8 @@ export function keep<T>(x: T, cb: (v: T) => boolean): (v: T) => boolean {
 fn callbacks_in_a_list_keep_the_type_param() {
     // Corrected expectation. Old requirement: a callback in a list erases `T`, since no adapter
     // walked into the list. New requirement: a list holds each callback as its `Rc`, and a call
-    // hands each over as the callee declares it. One in a record still erases `T`.
+    // hands each over as the callee declares it. One in a record keeps it too, as the record is
+    // generic itself.
     let source = source_for(
         r"
 export function pick<T>(xs: T[], cbs: ((v: T) => boolean)[]): T[] {
@@ -1464,7 +1465,7 @@ export function small(xs: number[]): number[] {
         r"fn pick<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(xs: SmeltList<T>, cbs: SmeltList<::std::rc::Rc<dyn Fn(&T) -> bool>>) -> SmeltList<T>"
     );
     let named = rust_items(&source, &["sig named"]);
-    assert!(named.contains("xs: SmeltList<SmeltUnknown>"), "{named}");
+    assert!(named.contains("xs: SmeltList<T>, by: "), "{named}");
     let small = rust_fn(&source, "small");
     assert!(small.contains("smelt_slot_adapted"), "{small}");
 }

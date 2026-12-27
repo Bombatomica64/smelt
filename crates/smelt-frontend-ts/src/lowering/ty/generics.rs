@@ -236,7 +236,7 @@ impl ModuleBuilder<'_> {
     /// the file and the owning item's path (`type_param_owners`): the overload
     /// signatures of one function, or of one method, share their parameters as
     /// TypeScript does, and every other item's parameters are distinct. The
-    /// rendering stays the source spelling.
+    /// rendering stays the source spelling, unless Rust forbids it.
     pub(in crate::lowering) fn intern_declared_type_param(
         &mut self,
         param: &oxc::ast::ast::TSTypeParameter<'_>,
@@ -245,13 +245,15 @@ impl ModuleBuilder<'_> {
         // Every declaration of a parsed module is in the owner map; a miss (a
         // builder that never scanned its program) keys by the declaration
         // site, which is still never shared with another item.
-        let owner = self
-            .type_param_owners
-            .get(&param.span.start)
-            .cloned()
-            .unwrap_or_else(|| format!("@{}", param.span.start));
+        let known = self.type_param_owners.get(&param.span.start);
+        let owner = known.map_or_else(
+            || format!("@{}", param.span.start),
+            |owner| owner.path.clone(),
+        );
+        let written = known.and_then(|owner| owner.written.as_deref());
         let key = format!("{spelling}\u{1f}tp{}:{owner}", self.file_id.0);
-        let name = self.ctx.krate.symbols.intern_rendered(&key, spelling);
+        let symbols = &mut self.ctx.krate.symbols;
+        let name = symbols.intern_rendered(&key, written.unwrap_or(spelling));
         self.ctx.krate.names.record(name, spelling);
         name
     }
