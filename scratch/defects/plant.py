@@ -225,26 +225,31 @@ DEFECTS = {
  'dv-copy': (LV, 'if shared.is_empty() {\n        return false;', 'if true {\n        return false;'),
  # a conversion that throws leaves what it linked
  'dv-undo': (EM, 'if ::std::thread::panicking() { links', 'if false { links'),
- # the value of another type is kept beside the dictionary
- 'dv-keep': (LR, '::std::rc::Rc::strong_count(&self.record.store) > 1, |source|', 'false, |source|'),
- # and refused where no typed code has the object
- 'dv-alone': (LR, '::std::rc::Rc::strong_count(&self.record.store) > 1, |source|', 'true, |source|'),
- # a try right around the write does not see it
- 'dv-try': (R + 'emitter/control_flow/assign.rs', 'match value.filter(|_| refuses)', 'match value.filter(|_| refuses && false)'),
- # nor through an untyped record
- 'dv-record': ('crates/smelt-mir/src/lower/passes/erased_reads.rs', '        self.typed_dictionaries\n            && self.locals', '        false && self.typed_dictionaries\n            && self.locals'),
- # what untyped code added is not there for typed code
- 'dv-mixed': (LR, 'if !mixed || object', 'if true || !mixed || object'),
  # an object with a value of another type is the dictionary all the same
  'dv-other': (EM, 'held.iter().any(|linked| *linked != Some(true))) {', 'false) {'),
- # an object that others hold is taken for a fresh one
- 'dv-fresh': (EM, 'if ::std::rc::Rc::strong_count(&self.store) == 1 { return dictionary; }', 'if ::std::rc::Rc::strong_count(&self.store) >= 1 { return dictionary; }'),
  # a class inside a value has JSON text
  'cv-json': ('crates/smelt-runtime/src/runtime/json_serde.rs', 'if object.contains_key("__smelt_call")) { return SmeltUnknown::Undefined; }', 'if false && object.contains_key("__smelt_call")) { return SmeltUnknown::Undefined; }'),
  # JSON.stringify of an interface is always text
  'cv-text': ('crates/smelt-frontend-ts/src/lowering/stdlib/json.rs', '_ => self.may_be_a_class(ty),', '_ => false,'),
  # a typed program prints a class as an object
  'cv-typed': (D, 'if logs_a_class_seen_as_an_object(mir, &views) {', 'if false && logs_a_class_seen_as_an_object(mir, &views) {'),
+ # an object that others hold is taken for a fresh one
+ 'dv-fresh': (EM, 'if fits && ::std::rc::Rc::strong_count(&self.store) == 1 {', 'if fits {'),
+ # a fresh one keeps no value of another type
+ 'oc-fits': (EM, 'fits &= smelt_entry_fits', 'let _ = smelt_entry_fits'),
+ # a typed read converts whatever is there
+ 'oc-strict': (EM, 'if !smelt_entry_fits(value, &erase(&typed)) {', 'if false && !smelt_entry_fits(value, &erase(&typed)) {'),
+ # the value is kept beside the dictionary, not in both names
+ 'oc-switch': (LR, '_ if self.smelt_live_source().is_some() => return Err(value),', '_ if true => return Err(value),'),
+ # undefined under a key is a value of another type
+ 'oc-undefined': (EM, 'if matches!(value, SmeltUnknown::Undefined) && object.smelt_field_names().is_empty() {', 'if false {'),
+ # a copy reads each value as its type
+ 'oc-copy': (R + 'emitter/coercion/erase.rs', '        self.context.demand().has(Need::MixedEntries)\n            && matches!', '        false && self.context.demand().has(Need::MixedEntries)\n            && matches!'),
+ 'oc-clone': ('crates/smelt-runtime/src/runtime/structured_clone.rs', 'if let Some(copy) = self.smelt_clone_viewed(memo)? {', 'if false && let Some(copy) = self.smelt_clone_viewed(memo)? {'),
+ # a try right around the read does not see it
+ 'oc-try': ('crates/smelt-mir/src/lower/passes/erased_reads.rs', '(self.getters.are_stored() || self.mixes_entries)', 'self.getters.are_stored()'),
+ # a second typed view prints through its own type
+ 'oc-shown': (LR, 'object.smelt_field_names().is_empty().then(|| SmeltUnknown::Object(SmeltObject::smelt_live_view_of(self.id, object)))', 'None'),
 }
 path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()

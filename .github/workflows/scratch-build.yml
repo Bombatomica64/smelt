@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ref: scratch/dict-views, name: bin-dv9 }
+          - { ref: scratch/dict-views, name: bin-dv10 }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -61,4 +61,4 @@ jobs:
         with:
           node-version: 24
       - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests
-# build 64
+# build 65
