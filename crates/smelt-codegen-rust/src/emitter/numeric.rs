@@ -46,7 +46,10 @@ impl FunctionEmitter<'_> {
     /// Converts an operand for len() to its Rust text representation.
     pub(super) fn len_operand_expr(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
         match operand {
-            Operand::Copy(place) | Operand::Move(place) => self.place_expr(place),
+            Operand::Copy(place) | Operand::Move(place) => match self.borrowed_field_expr(place)? {
+                Some(field) => Ok(field),
+                None => self.place_expr(place),
+            },
             Operand::Const(_) => self.operand_expr(operand),
         }
     }
@@ -211,7 +214,9 @@ impl FunctionEmitter<'_> {
             // nowhere to carry it). Without the `Function` arm an erased callable
             // answered `0`, and es-toolkit `rest(func)` — whose default split point
             // is `func.length - 1` — computed `-1` and reshaped every call wrongly.
-            Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. }) => {
+            Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. } | Type::Class { .. })
+                if self.has_dynamic_shape(len_ty) =>
+            {
                 // The receiver is bound to a reserved name before the match, not
                 // re-spelled inside it: every arm binds `value`, so a receiver
                 // whose own Rust name IS `value` (a source parameter called

@@ -1,0 +1,10 @@
+shop a1 | stock 4 shop b1
+Order Order True True
+s Line(bin=1, parts=[2, 3])
+True stock line shop line shop order stock order other
+Status.OPEN Status.FULL <Status.PAID: 'paid'> <Status.EMPTY: 2> OPEN
+6 10 True False
+1 2 9 8
+shop RefusedError no
+stock RefusedError no
+z

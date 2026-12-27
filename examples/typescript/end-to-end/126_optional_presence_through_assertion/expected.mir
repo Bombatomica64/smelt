@@ -87,7 +87,7 @@ fn new (FuncId(2)) -> Table
     %0.field6 = move %1
     return move %0
 
-fn smelt_global_init__base__0 (FuncId(3)) -> HandlerSet
+fn smelt_global_init__base__2 (FuncId(3)) -> HandlerSet
   locals
     %0 temp: HandlerSet
   bb0:

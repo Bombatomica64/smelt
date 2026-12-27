@@ -58,7 +58,7 @@ fn shared_receivers() -> TestResult {
     ensure(
         !tuples.contains(".pair = ")
             && !tuples.contains(".nested = ")
-            && tuples.contains(": SmeltList<f64> = self.0.borrow().pair.clone();"),
+            && tuples.contains("self.0.borrow().pair.set_index("),
         format!("a written tuple is not the list its field holds:\n{tuples}"),
     )?;
     let count = generated_method(&program, "count")?;

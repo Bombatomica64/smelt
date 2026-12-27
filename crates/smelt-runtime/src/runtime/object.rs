@@ -301,7 +301,7 @@ impl SmeltUnknown {
 fn smelt_take_object_values(object: &SmeltObject) -> Option<Vec<SmeltUnknown>> {
     if ::std::rc::Rc::strong_count(&object.store) != 1 { return None; }
 // @smelt:if reference_origins
-    let mut store = object.store.cell.try_borrow_mut().ok()?;
+    let mut store = object.store.cell/*@if py_wide*/.store/*@end*/.try_borrow_mut().ok()?;
 // @smelt:else
 //=     let mut store = object.store.try_borrow_mut().ok()?;
 // @smelt:end

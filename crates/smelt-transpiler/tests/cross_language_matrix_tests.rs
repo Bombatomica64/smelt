@@ -194,6 +194,12 @@ fn ts_imports_py_classes() -> TestResult {
     verify_case("ts_imports_py_classes")
 }
 
+/// TypeScript imports a Python class that has the name of a type of the program.
+#[test]
+fn ts_imports_py_class_of_its_own_name() -> TestResult {
+    verify_case("ts_imports_py_class_of_its_own_name")
+}
+
 /// TypeScript reads Python module constants.
 #[test]
 fn ts_imports_py_constants() -> TestResult {
@@ -235,6 +241,12 @@ fn py_imports_ts_functions() -> TestResult {
 #[test]
 fn py_imports_ts_classes() -> TestResult {
     verify_case("py_imports_ts_classes")
+}
+
+/// Python imports a TypeScript class and declares another of its name.
+#[test]
+fn py_imports_ts_class_of_its_own_name() -> TestResult {
+    verify_case("py_imports_ts_class_of_its_own_name")
 }
 
 /// Python reads TypeScript `export const`s: numbers, strings and an array.

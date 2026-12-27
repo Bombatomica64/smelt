@@ -363,8 +363,9 @@ fn a_python_operator_keeps_the_values_of_its_language() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// It never becomes a value nobody asked for, and the program is not refused.
 #[test]
-fn a_cast_that_no_rule_covers_is_the_default_of_its_type() {
+fn a_cast_that_no_rule_covers_throws_a_type_error() {
     // Both frontends refuse a source that would need one, so the operand gets a
     // type `Number` does not read after the lowering.
     let program = "export function f(a: string, b: symbol) { return Number(a); }";
@@ -378,7 +379,7 @@ fn a_cast_that_no_rule_covers_is_the_default_of_its_type() {
     let casts_of = |lowered: &Mir| {
         decisions_of(lowered)
             .iter()
-            .any(|decision| decision.contains("Default"))
+            .any(|decision| decision.contains("Unconvertible"))
     };
     assert!(!casts_of(&mir));
     let Some(function) = mir.functions.first_mut() else {
@@ -396,4 +397,17 @@ fn a_cast_that_no_rule_covers_is_the_default_of_its_type() {
         local.ty = *symbol;
     }
     assert!(casts_of(&mir));
+    let Ok(source) = emit_source(&mir) else {
+        panic!("a program with such a cast is emitted: {program}");
+    };
+    assert!(
+        rust_fn(&source, "f").contains(
+            r#"smelt_panic_raise(SmeltPanic { class: "TypeError".to_owned(), message: "Smelt cast: expected number, got symbol".to_owned() })"#
+        ),
+        "{source}"
+    );
+    assert!(
+        source.contains("fn smelt_panic_raise("),
+        "the runtime has it"
+    );
 }

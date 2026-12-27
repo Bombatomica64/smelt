@@ -1,11 +1,11 @@
 interface Point
+interface Named
 interface Spot
 interface Marker
+interface Titled
 interface Reading
 interface Sample
 interface Draft
-interface Named
-interface Titled
 interface Annotated
 
 fn rename (FuncId(0)) -> Named
@@ -361,21 +361,21 @@ fn drop_note (FuncId(11)) -> Bool
     %1 = dict_remove_key move %0, "note"
     return move %1
 
-fn smelt_global_init__kept_named__6 (FuncId(12)) -> Named
+fn smelt_global_init__kept_named__9 (FuncId(12)) -> Named
   locals
     %0 temp: Named
   bb0:
     %0 = {"label": "nobody"}
     return move %0
 
-fn smelt_global_init__kept_spot__7 (FuncId(13)) -> Spot
+fn smelt_global_init__kept_spot__10 (FuncId(13)) -> Spot
   locals
     %0 temp: Spot
   bb0:
     %0 = {"x": 0.0, "label": "nowhere"}
     return move %0
 
-fn smelt_global_init__roster__8 (FuncId(14)) -> List<Named>
+fn smelt_global_init__roster__11 (FuncId(14)) -> List<Named>
   locals
     %0 temp: List<Named>
   bb0:

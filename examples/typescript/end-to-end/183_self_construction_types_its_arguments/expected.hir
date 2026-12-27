@@ -3,14 +3,14 @@ module examples/typescript/end-to-end/183_self_construction_types_its_arguments/
   items
     interface Router<T> fields [Public name: String, Public add: fn(String, String, T) -> None, Public match: fn(String, String) -> List<T>] methods [Public add(method: String, path: String, handler: T) -> None, Public match(method: String, path: String) -> List<T>]
     class ListRouter fields [Public name: String, Public items: List<T>] constructor Some(ItemId(9)) methods [ItemId(7), ItemId(8)] implements [Router<T>]
-    type GetPath = fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String
-    interface Options<E> fields [Public strict?: Optional<Bool>, Public router?: Optional<Router<String>>, Public get_path?: Optional<fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String>] methods []
-    class App fields [Public router: Router<String>, Public get_path: fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String] constructor Some(ItemId(12)) methods [ItemId(13)] implements []
+    type GetPath = fn(String, Optional<SmeltRecord8bd13dccfa873884<E>>) -> String
+    interface Options<E> fields [Public strict?: Optional<Bool>, Public router?: Optional<Router<String>>, Public get_path?: Optional<fn(String, Optional<SmeltRecord8bd13dccfa873884<E>>) -> String>] methods []
+    class App fields [Public router: Router<String>, Public get_path: fn(String, Optional<SmeltRecord8bd13dccfa873884<E>>) -> String] constructor Some(ItemId(12)) methods [ItemId(13)] implements []
   locals
     %0 const a: App<String>
     %1 const b: App<String>
   exprs
-    #0: App<String> = new App<#18 = type 2>()
+    #0: App<String> = new App<#19 = type 2>()
     #1: App<String> = %0
     #2: fn() -> App<String> = #1.clone
     #3: App<String> = %0
@@ -64,38 +64,38 @@ interned types
   t8 = Router<String>
   t9 = GetPath<E>
   t10 = fn() -> App<E>
-  t11 = E
-  t12 = Optional<E>
-  t13 = SmeltRecord9dd8e7fc015cd885<E>
-  t14 = Optional<SmeltRecord9dd8e7fc015cd885<E>>
-  t15 = fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String
-  t16 = E
-  t17 = Bool
-  t18 = Optional<Bool>
-  t19 = Optional<Router<String>>
-  t20 = SmeltRecord9dd8e7fc015cd885<E>
-  t21 = Optional<SmeltRecord9dd8e7fc015cd885<E>>
-  t22 = fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String
-  t23 = Optional<fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String>
-  t24 = T
-  t25 = Options<E>
-  t26 = Options<String>
-  t27 = App<String>
-  t28 = List<T>
-  t29 = fn(String, String, T) -> None
-  t30 = fn(String, String) -> List<T>
+  t11 = T
+  t12 = List<T>
+  t13 = fn(String, String, T) -> None
+  t14 = fn(String, String) -> List<T>
+  t15 = E
+  t16 = Optional<E>
+  t17 = SmeltRecord8bd13dccfa873884<E>
+  t18 = Optional<SmeltRecord8bd13dccfa873884<E>>
+  t19 = fn(String, Optional<SmeltRecord8bd13dccfa873884<E>>) -> String
+  t20 = E
+  t21 = Bool
+  t22 = Optional<Bool>
+  t23 = Optional<Router<String>>
+  t24 = SmeltRecord8bd13dccfa873884<E>
+  t25 = Optional<SmeltRecord8bd13dccfa873884<E>>
+  t26 = fn(String, Optional<SmeltRecord8bd13dccfa873884<E>>) -> String
+  t27 = Optional<fn(String, Optional<SmeltRecord8bd13dccfa873884<E>>) -> String>
+  t28 = Options<E>
+  t29 = Options<String>
+  t30 = App<String>
   t31 = ListRouter<T>
   t32 = Float
   t33 = fn(String, String, T) -> None
   t34 = fn(String, String) -> List<T>
-  t35 = SmeltRecord9dd8e7fc015cd885<E>
-  t36 = Optional<SmeltRecord9dd8e7fc015cd885<E>>
-  t37 = fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String
+  t35 = SmeltRecord8bd13dccfa873884<E>
+  t36 = Optional<SmeltRecord8bd13dccfa873884<E>>
+  t37 = fn(String, Optional<SmeltRecord8bd13dccfa873884<E>>) -> String
   t38 = ListRouter<String>
   t39 = fn(String, String, String) -> None
   t40 = List<String>
   t41 = fn(String, String) -> List<String>
-  t42 = Optional<fn(String, Optional<SmeltRecord9dd8e7fc015cd885<E>>) -> String>
+  t42 = Optional<fn(String, Optional<SmeltRecord8bd13dccfa873884<E>>) -> String>
   t43 = fn(String) -> String
   t44 = fn() -> App<String>
   t45 = fn(String, String, String) -> None

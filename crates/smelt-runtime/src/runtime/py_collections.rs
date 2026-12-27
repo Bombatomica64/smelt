@@ -39,11 +39,14 @@ struct SmeltPyDeque<T> {
 struct SmeltPyDequeStore<T> {
     items: ::std::collections::VecDeque<T>,
     maxlen: Option<usize>,
+    //~ How often items were put in, taken out or moved: a loop over the deque
+    //~ raises once that differs from what it was at its start.
+    changes: u64,
 }
 
 impl<T> Clone for SmeltPyDeque<T> { fn clone(&self) -> Self { Self { store: ::std::rc::Rc::clone(&self.store) } } }
 impl<T: ::std::fmt::Debug> ::std::fmt::Debug for SmeltPyDeque<T> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { self.store.borrow().items.fmt(formatter) } }
-impl<T> Default for SmeltPyDeque<T> { fn default() -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPyDequeStore { items: ::std::collections::VecDeque::new(), maxlen: None })) } } }
+impl<T> Default for SmeltPyDeque<T> { fn default() -> Self { Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPyDequeStore { items: ::std::collections::VecDeque::new(), maxlen: None, changes: 0 })) } } }
 impl<T: PartialEq> PartialEq for SmeltPyDeque<T> { fn eq(&self, other: &Self) -> bool { self.store.borrow().items == other.store.borrow().items } }
 
 /// Python's index rule for a sequence of `len` items: a negative index counts
@@ -65,14 +68,14 @@ impl<T: Clone> SmeltPyDeque<T> {
             Some(bound) => Some(usize::try_from(bound).map_err(|_negative| smelt_py_value_error("maxlen must be non-negative"))?),
             None => None,
         };
-        let deque = Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPyDequeStore { items: ::std::collections::VecDeque::new(), maxlen })) };
+        let deque = Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPyDequeStore { items: ::std::collections::VecDeque::new(), maxlen, changes: 0 })) };
         deque.extend(items);
         Ok(deque)
     }
     //~ A deque of the last `maxlen` of `items`.
     fn bounded(mut items: ::std::collections::VecDeque<T>, maxlen: Option<usize>) -> Self {
         if let Some(bound) = maxlen { items.drain(..items.len().saturating_sub(bound)); }
-        Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPyDequeStore { items, maxlen })) }
+        Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPyDequeStore { items, maxlen, changes: 0 })) }
     }
     //~ `d.append(x)`: add on the right, dropping the leftmost item when full.
     fn append(&self, item: T) {
@@ -80,6 +83,7 @@ impl<T: Clone> SmeltPyDeque<T> {
         if store.maxlen == Some(0) { return; }
         if store.maxlen.is_some_and(|bound| store.items.len() >= bound) { store.items.pop_front(); }
         store.items.push_back(item);
+        store.changes += 1;
     }
     //~ `d.appendleft(x)`: add on the left, dropping the rightmost item when full.
     fn appendleft(&self, item: T) {
@@ -87,14 +91,21 @@ impl<T: Clone> SmeltPyDeque<T> {
         if store.maxlen == Some(0) { return; }
         if store.maxlen.is_some_and(|bound| store.items.len() >= bound) { store.items.pop_back(); }
         store.items.push_front(item);
+        store.changes += 1;
     }
     //~ `d.pop()`: remove and return the rightmost item.
     fn pop(&self) -> Result<T, Box<dyn ::std::error::Error>> {
-        self.store.borrow_mut().items.pop_back().ok_or_else(|| smelt_py_index_error("pop from an empty deque"))
+        let mut store = self.store.borrow_mut();
+        let item = store.items.pop_back().ok_or_else(|| smelt_py_index_error("pop from an empty deque"))?;
+        store.changes += 1;
+        Ok(item)
     }
     //~ `d.popleft()`: remove and return the leftmost item.
     fn popleft(&self) -> Result<T, Box<dyn ::std::error::Error>> {
-        self.store.borrow_mut().items.pop_front().ok_or_else(|| smelt_py_index_error("pop from an empty deque"))
+        let mut store = self.store.borrow_mut();
+        let item = store.items.pop_front().ok_or_else(|| smelt_py_index_error("pop from an empty deque"))?;
+        store.changes += 1;
+        Ok(item)
     }
     //~ `d.extend(iterable)`: append each item in order. The items are read
     //~ before any is appended, so `d.extend(d)` doubles the deque.
@@ -114,9 +125,30 @@ impl<T: Clone> SmeltPyDeque<T> {
         let len_i64 = i64::try_from(len).unwrap_or(i64::MAX);
         let right = usize::try_from(steps.rem_euclid(len_i64)).unwrap_or(0);
         store.items.rotate_right(right);
+        store.changes += 1;
     }
     //~ `d.clear()`.
-    fn clear(&self) { self.store.borrow_mut().items.clear(); }
+    fn clear(&self) {
+        let mut store = self.store.borrow_mut();
+        if !store.items.is_empty() { store.changes += 1; }
+        store.items.clear();
+    }
+    //~ `d.insert(i, x)`: before the item at `i`; a full bounded deque raises.
+    fn insert(&self, index: i64, item: T) -> Result<(), Box<dyn ::std::error::Error>> {
+        let mut store = self.store.borrow_mut();
+        let len = store.items.len();
+        if store.maxlen.is_some_and(|bound| len >= bound) { return Err(smelt_py_index_error("deque already at its maximum size")); }
+        let from_start = if index < 0 { index.saturating_add(i64::try_from(len).unwrap_or(i64::MAX)).max(0) } else { index };
+        store.items.insert(usize::try_from(from_start).unwrap_or(len).min(len), item);
+        store.changes += 1;
+        Ok(())
+    }
+    //~ `del d[i]`, of an index that is there.
+    fn delete(&self, at: usize) {
+        let mut store = self.store.borrow_mut();
+        store.items.remove(at);
+        store.changes += 1;
+    }
     //~ `len(d)`.
     fn len(&self) -> i64 { i64::try_from(self.store.borrow().items.len()).unwrap_or(i64::MAX) }
     //~ `d[i]`, a negative `i` counting from the right.
@@ -136,7 +168,7 @@ impl<T: Clone> SmeltPyDeque<T> {
     //~ `d.copy()`: a new deque with the same items and bound.
     fn copy(&self) -> Self {
         let store = self.store.borrow();
-        Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPyDequeStore { items: store.items.clone(), maxlen: store.maxlen })) }
+        Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPyDequeStore { items: store.items.clone(), maxlen: store.maxlen, changes: 0 })) }
     }
     //~ `d.maxlen`: the bound, or `None`.
     fn maxlen(&self) -> Option<SmeltPyInt> { self.store.borrow().maxlen.map(SmeltPyInt::from) }
@@ -161,6 +193,7 @@ impl<T: PartialEq> SmeltPyDeque<T> {
         let mut store = self.store.borrow_mut();
         let at = store.items.iter().position(|candidate| candidate == item).ok_or_else(|| smelt_py_value_error("deque.remove(x): x not in deque"))?;
         store.items.remove(at);
+        store.changes += 1;
         Ok(())
     }
     //~ `d1 == d2`: same items in the same order (the bound is not compared).
@@ -180,7 +213,7 @@ impl<T: SmeltPyTyped> SmeltPyDeque<T> {
     }
     fn typed_remove(&self, item: &T) -> Result<(), Box<dyn ::std::error::Error>> {
         let at = self.typed_position(item).ok_or_else(|| smelt_py_value_error("deque.remove(x): x not in deque"))?;
-        self.store.borrow_mut().items.remove(at);
+        self.delete(at);
         Ok(())
     }
     fn typed_equals(&self, other: &Self) -> bool {

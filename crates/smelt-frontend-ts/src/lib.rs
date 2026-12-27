@@ -52,15 +52,22 @@
 )]
 
 mod asserted_targets;
+mod commonjs_modules;
 mod context;
+mod declared_types;
 mod error;
+mod generator_params;
+mod global_declarations;
 mod ident;
 mod lowering;
+mod merged_interfaces;
 mod module_graph;
 mod module_references;
+mod module_requests;
 mod module_shapes;
 mod program_facts;
 mod recursive_aliases;
+mod reflect_calls;
 #[doc(hidden)]
 pub mod test_support;
 mod type_declarations;
@@ -78,14 +85,16 @@ pub use context::{
 pub use error::SmeltError;
 pub use ident::camel_to_snake;
 pub use lowering::{
-    ConstCollection, ConstLiteral, EnumFacts, FrontendOptions, InterfaceHeritageRef, ProgramRun,
-    RestParam, SourceTrust, ambient_test_globals, analyze_program, declare_early_bindings,
-    modeled_module_declarations, predeclare_program_types, predeclare_type_declarations_with_facts,
+    ConstCollection, ConstLiteral, DeclaredTypeName, EnumFacts, FrontendOptions,
+    InterfaceHeritageRef, ProgramRun, RestParam, ScannedTypeNames, SourceTrust,
+    ambient_test_globals, analyze_program, declare_early_bindings, modeled_module_declarations,
+    predeclare_program_types, predeclare_type_declarations_with_facts,
     predeclare_type_declarations_with_path, record_module_declarations, record_module_references,
     scan_declared_type_names, scan_sets_integrity_levels, scan_written_host_globals, to_hir,
     to_hir_with_options, to_hir_with_path,
 };
 pub use module_graph::{ModuleGraph, ModuleRecord};
+pub use module_requests::{ModuleRequest, ReExport, scan_module_requests, scan_re_exports};
 
 #[cfg(test)]
 mod tests;

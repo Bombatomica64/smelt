@@ -152,6 +152,17 @@ impl ModuleBuilder<'_> {
             // `__smelt_class` marker), so a constructor REFERENCE contributes
             // its spelling. Any other expression still lowers as a value and
             // has its name read off it at run time.
+            // A class of the program IS a value, and two classes may have one
+            // name, so it is passed itself.
+            if name == "any"
+                && let Some(expression) = argument.as_expression()
+                && let Some(class) = self.module_binding_path(expression)
+                && self.classes.item(&class).is_some()
+            {
+                let class = self.class_value_expression(&class, span.start, span.end, body)?;
+                sample_items.push(Self::erase_to_unknown(class, unknown_ty, span, body));
+                continue;
+            }
             if name == "any"
                 && let Some(reference) = Self::constructor_reference_text(argument)
             {

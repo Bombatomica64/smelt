@@ -32,6 +32,14 @@
 //! An operation that looks inside a value (`rows.join()`, `JSON.stringify(box)`)
 //! can meet a foreign value in a list no place names, so inside a `try` it is
 //! made such a call itself.
+//!
+//! # Python
+//!
+//! A Python container given a value of another type through an `Any`
+//! ([`crate::wide_stores`]) raises for that one value, so no check of the whole
+//! container stands for its reads: `xs[0]` answers an `int` while `xs[2]` holds
+//! a `str`. Each statement that reads a typed container other code can reach is
+//! made a call with the handler's unwind edge.
 
 use std::collections::{HashMap, HashSet};
 
@@ -94,7 +102,14 @@ pub(in crate::lower) fn check_list_reads(
     mir: &mut Mir,
     facts: &mut LoweringFacts,
 ) -> Result<(), LowerError> {
-    if facts.handler_marks.values().all(HandlerMarks::is_empty) || !has_erased_lists(mir) {
+    if facts.handler_marks.values().all(HandlerMarks::is_empty) {
+        return Ok(());
+    }
+    let foreign = ForeignValues {
+        views: has_erased_lists(mir),
+        wide_stores: crate::wide_stores::stores_through_a_wider_name(mir),
+    };
+    if !foreign.views && !foreign.wide_stores {
         return Ok(());
     }
     let fields = record_fields(mir);
@@ -136,6 +151,7 @@ pub(in crate::lower) fn check_list_reads(
             locals,
             private: private_lists(locals, blocks),
             fields: &fields,
+            foreign,
         };
         let sites = check_sites(&body, blocks, entry, marks);
         insert_sites(locals, blocks, marks, sites, none_ty).map_err(|message| LowerError {
@@ -144,6 +160,15 @@ pub(in crate::lower) fn check_list_reads(
         })?;
     }
     Ok(())
+}
+
+/// How a value of another type can get into the program's typed containers.
+#[derive(Debug, Clone, Copy)]
+struct ForeignValues {
+    /// Through an erased view of a list ([`has_erased_lists`]).
+    views: bool,
+    /// Through a dynamic value of a Python program ([`crate::wide_stores`]).
+    wide_stores: bool,
 }
 
 /// Whether some value of the program is, or holds, a list whose elements may be
@@ -198,7 +223,7 @@ fn has_erased_lists(mir: &Mir) -> bool {
 /// The list locals no other code can write: the body builds the list, and only
 /// ever reads its elements, changes them or returns it. (An escape analysis asks
 /// less: a callee that keeps no handle can still write the list it is handed.)
-fn private_lists(locals: &[LocalDecl], blocks: &[BasicBlock]) -> HashSet<LocalId> {
+pub(super) fn private_lists(locals: &[LocalDecl], blocks: &[BasicBlock]) -> HashSet<LocalId> {
     let mut defined: HashSet<LocalId> = HashSet::new();
     let mut shared: HashSet<LocalId> = HashSet::new();
     // `b = a` names one list twice: what is true of either is true of both.
@@ -275,10 +300,10 @@ fn handed_on(value: &Rvalue) -> Vec<LocalId> {
 }
 
 /// The declared type of every field of each record, inherited ones included.
-type RecordFields = HashMap<Symbol, HashMap<Symbol, TypeId>>;
+pub(super) type RecordFields = HashMap<Symbol, HashMap<Symbol, TypeId>>;
 
 /// The [`RecordFields`] of the program's classes and interfaces.
-fn record_fields(mir: &Mir) -> RecordFields {
+pub(super) fn record_fields(mir: &Mir) -> RecordFields {
     let mut parents: Vec<(Symbol, Symbol)> = Vec::new();
     let mut fields: RecordFields = HashMap::new();
     for class in &mir.classes {
@@ -337,6 +362,8 @@ struct ListUses<'a> {
     private: HashSet<LocalId>,
     /// The fields of the program's records.
     fields: &'a RecordFields,
+    /// How a value of another type can get into a container.
+    foreign: ForeignValues,
 }
 
 impl ListUses<'_> {
@@ -369,6 +396,29 @@ impl ListUses<'_> {
             Some(Type::List(item)) if is_typed_element(self.types, *item)
         );
         typed && !matches!(place, ListPlace::Local(local) if self.private.contains(&local))
+    }
+
+    /// Whether `statement` reads what a Python container holds at its declared
+    /// type, where other code can have put a value of another type.
+    fn reads_wide_container(&self, statement: &Statement) -> bool {
+        let Statement::Assign { value, .. } = statement else {
+            return false;
+        };
+        if !self.foreign.wide_stores || matches!(value, Rvalue::Len { .. }) {
+            return false;
+        }
+        let mut read = element_places(value);
+        value.reads(|operand| indexed_lists(operand, &mut read));
+        read.into_iter().any(|place| {
+            let is_private =
+                matches!(place, ListPlace::Local(local) if self.private.contains(&local));
+            let holds_typed = match self.place_ty(place).and_then(|ty| self.types.get(ty)) {
+                Some(Type::List(item) | Type::Set(item)) => is_typed_element(self.types, *item),
+                Some(Type::Dict(..)) => true,
+                _ => false,
+            };
+            holds_typed && !is_private
+        })
     }
 
     /// Whether `statement` looks inside a value that holds a typed list below
@@ -440,14 +490,7 @@ impl ListUses<'_> {
                 indexed_lists(operand, &mut used);
             }
         });
-        if let Some(value) = statement.value() {
-            used.extend(
-                element_operands(value)
-                    .into_iter()
-                    .filter_map(Operand::place)
-                    .filter_map(ListPlace::of),
-            );
-        }
+        used.extend(statement.value().into_iter().flat_map(element_places));
         used.retain(|place| self.is_checked(*place));
         used
     }
@@ -578,6 +621,15 @@ fn indexed_lists(operand: &Operand, used: &mut Vec<ListPlace>) {
     }
 }
 
+/// The lists of [`element_operands`].
+fn element_places(value: &Rvalue) -> Vec<ListPlace> {
+    element_operands(value)
+        .into_iter()
+        .filter_map(Operand::place)
+        .filter_map(ListPlace::of)
+        .collect()
+}
+
 /// The operands whose elements (or length) `value` looks at or changes. One it
 /// only compares by identity, tests the kind of, stores or hands on keeps its
 /// elements unread.
@@ -664,7 +716,11 @@ fn check_sites(
         let mut settled = incoming.get(&block.id).cloned().unwrap_or_default();
         let mut uses: Vec<BlockUse> = Vec::new();
         for (position, statement) in block.statements.iter().enumerate() {
-            let need = if body.looks_inside(statement) {
+            let need = if body.reads_wide_container(statement) {
+                Some(CheckNeed::Guard)
+            } else if !body.foreign.views {
+                None
+            } else if body.looks_inside(statement) {
                 Some(CheckNeed::Guard)
             } else {
                 unsettled(body.used_by_statement(statement), &settled)
@@ -672,7 +728,9 @@ fn check_sites(
             uses.push((position, need));
             body.step(statement, &mut settled);
         }
-        if let Some(terminator) = &block.terminator {
+        if let Some(terminator) = &block.terminator
+            && body.foreign.views
+        {
             let need = unsettled(body.used_by_terminator(terminator), &settled);
             uses.push((block.statements.len(), need));
         }
@@ -761,7 +819,10 @@ fn checks_on_edges(
         };
         // One handler from its start to its end, so the check's is the use's.
         let handler = marks.at(block.id, 0);
-        if handler.is_none() || handler != marks.at(block.id, block.statements.len()) {
+        if !body.foreign.views
+            || handler.is_none()
+            || handler != marks.at(block.id, block.statements.len())
+        {
             continue;
         }
         for list in body.used_first(block) {

@@ -1,0 +1,15 @@
+6 20
+4
+AB
+20 TypeError: choose.<locals>.<lambda>() takes 1 positional argument but 2 were given
+1 None
+TypeError: scale() missing 1 required positional argument: 'n' TypeError: scale() takes from 1 to 2 positional arguments but 3 were given
+(1, 2, 3) {} () {}
+42
+9 TypeError: twice.<locals>.<lambda>() takes 1 positional argument but 2 were given
+25 TypeError: scale() missing 1 required positional argument: 'n'
+3
+1
+6
+7 {'n': 7}
+6 12 12

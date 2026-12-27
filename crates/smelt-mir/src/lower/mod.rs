@@ -43,6 +43,8 @@ mod operand_order;
 mod optional_call;
 /// Lvalue (place) lowering for assignment targets.
 mod place;
+/// `for` loops over a Python `range`, which count.
+mod ranges;
 /// One storage for a field that a subclass declares again.
 mod redeclared_fields;
 /// The lexical control-scope stack (loops, `try` regions) and block cursor.
@@ -276,6 +278,8 @@ struct HelperTypes {
     loop_index_ty: TypeId,
     /// The `usize` type of a Python `for` loop's index counter.
     loop_usize_ty: TypeId,
+    /// The type of the range a Python `for` loop walks.
+    loop_range_ty: TypeId,
     /// The bool type used for generated loop conditions.
     loop_bool_ty: TypeId,
     /// The erased type a `finally`'s exceptional exit holds the thrown value
@@ -358,6 +362,10 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         none: mir.types.intern(Type::UNDEFINED),
         loop_index_ty: mir.types.intern(Type::Float),
         loop_usize_ty: mir.types.intern(Type::FixedInt(smelt_hir::IntWidth::Usize)),
+        loop_range_ty: mir.types.intern(Type::Class {
+            name: mir.symbols.intern(smelt_stdlib::PY_RANGE_CLASS_NAME),
+            args: Vec::new(),
+        }),
         loop_bool_ty: mir.types.intern(Type::Bool),
         thrown_ty: krate
             .bodies
@@ -406,6 +414,13 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         .private_functions
         .iter()
         .filter_map(|item| item_functions.get(item).copied())
+        .collect();
+    mir.python_methods = krate
+        .python_methods
+        .iter()
+        .filter_map(|(item, parameters)| {
+            Some((item_functions.get(item).copied()?, parameters.clone()))
+        })
         .collect();
     let global_ids = lower_globals(krate, &mut mir, &item_functions, &mut errors);
     let rebound_host_classes = rebound_host_classes(krate);
@@ -951,6 +966,7 @@ fn lower_item_functions(
             element_absences: tables.element_absences,
             loop_index_ty: helpers.loop_index_ty,
             loop_usize_ty: helpers.loop_usize_ty,
+            loop_range_ty: helpers.loop_range_ty,
             loop_bool_ty: helpers.loop_bool_ty,
             thrown_ty: helpers.thrown_ty,
             py_thrown_ty: helpers.py_thrown_ty,
@@ -1057,6 +1073,7 @@ fn lower_module_bodies(
             element_absences: tables.element_absences,
             loop_index_ty: helpers.loop_index_ty,
             loop_usize_ty: helpers.loop_usize_ty,
+            loop_range_ty: helpers.loop_range_ty,
             loop_bool_ty: helpers.loop_bool_ty,
             thrown_ty: helpers.thrown_ty,
             py_thrown_ty: helpers.py_thrown_ty,
@@ -1127,6 +1144,10 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // uses all accept its declared type has that type, and checks nothing. It
     // appends to blocks only, so the positions `facts` recorded still hold.
     passes::wide_reads::keep_declared_types(mir, facts);
+    // Requires: every body lowered. Establishes: a variable that only shows items
+    // of a Python container that may hold one of another type is a dynamic value.
+    // It changes types and statements in place, so the positions still hold.
+    passes::shown_values::keep_strays(mir);
     // Requires: every body lowered, with the statement positions `facts`
     // recorded. Establishes: every default value of a record ends, a constructor's
     // settled fields are in its struct literal, a read of a field that may be unset
@@ -1154,6 +1175,9 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // throwing fixpoint -- and a loop that does not write its collection walks
     // the storage.
     passes::walk_checks::settle_unwritten_walks(mir);
+    // Requires: nothing. Establishes: only a `for...in` whose loop may delete a
+    // property asks before each iteration whether its key is still there.
+    passes::walk_checks::settle_enumerations(mir);
     // Requires: nothing. Establishes: every block is reachable from its body's
     // entry, so the validator checks every block it is given.
     crate::reachability::remove_unreachable_blocks(mir);

@@ -35,6 +35,8 @@ impl<T: SmeltPyRepr + ?Sized> SmeltPyRepr for ::std::rc::Rc<T> { fn py_repr(&sel
 //~ A borrowed value has its referent's text: a closure parameter taken by
 //~ reference is formatted as `SmeltPyRepr::py_str(&param)`.
 impl<T: SmeltPyRepr + ?Sized> SmeltPyRepr for &T { fn py_repr(&self) -> String { (**self).py_repr() } fn py_str(&self) -> String { (**self).py_str() } }
+//~ A parameter that its function changes is a `&mut`.
+impl<T: SmeltPyRepr + ?Sized> SmeltPyRepr for &mut T { fn py_repr(&self) -> String { (**self).py_repr() } fn py_str(&self) -> String { (**self).py_str() } }
 
 impl SmeltPyRepr for String {
     fn py_str(&self) -> String { self.clone() }
@@ -52,6 +54,9 @@ impl<T: SmeltPyRepr> SmeltPyRepr for Vec<T> { fn py_repr(&self) -> String { form
 // @smelt:if record
 impl<K: SmeltPyRepr + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V: SmeltPyRepr + Clone> SmeltPyRepr for SmeltRecord<K, V> {
     fn py_repr(&self) -> String {
+        // @smelt:if py_wide
+        if let Some(wide) = self.wide_dict() { return wide.entries.py_repr(); }
+        // @smelt:end
         format!("{{{}}}", self.iter().map(|(key, value)| format!("{}: {}", key.py_repr(), value.py_repr())).collect::<Vec<_>>().join(", "))
     }
 }
@@ -87,11 +92,14 @@ smelt_py_repr_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e);
 smelt_py_repr_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f);
 
 // @smelt:if smelt_list
-impl<T: SmeltPyRepr> SmeltPyRepr for SmeltList<T> { fn py_repr(&self) -> String { format!("[{}]", smelt_py_repr_items(self.borrow().iter())) } }
+impl<T: SmeltPyRepr> SmeltPyRepr for SmeltList<T> { fn py_repr(&self) -> String { /*@if py_wide*/if let Some(wide) = smelt_py_ahead(&self.values) { return SmeltPyRepr::py_repr(&wide); } /*@end*/format!("[{}]", smelt_py_repr_items(self.borrow().iter())) } }
 // @smelt:end
 // @smelt:if prim_set
 impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPrimSet<T> {
     fn py_repr(&self) -> String {
+        // @smelt:if py_wide
+        if let Some(wide) = self.wide_set() { return wide.members.py_repr(); }
+        // @smelt:end
         let items = smelt_py_repr_items(self.store.borrow().entries.iter());
         if items.is_empty() { "set()".to_owned() } else { format!("{{{items}}}") }
     }
@@ -101,12 +109,18 @@ impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPrimSet<T> {
 //~ A set or a dict whose items have no hash of their own: a float, a tuple.
 impl<T: SmeltPyRepr> SmeltPyRepr for SmeltJsSet<T> {
     fn py_repr(&self) -> String {
+        // @smelt:if py_wide
+        if let Some(wide) = self.wide_set() { return wide.members.py_repr(); }
+        // @smelt:end
         let items = smelt_py_repr_items(self.store.borrow().entries.iter());
         if items.is_empty() { "set()".to_owned() } else { format!("{{{items}}}") }
     }
 }
 impl<K: SmeltPyRepr, V: SmeltPyRepr> SmeltPyRepr for SmeltJsMap<K, V> {
     fn py_repr(&self) -> String {
+        // @smelt:if py_wide
+        if let Some(wide) = self.wide_dict() { return wide.entries.py_repr(); }
+        // @smelt:end
         format!("{{{}}}", self.store.borrow().entries.iter().map(|(key, value)| format!("{}: {}", key.py_repr(), value.py_repr())).collect::<Vec<_>>().join(", "))
     }
 }
@@ -203,6 +217,8 @@ fn smelt_py_json_float(value: f64) -> String {
     else { smelt_py_float_repr(value) }
 }
 
+//~ A parameter that its function changes is a `&mut`.
+impl<T: SmeltPyJson + ?Sized> SmeltPyJson for &mut T { fn py_json(&self, out: &mut String) { (**self).py_json(out); } }
 impl SmeltPyJson for i64 { fn py_json(&self, out: &mut String) { out.push_str(&self.to_string()); } }
 impl SmeltPyJson for f64 { fn py_json(&self, out: &mut String) { out.push_str(&smelt_py_json_float(*self)); } }
 impl SmeltPyJson for bool { fn py_json(&self, out: &mut String) { out.push_str(if *self { "true" } else { "false" }); } }

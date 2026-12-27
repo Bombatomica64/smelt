@@ -34,7 +34,8 @@ impl ModuleBuilder<'_> {
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let given = self.held(value, body);
+        let held = self.held(value, body);
+        let given = self.items_view(held, None, body);
         let operand = self.member_number(given, body);
         let operand_ty = Self::expr_ty(body, operand);
         if !matches!(self.ctx.krate.types.get(operand_ty), Some(Type::List(_) | Type::Dict(_, _) | Type::Set(_) | Type::Tuple(_))) {

@@ -41,3 +41,10 @@ fn callbacks_used_again() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: a callback that answers a pair builds a `Map` or an
+/// object, where only the type checker can tell the pair from an array.
+#[test]
+fn pairs_from_callbacks() -> TestResult {
+    verified_program("pairs_from_callbacks", &[]).map(drop)
+}

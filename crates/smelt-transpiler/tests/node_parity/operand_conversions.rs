@@ -84,3 +84,10 @@ fn values_or_holders() -> TestResult {
     }
     verify_node_parity("values_or_holders")
 }
+
+/// The number of an object is read from its text, which nothing else in the
+/// program holds: the string runtime was left out.
+#[test]
+fn numbers_of_objects() -> TestResult {
+    verify_node_parity("numbers_of_objects")
+}

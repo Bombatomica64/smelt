@@ -292,11 +292,13 @@ fn emitted_function_body<'a>(source: &'a str, signature: &str) -> &'a str {
     rest.get(..end).unwrap_or(rest)
 }
 
+mod absent_type_argument_tests;
 mod accessor_field_tests;
 mod argument_list_tests;
 mod bigint_tests;
 mod blocker_site_tests;
 mod call_attribution_tests;
+mod carrier_use_tests;
 mod class_equality_tests;
 mod class_observation_tests;
 mod class_prototype_methods_tests;
@@ -306,6 +308,7 @@ mod closure_capture_frame_tests;
 mod collection_walk_tests;
 mod console_inspect_tests;
 mod conversion_tests;
+mod counted_calls_tests;
 mod cycle_collection_tests;
 mod deep_equality_tests;
 mod deref_template_tests;
@@ -357,6 +360,7 @@ mod number_format_tests;
 mod object_model_tests;
 mod operator_tests;
 mod optional_and_truthiness_tests;
+mod plan_rejection_tests;
 mod python_stdlib_spelling_tests;
 mod receiver_bound_slot_tests;
 mod reference_class_tests;
@@ -377,6 +381,7 @@ mod tail_r8_tests;
 mod template_hygiene_tests;
 mod thrown_tests;
 mod truthiness_lowering_tests;
+mod typed_operations;
 mod union_arm_fit_tests;
 mod union_callback_arm_lift_tests;
 mod union_element_read_tests;
