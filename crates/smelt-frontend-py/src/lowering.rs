@@ -149,6 +149,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// How a function of each protocol that describes one is called, by name
     /// (`lowering/callable_protocols.rs`).
     callable_protocols: HashMap<String, LocalCallback>,
+    /// The protocol and class types being asked whether the second conforms to the
+    /// first (`structurally_conforms`).
+    conforming: Vec<(TypeId, TypeId)>,
     /// The module-level classes, by name (`lowering/method_instances.rs`).
     module_classes: HashMap<String, std::rc::Rc<StmtClassDef>>,
     /// The classes generic over a `ParamSpec`, with its name
@@ -455,6 +458,28 @@ enum PythonArithmetic {
     Bitwise(BinOp),
 }
 
+impl PythonArithmetic {
+    /// The operator as the methods of a class and a dynamic value answer it.
+    const fn as_method(self) -> Option<smelt_hir::PyArithmeticOp> {
+        use smelt_hir::PyArithmeticOp as Op;
+        Some(match self {
+            Self::Plain(BinOp::Add) => Op::Add,
+            Self::Plain(BinOp::Sub) => Op::Sub,
+            Self::Plain(BinOp::Mul) => Op::Mul,
+            Self::Division(PythonDivisionOp::TrueDiv) => Op::Div,
+            Self::Division(PythonDivisionOp::FloorDiv) => Op::FloorDiv,
+            Self::Division(PythonDivisionOp::Mod) => Op::Mod,
+            Self::Power => Op::Pow,
+            Self::Shift(PyNumericOp::Shl) => Op::Shl,
+            Self::Shift(PyNumericOp::Shr) => Op::Shr,
+            Self::Bitwise(BinOp::BitAnd) => Op::And,
+            Self::Bitwise(BinOp::BitOr) => Op::Or,
+            Self::Bitwise(BinOp::BitXor) => Op::Xor,
+            Self::Plain(_) | Self::Shift(_) | Self::Bitwise(_) => return None,
+        })
+    }
+}
+
 /// A Python `*args` parameter represented as one list argument.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct VarArgParam {
@@ -607,6 +632,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             overloads: HashMap::new(),
             undescribed_call: None,
             callable_protocols: HashMap::new(),
+            conforming: Vec::new(),
             module_classes: HashMap::new(),
             spec_classes: std::collections::BTreeMap::new(),
             param_specs: std::collections::BTreeSet::new(),
@@ -1028,6 +1054,7 @@ include!("lowering/statement.rs");
 include!("lowering/unpacking.rs");
 include!("lowering/control_flow.rs");
 include!("lowering/narrowing.rs");
+include!("lowering/runtime_protocols.rs");
 // Python truth tests (`if xs:`, `not s`, `bool(x)`).
 include!("lowering/truthiness.rs");
 // Exception classes, `raise` and `try`/`except`.
@@ -1044,6 +1071,8 @@ include!("lowering/source_templates.rs");
 include!("lowering/stdlib_itertools.rs");
 // Literal and base expression lowering helpers.
 include!("lowering/literals.rs");
+// `{**a, "x": 1}` and `a | b` of dictionaries.
+include!("lowering/dict_merge.rs");
 include!("lowering/call.rs");
 // Collection constructor and list/set/dict helpers.
 include!("lowering/list.rs");

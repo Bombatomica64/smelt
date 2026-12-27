@@ -166,13 +166,13 @@ impl ModuleBuilder<'_> {
                 if let Some(generator) = self.scope.generator
                     && let Some(returned) = ret.value.as_deref()
                 {
-                    let value = self.expression_with_hint(returned, body, Some(generator.returned))?;
-                    if Self::expr_ty(body, value) != generator.returned {
-                        return Err(SmeltError::unsupported(
+                    let given = self.expression_with_hint(returned, body, Some(generator.returned))?;
+                    let value = self.read_at_type(given, generator.returned, body)?.ok_or_else(|| {
+                        SmeltError::unsupported(
                             self.span(ret.range),
                             "a generator's return value must have the return type its `Generator[Y, S, R]` annotation names",
-                        ));
-                    }
+                        )
+                    })?;
                     body.push_stmt_to_block(block, HirStmt::Return(Some(value)));
                     return Ok(());
                 }
@@ -364,19 +364,16 @@ impl ModuleBuilder<'_> {
                 "slice assignment (`seq[a:b] = ..`) needs a list (a str or tuple raises TypeError)",
             ));
         }
-        if items_ty != list_ty {
-            return Err(SmeltError::unsupported(
-                self.span(value.range()),
-                "slice assignment needs an iterable of the list's item type",
-            ));
-        }
         let mut bound = |bound_ast: Option<&Expr>, this: &mut Self| {
             bound_ast.map(|bound_expr| this.slice_bound(bound_expr, body)).transpose()
         };
         let start = bound(slice.lower.as_deref(), self)?;
         let end = bound(slice.upper.as_deref(), self)?;
         let step = bound(slice.step.as_deref(), self)?;
-        let items = body.push_expr(HirExpr { kind: ExprKind::Local(items_local), ty: items_ty, span });
+        let given = body.push_expr(HirExpr { kind: ExprKind::Local(items_local), ty: items_ty, span });
+        let items = self
+            .read_at_type(given, list_ty, body)?
+            .ok_or_else(|| SmeltError::unsupported(self.span(value.range()), "slice assignment needs an iterable of the list's item type"))?;
         let none_ty = self.intern_type(Type::UNDEFINED);
         let assign = body.push_expr(HirExpr {
             kind: ExprKind::PythonSliceAssign { list, start, end, step, items },
@@ -440,7 +437,7 @@ impl ModuleBuilder<'_> {
             let dict_ty = Self::expr_ty(body, dict);
             if matches!(self.ctx.krate.types.get(dict_ty), Some(Type::List(_))) {
                 // `del xs[i]` removes one item in place, `IndexError` past either end.
-                let index = self.expression(&sub.slice, body)?;
+                let index = self.number_operand(&sub.slice, body)?;
                 if !matches!(self.ctx.krate.types.get(Self::expr_ty(body, index)), Some(Type::PyInt)) {
                     return Err(SmeltError::unsupported(self.span(sub.range), "`del list[i]` index must be an int"));
                 }
@@ -462,13 +459,7 @@ impl ModuleBuilder<'_> {
                     "`del receiver[key]` requires a dict or list receiver",
                 ));
             };
-            let key = self.compared_item(&sub.slice, key_ty, body)?;
-            if Self::expr_ty(body, key) != key_ty {
-                return Err(SmeltError::unsupported(
-                    self.span(sub.range),
-                    "`del dict[key]` key must match the dict key type",
-                ));
-            }
+            let key = self.sought_key(&sub.slice, key_ty, body)?;
             // A missing key raises, as in `d.pop(key)`.
             let remove = body.push_expr(HirExpr {
                 kind: ExprKind::DictPop { dict, key, default: None },

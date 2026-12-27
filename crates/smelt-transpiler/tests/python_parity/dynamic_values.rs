@@ -148,3 +148,52 @@ fn dynamic_in_place_operators() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against `CPython`: every binary and unary operator between values
+/// of no static type, builtin and of a class with reflected and in-place
+/// methods, and the text of the `TypeError` where neither side takes the other.
+#[test]
+fn operators_of_values_of_no_static_type() -> TestResult {
+    for name in ["any_operators", "any_operators_of_classes"] {
+        verified_program(name)?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against `CPython`: `reversed` and `json` of a value of no static
+/// type, and `json.loads` into one.
+#[test]
+fn reversed_and_json_of_values_of_no_static_type() -> TestResult {
+    verified_program("any_reversed_and_json").map(drop)
+}
+
+/// Behaviour, against `CPython`: a `%` template whose values are known only when
+/// it runs: a tuple held under a name, a `*` width, a template under a name.
+#[test]
+fn percent_templates_at_run_time() -> TestResult {
+    verified_program("percent_templates_at_run_time").map(drop)
+}
+
+/// Behaviour, against `CPython`: `{**a, **b}`, `a | b` and `a |= b` of
+/// dictionaries, their order, their copies, and the one that `|=` keeps; at a
+/// name, a field and an entry.
+#[test]
+fn dictionaries_made_of_others() -> TestResult {
+    verified_program("dicts_made_of_dicts").map(drop)
+}
+
+/// Behaviour, against `CPython`: `update`, `pop`, `setdefault`, `popitem`,
+/// `clear` and `|=` of a dictionary at a name, a field, an entry, a module
+/// variable and the answer of a call, each evaluated once.
+#[test]
+fn dictionaries_changed_in_place() -> TestResult {
+    verified_program("dict_updates").map(drop)
+}
+
+/// Behaviour, against `CPython`: `update` with a mapping, pairs, a generator,
+/// keywords and a value of no static type, of a `dict`, an `OrderedDict`, a
+/// `defaultdict` and a `Counter`, which adds counts.
+#[test]
+fn updates_of_every_mapping() -> TestResult {
+    verified_program("mapping_updates").map(drop)
+}

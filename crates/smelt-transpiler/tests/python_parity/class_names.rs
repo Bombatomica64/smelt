@@ -44,3 +44,10 @@ fn a_base_under_another_name() -> TestResult {
 fn a_class_named_as_a_builtin_error() -> TestResult {
     verified_modules("a_class_named_as_a_builtin_error")
 }
+
+/// Behaviour, against `CPython`: `type(value).__name__` of a value that is one
+/// of several types, which was refused.
+#[test]
+fn the_class_of_a_union() -> TestResult {
+    crate::verified_program("the_class_of_a_union").map(drop)
+}

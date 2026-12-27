@@ -166,7 +166,7 @@ impl ModuleBuilder<'_> {
 
     /// `hash(value)`.
     fn python_hash(&mut self, given: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        let unwrapped = self.member_number(given, body);
+        let unwrapped = self.member_value(given, body);
         let value = self.whole_tuple(unwrapped, body);
         let ty = Self::expr_ty(body, value);
         let int = self.intern_type(Type::PyInt);

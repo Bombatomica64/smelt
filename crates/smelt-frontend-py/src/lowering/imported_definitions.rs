@@ -331,9 +331,11 @@ impl ModuleBuilder<'_> {
 
     /// The name that its own module gives the class that this one calls `name`.
     fn class_spelled(&self, name: &str) -> Option<String> {
-        let item = match name.rsplit_once('.') {
-            Some((module, member)) => self.module_namespaces.get(module)?.get(member)?,
-            None => self.items.get(name)?,
+        // A nested class has a dot in its own name (`Outer.Inner`).
+        let item = match (self.items.get(name), name.rsplit_once('.')) {
+            (Some(item), _) => item,
+            (None, Some((module, member))) => self.module_namespaces.get(module)?.get(member)?,
+            (None, None) => return None,
         };
         match self.item_ref(*item) {
             Item::Class(class) => self.ctx.krate.symbols.get(class.name).map(str::to_owned),

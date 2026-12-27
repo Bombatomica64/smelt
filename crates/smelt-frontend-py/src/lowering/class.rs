@@ -29,6 +29,28 @@ enum EnumBase {
     Enum,
     /// `enum.IntEnum`: the members are also `int`s (`lowering/int_enums.rs`).
     IntEnum,
+    /// `enum.StrEnum`: the members are also `str`s.
+    StrEnum,
+    /// `(int, enum.Enum)` or `(str, enum.Enum)`: the members are also `int`s or
+    /// `str`s, and are shown as an `Enum`'s.
+    Mixed(smelt_hir::PyEnumData),
+}
+
+impl EnumBase {
+    /// What the members also are.
+    const fn also(self) -> Option<smelt_hir::PyEnumData> {
+        match self {
+            Self::Enum => None,
+            Self::IntEnum => Some(smelt_hir::PyEnumData::Int),
+            Self::StrEnum => Some(smelt_hir::PyEnumData::Str),
+            Self::Mixed(data) => Some(data),
+        }
+    }
+
+    /// Whether `str` of a member is that of its value.
+    const fn shows_value(self) -> bool {
+        matches!(self, Self::IntEnum | Self::StrEnum)
+    }
 }
 
 /// What a class statement's bases and `metaclass=` keyword contribute.
@@ -408,6 +430,15 @@ impl ModuleBuilder<'_> {
                 bases.enum_base = Some(EnumBase::IntEnum);
                 None
             }
+            [(_, Some(StdlibName::StrEnum))] => {
+                bases.enum_base = Some(EnumBase::StrEnum);
+                None
+            }
+            [(Expr::Name(data), None), (_, Some(StdlibName::Enum))] if matches!(data.id.as_str(), "int" | "str") && !self.items.contains_key(data.id.as_str()) => {
+                let also = if data.id.as_str() == "int" { smelt_hir::PyEnumData::Int } else { smelt_hir::PyEnumData::Str };
+                bases.enum_base = Some(EnumBase::Mixed(also));
+                None
+            }
             [(base_expr, denoted)] => {
                 if materialized.is_none() {
                     let resolution = self
@@ -516,7 +547,7 @@ impl ModuleBuilder<'_> {
             }
             Expr::Attribute(_) => {
                 if let Some(nested) = self.nested_class_path(base_value) {
-                    return Some(nested);
+                    return self.class_spelled(&nested);
                 }
                 let resolution = self.bindings.resolve(base_value, scope)?;
                 let qualified = resolution.qualified_name()?;
@@ -536,30 +567,42 @@ impl ModuleBuilder<'_> {
     /// module-level class: a local variable spelled like the class shadows
     /// it, and then the chain is an ordinary attribute read.
     fn nested_class_path(&self, expr: &Expr) -> Option<String> {
-        let Expr::Attribute(_) = expr else {
+        let Expr::Attribute(attribute) = expr else {
             return None;
         };
-        let path = dotted_name(expr)?;
+        self.nested_class_item(attribute)?;
+        dotted_name(expr)
+    }
+
+    /// The class of [`Self::nested_class_path`].
+    fn nested_class_item(&self, attribute: &ruff_python_ast::ExprAttribute) -> Option<ItemId> {
+        let path = format!("{}.{}", dotted_name(&attribute.value)?, attribute.attr);
         let (head, _) = path.split_once('.')?;
         if self.scope.locals.contains_key(head) {
             return None;
         }
-        let item_id = *self.items.get(&path)?;
-        matches!(self.item_ref(item_id), Item::Class(_)).then_some(path)
+        let item = *self.items.get(&path)?;
+        matches!(self.item_ref(item), Item::Class(_)).then_some(item)
+    }
+
+    /// The qualified name of the nested class an annotation names. The class
+    /// may be one the program declares further on, or in a module lowered later.
+    fn annotated_nested_class(&self, annotation: &Expr) -> Option<String> {
+        self.nested_class_path(annotation)
+            .and_then(|path| self.class_spelled(&path))
+            .or_else(|| dotted_name(annotation).filter(|path| self.program_classes.declares(path)))
     }
 
     /// The class that an attribute chain names: `Outer.Inner`, or the class
     /// `Order` of another module (`shop.Order`).
     fn attribute_class(&self, expr: &Expr) -> Option<String> {
-        self.nested_class_path(expr).or_else(|| {
-            let Expr::Attribute(attribute) = expr else {
-                return None;
-            };
-            match self.item_ref(self.module_member_item(attribute)?) {
-                Item::Class(class) => self.ctx.krate.symbols.get(class.name).map(ToOwned::to_owned),
-                _ => None,
-            }
-        })
+        let Expr::Attribute(attribute) = expr else {
+            return None;
+        };
+        match self.item_ref(self.module_member_item(attribute)?) {
+            Item::Class(class) => self.ctx.krate.symbols.get(class.name).map(ToOwned::to_owned),
+            _ => None,
+        }
     }
 
     /// Resolve a definition-time expression evaluated in `scope` to the
@@ -1141,7 +1184,7 @@ impl ModuleBuilder<'_> {
         protocols.extend(self.equality_protocol(class_name_str, class_ty));
         protocols.extend(self.hash_protocol(class_name_str, class_ty));
         protocols.extend(self.exception_class_protocol(class_name_str, span)?);
-        protocols.extend(self.ctx.enum_classes.get(class_name_str).map(|found| ClassProtocol::PyEnum { is_int: found.numbers.is_some() }));
+        protocols.extend(self.ctx.enum_classes.get(class_name_str).map(|found| ClassProtocol::PyEnum { also: found.also }));
         let class_item = Item::Class(Box::new(Class {
             name: class_sym,
             span,
@@ -1832,6 +1875,20 @@ impl ModuleBuilder<'_> {
         let Some((methods, attributes)) = self.protocol_members(protocol) else {
             return false;
         };
+        // A member that answers another of the same (`next(self) -> Linked`) asks
+        // this again: the two conform unless something else says they do not.
+        if self.conforming.contains(&(expected, supplied)) {
+            return true;
+        }
+        self.conforming.push((expected, supplied));
+        let conforms = self.members_conform((expected, supplied), value, &methods, attributes);
+        self.conforming.pop();
+        conforms
+    }
+
+    /// Whether the members of `supplied`, an instance of the class `value`, are what
+    /// the protocol type `expected` asks for (see [`Self::structurally_conforms`]).
+    fn members_conform(&mut self, (expected, supplied): (TypeId, TypeId), value: Symbol, methods: &[(Symbol, MethodSig)], attributes: Vec<(Symbol, Field)>) -> bool {
         let value_methods = self.member_signatures(value);
         let methods_conform = methods.iter().all(|(owner, wanted)| {
             value_methods.iter().any(|(value_owner, signature)| {
@@ -2371,7 +2428,10 @@ impl ModuleBuilder<'_> {
         let is_new = !is_static && method_name_str == "__new__";
         let is_classmethod = !is_static && self.is_classmethod(func)?;
 
-        let declared_return_ty = if is_init {
+        let generator = self.generator_signature(func)?;
+        let declared_return_ty = if let Some((generator_ty, _)) = generator {
+            generator_ty
+        } else if is_init {
             self.intern_type(Type::UNDEFINED)
         } else if is_new && func.returns.is_none() {
             class_ty
@@ -2403,6 +2463,8 @@ impl ModuleBuilder<'_> {
             let mut fn_body = Body::new(None, span);
             this.scope.returned = Some(declared_return_ty);
             this.scope.qualname = Some(format!("{class_name_str}.{method_name_str}"));
+            this.scope.generator = generator.map(|(_, scope)| scope);
+            fn_body.set_generator(generator.is_some());
             let mut params: Vec<Param> = Vec::new();
 
             // Add the implicit receiver local for use inside the method body.

@@ -113,7 +113,7 @@ enum NoneUse {
     Length,
 }
 
-/// What an `isinstance` test proves about one local in each branch.
+/// What an `isinstance` test proves about the value it tests in each branch.
 #[derive(Debug, Default)]
 struct NarrowingFacts {
     /// Facts holding where the test is true.
@@ -155,7 +155,12 @@ const ITEM_METHODS: &[&str] = &["__getitem__", "__setitem__", "__delitem__", "__
 /// Those of the arithmetic operators.
 const ARITHMETIC_METHODS: &[&str] = &[
     "__add__", "__radd__", "__iadd__", "__sub__", "__rsub__", "__isub__", "__mul__", "__rmul__", "__imul__", "__truediv__", "__rtruediv__", "__itruediv__",
+    "__floordiv__", "__rfloordiv__", "__ifloordiv__", "__mod__", "__rmod__", "__imod__", "__pow__", "__rpow__", "__ipow__", "__lshift__", "__rlshift__", "__ilshift__",
+    "__rshift__", "__rrshift__", "__irshift__", "__and__", "__rand__", "__iand__", "__or__", "__ror__", "__ior__", "__xor__", "__rxor__", "__ixor__",
 ];
+
+/// Those of the unary operators.
+const UNARY_METHODS: &[&str] = &["__neg__", "__pos__", "__invert__"];
 
 /// The methods that the comparison `op` asks its operands by.
 fn comparison_methods(op: CmpOp) -> &'static [&'static str] {
@@ -726,9 +731,10 @@ impl ModuleBuilder<'_> {
         let bool_ty = self.intern_type(Type::Bool);
         let members = self.flattened_members(value_ty);
         // A type parameter's class is the one its type argument has where the
-        // function is instantiated, so the test is a method of that type.
+        // function is instantiated, so the test is a method of that type. A
+        // value held at a protocol answers with the class of the object it is.
         let member_decides = members.iter().any(|&member| self.instance_answer(member, targets) == InstanceAnswer::Always);
-        if !member_decides && members.iter().any(|&member| matches!(self.ctx.krate.types.get(member), Some(Type::TypeParam { .. }))) {
+        if !member_decides && members.iter().any(|&member| matches!(self.ctx.krate.types.get(member), Some(Type::TypeParam { .. })) || self.is_protocol_value(member)) {
             let kind = ExprKind::PyValueInstance { value, targets: targets.to_vec() };
             return Ok(InstanceTest::Dynamic(body.push_expr(HirExpr { kind, ty: bool_ty, span })));
         }
@@ -846,6 +852,9 @@ impl ModuleBuilder<'_> {
             }
             return Ok(targets);
         }
+        if let Some(protocol) = self.tested_protocol(target) {
+            return Ok(protocol.targets);
+        }
         // `Outer.Inner`, or a class of an imported module, `shop.Order`.
         if let Some(path) = self.attribute_class(target) {
             return Ok(vec![PyInstanceTarget::Class(self.intern_name(&path))]);
@@ -922,14 +931,16 @@ impl ModuleBuilder<'_> {
                 | (Some(Type::Set(_)), PyInstanceTarget::Set)
                 | (Some(Type::Tuple(_)), PyInstanceTarget::Tuple) => InstanceAnswer::Always,
                 (Some(Type::Class { .. }), PyInstanceTarget::Tuple) if self.any_length_item(member).is_some() => InstanceAnswer::Always,
-                (Some(Type::Class { .. }), PyInstanceTarget::Int) if self.int_enum_of(member).is_some() => InstanceAnswer::Always,
+                (Some(Type::Class { .. }), PyInstanceTarget::Int) if self.enum_data(member) == Some(smelt_hir::PyEnumData::Int) => InstanceAnswer::Always,
+                (Some(Type::Class { .. }), PyInstanceTarget::Str) if self.enum_data(member) == Some(smelt_hir::PyEnumData::Str) => InstanceAnswer::Always,
                 (Some(&Type::Class { name, .. }), PyInstanceTarget::Class(class)) => {
                     if self.class_extends(name, class) {
                         InstanceAnswer::Always
-                    } else if self.class_extends(class, name) || self.classes_share_descendant(name, class) {
+                    } else if self.class_extends(class, name) || self.classes_share_descendant(name, class) || self.is_protocol_value(member) {
                         // A subclass of the tested class, or (with several
                         // bases) a class deriving from both: the object may be
-                        // one, so the test checks its runtime class.
+                        // one, so the test checks its runtime class. So does
+                        // that of a value held at a protocol.
                         InstanceAnswer::Subclass(class)
                     } else {
                         InstanceAnswer::Never
@@ -983,6 +994,7 @@ impl ModuleBuilder<'_> {
         let kind = match self.ctx.krate.types.get(target) {
             // The exception holds the instance.
             Some(&Type::Class { name: class, .. }) if self.is_any_exception(Self::expr_ty(body, value)) => ExprKind::PyExceptionInstance { exception: value, class },
+            _ if self.is_protocol_value(Self::expr_ty(body, value)) => ExprKind::PyValueRead { value, target, can_fail: true },
             _ => ExprKind::UnknownCast { value, target },
         };
         body.push_expr(HirExpr { kind, ty: target, span })
@@ -1148,10 +1160,10 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// The fact that `tested`, a local, a module variable or a field of a local, of an
-    /// optional type, is present: it holds the optional's payload.
-    fn present_facts(&mut self, tested: &Expr, body: &Body) -> Option<Vec<(NarrowKey, Fact)>> {
-        let (key, tested_ty) = match tested {
+    /// What a fact about `tested`, a local, a module variable or an attribute of
+    /// one, names, and the type it has there.
+    fn tested_place(&mut self, tested: &Expr, body: &Body) -> Option<(NarrowKey, TypeId)> {
+        Some(match tested {
             Expr::Name(name) => {
                 if let Some((item, ty)) = self.read_module_variable(name.id.as_str()) {
                     (NarrowKey::Global(item), ty)
@@ -1174,15 +1186,21 @@ impl ModuleBuilder<'_> {
                 }
             }
             _ => return None,
-        };
+        })
+    }
+
+    /// The fact that `tested`, a local, a module variable or a field of a local, of an
+    /// optional type, is present: it holds the optional's payload.
+    fn present_facts(&mut self, tested: &Expr, body: &Body) -> Option<Vec<(NarrowKey, Fact)>> {
+        let (key, tested_ty) = self.tested_place(tested, body)?;
         let &Type::Optional(inner, _) = self.ctx.krate.types.get(tested_ty)? else {
             return None;
         };
         Some(vec![(key, Fact::sure(inner))])
     }
 
-    /// The facts of `isinstance(name, T)` on a local of a
-    /// union or optional type.
+    /// The facts of `isinstance(tested, T)` on a local, a module variable or an
+    /// attribute of one, of a class, union or optional type.
     fn isinstance_facts(&mut self, call: &ruff_python_ast::ExprCall, body: &Body) -> Option<NarrowingFacts> {
         let Expr::Name(callee) = call.func.as_ref() else {
             return None;
@@ -1190,44 +1208,63 @@ impl ModuleBuilder<'_> {
         if callee.id.as_str() != "isinstance" || self.program_binds_name("isinstance") {
             return None;
         }
-        let ([Expr::Name(name), target_ast], []) = (call.arguments.args.as_ref(), call.arguments.keywords.as_ref()) else {
+        let ([tested, target_ast], []) = (call.arguments.args.as_ref(), call.arguments.keywords.as_ref()) else {
             return None;
         };
-        let local = *self.scope.locals.get(name.id.as_str())?;
-        let base_ty = Self::local_ty(body, local);
-        if self.tests_at_run_time(base_ty) {
-            let targets = self.instance_targets(target_ast, self.span(call.range())).ok()?;
+        self.instance_facts(tested, target_ast, self.span(call.range()), body)
+    }
+
+    /// What `tested` being an instance of what `target_ast` names proves, by a call
+    /// of `isinstance` or a class pattern.
+    fn instance_facts(&mut self, tested: &Expr, target_ast: &Expr, span: Span, body: &Body) -> Option<NarrowingFacts> {
+        let (key, base_ty) = self.tested_place(tested, body)?;
+        if self.tests_at_run_time(base_ty) && !self.holds_protocol_value(base_ty) {
+            let NarrowKey::Local(local) = key else {
+                return None;
+            };
+            let targets = self.instance_targets(target_ast, span).ok()?;
             let mut then_facts = Vec::new();
             // No target has `None` as an instance, so an optional is present.
             if let Some(&Type::Optional(present, _)) = self.ctx.krate.types.get(base_ty) {
-                then_facts.push((NarrowKey::Local(local), Fact::sure(present)));
+                then_facts.push((key, Fact::sure(present)));
             }
-            if let [target] = targets.as_slice()
-                && let Some(tested) = self.tested_type(*target)
-            {
-                then_facts.push((NarrowKey::Tested(local), Fact::sure(tested)));
-            }
+            let found = match targets.as_slice() {
+                [target] => self.tested_type(*target),
+                // A builtin that has the members is held at no protocol.
+                several if several.iter().all(|target| matches!(target, PyInstanceTarget::Class(_))) => self.tested_protocol(target_ast).and_then(|protocol| self.protocol_type(&protocol)),
+                _ => None,
+            };
+            then_facts.extend(found.map(|ty| (NarrowKey::Tested(local), Fact::sure(ty))));
             return Some(NarrowingFacts { then_facts, else_facts: Vec::new() });
         }
-        if !self.may_be_narrowed(name.id.as_str()) {
+        if matches!((key, tested), (NarrowKey::Local(_), Expr::Name(name)) if !self.may_be_narrowed(name.id.as_str())) {
             return None;
         }
+        let targets = self.instance_targets(target_ast, span).ok()?;
         // A value of a class whose subclass the test names is that subclass
         // where the test holds (`isinstance(shape, Box)` on a `shape: Shape`):
         // a read there is the checked downcast, so the value can flow where a
         // `Box` is expected, as `ty` narrows it.
         if let Some(Type::Class { .. }) = self.ctx.krate.types.get(base_ty) {
-            let targets = self.instance_targets(target_ast, self.span(call.range())).ok()?;
             self.record_unlowered_ancestry(&[base_ty], &targets);
             let InstanceAnswer::Subclass(class) = self.instance_answer(base_ty, &targets) else {
                 return None;
             };
+            // One of a protocol keeps its own type too: only what that lacks is
+            // read at the protocol's.
+            if targets.len() != 1
+                && let Some(protocol) = self.tested_protocol(target_ast)
+            {
+                let found = self.protocol_type(&protocol)?;
+                let kept = if let NarrowKey::Local(local) = key { NarrowKey::Tested(local) } else { key };
+                return Some(NarrowingFacts { then_facts: vec![(kept, Fact::sure(found))], else_facts: Vec::new() });
+            }
             // A builtin exception has the one type every exception has.
-            if targets.len() != 1 || self.ctx.krate.symbols.get(class).is_some_and(|tested| self.is_builtin_exception(tested)) {
+            if targets.len() != 1 || self.ctx.krate.symbols.get(class).is_some_and(|name| self.is_builtin_exception(name)) {
                 return None;
             }
-            let narrowed = self.leaf_type(base_ty, class, self.span(call.range()));
-            return Some(NarrowingFacts { then_facts: vec![(NarrowKey::Local(local), Fact::sure(narrowed))], else_facts: Vec::new() });
+            let narrowed = self.leaf_type(base_ty, class, span);
+            return Some(NarrowingFacts { then_facts: vec![(key, Fact::sure(narrowed))], else_facts: Vec::new() });
         }
         match self.ctx.krate.types.get(base_ty) {
             Some(Type::Optional(..)) => {}
@@ -1235,29 +1272,29 @@ impl ModuleBuilder<'_> {
                 if !items.iter().any(|item| matches!(self.ctx.krate.types.get(*item), Some(Type::None(_)))) => {}
             _ => return None,
         }
-        let targets = self.instance_targets(target_ast, self.span(call.range())).ok()?;
         // An earlier test may already have ruled members out (`elif`).
-        let known_ty = self.scope.narrowed.get(NarrowKey::Local(local)).unwrap_or(base_ty);
+        let known_ty = self.scope.narrowed.get(key).unwrap_or(base_ty);
         let members = self.flattened_members(known_ty);
         self.record_unlowered_ancestry(&members, &targets);
         let (passing, failing): (Vec<TypeId>, Vec<TypeId>) =
             members.into_iter().partition(|&member| self.instance_answer(member, &targets) == InstanceAnswer::Always);
         let mut facts = NarrowingFacts::default();
         if let Some(ty) = self.class_below_member(base_ty, &passing, &failing, &targets) {
-            facts.then_facts.push((NarrowKey::Local(local), Fact::sure(ty)));
+            facts.then_facts.push((key, Fact::sure(ty)));
         } else if let Some(ty) = self.narrowed_member_type(base_ty, &passing) {
-            facts.then_facts.push((NarrowKey::Local(local), Fact::sure(ty)));
+            facts.then_facts.push((key, Fact::sure(ty)));
         }
         if let Some(ty) = self.narrowed_member_type(base_ty, &failing) {
-            facts.else_facts.push((NarrowKey::Local(local), Fact::sure(ty)));
+            facts.else_facts.push((key, Fact::sure(ty)));
         }
         Some(facts)
     }
 
-    /// The class that a test for one class proves of a union's value: one below
-    /// the only member that can hold it (`Square` of a `Shape | int`).
+    /// The class that a test for one class proves of the value of a union, or of
+    /// one that may be `None`: one below the only member that can hold it
+    /// (`Square` of a `Shape | int`).
     fn class_below_member(&mut self, union: TypeId, passing: &[TypeId], failing: &[TypeId], targets: &[PyInstanceTarget]) -> Option<TypeId> {
-        if !passing.is_empty() || !matches!(self.ctx.krate.types.get(union), Some(Type::Union(_))) {
+        if !passing.is_empty() || !matches!(self.ctx.krate.types.get(union), Some(Type::Union(_) | Type::Optional(..))) {
             return None;
         }
         let above = self.members_above(failing, targets);
@@ -1277,13 +1314,75 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether only running tells what class a value of type `ty` is of: a type
-    /// parameter, `Any`, or an optional of one.
+    /// parameter, a protocol, `Any`, or an optional of one.
     fn tests_at_run_time(&self, ty: TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
             Some(Type::TypeParam { .. } | Type::PyValue) => true,
             Some(Type::Optional(inner, _)) => self.tests_at_run_time(*inner),
-            _ => false,
+            _ => self.is_protocol_value(ty),
         }
+    }
+
+    /// Whether a value of type `ty` is held at a protocol, which any class with
+    /// its members may be of.
+    fn is_protocol_value(&self, ty: TypeId) -> bool {
+        matches!(self.ctx.krate.types.get(ty), Some(&Type::Class { name, .. }) if self.protocol_members(name).is_some())
+    }
+
+    /// Whether a value of type `ty` is, or holds, one held at a protocol.
+    fn holds_protocol_value(&self, ty: TypeId) -> bool {
+        self.is_protocol_value(ty)
+            || (self.py_collection_item_type(ty).is_some() || self.any_length_item(ty).is_some() || matches!(
+                self.ctx.krate.types.get(ty),
+                Some(Type::Optional(..) | Type::Union(_) | Type::List(_) | Type::Set(_) | Type::Tuple(_) | Type::Dict(..))
+            )) && self.ctx.krate.types.get(ty).is_some_and(|held| held.children().any(|child| self.holds_protocol_value(child)))
+    }
+
+    /// Whether what a value of type `ty` equals depends on one held at a protocol:
+    /// it is or holds one, or is or holds a dataclass that compares one.
+    fn compares_protocol_value(&self, ty: TypeId) -> bool {
+        let mut seen = HashSet::new();
+        let mut pending = vec![ty];
+        while let Some(next) = pending.pop() {
+            if !seen.insert(next) {
+                continue;
+            }
+            if self.is_protocol_value(next) {
+                return true;
+            }
+            match self.ctx.krate.types.get(next) {
+                Some(&Type::Class { name, .. }) => {
+                    let compared = |class: &Class| matches!(class.kind, ClassKind::DataclassLike { compared: Some(_), .. });
+                    let classes = self.class_mro(name).into_iter().filter_map(|owner| self.class_item_named(owner));
+                    pending.extend(classes.filter(|class| compared(class)).flat_map(|class| class.fields.iter().map(|field| field.ty)));
+                }
+                Some(kind @ (Type::Optional(..) | Type::Union(_) | Type::List(_) | Type::Set(_) | Type::Tuple(_) | Type::Dict(..))) => pending.extend(kind.children()),
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// `value` as the object that says what it equals, where one held at a protocol
+    /// has a part in that.
+    fn compared_object(&mut self, value: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+        if self.compares_protocol_value(Self::expr_ty(body, value)) { self.as_object(value, body) } else { value }
+    }
+
+    /// `value`, asked for what no member of a protocol answers (its text, what
+    /// it equals), as the object it is where it is held at one.
+    fn whole_object(&mut self, value: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+        if !self.holds_protocol_value(Self::expr_ty(body, value)) {
+            return value;
+        }
+        self.as_object(value, body)
+    }
+
+    /// `value` as one of no static type.
+    fn as_object(&mut self, value: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+        let ty = self.intern_type(Type::PyValue);
+        let span = Self::expr_span(body, value);
+        body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty, span })
     }
 
     /// The type of a value `isinstance` found to be a `target`; `None` for a
@@ -1333,7 +1432,14 @@ impl ModuleBuilder<'_> {
     /// `value` for a slot of type `slot`: a slot that takes any value takes it
     /// as it is, and one of a type takes it at the tested type.
     fn tested_read_for(&self, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> smelt_hir::ExprId {
-        if self.tests_at_run_time(slot) { value } else { self.tested_read(value, body) }
+        let ty = Self::expr_ty(body, value);
+        let is_static = !self.tests_at_run_time(ty) || self.holds_protocol_value(ty);
+        let takes_it = if self.holds_protocol_value(slot) || is_static {
+            ty == slot || is_static && (self.is_python_value(slot) || self.type_assignable_to(ty, slot))
+        } else {
+            self.tests_at_run_time(slot)
+        };
+        if takes_it { value } else { self.tested_read(value, body) }
     }
 
     /// Notes `operand` as read at the type an operator needs, when it is a
@@ -1353,7 +1459,7 @@ impl ModuleBuilder<'_> {
 
     /// Notes the names `expr` reads at the type an operator, a member access
     /// or a one-type builtin needs (`ModuleBuilder::operand_names`).
-    fn note_operand_names(&mut self, expr: &Expr) {
+    fn note_operand_names(&mut self, expr: &Expr, body: &Body) {
         let operands: Vec<&Expr> = match expr {
             Expr::BinOp(binary) => vec![&binary.left, &binary.right],
             Expr::UnaryOp(unary) if unary.op != ruff_python_ast::UnaryOp::Not => vec![&unary.operand],
@@ -1364,8 +1470,10 @@ impl ModuleBuilder<'_> {
                 .filter(|(_, op)| !matches!(op, CmpOp::Is | CmpOp::IsNot | CmpOp::In | CmpOp::NotIn))
                 .flat_map(|(pair, _)| pair)
                 .collect(),
+            Expr::Attribute(attribute) if self.reads_own_member(attribute, body) => return,
             Expr::Attribute(attribute) => vec![&attribute.value],
             Expr::Call(call) => match call.func.as_ref() {
+                Expr::Attribute(attribute) if self.reads_own_member(attribute, body) => return,
                 Expr::Attribute(attribute) => vec![&attribute.value],
                 Expr::Name(name)
                     if matches!(
@@ -1434,6 +1542,13 @@ impl ModuleBuilder<'_> {
             base_ty = inner;
         }
         let read = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: base_ty, span });
+        self.found_member(read, narrowed, span, body)
+    }
+
+    /// `read` at the type `narrowed` that a test found it to be of: a member of
+    /// its union, or a class below its own.
+    fn found_member(&self, read: smelt_hir::ExprId, narrowed: TypeId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+        let base_ty = Self::expr_ty(body, read);
         if base_ty == narrowed {
             return read;
         }
@@ -1467,10 +1582,30 @@ impl ModuleBuilder<'_> {
         self.special_methods_ran(&[receiver], &[attr.attr.as_str()], body);
         // The payload of the field itself, not a copy of it: a write through the
         // read reaches the object.
-        if matches!(self.ctx.krate.types.get(Self::expr_ty(body, read)), Some(&Type::Optional(present, _)) if present == narrowed) {
-            return Some(self.present_read(read, (key, narrowed), span, body));
+        Some(self.stored_read(read, (key, narrowed), span, body))
+    }
+
+    /// The value of type `narrowed` that a fact about `key` proved an attribute or
+    /// a module variable, read as `stored`, to hold. A call may have stored a value
+    /// of another class there since, so the class is asked again after one.
+    fn stored_read(&mut self, stored: smelt_hir::ExprId, (key, narrowed): (NarrowKey, TypeId), span: Span, body: &mut Body) -> smelt_hir::ExprId {
+        let present = match self.ctx.krate.types.get(Self::expr_ty(body, stored)) {
+            Some(&Type::Optional(present, _)) => present,
+            _ => Self::expr_ty(body, stored),
+        };
+        if present == narrowed {
+            return self.present_read(stored, (key, narrowed), span, body);
         }
-        Some(body.push_expr(HirExpr { kind: ExprKind::UnknownCast { value: read, target: narrowed }, ty: narrowed, span }))
+        let is_doubtful = self.scope.narrowed.0.get(&key).is_some_and(|fact| fact.is_doubtful);
+        if is_doubtful && matches!(self.ctx.krate.types.get(narrowed), Some(Type::Class { .. })) {
+            return body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value: stored, target: narrowed, can_fail: true }, ty: narrowed, span });
+        }
+        let held = if present == Self::expr_ty(body, stored) {
+            stored
+        } else {
+            body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: stored }, ty: present, span })
+        };
+        self.found_member(held, narrowed, span, body)
     }
 
     /// A read of the module variable `name` that an enclosing test or store
@@ -1479,7 +1614,7 @@ impl ModuleBuilder<'_> {
         let (item, ty) = self.read_module_variable(name)?;
         let narrowed = self.scope.narrowed.get(NarrowKey::Global(item))?;
         let value = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty, span });
-        Some(self.present_read(value, (NarrowKey::Global(item), narrowed), span, body))
+        Some(self.stored_read(value, (NarrowKey::Global(item), narrowed), span, body))
     }
 
     /// The payload, of type `present`, of the attribute or module variable
@@ -1555,6 +1690,7 @@ impl ModuleBuilder<'_> {
             Expr::Await(_) | Expr::Yield(_) | Expr::YieldFrom(_) => true,
             Expr::Compare(compare) => compare.ops.iter().any(|op| self.is_written(comparison_methods(*op))),
             Expr::BinOp(_) => self.is_written(ARITHMETIC_METHODS),
+            Expr::UnaryOp(_) if self.is_written(UNARY_METHODS) => true,
             Expr::UnaryOp(_) | Expr::BoolOp(_) | Expr::If(_) => self.is_written(TRUTH_METHODS),
             Expr::FString(_) => self.is_written(TEXT_METHODS),
             Expr::Subscript(_) => self.is_written(ITEM_METHODS),

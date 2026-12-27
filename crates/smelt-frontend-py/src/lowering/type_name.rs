@@ -1,5 +1,5 @@
 // `type(x).__name__` and `x.__class__.__name__`: the name of `x`'s runtime
-// class.
+// class; `__qualname__` names a nested class with the classes around it.
 // Included into lowering.rs via include!, so this file uses plain comments.
 //
 // * A builtin value's class is fixed by its static type: `int`, `float`,
@@ -12,7 +12,7 @@
 //   (`ClassHierarchy`), so a base-class method lowered before its subclasses,
 //   which may be in another module, still names them.
 //
-// * A value of no static type (`Any`) or of a type parameter answers with the
+// * A value of no static type (`Any`), of a union or of a type parameter answers with the
 //   class of what it holds when it runs, and so does an exception an `except`
 //   clause of several classes caught.
 //
@@ -21,7 +21,7 @@
 // (`ExprKind::FunctionName`).
 //
 // `x` is evaluated once (bound to a temporary unless it is a local). Any other
-// static type (a union, a callable) is refused.
+// static type (a callable) is refused.
 
 impl ModuleBuilder<'_> {
     /// Lower `type(x).__name__` / `x.__class__.__name__`, or `None` when
@@ -31,13 +31,15 @@ impl ModuleBuilder<'_> {
         attr: &ruff_python_ast::ExprAttribute,
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        if attr.attr.as_str() != "__name__" {
-            return Ok(None);
-        }
+        let qualified = match attr.attr.as_str() {
+            "__name__" => false,
+            "__qualname__" => true,
+            _ => return Ok(None),
+        };
         // The class itself: `Shape.__name__`, and `cls.__name__` in a class
         // method, which is of one class.
         if let Some((class, _)) = self.class_object_receiver(attr, body) {
-            let name = self.ctx.krate.symbols.get(class).map_or_default(|name| self.program_classes.distinct_classes().shown_name(name)).to_owned();
+            let name = self.ctx.krate.symbols.get(class).map_or_default(|name| self.program_classes.distinct_classes().printed_name(name, qualified));
             let ty = self.intern_type(Type::PyStr);
             return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::String(name)), ty, span: self.span(attr.range) })));
         }
@@ -53,21 +55,30 @@ impl ModuleBuilder<'_> {
                 subject
             }
             Expr::Attribute(class_attr) if class_attr.attr.as_str() == "__class__" => class_attr.value.as_ref(),
+            _ if qualified => return Ok(None),
             other => return self.function_name_read(other, attr, body),
         };
         let span = self.span(attr.range);
         let str_ty = self.intern_type(Type::PyStr);
         let items = self.expression(subject, body)?;
-        let value = self.whole_tuple(items, body);
+        let whole = self.whole_tuple(items, body);
+        // A union says its class when it runs, as a value of no static type.
+        let is_union = matches!(self.ctx.krate.types.get(Self::expr_ty(body, whole)), Some(Type::Union(_) | Type::Optional(..)));
+        let value = if is_union {
+            let any = self.intern_type(Type::PyValue);
+            self.at_dynamic_slot(whole, any, body)?
+        } else {
+            whole
+        };
         let value_ty = Self::expr_ty(body, value);
         // An `int` slot may hold a `bool`. A literal is no slot.
         let is_int_slot = self.ctx.krate.types.get(value_ty) == Some(&Type::PyInt) && !Self::is_literal(value, body);
         if self.tests_at_run_time(value_ty) || is_int_slot {
-            let kind = ExprKind::PyValueTypeName { value };
+            let kind = ExprKind::PyValueTypeName { value, qualified };
             return Ok(Some(body.push_expr(HirExpr { kind, ty: str_ty, span })));
         }
         if value_ty == self.py_exception_type() {
-            let kind = ExprKind::PyExceptionTypeName { exception: value };
+            let kind = ExprKind::PyExceptionTypeName { exception: value, qualified };
             return Ok(Some(body.push_expr(HirExpr { kind, ty: str_ty, span })));
         }
         let fixed = match self.ctx.krate.types.get(value_ty) {
@@ -114,7 +125,7 @@ impl ModuleBuilder<'_> {
                 body.push_stmt_to_block(block, HirStmt::Let { pat, ty: value_ty, value: Some(value) });
                 local
             };
-            self.runtime_class_name(local, &class_name, span, body)
+            self.runtime_class_name((local, qualified), &class_name, span, body)
         };
         let block_index = usize::try_from(block.0).map_err(|error| SmeltError::unsupported(span, error.to_string()))?;
         body.blocks[block_index].tail = Some(tail);
@@ -122,8 +133,8 @@ impl ModuleBuilder<'_> {
     }
 
     /// The name of the class of the instance in `local`, `class_name` or one
-    /// below it.
-    fn runtime_class_name(&mut self, local: smelt_hir::LocalId, class_name: &str, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+    /// below it; with the classes around it when `qualified`.
+    fn runtime_class_name(&mut self, (local, qualified): (smelt_hir::LocalId, bool), class_name: &str, span: Span, body: &mut Body) -> smelt_hir::ExprId {
         let str_ty = self.intern_type(Type::PyStr);
         let bool_ty = self.intern_type(Type::Bool);
         let value_ty = Self::local_ty(body, local);
@@ -133,12 +144,12 @@ impl ModuleBuilder<'_> {
         // Deepest descendants first, each tested before its ancestors.
         let program = std::rc::Rc::clone(&self.program_classes);
         let distinct = program.distinct_classes();
-        let mut chain = name_text(distinct.shown_name(class_name), body);
+        let mut chain = name_text(&distinct.printed_name(class_name, qualified), body);
         for descendant in program.hierarchy().below(class_name) {
             let class = self.intern_name(descendant);
             let value = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: value_ty, span });
             let cond = body.push_expr(HirExpr { kind: ExprKind::InstanceOf { value, class, rebound: false }, ty: bool_ty, span });
-            let named = name_text(distinct.shown_name(descendant), body);
+            let named = name_text(&distinct.printed_name(descendant, qualified), body);
             chain = body.push_expr(HirExpr { kind: ExprKind::Conditional { cond, then_expr: named, else_expr: chain }, ty: str_ty, span });
         }
         chain
