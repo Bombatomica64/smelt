@@ -2,8 +2,8 @@
 //!
 //! JavaScript binds the parameters of `function* g(a = first())` when `g` is
 //! called, and runs the body at the first `next()`. A generator whose defaults
-//! could tell the difference is split, as `TypeScript`'s own downlevel output
-//! splits every one:
+//! or patterns could tell the difference is split, as `TypeScript`'s own
+//! downlevel output splits every one:
 //!
 //! ```ts
 //! function g(a = first()) { return (function* () { .. })(); }
@@ -15,9 +15,9 @@
 
 use oxc::allocator::{Allocator, Box as ArenaBox, CloneIn, Vec as ArenaVec};
 use oxc::ast::ast::{
-    BindingIdentifier, BindingPattern, ClassBody, Expression, FormalParameterKind,
+    ArrayPattern, BindingIdentifier, BindingPattern, ClassBody, Expression, FormalParameterKind,
     FormalParameters, Function, FunctionBody, FunctionType, IdentifierReference, NewTarget,
-    Program, Statement, Super, TSType, TSTypeAnnotation, VariableDeclaration,
+    ObjectPattern, Program, Statement, Super, TSType, TSTypeAnnotation, VariableDeclaration,
     VariableDeclarationKind, VariableDeclarator,
 };
 use oxc::ast::builder::AstBuilder;
@@ -162,7 +162,8 @@ impl<'a> VisitMut<'a> for GeneratorParams<'a> {
 
 /// Whether binding the parameters of `function` evaluates something whose
 /// result or effect depends on when it runs: anything but a literal, a
-/// function, or an earlier parameter.
+/// function, or an earlier parameter. A pattern reads the argument it takes
+/// apart.
 fn parameters_evaluate(function: &Function<'_>) -> bool {
     let mut finder = Evaluation::default();
     for parameter in &function.params.items {
@@ -209,6 +210,14 @@ impl<'a> Visit<'a> for Evaluation {
             | Expression::ThisExpression(_) => self.found = true,
             _ => walk::walk_expression(self, expression),
         }
+    }
+
+    fn visit_object_pattern(&mut self, _: &ObjectPattern<'a>) {
+        self.found = true;
+    }
+
+    fn visit_array_pattern(&mut self, _: &ArrayPattern<'a>) {
+        self.found = true;
     }
 
     fn visit_ts_type_annotation(&mut self, _: &TSTypeAnnotation<'a>) {}

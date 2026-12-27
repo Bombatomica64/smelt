@@ -14,18 +14,23 @@
 //! Behavior: a function receives as many arguments as the call writes, in a
 //! typed slot as anywhere else.
 //!
-//! Type preservation: only a call that omits an argument, in a program where some
-//! function that counts them can be the one called ([`CountingFunction::can_be`]),
-//! and is not known to be another one, has the second way, and only the function that takes a list of any values is called that way.
+//! Type preservation: only a call that omits an argument has the second way,
+//! where some function that counts them can be the one called
+//! ([`CountingFunction::can_be`]) and the slot it is read from is not known to
+//! hold others ([`SlotFunctions::only_holds`]). A function is kept whole only
+//! at a type such a call can reach ([`CountedCalls::reach`]).
+
+use std::collections::HashSet;
 
 use smelt_hir::{FunctionType, Language, Type, TypeId};
 use smelt_mir::opt::shared_locals::SharedLocals;
-use smelt_mir::{BasicBlock, LocalDecl, LocalId};
-use smelt_mir::{Callee, Mir, MirClosure, Operand, Place, Read, Rvalue, Statement, Terminator};
+use smelt_mir::{
+    BasicBlock, Callee, Mir, MirClosure, Operand, Place, Read, Rvalue, Statement, Terminator,
+};
 
 use super::FunctionEmitter;
 use super::callback_handle::CallbackHandleKind;
-use super::slot_function_names::{OwnBody, SlotFunctions};
+use super::slot_function_names::{CalledBody, HeldFunction, OwnBody, SlotFunctions};
 use crate::EmitError;
 use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
@@ -40,8 +45,89 @@ pub(crate) struct CountingFunction {
     return_ty: TypeId,
 }
 
+/// The calls of a program that omit arguments some function counts.
+#[derive(Default)]
+pub(crate) struct CountedCalls {
+    /// The functions that count their arguments.
+    counting: Vec<CountingFunction>,
+    /// The function types some call omits an argument at, where what it calls
+    /// can be one of those.
+    omitted_at: HashSet<TypeId>,
+}
+
+impl CountedCalls {
+    /// Reads every call of `mir`.
+    pub(crate) fn of(mir: &Mir) -> Self {
+        let counting = counting_functions(mir);
+        if counting.is_empty() {
+            return Self::default();
+        }
+        let known = std::cell::OnceCell::new();
+        let mut omitted_at = HashSet::new();
+        for body in mir.bodies() {
+            let is_other = |callee: &Operand| {
+                let (slots, shared) =
+                    known.get_or_init(|| (SlotFunctions::of(mir), SharedLocals::of(mir)));
+                let own = OwnBody::of(body, shared);
+                HeldFunction::of(mir, &own, body.locals, callee).is_some_and(|held| {
+                    slots.only_holds(mir, &held, |called| !counts_its_list(called))
+                })
+            };
+            for block in body.blocks {
+                for (callee, args) in value_calls(block) {
+                    let ty = crate::record_identity::operand_type(mir, body.locals, callee);
+                    let Some((at, function)) = called_type(mir, ty) else {
+                        continue;
+                    };
+                    if !omitted_at.contains(&at)
+                        && omits_argument(mir, &counting, function, args)
+                        && !is_other(callee)
+                    {
+                        omitted_at.insert(at);
+                    }
+                }
+            }
+        }
+        Self {
+            counting,
+            omitted_at,
+        }
+    }
+
+    /// Whether some call omits an argument that the function it calls may
+    /// count.
+    pub(crate) fn omits_some(&self) -> bool {
+        !self.omitted_at.is_empty()
+    }
+
+    /// Whether a function that counts its arguments, held at the type
+    /// `(..params) => return_ty`, can be what a call that omits some runs: such
+    /// a call is made at that type, or at one a function of it can be used as.
+    pub(super) fn reach(&self, mir: &Mir, params: &[TypeId], return_ty: TypeId) -> bool {
+        self.omitted_at.iter().any(|at| {
+            called_type(mir, Some(*at)).is_some_and(|(_, called)| {
+                called
+                    .params
+                    .iter()
+                    .zip(params)
+                    .all(|(handed, taken)| can_hold(mir, *handed, *taken))
+                    && answers(mir, return_ty, called.return_ty)
+            })
+        }) && self
+            .counting
+            .iter()
+            .any(|counted| counted.can_be(mir, params, return_ty))
+    }
+}
+
+/// Whether a function that answers a `given` can be one that promises a
+/// `wanted`.
+fn answers(mir: &Mir, given: TypeId, wanted: TypeId) -> bool {
+    mir.types.get(wanted).is_some_and(Type::is_bare_absent) || can_hold(mir, given, wanted)
+}
+
 /// The functions of `mir` that count their arguments.
-pub(crate) fn counting_functions(mir: &Mir) -> Vec<CountingFunction> {
+fn counting_functions(mir: &Mir) -> Vec<CountingFunction> {
     let functions = mir.functions.iter().map(|function| {
         (
             function.language,
@@ -65,7 +151,12 @@ pub(crate) fn counting_functions(mir: &Mir) -> Vec<CountingFunction> {
     functions
         .chain(closures)
         .filter(|&(language, params, rest, _, blocks, _)| {
-            language == Language::TypeScript && counts_its_list(params, rest, blocks)
+            language == Language::TypeScript
+                && counts_its_list(CalledBody {
+                    params,
+                    rest,
+                    blocks,
+                })
         })
         .filter_map(|(_, params, rest, locals, _, return_ty)| {
             let mut types = params
@@ -83,25 +174,6 @@ pub(crate) fn counting_functions(mir: &Mir) -> Vec<CountingFunction> {
         .collect()
 }
 
-/// Whether some call through a function value omits an argument that one of
-/// `counting` would count.
-pub(crate) fn program_counts_omitted(mir: &Mir, counting: &[CountingFunction]) -> bool {
-    let known = std::cell::OnceCell::new();
-    !counting.is_empty()
-        && mir.bodies().any(|body| {
-            let is_other = |callee: &Operand| {
-                let (slots, shared) =
-                    known.get_or_init(|| (SlotFunctions::of(mir), SharedLocals::of(mir)));
-                slots.only_holds(mir, &OwnBody::of(body, shared), callee, |closure| {
-                    !closure_counts(closure)
-                })
-            };
-            body.blocks
-                .iter()
-                .any(|block| omits_counted(mir, counting, body.locals, block, is_other))
-        })
-}
-
 impl CountingFunction {
     /// Whether a function value of the type `(..params) => return_ty` can be
     /// this function: each argument handed over can be what it takes there, and
@@ -112,8 +184,7 @@ impl CountingFunction {
             .iter()
             .zip(given)
             .all(|(handed, taken)| can_hold(mir, *handed, *taken))
-            && (mir.types.get(return_ty).is_some_and(Type::is_bare_absent)
-                || can_hold(mir, self.return_ty, return_ty))
+            && answers(mir, self.return_ty, return_ty)
     }
 }
 
@@ -145,7 +216,8 @@ fn can_hold(mir: &Mir, handed: TypeId, taken: TypeId) -> bool {
             | Type::BigInt
             | Type::Symbol
             | Type::None(_)
-            | Type::Never,
+            | Type::Never
+            | Type::Future(_),
         )
         | (
             Type::Float
@@ -167,13 +239,14 @@ fn can_hold(mir: &Mir, handed: TypeId, taken: TypeId) -> bool {
     }
 }
 
-/// Whether `closure` counts its arguments.
-fn closure_counts(closure: &MirClosure) -> bool {
-    counts_its_list(&closure.params, closure.rest, &closure.blocks)
-}
-
 /// Whether a body asks its rest list for more than the element at some index.
-fn counts_its_list(params: &[LocalId], rest: Option<usize>, blocks: &[BasicBlock]) -> bool {
+fn counts_its_list(
+    CalledBody {
+        params,
+        rest,
+        blocks,
+    }: CalledBody<'_>,
+) -> bool {
     let Some(&list) = rest.and_then(|index| params.get(index)) else {
         return false;
     };
@@ -202,35 +275,28 @@ fn counts_its_list(params: &[LocalId], rest: Option<usize>, blocks: &[BasicBlock
     })
 }
 
-/// Whether `block` calls a value that can be one of `counting` with fewer
-/// arguments than its type has parameters. `is_other` tells a callee known to be
-/// a function that does not count.
-fn omits_counted(
-    mir: &Mir,
-    counting: &[CountingFunction],
-    locals: &[LocalDecl],
-    block: &BasicBlock,
-    is_other: impl Fn(&Operand) -> bool,
-) -> bool {
-    let omits = |callee: &Operand, args: &[Operand]| {
-        called_type(
-            mir,
-            crate::record_identity::operand_type(mir, locals, callee),
-        )
-        .is_some_and(|function| omits_argument(mir, counting, function, args))
-            && !is_other(callee)
+/// The calls of function values `block` makes, each with its arguments.
+fn value_calls(block: &BasicBlock) -> impl Iterator<Item = (&Operand, &[Operand])> {
+    let made = |statement| match Statement::value(statement) {
+        Some(Rvalue::ClosureCall { callee, args }) => Some((callee, args.as_slice())),
+        _ => None,
     };
-    block.statements.iter().any(|statement| {
-        matches!(statement.value(), Some(Rvalue::ClosureCall { callee, args }) if omits(callee, args))
-    }) || matches!(&block.terminator, Some(Terminator::Call { callee: Callee::Indirect(callee), args, .. })
-        if omits(callee, args))
+    let last = match &block.terminator {
+        Some(Terminator::Call {
+            callee: Callee::Indirect(callee),
+            args,
+            ..
+        }) => Some((callee, args.as_slice())),
+        _ => None,
+    };
+    block.statements.iter().filter_map(made).chain(last)
 }
 
 /// The function type a value of type `ty` is called at, present or not.
-fn called_type(mir: &Mir, ty: Option<TypeId>) -> Option<&FunctionType> {
+fn called_type(mir: &Mir, ty: Option<TypeId>) -> Option<(TypeId, &FunctionType)> {
     let present = smelt_hir::type_normalize::peel_optional(&mir.types, ty?).0;
     match mir.types.get(present) {
-        Some(Type::Function(function)) => Some(function),
+        Some(Type::Function(function)) => Some((present, function)),
         _ => None,
     }
 }
@@ -265,13 +331,18 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let callee_ty = self.operand_ty(callee)?;
         if !self.context.demand().has(Need::CountedCalls)
-            || !called_type(self.mir, Some(callee_ty)).is_some_and(|function| {
-                omits_argument(self.mir, self.context.counting_functions(), function, args)
+            || !called_type(self.mir, Some(callee_ty)).is_some_and(|(_, function)| {
+                omits_argument(
+                    self.mir,
+                    &self.context.counted_calls().counting,
+                    function,
+                    args,
+                )
             })
         {
             return Ok(call);
         }
-        if self.only_holds(callee, |closure| !closure_counts(closure))? {
+        if self.only_holds(callee, |called| !counts_its_list(called)) {
             return Ok(call);
         }
         let is_optional = matches!(self.mir.types.get(callee_ty), Some(Type::Optional(..)));

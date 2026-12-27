@@ -419,7 +419,7 @@ impl ModuleBuilder<'_> {
 
     /// Whether `expr` is a literal, a local, or an index of a local by a
     /// literal: the reads a lowered spread element is made of.
-    fn reads_a_bound_value(body: &Body, expr: smelt_hir::ExprId) -> bool {
+    pub(in crate::lowering) fn reads_a_bound_value(body: &Body, expr: smelt_hir::ExprId) -> bool {
         match body.expr_at(expr).map(|expr| &expr.kind) {
             Some(ExprKind::Literal(_) | ExprKind::Local(_)) => true,
             Some(&ExprKind::Index { receiver, index }) => {

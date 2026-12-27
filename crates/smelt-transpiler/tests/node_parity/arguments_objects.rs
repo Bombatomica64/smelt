@@ -131,6 +131,13 @@ fn a_parameter_takes_the_argument_supplied_for_it() -> TestResult {
             "overload_defaults.ts",
             "function_rests.ts",
             "getter_receivers.ts",
+            "tuple_counts.ts",
+            "optional_calls.ts",
+            "list_records.ts",
+            "list_index_records.ts",
+            "joined_lists.ts",
+            "answered_functions.ts",
+            "generator_patterns.ts",
         ],
     )?;
     for signature in [

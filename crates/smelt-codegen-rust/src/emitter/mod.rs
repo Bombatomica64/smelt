@@ -373,8 +373,8 @@ pub(crate) struct EmitContext {
     slot_functions: std::cell::OnceCell<slot_function_names::SlotFunctions>,
     /// The locals of each body a closure can change.
     shared_locals: std::cell::OnceCell<smelt_mir::opt::shared_locals::SharedLocals>,
-    /// See [`Self::counting_functions`].
-    counting_functions: Vec<counted_calls::CountingFunction>,
+    /// See [`Self::counted_calls`].
+    counted_calls: counted_calls::CountedCalls,
     /// See [`crate::generic_lifting::LiftingFacts`].
     lifting_facts: crate::generic_lifting::LiftingFacts,
     /// What this program demands of the runtime, computed once.
@@ -777,7 +777,7 @@ impl EmitContext {
             linked_functions: HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),
             shared_locals: ::std::cell::OnceCell::new(),
-            counting_functions: counted_calls::counting_functions(mir),
+            counted_calls: counted_calls::CountedCalls::of(mir),
             lifting_facts: crate::generic_lifting::LiftingFacts::of(mir),
             generics: RefCell::default(),
             generic_candidates: std::rc::Rc::default(),
@@ -856,9 +856,10 @@ impl EmitContext {
         &self.demand
     }
 
-    /// The functions of the program that count their arguments.
-    pub(crate) fn counting_functions(&self) -> &[counted_calls::CountingFunction] {
-        &self.counting_functions
+    /// The functions of the program that count their arguments, and where a call
+    /// that omits some can reach one.
+    pub(crate) const fn counted_calls(&self) -> &counted_calls::CountedCalls {
+        &self.counted_calls
     }
 
     /// The function types the program converts both ways because a linked list

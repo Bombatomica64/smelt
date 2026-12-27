@@ -813,7 +813,8 @@ impl ModuleBuilder<'_> {
                 })
             }));
         };
-        for piece in pieces {
+        for (position, piece) in pieces.iter().enumerate() {
+            let later = pieces.get(position.saturating_add(1)..).unwrap_or_default();
             match piece {
                 SpreadPiece::Spread(spread_value, spread_span) => {
                     if !current_items.is_empty() {
@@ -824,12 +825,24 @@ impl ModuleBuilder<'_> {
                         });
                         append(body, right);
                     }
-                    let right = self.list_expr_from_spread_value(
-                        *spread_value,
-                        list_ty,
-                        *spread_span,
-                        body,
-                    )?;
+                    // Joined to others, a list needs no copy of its own, unless
+                    // what is evaluated after it could change it first.
+                    let is_joined_as_it_is = pieces.len() > 1
+                        && Self::expr_ty(body, *spread_value) == list_ty
+                        && later.iter().all(|next| {
+                            let (SpreadPiece::Spread(value, _) | SpreadPiece::Item(value)) = next;
+                            Self::reads_a_bound_value(body, *value)
+                        });
+                    let right = if is_joined_as_it_is {
+                        *spread_value
+                    } else {
+                        self.list_expr_from_spread_value(
+                            *spread_value,
+                            list_ty,
+                            *spread_span,
+                            body,
+                        )?
+                    };
                     append(body, right);
                 }
                 SpreadPiece::Item(item) => current_items.push(*item),

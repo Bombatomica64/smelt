@@ -11,10 +11,7 @@
 //!   (`p[0] = x`, `p.push(x)`, `Object.assign(p, ..)`), compared by identity
 //!   (`p === q`, `switch (p)`, a `Map` key, `includes(p)`), or indexed by a
 //!   computed number. A tuple type with optional elements is marked too where
-//!   something asks how many there are (`args.length`, `1 in args`, `[...args]`):
-//!   `[1]` and `[1, undefined]` are two arrays, and one Rust tuple. Where a
-//!   generic function asks it of its `...args: A`, the tuple types its calls
-//!   take `A` at are marked;
+//!   something can tell how many there are ([`counts`]);
 //! - **flows**: a value used where another type is expected. A mark goes back
 //!   along them to every tuple type whose values arrive there, so
 //!   `const xs: number[] = pair; xs[0] = 9` marks the type of `pair`. Two tuple
@@ -44,6 +41,8 @@
     clippy::redundant_pub_crate,
     reason = "pub(crate) makes the crate-internal visibility explicit; plain pub would trip rustc's unreachable_pub instead"
 )]
+
+mod counts;
 
 use std::collections::{HashMap, HashSet};
 
@@ -309,11 +308,16 @@ pub(crate) struct SharedTuples {
     counted: Types,
     /// For each type parameter, the types its calls take it at.
     taken_at: HashMap<P<Type>, Types>,
+    /// The types something counts the elements in, with what is inside them.
+    counted_within: Types,
     /// The pairs already related, with whether a name holds the value.
     compared: HashSet<Related>,
     /// Whether two types were too deep to compare whole ([`MAX_NESTING`]), so
     /// that some flow is not known.
     gave_up: bool,
+    /// Whether a counted type was too deep to read whole, so that some tuple
+    /// type with optional elements in it is not known.
+    lost_count: bool,
 }
 
 impl SharedTuples {
@@ -371,6 +375,29 @@ impl SharedTuples {
         }
     }
 
+    /// Marks every tuple type of the program that a type too deep to follow may
+    /// hold.
+    fn mark_what_was_not_followed(
+        &mut self,
+        converter: &mut Converter<'_>,
+        files: &[P<SourceFile>],
+    ) {
+        if !self.gave_up && !self.lost_count {
+            return;
+        }
+        let written = files
+            .iter()
+            .flat_map(|file| written_tuples(converter, *file));
+        let all: Vec<P<Type>> = written.map(|(_, ty)| ty).collect();
+        let made = converter.converted_types().filter(|ty| is_fixed_tuple(*ty));
+        self.marked.extend(
+            all.into_iter()
+                .chain(made)
+                .filter(|ty| self.gave_up || has_optional_elements(*ty))
+                .map(Holder::Tuple),
+        );
+    }
+
     /// The tuple types with a shared value that can be lists
     /// ([`has_one_element_type`]).
     pub(crate) fn reached(
@@ -378,16 +405,8 @@ impl SharedTuples {
         converter: &mut Converter<'_>,
         files: &[P<SourceFile>],
     ) -> HashSet<P<Type>> {
-        self.mark_counted_instances();
-        if self.gave_up {
-            let written = files
-                .iter()
-                .flat_map(|file| written_tuples(converter, *file));
-            let all: Vec<P<Type>> = written.map(|(_, ty)| ty).collect();
-            let made = converter.converted_types().filter(|ty| is_fixed_tuple(*ty));
-            self.marked
-                .extend(all.into_iter().chain(made).map(Holder::Tuple));
-        }
+        self.mark_counted_instances(converter);
+        self.mark_what_was_not_followed(converter, files);
         let mut reached = HashSet::new();
         let mut work: Vec<Holder> = self.marked.into_iter().collect();
         while let Some(holder) = work.pop() {
@@ -502,161 +521,6 @@ impl SharedTuples {
             }
             _ => {}
         }
-    }
-
-    /// Marks the type of `node` when it has optional elements and what surrounds
-    /// `node` can tell how many are there. Reading one at a constant index or by
-    /// a pattern cannot: a missing element is `undefined` either way.
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "only the listed uses count the elements"
-    )]
-    fn collect_count(&mut self, converter: &mut Converter<'_>, node: P<Node>) {
-        if !is_place(node) && node.kind() != Kind::CallExpression {
-            return;
-        }
-        let Some(parent) = node.parent() else {
-            return;
-        };
-        let is_counting = match parent.kind() {
-            Kind::PropertyAccessExpression | Kind::ForOfStatement => {
-                parent.expression() == Some(node)
-            }
-            Kind::BinaryExpression => {
-                let binary = parent.as_binary_expression();
-                binary.operator_token().kind() == Kind::InKeyword && binary.right() == node
-            }
-            Kind::SpreadElement => true,
-            Kind::CallExpression => parent.arguments().contains(&node),
-            _ => false,
-        };
-        if !is_counting {
-            return;
-        }
-        let ty = converter.checker().get_type_at_location(node);
-        let parameters: Vec<P<Type>> = arms(ty)
-            .into_iter()
-            .filter(|arm| arm.flags().intersects(TypeFlags::TypeParameter))
-            .collect();
-        let is_tuple = arms(ty).into_iter().any(has_optional_elements);
-        if !is_tuple && parameters.is_empty() {
-            return;
-        }
-        let counted = match parent.kind() {
-            Kind::SpreadElement => self.spread_is_counted(converter, parent, ty),
-            Kind::CallExpression => converter
-                .checker()
-                .get_contextual_type_exported(node, ContextFlags::None)
-                .is_some_and(is_erased),
-            _ => true,
-        };
-        if counted {
-            self.counted.extend(parameters);
-            if is_tuple {
-                self.mark(converter, node);
-            }
-        }
-    }
-
-    /// Records the type each type parameter of the generic function `call` calls
-    /// is taken at. One taken at the parameters of a function that reads its
-    /// `arguments` is counted there, whatever the generic function does.
-    fn collect_instance(&mut self, converter: &mut Converter<'_>, call: P<Node>) {
-        let signature = converter.checker().get_resolved_signature_exported(call);
-        let types = converter
-            .checker()
-            .get_type_arguments_for_resolved_signature(signature);
-        let declared = signature.target().unwrap_or(signature).type_parameters();
-        if types.is_empty() || types.len() != declared.len() {
-            return;
-        }
-        let hands_counting = call
-            .arguments()
-            .iter()
-            .any(|argument| counts_its_arguments(converter, *argument));
-        for (&parameter, ty) in declared.iter().zip(types) {
-            self.taken_at.entry(parameter).or_default().insert(ty);
-            if hands_counting {
-                self.mark_optional(ty);
-            }
-        }
-    }
-
-    /// Marks the tuple types with optional elements among the arms of `ty`.
-    fn mark_optional(&mut self, ty: P<Type>) {
-        self.marked.extend(
-            arms(ty)
-                .into_iter()
-                .filter(|arm| has_optional_elements(*arm))
-                .map(Holder::Tuple),
-        );
-    }
-
-    /// Marks the tuple types with optional elements that a counted type
-    /// parameter stands for at some call, through the type parameters of the
-    /// callers too.
-    fn mark_counted_instances(&mut self) {
-        let mut seen = Types::new();
-        let mut work: Vec<P<Type>> = self.counted.iter().copied().collect();
-        while let Some(parameter) = work.pop() {
-            if !seen.insert(parameter) {
-                continue;
-            }
-            for ty in self.taken_at.get(&parameter).cloned().unwrap_or_default() {
-                self.mark_optional(ty);
-                work.extend(
-                    arms(ty)
-                        .into_iter()
-                        .filter(|arm| arm.flags().intersects(TypeFlags::TypeParameter)),
-                );
-            }
-        }
-    }
-
-    /// Whether what takes the elements that `spread` hands out, of a tuple of
-    /// type `ty`, knows how many there are. The elements handed to a rest
-    /// parameter that is a tuple too are related to it instead.
-    fn spread_is_counted(
-        &mut self,
-        converter: &mut Converter<'_>,
-        spread: P<Node>,
-        ty: P<Type>,
-    ) -> bool {
-        let Some(call) = spread
-            .parent()
-            .filter(|parent| matches!(parent.kind(), Kind::CallExpression | Kind::NewExpression))
-        else {
-            return true;
-        };
-        let signature = converter.checker().get_resolved_signature_exported(call);
-        if signature.declaration().is_some_and(reads_arguments) {
-            return true;
-        }
-        let Some(rest) = signature.parameters().last().copied().filter(|parameter| {
-            parameter
-                .declarations()
-                .iter()
-                .any(|declaration| declaration.kind() == Kind::Parameter && is_rest(*declaration))
-        }) else {
-            return false;
-        };
-        let taken = member(converter, rest);
-        let starts_it = call
-            .arguments()
-            .iter()
-            .position(|argument| *argument == spread)
-            == signature.parameters().len().checked_sub(1);
-        // `f(...args)` for an `f` that takes the same `...args: A`: whether `f`
-        // counts them is asked where `A` is taken ([`Self::collect_instance`]).
-        if starts_it && taken.ty.flags().intersects(TypeFlags::TypeParameter) {
-            return false;
-        }
-        if starts_it && is_fixed_tuple(taken.ty) {
-            let own = Held::of(ty);
-            self.relate(converter, own, Held::of(taken.ty), Walk::from(true));
-            return false;
-        }
-        true
     }
 
     /// Marks what the built-in method `call` runs changes, or looks for by
@@ -936,6 +800,7 @@ impl SharedTuples {
             self.gave_up = true;
             return;
         }
+        self.count_flow(converter, own.ty, expected.ty);
         for from in arms(own.ty) {
             for to in arms(expected.ty) {
                 let arm = Held { ty: from, ..own };
@@ -1142,11 +1007,39 @@ impl SharedTuples {
                 .map(Place::of),
         });
         self.relate(converter, answered, wanted, walk.deeper());
-        for (&given, &taken) in to.parameters().iter().zip(from.parameters()) {
+        for (at, (&given, &taken)) in to.parameters().iter().zip(from.parameters()).enumerate() {
             let (argument, used) = (member(converter, given), member(converter, taken));
-            self.relate(converter, argument, used, walk.deeper());
+            match (is_rest_parameter(given), is_rest_parameter(taken)) {
+                // One side lists what the other takes one by one.
+                (true, false) => {
+                    let single = from.parameters().iter().skip(at);
+                    for (element, &parameter) in listed(converter, argument.ty).zip(single) {
+                        let takes = member(converter, parameter);
+                        self.relate(converter, Held::of(element), takes, walk.deeper());
+                    }
+                    return;
+                }
+                (false, true) => {
+                    let single = to.parameters().iter().skip(at);
+                    for (element, &parameter) in listed(converter, used.ty).zip(single) {
+                        let gives = member(converter, parameter);
+                        self.relate(converter, gives, Held::of(element), walk.deeper());
+                    }
+                    return;
+                }
+                _ => self.relate(converter, argument, used, walk.deeper()),
+            }
         }
     }
+}
+
+/// The types of the elements of the list or tuple type `ty`, in order; those of
+/// a list never end. A type parameter lists none.
+fn listed(converter: &mut Converter<'_>, ty: P<Type>) -> impl Iterator<Item = P<Type>> + use<> {
+    let elements = type_arguments(converter, ty);
+    let is_endless = !elements.is_empty() && !tsrs_checker::is_tuple_type_exported(ty);
+    let rounds = if is_endless { usize::MAX } else { 1 };
+    std::iter::repeat_n(elements, rounds).flatten()
 }
 
 /// Whether a list can hold the elements of the tuple type `ty` as what they are:
@@ -1421,6 +1314,14 @@ fn is_rest(parameter: P<Node>) -> bool {
         .as_parameter_declaration()
         .dot_dot_dot_token()
         .is_some()
+}
+
+/// Whether `parameter`, one of a signature, is declared `...name`.
+fn is_rest_parameter(parameter: P<Symbol>) -> bool {
+    parameter
+        .declarations()
+        .iter()
+        .any(|declaration| declaration.kind() == Kind::Parameter && is_rest(*declaration))
 }
 
 /// The place the name `binding` of a pattern is read from.
@@ -1754,17 +1655,6 @@ fn reads_arguments(declaration: P<Node>) -> bool {
             });
     });
     found
-}
-
-/// Whether `value` is a function that reads its own `arguments`.
-fn counts_its_arguments(converter: &mut Converter<'_>, value: P<Node>) -> bool {
-    let checker = converter.checker();
-    let ty = checker.get_type_at_location(value);
-    checker
-        .get_signatures_of_type_exported(ty, SignatureKind::Call)
-        .iter()
-        .filter_map(|signature| signature.declaration())
-        .any(|function| in_program(function) && reads_arguments(function))
 }
 
 /// Whether `ty` is an array or a tuple type.

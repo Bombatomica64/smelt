@@ -445,8 +445,8 @@ fn unlifted_type_params(
 }
 
 /// Rewrite every occurrence of each parameter in `rewrites` to its type,
-/// drop it from its declaration and a record's from every use, and clear every callable view: a settled
-/// program has none.
+/// drop it from its declaration and a record's from every use, and clear every
+/// callable view: a settled program has none.
 fn rewrite_type_params(mir: &mut Mir, rewrites: &HashMap<Symbol, TypeId>) {
     let mut dropped: HashMap<Symbol, HashSet<usize>> = HashMap::new();
     for interface in &mir.interfaces {

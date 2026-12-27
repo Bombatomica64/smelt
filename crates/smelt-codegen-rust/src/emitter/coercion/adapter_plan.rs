@@ -343,11 +343,11 @@ impl FunctionEmitter<'_> {
     /// Whether a function that counts its arguments can be called at `wanted`.
     fn counts_calls_of(&self, wanted: &Wanted<'_>) -> bool {
         self.context.demand().has(Need::CountedCalls)
-            && self
-                .context
-                .counting_functions()
-                .iter()
-                .any(|counted| counted.can_be(self.mir, &wanted.abi.params, wanted.abi.return_ty))
+            && self.context.counted_calls().reach(
+                self.mir,
+                &wanted.abi.params,
+                wanted.abi.return_ty,
+            )
     }
 
     /// Whether `wrapped` can tell a call of its adapter that omits an argument

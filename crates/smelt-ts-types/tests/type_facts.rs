@@ -1639,6 +1639,42 @@ wrap<Named>((a, b) => {});
     Ok(())
 }
 
+/// Every use that can tell `[1]` from `[1, undefined]` counts, also one that
+/// asks through a rest, a loop, a text, a key or a type which says nothing about
+/// the length. One that reads an element, hands the tuple to another tuple or
+/// asks for its truth does not.
+#[test]
+fn a_use_that_can_tell_how_many_elements_there_are_counts() -> Result<(), String> {
+    let source = r"
+declare function text(value: unknown): string;
+declare function list(value: (number | undefined)[]): void;
+function rest(...args: /*rest*/[a: 1, b?: number]): void { const [first, ...others] = args; }
+function length(...args: /*length*/[a: 2, b?: number]): void { const { length: many } = args; }
+function template(...args: /*template*/[a: 3, b?: number]): string { return `${args}`; }
+function loop(...args: /*loop*/[a: 4, b?: number]): void { for (const item of args) item; }
+function keys(...args: /*keys*/[a: 5, b?: number]): void { for (const key in args) key; }
+function copied(...args: /*copied*/[a: 6, b?: number]): object { return { ...args }; }
+function present(...args: /*present*/[a: 7, b?: number]): boolean { return 1 in args; }
+function erased(...args: /*erased*/[a: 8, b?: number]): string { return text(args); }
+function within(...args: /*within*/[a: 9, b?: number]): string { return text({ args }); }
+function listed(...args: /*listed*/[a: 10, b?: number]): void { list(args); }
+function joined(...args: /*joined*/[a: 11, b?: number]): string { return args.join(); }
+
+function element(...args: /*element*/[a: 12, b?: number]): number { return args[0]; }
+function pattern(...args: /*pattern*/[a: 13, b?: number]): void { const [first, second] = args; }
+function truth(...args: /*truth*/[a: 14, b?: number]): boolean { return !args; }
+function answered(...args: /*answered*/[a: 15, b?: number]): /*answer*/[a: 15, b?: number] { return args; }
+";
+    assert_eq!(
+        shared(&facts(source)?, source),
+        [
+            "rest", "length", "template", "loop", "keys", "copied", "present", "erased", "within",
+            "listed", "joined"
+        ]
+    );
+    Ok(())
+}
+
 /// A write, an identity test and a computed index share the tuple type they
 /// see, and every type its values come from; a value only read stays one.
 #[test]

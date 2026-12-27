@@ -133,7 +133,6 @@ export function later(): unknown { return convert(); }
     let later = emitted_function_body(&source, "fn later(");
     assert!(later.contains("convert_at_0()"), "{later}");
     let instance = emitted_function_body(&source, "fn convert_at_0(");
-    println!("{instance}");
     assert!(instance.contains("None"), "{instance}");
 }
 
