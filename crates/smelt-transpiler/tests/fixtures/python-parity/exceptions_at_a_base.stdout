@@ -1,0 +1,8 @@
+a [] None False b ['c', "'d'"] e True
+True False RefusedError('made')
+1
+error error int
+True False
+ShopError('again')
+True ('one',)
+[RefusedError(1), ValueError('x'), ShopError('s')] ['1', 'x', 's']

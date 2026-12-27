@@ -86,3 +86,36 @@ fn a_function_no_module_calls_is_reported() -> TestResult {
 fn classes_named_by_their_module() -> TestResult {
     verified_modules("classes_named_by_their_module")
 }
+
+/// Behaviour, against `CPython`: `isinstance(x, m.Order)`, alone and in a
+/// tuple, under any name of the module.
+#[test]
+fn classes_tested_by_their_module() -> TestResult {
+    verified_modules("classes_tested_by_their_module")
+}
+
+/// Behaviour, against `CPython`: a class that a package exports under another
+/// name is the class itself in the annotation of a function and of a module
+/// variable, so a `list[Purchase]` extends a `list[Order]`.
+#[test]
+fn classes_exported_under_another_name() -> TestResult {
+    verified_modules("classes_exported_under_another_name")
+}
+
+/// Behaviour, against `CPython`: a function reads and stores the attributes of a
+/// class of a module that is lowered later, which it imports under
+/// `TYPE_CHECKING`, inside the function, or as a module that imports this one.
+///
+/// Planted defect (2026-12-27, restored after): bodies that do not wait
+/// (`queue_waiting_bodies` returning at once) do not know the attributes.
+#[test]
+fn functions_use_classes_of_modules_in_a_cycle() -> TestResult {
+    for name in [
+        "annotations_of_modules_in_a_cycle",
+        "imports_inside_functions_of_a_cycle",
+        "modules_that_import_each_other",
+    ] {
+        verified_modules(name)?;
+    }
+    Ok(())
+}

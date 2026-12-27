@@ -13,7 +13,7 @@
 
 use std::collections::HashSet;
 
-use crate::{BasicBlock, ClosureId, LocalId, Mir, MirClosure, Rvalue, Statement};
+use crate::{BasicBlock, BodyOwner, ClosureId, LocalId, Mir, MirClosure, Rvalue, Statement};
 
 /// The shared locals of every body of a [`Mir`], see the module docs.
 #[derive(Debug, Default)]
@@ -22,6 +22,8 @@ pub struct SharedLocals {
     functions: Vec<HashSet<LocalId>>,
     /// By position in [`Mir::closures`].
     closures: Vec<HashSet<LocalId>>,
+    /// By position in [`Mir::closures`]: the captures its call can write.
+    writes: Vec<HashSet<LocalId>>,
 }
 
 impl SharedLocals {
@@ -52,6 +54,23 @@ impl SharedLocals {
         Self {
             functions,
             closures,
+            writes,
+        }
+    }
+
+    /// Whether a closure created in `blocks`, a body of `mir`, can write the
+    /// local `local` of that body.
+    #[must_use]
+    pub fn is_written_by_closures(&self, mir: &Mir, blocks: &[BasicBlock], local: LocalId) -> bool {
+        written_by_created_closures(blocks, &mir.closures, &self.writes).contains(&local)
+    }
+
+    /// The shared locals of the body `owner` names.
+    #[must_use]
+    pub fn of_body(&self, owner: BodyOwner) -> Option<&HashSet<LocalId>> {
+        match owner {
+            BodyOwner::Function(id) => self.of_function(usize::try_from(id.0).ok()?),
+            BodyOwner::Closure(id) => self.of_closure(usize::try_from(id.0).ok()?),
         }
     }
 

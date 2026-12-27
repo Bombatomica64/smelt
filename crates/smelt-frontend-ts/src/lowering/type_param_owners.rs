@@ -15,7 +15,7 @@
 //! method's overloads and a merged `interface` share their parameters.
 //!
 //! The owner key is a path of item names from the module root (`Parser.set`,
-//! `static Box.of`), qualified by the file. A declaration that is not a named
+//! `static Box.of`), qualified by the module. A declaration that is not a named
 //! item (an arrow, a function or class expression, a function type, a call
 //! signature in a type literal, a namespace block) has no overload set and is
 //! keyed by its own source offset instead, which also keeps it distinct from a
@@ -28,6 +28,7 @@
 
 use std::collections::HashMap;
 
+use crate::context::ModuleKey;
 use oxc::ast::ast::{
     ArrowFunctionExpression, Class, Function, FunctionType, MethodDefinition, MethodDefinitionKind,
     Program, TSCallSignatureDeclaration, TSConstructSignatureDeclaration, TSConstructorType,
@@ -37,9 +38,20 @@ use oxc::ast::ast::{
 use oxc::ast_visit::{Visit, walk};
 use oxc::semantic::ScopeFlags;
 
-/// Map every type parameter's span start to the owner path of the item that
-/// declares it (see the module docs).
-pub(super) fn type_param_owners(program: &Program<'_>) -> HashMap<u32, String> {
+/// The item that owns a type parameter.
+#[derive(Debug, Clone)]
+pub(super) struct TypeParamOwner {
+    /// The item's module, when it is not the one that spells the parameter: an
+    /// interface of a `declare module` block shares its parameters with the
+    /// declaration it adds to.
+    pub(super) module: Option<ModuleKey>,
+    /// The item's path in its module.
+    pub(super) item: String,
+}
+
+/// Map every type parameter's span start to the item that declares it (see the
+/// module docs).
+pub(super) fn type_param_owners(program: &Program<'_>) -> HashMap<u32, TypeParamOwner> {
     let mut collector = OwnerCollector::default();
     collector.visit_program(program);
     collector.owners
@@ -54,7 +66,7 @@ struct OwnerCollector {
     /// (a class method's or interface member's name), consumed by that node.
     named_next: Option<String>,
     /// Type-parameter span start -> owner path.
-    owners: HashMap<u32, String>,
+    owners: HashMap<u32, TypeParamOwner>,
 }
 
 impl OwnerCollector {
@@ -77,7 +89,11 @@ impl<'a> Visit<'a> for OwnerCollector {
     fn visit_ts_type_parameter_declaration(&mut self, it: &TSTypeParameterDeclaration<'a>) {
         let owner = self.path.join(".");
         for param in &it.params {
-            self.owners.insert(param.span.start, owner.clone());
+            let owner = TypeParamOwner {
+                module: None,
+                item: owner.clone(),
+            };
+            self.owners.insert(param.span.start, owner);
         }
         walk::walk_ts_type_parameter_declaration(self, it);
     }
@@ -234,6 +250,7 @@ mod tests {
         assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
         let mut found = type_param_owners(&parsed.program)
             .into_iter()
+            .map(|(start, owner)| (start, owner.item))
             .collect::<Vec<_>>();
         found.sort();
         found

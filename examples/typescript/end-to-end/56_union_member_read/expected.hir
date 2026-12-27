@@ -18,7 +18,7 @@ module examples/typescript/end-to-end/56_union_member_read/input.ts (ModuleId(0)
     #6: InitLike = {#0: #5}
     #7: InitLike = %0
     #8: String = "x-a"
-    #9: fn(InitLike | Response, String) -> String = @4(header_of)
+    #9: fn(InitLike | Response, String) -> String = @5(header_of)
     #10: String = call #9(#7, #8)
     #11: None = @9(console_log)
     #12: None = call #11(#10)
@@ -28,7 +28,7 @@ module examples/typescript/end-to-end/56_union_member_read/input.ts (ModuleId(0)
     #16: Dict<String, String> = {#14: #15}
     #17: Response = response_new body=#13 headers=#16
     #18: String = "x-a"
-    #19: fn(InitLike | Response, String) -> String = @4(header_of)
+    #19: fn(InitLike | Response, String) -> String = @5(header_of)
     #20: String = call #19(#17, #18)
     #21: None = @10(console_log)
     #22: None = call #21(#20)
@@ -36,7 +36,7 @@ module examples/typescript/end-to-end/56_union_member_read/input.ts (ModuleId(0)
     #24: Float = 204.0
     #25: InitLike = {#23: #24}
     #26: String = "x-a"
-    #27: fn(InitLike | Response, String) -> String = @4(header_of)
+    #27: fn(InitLike | Response, String) -> String = @5(header_of)
     #28: String = call #27(#25, #26)
     #29: None = @11(console_log)
     #30: None = call #29(#28)
@@ -47,7 +47,7 @@ module examples/typescript/end-to-end/56_union_member_read/input.ts (ModuleId(0)
     #35: List<List<String>> = [#34]
     #36: Headers = headers_new #35
     #37: InitLike = {#31: #36}
-    #38: fn(Float | InitLike | Response) -> String = @5(status_header_of)
+    #38: fn(Float | InitLike | Response) -> String = @6(status_header_of)
     #39: String = call #38(#37)
     #40: None = @12(console_log)
     #41: None = call #40(#39)
@@ -56,37 +56,37 @@ module examples/typescript/end-to-end/56_union_member_read/input.ts (ModuleId(0)
     #44: String = "response"
     #45: Dict<String, String> = {#43: #44}
     #46: Response = response_new body=#42 headers=#45
-    #47: fn(Float | InitLike | Response) -> String = @5(status_header_of)
+    #47: fn(Float | InitLike | Response) -> String = @6(status_header_of)
     #48: String = call #47(#46)
     #49: None = @13(console_log)
     #50: None = call #49(#48)
     #51: String = "status"
     #52: Float = 201.0
     #53: InitLike = {#51: #52}
-    #54: fn(Float | InitLike | Response) -> String = @5(status_header_of)
+    #54: fn(Float | InitLike | Response) -> String = @6(status_header_of)
     #55: String = call #54(#53)
     #56: None = @14(console_log)
     #57: None = call #56(#55)
     #58: Float = 204.0
-    #59: fn(Float | InitLike | Response) -> String = @5(status_header_of)
+    #59: fn(Float | InitLike | Response) -> String = @6(status_header_of)
     #60: String = call #59(#58)
     #61: None = @15(console_log)
     #62: None = call #61(#60)
     #63: String = "status"
     #64: Float = 201.0
     #65: InitLike = {#63: #64}
-    #66: fn(Float | InitLike | Response) -> Float = @6(status_of)
+    #66: fn(Float | InitLike | Response) -> Float = @7(status_of)
     #67: Float = call #66(#65)
     #68: None = @16(console_log)
     #69: None = call #68(#67)
     #70: String = "body"
     #71: Response = response_new body=#70
-    #72: fn(Float | InitLike | Response) -> Float = @6(status_of)
+    #72: fn(Float | InitLike | Response) -> Float = @7(status_of)
     #73: Float = call #72(#71)
     #74: None = @17(console_log)
     #75: None = call #74(#73)
     #76: Float = 418.0
-    #77: fn(Float | InitLike | Response) -> Float = @6(status_of)
+    #77: fn(Float | InitLike | Response) -> Float = @7(status_of)
     #78: Float = call #77(#76)
     #79: None = @18(console_log)
     #80: None = call #79(#78)
@@ -104,20 +104,20 @@ module examples/typescript/end-to-end/56_union_member_read/input.ts (ModuleId(0)
     s10: #80
 
 interned types
-  t0 = Float
-  t1 = InitLike
-  t2 = Response
-  t3 = Float | InitLike | Response
-  t4 = Unknown
-  t5 = Optional<Unknown>
-  t6 = InitLike | Response
-  t7 = String
-  t8 = fn(InitLike | Response, String) -> String
-  t9 = fn(Float | InitLike | Response) -> String
-  t10 = fn(Float | InitLike | Response) -> Float
-  t11 = Headers
-  t12 = Optional<Headers>
-  t13 = Optional<Float>
+  t0 = Headers
+  t1 = Optional<Headers>
+  t2 = Float
+  t3 = Optional<Float>
+  t4 = InitLike
+  t5 = Response
+  t6 = Float | InitLike | Response
+  t7 = Unknown
+  t8 = Optional<Unknown>
+  t9 = InitLike | Response
+  t10 = String
+  t11 = fn(InitLike | Response, String) -> String
+  t12 = fn(Float | InitLike | Response) -> String
+  t13 = fn(Float | InitLike | Response) -> Float
   t14 = None
   t15 = Bool
   t16 = Nullable<String>
@@ -125,6 +125,6 @@ interned types
   t18 = List<List<String>>
   t19 = fn(InitLike | Response, String) -> String
   t20 = Dict<String, String>
-  t21 = Unknown | Optional<Headers>
+  t21 = Optional<Headers> | Unknown
   t22 = fn(Float | InitLike | Response) -> String
   t23 = fn(Float | InitLike | Response) -> Float

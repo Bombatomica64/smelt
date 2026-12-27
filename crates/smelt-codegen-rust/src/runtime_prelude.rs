@@ -147,55 +147,29 @@ fn emit_slot(
 fn class_value_builders(mir: &Mir, context: &EmitContext) -> Result<Vec<String>, EmitError> {
     let mut rows = Vec::new();
     for class in crate::class_observation::ObservedClasses::constructed_with_statics(mir) {
-        let Some(tag) = mir
-            .names
-            .get(class.name)
-            .or_else(|| mir.symbols.get(class.name))
-        else {
-            continue;
-        };
+        let tag = crate::class_identity::class_tag(mir, class.name);
         let value = emitter::FunctionEmitter::class_value_text(mir, context, class.name)?;
         rows.push(format!("        ({tag:?}, || {value}),"));
     }
     Ok(rows)
 }
 
-/// The table rows of the runtime's `smelt_program_class`: one per class tag
-/// (the source name its erased instances carry in `__smelt_class`) that
-/// exactly one program class claims, with the base class's tag (`""` for a
-/// root) and its prototype methods' builder, when it has one
+/// The table rows of the runtime's `smelt_program_class`: one per program
+/// class, its tag ([`crate::class_identity::class_tag`]) with its base class's
+/// (`""` for a root) and its prototype methods' builder, when it has one
 /// (`class_proto::class_prototype_methods_fn`).
 ///
-/// A tag two classes share (one source name in two modules) gets no arm, so
-/// the runtime neither interns a class value for it nor links its prototype
-/// to a base: a table keyed by the tag cannot tell those classes apart. The
-/// base is named only when it is itself a uniquely tagged program class;
-/// otherwise the prototype chain ends at `Object.prototype`, as it did before.
-/// See docs/design/class-prototypes.md.
+/// The base is named only when it is itself a program class; otherwise the
+/// prototype chain ends at `Object.prototype`. See
+/// docs/design/class-prototypes.md.
 fn program_class_arms(mir: &Mir, context: &EmitContext) -> Result<Vec<String>, EmitError> {
-    let tag = |symbol| mir.names.get(symbol).or_else(|| mir.symbols.get(symbol));
-    let mut claims = std::collections::HashMap::<&str, usize>::new();
-    for class in &mir.classes {
-        if let Some(name) = tag(class.name) {
-            let count = claims.entry(name).or_default();
-            *count = count.saturating_add(1);
-        }
-    }
-    let unique = |name: &str| claims.get(name) == Some(&1);
+    let tag = |class| crate::class_identity::class_tag(mir, class);
     let mut arms = Vec::new();
-    let mut written = std::collections::HashSet::new();
     for class in &mir.classes {
-        let Some(name) = tag(class.name) else {
-            continue;
-        };
-        if !unique(name) || !written.insert(name) {
-            continue;
-        }
         let base = class
             .base
-            .and_then(tag)
-            .filter(|base| unique(base))
-            .unwrap_or_default();
+            .filter(|base| mir.has_class(*base))
+            .map_or_else(String::new, tag);
         let methods = if crate::class_proto::class_has_prototype_methods(mir, context, class)? {
             format!(
                 "Some({}::{})",
@@ -205,7 +179,10 @@ fn program_class_arms(mir: &Mir, context: &EmitContext) -> Result<Vec<String>, E
         } else {
             "None".to_owned()
         };
-        arms.push(format!("        ({name:?}, {base:?}, {methods}),"));
+        arms.push(format!(
+            "        ({:?}, {base:?}, {methods}),",
+            tag(class.name)
+        ));
     }
     Ok(arms)
 }
@@ -247,6 +224,8 @@ pub(crate) struct ProgramFacts {
     /// A record may stand in for an object of another type
     /// (`crate::stray_storage::records`).
     pub(crate) stand_ins: bool,
+    /// Two classes have one name (`crate::class_identity::tag_form`).
+    pub(crate) shared_class_names: bool,
 }
 
 impl ProgramFacts {
@@ -268,6 +247,7 @@ impl ProgramFacts {
             erased_cycles: context.cycle_plan().erased_cycles(),
             self_holding_records: context.has_self_holding_records(),
             stand_ins,
+            shared_class_names: context.has_shared_class_names(),
         }
     }
 }
@@ -380,6 +360,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         // The conversions of erased objects that are still running.
         "open_records" => Some(facts.self_holding_records && demand.has(Need::Unknown)),
         "stand_ins" => Some(facts.stand_ins),
+        "shared_class_names" => Some(facts.shared_class_names),
         "reads_this" => Some(facts.reads_this),
         "generic_callback_containers" => Some(facts.generic_callback_containers),
         // A widened class's field guards (`crate::class_widening`).
@@ -518,6 +499,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_walk" => Need::PyWalk,
         "slot_walk" => Need::SlotWalk,
         "python_list_read" => Need::PythonListRead,
+        "python_unpack" => Need::PythonUnpack,
         "py_exception" => Need::PyException,
         "py_int" => Need::PyInt,
         "py_str_methods" => Need::PyStrMethods,
@@ -525,10 +507,17 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_format" => Need::PyFormat,
         "py_sort" => Need::PySort,
         "py_collections" => Need::PyCollections,
+        "py_call_binding" => Need::PyCallBinding,
+        "py_held_call" => Need::PyHeldCall,
+        "counted_calls" => Need::CountedCalls,
+        "list_order" => Need::ListOrder,
+        "py_tuple" => Need::PyTuple,
         "py_memo" => Need::PyMemo,
         "py_value" => Need::PyValue,
         "py_typed_params" => Need::PyTypedParams,
         "py_value_ops" => Need::PyValueOps,
+        "py_value_methods" => Need::PyValueMethods,
+        "py_wide" => Need::PyWide,
         "py_lru_cache" => Need::PyLruCache,
         "py_json_loads" => Need::PyJsonLoads,
         "py_json_indent" => Need::PyJsonIndent,

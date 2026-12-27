@@ -1231,7 +1231,7 @@ type Options = { readonly preserve?: boolean };
 export function convert<T extends string>(data: T): string;
 export function convert<Config extends Options>(options?: Config): (data: string) => string;
 export function convert(value?: Options | string): unknown {
-  return value;
+  return typeof value === 'string' ? value : (data: string) => data;
 }
 "),
             ),
@@ -1386,7 +1386,9 @@ export function split(
   separatorOrLimit?: RegExp | number | string,
   limit?: number,
 ): unknown {
-  return dataOrSeparator;
+  return typeof separatorOrLimit === 'number' || separatorOrLimit === undefined
+    ? (data: string) => data.split(dataOrSeparator, separatorOrLimit)
+    : String(dataOrSeparator).split(separatorOrLimit, limit);
 }
 "),
             ),

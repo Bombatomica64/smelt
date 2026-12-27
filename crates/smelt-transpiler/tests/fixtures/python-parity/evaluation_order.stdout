@@ -31,6 +31,8 @@ old s 2.5
 7 2 3
 1 2 5
 old.made40 madek1
+ax1 ['a', 'made']
+oldy2 ['a', 'made', 'made', 'y']
   set first 6 10
   set first 2 10
 1 3 4 (3, 3, 4, 2)

@@ -20,3 +20,13 @@ fn callbacks_change_their_list() -> TestResult {
 fn callbacks_change_captured_variables() -> TestResult {
     verified_program("callbacks_change_captured_variables").map(drop)
 }
+
+/// Behaviour, against `CPython`: `print`, `str`, `repr`, an f-string,
+/// `json.dumps` and an exception argument of a container that the function takes
+/// and changes (`items.append(1)`, then `f"{items}"`) did not compile.
+///
+/// Rule: a `&mut` of a value has the text of the value.
+#[test]
+fn text_of_changed_parameters() -> TestResult {
+    verified_program("text_of_changed_parameters").map(drop)
+}

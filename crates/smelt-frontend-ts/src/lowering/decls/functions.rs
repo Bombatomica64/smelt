@@ -5,7 +5,7 @@
 //! modules of `decls`.
 
 use crate::SmeltError;
-use crate::lowering::checker_types::is_lib_file;
+use crate::declared_types::is_lib_file;
 use crate::lowering::param_prelude::BoundParam;
 use crate::lowering::state::fn_ctx::BodyKind;
 use crate::lowering::state::local_scope::ScopeGroups;
@@ -83,8 +83,14 @@ impl ModuleBuilder<'_> {
                     unknown
                 }
             });
-        let mut params = Vec::new();
-        for param in &method.value.params.items {
+        let arguments_list = self.arguments_list_type(&method.value);
+        let mut params: Vec<_> = arguments_list.into_iter().collect();
+        let declared = if arguments_list.is_some() {
+            &[][..]
+        } else {
+            &method.value.params.items[..]
+        };
+        for param in declared {
             let ty = param
                 .type_annotation
                 .as_ref()
@@ -99,6 +105,7 @@ impl ModuleBuilder<'_> {
         // The rest parameter is the LAST entry of `params`, at index
         // `items.len()`, as in every other function type.
         let rest = match method.value.params.rest.as_ref() {
+            _ if arguments_list.is_some() => Some(0),
             Some(rest) => {
                 let declared = rest
                     .type_annotation
@@ -344,17 +351,20 @@ impl ModuleBuilder<'_> {
                 // `lowering::arguments_forwarding`). Replace the parameter list with one rest
                 // list and re-bind each declared name from it. Every other function keeps its
                 // declared parameters untouched.
-                let arguments_forwarding = match this.arguments_forwarding_params(function, &mut body) {
-                    Ok(forwarding) => forwarding,
-                    Err(error) => {
-                        return Err(error);
+                let mut arguments_forwarding = this.arguments_forwarding_params(
+                    function,
+                    &mut body,
+                    &mut |builder, index, param| {
+                        let (ty, default) = builder.function_parameter_abi(param)?;
+                        Ok((builder.overload_omitted_param_type(name_text, index, param, ty), default))
+                    },
+                )?;
+                if let Some(forwarding) = &mut arguments_forwarding {
+                    params.push(forwarding.param.clone());
+                    for (source, local) in std::mem::take(&mut forwarding.bound) {
+                        this.scope.bind(source, local);
                     }
-                };
-                if let Some(forwarding) = &arguments_forwarding {
-                    params.extend(forwarding.params.iter().cloned());
-                    for (name, local) in forwarding.binding_pairs() {
-                        this.scope.bind(name, local);
-                    }
+                    bound_params.append(&mut forwarding.preludes);
                 }
                 for (index, param) in function
                     .params
@@ -369,14 +379,15 @@ impl ModuleBuilder<'_> {
                 {
                     // The `Optional<T>` ABI of a defaulted parameter and its body
                     // prelude follow `function_parameter_abi`; see there.
-                    let (ty, default_initializer) = if let Some(overload) = overload {
-                        let ty = overload.params.get(index).copied().ok_or_else(|| {
-                            SmeltError::unsupported(
-                                this.span(param.span.start, param.span.end),
-                                "an overload body needs a parameter at every implementation position",
-                            )
-                        })?;
-                        (ty, None)
+                    let omitted = overload.is_some_and(|overload| index >= overload.params.len());
+                    let (ty, default_initializer) = if let Some(&ty) =
+                        overload.and_then(|overload| overload.params.get(index))
+                    {
+                        (ty, this.instance_parameter_default(param, ty))
+                    } else if omitted {
+                        // The calls this body answers leave the parameter out: it
+                        // is a local that holds `undefined`.
+                        this.omitted_parameter_abi(param)?
                     } else {
                         let (ty, default_initializer) = this.function_parameter_abi(param)?;
                         (this.overload_omitted_param_type(name_text, index, param, ty), default_initializer)
@@ -407,7 +418,11 @@ impl ModuleBuilder<'_> {
                         mutable: false,
                         span,
                     });
-                    body.params.push(local);
+                    if omitted {
+                        this.bind_omitted_parameter(local, ty, span, &mut body);
+                    } else {
+                        body.params.push(local);
+                    }
                     if this.type_is_known_date_value(ty) {
                         this.scope.mark_date_value(local);
                     }
@@ -420,18 +435,17 @@ impl ModuleBuilder<'_> {
                         (local, ty),
                         (param_name, span),
                     ));
-                    params.push(Param {
-                        name: param_name,
-                        local,
-                        ty,
-                        span,
-                    });
+                    if !omitted {
+                        params.push(Param {
+                            name: param_name,
+                            local,
+                            ty,
+                            span,
+                        });
+                    }
                 }
                 let rest = if let Some(forwarding) = &arguments_forwarding {
-                    Some(RestParam {
-                        index: forwarding.rest_index,
-                        item_ty: forwarding.item_ty,
-                    })
+                    Some(forwarding.rest_at(0))
                 } else if let Some(rest) = &function.params.rest {
                     let BindingPattern::BindingIdentifier(binding) = &rest.rest.argument else {
                         return Err(SmeltError::unsupported(
@@ -493,6 +507,12 @@ impl ModuleBuilder<'_> {
                                 span,
                             });
                         }
+                        // A body made for one call has the arguments of that call.
+                        if overload.is_some_and(crate::OverloadSignature::supplies_every_param)
+                            && let Some(list) = this.scope.lookup(binding.name.as_str())
+                        {
+                            this.scope.mark_supplied_tuple(list);
+                        }
                         None
                     } else {
                     let Ok((ty, item_ty)) = this.rest_param_array_type(ty) else {
@@ -529,6 +549,9 @@ impl ModuleBuilder<'_> {
                     |overload| overload.params.len(),
                 );
 
+                if arguments_forwarding.is_none() {
+                    this.bind_arguments_to_rest(&function.params);
+                }
                 let mut errors = Vec::new();
                 if let Err(error) = this.bind_parameters(bound_params, &mut body) {
                     errors.push(error);
@@ -547,15 +570,6 @@ impl ModuleBuilder<'_> {
                     .generator
                     .then(|| this.initialize_generator_yield_accumulator(function, &mut body));
                 this.fn_ctx.generator = generator_yields;
-                // With the variadic rewrite the whole argument list is the single rest
-                // parameter, so the FIXED arity is zero — that is what tells
-                // `arguments_object_expression` to read the list rather than the declared
-                // parameters.
-                this.fn_ctx.arguments_arity = Some(if arguments_forwarding.is_some() {
-                        0
-                    } else {
-                        function.params.items.len()
-                    });
                 for statement in crate::lowering::hoisting::hoisted_statements(&function_body.statements) {
                     if Self::is_super_call_statement(statement) {
                         continue;
@@ -766,7 +780,9 @@ impl ModuleBuilder<'_> {
         let ty = if let Some(annotation) = &param.type_annotation {
             self.ts_type_to_hir(&annotation.type_annotation)?
         } else if let Some(initializer) = &param.initializer {
-            self.infer_module_global_initializer_type(initializer)?
+            // A default can read a name an earlier pattern binds (`([p]: T, z =
+            // p)`), which no signature pass has bound yet.
+            self.declared_initializer_type(initializer, param.pattern.span())?
         } else if let Some(contextual) = self.contextual_parameter_type(param) {
             contextual
         } else {
@@ -1026,6 +1042,53 @@ impl ModuleBuilder<'_> {
         // annotation admits: `x: T | null = d` is `Option<Option<T>>`, whose
         // outer `None` alone runs the default.
         Ok(self.defaulted_parameter_abi(param, ty))
+    }
+
+    /// The default a body lowered for calls that pass `param` at type `ty`
+    /// applies: none where those calls never pass `undefined`.
+    fn instance_parameter_default<'src>(
+        &self,
+        param: &'src oxc::ast::ast::FormalParameter<'src>,
+        ty: smelt_hir::TypeId,
+    ) -> Option<&'src Expression<'src>> {
+        let (_, admits_undefined, _) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        self.parameter_default(param, ty)
+            .filter(|_| admits_undefined || self.holds_undefined(ty))
+    }
+
+    /// The type and default of `param` in a body whose calls leave it out.
+    fn omitted_parameter_abi<'src>(
+        &mut self,
+        param: &'src oxc::ast::ast::FormalParameter<'src>,
+    ) -> Result<(smelt_hir::TypeId, Option<&'src Expression<'src>>), SmeltError> {
+        let ty = self.function_parameter_type(param)?;
+        let ty = smelt_hir::type_normalize::admit_undefined(&mut self.ctx.krate.types, ty);
+        Ok((ty, self.parameter_default(param, ty)))
+    }
+
+    /// `let local = undefined;`, for a parameter no call passes.
+    fn bind_omitted_parameter(
+        &self,
+        local: smelt_hir::LocalId,
+        ty: smelt_hir::TypeId,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) {
+        let undefined = body.push_expr(smelt_hir::Expr {
+            kind: smelt_hir::ExprKind::Literal(smelt_hir::Literal::Undefined),
+            ty,
+            span,
+        });
+        let pat = body.push_pattern(smelt_hir::Pattern::Binding(local));
+        self.push_stmt_to_sink(
+            body,
+            smelt_hir::Stmt::Let {
+                pat,
+                ty,
+                value: Some(undefined),
+            },
+        );
     }
 
     /// Return whether a constructor statement is a bare `super(...)` call.

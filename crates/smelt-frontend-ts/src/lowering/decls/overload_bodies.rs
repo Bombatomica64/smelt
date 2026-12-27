@@ -854,21 +854,16 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether the body of `function` may be lowered again at a signature:
-    /// it is neither async nor a generator, binds each parameter to a plain
-    /// name with no default, and does not read `arguments`.
+    /// it is neither async nor a generator, and does not read `arguments`. A
+    /// parameter the calls leave out is a local holding `undefined`, which its
+    /// default then replaces.
     fn takes_instances(function: &oxc::ast::ast::Function<'_>) -> bool {
-        let plain_params = function.params.items.iter().all(|param| {
-            matches!(param.pattern, BindingPattern::BindingIdentifier(_))
-                && param.initializer.is_none()
-                && !param.optional
-        });
         let plain_rest =
             function.params.rest.as_ref().is_none_or(|rest| {
                 matches!(rest.rest.argument, BindingPattern::BindingIdentifier(_))
             });
         !function.r#async
             && !function.generator
-            && plain_params
             && plain_rest
             && !Self::function_reads_arguments(function)
     }

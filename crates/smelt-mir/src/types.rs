@@ -162,6 +162,10 @@ pub struct Mir {
     /// [`smelt_hir::Crate::private_functions`].
     #[serde(default)]
     pub private_functions: std::collections::BTreeSet<FuncId>,
+    /// The parameters of the methods of Python classes, from
+    /// [`smelt_hir::Crate::python_methods`].
+    #[serde(default)]
+    pub python_methods: std::collections::BTreeMap<FuncId, smelt_hir::PyMethodParameters>,
     /// How each test module's tests run, carried from
     /// [`smelt_hir::Crate::test_plans`]: its bodies are the
     /// [`HirOrigin::Body`] of the functions it names.
@@ -236,6 +240,7 @@ impl Mir {
             inherited_member_types: Vec::new(),
             constructible_function_items: std::collections::BTreeSet::new(),
             private_functions: std::collections::BTreeSet::new(),
+            python_methods: std::collections::BTreeMap::new(),
             test_plans: Vec::new(),
             argument_lists_settled: false,
             index: crate::index::MirIndex::default(),

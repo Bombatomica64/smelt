@@ -480,14 +480,17 @@ struct Dependencies {
     repeated: Vec<bool>,
     /// The nodes that need a repeated one.
     repeating: Vec<bool>,
+    /// The nodes on no cycle that need what an alias lowers to: until the alias
+    /// is lowered its name stands for nothing.
+    following: Vec<bool>,
 }
 
 impl Dependencies {
     /// How many times each declaration has to be lowered, when all are in a
     /// fixed order, to be lowered after everything it needs. `is_later` says
     /// whether that order has the second declaration after the first, or is at
-    /// it still. Once is enough for a declaration that has nothing to do with
-    /// an intersection: it holds the others by name.
+    /// it still. Once is enough for a declaration that repeats the members of no
+    /// other and names no alias: it holds the interfaces by name.
     ///
     /// Repeating them until none changes would not end, and lowering all of them
     /// as often as the last one needs is no choice either: a recursion Smelt
@@ -523,7 +526,9 @@ impl Dependencies {
         let mut found = Rounds::default();
         for (node, component) in self.components.iter().enumerate() {
             let is_concerned = |nodes: &[bool]| nodes.get(node).copied().unwrap_or_default();
-            if (is_concerned(&self.repeated) || is_concerned(&self.repeating))
+            if (is_concerned(&self.repeated)
+                || is_concerned(&self.repeating)
+                || is_concerned(&self.following))
                 && let Some((module, start)) = declaration(node)
             {
                 let of_module = found.0.entry(module.clone()).or_default();
@@ -535,8 +540,8 @@ impl Dependencies {
     }
 }
 
-/// How many times each type declaration of a crate that an intersection is
-/// concerned with is lowered ahead of the bodies, by module and where it starts.
+/// How many times each type declaration of a crate that needs others lowered
+/// first is lowered ahead of the bodies, by module and where it starts.
 #[derive(Debug, Default)]
 pub(crate) struct Rounds(HashMap<ModuleKey, BTreeMap<u32, usize>>);
 
@@ -562,9 +567,6 @@ pub(crate) struct RecursiveAliases {
     dependencies: Dependencies,
     /// [`Self::rounds_in_modules`].
     rounds: Rounds,
-    /// The interfaces an intersection repeats the members of, by module and
-    /// where they start.
-    repeated: HashMap<ModuleKey, BTreeSet<u32>>,
     /// Where each recursive alias of a module is declared.
     declarations: HashMap<ModuleKey, BTreeSet<u32>>,
     /// The object types and intersections on a cycle, by module and where they
@@ -681,11 +683,21 @@ impl RecursiveAliases {
             }
         }
         let mut repeated = vec![false; graph.len()];
+        // An intersection copies the members of its arms, and an interface those
+        // of the ones it extends.
+        let copies = |node: usize, reference: &Reference| match reference.position {
+            Position::Members => true,
+            Position::Whole => nodes
+                .get(node.div_euclid(2))
+                .is_some_and(|(_, declared)| declared.is_interface),
+            Position::Named => false,
+        };
         let mut reached: Vec<usize> = graph
             .iter()
-            .flatten()
-            .filter(|(_, reference)| reference.position == Position::Members)
-            .map(|(target, _)| *target)
+            .enumerate()
+            .flat_map(|(node, out)| out.iter().map(move |edge| (node, edge)))
+            .filter(|(node, (_, reference))| copies(*node, reference))
+            .map(|(_, (target, _))| *target)
             .collect();
         while let Some(node) = reached.pop() {
             if let Some(known) = repeated.get_mut(node)
@@ -720,6 +732,22 @@ impl RecursiveAliases {
                 }
             }
         }
+        let names_alias = |target: usize| {
+            target.is_multiple_of(2)
+                && nodes
+                    .get(target.div_euclid(2))
+                    .is_some_and(|(_, declared)| !declared.is_interface)
+        };
+        let following = (0..graph.len())
+            .map(|node| {
+                inside_node(node).next().is_none()
+                    && graph
+                        .get(node)
+                        .into_iter()
+                        .flatten()
+                        .any(|(target, _)| names_alias(*target))
+            })
+            .collect();
         found.dependencies = Dependencies {
             declarations: nodes
                 .iter()
@@ -730,30 +758,14 @@ impl RecursiveAliases {
                 .map(|out| out.iter().map(|(target, _)| *target).collect())
                 .collect(),
             components: component.clone(),
-            repeated: repeated.clone(),
+            repeated,
             repeating,
+            following,
         };
-        for (index, (module, declared)) in nodes.iter().enumerate() {
-            if declared.is_interface && repeated.get(View::Members.node(index)) == Some(&true) {
-                found
-                    .repeated
-                    .entry((*module).clone())
-                    .or_default()
-                    .insert(declared.start);
-            }
-        }
         found.rounds = found
             .dependencies
             .rounds(|(from, start), (to, target)| from == to && target >= start);
         found
-    }
-
-    /// Whether an intersection repeats the members of an interface `module`
-    /// declares within `span`.
-    pub(crate) fn is_repeated(&self, module: &ModuleKey, span: Range<u32>) -> bool {
-        self.repeated
-            .get(module)
-            .is_some_and(|starts| starts.range(span).next().is_some())
     }
 
     /// How many times each declaration is lowered, when each module's are in

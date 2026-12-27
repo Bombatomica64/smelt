@@ -628,7 +628,7 @@ fn local_type(locals: &[LocalDecl], local: LocalId) -> Option<TypeId> {
 }
 
 /// The local `operand` reads whole.
-fn whole_local(operand: &Operand) -> Option<LocalId> {
+pub(crate) fn whole_local(operand: &Operand) -> Option<LocalId> {
     match operand.place()? {
         Place::Local(local) => Some(*local),
         Place::Field { .. } | Place::Index { .. } | Place::Global { .. } => None,

@@ -256,17 +256,61 @@ fn smelt_erased_step<Y, R>(step: &SmeltUnknown, yielded: impl Fn(SmeltUnknown) -
     let field = |name: &str| match step { SmeltUnknown::Object(step) => step.get(name).unwrap_or(SmeltUnknown::Undefined), _ => SmeltUnknown::Undefined };
     if matches!(field("done"), SmeltUnknown::Bool(true)) { SmeltGeneratorResult::Complete(returned(field("value"))) } else { SmeltGeneratorResult::Yielded(yielded(field("value"))) }
 }
+//~ One run of an `async function*` body, to its next `yield` or its end.
+type SmeltGeneratorStep<Y, R> = ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<SmeltGeneratorResult<Y, R>, Box<dyn ::std::error::Error>>>>>;
+//~ Where an `async function*` body is.
+#[derive(Clone, Copy, PartialEq)]
+enum SmeltBodyState { Unstarted, Started, Finished }
 pub struct SmeltAsyncGenerator<Y, R, N> {
     resume: ::std::rc::Rc<dyn Fn(SmeltGeneratorCommand<N, R>) -> SmeltFuture<SmeltGeneratorResult<Y, R>>>,
-    completed: ::std::rc::Rc<::std::cell::RefCell<Option<R>>>,
+    //~ What an iterator of another kind completed with; a body keeps its own
+    //~ state.
+    completed: Option<::std::rc::Rc<::std::cell::RefCell<Option<R>>>>,
 }
 impl<Y, R, N> Clone for SmeltAsyncGenerator<Y, R, N> { fn clone(&self) -> Self { Self { resume: self.resume.clone(), completed: self.completed.clone() } } }
 impl<Y, R, N> ::std::fmt::Debug for SmeltAsyncGenerator<Y, R, N> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str("SmeltAsyncGenerator") } }
 //~ The placeholder of a field until its constructor stores one, as above.
 impl<Y: Clone + 'static, R: Clone + Default + 'static, N> Default for SmeltAsyncGenerator<Y, R, N> { fn default() -> Self { Self::new(|_| SmeltFuture::resolved(SmeltGeneratorResult::Complete(R::default()))) } }
 impl<Y: Clone + 'static, R: Clone + 'static, N> SmeltAsyncGenerator<Y, R, N> {
-    fn new(resume: impl Fn(SmeltGeneratorCommand<N, R>) -> SmeltFuture<SmeltGeneratorResult<Y, R>> + 'static) -> Self { Self { resume: ::std::rc::Rc::new(resume), completed: ::std::rc::Rc::new(::std::cell::RefCell::new(None)) } }
-    fn resume(&self, command: SmeltGeneratorCommand<N, R>) -> SmeltFuture<SmeltGeneratorResult<Y, R>> { if let Some(value) = self.completed.borrow().clone() { return SmeltFuture::from_future(Box::pin(async move { Ok(SmeltGeneratorResult::Complete(value)) })); } let future = (self.resume)(command); let completed = self.completed.clone(); SmeltFuture::from_future(Box::pin(async move { let result = future.await?; if let SmeltGeneratorResult::Complete(value) = &result { *completed.borrow_mut() = Some(value.clone()); } Ok(result) })) }
+    fn new(resume: impl Fn(SmeltGeneratorCommand<N, R>) -> SmeltFuture<SmeltGeneratorResult<Y, R>> + 'static) -> Self { Self { resume: ::std::rc::Rc::new(resume), completed: Some(::std::rc::Rc::new(::std::cell::RefCell::new(None))) } }
+    fn resume(&self, command: SmeltGeneratorCommand<N, R>) -> SmeltFuture<SmeltGeneratorResult<Y, R>> { let Some(completed) = self.completed.clone() else { return (self.resume)(command) }; if let Some(value) = completed.borrow().clone() { return SmeltFuture::from_future(Box::pin(async move { Ok(SmeltGeneratorResult::Complete(value)) })); } let future = (self.resume)(command); SmeltFuture::from_future(Box::pin(async move { let result = future.await?; if let SmeltGeneratorResult::Complete(value) = &result { *completed.borrow_mut() = Some(value.clone()); } Ok(result) })) }
+    //~ The generator of an `async function*` body, `step` running it to its next
+    //~ `yield`. Each call of `next`, `return` or `throw` is a request. One made
+    //~ while the body is idle starts it now, up to its first `await`; one made
+    //~ while it runs waits for those before it. A body that has not started
+    //~ does not run for a `return` or a `throw`, and a finished one answers
+    //~ `{ value: undefined, done: true }`.
+    fn started(step: impl Fn(SmeltGeneratorCommand<N, R>) -> SmeltGeneratorStep<Y, R> + 'static) -> Self where R: Default, N: 'static {
+        let step = ::std::rc::Rc::new(step);
+        let requests = ::std::rc::Rc::new(::std::cell::RefCell::new(::std::collections::VecDeque::new()));
+        let state = ::std::rc::Rc::new(::std::cell::Cell::new(SmeltBodyState::Unstarted));
+        let running = ::std::rc::Rc::new(::std::cell::Cell::new(false));
+        let resume = move |command| {
+            let (promise, settle) = SmeltFuture::with_resolvers();
+            requests.borrow_mut().push_back((command, settle));
+            if running.replace(true) { return promise; }
+            let (step, requests, state, running) = (step.clone(), requests.clone(), state.clone(), running.clone());
+            smelt_spawn_now(Box::pin(async move {
+                loop {
+                    let next = requests.borrow_mut().pop_front();
+                    let Some((command, settle)) = next else { break };
+                    if state.get() == SmeltBodyState::Unstarted { state.set(if matches!(command, SmeltGeneratorCommand::Next(_)) { SmeltBodyState::Started } else { SmeltBodyState::Finished }); }
+                    //~ The value handed to `return(v)` is awaited.
+                    if matches!(command, SmeltGeneratorCommand::Return(_)) { let _ = SmeltFuture::resolved(()).smelt_await().await; }
+                    let settled = if state.get() == SmeltBodyState::Finished {
+                        match command { SmeltGeneratorCommand::Next(_) => Ok(SmeltGeneratorResult::Complete(R::default())), SmeltGeneratorCommand::Return(value) => Ok(SmeltGeneratorResult::Complete(value.unwrap_or_default())), SmeltGeneratorCommand::Throw(error) => Err(error) }
+                    } else {
+                        smelt_promise_body(step(command)).await
+                    };
+                    if !matches!(settled, Ok(SmeltGeneratorResult::Yielded(_))) { state.set(SmeltBodyState::Finished); }
+                    settle.smelt_settle_result(settled);
+                }
+                running.set(false);
+            }));
+            promise
+        };
+        Self { resume: ::std::rc::Rc::new(resume), completed: None }
+    }
     //~ [`SmeltGenerator::from_erased`] of an asynchronous iterator: each step is
     //~ the promise its method answers.
     #[allow(dead_code)]

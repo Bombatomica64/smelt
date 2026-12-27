@@ -22,6 +22,6 @@ module examples/typescript/end-to-end/24_interface_method_signature/input.ts (Mo
 interned types
   t0 = String
   t1 = fn(String) -> String
-  t2 = User
-  t3 = fn(String) -> String
+  t2 = fn(String) -> String
+  t3 = User
   t4 = None

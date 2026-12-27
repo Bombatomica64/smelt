@@ -3392,7 +3392,7 @@ function call(values: readonly unknown[]): unknown {
     ensure!(
         body.exprs
             .iter()
-            .any(|expr| matches!(expr.kind, ExprKind::Index { .. })),
+            .any(|expr| matches!(expr.kind, ExprKind::OptionalIndex { .. })),
         "missing fixed parameter read from spread list"
     );
     ensure!(
@@ -4621,7 +4621,7 @@ function read(options?: DefaultOptions): number {
     ensure_signature(
         &ctx,
         "read",
-        "read(options: Optional<SmeltRecord621df44a80db27f9>) -> Float",
+        "read(options: Optional<SmeltRecordd4ad1679b375b529>) -> Float",
     )?;
     ensure_exprs!(&ctx, OptionalField);
     Ok(())
@@ -9565,7 +9565,8 @@ export const result = [countArgs(), captureArgs("a", "b")];
     )?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     ensure_exprs!(&ctx, ArgumentsObject);
-    ensure!(crate_has_field(&ctx, "length"), "no read of field `length`");
+    // `arguments.length` counts the list the function was called with.
+    ensure_exprs!(&ctx, Len);
     Ok(())
 }
 

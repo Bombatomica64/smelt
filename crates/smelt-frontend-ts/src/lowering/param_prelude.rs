@@ -9,7 +9,9 @@
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
+use crate::lowering::checker_types::checker_type_admits_undefined;
 use oxc::ast::ast::{BindingPattern, Expression, FormalParameter};
+use oxc::span::GetSpan;
 use smelt_hir::{
     Body, Expr, ExprKind, LocalDecl, LocalId, Pattern, Span, Stmt, Symbol, Type, TypeId,
     UnknownKind,
@@ -49,6 +51,22 @@ impl<'src> BoundParam<'src> {
             name,
             span,
         })
+    }
+
+    /// The prelude step that destructures the value received in `local`.
+    pub(in crate::lowering) const fn pattern(
+        pattern: &'src BindingPattern<'src>,
+        (local, ty): (LocalId, TypeId),
+        (name, span): (Symbol, Span),
+    ) -> Self {
+        Self {
+            pattern,
+            default: None,
+            local,
+            ty,
+            name,
+            span,
+        }
     }
 
     /// The default the prelude evaluates, whose reads a closure captures.
@@ -161,6 +179,17 @@ impl ModuleBuilder<'_> {
         self.binding_declaration(param.pattern, Some(value), Some(ty), false, body, root)
     }
 
+    /// Whether the value of `default` may be `undefined`, so that the parameter
+    /// may be `undefined` in the body all the same (`tail = o.domain`).
+    fn default_may_be_undefined(&self, default: &Expression<'_>) -> bool {
+        let span = default.span();
+        self.ts_facts.is_some_and(|facts| {
+            facts
+                .type_id_at(&self.path, span.start, span.end)
+                .is_some_and(|id| checker_type_admits_undefined(facts, id))
+        })
+    }
+
     /// Bind `param ?? default` to a local of the parameter's own type.
     ///
     /// Later defaults may read this one, and JavaScript evaluates it once per
@@ -174,7 +203,9 @@ impl ModuleBuilder<'_> {
         let Some(&Type::Optional(inner_ty, _)) = self.ctx.krate.types.get(param.ty) else {
             return self.replace_undefined_parameter(param, default, body);
         };
-        let fallback = self.expression_with_hint(default, body, Some(inner_ty))?;
+        let still_optional = self.default_may_be_undefined(default);
+        let bound_ty = if still_optional { param.ty } else { inner_ty };
+        let fallback = self.expression_with_hint(default, body, Some(bound_ty))?;
         let optional = body.push_expr(Expr {
             kind: ExprKind::Local(param.local),
             ty: param.ty,
@@ -185,6 +216,7 @@ impl ModuleBuilder<'_> {
         let (base, _, admits_null) =
             smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, param.ty);
         let keeps_null = admits_null
+            || still_optional
             || self.holds_undefined(base)
             || matches!(self.ctx.krate.types.get(base), Some(Type::TypeParam { .. }));
         let kind = if keeps_null {
@@ -194,16 +226,16 @@ impl ModuleBuilder<'_> {
         };
         let value = body.push_expr(Expr {
             kind,
-            ty: inner_ty,
+            ty: bound_ty,
             span: param.span,
         });
         let applied = body.push_local(LocalDecl {
             name: Some(param.name),
-            ty: inner_ty,
+            ty: bound_ty,
             mutable: true,
             span: param.span,
         });
-        if self.type_is_known_date_value(inner_ty) {
+        if self.type_is_known_date_value(bound_ty) {
             self.scope.mark_date_value(applied);
         }
         let pat = body.push_pattern(Pattern::Binding(applied));
@@ -212,11 +244,11 @@ impl ModuleBuilder<'_> {
             root,
             Stmt::Let {
                 pat,
-                ty: inner_ty,
+                ty: bound_ty,
                 value: Some(value),
             },
         );
-        Ok((applied, inner_ty))
+        Ok((applied, bound_ty))
     }
 
     /// Assign the default to an erased parameter that holds `undefined`.

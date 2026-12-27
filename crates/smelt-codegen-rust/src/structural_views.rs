@@ -1325,6 +1325,25 @@ impl StructuralViews {
         !self.converted_fields.is_empty()
     }
 
+    /// Whether a view stores what it is assigned through the erased value
+    /// ([`narrowed_value_text`]): a value of the property's wider type that is
+    /// none of the field's is converted by the erased runtime.
+    pub(crate) fn stores_through_the_erased(&self, mir: &Mir) -> bool {
+        !self.static_sides.is_empty()
+            || self.implementors.iter().any(|(target, sources)| {
+                sources.iter().any(|source| {
+                    view_instance(mir, *source, *target).is_some_and(|instance| {
+                        instance.fields.iter().any(|field| {
+                            field.code.is_none()
+                                && field
+                                    .held
+                                    .is_some_and(|held| narrows_erased(mir, held, field.wanted))
+                        })
+                    })
+                })
+            })
+    }
+
     /// Whether `name` is a view target: its handle holds a trait object.
     pub(crate) fn is_target(&self, name: Symbol) -> bool {
         self.direct_sources.contains_key(&name)
@@ -2559,6 +2578,19 @@ fn narrowed_value_text(
         }
         _ => taken(value)?,
     })
+}
+
+/// Whether [`narrowed_value_text`] of a `wanted` stored at `held` names the
+/// erased value. A record seen as another is the same object.
+fn narrows_erased(mir: &Mir, held: TypeId, wanted: TypeId) -> bool {
+    match (mir.types.get(held), mir.types.get(wanted)) {
+        _ if held == wanted => false,
+        (Some(Type::Optional(stored, _)), Some(Type::Optional(inner, _))) => {
+            narrows_erased(mir, *stored, *inner)
+        }
+        (_, Some(Type::Class { .. })) => false,
+        _ => true,
+    }
 }
 
 /// `value`, an owned value of the wider type `wanted`, as a `Result`: the value

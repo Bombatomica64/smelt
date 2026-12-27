@@ -273,7 +273,7 @@ impl ModuleBuilder<'_> {
             Ok::<_, SmeltError>((body, params))
         })?;
         let body_id = self.ctx.krate.push_body(body);
-        Ok(self.ctx.krate.push_item(Item::Function(Function {
+        let constructor = self.ctx.krate.push_item(Item::Function(Function {
             name: init_sym,
             span,
             type_params: Vec::new(),
@@ -286,7 +286,10 @@ impl ModuleBuilder<'_> {
             is_test: false,
             body: Some(body_id),
             owner: FunctionOwner::Constructor { class: class_sym },
-        })))
+        }));
+        // The method lists its receiver, the constructor does not.
+        self.inherit_call_shape(constructor, init, 1);
+        Ok(constructor)
     }
 
     /// The `__init__` alias of a class whose MRO has no `__init__` after the
