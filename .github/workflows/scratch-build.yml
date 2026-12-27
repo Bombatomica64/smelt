@@ -55,5 +55,5 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests -- typeof narrow null frozen refused_writes class_ union guard optional
-# build 31
+      - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests -- undeclared_properties refused_writes instances_as_any typeof frozen class static function object_
+# build 32
