@@ -665,16 +665,24 @@ impl StrayProperties {
     /// Stores `written` by record. The classes of one hierarchy are types of one
     /// object, so what holds of one holds of all.
     fn store(&mut self, written: &WiderTypes<TypeId>, records: &HashMap<Symbol, Record>) {
+        // By class, those that extend it, at any depth, and itself.
+        let mut descendants = HashMap::<Symbol, Vec<Symbol>>::new();
+        for (name, record) in records {
+            for ancestor in &record.ancestry {
+                descendants.entry(*ancestor).or_default().push(*name);
+            }
+        }
         for ((source, property), wide) in written {
             let Some(Seen::Record(name, _)) = self.seen.get(source) else {
                 continue;
             };
-            let relatives = records.get(name).into_iter().flat_map(|own| {
-                records
-                    .iter()
-                    .filter(|(_, other)| !own.ancestry.is_disjoint(&other.ancestry))
-                    .map(|(relative, _)| *relative)
-            });
+            let relatives = records
+                .get(name)
+                .into_iter()
+                .flat_map(|own| &own.ancestry)
+                .filter_map(|ancestor| descendants.get(ancestor))
+                .flatten()
+                .copied();
             for owner in relatives.chain([*name]) {
                 self.stored
                     .entry((owner, *property))
