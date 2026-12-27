@@ -315,6 +315,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/property_access.rs"),
     },
     RuntimeModule {
+        name: "py_call_binding",
+        source: include_str!("runtime/py_call_binding.rs"),
+    },
+    RuntimeModule {
         name: "py_collections",
         source: include_str!("runtime/py_collections.rs"),
     },

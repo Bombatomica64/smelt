@@ -107,6 +107,10 @@ pub enum SmeltPyParts {
     //~ A `collections.deque` and its `maxlen`, which equals no list.
     Deque(Vec<SmeltPyValue>, Option<usize>),
     // @smelt:end
+    // @smelt:if py_value_methods
+    //~ What a view of a dictionary shows of it now.
+    View(SmeltPyViewed, Vec<SmeltPyValue>),
+    // @smelt:end
 }
 
 #[allow(dead_code)]
@@ -114,7 +118,7 @@ impl SmeltPyParts {
     fn repr(&self) -> String {
         let join = |items: &[SmeltPyValue]| items.iter().map(SmeltPyRepr::py_repr).collect::<Vec<_>>().join(", ");
         match self {
-            Self::List(items) => format!("[{}]", join(items)),
+            Self::List(items) /*@if py_value_methods*/| Self::View(_, items) /*@end*/=> format!("[{}]", join(items)),
             Self::Tuple(items) if items.len() == 1 => format!("({},)", join(items)),
             Self::Tuple(items) => format!("({})", join(items)),
             Self::Set(items) if items.is_empty() => "set()".to_owned(),
@@ -129,7 +133,7 @@ impl SmeltPyParts {
     //~ The array or the record JavaScript reads it as.
     fn into_js(self) -> SmeltUnknown {
         match self {
-            Self::List(items) | Self::Tuple(items) | Self::Set(items) => items.into_iter().map(SmeltPyValue::into_js).collect::<Vec<SmeltUnknown>>().into_smelt_unknown(),
+            Self::List(items) | Self::Tuple(items) | Self::Set(items) /*@if py_value_methods*/| Self::View(_, items) /*@end*/=> items.into_iter().map(SmeltPyValue::into_js).collect::<Vec<SmeltUnknown>>().into_smelt_unknown(),
             // @smelt:if py_collections
             Self::Deque(items, _) => Self::List(items).into_js(),
             // @smelt:end
@@ -137,10 +141,25 @@ impl SmeltPyParts {
         }
     }
     // @smelt:end
-    const fn is_empty(&self) -> bool {
+    const fn len(&self) -> usize {
         match self {
-            Self::List(items) | Self::Tuple(items) | Self::Set(items) /*@if py_collections*/| Self::Deque(items, _) /*@end*/=> items.is_empty(),
-            Self::Dict(entries) => entries.is_empty(),
+            Self::List(items) | Self::Tuple(items) | Self::Set(items) /*@if py_collections*/| Self::Deque(items, _) /*@end*//*@if py_value_methods*/| Self::View(_, items) /*@end*/=> items.len(),
+            Self::Dict(entries) => entries.len(),
+        }
+    }
+    //~ What a loop over it gives.
+    fn into_items(self) -> Vec<SmeltPyValue> {
+        match self {
+            Self::List(items) | Self::Tuple(items) | Self::Set(items) /*@if py_collections*/| Self::Deque(items, _) /*@end*//*@if py_value_methods*/| Self::View(_, items) /*@end*/=> items,
+            Self::Dict(entries) => entries.into_iter().map(|(key, _)| key).collect(),
+        }
+    }
+    //~ The members of a set, and of a view that compares as one: that of a
+    //~ dictionary's keys or of its items.
+    fn members(&self) -> Option<&[SmeltPyValue]> {
+        match self {
+            Self::Set(items) /*@if py_value_methods*/| Self::View(SmeltPyViewed::Keys | SmeltPyViewed::Items, items) /*@end*/=> Some(items),
+            _ => None,
         }
     }
 }
@@ -149,9 +168,9 @@ impl SmeltPyParts {
 //~ compare without order.
 impl PartialEq for SmeltPyParts {
     fn eq(&self, other: &Self) -> bool {
+        if let (Some(left), Some(right)) = (self.members(), other.members()) { return left.len() == right.len() && left.iter().all(|item| right.contains(item)); }
         match (self, other) {
             (Self::List(left), Self::List(right)) | (Self::Tuple(left), Self::Tuple(right)) /*@if py_collections*/| (Self::Deque(left, _), Self::Deque(right, _)) /*@end*/=> left == right,
-            (Self::Set(left), Self::Set(right)) => left.len() == right.len() && left.iter().all(|item| right.contains(item)),
             (Self::Dict(left), Self::Dict(right)) => left.len() == right.len() && left.iter().all(|entry| right.contains(entry)),
             _ => false,
         }
@@ -189,7 +208,7 @@ impl<T: 'static> SmeltPyObject for SmeltPyContainer<T> {
     fn stored(&self) -> &dyn ::std::any::Any { &self.value }
     fn type_name(&self) -> &'static str { self.name }
     fn object_repr(&self) -> String { /*@if py_wide*/if let Some(wide) = self.widened(SmeltPyWiden::Held) { return wide.py_repr(); } /*@end*/self.shown.map_or_else(|| (self.parts)(&self.value).repr(), |shown| shown(&self.value)) }
-    fn object_truthy(&self) -> bool { !self.content().is_empty() }
+    fn object_truthy(&self) -> bool { self.content().len() != 0 }
     fn parts(&self) -> Option<SmeltPyParts> { Some(self.content()) }
     fn identity(&self) -> Option<usize> { (self.identity)(&self.value) }
     // @smelt:if py_value_ops
@@ -340,6 +359,10 @@ impl SmeltPyValue {
             (Self::Float(value), Self::Int(int)) | (Self::Int(int), Self::Float(value)) => int.eq_f64(*value),
             (Self::Float(value), Self::Bool(flag)) | (Self::Bool(flag), Self::Float(value)) => *value == f64::from(u8::from(*flag)),
             (Self::Object(left), Self::Object(right)) => match (left.parts(), right.parts()) {
+                // @smelt:if py_value_methods
+                //~ A view of the values has no `==` of its own.
+                (Some(SmeltPyParts::View(SmeltPyViewed::Values, _)), Some(_)) => left.identity() == right.identity(),
+                // @smelt:end
                 (Some(left), Some(right)) => left == right,
                 (None, None) => left.object_eq(&**right),
                 _ => false,
@@ -900,7 +923,7 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash> SmeltPyTyped for SmeltPyCounter<K
             change: Some(smelt_py_change_counter),
             // @smelt:end
             // @smelt:if py_value_methods
-            methods: Some(|dict, call| smelt_py_dict_method(&dict.store, call, |_| Some(Ok(SmeltPyValue::Int(SmeltPyInt::Small(0)))), || dict.copy().into_py_value())),
+            methods: Some(smelt_py_counter_method),
             // @smelt:end
             // @smelt:if py_wide
             wide: None,

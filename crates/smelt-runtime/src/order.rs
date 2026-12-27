@@ -42,6 +42,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_py_str_title"),
     Entry::Item("SmeltPyFormatSpec"),
     Entry::Item("smelt_py_sort"),
+    Entry::Item("smelt_py_bind_arguments"),
     Entry::Item("SmeltPyDeque"),
     Entry::Item("SmeltPyCounter"),
     Entry::Item("SmeltPyDefaultDict"),

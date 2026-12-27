@@ -531,6 +531,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_typed_params" => Need::PyTypedParams,
         "py_value_ops" => Need::PyValueOps,
         "py_value_methods" => Need::PyValueMethods,
+        "py_call_binding" => Need::PyCallBinding,
         "py_wide" => Need::PyWide,
         "py_lru_cache" => Need::PyLruCache,
         "py_json_loads" => Need::PyJsonLoads,

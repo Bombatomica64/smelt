@@ -406,6 +406,13 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         .iter()
         .filter_map(|item| item_functions.get(item).copied())
         .collect();
+    mir.python_methods = krate
+        .python_methods
+        .iter()
+        .filter_map(|(item, parameters)| {
+            Some((item_functions.get(item).copied()?, parameters.clone()))
+        })
+        .collect();
     let global_ids = lower_globals(krate, &mut mir, &item_functions, &mut errors);
     let rebound_host_classes = rebound_host_classes(krate);
     let element_absences = element_absences(krate, &mut mir.types);

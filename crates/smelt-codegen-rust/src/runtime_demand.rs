@@ -341,6 +341,8 @@ declare_needs! {
     /// The methods of a `SmeltPyValue`, its items and its iteration
     /// (`py_value_methods.rs`).
     PyValueMethods,
+    /// The checks of a Python call bound at run time (`py_call_binding.rs`).
+    PyCallBinding,
     /// A container can be given a value its static type does not have, through
     /// a name of a wider type, and keeps it (`py_wide.rs`).
     PyWide,
@@ -669,8 +671,13 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // `a - b` of two sets makes a set whatever member types the two hold.
     (Need::PyValueOps, &[Need::PyValue, Need::PrimSet]),
     (
+        Need::PyCallBinding,
+        &[Need::PyException, Need::PyInt, Need::SmeltList],
+    ),
+    (
         Need::PyValueMethods,
         &[
+            Need::PyCallBinding,
             Need::PyValueOps,
             Need::PySort,
             Need::PyStrMethods,

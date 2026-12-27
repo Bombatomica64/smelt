@@ -12,6 +12,8 @@
 #[derive(Clone, Copy)]
 #[allow(dead_code)]
 pub struct SmeltPyArguments<'a> {
+    //~ The type the method belongs to, as an error names it.
+    owner: &'static str,
     method: &'a str,
     values: &'a [SmeltPyValue],
     names: &'a [&'a str],
@@ -25,6 +27,8 @@ type SmeltPyMethods<T> = fn(&T, &SmeltPyArguments<'_>) -> SmeltPyAnswer;
 
 #[allow(dead_code)]
 impl<'a> SmeltPyArguments<'a> {
+    //~ `value.method()`.
+    fn bare(value: &SmeltPyValue, method: &'a str) -> Self { Self { owner: value.type_name(), method, values: &[], names: &[] } }
     //~ How many arguments are positional.
     const fn positional(&self) -> usize { self.values.len() - self.names.len() }
     //~ The argument at `index`, or the one called `name`.
@@ -35,46 +39,87 @@ impl<'a> SmeltPyArguments<'a> {
     //~ The argument at `index`; `None` for one not given, and for a `None`.
     fn given(&self, index: usize, name: &str) -> Option<&'a SmeltPyValue> { self.at(index, name).filter(|value| !matches!(value, SmeltPyValue::None)) }
     //~ The one argument of a method that takes one.
-    fn only(&self, type_name: &str) -> Result<&'a SmeltPyValue, Box<dyn ::std::error::Error>> {
-        self.takes(1, 1, type_name)?;
-        self.values.first().ok_or_else(|| smelt_py_type_error(&format!("{type_name}.{}() takes exactly one argument (0 given)", self.method)))
+    fn only(&self) -> Result<&'a SmeltPyValue, Box<dyn ::std::error::Error>> {
+        self.takes(1, 1)?;
+        Ok(&self.values[0])
+    }
+    //~ Checks the arguments of a method that the program writes.
+    fn bound(&self, shape: &SmeltPyCallShape) -> Result<(), Box<dyn ::std::error::Error>> {
+        //~ The instance is the first.
+        smelt_py_bind_arguments(shape, &SmeltPyInt::from(self.positional() + 1), &self.names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>().into())
     }
     //~ The argument at `index` or called `name`, at the type a method of the
-    //~ program declares.
-    fn required<T: SmeltPyTyped>(&self, index: usize, name: &str) -> Result<T, Box<dyn ::std::error::Error>> {
-        let value = self.at(index, name).ok_or_else(|| smelt_py_type_error(&format!("{}() missing 1 required positional argument: '{name}'", self.method)))?;
-        smelt_py_value_read(value)
-    }
-    //~ The same of a parameter with a default, `None` when it is not given.
-    fn optional<T: SmeltPyTyped>(&self, index: usize, name: &str) -> Result<Option<T>, Box<dyn ::std::error::Error>> { self.at(index, name).map_or(Ok(None), smelt_py_value_read) }
-    //~ Raises when a method of `class` that takes `count` arguments gets more.
-    fn counted(&self, count: usize, class: &str) -> Result<(), Box<dyn ::std::error::Error>> {
-        if self.values.len() <= count { return Ok(()); }
-        let plural = if count == 0 { "" } else { "s" };
-        Err(smelt_py_type_error(&format!("{class}.{}() takes {} positional argument{plural} but {} were given", self.method, count + 1, self.values.len() + 1)))
-    }
-    //~ Raises unless between `least` and `most` arguments are given.
-    fn takes(&self, least: usize, most: usize, type_name: &str) -> Result<(), Box<dyn ::std::error::Error>> {
-        let count = self.values.len();
+    //~ program declares, or what stands for one not given: `None`, where that is
+    //~ the parameter's default.
+    fn read<T: SmeltPyTyped>(&self, index: usize, name: &str) -> Result<T, Box<dyn ::std::error::Error>> { smelt_py_value_read(self.at(index, name).unwrap_or(&SmeltPyValue::None)) }
+    //~ The same of a parameter with another default, which the method puts in the
+    //~ place of one not given.
+    fn defaulted<T: SmeltPyTyped>(&self, index: usize, name: &str) -> Result<Option<T>, Box<dyn ::std::error::Error>> { self.at(index, name).map_or(Ok(None), |value| smelt_py_value_read(value).map(Some)) }
+    //~ Raises unless between `least` and `most` arguments are given, all by
+    //~ position: a method of a builtin type names no parameter, but for those
+    //~ that [`Self::takes_named`] checks.
+    fn takes(&self, least: usize, most: usize) -> Result<(), Box<dyn ::std::error::Error>> {
+        let (owner, method, count) = (self.owner, self.method, self.values.len());
+        if !self.names.is_empty() { return Err(smelt_py_type_error(&format!("{owner}.{method}() takes no keyword arguments"))); }
         if (least..=most).contains(&count) { return Ok(()); }
-        let (method, plural) = (self.method, if (if count < least { least } else { most }) == 1 { "" } else { "s" });
+        let bound = if count < least { least } else { most };
+        let plural = if bound == 1 { "" } else { "s" };
         Err(smelt_py_type_error(&match (least, most) {
-            (_, 0) => format!("{type_name}.{method}() takes no arguments ({count} given)"),
-            (1, 1) => format!("{type_name}.{method}() takes exactly one argument ({count} given)"),
+            (_, 0) => format!("{owner}.{method}() takes no arguments ({count} given)"),
+            (1, 1) => format!("{owner}.{method}() takes exactly one argument ({count} given)"),
+            _ if least == most => format!("{method} expected {least} argument{plural}, got {count}"),
             _ if count < least => format!("{method} expected at least {least} argument{plural}, got {count}"),
             _ => format!("{method} expected at most {most} argument{plural}, got {count}"),
         }))
+    }
+    //~ The same of a method whose `parameters` have names, each with whether it
+    //~ may be left out. A call passes the first `unnamed` by position only, and
+    //~ none after the first `by_position` so.
+    fn takes_named(&self, parameters: &[(&'static str, bool)], unnamed: usize, by_position: usize) -> Result<(), Box<dyn ::std::error::Error>> {
+        let (method, count, positional) = (self.method, self.values.len(), self.positional());
+        let plural = |count: usize| if count == 1 { "" } else { "s" };
+        if count > parameters.len() {
+            let kind = if positional == 0 { "keyword " } else { "" };
+            return Err(smelt_py_type_error(&format!("{method}() takes at most {} {kind}argument{} ({count} given)", parameters.len(), plural(parameters.len()))));
+        }
+        if positional > by_position { return Err(smelt_py_type_error(&format!("{method}() takes no positional arguments"))); }
+        if positional < unnamed { return Err(smelt_py_type_error(&format!("{method}() takes at least {unnamed} positional argument{} ({positional} given)", plural(unnamed)))); }
+        for (place, (name, _)) in parameters.iter().enumerate().filter(|(_, (_, optional))| !optional) {
+            if self.at(place, name).is_none() { return Err(smelt_py_type_error(&format!("{method}() missing required argument '{name}' (pos {})", place + 1))); }
+        }
+        for name in self.names {
+            match parameters.iter().skip(unnamed).position(|(parameter, _)| parameter == name).map(|found| found + unnamed) {
+                Some(place) if place < positional => return Err(smelt_py_type_error(&format!("argument for {method}() given by name ('{name}') and position ({})", place + 1))),
+                Some(_) => {}
+                None => {
+                    let suggestion = smelt_py_suggested_name(name, &parameters[unnamed..]).map(|parameter| format!(". Did you mean '{parameter}'?")).unwrap_or_default();
+                    return Err(smelt_py_type_error(&format!("{method}() got an unexpected keyword argument '{name}'{suggestion}")));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The type that has the method `method` of a `type_name`: a mapping of
+/// `collections` takes most of its own from `dict`.
+fn smelt_py_method_owner(type_name: &'static str, method: &str) -> &'static str {
+    match (type_name, method) {
+        ("Counter", "copy" | "update") | ("defaultdict", "copy") => type_name,
+        ("Counter" | "defaultdict", _) | ("OrderedDict", "get") => "dict",
+        _ => type_name,
     }
 }
 
 /// `value.method(..)` of a dynamic value.
 #[allow(dead_code)]
 fn smelt_py_call_method(value: &SmeltPyValue, method: &str, values: &[SmeltPyValue], names: &[&str]) -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
-    let call = SmeltPyArguments { method, values, names };
+    let call = SmeltPyArguments { owner: smelt_py_method_owner(value.type_name(), method), method, values, names };
     let answer = match value {
         SmeltPyValue::Str(text) => smelt_py_text_method(text, &call)?,
         SmeltPyValue::Object(object) => match object.object_method(&call)? {
             None if value.type_name() == "tuple" => smelt_py_tuple_method(value, &call)?,
+            None if value.is_builtin(SmeltPyBuiltin::Dict) => smelt_py_dict_view(value, &call)?,
             answer => answer,
         },
         _ => None,
@@ -103,7 +148,7 @@ fn smelt_py_contains(value: &SmeltPyValue, item: &SmeltPyValue) -> Result<bool, 
             _ => Err(smelt_py_type_error(&format!("'in <string>' requires string as left operand, not {}", item.type_name()))),
         };
     }
-    let call = SmeltPyArguments { method: "__contains__", values: ::std::slice::from_ref(item), names: &[] };
+    let call = SmeltPyArguments { owner: value.type_name(), method: "__contains__", values: ::std::slice::from_ref(item), names: &[] };
     let answer = match value { SmeltPyValue::Object(object) => object.object_method(&call)?, _ => None };
     if let Some(answer) = answer {
         return Ok(answer.truthy());
@@ -184,7 +229,7 @@ impl SmeltPyValue {
 /// The number of items of `items` equal to `item`, or the place of the first
 /// from `start` to `stop`.
 fn smelt_py_first_place(items: &[SmeltPyValue], call: &SmeltPyArguments<'_>, missing: &str) -> Result<usize, Box<dyn ::std::error::Error>> {
-    call.takes(1, 3, "")?;
+    call.takes(1, 3)?;
     let len = i64::try_from(items.len()).unwrap_or(i64::MAX);
     let bound = |index: usize, default: i64| call.values.get(index).map_or(Ok(default), |value| smelt_py_position(value, "slice")).map(|at| usize::try_from(if at < 0 { at.saturating_add(len).max(0) } else { at.min(len) }).unwrap_or(0));
     let (start, stop) = (bound(1, 0)?, bound(2, len)?);
@@ -236,14 +281,15 @@ fn smelt_py_list_method<T: SmeltPyTyped>(list: &SmeltList<T>, call: &SmeltPyArgu
             SmeltPyValue::None
         }
         "__contains__" => SmeltPyValue::Bool(find(&call.values[0]).is_some()),
-        "append" => { let item = smelt_py_stored_item(call.only("list")?, "list")?; list.clone().borrow_mut().push(item); SmeltPyValue::None }
+        "__len__" => SmeltPyValue::Int(SmeltPyInt::from(list.borrow().len())),
+        "append" => { let item = smelt_py_stored_item(call.only()?, "list")?; list.clone().borrow_mut().push(item); SmeltPyValue::None }
         "extend" => {
-            let items = smelt_py_iterated(call.only("list")?)?.iter().map(|item| smelt_py_stored_item(item, "list")).collect::<Result<Vec<T>, _>>()?;
+            let items = smelt_py_iterated(call.only()?)?.iter().map(|item| smelt_py_stored_item(item, "list")).collect::<Result<Vec<T>, _>>()?;
             list.clone().borrow_mut().extend(items);
             SmeltPyValue::None
         }
         "insert" => {
-            call.takes(2, 2, "list")?;
+            call.takes(2, 2)?;
             let (index, len) = (smelt_py_position(&call.values[0], "list")?, list.borrow().len());
             let item = smelt_py_stored_item(&call.values[1], "list")?;
             let place = if index < 0 { index.saturating_add(i64::try_from(len).unwrap_or(i64::MAX)).max(0) } else { index };
@@ -251,12 +297,12 @@ fn smelt_py_list_method<T: SmeltPyTyped>(list: &SmeltList<T>, call: &SmeltPyArgu
             SmeltPyValue::None
         }
         "remove" => {
-            let place = find(call.only("list")?).ok_or_else(|| smelt_py_value_error("list.remove(x): x not in list"))?;
+            let place = find(call.only()?).ok_or_else(|| smelt_py_value_error("list.remove(x): x not in list"))?;
             list.clone().borrow_mut().remove(place);
             SmeltPyValue::None
         }
         "pop" => {
-            call.takes(0, 1, "list")?;
+            call.takes(0, 1)?;
             let index = call.values.first().map_or(Ok(-1), |index| smelt_py_position(index, "list"))?;
             let len = list.borrow().len();
             if len == 0 { return Err(smelt_py_index_error("pop from empty list")); }
@@ -264,14 +310,15 @@ fn smelt_py_list_method<T: SmeltPyTyped>(list: &SmeltList<T>, call: &SmeltPyArgu
             let item = list.clone().borrow_mut().remove(place);
             item.into_py_value()
         }
-        "clear" => { call.takes(0, 0, "list")?; list.clone().borrow_mut().clear(); SmeltPyValue::None }
-        "reverse" => { call.takes(0, 0, "list")?; list.clone().borrow_mut().reverse(); SmeltPyValue::None }
-        "copy" => { call.takes(0, 0, "list")?; let items = list.borrow().clone(); SmeltList::from(items).into_py_value() }
+        "clear" => { call.takes(0, 0)?; list.clone().borrow_mut().clear(); SmeltPyValue::None }
+        "reverse" => { call.takes(0, 0)?; list.clone().borrow_mut().reverse(); SmeltPyValue::None }
+        "copy" => { call.takes(0, 0)?; let items = list.borrow().clone(); SmeltList::from(items).into_py_value() }
         "index" => SmeltPyValue::Int(SmeltPyInt::from(smelt_py_first_place(&shown(), call, "list.index(x): x not in list")?)),
-        "count" => { let item = call.only("list")?; SmeltPyValue::Int(SmeltPyInt::from(shown().iter().filter(|held| *held == item).count())) }
+        "count" => { let item = call.only()?; SmeltPyValue::Int(SmeltPyInt::from(shown().iter().filter(|held| *held == item).count())) }
         "sort" => {
-            let keys = call.given(usize::MAX, "key");
-            let reverse = call.at(usize::MAX, "reverse").is_some_and(SmeltPyValue::truthy);
+            call.takes_named(&[("key", true), ("reverse", true)], 0, 0)?;
+            let keys = call.given(0, "key");
+            let reverse = call.at(1, "reverse").is_some_and(SmeltPyValue::truthy);
             //~ The list is empty while its keys and orders are asked.
             let items = ::std::mem::take(&mut *list.clone().borrow_mut());
             let sorted = smelt_py_sorted_items(items.clone(), keys, reverse);
@@ -308,7 +355,7 @@ fn smelt_py_tuple_method(tuple: &SmeltPyValue, call: &SmeltPyArguments<'_>) -> S
     Ok(Some(match call.method {
         "__getitem__" => smelt_py_sequence_item(&items, call, "tuple", smelt_py_tuple_value)?,
         "index" => SmeltPyValue::Int(SmeltPyInt::from(smelt_py_first_place(&items, call, "tuple.index(x): x not in tuple")?)),
-        "count" => { let item = call.only("tuple")?; SmeltPyValue::Int(SmeltPyInt::from(items.iter().filter(|held| *held == item).count())) }
+        "count" => { let item = call.only()?; SmeltPyValue::Int(SmeltPyInt::from(items.iter().filter(|held| *held == item).count())) }
         _ => return Ok(None),
     }))
 }
@@ -319,6 +366,7 @@ trait SmeltPyMapping<K, V> {
     fn put(&self, key: K, value: V);
     fn take(&self, key: &K) -> Option<V>;
     fn entries(&self) -> Vec<(K, V)>;
+    fn entry_count(&self) -> usize;
     fn remove_all(&self);
 }
 // @smelt:if record
@@ -327,6 +375,7 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash + SmeltPropertyKey, V: SmeltPyType
     fn put(&self, key: K, value: V) { self.insert(key, value); }
     fn take(&self, key: &K) -> Option<V> { self.remove(key) }
     fn entries(&self) -> Vec<(K, V)> { self.iter().collect() }
+    fn entry_count(&self) -> usize { self.len() }
     fn remove_all(&self) { self.clear(); }
 }
 // @smelt:end
@@ -336,6 +385,7 @@ impl<K: SmeltPyTyped + SmeltJsKeyEq, V: SmeltPyTyped> SmeltPyMapping<K, V> for S
     fn put(&self, key: K, value: V) { self.clone().insert(key, value); }
     fn take(&self, key: &K) -> Option<V> { self.clone().remove(key) }
     fn entries(&self) -> Vec<(K, V)> { self.iter().collect() }
+    fn entry_count(&self) -> usize { self.len() }
     fn remove_all(&self) { self.clone().clear(); }
 }
 // @smelt:end
@@ -347,6 +397,7 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyMapping<K
     fn put(&self, key: K, value: V) { self.borrow_mut().insert(key, value); }
     fn take(&self, key: &K) -> Option<V> { self.borrow_mut().shift_remove(key) }
     fn entries(&self) -> Vec<(K, V)> { self.borrow().iter().map(|(key, value)| (key.clone(), value.clone())).collect() }
+    fn entry_count(&self) -> usize { self.borrow().len() }
     fn remove_all(&self) { self.borrow_mut().clear(); }
 }
 // @smelt:end
@@ -360,30 +411,73 @@ fn smelt_py_update_entries(source: &SmeltPyValue) -> Result<Vec<(SmeltPyValue, S
     }).collect()
 }
 
-/// The keys, the values or the entries of a dictionary, which `kind` names.
-#[derive(Clone)]
-struct SmeltPyDictView(::std::rc::Rc<Vec<SmeltPyValue>>);
+/// Which part of a dictionary a view shows.
+#[derive(Clone, Copy)]
+pub enum SmeltPyViewed { Keys, Values, Items }
 
-fn smelt_py_dict_view(kind: &'static str, items: Vec<SmeltPyValue>) -> SmeltPyValue {
-    SmeltPyValue::container(SmeltPyContainer {
-        value: SmeltPyDictView(::std::rc::Rc::new(items)),
-        name: kind,
-        parts: |view| SmeltPyParts::Set(view.0.to_vec()),
-        shown: Some(match kind {
-            "dict_keys" => |view| format!("dict_keys([{}])", smelt_py_joined_reprs(&view.0)),
-            "dict_values" => |view| format!("dict_values([{}])", smelt_py_joined_reprs(&view.0)),
-            _ => |view| format!("dict_items([{}])", smelt_py_joined_reprs(&view.0)),
-        }),
+/// `d.keys()`, `d.values()` or `d.items()`: the dictionary, read when the view
+/// is asked.
+#[derive(Clone)]
+struct SmeltPyDictView(::std::rc::Rc<(SmeltPyValue, SmeltPyViewed)>);
+
+impl SmeltPyDictView {
+    fn name(&self) -> &'static str {
+        match (self.0.1, self.0.0.type_name() == "OrderedDict") {
+            (SmeltPyViewed::Keys, false) => "dict_keys",
+            (SmeltPyViewed::Values, false) => "dict_values",
+            (SmeltPyViewed::Items, false) => "dict_items",
+            (SmeltPyViewed::Keys, true) => "odict_keys",
+            (SmeltPyViewed::Values, true) => "odict_values",
+            (SmeltPyViewed::Items, true) => "odict_items",
+        }
+    }
+    fn items(&self) -> Vec<SmeltPyValue> {
+        let Some(SmeltPyParts::Dict(entries)) = self.0.0.parts() else { return Vec::new() };
+        entries.into_iter().map(|(key, value)| self.shown(key, || value)).collect()
+    }
+    //~ What the view shows of the entry of `key`.
+    fn shown(&self, key: SmeltPyValue, value: impl FnOnce() -> SmeltPyValue) -> SmeltPyValue {
+        match self.0.1 { SmeltPyViewed::Keys => key, SmeltPyViewed::Values => value(), SmeltPyViewed::Items => smelt_py_tuple_value(vec![key, value()]) }
+    }
+}
+
+/// The view that the method `call` of the dictionary `dict` makes.
+fn smelt_py_dict_view(dict: &SmeltPyValue, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
+    let viewed = match call.method {
+        "keys" => SmeltPyViewed::Keys,
+        "values" => SmeltPyViewed::Values,
+        "items" => SmeltPyViewed::Items,
+        _ => return Ok(None),
+    };
+    call.takes(0, 0)?;
+    let view = SmeltPyDictView(::std::rc::Rc::new((dict.clone(), viewed)));
+    Ok(Some(SmeltPyValue::container(SmeltPyContainer {
+        name: view.name(),
+        value: view,
+        parts: |view| SmeltPyParts::View(view.0.1, view.items()),
+        shown: Some(|view| format!("{}({})", view.name(), SmeltPyParts::View(view.0.1, view.items()).repr())),
         identity: |view| Some(::std::rc::Rc::as_ptr(&view.0).addr()),
         change: None,
-        methods: None,
+        methods: Some(smelt_py_view_method),
         // @smelt:if py_wide
         wide: None,
         // @smelt:end
-    })
+    })))
 }
 
-fn smelt_py_joined_reprs(items: &[SmeltPyValue]) -> String { items.iter().map(SmeltPyRepr::py_repr).collect::<Vec<_>>().join(", ") }
+/// The methods of a view: the keys and the items are asked as a set is.
+fn smelt_py_view_method(view: &SmeltPyDictView, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
+    let (dict, viewed) = &*view.0;
+    Ok(match (call.method, viewed) {
+        ("__len__", _) => Some(SmeltPyValue::Int(smelt_py_len(dict)?)),
+        ("__contains__", SmeltPyViewed::Keys) => Some(SmeltPyValue::Bool(smelt_py_contains(dict, &call.values[0])?)),
+        ("isdisjoint", SmeltPyViewed::Keys | SmeltPyViewed::Items) => {
+            let (own, other) = (view.items(), smelt_py_iterated(call.only()?)?);
+            Some(SmeltPyValue::Bool(!other.iter().any(|item| own.contains(item))))
+        }
+        _ => None,
+    })
+}
 
 /// The method of a dictionary, which reads a missing key with `missing` and is
 /// copied by `copy`.
@@ -396,6 +490,8 @@ fn smelt_py_dict_method<K: SmeltPyTyped, V: SmeltPyTyped, D: SmeltPyMapping<K, V
         dict.put(key, smelt_py_stored_item(value, "dict")?);
         Ok(())
     };
+    //~ An `OrderedDict` names the parameters that a `dict` does not.
+    let optional_second = || if call.owner == "OrderedDict" { call.takes_named(&[("key", false), ("default", true)], 0, 2) } else { call.takes(1, 2) };
     Ok(Some(match call.method {
         "__getitem__" => {
             let key = &call.values[0];
@@ -407,16 +503,14 @@ fn smelt_py_dict_method<K: SmeltPyTyped, V: SmeltPyTyped, D: SmeltPyMapping<K, V
         "__setitem__" => { put(&call.values[0], &call.values[1])?; SmeltPyValue::None }
         "__delitem__" => { take(&call.values[0]).ok_or_else(|| smelt_py_key_error(&call.values[0]))?; SmeltPyValue::None }
         "__contains__" => SmeltPyValue::Bool(read(&call.values[0]).is_some()),
-        "get" => { call.takes(1, 2, "dict")?; read(&call.values[0]).or_else(|| call.values.get(1).cloned()).unwrap_or(SmeltPyValue::None) }
-        "keys" => { call.takes(0, 0, "dict")?; smelt_py_dict_view("dict_keys", dict.entries().into_iter().map(|(key, _)| key.into_py_value()).collect()) }
-        "values" => { call.takes(0, 0, "dict")?; smelt_py_dict_view("dict_values", dict.entries().into_iter().map(|(_, value)| value.into_py_value()).collect()) }
-        "items" => { call.takes(0, 0, "dict")?; smelt_py_dict_view("dict_items", dict.entries().into_iter().map(|(key, value)| smelt_py_tuple_value(vec![key.into_py_value(), value.into_py_value()])).collect()) }
+        "__len__" => SmeltPyValue::Int(SmeltPyInt::from(dict.entry_count())),
+        "get" => { call.takes(1, 2)?; read(&call.values[0]).or_else(|| call.values.get(1).cloned()).unwrap_or(SmeltPyValue::None) }
         "pop" => {
-            call.takes(1, 2, "dict")?;
-            take(&call.values[0]).or_else(|| call.values.get(1).cloned()).ok_or_else(|| smelt_py_key_error(&call.values[0]))?
+            optional_second()?;
+            take(&call.values[0]).or_else(|| call.at(1, "default").cloned()).ok_or_else(|| smelt_py_key_error(&call.values[0]))?
         }
         "popitem" => {
-            call.takes(0, 0, "dict")?;
+            call.takes(0, 0)?;
             let Some((key, value)) = dict.entries().pop() else {
                 return Err(smelt_py_key_error(&"popitem(): dictionary is empty".to_owned()));
             };
@@ -424,24 +518,57 @@ fn smelt_py_dict_method<K: SmeltPyTyped, V: SmeltPyTyped, D: SmeltPyMapping<K, V
             smelt_py_tuple_value(vec![key.into_py_value(), value.into_py_value()])
         }
         "setdefault" => {
-            call.takes(1, 2, "dict")?;
+            optional_second()?;
             if let Some(value) = read(&call.values[0]) { return Ok(Some(value)); }
-            let value = call.values.get(1).cloned().unwrap_or(SmeltPyValue::None);
+            let value = call.at(1, "default").cloned().unwrap_or(SmeltPyValue::None);
             put(&call.values[0], &value)?;
             value
         }
         "update" => {
+            let positional = call.positional();
+            if positional > 1 {
+                return Err(smelt_py_type_error(&if call.owner == "OrderedDict" { format!("update() takes at most 1 positional argument ({positional} given)") } else { format!("update expected at most 1 argument, got {positional}") }));
+            }
             if let Some(source) = call.values.first().filter(|_| call.positional() > 0) {
                 for (key, value) in smelt_py_update_entries(source)? { put(&key, &value)?; }
             }
             for (name, value) in call.names.iter().zip(call.values.iter().skip(call.positional())) { put(&SmeltPyValue::Str((*name).to_owned()), value)?; }
             SmeltPyValue::None
         }
-        "clear" => { call.takes(0, 0, "dict")?; dict.remove_all(); SmeltPyValue::None }
-        "copy" => { call.takes(0, 0, "dict")?; copy() }
+        "clear" => { call.takes(0, 0)?; dict.remove_all(); SmeltPyValue::None }
+        "copy" => { call.takes(0, 0)?; copy() }
         _ => return Ok(None),
     }))
 }
+
+// @smelt:if py_collections
+/// The methods of a `Counter`: `update` counts, and a missing key is read as 0.
+fn smelt_py_counter_method<K: SmeltPyTyped + Eq + ::std::hash::Hash>(counter: &SmeltPyCounter<K>, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
+    //~ `Counter` writes these two in Python.
+    match call.method {
+        "update" => call.bound(&SmeltPyCallShape { callee: "Counter.update", parameters: &[("self", false), ("iterable", true)], positional_only: 2, positional: 2, takes_items: false, takes_names: true, is_plain_class: false })?,
+        "copy" => call.bound(&SmeltPyCallShape { callee: "Counter.copy", parameters: &[("self", false)], positional_only: 0, positional: 1, takes_items: false, takes_names: false, is_plain_class: false })?,
+        _ => {}
+    }
+    if call.method != "update" { return smelt_py_dict_method(&counter.store, call, |_| Some(Ok(SmeltPyValue::Int(SmeltPyInt::Small(0)))), || counter.copy().into_py_value()); }
+    let (items, named) = call.values.split_at(call.positional());
+    let mut counts = match items.first() {
+        None | Some(SmeltPyValue::None) => Vec::new(),
+        Some(source) => match source.parts() {
+            Some(SmeltPyParts::Dict(entries)) => entries,
+            _ => smelt_py_iterated(source)?.into_iter().map(|item| (item, SmeltPyValue::Int(SmeltPyInt::Small(1)))).collect(),
+        },
+    };
+    counts.extend(call.names.iter().map(|name| SmeltPyValue::Str((*name).to_owned())).zip(named.iter().cloned()));
+    for (key, count) in counts {
+        let key: K = key.as_key().map_or_else(|| smelt_py_stored_item(&key, "Counter"), Ok)?;
+        let held = counter.store.borrow().get(&key).cloned().unwrap_or(SmeltPyInt::Small(0));
+        let total = smelt_py_arithmetic(SmeltPyArithmetic::Add, &count, &SmeltPyValue::Int(held))?;
+        counter.store.borrow_mut().insert(key, smelt_py_stored_item(&total, "Counter")?);
+    }
+    Ok(Some(SmeltPyValue::None))
+}
+// @smelt:end
 
 /// The sets a dynamic value can hold, by the operations of one.
 trait SmeltPyMembers<T>: Clone {
@@ -449,6 +576,7 @@ trait SmeltPyMembers<T>: Clone {
     fn put(&self, member: T);
     fn take(&self, member: &T) -> bool;
     fn members(&self) -> Vec<T>;
+    fn member_count(&self) -> usize;
     fn of(members: Vec<T>) -> Self;
 }
 // @smelt:if prim_set
@@ -457,6 +585,7 @@ impl<T: SmeltPyTyped + Eq + ::std::hash::Hash> SmeltPyMembers<T> for SmeltPrimSe
     fn put(&self, member: T) { self.clone().insert(member); }
     fn take(&self, member: &T) -> bool { self.clone().remove(member) }
     fn members(&self) -> Vec<T> { self.iter().collect() }
+    fn member_count(&self) -> usize { self.len() }
     fn of(members: Vec<T>) -> Self { members.into_iter().collect() }
 }
 // @smelt:end
@@ -466,6 +595,7 @@ impl<T: SmeltPyTyped + SmeltJsMember> SmeltPyMembers<T> for SmeltJsSet<T> {
     fn put(&self, member: T) { self.clone().insert(member); }
     fn take(&self, member: &T) -> bool { self.clone().remove(member) }
     fn members(&self) -> Vec<T> { self.iter().collect() }
+    fn member_count(&self) -> usize { self.len() }
     fn of(members: Vec<T>) -> Self { members.into_iter().collect() }
 }
 // @smelt:end
@@ -474,32 +604,33 @@ fn smelt_py_set_method<T: SmeltPyTyped, S: SmeltPyMembers<T> + SmeltPyTyped>(set
     let shown = || set.members().into_iter().map(SmeltPyTyped::into_py_value).collect::<Vec<_>>();
     let held = |item: &SmeltPyValue| item.as_key::<T>().filter(|member| set.holds(member));
     //~ What the arguments hold, one after the other.
-    let others = || call.values.iter().map(smelt_py_iterated).collect::<Result<Vec<_>, _>>();
+    let others = || call.takes(0, usize::MAX).and_then(|()| call.values.iter().map(smelt_py_iterated).collect::<Result<Vec<_>, _>>());
     let made = |members: Vec<SmeltPyValue>| members.into_iter().collect::<SmeltPrimSet<SmeltPyValue>>().into_py_value();
     //~ A set of this one's own members keeps its type.
     let kept = |keep: &dyn Fn(&SmeltPyValue) -> bool| S::of(set.members().into_iter().filter(|member| keep(&member.clone().into_py_value())).collect()).into_py_value();
     Ok(Some(match call.method {
         "__contains__" => SmeltPyValue::Bool(held(&call.values[0]).is_some()),
+        "__len__" => SmeltPyValue::Int(SmeltPyInt::from(set.member_count())),
         "add" => {
-            let item = call.only("set")?;
+            let item = call.only()?;
             if held(item).is_none() { set.put(smelt_py_stored_item(item, "set")?); }
             SmeltPyValue::None
         }
-        "discard" => { if let Some(member) = held(call.only("set")?) { set.take(&member); } SmeltPyValue::None }
+        "discard" => { if let Some(member) = held(call.only()?) { set.take(&member); } SmeltPyValue::None }
         "remove" => {
-            let item = call.only("set")?;
+            let item = call.only()?;
             let member = held(item).ok_or_else(|| smelt_py_key_error(item))?;
             set.take(&member);
             SmeltPyValue::None
         }
         "pop" => {
-            call.takes(0, 0, "set")?;
+            call.takes(0, 0)?;
             let Some(member) = set.members().into_iter().next() else { return Err(smelt_py_key_error(&"pop from an empty set".to_owned())) };
             set.take(&member);
             member.into_py_value()
         }
-        "clear" => { call.takes(0, 0, "set")?; for member in set.members() { set.take(&member); } SmeltPyValue::None }
-        "copy" => { call.takes(0, 0, "set")?; S::of(set.members()).into_py_value() }
+        "clear" => { call.takes(0, 0)?; for member in set.members() { set.take(&member); } SmeltPyValue::None }
+        "copy" => { call.takes(0, 0)?; S::of(set.members()).into_py_value() }
         "update" => {
             let members = others()?.into_iter().flatten().filter(|item| held(item).is_none()).map(|item| smelt_py_stored_item(&item, "set")).collect::<Result<Vec<T>, _>>()?;
             for member in members { set.put(member); }
@@ -509,7 +640,7 @@ fn smelt_py_set_method<T: SmeltPyTyped, S: SmeltPyMembers<T> + SmeltPyTyped>(set
         "intersection" => { let others = others()?; kept(&|member| others.iter().all(|other| other.contains(member))) }
         "difference" => { let others = others()?; kept(&|member| !others.iter().any(|other| other.contains(member))) }
         "symmetric_difference" => {
-            let (own, other) = (shown(), smelt_py_iterated(call.only("set")?)?);
+            let (own, other) = (shown(), smelt_py_iterated(call.only()?)?);
             made(own.iter().filter(|member| !other.contains(member)).chain(other.iter().filter(|member| !own.contains(member))).cloned().collect())
         }
         "intersection_update" | "difference_update" | "symmetric_difference_update" => {
@@ -520,9 +651,9 @@ fn smelt_py_set_method<T: SmeltPyTyped, S: SmeltPyMembers<T> + SmeltPyTyped>(set
             for member in more { set.put(member); }
             SmeltPyValue::None
         }
-        "issubset" => { let other = smelt_py_iterated(call.only("set")?)?; SmeltPyValue::Bool(shown().iter().all(|member| other.contains(member))) }
-        "issuperset" => { let other = smelt_py_iterated(call.only("set")?)?; SmeltPyValue::Bool(other.iter().all(|item| held(item).is_some())) }
-        "isdisjoint" => { let other = smelt_py_iterated(call.only("set")?)?; SmeltPyValue::Bool(!other.iter().any(|item| held(item).is_some())) }
+        "issubset" => { let other = smelt_py_iterated(call.only()?)?; SmeltPyValue::Bool(shown().iter().all(|member| other.contains(member))) }
+        "issuperset" => { let other = smelt_py_iterated(call.only()?)?; SmeltPyValue::Bool(other.iter().all(|item| held(item).is_some())) }
+        "isdisjoint" => { let other = smelt_py_iterated(call.only()?)?; SmeltPyValue::Bool(!other.iter().any(|item| held(item).is_some())) }
         _ => return Ok(None),
     }))
 }
@@ -544,28 +675,55 @@ fn smelt_py_deque_method<T: SmeltPyTyped + PartialEq>(deque: &SmeltPyDeque<T>, c
             if let Some(slot) = deque.store.borrow_mut().items.get_mut(place) { *slot = item; }
             SmeltPyValue::None
         }
-        "__delitem__" => { let place = place(&call.values[0])?; deque.store.borrow_mut().items.remove(place); SmeltPyValue::None }
-        "append" => { deque.append(smelt_py_stored_item(call.only("deque")?, "deque")?); SmeltPyValue::None }
-        "appendleft" => { deque.appendleft(smelt_py_stored_item(call.only("deque")?, "deque")?); SmeltPyValue::None }
-        "extend" => { for item in new_items(call.only("deque")?)? { deque.append(item); } SmeltPyValue::None }
-        "extendleft" => { for item in new_items(call.only("deque")?)? { deque.appendleft(item); } SmeltPyValue::None }
-        "pop" => { call.takes(0, 0, "deque")?; deque.pop()?.into_py_value() }
-        "popleft" => { call.takes(0, 0, "deque")?; deque.popleft()?.into_py_value() }
-        "clear" => { call.takes(0, 0, "deque")?; deque.clear(); SmeltPyValue::None }
-        "reverse" => { call.takes(0, 0, "deque")?; deque.reverse(); SmeltPyValue::None }
-        "copy" => { call.takes(0, 0, "deque")?; deque.copy().into_py_value() }
-        "rotate" => { call.takes(0, 1, "deque")?; deque.rotate(call.values.first().map_or(Ok(1), |steps| smelt_py_position(steps, "deque"))?); SmeltPyValue::None }
-        "count" => { let item = call.only("deque")?; SmeltPyValue::Int(SmeltPyInt::from(shown().iter().filter(|held| *held == item).count())) }
+        "__delitem__" => { let place = place(&call.values[0])?; deque.delete(place); SmeltPyValue::None }
+        "__len__" => SmeltPyValue::Int(SmeltPyInt::from(deque.store.borrow().items.len())),
+        // @smelt:if iterator_result
+        "__iter__" => smelt_py_deque_steps(deque).into_py_value(),
+        // @smelt:end
+        "insert" => {
+            call.takes(2, 2)?;
+            deque.insert(smelt_py_position(&call.values[0], "deque")?, smelt_py_stored_item(&call.values[1], "deque")?)?;
+            SmeltPyValue::None
+        }
+        "append" => { deque.append(smelt_py_stored_item(call.only()?, "deque")?); SmeltPyValue::None }
+        "appendleft" => { deque.appendleft(smelt_py_stored_item(call.only()?, "deque")?); SmeltPyValue::None }
+        "extend" => { for item in new_items(call.only()?)? { deque.append(item); } SmeltPyValue::None }
+        "extendleft" => { for item in new_items(call.only()?)? { deque.appendleft(item); } SmeltPyValue::None }
+        "pop" => { call.takes(0, 0)?; deque.pop()?.into_py_value() }
+        "popleft" => { call.takes(0, 0)?; deque.popleft()?.into_py_value() }
+        "clear" => { call.takes(0, 0)?; deque.clear(); SmeltPyValue::None }
+        "reverse" => { call.takes(0, 0)?; deque.reverse(); SmeltPyValue::None }
+        "copy" => { call.takes(0, 0)?; deque.copy().into_py_value() }
+        "rotate" => { call.takes(0, 1)?; deque.rotate(call.values.first().map_or(Ok(1), |steps| smelt_py_position(steps, "deque"))?); SmeltPyValue::None }
+        "count" => { let item = call.only()?; SmeltPyValue::Int(SmeltPyInt::from(shown().iter().filter(|held| *held == item).count())) }
         "index" => SmeltPyValue::Int(SmeltPyInt::from(smelt_py_first_place(&shown(), call, "deque.index(x): x not in deque")?)),
         "remove" => {
             let place = smelt_py_first_place(&shown(), call, "deque.remove(x): x not in deque")?;
-            deque.store.borrow_mut().items.remove(place);
+            deque.delete(place);
             SmeltPyValue::None
         }
         _ => return Ok(None),
     }))
 }
 // @smelt:end
+
+// @smelt:if py_collections & iterator_result
+/// The items of a deque, one after the other, which raises once the deque was
+/// changed.
+fn smelt_py_deque_steps<T: SmeltPyTyped>(deque: &SmeltPyDeque<T>) -> SmeltGenerator<T, (), ()> {
+    let (deque, start, mut next) = (deque.clone(), deque.store.borrow().changes, 0_usize);
+    SmeltGenerator::new(move |_command| {
+        let store = deque.store.borrow();
+        if store.changes != start { return Err(smelt_py_runtime_error("deque mutated during iteration")); }
+        next += 1;
+        Ok(store.items.get(next - 1).cloned().map_or(SmeltGeneratorResult::Complete(()), SmeltGeneratorResult::Yielded))
+    })
+}
+// @smelt:end
+
+fn smelt_py_runtime_error(message: &str) -> Box<dyn ::std::error::Error> {
+    SmeltPyException::new(&["RuntimeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&message.to_owned())]).into_error()
+}
 
 /// The text an argument is, or a `TypeError`.
 fn smelt_py_text<'a>(value: &'a SmeltPyValue, message: &dyn Fn(&str) -> String) -> Result<&'a str, Box<dyn ::std::error::Error>> {
@@ -578,28 +736,36 @@ fn smelt_py_text_method(text: &str, call: &SmeltPyArguments<'_>) -> SmeltPyAnswe
     let must_be_str = |found: &str| format!("must be str, not {found}");
     let bound = |index: usize, default: i64| call.values.get(index).filter(|value| !matches!(value, SmeltPyValue::None)).map_or(Ok(default), |value| smelt_py_position(value, "slice"));
     let string = |text: String| SmeltPyValue::Str(text);
-    let part = || call.values.first().map_or_else(|| Err(smelt_py_type_error(&format!("{method} expected at least 1 argument, got 0"))), |part| smelt_py_text(part, &must_be_str));
-    //~ `startswith` and `endswith` take one text or a tuple of them.
-    let affix = |has: &dyn Fn(&str) -> bool| -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
+    let part = |most: usize| call.takes(1, most).and_then(|()| smelt_py_text(&call.values[0], &must_be_str));
+    //~ `startswith` and `endswith` take one text or a tuple of them, and look
+    //~ at the part of the text between two places.
+    let affix = |has: &dyn Fn(&str, &str) -> bool| -> Result<SmeltPyValue, Box<dyn ::std::error::Error>> {
+        call.takes(1, 3)?;
+        let len = i64::try_from(text.chars().count()).unwrap_or(i64::MAX);
+        let place = |at: i64| if at < 0 { at.saturating_add(len).max(0) } else { at };
+        let (start, stop) = (place(bound(1, 0)?), place(bound(2, i64::MAX)?).min(len));
+        let part = (start <= stop).then(|| text.chars().skip(usize::try_from(start).unwrap_or(0)).take(usize::try_from(stop - start).unwrap_or(0)).collect::<String>());
+        let has = |affix: &str| part.as_ref().is_some_and(|part| has(part, affix));
         let wrong = |found: &str| format!("{method} first arg must be str or a tuple of str, not {found}");
         let first = call.values.first().unwrap_or(&SmeltPyValue::None);
         let Some(SmeltPyParts::Tuple(affixes)) = first.parts() else { return Ok(SmeltPyValue::Bool(has(smelt_py_text(first, &wrong)?))) };
         for affix in &affixes { if has(smelt_py_text(affix, &|found| format!("tuple for {method} must only contain str, not {found}"))?) { return Ok(SmeltPyValue::Bool(true)); } }
         Ok(SmeltPyValue::Bool(false))
     };
-    let every = |is: fn(char) -> bool| SmeltPyValue::Bool(!text.is_empty() && text.chars().all(is));
+    let every = |is: fn(char) -> bool| call.takes(0, 0).map(|()| SmeltPyValue::Bool(!text.is_empty() && text.chars().all(is)));
     Ok(Some(match method {
         "__getitem__" if call.values.len() == 1 => string(smelt_py_str_item(text, smelt_py_position(&call.values[0], "string")?)?),
         "__getitem__" => {
             let chars = text.chars().collect::<Vec<_>>();
             string(smelt_py_places(call.values, chars.len())?.into_iter().filter_map(|place| chars.get(place)).collect())
         }
-        "upper" => string(text.to_uppercase()),
-        "lower" => string(text.to_lowercase()),
-        "title" => string(smelt_py_str_title(text)),
-        "capitalize" => string(smelt_py_str_capitalize(text)),
-        "swapcase" => string(smelt_py_str_swapcase(text)),
+        "upper" => { call.takes(0, 0)?; string(text.to_uppercase()) }
+        "lower" => { call.takes(0, 0)?; string(text.to_lowercase()) }
+        "title" => { call.takes(0, 0)?; string(smelt_py_str_title(text)) }
+        "capitalize" => { call.takes(0, 0)?; string(smelt_py_str_capitalize(text)) }
+        "swapcase" => { call.takes(0, 0)?; string(smelt_py_str_swapcase(text)) }
         "strip" | "lstrip" | "rstrip" => {
+            call.takes(0, 1)?;
             let side = match method { "lstrip" => 'l', "rstrip" => 'r', _ => 'b' };
             string(match call.given(0, "") {
                 Some(chars) => smelt_py_str_strip_chars(text, smelt_py_text(chars, &|_| format!("{method} arg must be None or str"))?, side),
@@ -607,6 +773,7 @@ fn smelt_py_text_method(text: &str, call: &SmeltPyArguments<'_>) -> SmeltPyAnswe
             })
         }
         "split" | "rsplit" => {
+            call.takes_named(&[("sep", true), ("maxsplit", true)], 0, 2)?;
             let limit = call.at(1, "maxsplit").map_or(Ok(-1), |limit| smelt_py_position(limit, "slice"))?;
             let pieces = match call.given(0, "sep") {
                 Some(sep) => smelt_py_str_split(text, smelt_py_text(sep, &must_be_str)?, limit, method == "rsplit")?,
@@ -614,30 +781,33 @@ fn smelt_py_text_method(text: &str, call: &SmeltPyArguments<'_>) -> SmeltPyAnswe
             };
             SmeltList::from(pieces).into_py_value()
         }
-        "splitlines" => SmeltList::from(smelt_py_str_splitlines(text, call.at(0, "keepends").is_some_and(SmeltPyValue::truthy))).into_py_value(),
-        "partition" | "rpartition" => { let (before, sep, after) = smelt_py_str_partition(text, part()?, method == "rpartition")?; smelt_py_tuple_value(vec![string(before), string(sep), string(after)]) }
+        "splitlines" => {
+            call.takes_named(&[("keepends", true)], 0, 1)?;
+            SmeltList::from(smelt_py_str_splitlines(text, call.at(0, "keepends").is_some_and(SmeltPyValue::truthy))).into_py_value()
+        }
+        "partition" | "rpartition" => { let (before, sep, after) = smelt_py_str_partition(text, part(1)?, method == "rpartition")?; smelt_py_tuple_value(vec![string(before), string(sep), string(after)]) }
         "join" => {
-            let items = smelt_py_iterated(call.only("str")?).map_err(|_error| smelt_py_type_error("can only join an iterable"))?;
+            let items = smelt_py_iterated(call.only()?).map_err(|_error| smelt_py_type_error("can only join an iterable"))?;
             let texts = items.iter().enumerate().map(|(place, item)| smelt_py_text(item, &|found| format!("sequence item {place}: expected str instance, {found} found"))).collect::<Result<Vec<_>, _>>()?;
             string(texts.join(text))
         }
         "replace" => {
-            call.takes(2, 3, "str")?;
+            call.takes_named(&[("old", true), ("new", true), ("count", true)], 2, 3)?;
             let given = |index: usize| smelt_py_text(&call.values[index], &|found| format!("replace() argument {} must be str, not {found}", index + 1));
             string(smelt_py_str_replace(text, given(0)?, given(1)?, call.at(2, "count").map_or(Ok(-1), |count| smelt_py_position(count, "slice"))?))
         }
-        "startswith" => affix(&|affix| text.starts_with(affix))?,
-        "endswith" => affix(&|affix| text.ends_with(affix))?,
-        "find" | "rfind" => SmeltPyValue::Int(SmeltPyInt::from(smelt_py_str_find(text, part()?, bound(1, 0)?, bound(2, i64::MAX)?, method == "rfind"))),
-        "index" | "rindex" => SmeltPyValue::Int(SmeltPyInt::from(smelt_py_str_index(text, part()?, bound(1, 0)?, bound(2, i64::MAX)?, method == "rindex")?)),
-        "count" => SmeltPyValue::Int(SmeltPyInt::from(smelt_py_str_count(text, part()?, bound(1, 0)?, bound(2, i64::MAX)?))),
-        "removeprefix" => string(text.strip_prefix(part()?).unwrap_or(text).to_owned()),
-        "removesuffix" => string(text.strip_suffix(part()?).unwrap_or(text).to_owned()),
-        "zfill" => string(smelt_py_str_zfill(text, bound(0, 0)?)),
-        "isdigit" | "isdecimal" => every(|ch| ch.is_ascii_digit()),
-        "isalpha" => every(char::is_alphabetic),
-        "isalnum" => every(char::is_alphanumeric),
-        "isspace" => every(smelt_py_is_space),
+        "startswith" => affix(&|part, affix| part.starts_with(affix))?,
+        "endswith" => affix(&|part, affix| part.ends_with(affix))?,
+        "find" | "rfind" => SmeltPyValue::Int(SmeltPyInt::from(smelt_py_str_find(text, part(3)?, bound(1, 0)?, bound(2, i64::MAX)?, method == "rfind"))),
+        "index" | "rindex" => SmeltPyValue::Int(SmeltPyInt::from(smelt_py_str_index(text, part(3)?, bound(1, 0)?, bound(2, i64::MAX)?, method == "rindex")?)),
+        "count" => SmeltPyValue::Int(SmeltPyInt::from(smelt_py_str_count(text, part(3)?, bound(1, 0)?, bound(2, i64::MAX)?))),
+        "removeprefix" => string(text.strip_prefix(part(1)?).unwrap_or(text).to_owned()),
+        "removesuffix" => string(text.strip_suffix(part(1)?).unwrap_or(text).to_owned()),
+        "zfill" => string(smelt_py_str_zfill(text, smelt_py_position(call.only()?, "slice")?)),
+        "isdigit" | "isdecimal" => every(|ch| ch.is_ascii_digit())?,
+        "isalpha" => every(char::is_alphabetic)?,
+        "isalnum" => every(char::is_alphanumeric)?,
+        "isspace" => every(smelt_py_is_space)?,
         _ => return Ok(None),
     }))
 }
@@ -646,7 +816,7 @@ fn smelt_py_text_method(text: &str, call: &SmeltPyArguments<'_>) -> SmeltPyAnswe
 /// Whether Python can loop over `value`.
 #[allow(dead_code)]
 fn smelt_py_is_iterable(value: &SmeltPyValue) -> bool {
-    let asked = SmeltPyArguments { method: "__iter__", values: &[], names: &[] };
+    let asked = SmeltPyArguments::bare(value, "__iter__");
     matches!(value, SmeltPyValue::Str(_)) || value.parts().is_some() || matches!(value, SmeltPyValue::Object(object) if !matches!(object.object_method(&asked), Ok(None)))
 }
 
@@ -661,8 +831,8 @@ fn smelt_py_unpack_value<const N: usize>(value: &SmeltPyValue) -> Result<[SmeltP
 // @smelt:end
 
 /// The iterator a loop over a dynamic value takes.
-//~ A list and a deque are read as they are at each step, as `CPython` reads
-//~ them; a loop that changes the size of a dict or a set raises.
+//~ A list is read as it is at each step, as `CPython` reads it; a loop that
+//~ changes a deque, or the size of a dict or a set, raises.
 // @smelt:if iterator_result
 #[allow(dead_code)]
 fn smelt_py_iterate(value: &SmeltPyValue) -> Result<SmeltGenerator<SmeltPyValue, (), ()>, Box<dyn ::std::error::Error>> {
@@ -676,25 +846,25 @@ fn smelt_py_iterate(value: &SmeltPyValue) -> Result<SmeltGenerator<SmeltPyValue,
             smelt_py_call_method(&held, "__getitem__", &[index], &[]).map(SmeltGeneratorResult::Yielded)
         }));
     }
-    if value.parts().is_none() && let SmeltPyValue::Object(object) = value {
-        let asks = |method: &'static str| SmeltPyArguments { method, values: &[], names: &[] };
-        let Some(iterator) = object.object_method(&asks("__iter__"))? else {
-            return Err(smelt_py_type_error(&format!("'{}' object is not iterable", smelt_py_operand_name(value))));
-        };
+    if let SmeltPyValue::Object(object) = value && let Some(iterator) = object.object_method(&SmeltPyArguments::bare(value, "__iter__"))? {
         return Ok(SmeltGenerator::new(move |_command| match smelt_py_call_method(&iterator, "__next__", &[], &[]) {
             Ok(item) => Ok(SmeltGeneratorResult::Yielded(item)),
             Err(error) if SmeltPyException::from_error(&*error).caught_by(&["StopIteration"], false) => Ok(SmeltGeneratorResult::Complete(())),
             Err(error) => Err(error),
         }));
     }
-    let items = smelt_py_iterated(value)?;
-    let changing = match value.parts() { Some(SmeltPyParts::Set(_)) => Some("Set"), Some(SmeltPyParts::Dict(_)) => Some("dictionary"), _ => None };
+    let view = value.stored_as::<SmeltPyDictView>();
+    let walked = view.as_ref().map_or(value, |view| &view.0.0);
+    let items = smelt_py_iterated(walked)?;
+    let changing = match walked.parts() { Some(SmeltPyParts::Set(_)) => Some("Set"), Some(SmeltPyParts::Dict(_)) => Some("dictionary"), _ => None };
     Ok(SmeltGenerator::new(move |_command| {
-        if let Some(kind) = changing && smelt_py_len(&held)? != SmeltPyInt::from(items.len()) {
-            return Err(SmeltPyException::new(&["RuntimeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&format!("{kind} changed size during iteration"))]).into_error());
-        }
+        if let Some(kind) = changing && smelt_py_len(&held)? != SmeltPyInt::from(items.len()) { return Err(smelt_py_runtime_error(&format!("{kind} changed size during iteration"))); }
         next += 1;
-        Ok(items.get(next - 1).cloned().map_or(SmeltGeneratorResult::Complete(()), SmeltGeneratorResult::Yielded))
+        let Some(item) = items.get(next - 1).cloned() else { return Ok(SmeltGeneratorResult::Complete(())) };
+        let Some(view) = view.as_ref().filter(|view| !matches!(view.0.1, SmeltPyViewed::Keys)) else { return Ok(SmeltGeneratorResult::Yielded(item)) };
+        //~ The value the key has at this step.
+        let value = smelt_py_call_method(&view.0.0, "__getitem__", ::std::slice::from_ref(&item), &[]).map_err(|_error| smelt_py_runtime_error("dictionary keys changed during iteration"))?;
+        Ok(SmeltGeneratorResult::Yielded(view.shown(item, || value)))
     }))
 }
 // @smelt:end

@@ -13,7 +13,9 @@ use crate::bound_traits::method_named;
 /// The methods the program calls on values of no static type.
 fn called_methods(mir: &Mir) -> BTreeSet<&str> {
     let mut names = BTreeSet::new();
-    let calls = mir.functions.iter().flat_map(|function| &function.blocks);
+    let closures = mir.closures.iter().flat_map(|closure| &closure.blocks);
+    let functions = mir.functions.iter().flat_map(|function| &function.blocks);
+    let calls = functions.chain(closures);
     let values = calls.flat_map(|block| {
         let checked = match &block.terminator {
             Some(Terminator::Call {
@@ -65,7 +67,7 @@ pub(super) fn dynamic_methods(
 
 /// The call of `function`, which takes `count` arguments beside its receiver,
 /// with those of `smelt_call` at the types it declares. `class_name` is the
-/// class's own, for the error of too many.
+/// class's own, for the error of a call that does not fit.
 fn method_call(
     mir: &Mir,
     context: &EmitContext,
@@ -78,6 +80,8 @@ fn method_call(
         .params
         .get(function.params.len().saturating_sub(count)..)
         .unwrap_or_default();
+    let written = mir.python_methods.get(&function.id);
+    let mut described = Vec::new();
     let mut args = Vec::new();
     for (index, param) in own.iter().enumerate() {
         let decl = emitter.local_decl(*param)?;
@@ -95,17 +99,36 @@ fn method_call(
             } => mir.symbols.source(symbol).unwrap_or_default(),
             LocalKind::Param { symbol: None } | LocalKind::Temp | LocalKind::UserBinding(_) => "",
         };
-        let borrow = if emitter.parameter_needs_mutable_reference(*param) {
-            "&mut "
-        } else {
-            ""
-        };
-        args.push(if matches!(kind, Some(Type::Optional(..))) {
-            format!("{borrow}smelt_call.optional({index}, {param_name:?})?")
-        } else {
-            format!("{borrow}smelt_call.required({index}, {param_name:?})?")
+        // The instance is the first parameter the source writes.
+        let place = index.saturating_add(1);
+        let is_optional = written.map_or(matches!(kind, Some(Type::Optional(..))), |parameters| {
+            let has_default = parameters.shape.parameters.get(place);
+            has_default.is_some_and(|(_, has_default)| *has_default)
+                && parameters.none_by_default.get(place) == Some(&false)
         });
+        described.push((param_name.to_owned(), is_optional));
+        args.push(format!(
+            "{}smelt_call.{}({index}, {param_name:?})?",
+            if emitter.parameter_needs_mutable_reference(*param) {
+                "&mut "
+            } else {
+                ""
+            },
+            if is_optional { "defaulted" } else { "read" }
+        ));
     }
+    let shape = written.map_or_else(
+        || smelt_hir::PyCallShape {
+            callee: format!("{class_name}.{name}"),
+            positional_only: 0,
+            positional: described.len().saturating_add(1),
+            parameters: std::iter::once(("self".to_owned(), false))
+                .chain(described)
+                .collect(),
+            ..smelt_hir::PyCallShape::default()
+        },
+        |parameters| parameters.shape.clone(),
+    );
     let call = format!(
         "smelt_value.{}({})",
         emitter.method_rust_name(function.name)?,
@@ -113,6 +136,22 @@ fn method_call(
     );
     let raised = if function.can_throw { "?" } else { "" };
     Ok(format!(
-        "smelt_call.counted({count}, {class_name:?})?; Some(SmeltPyTyped::into_py_value({call}{raised}))"
+        "smelt_call.bound(&{})?; Some(SmeltPyTyped::into_py_value({call}{raised}))",
+        call_shape_text(&shape)
     ))
+}
+
+/// The parameter list of a Python function, for the runtime that binds a call
+/// to it.
+fn call_shape_text(shape: &smelt_hir::PyCallShape) -> String {
+    format!(
+        "SmeltPyCallShape {{ callee: {:?}, parameters: &{:?}, positional_only: {}, positional: {}, takes_items: {}, takes_names: {}, is_plain_class: {} }}",
+        shape.callee,
+        shape.parameters,
+        shape.positional_only,
+        shape.positional,
+        shape.takes_items,
+        shape.takes_names,
+        shape.is_plain_class
+    )
 }
