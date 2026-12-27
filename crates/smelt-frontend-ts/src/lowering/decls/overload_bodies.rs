@@ -83,6 +83,20 @@ pub(in crate::lowering) struct RequestedBody {
 /// An instance to lower, and how.
 type Requested = (InstanceId, RequestedBody);
 
+/// The instances a body calls that are not settled, and the signature of one a
+/// call asks for.
+pub(in crate::lowering) type Wanted = Vec<(InstanceKey, Option<OverloadSignature>)>;
+
+/// What lowering an instance came to.
+enum Attempt {
+    /// A body that settles.
+    Lowered(Box<Function>),
+    /// It calls these, which are not settled.
+    Waits(Wanted),
+    /// Its body erases a value, or claims of one what it is not.
+    DoesNotSettle,
+}
+
 impl ModuleBuilder<'_> {
     /// Instantiate the implementation `function` (`name_text`), the function
     /// `item`, at its overloads and its calls, or a generic `function` whose
@@ -103,7 +117,6 @@ impl ModuleBuilder<'_> {
             return;
         }
         self.declare_instances_of(function, (item, implementation));
-        let recursive = self.calls_itself(function, &overloads);
         let mut requested = Vec::new();
         for (index, overload) in overloads.iter().enumerate() {
             let takes_body = overload.rest.is_none()
@@ -114,17 +127,30 @@ impl ModuleBuilder<'_> {
                 requested.extend(self.request_body(item, (name_text, name), overload));
             }
         }
-        self.lower_instances(function, requested, recursive);
-        let bodiless: Vec<_> = overloads
-            .into_iter()
-            .filter(|overload| {
-                let key = self.instance_key(item, overload);
-                key.and_then(|key| self.ctx.krate.instances.body(&key))
-                    .is_none()
-            })
-            .collect();
-        let requested = self.requests_of_calls(item, name_text, &bodiless);
-        self.lower_instances(function, requested, recursive);
+        self.waiting_instances.extend(requested);
+        self.waiting_overloads
+            .push((item, name_text.to_owned(), overloads));
+    }
+
+    /// Ask for the bodies of the overloads that got none of their own, at the
+    /// signature of each call. Whether there was an overloaded function left to
+    /// look at.
+    fn request_bodiless_overloads(&mut self) -> bool {
+        let waiting = std::mem::take(&mut self.waiting_overloads);
+        let found = !waiting.is_empty();
+        for (item, name, overloads) in waiting {
+            let bodiless: Vec<_> = overloads
+                .into_iter()
+                .filter(|overload| {
+                    let key = self.instance_key(item, overload);
+                    key.and_then(|key| self.ctx.krate.instances.body(&key))
+                        .is_none()
+                })
+                .collect();
+            let requested = self.requests_of_calls(item, &name, &bodiless);
+            self.waiting_instances.extend(requested);
+        }
+        found
     }
 
     /// Instantiate the generic `function` (`name_text`), lowered as
@@ -173,10 +199,8 @@ impl ModuleBuilder<'_> {
         };
         own.keeps_arity = !Self::takes_instances(function);
         self.ctx.generic_signatures.insert(item, own.clone());
-        let own = [own];
-        let recursive = self.calls_itself(function, &own);
-        let requested = self.requests_of_calls(item, name_text, &own);
-        self.lower_instances(function, requested, recursive);
+        let requested = self.requests_of_calls(item, name_text, &[own]);
+        self.waiting_instances.extend(requested);
     }
 
     /// The signature `function`, lowered as `lowered`, declares. What it erases
@@ -207,6 +231,7 @@ impl ModuleBuilder<'_> {
             .filter(|param| named.contains(param.name.name.as_str()))
             .map(|param| self.intern_declared_type_param(param))
             .collect();
+        self.own_generics.insert(item);
         self.ctx.krate.instances.declare(Declaration {
             item,
             binders: implementation
@@ -318,9 +343,6 @@ impl ModuleBuilder<'_> {
                     );
                 }
                 requested.extend(self.request_body(item, (name_text, name), &signature));
-                if let Some(key) = self.instance_key(item, &signature) {
-                    self.ctx.probe_sites.insert((path.to_owned(), span), key);
-                }
             }
         }
         requested
@@ -339,96 +361,210 @@ impl ModuleBuilder<'_> {
             .cloned()
             .or_else(|| self.ctx.generic_signatures.get(&item).cloned())?;
         let own = self.instance_key(item, &declared)?;
-        if let Some(body) = self.ctx.krate.instances.body(&own) {
+        if let Some(body) = self.instance_or_want(own, None) {
             return Some(body);
         }
         let facts = self.ts_facts?;
         let resolved = facts.overload_call(&self.path, call.start, call.end)?;
         let instance = facts.instantiation(&self.path, call.start, call.end);
-        let signature = self.overload_at_call(&declared, resolved, instance);
-        let key = signature.and_then(|signature| self.instance_key(item, &signature));
-        let old = self
-            .ctx
-            .probe_sites
-            .get(&(self.path.clone(), (call.start, call.end)));
-        if old != key.as_ref() {
-            eprintln!(
-                "KEYDIFF {} {:?} old {:?} new {:?}",
-                self.path,
-                call,
-                old.map(|k| (k, self.ctx.krate.instances.body(k))),
-                key
-            );
-        }
-        self.ctx.krate.instances.body(&key?)
+        let signature = self.overload_at_call(&declared, resolved, instance)?;
+        let key = self.instance_key(item, &signature)?;
+        self.instance_or_want(key, Some(signature))
     }
 
-    /// Lower the body of each instance of `requested`.
-    ///
-    /// A function that calls itself is lowered again once every body has an
-    /// item, so a recursive call reaches the body of its own signature; and
-    /// again whenever one is dropped, because the others may have called it.
-    ///
-    /// A body dropped because a call it returns would reach an instance of a
-    /// generic function that is not lowered yet (`static_calls`, "return
-    /// demand") waits for that instance ([`Self::lower_waiting_instances`]).
-    fn lower_instances(
+    /// The body `key` reaches. One the body of an instance calls and that is
+    /// not settled is noted, for that instance to wait for: `signature` says
+    /// how to lower it where nothing asked for it before.
+    fn instance_or_want(
         &mut self,
-        function: &oxc::ast::ast::Function<'_>,
-        requested: Vec<Requested>,
-        recursive: bool,
-    ) {
-        let mut kept = Vec::new();
-        for (id, mut body) in requested {
-            let lowered = self.lower_requested(function, &mut body);
-            let outcome = match lowered {
-                Some((lowered, _)) if self.settles(&lowered, body.kept) || recursive => {
-                    let item = self.ctx.krate.push_item(Item::Function(lowered));
-                    kept.push((id, body, item));
-                    Outcome::Body(item)
-                }
-                Some((_, wanted)) if !wanted.is_empty() => {
-                    self.wait_for(id, body, wanted);
-                    continue;
-                }
-                _ => Outcome::Unresolved(Unresolved::DoesNotSettle),
-            };
-            self.ctx.krate.instances.settle(id, outcome);
+        key: InstanceKey,
+        signature: Option<OverloadSignature>,
+    ) -> Option<ItemId> {
+        let instances = &self.ctx.krate.instances;
+        let known = instances.find(&key).and_then(|id| instances.outcome(id));
+        match known {
+            Some(Outcome::Body(item)) => return Some(item),
+            Some(Outcome::Unresolved(_)) => return None,
+            Some(Outcome::Pending) => {}
+            None if signature.is_none() || !self.own_generics.contains(&key.declaration()) => {
+                return None;
+            }
+            None => {}
         }
-        let mut again = recursive;
-        while std::mem::take(&mut again) {
-            for (id, body, item) in std::mem::take(&mut kept) {
-                let lowered = self.lower_instance(function, &body);
-                if let Some((lowered, _)) =
-                    lowered.filter(|(lowered, _)| self.settles(lowered, body.kept))
-                {
-                    if let Some(slot) = self
-                        .ctx
-                        .krate
-                        .items
-                        .get_mut(usize::try_from(item.0).unwrap_or(usize::MAX))
-                    {
-                        *slot = Item::Function(lowered);
+        if let Some(wants) = &mut self.instance_wants {
+            wants.push((key, signature));
+        }
+        None
+    }
+
+    /// Lower the body of each instance asked for, and of those these ask for,
+    /// until none is left. `functions` finds a function of this module by name.
+    ///
+    /// A body that calls an instance not settled yet waits for it. Those that
+    /// wait for each other, as one that calls itself does, are lowered together
+    /// ([`Self::lower_circle`]).
+    pub(in crate::lowering) fn settle_instances<'p, 'a: 'p>(
+        &mut self,
+        functions: &dyn Fn(&str) -> Option<&'p oxc::ast::ast::Function<'a>>,
+    ) {
+        if self.waiting_instances.is_empty() && self.waiting_overloads.is_empty() {
+            return;
+        }
+        loop {
+            self.close_foreign_instances();
+            if let Some(id) = self.ctx.krate.instances.next_ready(|_| true) {
+                let outcome = match self.lower_waiting(id, functions) {
+                    Attempt::Lowered(lowered) => {
+                        let item = self.ctx.krate.push_item(Item::Function(*lowered));
+                        self.overload_body_items.push(item);
+                        Outcome::Body(item)
                     }
-                    kept.push((id, body, item));
-                } else {
-                    let dropped = Outcome::Unresolved(Unresolved::DoesNotSettle);
-                    again |= self.ctx.krate.instances.settle(id, dropped);
+                    Attempt::Waits(wanted) => {
+                        self.wait_for(id, wanted);
+                        continue;
+                    }
+                    Attempt::DoesNotSettle => Outcome::Unresolved(Unresolved::DoesNotSettle),
+                };
+                self.ctx.krate.instances.settle(id, outcome);
+            } else if !self.ctx.krate.instances.pending(|_| true).is_empty() {
+                self.lower_circle(functions);
+            } else if !self.request_bodiless_overloads() {
+                break;
+            }
+        }
+        self.waiting_instances.clear();
+    }
+
+    /// Settle what was asked for of another module's functions, which are
+    /// lowered already.
+    fn close_foreign_instances(&mut self) {
+        let own = &self.own_generics;
+        let foreign = self
+            .ctx
+            .krate
+            .instances
+            .pending(|key| !own.contains(&key.declaration()));
+        for id in foreign {
+            let closed = Outcome::Unresolved(Unresolved::ModuleIsLowered);
+            self.ctx.krate.instances.settle(id, closed);
+        }
+    }
+
+    /// Lower the instance `id`, as it was asked for.
+    fn lower_waiting<'p, 'a: 'p>(
+        &mut self,
+        id: InstanceId,
+        functions: &dyn Fn(&str) -> Option<&'p oxc::ast::ast::Function<'a>>,
+    ) -> Attempt {
+        let requested = self
+            .waiting_instances
+            .get(&id)
+            .cloned()
+            .or_else(|| self.body_at_binding(id, functions));
+        let Some((mut body, function)) =
+            requested.and_then(|body| functions(&body.function).map(|function| (body, function)))
+        else {
+            return Attempt::DoesNotSettle;
+        };
+        let attempt = match self.lower_requested(function, &mut body) {
+            Some((_, wanted)) if !wanted.is_empty() => Attempt::Waits(wanted),
+            Some((lowered, _)) if self.settles(&lowered, body.kept) => {
+                Attempt::Lowered(Box::new(lowered))
+            }
+            _ => Attempt::DoesNotSettle,
+        };
+        self.waiting_instances.insert(id, body);
+        attempt
+    }
+
+    /// Lower the instances that wait for each other. Each has its item before
+    /// any body is lowered, so a call among them reaches the body of its own
+    /// signature; one that does not settle is taken back, and the others, which
+    /// may have called it, are lowered again.
+    fn lower_circle<'p, 'a: 'p>(
+        &mut self,
+        functions: &dyn Fn(&str) -> Option<&'p oxc::ast::ast::Function<'a>>,
+    ) {
+        let mut circle: Vec<(InstanceId, ItemId)> = Vec::new();
+        let mut again = true;
+        while std::mem::take(&mut again) {
+            for id in self.ctx.krate.instances.pending(|_| true) {
+                again = true;
+                let outcome = self.declared_body(id, functions).map_or(
+                    Outcome::Unresolved(Unresolved::DoesNotSettle),
+                    |declared| {
+                        let item = self.ctx.krate.push_item(Item::Function(declared));
+                        circle.push((id, item));
+                        Outcome::Body(item)
+                    },
+                );
+                self.ctx.krate.instances.settle(id, outcome);
+            }
+            for (id, item) in std::mem::take(&mut circle) {
+                let claimed = self.returned_by(id);
+                let attempt = self.lower_waiting(id, functions);
+                // Its calls were typed at what it claimed to return.
+                again |= self.returned_by(id) != claimed;
+                match attempt {
+                    Attempt::Lowered(lowered) => {
+                        let index = usize::try_from(item.0).unwrap_or(usize::MAX);
+                        if let Some(slot) = self.ctx.krate.items.get_mut(index) {
+                            *slot = Item::Function(*lowered);
+                        }
+                        circle.push((id, item));
+                    }
+                    // It calls one nothing asked for before, which joins them.
+                    Attempt::Waits(wanted) => {
+                        self.request_wanted(id, wanted);
+                        circle.push((id, item));
+                        again = true;
+                    }
+                    Attempt::DoesNotSettle => {
+                        let dropped = Outcome::Unresolved(Unresolved::DoesNotSettle);
+                        again |= self.ctx.krate.instances.settle(id, dropped);
+                    }
                 }
             }
         }
         self.overload_body_items
-            .extend(kept.into_iter().map(|(_, _, item)| item));
+            .extend(circle.into_iter().map(|(_, item)| item));
+    }
+
+    /// What the instance `id` is lowered to return.
+    fn returned_by(&self, id: InstanceId) -> Option<TypeId> {
+        Some(self.waiting_instances.get(&id)?.signature.return_ty)
+    }
+
+    /// The function of the instance `id` as its calls see it: its signature,
+    /// and the body it has before the instances it calls have theirs.
+    fn declared_body<'p, 'a: 'p>(
+        &mut self,
+        id: InstanceId,
+        functions: &dyn Fn(&str) -> Option<&'p oxc::ast::ast::Function<'a>>,
+    ) -> Option<Function> {
+        let body = self
+            .waiting_instances
+            .get(&id)
+            .cloned()
+            .or_else(|| self.body_at_binding(id, functions))?;
+        let function = functions(&body.function)?;
+        let (lowered, _) = self.lower_instance(function, &body)?;
+        self.waiting_instances.insert(id, body);
+        Some(lowered)
     }
 
     /// `body` lowered, at the return it keeps where its signature claims less
-    /// ([`Self::return_it_keeps`]).
+    /// ([`Self::return_it_keeps`]), and the instances it waits for.
     fn lower_requested(
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
         body: &mut RequestedBody,
-    ) -> Option<(Function, Vec<InstanceKey>)> {
+    ) -> Option<(Function, Wanted)> {
         let lowered = self.lower_instance(function, body)?;
+        // What it returns is known once those it calls are.
+        if !lowered.1.is_empty() {
+            return Some(lowered);
+        }
         let Some(returned) = self.return_it_keeps(&lowered.0) else {
             return Some(lowered);
         };
@@ -439,74 +575,52 @@ impl ModuleBuilder<'_> {
         self.lower_instance(function, body)
     }
 
-    /// Leave the instance `id`, lowered as `body`, until those of `wanted` are
-    /// settled.
-    fn wait_for(&mut self, id: InstanceId, body: RequestedBody, wanted: Vec<InstanceKey>) {
-        let wanted: Vec<_> = wanted
-            .into_iter()
-            .map(|key| self.ctx.krate.request_instance(key, Some(id)))
-            .collect();
+    /// Leave the instance `id` until those of `wanted` are settled.
+    fn wait_for(&mut self, id: InstanceId, wanted: Wanted) {
+        let wanted = self.request_wanted(id, wanted);
         self.ctx.krate.instances.wait(id, wanted);
-        self.waiting_instances.insert(id, body);
     }
 
-    /// Lower the generic functions of this module at the bindings the bodies
-    /// waiting for them want, then those bodies again; once every item of
-    /// `program` is lowered, so each generic has its signature.
-    ///
-    /// `partition`'s overload body returns `purry(partitionImplementation,
-    /// args)`, which `static_calls` folds to `partitionImplementation(data,
-    /// predicate)`: the arguments bind its `T`, and the return the body
-    /// declares, `[PaidOrder[], Order[]]`, binds its `S`, as the checker
-    /// infers a type parameter from the type the call's value is asked for.
-    /// Rust cannot infer `S`, so a port writes `partitionImplementation` at
-    /// that binding, and the body calls it there.
-    pub(in crate::lowering) fn lower_waiting_instances(&mut self, program: &Program<'_>) {
-        // Another module's functions are lowered already.
-        let own: HashSet<ItemId> = self.items.values().copied().collect();
-        loop {
-            let foreign = |key: &InstanceKey| !own.contains(&key.declaration());
-            for id in self.ctx.krate.instances.pending(foreign) {
-                let closed = Outcome::Unresolved(Unresolved::ModuleIsLowered);
-                self.ctx.krate.instances.settle(id, closed);
+    /// Ask for `wanted` on behalf of the instance `id`.
+    fn request_wanted(&mut self, id: InstanceId, wanted: Wanted) -> Vec<InstanceId> {
+        let mut requested = Vec::with_capacity(wanted.len());
+        for (key, signature) in wanted {
+            let item = key.declaration();
+            let known = self.ctx.krate.instances.find(&key).is_some();
+            let count = self.ctx.krate.instances.requests_of(item);
+            let wanted = self.ctx.krate.request_instance(key, Some(id));
+            let name = self
+                .items
+                .iter()
+                .find(|(_, own)| **own == item)
+                .map(|(name, _)| name.clone());
+            if let (false, Some(signature), Some(function)) = (known, signature, name) {
+                let body = RequestedBody {
+                    name: format!("{function}_within_{count}"),
+                    function,
+                    signature,
+                    kept: None,
+                };
+                self.waiting_instances.insert(wanted, body);
             }
-            let Some(id) = self.ctx.krate.instances.next_ready(|_| true) else {
-                break;
-            };
-            let requested = self
-                .waiting_instances
-                .remove(&id)
-                .or_else(|| self.body_at_binding(program, id));
-            let function = requested
-                .as_ref()
-                .and_then(|body| module_function(program, &body.function));
-            match (requested, function) {
-                (Some(body), Some(function)) => {
-                    self.lower_instances(function, vec![(id, body)], false);
-                }
-                _ => {
-                    let dropped = Outcome::Unresolved(Unresolved::DoesNotSettle);
-                    self.ctx.krate.instances.settle(id, dropped);
-                }
-            }
+            requested.push(wanted);
         }
-        // Those left wait for each other.
-        for id in self.ctx.krate.instances.pending(|_| true) {
-            let dropped = Outcome::Unresolved(Unresolved::DoesNotSettle);
-            self.ctx.krate.instances.settle(id, dropped);
-        }
-        self.waiting_instances.clear();
+        requested
     }
 
     /// How to lower `id`, an instance only a binding asks for.
-    fn body_at_binding(&mut self, program: &Program<'_>, id: InstanceId) -> Option<RequestedBody> {
+    fn body_at_binding<'p, 'a: 'p>(
+        &mut self,
+        id: InstanceId,
+        functions: &dyn Fn(&str) -> Option<&'p oxc::ast::ast::Function<'a>>,
+    ) -> Option<RequestedBody> {
         let key = self.ctx.krate.instances.key_of(id)?.clone();
         let generic = key.declaration();
         let (name, function) = self
             .items
             .iter()
             .filter(|(_, item)| **item == generic)
-            .find_map(|(name, _)| Some((name.clone(), module_function(program, name)?)))?;
+            .find_map(|(name, _)| Some((name.clone(), functions(name)?)))?;
         let Item::Function(lowered) = self
             .ctx
             .krate
@@ -527,34 +641,12 @@ impl ModuleBuilder<'_> {
         signature.type_params = Vec::new();
         signature.keeps_arity = !Self::takes_instances(function);
         signature.bindings = key.binding().to_vec();
-        let instances = &self.ctx.krate.instances;
-        let count = instances
-            .bodies_of(generic)
-            .filter(|(known, _)| known.is_as_declared())
-            .count();
         Some(RequestedBody {
-            name: format!("{name}_bound_{count}"),
+            name: format!("{name}_bound_{}", id.index()),
             function: name,
             signature,
             kept: None,
         })
-    }
-
-    /// Whether the body of `function` calls itself through one of `signatures`.
-    fn calls_itself(
-        &self,
-        function: &oxc::ast::ast::Function<'_>,
-        signatures: &[OverloadSignature],
-    ) -> bool {
-        let Some(facts) = self.ts_facts else {
-            return false;
-        };
-        signatures
-            .iter()
-            .flat_map(|overload| facts.calls_of_overload(&overload.declared_at))
-            .any(|(path, (start, end), _)| {
-                path == self.path && function.span.start <= start && end <= function.span.end
-            })
     }
 
     /// The implementation lowered as `body` says, with its
@@ -565,12 +657,14 @@ impl ModuleBuilder<'_> {
         &mut self,
         function: &oxc::ast::ast::Function<'_>,
         body: &RequestedBody,
-    ) -> Option<(Function, Vec<InstanceKey>)> {
+    ) -> Option<(Function, Wanted)> {
         let (name, signature) = (&body.name, &body.signature);
         let erasures = self.ctx.krate.erasures.len();
         self.push_instance_scope(function, signature);
         self.kept_return = body.kept;
+        self.instance_wants = Some(Vec::new());
         let lowered = self.lower_function_declaration(function, name, Some(signature));
+        let mut wants = self.instance_wants.take().unwrap_or_default();
         self.kept_return = None;
         self.pop_type_parameter_scope();
         // A kept body holds no erased value, so what lowering it recorded
@@ -588,7 +682,8 @@ impl ModuleBuilder<'_> {
             lowered.return_ty,
             Some(self.file_id),
         );
-        Some((lowered, wanted))
+        wants.extend(wanted.into_iter().map(|key| (key, None)));
+        Some((lowered, wants))
     }
 
     /// Put each type parameter `function` declares in scope as what
@@ -818,7 +913,8 @@ impl ModuleBuilder<'_> {
     /// The type of the value `expr` of `body` holds: its own, except that a
     /// tuple literal, typed at the tuple it was asked for, or at a union of
     /// tuples, holds what its elements hold (`[0, left]` asked for as
-    /// `[bigint, bigint]` holds a number first).
+    /// `[bigint, bigint]` holds a number first), and a promise what the
+    /// closures it calls produce.
     fn value_type(&mut self, body: BodyId, expr: ExprId) -> Option<TypeId> {
         let node = self.expr_in(body, expr)?;
         let (ty, kind) = (node.ty, node.kind.clone());
@@ -826,6 +922,9 @@ impl ModuleBuilder<'_> {
         let elements = match kind {
             ExprKind::TupleLit(elements) => elements,
             ExprKind::ListLit(elements) if is_union => elements,
+            ExprKind::AsyncOp { .. } => {
+                return Some(self.type_by_settled_values(body, expr).unwrap_or(ty));
+            }
             _ => return Some(ty),
         };
         let held = elements
@@ -833,6 +932,31 @@ impl ModuleBuilder<'_> {
             .map(|element| self.value_type(body, *element))
             .collect::<Option<Vec<_>>>()?;
         Some(self.ctx.krate.types.intern(Type::Tuple(held)))
+    }
+
+    /// The type of the promise `expr` of `body` by the values it settles with
+    /// ([`static_calls::settled_values`]).
+    fn type_by_settled_values(&mut self, body: BodyId, expr: ExprId) -> Option<TypeId> {
+        let krate = &self.ctx.krate;
+        let lowered = krate.bodies.get(usize::try_from(body.0).ok()?)?;
+        let values = static_calls::settled_values(krate, lowered, expr)?;
+        let mut settled = Vec::with_capacity(values.len());
+        for (part, value, _) in values {
+            let ty = match part {
+                Some(part) => self.value_type(part, value)?,
+                None => match self.ctx.krate.types.get(self.expr_in(body, value)?.ty) {
+                    Some(Type::Future(item)) => *item,
+                    _ => return None,
+                },
+            };
+            // A handler's own promise is awaited too.
+            settled.push(match self.ctx.krate.types.get(ty) {
+                Some(Type::Future(item)) => *item,
+                _ => ty,
+            });
+        }
+        let settled = self.union_of_member_types(&settled);
+        Some(self.ctx.krate.types.intern(Type::Future(settled)))
     }
 
     /// Whether every value `body` stores into a local is one the local's type
@@ -1054,7 +1178,8 @@ impl ModuleBuilder<'_> {
     /// Whether `ty` holds a part that renders erased
     /// ([`Self::type_holds_erased_part`]) anywhere but in the type `admitted`.
     fn holds_erased_part_beside(&self, ty: TypeId, admitted: Option<TypeId>) -> bool {
-        if Some(ty) == admitted {
+        if admitted.is_some_and(|admitted| static_calls::is_part_of(&self.ctx.krate, ty, admitted))
+        {
             return false;
         }
         match self.ctx.krate.types.get(ty) {
@@ -1248,7 +1373,7 @@ impl ModuleBuilder<'_> {
 }
 
 /// The function declared at the top of `program` as `name`, with a body.
-fn module_function<'p, 'a>(
+pub(in crate::lowering) fn module_function<'p, 'a>(
     program: &'p Program<'a>,
     name: &str,
 ) -> Option<&'p oxc::ast::ast::Function<'a>> {

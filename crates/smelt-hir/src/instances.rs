@@ -320,6 +320,14 @@ pub enum Outcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct InstanceId(u32);
 
+impl InstanceId {
+    /// Its place in the order the instances were asked for in.
+    #[must_use]
+    pub const fn index(self) -> u32 {
+        self.0
+    }
+}
+
 /// One request and its state.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Instance {
@@ -551,17 +559,13 @@ impl Instances {
             .collect()
     }
 
-    /// The bodies lowered for `declaration`, in the order they were asked for,
-    /// with what each was asked for as.
-    pub fn bodies_of(&self, declaration: ItemId) -> impl Iterator<Item = (&InstanceKey, ItemId)> {
+    /// How many instances of `declaration` were asked for.
+    #[must_use]
+    pub fn requests_of(&self, declaration: ItemId) -> usize {
         self.all
             .iter()
-            .filter_map(move |instance| match instance.outcome {
-                Outcome::Body(item) if instance.key.declaration == declaration => {
-                    Some((&instance.key, item))
-                }
-                Outcome::Pending | Outcome::Body(_) | Outcome::Unresolved(_) => None,
-            })
+            .filter(|instance| instance.key.declaration == declaration)
+            .count()
     }
 }
 

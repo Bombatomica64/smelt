@@ -1688,10 +1688,18 @@ struct ModuleBuilder<'ctx> {
     /// (`decls/overload_bodies.rs`): a type in its body that evaluates to the
     /// first is the second.
     kept_return: Option<(smelt_hir::TypeId, smelt_hir::TypeId)>,
-    /// How to lower the instances that wait for others of this module's generic
-    /// functions (`decls/overload_bodies.rs`), once every item is lowered.
+    /// How to lower the instances of this module's generic functions that are
+    /// asked for and not settled (`decls/overload_bodies.rs`).
     waiting_instances:
         HashMap<smelt_hir::instances::InstanceId, decls::overload_bodies::RequestedBody>,
+    /// The overloaded functions whose overloads may still get no body of their
+    /// own, with their names and overloads.
+    waiting_overloads: Vec<(smelt_hir::ItemId, String, Vec<crate::OverloadSignature>)>,
+    /// The instances that the body of the instance being lowered calls and that
+    /// are not settled; `None` outside of one.
+    instance_wants: Option<decls::overload_bodies::Wanted>,
+    /// The generic functions of this module that can have instances.
+    own_generics: HashSet<smelt_hir::ItemId>,
     /// Import specifiers naming modules the manifest excluded from the crate.
     ///
     /// Consulted by `classify_pending_host_imports`; see

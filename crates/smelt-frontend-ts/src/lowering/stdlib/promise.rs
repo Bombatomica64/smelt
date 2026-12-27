@@ -3,10 +3,12 @@
 use crate::SmeltError;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
+use crate::lowering::peel::{Wrappers, peel};
 use crate::lowering::resolve::HostGlobal;
 use crate::lowering::support::arrow_block_statements;
 use crate::lowering::{ArrayExpressionElement, ModuleBuilder};
 use oxc::ast::ast::{Argument, BindingPattern, Expression, Statement};
+use oxc::ast_visit::Visit;
 use oxc::span::GetSpan;
 use smelt_hir::{AsyncOp, Body, ErasureReason, Expr, ExprKind, FunctionType, Literal, Type};
 
@@ -619,7 +621,23 @@ impl ModuleBuilder<'_> {
         if !matches!(method, "then" | "catch" | "finally") {
             return Ok(None);
         }
+        // `made.then(v => [undefined, v]).catch(e => [e, undefined]) as
+        // Promise<[E, undefined] | [undefined, V]>`: the pairs the handlers
+        // write are the asserted ones, in each promise of the chain.
+        let asserted = self
+            .asserted_call_return
+            .take()
+            .filter(|(at, _)| *at == call.span)
+            .map(|(_, asserted)| asserted);
+        if method != "then"
+            && let Some(asserted) = asserted
+            && let Expression::CallExpression(chained) = peel(&member.object, Wrappers::Parens)
+        {
+            self.asserted_call_return = Some((chained.span, asserted));
+        }
         let receiver = self.expression(&member.object, body)?;
+        self.asserted_call_return = None;
+        let asserted_tuple = asserted.and_then(|asserted| self.awaited_tuple(asserted));
         let receiver_ty = Self::expr_ty(body, receiver);
         let Some(Type::Future(inner_ty)) = self.ctx.krate.types.get(receiver_ty).cloned() else {
             return Ok(None);
@@ -664,7 +682,9 @@ impl ModuleBuilder<'_> {
         let callback_return_ty = if method == "finally" {
             self.ctx.krate.types.intern(Type::UNDEFINED)
         } else {
-            unknown_ty
+            asserted_tuple
+                .filter(|_| returns_array_literals(callback_arg))
+                .unwrap_or(unknown_ty)
         };
         // `onFinally` is called with no arguments (it cannot observe the
         // outcome); `onRejected` gets the erased reason, `onFulfilled` the value.
@@ -720,7 +740,9 @@ impl ModuleBuilder<'_> {
                 rest: None,
                 required_params: Some(1),
                 mutable_params: Vec::new(),
-                return_ty: unknown_ty,
+                return_ty: asserted_tuple
+                    .filter(|_| returns_array_literals(rejected_arg))
+                    .unwrap_or(unknown_ty),
                 is_async: false,
                 may_throw: false,
             }));
@@ -787,6 +809,25 @@ impl ModuleBuilder<'_> {
             ty: output_ty,
             span: self.span(call.span.start, call.span.end),
         })))
+    }
+
+    /// What the promise type `promise`, or the promise among the arms of a
+    /// union, settles with, when that is a tuple or a union of tuples.
+    pub(in crate::lowering) fn awaited_tuple(
+        &mut self,
+        promise: smelt_hir::TypeId,
+    ) -> Option<smelt_hir::TypeId> {
+        let awaited = self
+            .flatten_union_member_types(promise)
+            .into_iter()
+            .find_map(|arm| match self.ctx.krate.types.get(arm) {
+                Some(Type::Future(awaited)) => Some(*awaited),
+                _ => None,
+            })?;
+        self.flatten_union_member_types(awaited)
+            .into_iter()
+            .all(|arm| matches!(self.ctx.krate.types.get(arm), Some(Type::Tuple(_))))
+            .then_some(awaited)
     }
 
     /// The value type of a promise settled by one of two continuations
@@ -863,5 +904,59 @@ impl ModuleBuilder<'_> {
                 }
             })
             .collect()
+    }
+}
+
+/// Whether the arrow function `callback` returns nothing but array literals.
+fn returns_array_literals(callback: &Argument<'_>) -> bool {
+    let Argument::ArrowFunctionExpression(arrow) = callback else {
+        return false;
+    };
+    if let Some(returned) = arrow.get_expression() {
+        return is_array_literal(returned);
+    }
+    let mut returns = Returns::default();
+    for statement in arrow_block_statements(arrow) {
+        returns.visit_statement(statement);
+    }
+    returns.count > 0 && returns.arrays == returns.count
+}
+
+/// Whether `expression` is an array literal.
+fn is_array_literal(expression: &Expression<'_>) -> bool {
+    matches!(
+        peel(expression, Wrappers::Parens),
+        Expression::ArrayExpression(_)
+    )
+}
+
+/// The `return`s of a function.
+#[derive(Default)]
+struct Returns {
+    /// How many there are.
+    count: usize,
+    /// How many of them return an array literal.
+    arrays: usize,
+}
+
+impl<'a> Visit<'a> for Returns {
+    fn visit_return_statement(&mut self, it: &oxc::ast::ast::ReturnStatement<'a>) {
+        self.count = self.count.saturating_add(1);
+        if it.argument.as_ref().is_some_and(is_array_literal) {
+            self.arrays = self.arrays.saturating_add(1);
+        }
+    }
+
+    fn visit_function(
+        &mut self,
+        _: &oxc::ast::ast::Function<'a>,
+        _: oxc::syntax::scope::ScopeFlags,
+    ) {
+    }
+
+    fn visit_arrow_function_expression(
+        &mut self,
+        _: &oxc::ast::ast::ArrowFunctionExpression<'a>,
+    ) {
     }
 }

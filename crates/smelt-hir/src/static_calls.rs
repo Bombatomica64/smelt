@@ -92,7 +92,7 @@ use std::collections::HashMap;
 use crate::instances::{InstanceKey, Outcome};
 use crate::type_tests;
 use crate::{
-    BinOp, Block, BlockId, Body, BodyId, CaptureMode, ClosureCapture, ClosureExpr, Crate, Expr,
+    AsyncOp, BinOp, Block, BlockId, Body, BodyId, CaptureMode, ClosureCapture, ClosureExpr, Crate, Expr,
     ExprId, ExprKind, FileId, FunctionLength, FunctionType, Item, ItemId, Language, Literal,
     LocalDecl, LocalId, MutableGlobalInit, Param, Pattern, Span, Stmt, Symbol, Type, TypeArgument,
     TypeArgumentValue, TypeArguments, TypeId, UnresolvedTypeArgument,
@@ -302,14 +302,27 @@ fn typescript_files(krate: &Crate, current: Option<FileId>) -> Vec<FileId> {
 /// what it takes as `any` is typed here. Nor what a `yield` gives that nothing
 /// reads.
 ///
-/// Neither is what a `catch` binds, nor the type `admitted`, which holds that:
-/// anything can be thrown, so its type is not lost, it has none.
+/// Neither is what a `catch` binds or a rejection handler is given, nor the type
+/// `admitted`, which holds that: anything can be thrown, so its type is not
+/// lost, it has none.
 #[must_use]
 pub fn body_mentions_erased(krate: &Crate, body: BodyId, admitted: Option<TypeId>) -> bool {
+    mentions_erased(krate, body, admitted, false)
+}
+
+/// [`body_mentions_erased`]; `is_handler` says whether `body` is run with what
+/// rejected a promise.
+fn mentions_erased(
+    krate: &Crate,
+    body: BodyId,
+    admitted: Option<TypeId>,
+    is_handler: bool,
+) -> bool {
     let Some(body) = krate.bodies.get(body.0 as usize) else {
         return true;
     };
-    let caught = caught_locals(body);
+    let caught = caught_locals(body, is_handler);
+    let handlers = rejection_handlers(body);
     if body.locals.iter().zip(0_u32..).any(|(local, id)| {
         !caught.contains(&LocalId(id)) && mentions_unknown_beside(krate, local.ty, admitted)
     }) {
@@ -336,13 +349,17 @@ pub fn body_mentions_erased(krate: &Crate, body: BodyId, admitted: Option<TypeId
                 return true;
             };
             let ty = match krate.types.get(node.ty) {
-                Some(Type::Function(callee)) if callees.contains(expr) => callee.return_ty,
+                Some(Type::Function(callee))
+                    if callees.contains(expr) || handlers.contains(expr) =>
+                {
+                    callee.return_ty
+                }
                 _ => node.ty,
             };
             !is_caught(body, *expr, &caught) && mentions_unknown_beside(krate, ty, admitted)
                 || match &node.kind {
                     ExprKind::Closure(closure) => {
-                        body_mentions_erased(krate, closure.body, admitted)
+                        mentions_erased(krate, closure.body, admitted, handlers.contains(expr))
                     }
                     ExprKind::Lambda { .. } => true,
                     _ => false,
@@ -425,14 +442,31 @@ fn declared_callees(body: &Body, exprs: &[ExprId]) -> Vec<ExprId> {
         .collect()
 }
 
-/// The locals the `catch` clauses of `body` bind.
-fn caught_locals(body: &Body) -> Vec<LocalId> {
+/// The closures of `body` that a promise calls with what rejected it.
+fn rejection_handlers(body: &Body) -> Vec<ExprId> {
+    body.exprs
+        .iter()
+        .filter_map(|node| match &node.kind {
+            ExprKind::AsyncOp { op, args } => match (op, args.as_slice()) {
+                (AsyncOp::Catch, [_, handler]) | (AsyncOp::Then, [_, _, handler]) => Some(*handler),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+/// The locals of `body` that hold what was thrown: those its `catch` clauses
+/// bind, and the parameters of a rejection handler.
+fn caught_locals(body: &Body, is_handler: bool) -> Vec<LocalId> {
+    let given = body.params.iter().copied().filter(|_| is_handler);
     body.stmts
         .iter()
         .filter_map(|stmt| match stmt {
             Stmt::TryCatch { catch_binding, .. } => *catch_binding,
             _ => None,
         })
+        .chain(given)
         .collect()
 }
 
@@ -445,27 +479,74 @@ fn is_caught(body: &Body, expr: ExprId, caught: &[LocalId]) -> bool {
     }
 }
 
-/// Whether `expr` of `body` is a caught value, or an array or tuple of such
-/// and of typed values.
+/// Whether `expr` of `body` is a caught value, an array or tuple of such and of
+/// typed values, or a promise that settles with those.
 #[must_use]
 pub fn erased_only_as_caught(krate: &Crate, body: BodyId, expr: ExprId) -> bool {
-    let Some(body) = krate.bodies.get(body.0 as usize) else {
-        return false;
-    };
-    let caught = caught_locals(body);
-    let mut pending = vec![expr];
-    while let Some(expr) = pending.pop() {
+    let mut pending = vec![(body, expr, false)];
+    while let Some((id, expr, is_handler)) = pending.pop() {
+        let Some(body) = krate.bodies.get(id.0 as usize) else {
+            return false;
+        };
         let Some(node) = body.exprs.get(expr.0 as usize) else {
             return false;
         };
+        let caught = caught_locals(body, is_handler);
         match &node.kind {
-            ExprKind::ListLit(items) | ExprKind::TupleLit(items) => pending.extend(items),
+            ExprKind::ListLit(items) | ExprKind::TupleLit(items) => {
+                pending.extend(items.iter().map(|item| (id, *item, is_handler)));
+            }
             _ if is_caught(body, expr, &caught) => {}
-            _ if mentions_unknown(krate, node.ty) => return false,
+            _ if mentions_unknown(krate, node.ty) => match settled_values(krate, body, expr) {
+                Some(parts) => pending.extend(
+                    parts
+                        .into_iter()
+                        .map(|(part, value, handles)| (part.unwrap_or(id), value, handles)),
+                ),
+                None => return false,
+            },
             _ => {}
         }
     }
     true
+}
+
+/// A value a promise settles with: the body it is an expression of, `None` for
+/// the promise's own, the expression, and whether that body is a rejection
+/// handler.
+pub type SettledValue = (Option<BodyId>, ExprId, bool);
+
+/// The values that `promise`, a `then` or a `catch` of closures in `body`,
+/// settles with; the promise itself stands for what another one gives. `None`
+/// for any other expression.
+#[must_use]
+pub fn settled_values(krate: &Crate, body: &Body, promise: ExprId) -> Option<Vec<SettledValue>> {
+    let kind = |expr: ExprId| body.exprs.get(expr.0 as usize).map(|node| &node.kind);
+    let ExprKind::AsyncOp { op, args } = kind(promise)? else {
+        return None;
+    };
+    let given_by = |closure: ExprId, handles: bool| {
+        let ExprKind::Closure(closure) = kind(closure)? else {
+            return None;
+        };
+        let values = produced_values(krate, closure.body).into_iter();
+        Some(values.map(move |value| (Some(closure.body), value, handles)))
+    };
+    Some(match (op, args.as_slice()) {
+        (AsyncOp::Then, [_, fulfilled]) => given_by(*fulfilled, false)?.collect(),
+        (AsyncOp::Then, [_, fulfilled, rejected]) => given_by(*fulfilled, false)?
+            .chain(given_by(*rejected, true)?)
+            .collect(),
+        (AsyncOp::Catch, [receiver, rejected]) => {
+            let receiver = settled_values(krate, body, *receiver)
+                .unwrap_or_else(|| vec![(None, *receiver, false)]);
+            receiver
+                .into_iter()
+                .chain(given_by(*rejected, true)?)
+                .collect()
+        }
+        _ => return None,
+    })
 }
 
 /// What the statements of a body reach: the expressions they evaluate and
@@ -655,14 +736,35 @@ fn mentions_unknown(krate: &Crate, ty: TypeId) -> bool {
     mentions_unknown_beside(krate, ty, None)
 }
 
+/// Whether `ty`, more than a bare `unknown`, is the type `admitted` or one it
+/// is made of: a function that keeps `Promise<[any, undefined] | [undefined,
+/// V]>` makes the pair, the union of both and the promise.
+#[must_use]
+pub fn is_part_of(krate: &Crate, ty: TypeId, admitted: TypeId) -> bool {
+    !matches!(krate.types.get(ty), Some(Type::Unknown))
+        && (ty == admitted
+            || krate
+                .types
+                .get(admitted)
+                .is_some_and(|whole| whole.children().any(|part| is_part_of(krate, ty, part))))
+}
+
 /// Whether `ty` mentions `unknown` anywhere but in the type `admitted`.
 #[must_use]
 fn mentions_unknown_beside(krate: &Crate, ty: TypeId, admitted: Option<TypeId>) -> bool {
-    if Some(ty) == admitted {
+    if admitted.is_some_and(|admitted| is_part_of(krate, ty, admitted)) {
         return false;
     }
     match krate.types.get(ty) {
         Some(Type::Unknown) | None => true,
+        // What `next(..)` is given, the caller has typed.
+        Some(Type::Generator {
+            yield_ty,
+            return_ty,
+            ..
+        }) => [*yield_ty, *return_ty]
+            .into_iter()
+            .any(|part| mentions_unknown_beside(krate, part, admitted)),
         Some(other) => other
             .children()
             .any(|child| mentions_unknown_beside(krate, child, admitted)),

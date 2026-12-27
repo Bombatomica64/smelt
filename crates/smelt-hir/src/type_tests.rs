@@ -146,6 +146,19 @@ pub fn decide(krate: &Crate, body: &Body, cond: ExprId) -> Option<bool> {
     tests.truth(tests.expr(body, cond, &types, 0)?)
 }
 
+/// The truth of what the function `item` gives, called with arguments of the
+/// types `args`, when it is the same for every value they admit; `None` in
+/// `args` is an argument nothing is known of.
+#[must_use]
+pub fn decide_call(krate: &Crate, item: ItemId, args: &[Option<TypeId>]) -> Option<bool> {
+    let args: Vec<_> = args
+        .iter()
+        .map(|arg| arg.map_or(Known::Any, Known::Of))
+        .collect();
+    let tests = Tests { krate };
+    tests.truth(tests.call(item, &args, 0)?)
+}
+
 /// The tests of a program.
 struct Tests<'a> {
     /// The program.

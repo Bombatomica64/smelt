@@ -300,6 +300,10 @@ pub struct ItemPredicate {
     pub param_index: usize,
     /// The type it proves.
     pub target: TypeId,
+    /// Whether a value of that type reaches Rust at a concrete type. Reading an
+    /// importer's local as any other target (`value is any[]`, `value is
+    /// PropertyKey`) is only a cast into one more erased value.
+    pub has_carrier: bool,
 }
 
 /// A source position, as a set or map key.
@@ -511,6 +515,8 @@ pub struct HirCtx {
     /// A type predicate is a fact of the signature, so it reaches an importer
     /// with the item, under whatever local name the importer gives it.
     pub item_predicates: HashMap<ItemId, ItemPredicate>,
+    /// The exported constants that hold `Array.isArray`.
+    pub array_tests: HashSet<ItemId>,
     /// Module bindings that alias the ambient global object.
     ///
     /// Populated when a module binds the global object (`const g = globalThis;`
@@ -560,8 +566,6 @@ pub struct HirCtx {
     /// The declared signature of each generic function without overloads that is
     /// lowered at its calls (`decls/overload_bodies.rs`).
     pub generic_signatures: HashMap<ItemId, OverloadSignature>,
-    /// TEMPORARY
-    pub probe_sites: HashMap<(String, smelt_ts_model::SpanKey), smelt_hir::instances::InstanceKey>,
     /// Rest-parameter metadata visible to later TypeScript modules.
     pub function_rests: ExportTable<RestParam>,
     /// Functions whose source return contract is a JavaScript `Date` value.
@@ -910,6 +914,7 @@ impl HirCtx {
             type_only_brands: crate::TypeOnlyBrands::default(),
             absent_frame_fields: HashSet::new(),
             item_predicates: HashMap::new(),
+            array_tests: HashSet::new(),
             global_object_aliases: HashSet::new(),
             object_namespaces: Published::default(),
             object_consts: Published::default(),
@@ -924,7 +929,6 @@ impl HirCtx {
             enums: Published::default(),
             overloads: Published::default(),
             generic_signatures: HashMap::new(),
-            probe_sites: HashMap::new(),
             function_rests: Published::default(),
             date_returning_functions: HashSet::new(),
             type_alias_fields: Published::default(),
@@ -1114,6 +1118,7 @@ impl HirCtx {
         self.absent_static_storage.retain(|item| kept(item));
         self.unassigned_module_slots.retain(|item| kept(item));
         self.item_predicates.retain(|item, _| kept(item));
+        self.array_tests.retain(|item| kept(item));
         self.reassignable_globals.retain(|item| kept(item));
         self.assertion_view_slots.retain(|item, _| kept(item));
         self.nested_written_globals.retain(|item| kept(item));

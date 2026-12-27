@@ -4,12 +4,33 @@
 use crate::lowering::ModuleBuilder;
 use crate::lowering::expr::object_literals::literal_values_equal;
 use crate::lowering::js_text::{js_str_literal, js_str_text};
-use oxc::ast::ast::{Argument, Expression, IdentifierReference};
+use oxc::ast::ast::{Argument, Expression, IdentifierReference, StaticMemberExpression};
 use oxc::syntax::operator::BinaryOperator;
 use smelt_hir::{Body, ErasureReason, Literal, Type};
 
 impl ModuleBuilder<'_> {
-    /// The local `value` that `expression` tests as `Array.isArray(value)`.
+    /// Whether `member` is the host's `Array.isArray`.
+    pub(in crate::lowering) fn names_array_test(&self, member: &StaticMemberExpression<'_>) -> bool {
+        matches!(&member.object, Expression::Identifier(object)
+            if self.names_host(object.name.as_str(), "Array"))
+            && member.property.name == "isArray"
+    }
+
+    /// Whether `callee` is `Array.isArray`, spelled so or through a constant
+    /// that holds it.
+    pub(in crate::lowering) fn is_array_test(&self, callee: &Expression<'_>) -> bool {
+        match callee {
+            Expression::StaticMemberExpression(member) => self.names_array_test(member),
+            Expression::Identifier(callee) => {
+                self.functions.is_array_test(callee.name.as_str())
+                    && self.scope.lookup(callee.name.as_str()).is_none()
+            }
+            _ => false,
+        }
+    }
+
+    /// The local `value` that `expression` tests as `Array.isArray(value)`,
+    /// spelled so or through a constant that holds it.
     fn is_array_argument<'source, 'ast>(
         &self,
         expression: &'source Expression<'ast>,
@@ -17,13 +38,7 @@ impl ModuleBuilder<'_> {
         let Expression::CallExpression(call) = expression else {
             return None;
         };
-        let Expression::StaticMemberExpression(member) = &call.callee else {
-            return None;
-        };
-        let Expression::Identifier(object) = &member.object else {
-            return None;
-        };
-        if !self.names_host(object.name.as_str(), "Array") || member.property.name != "isArray" {
+        if !self.is_array_test(&call.callee) {
             return None;
         }
         let [Argument::Identifier(identifier)] = call.arguments.as_slice() else {

@@ -7,7 +7,7 @@
 //! name are two keys.
 
 use super::super::support::const_literal_from_item;
-use super::super::{AssertionNarrowing, ModuleBuilder};
+use super::super::ModuleBuilder;
 use crate::context::{ModuleKey, QualifiedExport};
 use crate::lowering::scoped_references::statement_name_uses;
 use crate::lowering::support::source_spelling;
@@ -364,11 +364,6 @@ impl ModuleBuilder<'_> {
 
     /// Publish what the exported type predicate `local` proves, for importing
     /// modules.
-    ///
-    /// A predicate whose target has no concrete carrier (`value is any[]`,
-    /// `value is PropertyKey`) gives an importer no type to read at, only a cast
-    /// into one more erased value per read, so it stays with the module that
-    /// spells it.
     fn publish_exported_predicate(&mut self, local: &str, item: smelt_hir::ItemId) {
         let proof = self
             .functions
@@ -379,15 +374,21 @@ impl ModuleBuilder<'_> {
                     .assertion(local)
                     .map(|narrowing| (true, narrowing))
             });
-        if let Some((is_assertion, narrowing)) = proof
-            && self.has_concrete_carrier(narrowing.target)
-        {
+        if self.functions.is_array_test(local) {
+            self.ctx.array_tests.insert(item);
+        }
+        if let Some((is_assertion, narrowing)) = proof {
+            let has_carrier = self.has_concrete_carrier(narrowing.target);
+            if is_assertion && !has_carrier {
+                return;
+            }
             self.ctx.item_predicates.insert(
                 item,
                 crate::context::ItemPredicate {
                     is_assertion,
                     param_index: narrowing.param_index,
                     target: narrowing.target,
+                    has_carrier,
                 },
             );
         }
@@ -410,18 +411,12 @@ impl ModuleBuilder<'_> {
 
     /// Adopt the type predicate of an imported item under its local name.
     pub(super) fn adopt_imported_predicate(&mut self, item: smelt_hir::ItemId, local: &str) {
-        let Some(predicate) = self.ctx.item_predicates.get(&item).copied() else {
-            return;
-        };
-        let narrowing = AssertionNarrowing {
-            param_index: predicate.param_index,
-            target: predicate.target,
-        };
-        if predicate.is_assertion {
-            self.functions.set_assertion(local.to_owned(), narrowing);
-        } else {
+        if self.ctx.array_tests.contains(&item) {
+            self.functions.set_array_test(local.to_owned());
+        }
+        if let Some(declared) = self.ctx.item_predicates.get(&item).copied() {
             self.functions
-                .set_imported_predicate(local.to_owned(), narrowing);
+                .adopt_predicate(local.to_owned(), item, declared);
         }
     }
 

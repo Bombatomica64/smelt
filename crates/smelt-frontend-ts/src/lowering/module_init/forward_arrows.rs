@@ -3,6 +3,7 @@
 //! bodies read.
 
 use super::super::ModuleBuilder;
+use super::generic_functions::GenericFunctions;
 use super::phases::SignaturesDeclared;
 use crate::SmeltError;
 use oxc::ast::ast::{
@@ -352,6 +353,7 @@ impl ModuleBuilder<'_> {
         let Some((variable, exported)) = queue.take(slot) else {
             return;
         };
+        self.lower_generics_named_in(variable.span, queue, &module.items);
         let lowered = if exported {
             self.const_item_declarations(variable)
         } else {
@@ -732,6 +734,9 @@ pub(super) struct ForwardArrowQueue<'a, 'src> {
     /// Every forward-referenced arrow name (queued or not), for dependency
     /// ordering and for `arrow_function_const_item_declarations`.
     forward_arrow_consts: HashSet<String>,
+    /// The generic functions of the module, which are lowered before what
+    /// names them.
+    pub(super) generics: GenericFunctions<'a, 'src>,
 }
 
 /// One forward-lifted arrow statement and where it is in its lifecycle.
@@ -775,6 +780,7 @@ impl<'a, 'src> ForwardArrowQueue<'a, 'src> {
         pending: Vec<(&'a oxc::ast::ast::VariableDeclaration<'src>, bool)>,
         classes: Vec<(String, oxc::span::Span)>,
         forward_arrow_consts: HashSet<String>,
+        generics: GenericFunctions<'a, 'src>,
         _signatures: &SignaturesDeclared,
     ) -> Self {
         Self {
@@ -795,7 +801,17 @@ impl<'a, 'src> ForwardArrowQueue<'a, 'src> {
                 })
                 .collect(),
             forward_arrow_consts,
+            generics,
         }
+    }
+
+    /// The names of the module's classes that are not lowered yet, and where
+    /// each is declared.
+    pub(super) fn unlowered_classes(&self) -> impl Iterator<Item = (&str, oxc::span::Span)> {
+        self.classes
+            .iter()
+            .filter(|class| !class.lowered)
+            .map(|class| (class.name.as_str(), class.span))
     }
 
     /// The still-queued slots, in source order, with their statements.
