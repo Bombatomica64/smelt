@@ -31,6 +31,13 @@ fn smelt_stray_get(address: usize, key: &str) -> Option<Option<SmeltUnknown>> {
 }
 // @smelt:item-end
 
+// @smelt:item smelt_class_with_side when class_sides
+/// The class value `class`, which a conversion to an interface recognises as `side`.
+fn smelt_class_with_side<T: 'static>(class: SmeltUnknown, side: T) -> SmeltUnknown {
+    match class { SmeltUnknown::Object(held) => SmeltUnknown::Object(held.smelt_with_origin(side)), other => other }
+}
+// @smelt:item-end
+
 // @smelt:item smelt_side_get when side_properties
 /// The property `key` of the class value `class`, which is no static field of the class.
 #[allow(clippy::option_option)]

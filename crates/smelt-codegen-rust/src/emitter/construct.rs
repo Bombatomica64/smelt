@@ -109,12 +109,20 @@ impl FunctionEmitter<'_> {
         } else {
             format!("vec![{}]", statics.join(", "))
         };
-        Ok(RustExpr::chain(format!(
+        let value = format!(
             "smelt_class_value({:?}, {:?}, {constructor_text}, {statics_text})",
             covered[0],
             covered.join(","),
             constructor_text = constructor_text.delimited()
-        )))
+        );
+        let views = self.context.structural_views();
+        Ok(RustExpr::chain(if views.untyped_sides().contains(&class) {
+            // A conversion of the value to an interface finds the class by it.
+            let side = crate::structural_views::static_side_name(&self.type_rust_name(class)?);
+            format!("smelt_class_with_side({value}, {side}::of_class())")
+        } else {
+            value
+        }))
     }
 
     /// A class read as a value of type `dest_ty`: a slot of an object type

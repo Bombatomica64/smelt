@@ -190,6 +190,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_view_store"),
     Entry::Item("SmeltCodec"),
     Entry::Item("smelt_stray_get"),
+    Entry::Item("smelt_class_with_side"),
     Entry::Item("smelt_side_get"),
     Entry::Item("smelt_stray_refuse"),
     Entry::Item("smelt_stray_check"),

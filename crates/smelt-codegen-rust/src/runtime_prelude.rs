@@ -483,6 +483,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "url" => Need::Url,
         "url_throwing" => Need::UrlThrowing,
         "guarded_write" => Need::GuardedWrite,
+        "class_sides" => Need::ClassSides,
         "side_properties" => Need::SideProperties,
         "text_encoder" => Need::TextEncoder,
         "text_decoder" => Need::TextDecoder,

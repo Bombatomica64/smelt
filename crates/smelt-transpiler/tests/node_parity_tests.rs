@@ -6353,6 +6353,18 @@ fn fields_on_a_frozen_instance() -> TestResult {
     verified_program("fields_on_a_frozen_instance", &[]).map(drop)
 }
 
+/// A class held by a value without a type reaches an interface as the class itself.
+#[test]
+fn classes_through_untyped_values() -> TestResult {
+    verified_program("classes_through_untyped_values", &[]).map(drop)
+}
+
+/// A record or an instance reaches a second interface through a value without a type.
+#[test]
+fn second_views_through_untyped_values() -> TestResult {
+    verified_program("second_views_through_untyped_values", &[]).map(drop)
+}
+
 /// The refusal comes after the value of the write is evaluated.
 #[test]
 fn frozen_write_order() -> TestResult {
