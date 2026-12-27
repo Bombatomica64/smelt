@@ -255,3 +255,47 @@ fn a_union_of_generic_records_is_mapped_at_its_own_types() -> TestResult {
         ],
     )
 }
+
+/// Rule: a call of an overload is typed by what the checker resolved it to,
+/// also where the arguments alone do not say: a type parameter its bound stands
+/// for, one only the returned function takes, one a function that answers
+/// nothing gives. A type nothing declares is no reason for a body per call.
+///
+/// Behaviour, against Node: data first and data last, an empty list, two record
+/// types, a fallback that answers `undefined`.
+///
+/// Planted defects (2026-12-27, each restored after): a call that binds no type
+/// parameter taken for the declaration itself calls the erased `average`; a
+/// result inferred without the parameters of the function it is adapts
+/// `passes(..)` to an erased argument; a fallback inferred from the arguments
+/// alone leaves `text` erased; a value of an undeclared type excused as a
+/// caught one gives `spread` a body per call.
+#[test]
+fn an_overload_is_typed_where_the_arguments_leave_it_open() -> TestResult {
+    let program = verified_program("overload_results", &[])?;
+    ensure_declared(
+        &program,
+        &["average_at(data: SmeltList<f64>) -> Option<f64>"],
+    )?;
+    for typed in [
+        ": Option<f64> = average_at_0(",
+        " = passes_overload_1::<f64>(by_number",
+        "let text: Option<JsString>;",
+    ] {
+        ensure(
+            program.contains(typed),
+            format!("no `{typed}` in:\n{program}"),
+        )?;
+    }
+    for erased in [
+        "= average(",
+        "fn spread_at",
+        "_smelt_adapted_callback = passes_",
+    ] {
+        ensure(
+            !program.contains(erased),
+            format!("`{erased}` in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
