@@ -5778,6 +5778,12 @@ fn class_value_as_object_type() -> TestResult {
     )
 }
 
+/// A class seen through an interface keeps a record, or stores one in a static.
+#[test]
+fn records_a_class_holds() -> TestResult {
+    verified_program("records_a_class_holds", &[]).map(drop)
+}
+
 /// A class evaluated once per loop iteration whose members read and write a
 /// binding declared outside the loop and reassigned there (a `let`, a `var`,
 /// a destructured `let`, a parameter, at module level and in functions) shares
@@ -6296,6 +6302,12 @@ fn static_accessors_through_any() -> TestResult {
 #[test]
 fn typeof_of_a_bounded_type_parameter() -> TestResult {
     verified_program("typeof_of_a_bounded_type_parameter", &[]).map(drop)
+}
+
+/// `in` and `Object.hasOwn` of a class value see its static fields.
+#[test]
+fn class_statics_answer_in() -> TestResult {
+    verified_program("class_statics_answer_in", &[]).map(drop)
 }
 
 /// `typeof` of a class seen through an interface is `"function"`, also inside an

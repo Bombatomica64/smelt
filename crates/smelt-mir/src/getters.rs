@@ -5,7 +5,8 @@
 //! stores a getter of the object literal or the class instance behind it, and
 //! runs it on each read: a member of an interface counts when an object literal
 //! computes it, or when a class with a getter of that name, or the type of such a
-//! literal, can be assigned to the interface ([`ClassShape::fits`]). An object literal with a `get` and no declared type is a
+//! literal, can be assigned to the interface ([`ClassShape::fits`]). A class is an
+//! object too, with its static accessors ([`static_sides`]). An object literal with a `get` and no declared type is a
 //! string-keyed record of erased values, and a read of any member of such a
 //! record can call it.
 //!
@@ -18,7 +19,7 @@ use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId, TypeInterner, TypeParamDef};
 
-use crate::getter_names::{GetterNames, ReadKey};
+use crate::getter_names::{GetterNames, ReadKey, STATIC_GETTER, STATIC_SETTER};
 use crate::{
     BasicBlock, Body, Callee, Constant, HirOrigin, Mir, Operand, Place, Read, Rvalue, Terminator,
 };
@@ -219,10 +220,35 @@ impl Getters {
                 params.extend(&function.type_params);
             }
         }
+        let spelled = |name| krate.names.get(name).or_else(|| krate.symbols.source(name));
+        let functions = krate.items.iter().filter_map(|item| {
+            let smelt_hir::Item::Function(function) = item else {
+                return None;
+            };
+            let smelt_hir::FunctionOwner::ClassStaticMethod { class, method } = function.owner
+            else {
+                return None;
+            };
+            Some((class, spelled(method)?, function.return_ty))
+        });
+        let statics = krate.items.iter().filter_map(|item| {
+            let smelt_hir::Item::Class(class) = item else {
+                return None;
+            };
+            Some((class.name, &class.static_fields))
+        });
+        let fields = statics.flat_map(|(class, own)| own.iter().map(move |it| (class, it)));
+        let sides = static_sides(
+            (&krate.types, spelled),
+            (&classes, &interfaces),
+            fields.map(|(class, it)| (class, it.name, it.ty)),
+            functions,
+        );
         Self {
             stored: GetterNames::stored(krate),
             declared: GetterNames::declared(krate),
-            ..Self::of(&classes, &interfaces, &krate.accessor_fields).bounded(&krate.types, &params)
+            ..Self::of(&classes, &sides, &interfaces, &krate.accessor_fields)
+                .bounded(&krate.types, &params)
         }
     }
 
@@ -268,16 +294,40 @@ impl Getters {
             .iter()
             .flat_map(|function| &function.type_params);
         let params: Vec<_> = of_classes.chain(of_functions).collect();
+        let spelled = |name| mir.names.get(name).or_else(|| mir.symbols.source(name));
+        let functions = mir.functions.iter().filter_map(|function| {
+            let HirOrigin::ClassStaticMethod { class, method, .. } = function.origin else {
+                return None;
+            };
+            Some((class, spelled(method)?, function.return_ty))
+        });
+        let fields = mir.classes.iter().flat_map(|class| {
+            let own = class.static_fields.iter();
+            own.map(|it| (class.name, it.name, it.ty))
+        });
+        let sides = static_sides(
+            (&mir.types, spelled),
+            (&classes, &interfaces),
+            fields,
+            functions,
+        );
         Self {
             stored: mir.stored_getters.clone(),
             declared: mir.declared_getters.clone(),
-            ..Self::of(&classes, &interfaces, &mir.accessor_fields).bounded(&mir.types, &params)
+            ..Self::of(&classes, &sides, &interfaces, &mir.accessor_fields)
+                .bounded(&mir.types, &params)
         }
     }
 
     /// Those `classes` declare or inherit, those of the `interfaces` such a class
-    /// fits, and the `computed` properties of object literals.
-    fn of(classes: &Classes, interfaces: &Interfaces, computed: &[(Symbol, Symbol)]) -> Self {
+    /// or its static side, one of `sides`, fits, and the `computed` properties of object
+    /// literals.
+    fn of(
+        classes: &Classes,
+        sides: &Classes,
+        interfaces: &Interfaces,
+        computed: &[(Symbol, Symbol)],
+    ) -> Self {
         let declared: HashSet<(Symbol, Symbol)> = classes
             .iter()
             .flat_map(|(class, shape)| shape.getters.iter().map(|name| (*class, *name)))
@@ -297,6 +347,9 @@ impl Getters {
             let whole = with_inherited(classes, *class);
             members.extend(whole.getters.iter().map(|name| (*class, *name)));
             members.extend(whole.seen_as(interfaces));
+        }
+        for class in sides.keys() {
+            members.extend(with_inherited(sides, *class).seen_as(interfaces));
         }
         // An object literal's own shape is seen as others too.
         for (interface, wanted) in interfaces {
@@ -560,6 +613,51 @@ fn with_inherited(classes: &Classes, name: Symbol) -> ClassShape {
     whole
 }
 
+/// Each of `classes` as the object the class itself is: its static fields `(class,
+/// name, type)` and its static methods `(class, spelling, return type)`, an accessor
+/// among them under the name of its property, and the `name` and `length` of a function.
+/// Only the members some interface declares are listed.
+fn static_sides<'text>(
+    (types, spelled): (&TypeInterner, impl Fn(Symbol) -> Option<&'text str>),
+    (classes, interfaces): (&Classes, &Interfaces),
+    fields: impl Iterator<Item = (Symbol, Symbol, TypeId)>,
+    methods: impl Iterator<Item = (Symbol, &'text str, TypeId)>,
+) -> Classes {
+    let mut wanted: HashMap<&str, HashSet<Symbol>> = HashMap::new();
+    for want in interfaces.iter().flat_map(|(_, members)| members) {
+        if let Some(text) = spelled(want.name) {
+            wanted.entry(text).or_default().insert(want.name);
+        }
+    }
+    let named = |text: &str| wanted.get(text).into_iter().flatten().copied();
+    let mut sides = Classes::new();
+    for (class, shape) in classes {
+        let side = sides.entry(*class).or_default();
+        side.bases.clone_from(&shape.bases);
+        for (text, kind) in [("name", Kind::Text), ("length", Kind::Number)] {
+            side.members.extend(named(text).map(|name| (name, kind)));
+        }
+    }
+    for (class, name, ty) in fields {
+        let side = sides.entry(class).or_default();
+        side.members.insert(name, Kind::of(types, ty));
+    }
+    for (class, text, answered) in methods {
+        let side = sides.entry(class).or_default();
+        let getter = text.strip_prefix(STATIC_GETTER);
+        if let Some(property) = getter.or_else(|| text.strip_prefix(STATIC_SETTER)) {
+            // A setter says nothing of the type here.
+            let kind = getter.map_or(Kind::Open, |_| Kind::of(types, answered));
+            side.getters.extend(named(property));
+            side.members
+                .extend(named(property).map(|name| (name, kind)));
+        } else {
+            side.has_methods(named(text));
+        }
+    }
+    sides
+}
+
 /// `getters`, and each handed on from the first class of an edge to the second,
 /// as far as the edges lead.
 fn along(
@@ -599,7 +697,7 @@ mod tests {
             (leaf, class(&[middle], &[step])),
             (sibling, class(&[base], &[])),
         ]);
-        let found = Getters::of(&classes, &Vec::new(), &[]).members;
+        let found = Getters::of(&classes, &Classes::new(), &Vec::new(), &[]).members;
         for owner in [base, middle, leaf] {
             assert!(found.contains(&(owner, step)), "{owner:?} in {found:?}");
         }

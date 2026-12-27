@@ -15,6 +15,8 @@
 //! the property holds a value. The type of an erased value or of a record does not
 //! say whether the property has an accessor: its write gets the operation
 //! ([`Rvalue::KeyedAccessorSet`]) when the program declares one of that name.
+//! A class seen as an object refuses a value its static cannot hold
+//! ([`StrayProperties::write_can_throw`]), which is a setter that throws.
 //!
 //! The edge goes to the statement that holds the read, not to the read:
 //! `t = a.size !== b.size` becomes one call with two reads in it. Every operand
@@ -301,7 +303,8 @@ impl GuardedBody<'_> {
         };
         let receiver = Operand::Copy(Place::Local(*base));
         if let Place::Field { field, .. } = place
-            && self.has_accessor(*base, *field)
+            && (self.has_accessor(*base, *field)
+                || self.may_refuse_write(*base, PropertyKey::Field(*field)))
         {
             return Some(Rvalue::AccessorSet {
                 receiver,
@@ -524,6 +527,14 @@ impl GuardedBody<'_> {
             .is_some_and(|decl| self.strays.read_can_throw(decl.ty, key))
     }
 
+    /// Whether `local` may hold a class whose static `key` refuses what the type of
+    /// `local` admits.
+    fn may_refuse_write(&self, local: LocalId, key: PropertyKey<'_>) -> bool {
+        self.locals
+            .get(local.index())
+            .is_some_and(|decl| self.strays.write_can_throw(decl.ty, key))
+    }
+
     /// Whether an operation of `statement` reads such a property.
     fn reads_stray(&self, statement: &Statement) -> bool {
         operation_reads(statement.value())
@@ -557,8 +568,15 @@ impl GuardedBody<'_> {
 
     /// Whether `statement` is an operation on an erased value that throws for some
     /// values: a `delete` of a member or an `Object.assign` to it when the value is
-    /// absent, a `structuredClone` when it holds a function.
+    /// absent, a `structuredClone` when it holds a function. So is a `delete` of a
+    /// property that a class seen as an object has as a static.
     fn refuses_value(&self, statement: &Statement) -> bool {
+        if let Some(Rvalue::DictRemoveKey { dict, key }) = statement.value()
+            && let Some(local) = dict.local()
+            && self.may_refuse_write(local, PropertyKey::of_index(key))
+        {
+            return true;
+        }
         matches!(
             statement,
             Statement::Assign {
