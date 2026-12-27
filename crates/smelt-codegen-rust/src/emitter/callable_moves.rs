@@ -80,7 +80,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether an adapter needs the erased runtime to pass `argument` on.
-    fn adapter_argument_needs(&self, argument: &Argument) -> Result<bool, EmitError> {
+    pub(super) fn adapter_argument_needs(&self, argument: &Argument) -> Result<bool, EmitError> {
         match argument.from {
             ArgumentSource::Lent { .. } => Ok(false),
             ArgumentSource::Own { declared, .. } => self.move_needs(declared, argument.param),

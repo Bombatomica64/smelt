@@ -126,7 +126,7 @@ pub(crate) fn set_expr(slot: &RustExpr, property: &str, value: &RustExpr) -> Rus
 /// the value of a property; its accessor is in the cell.
 pub(crate) fn own_cell_expr(handle: &str, inner: &str) -> String {
     format!(
-        "::std::rc::Rc::clone(&{handle}.0).smelt_any().downcast::<::std::cell::RefCell<{inner}>>().expect(\"a literal is an object of its own record\")"
+        "{handle}.0.clone().smelt_any().downcast::<::std::cell::RefCell<{inner}>>().expect(\"a literal is an object of its own record\")"
     )
 }
 

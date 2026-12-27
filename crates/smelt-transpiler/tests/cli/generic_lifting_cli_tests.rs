@@ -300,7 +300,7 @@ console.log(second(["a", "b"], { tag: "s" }));
         build_and_run("member_read_off_a_type_parameter_is_an_inspection", source)?;
     for signature in [
         r"pub(crate) fn pluck<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(obj: SmeltUnknown, key: K) -> SmeltUnknown {",
-        r"pub(crate) fn second<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, K: SmeltRecord9f0ea1468f2f2d92Like + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, _label: K) -> T {",
+        r"pub(crate) fn second<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, K: SmeltRecordcb775fd63c8ea67eLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, _label: K) -> T {",
     ] {
         ensure(
             generated.contains(signature),
@@ -974,7 +974,8 @@ fn key_bound_alone_demands_its_trait() -> TestResult {
 /// through `Borrow<SmeltUnknown>` on a `&K` (E0277, also on main); an open
 /// `K extends object` bound (now lifted like no bound) hit the same in
 /// ts-pattern's `P.map`. Type preservation: `K` erases in both, the only
-/// rendering that answers a member read.
+/// rendering that answers a member read. `describe` asks how many arguments it
+/// was given, so they are a list: `describe(undefined)` gives it one.
 #[test]
 fn optional_chain_member_read_inspects_the_type_parameter() -> TestResult {
     let source = r#"function describe<K extends object>(...args: [key?: K]): string {
@@ -984,15 +985,15 @@ fn optional_chain_member_read_inspects_the_type_parameter() -> TestResult {
 function describe2<K>(key?: K): string {
   return "got " + key?.valueOf();
 }
-console.log(describe([1, 2]), describe(), describe2(5), describe2("s"));
+console.log(describe([1, 2]), describe(), describe(undefined), describe2(5), describe2("s"));
 "#;
-    let expected = "got 1,2 none got 5 got s\n";
+    let expected = "got 1,2 none got undefined got 5 got s\n";
     let (generated, stdout) = build_and_run(
         "optional_chain_member_read_inspects_the_type_parameter",
         source,
     )?;
     for line in [
-        "pub(crate) fn describe(args__0: Option<SmeltUnknown>) -> JsString {",
+        "pub(crate) fn describe(args: SmeltList<Option<SmeltUnknown>>) -> JsString {",
         "pub(crate) fn describe2(key: Option<SmeltUnknown>) -> JsString {",
     ] {
         ensure(

@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use super::super::ModuleBuilder;
+use crate::lowering::ty::element_params::RecordMembers;
 use oxc::ast::ast::{
     BindingPattern, Class, ClassElement, Declaration, Expression, FormalParameter,
     IdentifierReference, MethodDefinitionKind, Program, PropertyKey, Statement,
@@ -316,7 +317,10 @@ impl ModuleBuilder<'_> {
                 .unwrap_or_else(|| self.intern_type_name(name_text));
             if self.ctx.interface_call_signatures.contains_key(&name)
                 || self
-                    .push_type_parameter_scope(interface.type_parameters.as_deref())
+                    .push_record_type_parameter_scope(
+                        interface.type_parameters.as_deref(),
+                        RecordMembers::Interface(interface),
+                    )
                     .is_err()
             {
                 continue;

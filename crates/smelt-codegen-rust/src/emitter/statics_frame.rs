@@ -29,6 +29,7 @@ use smelt_stdlib::runtime_symbols::markers::{
     SMELT_CLASS_FIELDS, SMELT_CLASS_FRAME, SMELT_CLASS_METHODS, SMELT_METHOD,
 };
 
+use crate::class_identity::class_tag;
 use crate::rust::RustExpr;
 
 use super::{EmitError, FunctionEmitter};
@@ -137,12 +138,12 @@ impl FunctionEmitter<'_> {
             .collect()
     }
 
-    /// The source names of `owner` and of every per-evaluation class whose
+    /// The tags of `owner` and of every per-evaluation class whose
     /// frame descends from `frame`: what the class value of `frame` covers
     /// for `instanceof` (an instance of a subclass is an instance of its
     /// base), comma-joined as `smelt_class_value` takes them.
-    fn statics_frame_covered(&self, frame: Symbol, owner: &str) -> Result<String, EmitError> {
-        let mut covered = vec![owner.to_owned()];
+    fn statics_frame_covered(&self, frame: Symbol, owner: Symbol) -> String {
+        let mut covered = vec![class_tag(self.mir, owner)];
         for candidate in &self.mir.classes {
             let Some(candidate_owner) = candidate.statics_of else {
                 continue;
@@ -150,13 +151,13 @@ impl FunctionEmitter<'_> {
             let mut base = candidate.base;
             while let Some(name) = base {
                 if name == frame {
-                    covered.push(self.symbol_source_name(candidate_owner)?.to_owned());
+                    covered.push(class_tag(self.mir, candidate_owner));
                     break;
                 }
                 base = crate::classes::find_class(self.mir, name).and_then(|found| found.base);
             }
         }
-        Ok(covered.join(","))
+        covered.join(",")
     }
 
     /// The class-value markers of frame class `frame` (statics of `owner`).
@@ -166,18 +167,17 @@ impl FunctionEmitter<'_> {
         owner: Symbol,
     ) -> Result<String, EmitError> {
         let carrier = self.carrier()?;
-        let owner_name = self.symbol_source_name(owner)?.to_owned();
         // An anonymous class expression (`return class { .. }`) has the empty
         // name in JavaScript; its symbol is minted.
         let display_name = if self.mir.symbols.origin(owner) == smelt_hir::SymbolOrigin::Synthesized
         {
             String::new()
         } else {
-            owner_name.clone()
+            self.symbol_source_name(owner)?.to_owned()
         };
         let frame_class = crate::classes::find_class(self.mir, frame)
             .ok_or_else(|| EmitError::new("statics frame class is missing"))?;
-        let covered = self.statics_frame_covered(frame, &owner_name)?;
+        let covered = self.statics_frame_covered(frame, owner);
         let mut markers = String::new();
         let mut fields = frame_class
             .fields

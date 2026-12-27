@@ -76,15 +76,13 @@ impl ModuleBuilder<'_> {
                 if Self::is_starred_unpacking(target_expr) {
                     return self.starred_unpacking_assign(target_expr, &s.value, s.range, body, block);
                 }
-                if Self::is_destructuring_target(target_expr) && self.destructuring_stores(target_expr) {
-                    let written = self.expression(&s.value, body)?;
-                    let value = self.named_tuple_as_tuple(written, body)?.unwrap_or(written);
-                    return self.destructuring_assign(target_expr, value, body, block);
-                }
                 if Self::is_destructuring_target(target_expr) {
                     let written = self.expression(&s.value, body)?;
                     let value = self.named_tuple_as_tuple(written, body)?.unwrap_or(written);
                     let value_ty = Self::expr_ty(body, value);
+                    if self.destructuring_stores(target_expr) || !self.unpacks_by_pattern(target_expr, value_ty) {
+                        return self.destructuring_assign(target_expr, value, body, block);
+                    }
                     let pat =
                         self.binding_pattern_from_target(target_expr, body, Some(value_ty))?;
                     body.push_stmt_to_block(
@@ -106,7 +104,8 @@ impl ModuleBuilder<'_> {
                 if let Expr::Name(target_name) = target_expr
                     && !self.scope.locals.contains_key(target_name.id.as_str())
                 {
-                    let value = self.expression(&s.value, body)?;
+                    let given = self.expression(&s.value, body)?;
+                    let value = self.whole_tuple(given, body);
                     let value_ty = Self::expr_ty(body, value);
                     let pat =
                         self.binding_pattern_from_target(target_expr, body, Some(value_ty))?;
@@ -118,6 +117,10 @@ impl ModuleBuilder<'_> {
                             value: Some(value),
                         },
                     );
+                    self.note_alias(target_name.id.as_str(), &s.value);
+                    if let Some(callback) = self.bound_method_callback(&s.value, value_ty, s.range, body) {
+                        self.scope.local_callbacks.insert(target_name.id.to_string(), callback);
+                    }
                     return Ok(());
                 }
                 if self.item_method_store(target_expr, &s.value, body, block)? {
@@ -581,6 +584,7 @@ impl ModuleBuilder<'_> {
             defaults,
             vararg: Self::lambda_vararg_metadata(lambda, &function.params, &self.ctx.krate.types),
             kwarg: Self::lambda_kwarg_metadata(lambda, &function.params, &self.ctx.krate.types),
+            shape: lambda.parameters.as_deref().map(|parameters| call_shape((self.module_name(), self.qualified_here("<lambda>")), parameters)),
         };
         self.bind_callable_local(name, closure.expr, ty, callback, (span, body, block));
         Ok(())
@@ -992,16 +996,35 @@ impl ModuleBuilder<'_> {
         for stmt in &with_stmt.body {
             self.statement_in_block(stmt, body, block)?;
         }
+        let args = self.exit_arguments(manager, item.context_expr.range(), body)?;
         let exit = self.protocol_method_expr(
             ProtocolMethodCall {
                 receiver: manager,
                 method: "__exit__".to_owned(),
-                args: Vec::new(),
+                args,
             },
             body,
         )?;
         body.push_stmt_to_block(block, HirStmt::Expr(exit));
         Ok(())
+    }
+
+    /// The three `None` that `manager.__exit__` receives when the block ends
+    /// without an exception, where it packs them in a `*args`. A parameter of
+    /// its own left out is `None` already.
+    fn exit_arguments(&mut self, manager: smelt_hir::ExprId, range: TextRange, body: &mut Body) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
+        const METHOD: &str = "__exit__";
+        let Some(method) = self.class_method_dispatch(Self::expr_ty(body, manager), METHOD) else {
+            return Ok(Vec::new());
+        };
+        if self.variadics_of(method.item).is_none_or(|packed| packed.vararg.is_none()) {
+            return Ok(Vec::new());
+        }
+        let Some(Expr::Call(call)) = synthesized_expression("__exit__(None, None, None)", range) else {
+            return Ok(Vec::new());
+        };
+        let callee = MemberCallee { item: Some(method.item), label: METHOD, is_bound: true, receiver: Some(Self::expr_ty(body, manager)) };
+        self.member_call_args(&call, callee, body)
     }
 
     /// Lower `with pytest.raises(...): ...` to native try/catch assertion flow.

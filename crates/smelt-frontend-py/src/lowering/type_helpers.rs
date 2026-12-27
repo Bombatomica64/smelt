@@ -302,6 +302,20 @@ return_ty: none_ty,
             .unwrap_or_else(|| symbols.intern_shared(name, name))
     }
 
+    /// The module is read from `text`, not from its source.
+    pub(crate) fn read_from(&mut self, text: Option<crate::distinct_classes::ModuleText>) {
+        self.changed_text = text;
+    }
+
+    /// Record the name that the source gives the class `class`, when another
+    /// class has the same one (`distinct_classes.rs`).
+    fn record_written_name(&mut self, class: &str) {
+        if let Some(written) = self.program_classes.distinct_classes().written_name(class) {
+            let symbol = self.intern_name(class);
+            self.ctx.krate.names.record(symbol, written);
+        }
+    }
+
     /// Intern a name this lowering mints itself (`__smelt_super`,
     /// `smelt_global_init$x$0`): a [`smelt_hir::SymbolOrigin::Synthesized`]
     /// symbol, whose reserved `smelt` spelling the code generator keeps.
@@ -344,6 +358,6 @@ return_ty: none_ty,
 
     /// Convert a Ruff text range to an HIR span in the current file.
     fn span(&self, range: TextRange) -> Span {
-        range_to_span(self.file_id, range)
+        range_to_span(self.file_id, self.changed_text.as_ref().map_or(range, |text| text.written_range(range)))
     }
 }

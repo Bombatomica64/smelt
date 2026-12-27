@@ -424,6 +424,10 @@ impl FunctionEmitter<'_> {
     /// `Fn(Rc<dyn Fn(&f64) -> R>) -> R` while the substituted type renders
     /// `Fn(Rc<dyn Fn(f64) -> R>) -> R`. Only the declaration knows the former.
     fn slot_abis_differ(&self, left: &FunctionType, right: &FunctionType) -> bool {
+        let packs = |function| crate::generic_bindings::argument_list_slot(self.mir, function);
+        if packs(left).is_some() != packs(right).is_some() {
+            return true;
+        }
         if self.is_erased_rest_value(left) != self.is_erased_rest_value(right) {
             return true;
         }
@@ -714,19 +718,14 @@ impl FunctionEmitter<'_> {
                     .enumerate()
                     .skip(index)
                     .map(|(position, &to_param)| {
-                        forward(
+                        RustExpr::opaque(forward(
                             false,
                             self.callback_param_is_shared_reference(to, position, to_param),
                             format!("smelt_arg{position}"),
-                        )
+                        ))
                     })
                     .collect::<Vec<_>>();
-                let tuple = if packed.len() == 1 {
-                    format!("({},)", packed.join(", "))
-                } else {
-                    format!("({})", packed.join(", "))
-                };
-                forwarded.push(tuple);
+                forwarded.push(super::coercion::container_step::tuple_of(&packed).into_string());
                 forwarded.join(", ")
             }
             _ => return Ok(None),
@@ -845,6 +844,47 @@ impl FunctionEmitter<'_> {
             (substituted_param, &value_side),
             (declared_param, &slot),
         )
+    }
+
+    /// The position from which a call through the record slot `callee` passes
+    /// its arguments as one tuple, when the slot's declaration takes an
+    /// argument list (`call: (...args: A) => void`) and the record binds the
+    /// list to a tuple.
+    pub(super) fn slot_packs_arguments_from(
+        &self,
+        callee: &Operand,
+    ) -> Result<Option<usize>, EmitError> {
+        let Some((base, field)) = self.callee_slot_field(callee) else {
+            return Ok(None);
+        };
+        let Some((declared_ty, bindings)) =
+            self.declared_record_field_slot(self.slot_record_ty(base)?, field)
+        else {
+            return Ok(None);
+        };
+        let Some(Type::Function(declared)) = self.mir.types.get(declared_ty) else {
+            return Ok(None);
+        };
+        let caller_scope = self.current_function_type_params();
+        let slot = TypeSubstitution::lexical(&caller_scope).with_bindings(&bindings);
+        Ok(self
+            .bound_argument_list(declared, &slot)?
+            .map(|(index, _)| index))
+    }
+
+    /// `arguments`, rendered one by one for a call through the record slot
+    /// `callee`, as the slot takes them
+    /// ([`Self::slot_packs_arguments_from`]).
+    pub(super) fn arguments_as_slot_takes_them(
+        &self,
+        callee: &Operand,
+        mut arguments: Vec<RustExpr>,
+    ) -> Result<Vec<RustExpr>, EmitError> {
+        if let Some(index) = self.slot_packs_arguments_from(callee)? {
+            let packed = arguments.split_off(index.min(arguments.len()));
+            arguments.push(super::coercion::container_step::tuple_of(&packed));
+        }
+        Ok(arguments)
     }
 
     /// Whether a value read off `source_field` of the record `source` is

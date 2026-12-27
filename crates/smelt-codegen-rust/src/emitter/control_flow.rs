@@ -270,13 +270,16 @@ impl FunctionEmitter<'_> {
                 self.flow
                     .open_loop(block.id, None, Some(exit_block), exit_join, out.len());
             out.push_str("    loop {\n");
-            for statement in &block.statements {
-                self.emit_statement_for_block(block, statement, out)?;
-            }
-            if repeat_when_true {
-                out.push_str(&format!("    if !({cond}) {{ break; }}\n"));
-            } else {
-                out.push_str(&format!("    if {cond} {{ break; }}\n"));
+            if !(repeat_when_true && self.open_item_walk(block, out)?) {
+                for statement in &block.statements {
+                    self.emit_statement_for_block(block, statement, out)?;
+                }
+                let exits = if repeat_when_true {
+                    format!("!({cond})")
+                } else {
+                    cond
+                };
+                out.push_str(&format!("    if {exits} {{ break; }}\n"));
             }
             self.emit_block_until_goto(
                 repeated,
@@ -406,12 +409,20 @@ impl FunctionEmitter<'_> {
         .then_some(value))
     }
 
-    /// Emits a single statement.
+    /// Emits a single statement, the only one that may read the item the loop
+    /// header in front of it bound.
     pub(super) fn emit_statement(
         &self,
         statement: &Statement,
         out: &mut String,
     ) -> Result<(), EmitError> {
+        self.write_statement(statement, out)?;
+        self.flow.walk_item(None);
+        Ok(())
+    }
+
+    /// Writes the text of `statement`.
+    fn write_statement(&self, statement: &Statement, out: &mut String) -> Result<(), EmitError> {
         if statement
             .defs()
             .is_some_and(|local| self.enumeration().is_some_and(|plan| plan.replaces(local)))
@@ -448,9 +459,8 @@ impl FunctionEmitter<'_> {
                 } = value
                     && self.discarded_map_result(*dest)?
                 {
-                    if let Some((insert, _)) = self.dict_insert(dict, key, stored, local.ty)? {
-                        out.push_str(&format!("    {};\n", insert.delimited()));
-                    }
+                    let (insert, _) = self.dict_insert(dict, key, stored, local.ty)?;
+                    out.push_str(&format!("    {};\n", insert.delimited()));
                     return Ok(());
                 }
                 // An append to a module variable, and the store in front of one,

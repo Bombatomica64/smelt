@@ -2,6 +2,7 @@
 //! (`crate::class_polymorphism`): an upcast re-views the same shared cell, a
 //! downcast checks the cell's concrete class.
 
+use super::coercion::{Argument, Held, Wanted, Wrapped};
 use super::*;
 use crate::class_polymorphism::{
     asks_more, concrete_classes, descendant_binding, descendant_handles, polymorphic_ancestors,
@@ -35,13 +36,44 @@ struct Override {
 /// How a call is passed on to an override.
 struct OverrideForward {
     /// The arguments.
-    arguments: Vec<ForwardedArgument>,
+    arguments: ForwardedArguments,
     /// The type the override answers.
     answer: TypeId,
     /// Whether that is this method's own return type in the override's class.
     is_answer_fixed: bool,
     /// Whether the override can throw.
     throws: bool,
+}
+
+/// The arguments of a call that is passed on to an override.
+enum ForwardedArguments {
+    /// Each parameter for the one in its place.
+    Each(Vec<ForwardedArgument>),
+    /// One of the two methods collects arguments where the other takes them one
+    /// by one: the call is the one a function at another function type makes.
+    Adapted(AdaptedArguments),
+}
+
+/// The arguments of a call passed on as an adapter passes them.
+struct AdaptedArguments {
+    /// The parameters the call has an argument for.
+    given: Vec<GivenParameter>,
+    /// The type of this method bound to its receiver, with those parameters.
+    abi: smelt_hir::FunctionType,
+    /// The arguments of the override.
+    arguments: Vec<Argument>,
+}
+
+/// A parameter an adapted call hands over.
+struct GivenParameter {
+    /// The parameter.
+    local: LocalId,
+    /// Its type.
+    own: TypeId,
+    /// The type it crosses at: erased where the override fixes a type parameter
+    /// of this class (`T` where it takes `number`), which is that type only at
+    /// run time.
+    crossing: TypeId,
 }
 
 /// How an argument reaches an override.
@@ -434,12 +466,22 @@ impl FunctionEmitter<'_> {
     /// owner's, or at each the program gives it ([`Self::forwarded_classes`]).
     /// Empty when nothing is forwarded.
     pub(super) fn override_dispatch_prologue(&self) -> Result<String, EmitError> {
+        self.override_dispatch(None)
+    }
+
+    /// [`Self::override_dispatch_prologue`], or, for a call that gives only
+    /// `given_count` arguments, its part for the overrides that count them
+    /// ([`super::given_arguments`]).
+    pub(super) fn override_dispatch(
+        &self,
+        given_count: Option<usize>,
+    ) -> Result<String, EmitError> {
         let HirOrigin::ClassMethod { method, .. } = self.function.origin else {
             return Ok(String::new());
         };
         let method_name = self.method_rust_name(method)?;
         let mut arms = String::new();
-        for found in self.overrides()? {
+        for found in self.overrides(given_count)? {
             let Override {
                 concrete,
                 implementation,
@@ -485,8 +527,17 @@ impl FunctionEmitter<'_> {
     /// when one of them passes a value through the erased boundary.
     pub(super) fn override_moves(&self) -> Result<Option<Vec<(TypeId, TypeId)>>, EmitError> {
         let mut moves = Vec::new();
-        for found in self.overrides()? {
-            for argument in &found.forward.arguments {
+        for found in self.overrides(None)? {
+            let each = match &found.forward.arguments {
+                ForwardedArguments::Each(arguments) => arguments.as_slice(),
+                ForwardedArguments::Adapted(adapted) => {
+                    if self.adapted_arguments_need(adapted)? {
+                        return Ok(None);
+                    }
+                    &[]
+                }
+            };
+            for argument in each {
                 match argument {
                     ForwardedArgument::Same(_) | ForwardedArgument::Fixed { .. } => {}
                     ForwardedArgument::Converted { own, target, .. } => {
@@ -499,14 +550,31 @@ impl FunctionEmitter<'_> {
                 }
             }
             if !found.forward.is_answer_fixed {
-                moves.push((found.forward.answer, self.function.return_ty));
+                moves.push((found.forward.answer, self.own_answer()));
             }
         }
         Ok(Some(moves))
     }
 
-    /// The overrides [`Self::override_dispatch_prologue`] forwards to.
-    fn overrides(&self) -> Result<Vec<Override>, EmitError> {
+    /// Whether passing `adapted` on needs the erased runtime.
+    fn adapted_arguments_need(&self, adapted: &AdaptedArguments) -> Result<bool, EmitError> {
+        if adapted
+            .given
+            .iter()
+            .any(|param| param.own != param.crossing)
+        {
+            return Ok(true);
+        }
+        for argument in &adapted.arguments {
+            if self.adapter_argument_needs(argument)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The overrides [`Self::override_dispatch`] forwards to.
+    fn overrides(&self, given_count: Option<usize>) -> Result<Vec<Override>, EmitError> {
         let HirOrigin::ClassMethod { method, .. } = self.function.origin else {
             return Ok(Vec::new());
         };
@@ -526,10 +594,7 @@ impl FunctionEmitter<'_> {
         let Some(owner) = self.method_impl_owner() else {
             return Ok(Vec::new());
         };
-        if self.function.is_async
-            || self.function.is_generator
-            || !self.context.is_polymorphic_class(owner)
-        {
+        if !self.context.is_polymorphic_class(owner) {
             return Ok(Vec::new());
         }
         let own_generic = !self.method_own_generics_declared().is_empty();
@@ -562,10 +627,13 @@ impl FunctionEmitter<'_> {
                 continue;
             };
             if Some(implementation) == own_implementation
-                || self.context.is_generic_function(implementation) != own_generic
-                || self
-                    .function_by_id(implementation)
-                    .is_none_or(|function| function.is_async || function.is_generator)
+                // One that takes erased what this takes at any type is reached
+                // all the same (`say(...all: any[])` for `say<U>(text: U)`).
+                || (self.context.is_generic_function(implementation) && !own_generic)
+                || (given_count.is_some()
+                    && !self
+                        .function_by_id(implementation)
+                        .is_some_and(counted_calls::counts_arguments))
             {
                 continue;
             }
@@ -575,7 +643,8 @@ impl FunctionEmitter<'_> {
             } in self.forwarded_classes(owner_class, &owner_param_idents, concrete)?
             {
                 self.add_own_type_params(implementation, &mut types);
-                let Some(forward) = self.override_forward(implementation, &types)? else {
+                let Some(forward) = self.override_forward(implementation, &types, given_count)?
+                else {
                     continue;
                 };
                 overrides.push(Override {
@@ -705,11 +774,13 @@ impl FunctionEmitter<'_> {
     /// by value, or only the override can throw).
     ///
     /// JavaScript passes arguments by position: an argument the override does
-    /// not declare is dropped, a parameter it adds takes its default.
+    /// not declare is dropped, a parameter it adds takes its default. With a
+    /// `given_count` the call has only that many.
     fn override_forward(
         &self,
         implementation: FuncId,
         types: &OverrideTypes,
+        given_count: Option<usize>,
     ) -> Result<Option<OverrideForward>, EmitError> {
         let bindings = CalleeTypeParamBindings::stated(
             types.substitution.iter().map(|(param, ty)| (*param, *ty)),
@@ -725,7 +796,40 @@ impl FunctionEmitter<'_> {
         if throws && !self.call_is_throwing(self.function) {
             return Ok(None);
         }
-        let own_params = self.function.params.get(1..).unwrap_or_default();
+        let declared = self.function.params.get(1..).unwrap_or_default();
+        let own_params = given_count
+            .and_then(|given| declared.get(..given))
+            .unwrap_or(declared);
+        let arguments = if target.rest == self.function.rest {
+            self.forwarded_arguments(target, own_params, (types, &in_owner_scope))?
+                .map(ForwardedArguments::Each)
+        } else {
+            self.adapted_arguments(target, own_params, &in_owner_scope)?
+                .map(ForwardedArguments::Adapted)
+        };
+        let Some(arguments) = arguments else {
+            return Ok(None);
+        };
+        let answer = self.answered_type(target, in_owner_scope(target.return_ty));
+        let own_answer = self.own_answer();
+        Ok(Some(OverrideForward {
+            arguments,
+            answer,
+            is_answer_fixed: answer != own_answer
+                && self.is_fixed_type(own_answer, answer, &types.fixed),
+            throws,
+        }))
+    }
+
+    /// How `own_params` of this method reach the parameters of `target` in the
+    /// same places, whose types `in_owner_scope` spells here; `None` where only
+    /// one of the two takes a parameter by mutable reference.
+    fn forwarded_arguments(
+        &self,
+        target: &MirFunction,
+        own_params: &[LocalId],
+        (types, in_owner_scope): (&OverrideTypes, &dyn Fn(TypeId) -> TypeId),
+    ) -> Result<Option<Vec<ForwardedArgument>>, EmitError> {
         let mut arguments = Vec::new();
         for (index, param) in target.params.iter().skip(1).enumerate() {
             let target_ty = in_owner_scope(self.function_local_decl(target, *param)?.ty);
@@ -742,13 +846,69 @@ impl FunctionEmitter<'_> {
             }
             arguments.push(self.forwarded_argument(own, target_ty, target_mut, &types.fixed)?);
         }
-        let answer = in_owner_scope(target.return_ty);
-        Ok(Some(OverrideForward {
+        Ok(Some(arguments))
+    }
+
+    /// How `own_params` of this method reach `target`, where only one of the two
+    /// collects arguments; `None` where either takes one by mutable reference.
+    fn adapted_arguments(
+        &self,
+        target: &MirFunction,
+        own_params: &[LocalId],
+        in_owner_scope: &dyn Fn(TypeId) -> TypeId,
+    ) -> Result<Option<AdaptedArguments>, EmitError> {
+        let taken_locals = target.params.get(1..).unwrap_or_default();
+        let lends = |function: &MirFunction, params: &[LocalId]| {
+            params
+                .iter()
+                .any(|param| self.parameter_needs_mutable_reference_in(function, *param))
+        };
+        if lends(target, taken_locals) || lends(self.function, own_params) {
+            return Ok(None);
+        }
+        let taken = self.receiver_bound_type(target)?;
+        let taken_params: Vec<TypeId> = taken.params.iter().map(|ty| in_owner_scope(*ty)).collect();
+        let mut abi = self.receiver_bound_type(self.function)?;
+        abi.params.truncate(own_params.len());
+        let mentioned = |params: &[TypeId]| {
+            let mut found = HashSet::new();
+            for ty in params {
+                crate::generic_bindings::collect_type_param_occurrences(self.mir, *ty, &mut found);
+            }
+            found
+        };
+        let kept = mentioned(&taken_params);
+        let unknown = self.mir.types.intern_late(Type::Unknown);
+        let erased = CalleeTypeParamBindings::stated(
+            mentioned(&abi.params)
+                .into_iter()
+                .filter(|param| !kept.contains(param))
+                .map(|param| (param, unknown)),
+        );
+        let given: Vec<GivenParameter> = own_params
+            .iter()
+            .zip(&abi.params)
+            .map(|(local, own)| GivenParameter {
+                local: *local,
+                own: *own,
+                crossing: crate::generic_bindings::substituted_type_id_interning(
+                    self.mir, *own, &erased,
+                )
+                .unwrap_or(*own),
+            })
+            .collect();
+        let wrapped = Wrapped {
+            abi: &taken,
+            params: &taken_params,
+            held: Held::Written,
+        };
+        let arguments = self
+            .adapter_plan(wrapped, &adapted_call(&abi, &given))?
+            .arguments;
+        Ok(Some(AdaptedArguments {
+            given,
+            abi,
             arguments,
-            answer,
-            is_answer_fixed: answer != self.function.return_ty
-                && self.is_fixed_type(self.function.return_ty, answer, &types.fixed),
-            throws,
         }))
     }
 
@@ -799,8 +959,12 @@ impl FunctionEmitter<'_> {
         callee: &str,
     ) -> Result<String, EmitError> {
         let scope = self.render_scope();
-        let args = forward
-            .arguments
+        let mut bound = String::new();
+        let each = match &forward.arguments {
+            ForwardedArguments::Each(arguments) => arguments.as_slice(),
+            ForwardedArguments::Adapted(_) => &[],
+        };
+        let mut args = each
             .iter()
             .map(|argument| {
                 Ok(match argument {
@@ -829,28 +993,82 @@ impl FunctionEmitter<'_> {
                 })
             })
             .collect::<Result<Vec<_>, EmitError>>()?;
+        if let ForwardedArguments::Adapted(adapted) = &forward.arguments {
+            for (index, param) in adapted.given.iter().enumerate() {
+                let name = self.local_name(param.local)?;
+                let own = RustExpr::path(name.as_ref()).cloned_value();
+                let value = if param.own == param.crossing {
+                    own
+                } else {
+                    self.rendered_at_type(&own, param.own, param.crossing, &scope)?
+                };
+                bound.push_str(&format!("let smelt_arg{index} = {}; ", value.delimited()));
+            }
+            let wanted = adapted_call(&adapted.abi, &adapted.given);
+            for argument in &adapted.arguments {
+                args.push(self.write_adapter_argument(argument, &wanted, &scope)?);
+            }
+        }
         let call = format!(
             "{callee}({}){}",
             args.join(", "),
             if forward.throws { "?" } else { "" }
         );
-        let value = if forward.answer == self.function.return_ty {
+        let own_answer = self.own_answer();
+        let answer = if forward.answer == own_answer {
             call
         } else if forward.is_answer_fixed {
-            self.at_fixed_type(&RustExpr::atom(call), self.function.return_ty)?
+            self.at_fixed_type(&RustExpr::atom(call), own_answer)?
         } else {
-            self.rendered_at_type(
-                &RustExpr::atom(call),
-                forward.answer,
-                self.function.return_ty,
-                &scope,
-            )?
-            .into_string()
+            self.rendered_at_type(&RustExpr::atom(call), forward.answer, own_answer, &scope)?
+                .into_string()
         };
-        Ok(if self.call_is_throwing(self.function) {
-            format!("Ok({value})")
+        let value = if self.call_is_throwing(self.function) {
+            format!("Ok({answer})")
         } else {
+            answer
+        };
+        Ok(if bound.is_empty() {
             value
+        } else {
+            format!("{{ {bound}{value} }}")
+        })
+    }
+
+    /// What a call of this method answers.
+    fn own_answer(&self) -> TypeId {
+        self.answered_type(self.function, self.function.return_ty)
+    }
+
+    /// What a call of `method` answers, which declares `settled`: an async one
+    /// answers a promise of it.
+    fn answered_type(&self, method: &MirFunction, settled: TypeId) -> TypeId {
+        if method.is_async && !method.is_generator {
+            self.mir.types.intern_late(Type::Future(settled))
+        } else {
+            settled
+        }
+    }
+
+    /// The type of the method `method` bound to its receiver.
+    fn receiver_bound_type(
+        &self,
+        method: &MirFunction,
+    ) -> Result<smelt_hir::FunctionType, EmitError> {
+        let params = method.params.get(1..).unwrap_or_default();
+        Ok(smelt_hir::FunctionType {
+            params: params
+                .iter()
+                .map(|param| Ok(self.function_local_decl(method, *param)?.ty))
+                .collect::<Result<_, EmitError>>()?,
+            rest: method.rest.and_then(|rest| rest.checked_sub(1)),
+            required_params: method
+                .required_params
+                .map(|required| required.min(params.len())),
+            mutable_params: Vec::new(),
+            return_ty: method.return_ty,
+            is_async: method.is_async,
+            may_throw: self.call_is_throwing(method),
         })
     }
 
@@ -878,6 +1096,18 @@ impl FunctionEmitter<'_> {
             self.rendered_type(ty)?,
             value.tight()
         ))
+    }
+}
+
+/// The call of a method of type `abi` that hands over `given`, as an adapter of
+/// that type makes it.
+fn adapted_call<'a>(abi: &'a smelt_hir::FunctionType, given: &[GivenParameter]) -> Wanted<'a> {
+    Wanted {
+        abi,
+        params: given.iter().map(|param| param.crossing).collect(),
+        result: abi.return_ty,
+        lasts_one_call: false,
+        takes_vector: false,
     }
 }
 

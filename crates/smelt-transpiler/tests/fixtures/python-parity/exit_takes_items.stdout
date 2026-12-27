@@ -1,0 +1,4 @@
+in
+exit 3 True (None, None, None)
+in b
+exit True 2

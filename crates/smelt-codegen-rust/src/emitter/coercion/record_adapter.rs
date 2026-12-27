@@ -9,6 +9,7 @@ use super::record_plan::{
     PropertySource,
 };
 use super::*;
+use crate::structural_views::cases;
 
 impl FunctionEmitter<'_> {
     /// `mapped`, a conversion of field `key` of `target`, with a step on the
@@ -123,7 +124,10 @@ impl FunctionEmitter<'_> {
                 *name,
                 &field_text,
             )?;
-            let cell = format!("{target_name}{}", new_cell(&inner));
+            let cell = format!(
+                "{target_name}({})",
+                cases::new_cell(self.context, *name, &inner)?
+            );
             match extras.as_ref().filter(|_| {
                 crate::json_extras::storage(self.mir, self.context, *name)
                     == Some(crate::json_extras::ExtrasStorage::OpenShape)
@@ -140,7 +144,7 @@ impl FunctionEmitter<'_> {
         let kept = match &copy.kept {
             KeptInstance::None => None,
             KeptInstance::Below(classes) => Some(self.write_downcast(classes, target)?),
-            KeptInstance::Viewed(records) => Some(self.write_viewed_record(records, target)?),
+            KeptInstance::Viewed(viewed) => Some(self.write_viewed_record(viewed, target)?),
         };
         let built = match kept {
             Some(instance) => format!(
@@ -537,7 +541,10 @@ impl FunctionEmitter<'_> {
         }
         let inner =
             crate::class_polymorphism::inner_literal(self.mir, self.context, *name, &field_text)?;
-        let rebuild = RustExpr::atom(target_name).postfix(new_cell(&inner));
+        let rebuild = RustExpr::atom(target_name).postfix(format!(
+            "({})",
+            cases::new_cell(self.context, *name, &inner)?
+        ));
         let body = match record.object {
             BuiltObject::Restored => self.restored_record(target, (&rebuild, &inner))?,
             BuiltObject::Adopted => {
@@ -578,7 +585,7 @@ impl FunctionEmitter<'_> {
                 object: "smelt_record_map",
                 adopts: self.context.is_live_record(*name),
             }
-            .convert_expr(self.mir, &target_name, inner)
+            .convert_expr(self.mir, &target_name, inner)?
         } else {
             crate::reference_origin::keeping_strays(
                 self.mir,
@@ -957,9 +964,4 @@ impl Entries {
             format!("{entry}.cloned()")
         }
     }
-}
-
-/// The arguments of a handle: a new shared cell around `inner`.
-fn new_cell(inner: &str) -> String {
-    format!("(::std::rc::Rc::new(::std::cell::RefCell::new({inner})))")
 }

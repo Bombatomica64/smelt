@@ -90,6 +90,9 @@ impl FunctionEmitter<'_> {
             return Ok(());
         }
         out.push_str("    loop {\n");
+        if self.open_item_walk(block, out)? {
+            return Ok(());
+        }
         for statement in &block.statements {
             self.emit_statement_for_block(block, statement, out)?;
         }

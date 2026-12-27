@@ -15,16 +15,16 @@ fn describe (FuncId(0)) -> String
     %10 temp: String
     %11 temp: String
   bb0:
-    %1 = copy %0.field5 ?? 0.0
+    %1 = copy %0.field1 ?? 0.0
     %2 = "" + move %1
     %3 = move %2 + "/"
-    %4 = copy %0.field6 ?? "-"
+    %4 = copy %0.field2 ?? "-"
     %5 = move %3 + move %4
     %6 = move %5 + "/"
-    %7 = copy %0.field7 ?? false
+    %7 = copy %0.field3 ?? false
     %8 = move %6 + move %7
     %9 = move %8 + "/"
-    %10 = copy %0.field8 ?? "none"
+    %10 = copy %0.field4 ?? "none"
     %11 = move %9 + move %10
     return move %11
 

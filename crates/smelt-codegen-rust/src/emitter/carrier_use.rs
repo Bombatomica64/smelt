@@ -349,11 +349,39 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyValueRead { .. }
             | Rvalue::PyValueCall { .. }
             | Rvalue::PyValueMeasured { .. }
+            | Rvalue::PyValueMethod { .. }
+            | Rvalue::PyValueContains { .. }
+            | Rvalue::PyValueUnpack { .. }
+            | Rvalue::PyValueIterate { .. }
             | Rvalue::PySorted { .. }
             | Rvalue::PyExtremum { .. }
             | Rvalue::PythonListExtrema { .. }
             | Rvalue::PyCollectionNew { .. }
             | Rvalue::PyCollectionOp { .. } => Some(nothing()),
+            // Every item is one of the tuple's.
+            Rvalue::PythonUnpack { items, .. } => {
+                let item = match self.past_absence(ty(items)?) {
+                    Some(Type::List(item) | Type::Generator { yield_ty: item, .. }) => Some(*item),
+                    _ => None,
+                };
+                match (item, self.past_absence(slot)) {
+                    (Some(given), Some(Type::Tuple(taken))) => {
+                        Some(taken.iter().map(|part| (given, *part)).collect())
+                    }
+                    _ => None,
+                }
+            }
+            // A check answers nothing. The call of a function value answers what
+            // the function that takes its arguments packed does.
+            Rvalue::PyCallBinding { step, args } => match (step, args.last()) {
+                (smelt_hir::PyCallStep::Held, Some(packed)) => {
+                    match self.past_absence(ty(packed)?) {
+                        Some(Type::Function(signature)) => Some(vec![(signature.return_ty, slot)]),
+                        _ => None,
+                    }
+                }
+                _ => Some(nothing()),
+            },
             Rvalue::ListContains { .. } | Rvalue::ListIndex { .. } if is_python => Some(nothing()),
             Rvalue::ListSlice { .. }
             | Rvalue::ListReverse { .. }

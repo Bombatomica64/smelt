@@ -25,9 +25,7 @@ fn a_property_an_object_does_not_declare_is_written_to_it() -> TestResult {
     }
     for record in ["Item", "Options", "Named"] {
         ensure(
-            program.contains(&format!(
-                "struct {record}(::std::rc::Rc<dyn {record}SmeltView>)"
-            )),
+            program.contains(&format!("struct {record}({record}SmeltView)")),
             format!("`{record}` holds the caller's object"),
         )?;
     }

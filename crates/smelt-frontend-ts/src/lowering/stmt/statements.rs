@@ -242,19 +242,30 @@ impl ModuleBuilder<'_> {
                     .transpose()?
                     .map(|value| self.absent_static_at_slot(value, return_hint, body))
                     .transpose()?;
+                let is_async_generator = self
+                    .fn_ctx
+                    .generator
+                    .is_some_and(|generator| generator.is_async);
+                let returned = match value {
+                    Some(given) if is_async_generator => {
+                        let span = self.span(return_stmt.span.start, return_stmt.span.end);
+                        Some(self.awaited_value(given, return_hint, span, body)?)
+                    }
+                    given => given,
+                };
                 // A bare `return;` in a constructor still answers the instance.
-                let value = match (value, self.fn_ctx.constructor_this) {
+                let answer = match (returned, self.fn_ctx.constructor_this) {
                     (None, Some(this_local)) => Some(body.push_expr(Expr {
                         kind: ExprKind::Local(this_local),
                         ty: Self::local_ty(body, this_local),
                         span: self.span(return_stmt.span.start, return_stmt.span.end),
                     })),
-                    (value, _) => value,
+                    (given, _) => given,
                 };
                 if self.fn_ctx.verifies_assertion_plan {
                     self.verify_planned_assertions(return_stmt.span, body);
                 }
-                body.push_stmt_to_block(block, Stmt::Return(value));
+                body.push_stmt_to_block(block, Stmt::Return(answer));
                 Ok(())
             }
             Statement::IfStatement(if_stmt) => {
@@ -688,7 +699,8 @@ impl ModuleBuilder<'_> {
                 self.statement_span(statement),
                 match &import.module_reference {
                     oxc::ast::ast::TSModuleReference::ExternalModuleReference(_) => format!(
-                        "`import {} = require(..)` is not lowered yet: use an `import` declaration",
+                        "`import {} = require(..)` after code that runs is not lowered yet: move it \
+                         before that code",
                         self.spelled(import.id.span.start, import.id.span.end, &import.id.name)
                     ),
                     _ => format!(

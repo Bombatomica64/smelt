@@ -121,6 +121,18 @@ fn growing_recursions() -> TestResult {
     )
 }
 
+/// Behaviour, against Node: a callback given to a recursion at a larger type
+/// changes the caller's own list, which its adapter keeps at the type of the
+/// callback.
+#[test]
+fn growing_recursion_shares_its_list() -> TestResult {
+    let program = verified_program("growing_recursion_shares_its_list", &[])?;
+    ensure(
+        program.contains("::std::clone::Clone::clone(&smelt_list)"),
+        format!("the adapter keeps no list in:\n{program}"),
+    )
+}
+
 /// Behaviour, against Node: a callback whose parameter is of the bound and
 /// whose result is of a class under it, and one of that class alone.
 #[test]

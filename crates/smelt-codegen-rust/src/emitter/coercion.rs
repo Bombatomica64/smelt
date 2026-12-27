@@ -18,7 +18,7 @@
 
 mod adapter_plan;
 mod at_type;
-mod container_step;
+pub(super) mod container_step;
 mod conversion;
 mod erase;
 mod extract;

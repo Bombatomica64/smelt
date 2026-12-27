@@ -337,10 +337,20 @@ impl ParseConfigHost for ConfigHost {
 /// globals Smelt models (`URL`, `fetch`, `TextEncoder`) and Node's own
 /// declarations (`types: ["node"]`, the vendored `@types/node`) for the host
 /// globals and `node:` modules, bundler resolution so extensionless and `.ts`
-/// relative imports between inputs resolve, `paths` for every bare specifier
-/// the transpiler resolved, and `moduleDetection: force` because Smelt
-/// treats every file as a module (an import-free file is not a global script
-/// whose declarations collide).
+/// relative imports between inputs resolve, `module: preserve` so that a file
+/// may have both `import` declarations and `import x = require(..)`, `paths`
+/// for every bare specifier the transpiler resolved, and `moduleDetection:
+/// force` because Smelt treats every file as a module (an import-free file is
+/// not a global script whose declarations collide).
+///
+/// `preserve` differs from `esnext` here in one thing: `import x =
+/// require(..)` and `export =` are allowed. The rest stays. What follows from
+/// `module` when it is not written (`moduleResolution`, `resolveJsonModule`)
+/// comes from the resolution, which is `bundler` for both; a required module
+/// resolves by the `require` condition and an imported one by `import` under
+/// both; `esModuleInterop` and `allowSyntheticDefaultImports` are always on
+/// since TypeScript 6; and which imports are left out matters only to the
+/// JavaScript a checker emits, which Smelt does not use.
 fn tsconfig_json(program: &CheckProgram) -> String {
     let mut files = format!(
         "\"{}\"",
@@ -371,7 +381,7 @@ fn tsconfig_json(program: &CheckProgram) -> String {
     "strict": true,
     "target": "esnext",
     "lib": ["esnext", "dom", "dom.iterable"],
-    "module": "esnext",
+    "module": "preserve",
     "moduleDetection": "force",
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,

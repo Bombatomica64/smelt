@@ -8,11 +8,12 @@
 //! record, so a plan never holds another one: converting a property is
 //! [`FunctionEmitter::convert`]'s question.
 
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Type, TypeId};
 use smelt_mir::MirField;
 
 use super::super::polymorphic_cast::Downcast;
 use super::super::render_scope::RenderScope;
+use super::super::structural_view::ViewedRecords;
 use super::super::{FunctionEmitter, SMELT_CALL};
 use super::conversion::{CallableStep, Conversion};
 use super::record_coercion;
@@ -93,7 +94,7 @@ pub(super) enum KeptInstance {
     /// Those of a class below the source's.
     Below(Downcast),
     /// The records a view stands for.
-    Viewed(Vec<Symbol>),
+    Viewed(ViewedRecords),
 }
 
 /// How a record is built from the entries of a dictionary.
@@ -194,12 +195,8 @@ impl FunctionEmitter<'_> {
         } else {
             // A view cast to another record type is the object it stands for when
             // that is one of the target's records (`crate::structural_views`).
-            let records = self.viewed_records(source, target);
-            if records.is_empty() {
-                KeptInstance::None
-            } else {
-                KeptInstance::Viewed(records)
-            }
+            self.viewed_records(source, target)
+                .map_or(KeptInstance::None, KeptInstance::Viewed)
         };
         Ok(RecordCopy { properties, kept })
     }

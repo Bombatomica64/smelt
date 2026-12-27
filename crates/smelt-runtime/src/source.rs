@@ -315,6 +315,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/property_access.rs"),
     },
     RuntimeModule {
+        name: "py_call_binding",
+        source: include_str!("runtime/py_call_binding.rs"),
+    },
+    RuntimeModule {
         name: "py_collections",
         source: include_str!("runtime/py_collections.rs"),
     },
@@ -331,6 +335,10 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_format.rs"),
     },
     RuntimeModule {
+        name: "py_held_call",
+        source: include_str!("runtime/py_held_call.rs"),
+    },
+    RuntimeModule {
         name: "py_json",
         source: include_str!("runtime/py_json.rs"),
     },
@@ -339,12 +347,24 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_memo.rs"),
     },
     RuntimeModule {
+        name: "py_tuple",
+        source: include_str!("runtime/py_tuple.rs"),
+    },
+    RuntimeModule {
         name: "py_value",
         source: include_str!("runtime/py_value.rs"),
     },
     RuntimeModule {
         name: "py_value_ops",
         source: include_str!("runtime/py_value_ops.rs"),
+    },
+    RuntimeModule {
+        name: "py_value_methods",
+        source: include_str!("runtime/py_value_methods.rs"),
+    },
+    RuntimeModule {
+        name: "py_wide",
+        source: include_str!("runtime/py_wide.rs"),
     },
     RuntimeModule {
         name: "py_sort",

@@ -1101,16 +1101,13 @@ impl ModuleBuilder<'_> {
             // binding — a stale optional narrowing would turn its indexed writes
             // into non-assignable optional projections. Scope them per test case
             // exactly like the bindings (`ScopeGroups::ALL` above).
-            // A `function () { ... }` test callback (as opposed to an arrow) has its
-            // own `arguments` binding, so make the array-like `arguments` object
-            // available while lowering the body — matching the other function-body
-            // lowering paths. The callback takes no parameters here, so its arity is
-            // zero.
-            this.fn_ctx.arguments_arity = Some(function.params.items.len());
             let mut body = Body::new(
                 None,
                 this.span(function_body.span.start, function_body.span.end),
             );
+            // A `function () { ... }` test callback has its own `arguments`, which
+            // the runner passes nothing in.
+            this.bind_empty_arguments(function, &mut body);
             let mut errors = Vec::new();
             if let Err(error) =
                 this.synthesize_setup_constructor_functions(setup, &function_body.statements)

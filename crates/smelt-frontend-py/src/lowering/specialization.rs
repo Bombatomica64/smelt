@@ -343,13 +343,15 @@ impl ModuleBuilder<'_> {
         &self,
         name: &str,
     ) -> Option<&smelt_specialize::ClassDefinition> {
+        let written = self.program_classes.distinct_classes().written_name(name);
+        let source_name = written.as_deref().unwrap_or(name);
         self.specialization
             .as_ref()?
             .module
             .definitions
             .iter()
             .find_map(|record| {
-                (record.binding_name == name)
+                (record.binding_name == source_name)
                     .then_some(&record.definition)
                     .and_then(|payload| match payload {
                         smelt_specialize::Definition::Class(class) => Some(class),

@@ -214,8 +214,7 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                     let tag = if context.carries_class_identity(class.name) {
                         format!("self.{}", crate::class_identity::CLASS_IDENTITY_FIELD)
                     } else {
-                        let source = mir.names.get(class.name).or_else(|| mir.symbols.get(class.name));
-                        format!("{:?}", source.unwrap_or(name))
+                        crate::class_identity::identity_literal(mir, class.name)
                     };
                     fn_writer.line(format!(
                         "(\"{}\".to_owned(), SmeltUnknown::String({tag}.into())),",

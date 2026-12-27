@@ -41,11 +41,11 @@ type To = Px | Em;"#,
     );
     assert_eq!(excluded(&text), 0, "every arm fits one: {text}");
     assert!(
-        text.contains("(Px(value.0.clone()))"),
+        text.contains("(Px(PxSmeltView::PlainPx(value.0.clone())))"),
         "`px` is `Px`: {text}"
     );
     assert!(
-        text.contains("(Em(value.0.clone()))"),
+        text.contains("(Em(EmSmeltView::PlainEm(value.0.clone())))"),
         "`em` is `Em`: {text}"
     );
     assert!(!text.contains("SmeltUnknown"), "no erased carrier: {text}");
@@ -80,7 +80,7 @@ type From = Bare | Text | To;";
     let text = conversion(declarations);
     assert_eq!(excluded(&text), 1, "only `Text` is excluded: {text}");
     assert!(
-        text.contains("=> To(value.0.clone())"),
+        text.contains("=> To(ToSmeltView::Bare(value.0.clone()))"),
         "`Bare` is the same object: {text}"
     );
 
@@ -89,7 +89,7 @@ type From = Bare | Text | To;";
     ));
     assert_eq!(excluded(&parsed), 1, "only `Text` is excluded: {parsed}");
     assert!(
-        parsed.contains("=> To(value.0.clone())"),
+        parsed.contains("=> To(ToSmeltView::Bare(value.0.clone()))"),
         "a parsed `Bare` is the same object: {parsed}"
     );
 
@@ -141,7 +141,10 @@ interface To { id: number }
 type From = Named | To;",
     );
     assert_eq!(excluded(&text), 0, "{text}");
-    assert!(text.contains("To(value.0.clone())"), "one cell: {text}");
+    assert!(
+        text.contains("To(ToSmeltView::Named(value.0.clone()))"),
+        "one cell: {text}"
+    );
 }
 
 /// One type whose literals name two arms is split by the value it holds.

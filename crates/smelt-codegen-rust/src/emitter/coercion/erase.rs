@@ -1217,10 +1217,14 @@ impl FunctionEmitter<'_> {
         // What the object keeps in place of a field's value, as the record's
         // `IntoSmeltUnknown` lists it (`crate::stray_storage`).
         if self.context.strays().stores_any(*name) && self.is_reference_class_type(target) {
-            statements.push(
-                "smelt_stray_overlay(::std::rc::Rc::as_ptr(&smelt_struct_value.0).cast::<()>() as usize, &mut smelt_object_entries);"
-                    .to_owned(),
-            );
+            statements.push(format!(
+                "smelt_stray_overlay({}, &mut smelt_object_entries);",
+                crate::structural_views::cases::address_text(
+                    self.context,
+                    *name,
+                    "smelt_struct_value"
+                )
+            ));
         }
         let entries = statements.join(" ");
 
@@ -1296,9 +1300,9 @@ impl FunctionEmitter<'_> {
                 field = crate::class_identity::CLASS_IDENTITY_FIELD
             ))
             } else {
-                let class_name = self.symbol_source_name(name)?;
+                let class_tag = crate::class_identity::class_tag(self.mir, name);
                 self.carrier_format(self.carrier()?, format_args!(
-                "smelt_object_entries.push((\"{SMELT_CLASS}\".to_owned(), SmeltUnknown::String({class_name:?}.into()))); "
+                "smelt_object_entries.push((\"{SMELT_CLASS}\".to_owned(), SmeltUnknown::String({class_tag:?}.into()))); "
             ))
             },
         )

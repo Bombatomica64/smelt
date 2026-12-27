@@ -6,7 +6,20 @@
 use super::function_name::signature_length;
 use super::*;
 use crate::rust::{RustExpr, RustType};
+use crate::structural_views::cases;
 use smelt_hir::Absence;
+
+/// The records a view cast to another record type may stand for.
+#[derive(Debug)]
+pub(crate) struct ViewedRecords {
+    /// The view target the handle is of.
+    seen: Symbol,
+    /// Whether its records are the cases of an enum ([`cases`]), so that the cast
+    /// matches one; the cell is asked for its type otherwise.
+    by_case: bool,
+    /// The records, the most likely first.
+    records: Vec<Symbol>,
+}
 
 impl FunctionEmitter<'_> {
     /// The shape name of `ty` when it is a view target: its handle holds
@@ -978,18 +991,16 @@ impl FunctionEmitter<'_> {
     }
 
     /// The records a view held at the view target type `source` may stand for
-    /// when it is a `target`; none for any other pair.
+    /// when it is a `target`; `None` when there is none.
     ///
     /// The cells tried are the ones both types can hold: `target`'s own cell
     /// and, when `target` is a view target too, each shape that implements
     /// both traits.
-    pub(crate) fn viewed_records(&self, source: TypeId, target: TypeId) -> Vec<Symbol> {
-        let Some((from, to)) = self.shape_pair(source, target) else {
-            return Vec::new();
-        };
+    pub(crate) fn viewed_records(&self, source: TypeId, target: TypeId) -> Option<ViewedRecords> {
+        let (from, to) = self.shape_pair(source, target)?;
         let views = self.context.structural_views();
         if !views.is_target(from) || !self.context.is_reference_class(to) {
-            return Vec::new();
+            return None;
         }
         // A polymorphic class handle holds the cell of any concrete class of
         // its hierarchy (`crate::class_polymorphism`).
@@ -1017,15 +1028,19 @@ impl FunctionEmitter<'_> {
                 cells.push(candidate);
             }
         }
-        cells
+        (!cells.is_empty()).then(|| ViewedRecords {
+            seen: from,
+            by_case: views.is_closed(from),
+            records: cells,
+        })
     }
 
     /// The handle bound to `smelt_struct_value`, a view, as an `Option` of the
-    /// record type `target`: the same object when its cell is one of `cells`
+    /// record type `target`: the same object when its cell is one of `viewed`
     /// ([`Self::viewed_records`]).
     pub(crate) fn write_viewed_record(
         &self,
-        cells: &[Symbol],
+        viewed: &ViewedRecords,
         target: TypeId,
     ) -> Result<String, EmitError> {
         let Some(Type::Class { name: to, .. }) = self.mir.types.get(target) else {
@@ -1034,17 +1049,27 @@ impl FunctionEmitter<'_> {
         let target_type = self.type_rust_name(*to)?;
         // The cell of `target` itself is at its type arguments.
         let own_args = self.rendered_type(target)?.argument_list();
+        let handle = "smelt_struct_value";
         let mut text = "None".to_owned();
-        for cell in cells.iter().rev() {
-            let cell_type = self.type_rust_name(*cell)?;
-            let args = if cell == to { own_args.as_str() } else { "" };
-            text = format!(
-                "match ::std::rc::Rc::clone(&smelt_view_any).downcast::<::std::cell::RefCell<{cell_type}Inner{args}>>() {{ Ok(smelt_cell) => Some({target_type}(smelt_cell)), Err(_) => {text} }}"
-            );
+        for cell in viewed.records.iter().rev() {
+            text = if viewed.by_case {
+                let (found, _) = cases::picked(self.context, (viewed.seen, *cell), handle)?;
+                let held = cases::held_text(self.context, *cell, *to, "smelt_cell.clone()")?;
+                format!("if {found} {{ Some({target_type}({held})) }} else {{ {text} }}")
+            } else {
+                let cell_type = self.type_rust_name(*cell)?;
+                let args = if cell == to { own_args.as_str() } else { "" };
+                format!(
+                    "match ::std::rc::Rc::clone(&smelt_view_any).downcast::<::std::cell::RefCell<{cell_type}Inner{args}>>() {{ Ok(smelt_cell) => Some({target_type}({})), Err(_) => {text} }}",
+                    cases::held_text(self.context, *cell, *to, "smelt_cell")?
+                )
+            };
         }
-        Ok(format!(
-            "{{ let smelt_view_any = ::std::rc::Rc::clone(&smelt_struct_value.0).smelt_any(); {text} }}"
-        ))
+        Ok(if viewed.by_case {
+            format!("{{ {text} }}")
+        } else {
+            format!("{{ let smelt_view_any = {handle}.0.clone().smelt_any(); {text} }}")
+        })
     }
 }
 

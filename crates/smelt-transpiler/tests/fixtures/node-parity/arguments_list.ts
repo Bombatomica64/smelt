@@ -1,0 +1,11 @@
+import "./functions.ts";
+import "./object_methods.ts";
+import "./class_methods.ts";
+import "./constructors.ts";
+import "./function_expressions.ts";
+import "./counted_expressions.ts";
+import "./receivers.ts";
+import "./nested_arrows.ts";
+import "./erased_adapters.ts";
+import "./values.ts";
+import "./array_like.ts";

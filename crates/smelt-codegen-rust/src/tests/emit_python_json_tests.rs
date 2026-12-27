@@ -71,7 +71,7 @@ chosen: int = pick(value=5, **extras)
     // both functions can fail, and the collected parameters keep their element types.
     assert_eq!(
         rust_items(&source, &["sig sum_values", "sig pick"]),
-        r"fn sum_values(values: SmeltList<SmeltPyInt>) -> Result<SmeltPyInt, Box<dyn std::error::Error>>
+        r"fn sum_values(values: SmeltPyTuple<SmeltPyInt>) -> Result<SmeltPyInt, Box<dyn std::error::Error>>
 
 fn pick(kwargs: SmeltRecord<String, SmeltPyInt>) -> Result<SmeltPyInt, Box<dyn std::error::Error>>"
     );

@@ -35,14 +35,22 @@ use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::{TSIntersectionType, TSType};
 use oxc::span::GetSpan;
 use smelt_hir::Type;
-use smelt_ts_model::TsTypeKind;
 use smelt_ts_model::model::TsSymbolRef;
+use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind};
 
 /// One member of a candidate intersection, as the rule classifies it.
 enum BrandMember {
     /// The class side: its lowered type and, for a program class, its
     /// checker symbol (`None` for a modeled host class).
     Class(smelt_hir::TypeId, Option<TsSymbolRef>),
+    /// A property bag, with its property names.
+    Bag(Vec<String>),
+}
+
+/// The two sides of a branded class of the program, as the checker has them.
+enum BrandSide<'kind> {
+    /// The class.
+    Class(&'kind TsSymbolRef),
     /// A property bag, with its property names.
     Bag(Vec<String>),
 }
@@ -76,15 +84,46 @@ impl ModuleBuilder<'_> {
         let Some((class_ty, symbol)) = class else {
             return Ok(None);
         };
-        if bags.is_empty() {
-            return Ok(None);
+        Ok(self
+            .brands_are_unobserved(symbol.as_ref(), &bags)
+            .then_some(class_ty))
+    }
+
+    /// [`Self::type_only_brand_class`] for the intersection of `members` as the
+    /// checker has it: the member that is a class of the program. One with a
+    /// host class is that class in every lowering (see the module
+    /// documentation), so it is left to them.
+    pub(in crate::lowering) fn checker_brand_class(
+        &self,
+        facts: &TsTypeFacts,
+        members: &[TsTypeId],
+    ) -> Option<TsTypeId> {
+        if !self.ctx.type_only_brands.is_complete() {
+            return None;
         }
+        let mut class = None;
+        let mut bags = Vec::new();
+        for &member in members {
+            match self.brand_side(&facts.types.get(member)?.kind)? {
+                BrandSide::Class(symbol) if class.is_none() => class = Some((member, symbol)),
+                BrandSide::Class(_) => return None,
+                BrandSide::Bag(names) => bags.push(names),
+            }
+        }
+        let (class_ty, symbol) = class?;
+        self.brands_are_unobserved(Some(symbol), &bags)
+            .then_some(class_ty)
+    }
+
+    /// Whether there are `bags` and the program touches no property of theirs that
+    /// `class` does not declare.
+    fn brands_are_unobserved(&self, class: Option<&TsSymbolRef>, bags: &[Vec<String>]) -> bool {
         let brands = &self.ctx.type_only_brands;
-        let unobserved = bags
-            .iter()
-            .flatten()
-            .all(|name| brands.brand_key_is_unobserved(symbol.as_ref(), name));
-        Ok(unobserved.then_some(class_ty))
+        !bags.is_empty()
+            && bags
+                .iter()
+                .flatten()
+                .all(|name| brands.brand_key_is_unobserved(class, name))
     }
 
     /// Classifies one member of an intersection for [`Self::type_only_brand_class`].
@@ -96,25 +135,38 @@ impl ModuleBuilder<'_> {
         let Some(checker) = facts.type_node_at(&self.path, span.start, span.end) else {
             return Ok(None);
         };
-        match &checker.kind {
+        let is_named = matches!(
+            &checker.kind,
+            TsTypeKind::Named { call_signatures, .. } if call_signatures.is_empty()
+        );
+        let lowered = is_named.then(|| self.ts_type_to_hir(member)).transpose()?;
+        if let Some(host) = lowered
+            && self.stdlib_class_of_type(host).is_some()
+        {
+            return Ok(Some(BrandMember::Class(host, None)));
+        }
+        Ok(match self.brand_side(&checker.kind) {
+            Some(BrandSide::Class(symbol)) => lowered
+                .filter(|ty| matches!(self.ctx.krate.types.get(*ty), Some(Type::Class { .. })))
+                .map(|ty| BrandMember::Class(ty, Some(symbol.clone()))),
+            Some(BrandSide::Bag(names)) => Some(BrandMember::Bag(names)),
+            None => None,
+        })
+    }
+
+    /// Which side of a branded class a checker type of `kind` is.
+    fn brand_side<'kind>(&self, kind: &'kind TsTypeKind) -> Option<BrandSide<'kind>> {
+        let brands = &self.ctx.type_only_brands;
+        match kind {
             TsTypeKind::Named {
                 symbol,
                 call_signatures,
                 ..
             } if call_signatures.is_empty() => {
-                let lowered = self.ts_type_to_hir(member)?;
-                if self.stdlib_class_of_type(lowered).is_some() {
-                    return Ok(Some(BrandMember::Class(lowered, None)));
-                }
-                let brands = &self.ctx.type_only_brands;
                 if brands.is_program_class(symbol) {
-                    return Ok(matches!(
-                        self.ctx.krate.types.get(lowered),
-                        Some(Type::Class { .. })
-                    )
-                    .then(|| BrandMember::Class(lowered, Some(symbol.clone()))));
+                    return Some(BrandSide::Class(symbol));
                 }
-                Ok(brands.interface_members(symbol).map(BrandMember::Bag))
+                brands.interface_members(symbol).map(BrandSide::Bag)
             }
             // A symbol-keyed member (`__@iterator@54`) is observed by
             // protocols (`for..of`, spread), not by name.
@@ -127,19 +179,20 @@ impl ModuleBuilder<'_> {
                         .properties
                         .iter()
                         .all(|property| !property.name.starts_with("__@"))
-                    && object.symbol.as_ref().is_none_or(|symbol| {
-                        !self.ctx.type_only_brands.is_program_class(symbol)
-                    }) =>
+                    && object
+                        .symbol
+                        .as_ref()
+                        .is_none_or(|symbol| !brands.is_program_class(symbol)) =>
             {
-                Ok(Some(BrandMember::Bag(
+                Some(BrandSide::Bag(
                     object
                         .properties
                         .iter()
                         .map(|property| property.name.clone())
                         .collect(),
-                )))
+                ))
             }
-            _ => Ok(None),
+            _ => None,
         }
     }
 }

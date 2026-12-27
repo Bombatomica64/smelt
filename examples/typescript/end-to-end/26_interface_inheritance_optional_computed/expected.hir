@@ -19,6 +19,6 @@ module examples/typescript/end-to-end/26_interface_inheritance_optional_computed
 
 interned types
   t0 = String
-  t1 = User
-  t2 = Optional<String>
+  t1 = Optional<String>
+  t2 = User
   t3 = None

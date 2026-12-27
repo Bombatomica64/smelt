@@ -81,7 +81,11 @@ impl ManifestSeed {
             }),
             project_sources_outside_crate: outside_crate,
             type_renames: manifest_type_renames(sources, &declared),
-            top_level_type_names: declared.into_iter().flatten().collect(),
+            top_level_type_names: declared
+                .into_iter()
+                .flat_map(|module| module.declared)
+                .map(|name| name.path)
+                .collect(),
             module_identities: manifest_module_identities(sources, module_names),
         }
     }
@@ -251,10 +255,18 @@ impl SeededLowering {
             .map_err(|(path, errors)| {
                 io::Error::new(io::ErrorKind::InvalidData, format!("{path}:\n{errors:#?}"))
             })?;
+        let taken = self
+            .ts
+            .type_renames
+            .values()
+            .flat_map(HashMap::values)
+            .chain(&self.ts.top_level_type_names)
+            .cloned()
+            .collect();
         Ok(PredeclaredLowering {
             ts: self.ts,
             py: PyLoweringState {
-                program_classes: crate::python::read_program_classes(&python),
+                program_classes: crate::python::read_program_classes(&python, &taken),
                 ..PyLoweringState::default()
             },
             early,
@@ -454,9 +466,12 @@ impl PredeclaredLowering {
             .copied()
             .chain(own)
             .filter_map(|(name, id)| {
+                // A class that another module has one of the same name with has
+                // a new name in the crate.
                 let spelling = krate
-                    .symbols
-                    .source(name)
+                    .names
+                    .get(name)
+                    .or_else(|| krate.symbols.source(name))
                     .or_else(|| krate.symbols.get(name))?;
                 Some((spelling.to_owned(), id))
             })

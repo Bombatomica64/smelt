@@ -9,6 +9,7 @@
 //! reached through a value whose identity is only known at runtime, and the
 //! constructed object's shape is whatever the constructor decided.
 
+use crate::class_identity::class_tag;
 use crate::rust::RustExpr;
 use smelt_hir::{Type, TypeId};
 use smelt_mir::{Mir, Operand};
@@ -74,12 +75,12 @@ impl FunctionEmitter<'_> {
         class: smelt_hir::Symbol,
         constructor: Option<&Operand>,
     ) -> Result<RustExpr, EmitError> {
-        let mut covered = vec![self.symbol_source_name(class)?];
+        let mut covered = vec![class_tag(self.mir, class)];
         for candidate in &self.mir.classes {
             let mut base = candidate.base;
             while let Some(name) = base {
                 if name == class {
-                    covered.push(self.symbol_source_name(candidate.name)?);
+                    covered.push(class_tag(self.mir, candidate.name));
                     break;
                 }
                 base = crate::classes::find_class(self.mir, name).and_then(|found| found.base);
@@ -139,11 +140,13 @@ impl FunctionEmitter<'_> {
         {
             return self.extract_rendered(&value, dest_ty, &self.render_scope());
         }
-        let view = format!(
-            "{}({}::of_class())",
-            self.type_rust_name(target)?,
-            crate::structural_views::static_side_name(&self.type_rust_name(class)?)
-        );
+        let side = crate::structural_views::static_side_name(&self.type_rust_name(class)?);
+        let target_type = self.type_rust_name(target)?;
+        let mut held = format!("{side}::of_class()");
+        if self.context.structural_views().is_closed(target) {
+            held = crate::structural_views::cases::case_text(&target_type, &side, &held);
+        }
+        let view = format!("{target_type}({held})");
         // The class value the view erases to is one per class, and takes its
         // constructor from the first read that knows it.
         Ok(if constructor.is_some() {
