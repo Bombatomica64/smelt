@@ -606,6 +606,7 @@ impl ModuleBuilder<'_> {
                 let items = args.clone();
                 items.iter().all(|arg| self.has_python_text(*arg))
             }
+            Some(Type::Class { name, .. }) if self.repr_being_written == Some(*name) => true,
             Some(Type::Class { .. }) if self.class_text_method(ty, true).is_some() || self.has_object_text(ty) => true,
             Some(Type::Class { name, .. }) => matches!(
                 self.ctx.krate.symbols.get(*name),
@@ -698,14 +699,6 @@ impl ModuleBuilder<'_> {
                 ProtocolMethodCall { receiver: value, method: method.to_owned(), args: Vec::new() },
                 body,
             );
-        }
-        // `repr(n)` of an `int` is `str(n)`, its decimal digits.
-        if matches!(self.ctx.krate.types.get(value_ty), Some(Type::PyInt)) {
-            return Ok(body.push_expr(HirExpr {
-                kind: ExprKind::PrimitiveCast { op: PrimitiveCastOp::ToString, operand: value },
-                ty: str_ty,
-                span,
-            }));
         }
         if !repr && matches!(self.ctx.krate.types.get(value_ty), Some(Type::Bool | Type::PyInt | Type::Float)) {
             return Ok(body.push_expr(HirExpr {
@@ -856,16 +849,19 @@ impl ModuleBuilder<'_> {
         names
             .into_iter()
             .map(|name| {
-                let Expr::Name(name_expr) = name else {
-                    return Err(SmeltError::unsupported(
-                        self.span(name.range()),
-                        "an `except` clause must name exception classes",
-                    ));
+                let class = match name {
+                    Expr::Name(own) => own.id.to_string(),
+                    other => self.attribute_class(other).ok_or_else(|| {
+                        SmeltError::unsupported(
+                            self.span(name.range()),
+                            "an `except` clause must name exception classes",
+                        )
+                    })?,
                 };
-                self.exception_class_chain(name_expr.id.as_str()).ok_or_else(|| {
+                self.exception_class_chain(&class).ok_or_else(|| {
                     SmeltError::unsupported(
                         self.span(name.range()),
-                        format!("`{}` is not an exception class", name_expr.id),
+                        format!("`{class}` is not an exception class"),
                     )
                 })
             })

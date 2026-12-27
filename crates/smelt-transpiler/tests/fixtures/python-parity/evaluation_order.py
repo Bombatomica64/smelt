@@ -178,6 +178,35 @@ reset()
 print(applied(word + ".", maker(), place, word), applied(word, maker(), 1, "k"))
 
 
+LOG: list[str] = []
+
+
+def logged(name: str) -> str:
+    LOG.append(name)
+    return name
+
+
+def shown(at: int, name: str) -> str:
+    return f"{name}{at}"
+
+
+class Makers:
+    def __init__(self) -> None:
+        self.label = "old"
+
+    def made(self) -> Callable[[int, str], str]:
+        LOG.append("made")
+        self.label = "new"
+        return shown
+
+
+# A method answers it: only evaluating the call tells its type.
+makers = Makers()
+print(applied(logged("a"), makers.made(), 1, "x"), LOG)
+makers.label = "old"
+print(applied(makers.label, makers.made(), 2, logged("y")), LOG)
+
+
 def counted() -> str:
     """The same of a local that a function inside binds again."""
     at = 1

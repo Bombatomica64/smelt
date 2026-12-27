@@ -294,6 +294,8 @@ declare_needs! {
     PythonDictRead,
     /// Python's raising `xs[i]` read.
     PythonListRead,
+    /// Python's `a, b = items` (`smelt_py_unpack`).
+    PythonUnpack,
     /// The steps of a loop over a Python `dict` or `set` that raise when it
     /// changed size (`smelt_py_next_position`).
     PyWalk,
@@ -336,6 +338,14 @@ declare_needs! {
     /// Python's arithmetic and ordering on a `SmeltPyValue`
     /// (`py_value_ops.rs`).
     PyValueOps,
+    /// The methods of a `SmeltPyValue`, its items and its iteration
+    /// (`py_value_methods.rs`).
+    PyValueMethods,
+    /// The checks of a Python call bound at run time (`py_call_binding.rs`).
+    PyCallBinding,
+    /// A container can be given a value its static type does not have, through
+    /// a name of a wider type, and keeps it (`py_wide.rs`).
+    PyWide,
     /// Some generic body asks what only the type argument knows
     /// ([`asks_type_argument`]), so every type parameter carries the
     /// `SmeltPyTyped` bound.
@@ -660,6 +670,32 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     // `a - b` of two sets makes a set whatever member types the two hold.
     (Need::PyValueOps, &[Need::PyValue, Need::PrimSet]),
+    (
+        Need::PyCallBinding,
+        &[Need::PyException, Need::PyInt, Need::SmeltList],
+    ),
+    (
+        Need::PyValueMethods,
+        &[
+            Need::PyCallBinding,
+            Need::PyValueOps,
+            Need::PySort,
+            Need::PyStrMethods,
+            Need::PyStrPositions,
+            Need::PythonDictRead,
+            Need::PyObjectHash,
+            Need::SmeltList,
+        ],
+    ),
+    (
+        Need::PyWide,
+        &[
+            Need::PyValueMethods,
+            Need::LinkedLists,
+            Need::JsKeyed,
+            Need::PrimSet,
+        ],
+    ),
     (Need::PyTypedParams, &[Need::PyValue]),
     // A container raises Python's lookup errors (`smelt_py_key_error` is the
     // checked dict read's), counts in `int`s, prints through `repr`, and hands
@@ -687,6 +723,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::BindingPy, &[Need::Binding, Need::PyException]),
     // The checked read indexes the identity-bearing list it is handed.
     (Need::PythonListRead, &[Need::PyException, Need::SmeltList]),
+    (Need::PythonUnpack, &[Need::PyException, Need::SmeltList]),
     (Need::PrimSet, &[Need::ObjectIds, Need::Slots]),
     (
         Need::ContainerClasses,
@@ -1060,6 +1097,11 @@ fn asks_python_class(blocks: &[BasicBlock]) -> bool {
                 | Rvalue::PyValueTypeName { .. }
                 | Rvalue::PyValueCall { .. }
                 | Rvalue::PyValueMeasured { .. }
+                | Rvalue::PyValueMethod { .. }
+                | Rvalue::PyValueContains { .. }
+                | Rvalue::PyValueIterate { .. }
+                | Rvalue::PyValueUnpack { .. }
+                | Rvalue::PyValueTuple { .. }
                 | Rvalue::PyValueRead { .. }
                 | Rvalue::PySorted { .. }
                 | Rvalue::PyExtremum { .. }
@@ -1266,6 +1308,9 @@ impl RuntimeDemand {
         // through the erased carrier and the live view's element rules.
         if crate::list_links::program_links_lists(mir) {
             demand.add(Need::ListLinks);
+        }
+        if smelt_mir::wide_stores::stores_through_a_wider_name(mir) {
+            demand.add(Need::PyWide);
         }
         // A record built from a function known only at run time takes its name
         // from the registry of names (`emitter::function_name`).

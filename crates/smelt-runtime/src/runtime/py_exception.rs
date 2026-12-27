@@ -86,7 +86,7 @@ fn smelt_py_exception_name(classes: &'static [&'static str]) -> &'static str {
 /// The two texts a constructor argument of an exception is ever shown as.
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
-struct SmeltPyExceptionArg {
+pub struct SmeltPyExceptionArg {
     //~ `str(arg)`.
     text: String,
     //~ `repr(arg)`.
@@ -105,13 +105,16 @@ impl SmeltPyException {
         Self { classes: instance.py_classes(), args: ::std::rc::Rc::from(Vec::new()), instance: Some(instance) }
     }
 
+    //~ The instance `downcast` finds, when it is one.
+    fn instance_if<T>(&self, downcast: impl FnOnce(::std::rc::Rc<dyn ::std::any::Any>) -> Option<T>) -> Option<T> {
+        self.instance.as_ref().and_then(|instance| downcast(instance.smelt_any()))
+    }
+
     //~ The instance an `except C as e` clause binds, recovered by `downcast`
     //~ (one attempt per concrete class of `C`). The clause's class test matched
     //~ first, so the instance is one of them.
     fn instance_as<T>(&self, downcast: impl FnOnce(::std::rc::Rc<dyn ::std::any::Any>) -> Option<T>) -> T {
-        self.instance
-            .as_ref()
-            .and_then(|instance| downcast(instance.smelt_any()))
+        self.instance_if(downcast)
             .unwrap_or_else(|| panic!("an `except` clause bound an exception of another class: {self}"))
     }
 
@@ -169,6 +172,15 @@ impl SmeltPyException {
         }
         classes.iter().any(|class| self.classes.contains(class))
     }
+
+    //~ The object it is, whatever name holds it.
+    fn object_id(&self) -> usize {
+        self.instance.as_ref().map_or_else(|| ::std::rc::Rc::as_ptr(&self.args).cast::<u8>().addr(), |instance| ::std::rc::Rc::as_ptr(&instance.smelt_any()).cast::<u8>().addr())
+    }
+
+    //~ As a member of a union: an exception equals itself only.
+    fn smelt_same_member(&self, other: &Self) -> bool { self.object_id() == other.object_id() }
+    fn smelt_member_hash_key(&self) -> Option<u64> { u64::try_from(self.object_id()).ok() }
 
     //~ This exception as the error a `raise` propagates.
     fn into_error(self) -> Box<dyn ::std::error::Error> {

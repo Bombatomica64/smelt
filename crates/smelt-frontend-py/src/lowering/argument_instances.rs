@@ -811,7 +811,11 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether `expr` names a generator.
-    fn is_generator_value(&mut self, expr: &Expr, body: &Body) -> bool {
+    fn is_generator_value(&mut self, expr: &Expr, body: &mut Body) -> bool {
+        // A loop over a value of no static type is one over its iterator.
+        if self.is_dynamic(expr, body) {
+            return true;
+        }
         self.static_receiver_type(expr, body).is_some_and(|ty| matches!(self.ctx.krate.types.get(ty), Some(Type::Generator { is_async: false, .. })))
     }
 

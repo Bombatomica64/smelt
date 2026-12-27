@@ -50,7 +50,11 @@ impl ModuleBuilder<'_> {
         let span = Self::expr_span(body, value);
         // `pair: tuple[int, int] = flags()`: the conversion of the parts is the
         // code generator's, and says here that a `bool` goes into an `int`.
-        let kind = if self.holds_python_value(slot) || smelt_hir::bools_at_ints(&self.ctx.krate.types, ty, slot) {
+        // A container read off a dynamic value may be one of another type.
+        let is_container_read = matches!(self.ctx.krate.types.get(ty), Some(Type::PyValue)) && matches!(self.ctx.krate.types.get(slot), Some(Type::List(_) | Type::Dict(..) | Type::Set(_)));
+        let kind = if is_container_read {
+            ExprKind::PyValueRead { value, target: slot, can_fail: true }
+        } else if self.holds_python_value(slot) || smelt_hir::bools_at_ints(&self.ctx.krate.types, ty, slot) {
             ExprKind::TypeAssert { value }
         } else if self.holds_python_value(ty) {
             ExprKind::PyValueRead { value, target: slot, can_fail: true }
@@ -731,6 +735,8 @@ impl ModuleBuilder<'_> {
             Type::List(item) | Type::Set(item) => return Some(*item),
             Type::Dict(key, value) => [*key, *value].to_vec(),
             Type::Tuple(items) => items.clone(),
+            // The items of a display that goes where anything may.
+            Type::PyValue => return type_hint,
             _ => return None,
         };
         children.get(position).copied()
@@ -1962,6 +1968,13 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         match (op, operand_kinds) {
+            (BinOp::Add, (Some(Type::List(left)), Some(Type::List(right)))) if left != right && (self.is_python_value(*left) || self.is_python_value(*right)) => {
+                let any = self.intern_type(Type::PyValue);
+                let ty = self.intern_type(Type::List(any));
+                let at_any = |value: smelt_hir::ExprId, inner: &mut Body| inner.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty, span });
+                let (one, other) = (at_any(lhs, body), at_any(rhs, body));
+                Ok(Some(body.push_expr(HirExpr { kind: ExprKind::ListConcat { left: one, right: other }, ty, span })))
+            }
             (BinOp::Add, (Some(Type::List(left)), Some(Type::List(right)))) => {
                 if left != right {
                     return Err(SmeltError::unsupported(
@@ -2748,7 +2761,11 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         op: CmpOp,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        if let Some(contains) = self.py_collection_contains(asked, searched, span, body)? {
+        let answered = match self.dynamic_contains(asked, searched, span, body) {
+            Some(contains) => Some(contains),
+            None => self.py_collection_contains(asked, searched, span, body)?,
+        };
+        if let Some(contains) = answered {
             if op == CmpOp::NotIn {
                 let ty = self.intern_type(Type::Bool);
                 return Ok(body.push_expr(HirExpr { kind: ExprKind::UnaryOp { op: UnaryOp::Not, operand: contains }, ty, span }));
@@ -2796,6 +2813,12 @@ impl ModuleBuilder<'_> {
                 dict: haystack,
                 key: needle,
             },
+            // What the item is decides it when the program runs.
+            Some(_) if self.is_python_value(needle_ty) => {
+                let ty = needle_ty;
+                let value = body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: haystack }, ty, span });
+                ExprKind::PyValueContains { value, item: needle }
+            }
             _ => {
                 return Err(SmeltError::unsupported(
                     span,

@@ -60,6 +60,15 @@ pub trait SmeltPyObject {
     //~ The object's own `__len__` or `__abs__`; `None` when it has none.
     fn object_measure(&self, _measure: SmeltPyMeasure) -> Option<Result<SmeltPyValue, Box<dyn ::std::error::Error>>> { None }
     // @smelt:end
+    // @smelt:if py_value_methods
+    //~ What the object's own method answers; `None` when it has none so called.
+    fn object_method(&self, _call: &SmeltPyArguments<'_>) -> SmeltPyAnswer { Ok(None) }
+    // @smelt:end
+    // @smelt:if py_wide
+    //~ The container of dynamic values that holds this one's content, made when
+    //~ there is none and `how` asks for it.
+    fn widened(&self, _how: SmeltPyWiden) -> Option<SmeltPyValue> { None }
+    // @smelt:end
     // @smelt:if py_int_enum
     //~ The `int` an `IntEnum` member also is.
     fn member_number(&self) -> Option<SmeltPyInt> { None }
@@ -85,7 +94,7 @@ pub trait SmeltPyObject {
 /// A builtin type `isinstance` tests a dynamic value for.
 #[derive(Clone, Copy)]
 #[allow(dead_code)]
-enum SmeltPyBuiltin { Int, Float, Str, Bool, List, Dict, Set, Tuple }
+pub enum SmeltPyBuiltin { Int, Float, Str, Bool, List, Dict, Set, Tuple }
 
 /// The contents of a builtin container, each at its dynamic value.
 #[allow(dead_code)]
@@ -98,6 +107,10 @@ pub enum SmeltPyParts {
     //~ A `collections.deque` and its `maxlen`, which equals no list.
     Deque(Vec<SmeltPyValue>, Option<usize>),
     // @smelt:end
+    // @smelt:if py_value_methods
+    //~ What a view of a dictionary shows of it now.
+    View(SmeltPyViewed, Vec<SmeltPyValue>),
+    // @smelt:end
 }
 
 #[allow(dead_code)]
@@ -105,7 +118,7 @@ impl SmeltPyParts {
     fn repr(&self) -> String {
         let join = |items: &[SmeltPyValue]| items.iter().map(SmeltPyRepr::py_repr).collect::<Vec<_>>().join(", ");
         match self {
-            Self::List(items) => format!("[{}]", join(items)),
+            Self::List(items) /*@if py_value_methods*/| Self::View(_, items) /*@end*/=> format!("[{}]", join(items)),
             Self::Tuple(items) if items.len() == 1 => format!("({},)", join(items)),
             Self::Tuple(items) => format!("({})", join(items)),
             Self::Set(items) if items.is_empty() => "set()".to_owned(),
@@ -120,7 +133,7 @@ impl SmeltPyParts {
     //~ The array or the record JavaScript reads it as.
     fn into_js(self) -> SmeltUnknown {
         match self {
-            Self::List(items) | Self::Tuple(items) | Self::Set(items) => items.into_iter().map(SmeltPyValue::into_js).collect::<Vec<SmeltUnknown>>().into_smelt_unknown(),
+            Self::List(items) | Self::Tuple(items) | Self::Set(items) /*@if py_value_methods*/| Self::View(_, items) /*@end*/=> items.into_iter().map(SmeltPyValue::into_js).collect::<Vec<SmeltUnknown>>().into_smelt_unknown(),
             // @smelt:if py_collections
             Self::Deque(items, _) => Self::List(items).into_js(),
             // @smelt:end
@@ -128,10 +141,25 @@ impl SmeltPyParts {
         }
     }
     // @smelt:end
-    const fn is_empty(&self) -> bool {
+    const fn len(&self) -> usize {
         match self {
-            Self::List(items) | Self::Tuple(items) | Self::Set(items) /*@if py_collections*/| Self::Deque(items, _) /*@end*/=> items.is_empty(),
-            Self::Dict(entries) => entries.is_empty(),
+            Self::List(items) | Self::Tuple(items) | Self::Set(items) /*@if py_collections*/| Self::Deque(items, _) /*@end*//*@if py_value_methods*/| Self::View(_, items) /*@end*/=> items.len(),
+            Self::Dict(entries) => entries.len(),
+        }
+    }
+    //~ What a loop over it gives.
+    fn into_items(self) -> Vec<SmeltPyValue> {
+        match self {
+            Self::List(items) | Self::Tuple(items) | Self::Set(items) /*@if py_collections*/| Self::Deque(items, _) /*@end*//*@if py_value_methods*/| Self::View(_, items) /*@end*/=> items,
+            Self::Dict(entries) => entries.into_iter().map(|(key, _)| key).collect(),
+        }
+    }
+    //~ The members of a set, and of a view that compares as one: that of a
+    //~ dictionary's keys or of its items.
+    fn members(&self) -> Option<&[SmeltPyValue]> {
+        match self {
+            Self::Set(items) /*@if py_value_methods*/| Self::View(SmeltPyViewed::Keys | SmeltPyViewed::Items, items) /*@end*/=> Some(items),
+            _ => None,
         }
     }
 }
@@ -140,9 +168,9 @@ impl SmeltPyParts {
 //~ compare without order.
 impl PartialEq for SmeltPyParts {
     fn eq(&self, other: &Self) -> bool {
+        if let (Some(left), Some(right)) = (self.members(), other.members()) { return left.len() == right.len() && left.iter().all(|item| right.contains(item)); }
         match (self, other) {
             (Self::List(left), Self::List(right)) | (Self::Tuple(left), Self::Tuple(right)) /*@if py_collections*/| (Self::Deque(left, _), Self::Deque(right, _)) /*@end*/=> left == right,
-            (Self::Set(left), Self::Set(right)) => left.len() == right.len() && left.iter().all(|item| right.contains(item)),
             (Self::Dict(left), Self::Dict(right)) => left.len() == right.len() && left.iter().all(|entry| right.contains(entry)),
             _ => false,
         }
@@ -161,22 +189,61 @@ struct SmeltPyContainer<T> {
     //~ Its in-place operators; `None` for a container without any.
     change: Option<SmeltPyChange<T>>,
     // @smelt:end
+    // @smelt:if py_value_methods
+    //~ Its methods; `None` for a container without any of its own.
+    methods: Option<SmeltPyMethods<T>>,
+    // @smelt:end
+    // @smelt:if py_wide
+    //~ The container of dynamic values that holds its content (`py_wide.rs`),
+    //~ made when there is none and the question asks for it. `None` for a container
+    //~ that cannot be changed.
+    wide: Option<fn(&T, SmeltPyWiden) -> Option<SmeltPyValue>>,
+    // @smelt:end
 }
 
 impl<T: 'static> SmeltPyObject for SmeltPyContainer<T> {
     // @smelt:if unknown
-    fn js_value(&self) -> SmeltUnknown { (self.parts)(&self.value).into_js() }
+    fn js_value(&self) -> SmeltUnknown { self.content().into_js() }
     // @smelt:end
     fn stored(&self) -> &dyn ::std::any::Any { &self.value }
     fn type_name(&self) -> &'static str { self.name }
-    fn object_repr(&self) -> String { self.shown.map_or_else(|| (self.parts)(&self.value).repr(), |shown| shown(&self.value)) }
-    fn object_truthy(&self) -> bool { !(self.parts)(&self.value).is_empty() }
-    fn parts(&self) -> Option<SmeltPyParts> { Some((self.parts)(&self.value)) }
+    fn object_repr(&self) -> String { /*@if py_wide*/if let Some(wide) = self.widened(SmeltPyWiden::Held) { return wide.py_repr(); } /*@end*/self.shown.map_or_else(|| (self.parts)(&self.value).repr(), |shown| shown(&self.value)) }
+    fn object_truthy(&self) -> bool { self.content().len() != 0 }
+    fn parts(&self) -> Option<SmeltPyParts> { Some(self.content()) }
     fn identity(&self) -> Option<usize> { (self.identity)(&self.value) }
     // @smelt:if py_value_ops
-    fn change_in_place(&self, op: SmeltPyArithmetic, right: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> { self.change.and_then(|change| change(&self.value, op, right)) }
+    fn change_in_place(&self, op: SmeltPyArithmetic, right: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> {
+        // @smelt:if py_wide
+        if let Some(wide) = self.widened(SmeltPyWiden::Held) { return wide.changed_in_place(op, right); }
+        // @smelt:end
+        let changed = self.change.and_then(|change| change(&self.value, op, right));
+        // @smelt:if py_wide
+        if matches!(changed, Some(Ok(false))) && let Some(wide) = self.widened(SmeltPyWiden::Moved) { return wide.changed_in_place(op, right); }
+        // @smelt:end
+        changed
+    }
+    // @smelt:end
+    // @smelt:if py_value_methods
+    fn object_method(&self, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
+        // @smelt:if py_wide
+        if let Some(wide) = self.widened(SmeltPyWiden::Held) { return wide.answered(call); }
+        // @smelt:end
+        let answer = self.methods.map_or(Ok(None), |methods| methods(&self.value, call));
+        // @smelt:if py_wide
+        if matches!(&answer, Err(error) if error.is::<SmeltPyMisfit>()) && let Some(wide) = self.widened(SmeltPyWiden::Moved) { return wide.answered(call); }
+        // @smelt:end
+        answer
+    }
+    // @smelt:end
+    // @smelt:if py_wide
+    fn widened(&self, how: SmeltPyWiden) -> Option<SmeltPyValue> { self.wide.and_then(|wide| wide(&self.value, how)) }
     // @smelt:end
     fn object_eq(&self, _other: &dyn SmeltPyObject) -> bool { false }
+}
+
+#[allow(dead_code)]
+impl<T: 'static> SmeltPyContainer<T> {
+    fn content(&self) -> SmeltPyParts { /*@if py_wide*/if let Some(content) = self.widened(SmeltPyWiden::Held).and_then(|wide| wide.parts()) { return content; } /*@end*/(self.parts)(&self.value) }
 }
 
 /// A function held as itself, with the dynamic call a slot of another callable
@@ -292,6 +359,10 @@ impl SmeltPyValue {
             (Self::Float(value), Self::Int(int)) | (Self::Int(int), Self::Float(value)) => int.eq_f64(*value),
             (Self::Float(value), Self::Bool(flag)) | (Self::Bool(flag), Self::Float(value)) => *value == f64::from(u8::from(*flag)),
             (Self::Object(left), Self::Object(right)) => match (left.parts(), right.parts()) {
+                // @smelt:if py_value_methods
+                //~ A view of the values has no `==` of its own.
+                (Some(SmeltPyParts::View(SmeltPyViewed::Values, _)), Some(_)) => left.identity() == right.identity(),
+                // @smelt:end
                 (Some(left), Some(right)) => left == right,
                 (None, None) => left.object_eq(&**right),
                 _ => false,
@@ -461,7 +532,7 @@ impl ::std::hash::Hash for SmeltPyValue {
 
 /// A typed value that can go into a dynamic slot and be read back from one.
 #[allow(dead_code)]
-trait SmeltPyTyped: Clone + 'static {
+pub trait SmeltPyTyped: Clone + 'static {
     //~ The type's Python name, for the `TypeError` of a read that fails.
     fn py_type_name() -> &'static str;
     fn into_py_value(self) -> SmeltPyValue;
@@ -649,9 +720,18 @@ impl<T: SmeltPyTyped> SmeltPyTyped for SmeltList<T> {
             // @smelt:if py_value_ops
             change: Some(smelt_py_change_list),
             // @smelt:end
+            // @smelt:if py_value_methods
+            methods: Some(smelt_py_list_method),
+            // @smelt:end
+            // @smelt:if py_wide
+            wide: Some(|list: &Self, how| if how == SmeltPyWiden::Held { smelt_py_ahead(&list.values).map(SmeltPyTyped::into_py_value) } else { Some(list.clone().into_wide_list().into_py_value()) }),
+            // @smelt:end
         })
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
+        // @smelt:if py_wide
+        if value.type_name() == "list" { return value.stored_as().or_else(|| smelt_py_list_at(value)); }
+        // @smelt:end
         value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::List(items) => items.iter().map(T::from_py_value).collect::<Option<Vec<T>>>().map(Self::from), _ => None })
     }
 }
@@ -672,10 +752,16 @@ impl<T: SmeltPyTyped + Eq + ::std::hash::Hash> SmeltPyTyped for SmeltPrimSet<T> 
             // @smelt:if py_value_ops
             change: Some(smelt_py_change_set),
             // @smelt:end
+            // @smelt:if py_value_methods
+            methods: Some(smelt_py_set_method),
+            // @smelt:end
+            // @smelt:if py_wide
+            wide: Some(|set: &Self, how| set.widen_set(how)),
+            // @smelt:end
         })
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
-        value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Set(items) => items.iter().map(T::from_py_value).collect::<Option<Vec<T>>>().map(|items| items.into_iter().collect()), _ => None })
+        value.stored_as()/*@if py_wide*/.or_else(|| smelt_py_shared_at(value))/*@end*/.or_else(|| match value.parts()? { SmeltPyParts::Set(items) => items.iter().map(T::from_py_value).collect::<Option<Vec<T>>>().map(|items| items.into_iter().collect()), _ => None })
     }
 }
 // @smelt:end
@@ -692,10 +778,16 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash + SmeltPropertyKey, V: SmeltPyType
             // @smelt:if py_value_ops
             change: None,
             // @smelt:end
+            // @smelt:if py_value_methods
+            methods: Some(|dict, call| smelt_py_dict_method(dict, call, |_| None, || dict.iter().collect::<Self>().into_py_value())),
+            // @smelt:end
+            // @smelt:if py_wide
+            wide: Some(|dict: &Self, how| dict.widen_dict(how)),
+            // @smelt:end
         })
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
-        value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Dict(entries) => entries.iter().map(|(key, value)| Some((K::from_py_value(key)?, V::from_py_value(value)?))).collect::<Option<Vec<_>>>().map(|entries| entries.into_iter().collect()), _ => None })
+        value.stored_as()/*@if py_wide*/.or_else(|| smelt_py_shared_at(value))/*@end*/.or_else(|| match value.parts()? { SmeltPyParts::Dict(entries) => entries.iter().map(|(key, value)| Some((K::from_py_value(key)?, V::from_py_value(value)?))).collect::<Option<Vec<_>>>().map(|entries| entries.into_iter().collect()), _ => None })
     }
 }
 // @smelt:end
@@ -711,6 +803,12 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyTyped for
             identity: |_| None,
             // @smelt:if py_value_ops
             change: None,
+            // @smelt:end
+            // @smelt:if py_value_methods
+            methods: None,
+            // @smelt:end
+            // @smelt:if py_wide
+            wide: None,
             // @smelt:end
         })
     }
@@ -734,10 +832,16 @@ impl<T: SmeltPyTyped + SmeltJsMember> SmeltPyTyped for SmeltJsSet<T> {
             // @smelt:if py_value_ops
             change: Some(smelt_py_change_js_set),
             // @smelt:end
+            // @smelt:if py_value_methods
+            methods: Some(smelt_py_set_method),
+            // @smelt:end
+            // @smelt:if py_wide
+            wide: Some(|set: &Self, how| set.widen_set(how)),
+            // @smelt:end
         })
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
-        value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Set(items) => items.iter().map(T::from_py_value).collect(), _ => None })
+        value.stored_as()/*@if py_wide*/.or_else(|| smelt_py_shared_at(value))/*@end*/.or_else(|| match value.parts()? { SmeltPyParts::Set(items) => items.iter().map(T::from_py_value).collect(), _ => None })
     }
 }
 impl<K: SmeltPyTyped + SmeltJsKeyEq, V: SmeltPyTyped> SmeltPyTyped for SmeltJsMap<K, V> {
@@ -752,10 +856,16 @@ impl<K: SmeltPyTyped + SmeltJsKeyEq, V: SmeltPyTyped> SmeltPyTyped for SmeltJsMa
             // @smelt:if py_value_ops
             change: None,
             // @smelt:end
+            // @smelt:if py_value_methods
+            methods: Some(|dict, call| smelt_py_dict_method(dict, call, |_| None, || dict.iter().collect::<Self>().into_py_value())),
+            // @smelt:end
+            // @smelt:if py_wide
+            wide: Some(|dict: &Self, how| dict.widen_dict(how)),
+            // @smelt:end
         })
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
-        value.stored_as().or_else(|| match value.parts()? { SmeltPyParts::Dict(entries) => entries.iter().map(|(key, value)| Some((K::from_py_value(key)?, V::from_py_value(value)?))).collect(), _ => None })
+        value.stored_as()/*@if py_wide*/.or_else(|| smelt_py_shared_at(value))/*@end*/.or_else(|| match value.parts()? { SmeltPyParts::Dict(entries) => entries.iter().map(|(key, value)| Some((K::from_py_value(key)?, V::from_py_value(value)?))).collect(), _ => None })
     }
 }
 // @smelt:end
@@ -774,6 +884,12 @@ impl<T: SmeltPyTyped + PartialEq> SmeltPyTyped for SmeltPyDeque<T> {
             identity: |deque| Some(::std::rc::Rc::as_ptr(&deque.store).addr()),
             // @smelt:if py_value_ops
             change: Some(smelt_py_change_deque),
+            // @smelt:end
+            // @smelt:if py_value_methods
+            methods: Some(smelt_py_deque_method),
+            // @smelt:end
+            // @smelt:if py_wide
+            wide: None,
             // @smelt:end
         })
     }
@@ -806,6 +922,12 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash> SmeltPyTyped for SmeltPyCounter<K
             // @smelt:if py_value_ops
             change: Some(smelt_py_change_counter),
             // @smelt:end
+            // @smelt:if py_value_methods
+            methods: Some(smelt_py_counter_method),
+            // @smelt:end
+            // @smelt:if py_wide
+            wide: None,
+            // @smelt:end
         })
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> {
@@ -824,6 +946,12 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyTyped for
             // @smelt:if py_value_ops
             change: None,
             // @smelt:end
+            // @smelt:if py_value_methods
+            methods: Some(|dict, call| smelt_py_dict_method(&dict.store, call, |key| Some(smelt_py_stored_item(key, "defaultdict").map(|key| dict.get_or_insert(key).into_py_value())), || dict.copy().into_py_value())),
+            // @smelt:end
+            // @smelt:if py_wide
+            wide: None,
+            // @smelt:end
         })
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { value.stored_as() }
@@ -839,6 +967,12 @@ impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyTyped for
             identity: |dict| Some(::std::rc::Rc::as_ptr(&dict.store).addr()),
             // @smelt:if py_value_ops
             change: None,
+            // @smelt:end
+            // @smelt:if py_value_methods
+            methods: Some(|dict, call| smelt_py_dict_method(&dict.store, call, |_| None, || dict.copy().into_py_value())),
+            // @smelt:end
+            // @smelt:if py_wide
+            wide: None,
             // @smelt:end
         })
     }
@@ -856,7 +990,7 @@ impl SmeltPyObject for SmeltPyException {
     fn class_names(&self) -> &'static [&'static str] { self.instance.as_ref().map_or(self.classes, |instance| instance.py_classes()) }
     fn object_repr(&self) -> String { self.py_repr() }
     fn object_str(&self) -> String { self.to_string() }
-    fn identity(&self) -> Option<usize> { Some(self.instance.as_ref().map_or_else(|| ::std::rc::Rc::as_ptr(&self.args).cast::<()>().addr(), |instance| ::std::rc::Rc::as_ptr(&instance.smelt_any()).cast::<()>().addr())) }
+    fn identity(&self) -> Option<usize> { Some(self.object_id()) }
     fn object_eq(&self, other: &dyn SmeltPyObject) -> bool { self.identity() == other.identity() }
 }
 impl SmeltPyTyped for SmeltPyException {
@@ -866,7 +1000,21 @@ impl SmeltPyTyped for SmeltPyException {
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { value.stored_as() }
 }
 // @smelt:if iterator_result
-impl<Y: 'static, R: 'static, N: 'static> SmeltPyObject for SmeltGenerator<Y, R, N> {
+// @smelt:if py_value_methods
+impl<Y: SmeltPyTyped, R: Clone + Default + 'static, N: 'static> SmeltPyObject for SmeltGenerator<Y, R, N> {
+    fn object_method(&self, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer {
+        match call.method {
+            "__iter__" => Ok(Some(self.clone().into_py_value())),
+            "__next__" => match self.try_resume(SmeltGeneratorCommand::Next(None))? {
+                SmeltGeneratorResult::Yielded(value) => Ok(Some(value.into_py_value())),
+                SmeltGeneratorResult::Complete(_) => Err(SmeltPyException::new(&["StopIteration", "Exception", "BaseException"], vec![]).into_error()),
+            },
+            _ => Ok(None),
+        }
+    }
+// @smelt:else
+//= impl<Y: 'static, R: 'static, N: 'static> SmeltPyObject for SmeltGenerator<Y, R, N> {
+// @smelt:end
     // @smelt:if unknown
     fn js_value(&self) -> SmeltUnknown { SmeltUnknown::Undefined }
     // @smelt:end
@@ -876,7 +1024,11 @@ impl<Y: 'static, R: 'static, N: 'static> SmeltPyObject for SmeltGenerator<Y, R, 
     fn identity(&self) -> Option<usize> { Some(Self::identity(self)) }
     fn object_eq(&self, other: &dyn SmeltPyObject) -> bool { SmeltPyObject::identity(self) == other.identity() }
 }
-impl<Y: 'static, R: 'static, N: 'static> SmeltPyTyped for SmeltGenerator<Y, R, N> {
+// @smelt:if py_value_methods
+impl<Y: SmeltPyTyped, R: Clone + Default + 'static, N: 'static> SmeltPyTyped for SmeltGenerator<Y, R, N> {
+// @smelt:else
+//= impl<Y: 'static, R: 'static, N: 'static> SmeltPyTyped for SmeltGenerator<Y, R, N> {
+// @smelt:end
     fn py_type_name() -> &'static str { "generator" }
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Object(::std::rc::Rc::new(self)) }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { value.stored_as() }
@@ -897,6 +1049,12 @@ macro_rules! smelt_py_typed_tuple {
                     identity: |_| None,
                     // @smelt:if py_value_ops
                     change: None,
+                    // @smelt:end
+                    // @smelt:if py_value_methods
+                    methods: None,
+                    // @smelt:end
+                    // @smelt:if py_wide
+                    wide: None,
                     // @smelt:end
                 })
             }
@@ -928,6 +1086,12 @@ impl SmeltPyTyped for [(); 0] {
             identity: |_| None,
             // @smelt:if py_value_ops
             change: None,
+            // @smelt:end
+            // @smelt:if py_value_methods
+            methods: None,
+            // @smelt:end
+            // @smelt:if py_wide
+            wide: None,
             // @smelt:end
         })
     }
@@ -1023,6 +1187,9 @@ struct SmeltPyInstance<T> {
     order: fn(&T, SmeltPyOrder, &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>>,
     measure: fn(&T, SmeltPyMeasure) -> Option<Result<SmeltPyValue, Box<dyn ::std::error::Error>>>,
     // @smelt:end
+    // @smelt:if py_value_methods
+    methods: SmeltPyMethods<T>,
+    // @smelt:end
     // @smelt:if py_int_enum
     number: fn(&T) -> Option<SmeltPyInt>,
     // @smelt:end
@@ -1051,6 +1218,9 @@ impl<T: 'static> SmeltPyObject for SmeltPyInstance<T> {
     fn object_add(&self, other: &SmeltPyValue) -> Option<Result<SmeltPyValue, Box<dyn ::std::error::Error>>> { (self.add)(&self.value, other) }
     fn object_order(&self, order: SmeltPyOrder, other: &SmeltPyValue) -> Option<Result<bool, Box<dyn ::std::error::Error>>> { (self.order)(&self.value, order, other) }
     fn object_measure(&self, measure: SmeltPyMeasure) -> Option<Result<SmeltPyValue, Box<dyn ::std::error::Error>>> { (self.measure)(&self.value, measure) }
+    // @smelt:end
+    // @smelt:if py_value_methods
+    fn object_method(&self, call: &SmeltPyArguments<'_>) -> SmeltPyAnswer { (self.methods)(&self.value, call) }
     // @smelt:end
     // @smelt:if py_int_enum
     fn member_number(&self) -> Option<SmeltPyInt> { (self.number)(&self.value) }
@@ -1129,7 +1299,7 @@ impl SmeltPyTyped for SmeltUnknown {
         if matches!(self, Self::Python(_) | Self::Null | Self::Undefined | Self::Bool(_) | Self::Number(_) | Self::String(_)) {
             return smelt_py_value_from_erased(self);
         }
-        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance { value: self, name: "object", classes: &[], repr: |value| value.to_string(), text: |value| value.to_string(), same: |left, right| left.js_strict_eq(right), identity: |_| None, /*@if py_object_eq*/asks: |_, _| None, /*@end*//*@if py_object_hash*/hashed: |_| SmeltPyHashed::Identity, /*@end*//*@if py_typed_params*/fields: None, /*@end*//*@if py_value_ops*/add: |_, _| None, order: |_, _, _| None, measure: |_, _| None, /*@end*//*@if py_int_enum*/number: |_| None, /*@end*/js: Self::clone }))
+        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance { value: self, name: "object", classes: &[], repr: |value| value.to_string(), text: |value| value.to_string(), same: |left, right| left.js_strict_eq(right), identity: |_| None, /*@if py_object_eq*/asks: |_, _| None, /*@end*//*@if py_object_hash*/hashed: |_| SmeltPyHashed::Identity, /*@end*//*@if py_typed_params*/fields: None, /*@end*//*@if py_value_ops*/add: |_, _| None, order: |_, _, _| None, measure: |_, _| None, /*@end*//*@if py_value_methods*/methods: |_, _| Ok(None), /*@end*//*@if py_int_enum*/number: |_| None, /*@end*/js: Self::clone }))
     }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { Some(value.stored_as().unwrap_or_else(|| value.clone().into_js())) }
 }
@@ -1239,6 +1409,7 @@ mod py_value_tests {
             order: |_, _, _| None,
             measure: |_, _| None,
             number: |_| None,
+            methods: |_, _| Ok(None),
             js: |_| SmeltUnknown::Undefined,
         }));
         let back = carried(value.clone());
@@ -1267,6 +1438,7 @@ mod py_value_tests {
             order: |_, _, _| None,
             measure: |_, _| None,
             number: |_| None,
+            methods: |_, _| Ok(None),
             js: |_| SmeltUnknown::Undefined,
         }));
         let back = carried(value);

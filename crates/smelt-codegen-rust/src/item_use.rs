@@ -216,6 +216,7 @@ impl<'mir> ItemUse<'mir> {
             // One of its items.
             | Rvalue::ListRandomChoice { list }
             | Rvalue::PythonListRead { list, .. }
+            | Rvalue::PythonUnpack { items: list, .. }
             | Rvalue::PythonSequenceRead { sequence: list, .. }
             | Rvalue::PythonStepSlice { sequence: list, .. } => moves(list),
             // Whether an erased view left it with a value of another type.
@@ -336,6 +337,11 @@ impl<'mir> ItemUse<'mir> {
             // An operator of Python's, or a value at the type it was found to be.
             | Rvalue::PyValueCall { .. }
             | Rvalue::PyValueMeasured { .. }
+            | Rvalue::PyValueMethod { .. }
+            | Rvalue::PyValueContains { .. }
+            | Rvalue::PyValueIterate { .. }
+            | Rvalue::PyValueUnpack { .. }
+            | Rvalue::PyValueTuple { .. }
             | Rvalue::PyValueRead { .. } => Self::new(Answer::Asks),
 
             // Text, numbers, dates, the host: the value itself.

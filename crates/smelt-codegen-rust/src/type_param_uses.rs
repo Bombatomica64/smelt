@@ -966,6 +966,11 @@ fn type_argument_answers(used: &ItemUse<'_>, value: &Rvalue) -> bool {
             value,
             Rvalue::PyValueCall { .. }
                 | Rvalue::PyValueMeasured { .. }
+                | Rvalue::PyValueMethod { .. }
+                | Rvalue::PyValueContains { .. }
+                | Rvalue::PyValueIterate { .. }
+                | Rvalue::PyValueUnpack { .. }
+                | Rvalue::PyValueTuple { .. }
                 | Rvalue::PyValueRead { .. }
                 | Rvalue::PySorted { .. }
                 | Rvalue::PyExtremum { .. }

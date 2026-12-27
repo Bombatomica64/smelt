@@ -103,6 +103,12 @@ impl ModuleAnalysis {
 pub(crate) struct ModuleBuilder<'ctx> {
     /// Source file ID for spans created while lowering.
     file_id: FileId,
+    /// The text that was parsed, when it is not the source
+    /// (`distinct_classes.rs`).
+    changed_text: Option<crate::distinct_classes::ModuleText>,
+    /// The dataclass whose `__repr__` is being written: a field that holds the
+    /// class itself has that text.
+    repr_being_written: Option<Symbol>,
     /// Source path used for module metadata and diagnostics.
     path: String,
     /// Whether this module is the program entry (`__name__ == "__main__"`).
@@ -571,6 +577,8 @@ impl<'ctx> ModuleBuilder<'ctx> {
         Self {
             file_id,
             pytest_mode: test_support::is_pytest_file(&path),
+            changed_text: None,
+            repr_being_written: None,
             path,
             is_entry: false,
             ctx,
@@ -753,6 +761,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
                 _ => {}
             }
         }
+        self.alias_imported_classes(&import_statements(&parsed.body));
         // An annotation of a global may name an alias; pass 1 records each alias
         // again, where every class it names is known.
         for stmt in &module.body {
@@ -770,6 +779,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         }
         self.defer_bodies = BodyLowering::Eager;
         self.register_module_namespace(&hir_module);
+        self.queue_waiting_bodies(parsed);
         self.lower_deferred_bodies(&mut errors);
 
         // Pass 2 — lower the remaining module-level statements into the
@@ -819,6 +829,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         if !errors.is_empty() || !self.failed_definitions.is_empty() {
             return Err(errors);
         }
+        self.lower_waiting_bodies();
         hir_module.items.append(&mut self.pending_module_items);
 
         if self.module_awaits {
@@ -1067,6 +1078,8 @@ include!("lowering/named_tuple.rs");
 include!("lowering/member.rs");
 
 include!("lowering/item_methods.rs");
+// What a program does with a value of no static type.
+include!("lowering/any_operations.rs");
 // What may be evaluated before what.
 include!("lowering/evaluation_order.rs");
 // Type inference, built-in item, and interning helpers.

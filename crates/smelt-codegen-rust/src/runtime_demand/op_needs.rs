@@ -526,6 +526,13 @@ impl RuntimeDemand {
             Rvalue::PyValueCall { .. } | Rvalue::PyValueMeasured { .. } => {
                 self.add(Need::PyValueOps);
             }
+            Rvalue::PyValueMethod { .. } | Rvalue::PyValueContains { .. } => {
+                self.add(Need::PyValueMethods);
+            }
+            Rvalue::PyValueIterate { .. } => {
+                self.add(Need::PyValueMethods);
+                self.add(Need::IteratorResult);
+            }
             Rvalue::PySorted { .. } => {
                 self.add(Need::PyValueOps);
                 self.add(Need::PySort);
@@ -553,6 +560,13 @@ impl RuntimeDemand {
             Rvalue::MethodCheck { .. } => self.add(Need::MethodCheck),
             Rvalue::PythonListRead { .. } => {
                 self.add(Need::PythonListRead);
+            }
+            Rvalue::PyValueTuple { .. } => self.add(Need::PyValueOps),
+            Rvalue::PythonUnpack { .. } => self.add(Need::PythonUnpack),
+            Rvalue::PyValueUnpack { .. } => {
+                self.add(Need::PyValueMethods);
+                self.add(Need::PythonUnpack);
+                self.add(Need::IteratorResult);
             }
             Rvalue::PyExceptionNew { .. } => {
                 self.add(Need::PyException);

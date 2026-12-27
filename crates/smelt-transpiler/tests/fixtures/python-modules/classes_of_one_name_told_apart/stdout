@@ -1,0 +1,4 @@
+False True Order
+False False True shop order stock order
+shop RefusedError('no')
+stock RefusedError('no')

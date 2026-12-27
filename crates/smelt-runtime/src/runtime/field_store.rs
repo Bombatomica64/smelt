@@ -455,7 +455,11 @@ impl<V> SmeltLiveRead<V> {
 //~ `RefCell` ones after materializing; `origin`/`origin_mut` skip it and reach
 //~ nothing but the `origin` slot.
 pub struct SmeltStoreCell<K, V> {
-    cell: ::std::cell::RefCell<SmeltFieldStore<K, V>>,
+// @smelt:if py_wide
+    cell: SmeltPyCell<SmeltFieldStore<K, V>>,
+// @smelt:else
+//=     cell: ::std::cell::RefCell<SmeltFieldStore<K, V>>,
+// @smelt:end
     pending: ::std::cell::Cell<Option<SmeltPendingFill<K, V>>>,
 // @smelt:if live_views
     //~ The typed record this store is a live view of, if any (see `live_view.rs`).
@@ -472,10 +476,18 @@ pub struct SmeltStoreCell<K, V> {
 impl<K, V> SmeltStoreCell<K, V> {
     //~ A cell over an already-populated store.
     #[inline]
-    fn new(store: SmeltFieldStore<K, V>) -> Self { Self { cell: ::std::cell::RefCell::new(store), pending: ::std::cell::Cell::new(None)/*@if live_views*/, live: ::std::cell::RefCell::new(None)/*@end*//*@if record_views*/, seen: ::std::cell::OnceCell::new()/*@end*/ } }
+// @smelt:if py_wide
+    fn new(store: SmeltFieldStore<K, V>) -> Self { Self { cell: SmeltPyCell::new(store), pending: ::std::cell::Cell::new(None)/*@if live_views*/, live: ::std::cell::RefCell::new(None)/*@end*//*@if record_views*/, seen: ::std::cell::OnceCell::new()/*@end*/ } }
+// @smelt:else
+//=     fn new(store: SmeltFieldStore<K, V>) -> Self { Self { cell: ::std::cell::RefCell::new(store), pending: ::std::cell::Cell::new(None)/*@if live_views*/, live: ::std::cell::RefCell::new(None)/*@end*//*@if record_views*/, seen: ::std::cell::OnceCell::new()/*@end*/ } }
+// @smelt:end
     //~ A cell whose entries `build` produces on the first read or write.
     fn lazy(store: SmeltFieldStore<K, V>, build: Box<dyn FnOnce() -> Vec<(K, V)>>, insert: fn(&mut SmeltFieldStore<K, V>, Vec<(K, V)>)) -> Self {
-        Self { cell: ::std::cell::RefCell::new(store), pending: ::std::cell::Cell::new(Some(SmeltPendingFill { build, insert }))/*@if live_views*/, live: ::std::cell::RefCell::new(None)/*@end*//*@if record_views*/, seen: ::std::cell::OnceCell::new()/*@end*/ }
+// @smelt:if py_wide
+        Self { cell: SmeltPyCell::new(store), pending: ::std::cell::Cell::new(Some(SmeltPendingFill { build, insert }))/*@if live_views*/, live: ::std::cell::RefCell::new(None)/*@end*//*@if record_views*/, seen: ::std::cell::OnceCell::new()/*@end*/ }
+// @smelt:else
+//=         Self { cell: ::std::cell::RefCell::new(store), pending: ::std::cell::Cell::new(Some(SmeltPendingFill { build, insert }))/*@if live_views*/, live: ::std::cell::RefCell::new(None)/*@end*//*@if record_views*/, seen: ::std::cell::OnceCell::new()/*@end*/ }
+// @smelt:end
     }
     //~ Build the pending snapshot, if any, into the store.
     #[inline]
@@ -520,7 +532,7 @@ impl<K, V> SmeltStoreCell<K, V> {
     #[inline]
     fn sync(&self) {
 // @smelt:if record_views
-        if let Some(seen) = self.seen.get() { return seen.seen_refresh(&self.cell); }
+        if let Some(seen) = self.seen.get() { return seen.seen_refresh(&self.cell/*@if py_wide*/.store/*@end*/); }
 // @smelt:end
 // @smelt:if live_views
         if self.live.borrow().is_some() { self.sync_live(); }
@@ -637,7 +649,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     //~ Refresh the one entry `key`, which is about to be updated in place.
     fn sync_entry(&self, key: &K) where K: Clone {
 // @smelt:if record_views
-        if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { return seen.seen_refresh_at(name, &self.cell); }
+        if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { return seen.seen_refresh_at(name, &self.cell/*@if py_wide*/.store/*@end*/); }
 // @smelt:end
 // @smelt:if accessor_dicts
         if self.runs_getters() { return self.sync_at(key); }

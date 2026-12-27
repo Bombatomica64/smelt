@@ -30,6 +30,10 @@ impl ModuleBuilder<'_> {
                 })
             }
             Some(Type::Class { .. }) => self.py_collection_iteration_list(iter, iter_span, body).unwrap_or(iter),
+            Some(Type::PyValue) => {
+                let steps = self.stepped(iter, body);
+                self.generator_as_list(steps, body).unwrap_or(iter)
+            }
             _ => iter,
         }
     }
@@ -275,7 +279,7 @@ impl ModuleBuilder<'_> {
             });
             let case_block = body.push_block(case_span);
             for (name, name_span, captured) in &compiled.captures {
-                let read = Self::pattern_subject_read(captured, *name_span, body);
+                let read = self.pattern_subject_read(captured, *name_span, body);
                 self.bind_match_capture(name, read, captured.ty(), *name_span, body, (block, case_block));
             }
             let run_block = body.push_block(case_span);
@@ -343,13 +347,13 @@ impl ModuleBuilder<'_> {
             }
             RuffPattern::MatchClass(class_pattern) => self.compile_class_pattern(class_pattern, subject, body),
             RuffPattern::MatchValue(value) => {
-                let read = Self::pattern_subject_read(subject, span, body);
+                let read = self.pattern_subject_read(subject, span, body);
                 let expected = self.expression(&value.value, body)?;
                 let test = self.compare_pair(CmpOp::Eq, read, expected, span, body)?;
                 Ok(CompiledPattern { test: Some(test), captures: Vec::new() })
             }
             RuffPattern::MatchSingleton(singleton) => {
-                let read = Self::pattern_subject_read(subject, span, body);
+                let read = self.pattern_subject_read(subject, span, body);
                 let (literal, ty) = match singleton.value {
                     Singleton::None => (Literal::None, self.intern_type(Type::UNDEFINED)),
                     Singleton::True => (Literal::Bool(true), self.intern_type(Type::Bool)),
@@ -375,16 +379,21 @@ impl ModuleBuilder<'_> {
         let span = self.span(class_pattern.range);
         let class_name = match class_pattern.cls.as_ref() {
             Expr::Name(name) => name.id.as_str().to_owned(),
-            other => self.nested_class_path(other).ok_or_else(|| {
+            other => self.attribute_class(other).ok_or_else(|| {
                 SmeltError::unsupported(span, "a class pattern must name a class")
             })?,
         };
         let class_sym = match self.items.get(&class_name).map(|item| self.item_ref(*item)) {
             Some(Item::Class(class)) => class.name,
+            _ if self.is_builtin_exception(&class_name) => {
+                let class = self.exception_class_chain(&class_name).and_then(|chain| chain.into_iter().next()).unwrap_or_default();
+                self.intern_name(&class)
+            }
             _ => return Err(SmeltError::unsupported(span, format!("class pattern `{class_name}` does not name a class of the program"))),
         };
-        let read = Self::pattern_subject_read(subject, span, body);
-        let class_ty = self.leaf_type(Self::expr_ty(body, read), class_sym, span);
+        let read = self.pattern_subject_read(subject, span, body);
+        let subject_ty = Self::expr_ty(body, read);
+        let class_ty = if self.items.contains_key(&class_name) { self.leaf_type(subject_ty, class_sym, span) } else { self.py_exception_type() };
         let mut tests = Vec::new();
         match self.instance_test(read, &[PyInstanceTarget::Class(class_sym)], span, body)? {
             InstanceTest::Always => {}
@@ -449,7 +458,7 @@ impl ModuleBuilder<'_> {
         };
         let bool_ty = self.intern_type(Type::Bool);
         let none_ty = self.intern_type(Type::UNDEFINED);
-        let read = Self::pattern_subject_read(subject, span, body);
+        let read = self.pattern_subject_read(subject, span, body);
         let none = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span });
         let test = body.push_expr(HirExpr { kind: ExprKind::BinOp { op: BinOp::NotEq, lhs: read, rhs: none }, ty: bool_ty, span });
         subject.steps.push(SubjectStep::Cast(present));
@@ -490,12 +499,12 @@ impl ModuleBuilder<'_> {
     }
 
     /// Build a read of `subject`: its local, then each cast and attribute.
-    fn pattern_subject_read(subject: &PatternSubject, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+    fn pattern_subject_read(&self, subject: &PatternSubject, span: Span, body: &mut Body) -> smelt_hir::ExprId {
         let mut read = body.push_expr(HirExpr { kind: ExprKind::Local(subject.local), ty: subject.local_ty, span });
         for step in &subject.steps {
             read = match *step {
                 SubjectStep::Cast(target) => {
-                    body.push_expr(HirExpr { kind: ExprKind::UnknownCast { value: read, target }, ty: target, span })
+                    self.read_as_class(read, target, span, body)
                 }
                 SubjectStep::DynamicRead(target) => {
                     body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value: read, target, can_fail: true }, ty: target, span })

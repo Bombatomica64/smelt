@@ -477,11 +477,6 @@ impl ProgramClasses {
         self.modules.borrow().iter().position(|written| written.is_left && written.classes.iter().any(|own| own == class))
     }
 
-    /// Whether a module lowered so far writes a method `name`.
-    fn writes_method(&self, name: &str) -> bool {
-        self.modules.borrow().iter().any(|written| written.methods.contains(name))
-    }
-
     /// Whether a module lowered so far has overloads.
     fn has_overloads(&self) -> bool {
         self.modules.borrow().iter().any(|written| !written.names.overloads.is_empty())
@@ -489,7 +484,7 @@ impl ProgramClasses {
 
     /// The error of each function and method of the program that does not lower
     /// on its own and that nothing calls, or that something calls without
-    /// saying the types.
+    /// saying the types, and of each that waited for another module.
     #[must_use]
     pub fn uncalled_definitions(&self) -> Vec<SmeltError> {
         let modules = self.modules.borrow();
@@ -497,6 +492,11 @@ impl ProgramClasses {
             let is_called = |name: &str| names.function_instances.keys().any(|(function, _)| is_instance_of(function, name)) && !names.uncopied_calls.iter().any(|(_, callee)| callee == name);
             names.lowered_per_call.iter().filter(move |(name, _)| !is_called(name)).map(|(_, error)| error.clone())
         });
-        unused.collect()
+        unused.chain(self.waiting_errors.borrow().iter().cloned()).collect()
+    }
+
+    /// Whether `module` is one of the program that is not lowered yet.
+    fn is_unlowered(&self, module: &str) -> bool {
+        self.module_names.values().any(|name| name == module) && self.slot_of_module(module).is_none()
     }
 }

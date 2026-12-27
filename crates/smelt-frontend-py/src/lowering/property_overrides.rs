@@ -35,6 +35,12 @@ impl ProgramClasses {
         })
     }
 
+    /// Whether a class of the program writes a method `name`, in whatever module
+    /// it is.
+    fn writes_method(&self, name: &str) -> bool {
+        self.sketches.values().any(|sketch| sketch.has_function(name))
+    }
+
     /// Whether a class of the program has a property `name`.
     fn writes_property(&self, name: &str) -> bool {
         self.sketches.values().any(|sketch| sketch.functions.iter().any(|function| function.name.as_str() == name && is_property_accessor(function, false)))

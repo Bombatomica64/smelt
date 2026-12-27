@@ -130,8 +130,9 @@ fn smelt_py_operate(op: SmeltPyArithmetic, left: &SmeltPyValue, right: &SmeltPyV
             if let (Some(left), Some(right)) = (smelt_py_counts(left), smelt_py_counts(right)) { return Ok(left.minus(&right).into_py_value()); }
             // @smelt:end
             // @smelt:if prim_set
-            if let (Some(SmeltPyParts::Set(members)), Some(SmeltPyParts::Set(taken))) = (left.parts(), right.parts()) {
-                return Ok(members.into_iter().filter(|member| !taken.contains(member)).collect::<SmeltPrimSet<SmeltPyValue>>().into_py_value());
+            let (minuend, subtrahend) = (left.parts(), right.parts());
+            if let (Some(members), Some(taken)) = (minuend.as_ref().and_then(SmeltPyParts::members), subtrahend.as_ref().and_then(SmeltPyParts::members)) {
+                return Ok(members.iter().filter(|member| !taken.contains(member)).cloned().collect::<SmeltPrimSet<SmeltPyValue>>().into_py_value());
             }
             // @smelt:end
         }
@@ -166,11 +167,7 @@ fn smelt_py_iterated(value: &SmeltPyValue) -> Result<Vec<SmeltPyValue>, Box<dyn 
     if let SmeltPyValue::Str(text) = value {
         return Ok(text.chars().map(|character| SmeltPyValue::Str(character.to_string())).collect());
     }
-    match value.parts() {
-        Some(SmeltPyParts::List(items) | SmeltPyParts::Tuple(items) | SmeltPyParts::Set(items) /*@if py_collections*/| SmeltPyParts::Deque(items, _)/*@end*/) => Ok(items),
-        Some(SmeltPyParts::Dict(entries)) => Ok(entries.into_iter().map(|(key, _)| key).collect()),
-        None => Err(smelt_py_type_error(&format!("'{}' object is not iterable", value.type_name()))),
-    }
+    value.parts().map_or_else(|| Err(smelt_py_type_error(&format!("'{}' object is not iterable", smelt_py_operand_name(value)))), |parts| Ok(parts.into_items()))
 }
 
 /// How often `sequence *= count` repeats it; `None` for a count that is no
@@ -285,6 +282,12 @@ fn smelt_py_tuple_value(items: Vec<SmeltPyValue>) -> SmeltPyValue {
         shown: None,
         identity: |_| None,
         change: None,
+        // @smelt:if py_value_methods
+        methods: None,
+        // @smelt:if py_wide
+        wide: None,
+        // @smelt:end
+        // @smelt:end
     })
 }
 
@@ -315,19 +318,20 @@ fn smelt_py_order(order: SmeltPyOrder, left: &SmeltPyValue, right: &SmeltPyValue
     if let (SmeltPyValue::Str(left), SmeltPyValue::Str(right)) = (left, right) {
         return Ok(order.holds(Some(left.cmp(right))));
     }
-    match (left.parts(), right.parts()) {
+    let (left_parts, right_parts) = (left.parts(), right.parts());
+    if let (Some(left), Some(right)) = (left_parts.as_ref().and_then(SmeltPyParts::members), right_parts.as_ref().and_then(SmeltPyParts::members)) {
+        //~ A set is ordered by inclusion.
+        let (small, large) = if matches!(order, SmeltPyOrder::Lt | SmeltPyOrder::Lte) { (left, right) } else { (right, left) };
+        let strict = matches!(order, SmeltPyOrder::Lt | SmeltPyOrder::Gt);
+        return Ok(small.iter().all(|member| large.contains(member)) && (!strict || small.len() < large.len()));
+    }
+    match (left_parts, right_parts) {
         (Some(SmeltPyParts::List(left)), Some(SmeltPyParts::List(right))) | (Some(SmeltPyParts::Tuple(left)), Some(SmeltPyParts::Tuple(right))) => {
             //~ The first items that differ decide; a prefix is the smaller.
             return match left.iter().zip(&right).find(|(left, right)| left != right) {
                 Some((left, right)) => smelt_py_order(order, left, right),
                 None => Ok(order.holds(Some(left.len().cmp(&right.len())))),
             };
-        }
-        (Some(SmeltPyParts::Set(left)), Some(SmeltPyParts::Set(right))) => {
-            //~ A set is ordered by inclusion.
-            let (small, large) = if matches!(order, SmeltPyOrder::Lt | SmeltPyOrder::Lte) { (&left, &right) } else { (&right, &left) };
-            let strict = matches!(order, SmeltPyOrder::Lt | SmeltPyOrder::Gt);
-            return Ok(small.iter().all(|member| large.contains(member)) && (!strict || small.len() < large.len()));
         }
         _ => {}
     }
@@ -370,11 +374,11 @@ fn smelt_py_len(value: &SmeltPyValue) -> Result<SmeltPyInt, Box<dyn ::std::error
     if let SmeltPyValue::Str(text) = value {
         return Ok(SmeltPyInt::from(text.chars().count()));
     }
-    match value.parts() {
-        Some(SmeltPyParts::List(items) | SmeltPyParts::Tuple(items) | SmeltPyParts::Set(items)) => return Ok(SmeltPyInt::from(items.len())),
-        Some(SmeltPyParts::Dict(entries)) => return Ok(SmeltPyInt::from(entries.len())),
-        _ => {}
-    }
+    // @smelt:if py_value_methods
+    //~ A container counts its items without a copy of them.
+    if let SmeltPyValue::Object(object) = value && let Some(count) = object.object_method(&SmeltPyArguments::bare(value, "__len__"))? { return smelt_py_value_read(&count); }
+    // @smelt:end
+    if let Some(parts) = value.parts() { return Ok(SmeltPyInt::from(parts.len())); }
     match value {
         SmeltPyValue::Object(object) => object.object_measure(SmeltPyMeasure::Len),
         _ => None,

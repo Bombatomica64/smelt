@@ -21,6 +21,15 @@ impl FunctionEmitter<'_> {
         declared_dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let dest_ty = self.mir.types.stored(declared_dest_ty);
+        if let Some(read) = self.dynamic_read_expr(value, dest_ty)? {
+            return Ok(read);
+        }
+        let typed = self.typed_rvalue_expr(value, dest_ty)?;
+        self.answer_strayed(value, typed, dest_ty)
+    }
+
+    /// [`Self::rvalue_expr_for_dest`] for lists that hold their own type.
+    fn typed_rvalue_expr(&self, value: &Rvalue, dest_ty: TypeId) -> Result<RustExpr, EmitError> {
         let mut text = self.rvalue_expr_for_dest_inner(value, dest_ty)?;
         if rvalue_answers_host_text(value) {
             text = self.host_text_at_type(text, dest_ty);
@@ -327,6 +336,18 @@ impl FunctionEmitter<'_> {
                 value: tested,
                 targets,
             } => self.python_value_instance(tested, targets),
+            Rvalue::PyValueTuple { items } => Ok(RustExpr::chain(format!(
+                "smelt_py_tuple_value({})",
+                self.operand_borrow_expr(items)?
+                    .postfix(".to_vec()")
+                    .tight()
+            ))),
+            // `repr(n)` of an `int` is `str(n)`, its decimal digits.
+            Rvalue::PyRepr { value: number }
+                if self.mir.types.get(self.operand_ty(number)?) == Some(&Type::PyInt) =>
+            {
+                self.primitive_cast_expr(smelt_hir::PrimitiveCastOp::ToString, number, dest_ty)
+            }
             Rvalue::PyRepr { value: text_of } => self.py_text_expr(text_of, true),
             Rvalue::PyJsonDumps {
                 value: json_value,
@@ -397,6 +418,10 @@ impl FunctionEmitter<'_> {
             | Rvalue::PyValueRead { .. }
             | Rvalue::PyValueCall { .. }
             | Rvalue::PyValueMeasured { .. }
+            | Rvalue::PyValueMethod { .. }
+            | Rvalue::PyValueContains { .. }
+            | Rvalue::PyValueIterate { .. }
+            | Rvalue::PyValueUnpack { .. }
             | Rvalue::PySorted { .. }
             | Rvalue::PyExtremum { .. }
             | Rvalue::BindingCheck { .. }
@@ -420,6 +445,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::GeneratorDelegate { .. }
             | Rvalue::ListRemove { .. }
             | Rvalue::PythonListRead { .. }
+            | Rvalue::PythonUnpack { .. }
             | Rvalue::RegExpCompile { .. }
             | Rvalue::DataViewAccess { .. }
             | Rvalue::BigIntCall { .. }

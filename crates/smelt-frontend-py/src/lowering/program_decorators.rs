@@ -303,7 +303,7 @@ fn imported_names(stmt: &Stmt, within: &str, is_package: bool) -> Vec<(String, O
 
 /// The module that `written`, after `level` dots, names in the module `within`.
 /// One dot is the module's own package, each further one the package around it.
-fn relative_module(within: &str, is_package: bool, written: &str, level: u32) -> String {
+pub(crate) fn relative_module(within: &str, is_package: bool, written: &str, level: u32) -> String {
     let above = usize::try_from(level).unwrap_or(usize::MAX).saturating_sub(usize::from(is_package));
     let kept = within.split('.').count().saturating_sub(above);
     let named = within.split('.').take(kept).chain(Some(written)).filter(|part| !part.is_empty());

@@ -213,8 +213,8 @@ impl ModuleBuilder<'_> {
     /// stored left to right, as Python assigns: into the existing local, the
     /// module variable, the attribute or the subscript it names, or a fresh
     /// local for a name not bound yet. A nested target unpacks its element
-    /// the same way. The value must be a tuple (its elements' static types are
-    /// known one by one).
+    /// the same way. The items of anything but a tuple are counted when the
+    /// program runs ([`Self::unpacked_items`]).
     fn destructuring_assign(
         &mut self,
         target: &Expr,
@@ -230,10 +230,8 @@ impl ModuleBuilder<'_> {
             _ => return Err(SmeltError::unsupported(span, "internal error: expected a tuple or list target")),
         };
         let Some(Type::Tuple(items)) = self.ctx.krate.types.get(value_ty).cloned() else {
-            return Err(SmeltError::unsupported(
-                span,
-                "an unpacking assignment to existing names, attributes or items needs a tuple value",
-            ));
+            let taken = self.unpacked_items(value, elements.len(), body)?;
+            return self.destructuring_assign(target, taken, body, block);
         };
         if items.len() != elements.len() {
             return Err(SmeltError::unsupported(
@@ -251,6 +249,108 @@ impl ModuleBuilder<'_> {
             self.store_unpacked(element, item, body, block)?;
         }
         Ok(())
+    }
+
+    /// The `count` items of the iterable `value`, as a tuple. Any other number
+    /// of them is a `ValueError`.
+    fn unpacked_items(&mut self, value: smelt_hir::ExprId, count: usize, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = Self::expr_span(body, value);
+        let value_ty = Self::expr_ty(body, value);
+        if self.is_python_value(value_ty) {
+            let ty = self.intern_type(Type::Tuple(vec![value_ty; count]));
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::PyValueUnpack { value, count }, ty, span }));
+        }
+        // Python says how many items a `list` or a `dict` has too many.
+        let counted = matches!(self.ctx.krate.types.get(value_ty), Some(Type::List(_) | Type::Dict(..)));
+        let is_generator = matches!(self.ctx.krate.types.get(value_ty), Some(Type::Generator { is_async: false, .. }));
+        let items = if is_generator { value } else { self.iterable_as_list(value, body) };
+        let Some(&(Type::List(item) | Type::Generator { yield_ty: item, .. })) = self.ctx.krate.types.get(Self::expr_ty(body, items)) else {
+            return Err(SmeltError::unsupported(span, "only an iterable can be unpacked"));
+        };
+        let ty = self.intern_type(Type::Tuple(vec![item; count]));
+        Ok(body.push_expr(HirExpr { kind: ExprKind::PythonUnpack { items, count, counted }, ty, span }))
+    }
+
+    /// Whether a pattern takes a value of type `ty` apart into `target`: a
+    /// tuple at every level. The items of other iterables are counted first.
+    fn unpacks_by_pattern(&self, target: &Expr, ty: TypeId) -> bool {
+        let (Expr::Tuple(ruff_python_ast::ExprTuple { elts, .. }) | Expr::List(ruff_python_ast::ExprList { elts, .. })) = target else {
+            return true;
+        };
+        matches!(self.ctx.krate.types.get(ty), Some(Type::Tuple(items))
+            if items.len() != elts.len() || elts.iter().zip(items).all(|(element, item)| self.unpacks_by_pattern(element, *item)))
+    }
+
+    /// `value` as the tuple, nested as `target` is, that a pattern takes apart.
+    fn unpacked_as(&mut self, target: &Expr, value: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let (Expr::Tuple(ruff_python_ast::ExprTuple { elts, .. }) | Expr::List(ruff_python_ast::ExprList { elts, .. })) = target else {
+            return Ok(value);
+        };
+        if self.unpacks_by_pattern(target, Self::expr_ty(body, value)) {
+            return Ok(value);
+        }
+        let span = Self::expr_span(body, value);
+        let is_tuple = matches!(self.ctx.krate.types.get(Self::expr_ty(body, value)), Some(Type::Tuple(_)));
+        let taken = if is_tuple { value } else { self.unpacked_items(value, elts.len(), body)? };
+        let ty = Self::expr_ty(body, taken);
+        let Some(Type::Tuple(items)) = self.ctx.krate.types.get(ty).cloned() else {
+            return Ok(taken);
+        };
+        let block = body.push_block(span);
+        let held = self.bind_temporary(taken, span, body, block);
+        let mut parts = Vec::with_capacity(items.len());
+        for (index, (element, item_ty)) in elts.iter().zip(items).enumerate() {
+            let tuple = body.push_expr(HirExpr { kind: ExprKind::Local(held), ty, span });
+            let item = body.push_expr(HirExpr { kind: ExprKind::TupleIndex { tuple, index }, ty: item_ty, span });
+            parts.push(self.unpacked_as(element, item, body)?);
+        }
+        let part_types = parts.iter().map(|part| Self::expr_ty(body, *part)).collect();
+        let made = self.intern_type(Type::Tuple(part_types));
+        let tuple = body.push_expr(HirExpr { kind: ExprKind::TupleLit(parts), ty: made, span });
+        Self::block_result(Some(block), tuple, body)
+    }
+
+    /// The pattern for the items of a loop, each of type `item`, and what
+    /// `target` takes of one where a pattern does not take it apart.
+    fn taken_target(&mut self, target: &Expr, item: TypeId, body: &mut Body) -> Result<(smelt_hir::PatternId, Option<(smelt_hir::PatternId, smelt_hir::ExprId)>), SmeltError> {
+        if self.unpacks_by_pattern(target, item) {
+            return Ok((self.binding_pattern_from_target(target, body, Some(item))?, None));
+        }
+        let span = self.span(target.range());
+        let held = body.push_local(self.synthetic_local("__smelt_item", item, false, span));
+        let whole = body.push_pattern(HirPattern::Binding(held));
+        let read = body.push_expr(HirExpr { kind: ExprKind::Local(held), ty: item, span });
+        let items = self.unpacked_as(target, read, body)?;
+        let taken = self.binding_pattern_from_target(target, body, Some(Self::expr_ty(body, items)))?;
+        Ok((whole, Some((taken, items))))
+    }
+
+    /// `for_stmt` with a plain name as its target, assigned to the written one
+    /// at the start of the body. `None` when the loop itself stores items of
+    /// type `item` in the target.
+    fn with_assigned_target(&self, for_stmt: &StmtFor, item: TypeId) -> Result<Option<StmtFor>, SmeltError> {
+        if Self::binds_names(&for_stmt.target) && self.unpacks_by_pattern(&for_stmt.target, item) {
+            return Ok(None);
+        }
+        let range = for_stmt.target.range();
+        let name = format!("__smelt_item_{}", range.start().to_u32());
+        let mut assign = self.synthesized_stmt(&format!("__smelt_target = {name}"), range)?;
+        if let Stmt::Assign(statement) = &mut assign {
+            statement.targets = vec![Expr::clone(&for_stmt.target)];
+        }
+        let mut plain = for_stmt.clone();
+        *plain.target = name_expr(&name, range);
+        plain.body.insert(0, assign);
+        Ok(Some(plain))
+    }
+
+    /// Whether `target` is a name or, at every level, a tuple of names.
+    fn binds_names(target: &Expr) -> bool {
+        match target {
+            Expr::Tuple(tuple) => tuple.elts.iter().all(Self::binds_names),
+            Expr::List(list) => list.elts.iter().all(Self::binds_names),
+            _ => target.is_name_expr(),
+        }
     }
 
     /// Store the unpacked `item` into one element target of

@@ -1640,11 +1640,7 @@ impl FunctionEmitter<'_> {
         index: &Operand,
         unwritten: bool,
     ) -> Result<RustExpr, EmitError> {
-        let accessor = if unwritten {
-            slot_accessor(op, set)
-        } else {
-            collection_accessor(op, set)
-        };
+        let accessor = accessor_of(op, set, unwritten);
         let collection_text = self.operand_borrow_expr(collection)?;
         let index_text = self.operand_expr(index)?;
         Ok(RustExpr::chain(format!(
@@ -2361,6 +2357,20 @@ fn collection_accessor(op: smelt_hir::DictProjectionOp, set: bool) -> &'static s
         (true, _) => "smelt_member_at",
         (false, smelt_hir::DictProjectionOp::Values) => "smelt_value_at",
         (false, _) => "smelt_key_at",
+    }
+}
+
+/// The runtime method that reads the part `op` of an entry where a walk is; of
+/// one `unwritten` while it runs, by slot.
+pub(super) fn accessor_of(
+    op: smelt_hir::DictProjectionOp,
+    set: bool,
+    unwritten: bool,
+) -> &'static str {
+    if unwritten {
+        slot_accessor(op, set)
+    } else {
+        collection_accessor(op, set)
     }
 }
 
