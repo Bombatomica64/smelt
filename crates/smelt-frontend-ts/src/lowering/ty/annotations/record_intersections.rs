@@ -210,8 +210,13 @@ impl ModuleBuilder<'_> {
     /// The name of the intersection of `records` made of theirs, and the type
     /// parameters they mention.
     fn record_named_by_members(&self, records: &[TypeId]) -> RecursiveRecord {
+        // As the records are spelled: a `TypeId` counts the types lowered before,
+        // so an edit elsewhere would rename the struct.
         let mut hasher = DefaultHasher::new();
-        ("&", records).hash(&mut hasher);
+        "&".hash(&mut hasher);
+        for record in records {
+            self.hash_spelling(*record, &mut hasher);
+        }
         RecursiveRecord {
             name: SynthesizedName::new(format!("SmeltRecord{:016x}", hasher.finish())),
             params: self
@@ -222,6 +227,31 @@ impl ModuleBuilder<'_> {
                         .map(str::to_owned)
                 })
                 .collect(),
+        }
+    }
+
+    /// Add `ty` to `hasher` without any id: what each of its types says of
+    /// itself, a name as its text, then the types it is made of. Two types
+    /// differ here whenever they are two (`Box<null>` and `Box<undefined>`, which
+    /// the text of a type does not tell apart).
+    fn hash_spelling(&self, ty: TypeId, hasher: &mut DefaultHasher) {
+        let types = &self.ctx.krate.types;
+        let Some(shape) = types.get(ty) else {
+            return;
+        };
+        match shape {
+            Type::Class { name, .. } | Type::TypeParam { name } => {
+                std::mem::discriminant(shape).hash(hasher);
+                self.ctx.krate.symbols.get(*name).hash(hasher);
+            }
+            other => other
+                .try_map_children(&mut |_| Some(TypeId(0)))
+                .hash(hasher),
+        }
+        let children = shape.children();
+        children.clone().count().hash(hasher);
+        for child in children {
+            self.hash_spelling(child, hasher);
         }
     }
 
