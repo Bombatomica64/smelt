@@ -321,6 +321,9 @@ pub struct RecordReadFacts {
     /// captures a local under a new id with the same declaration span, so the
     /// span is what identifies the binding everywhere.
     pub absent_locals: HashSet<SourceSpan>,
+    /// The union types with an option for an absent value the program does not
+    /// name (`TsTypeTable::unchecked_absences`).
+    pub unchecked_unions: HashSet<TypeId>,
     /// The values a type assertion (`x!`, `x as T`) types as present although
     /// `x` may be absent. An assertion does nothing at run time.
     pub asserted_present: HashSet<SourceSpan>,
@@ -614,6 +617,9 @@ pub struct HirCtx {
     /// What each interface declaration asks of a value, recorded before any
     /// interface lowers: a module of an import cycle may need it first.
     pub declared_interfaces: HashMap<smelt_hir::Symbol, DeclaredInterface>,
+    /// Whether the classes a subclass of `Map` or `Set` extends are lowered
+    /// (`lowering::container_classes`).
+    pub(crate) container_classes_declared: bool,
     /// What a method's `this is T` or `asserts this is T` proves of its receiver:
     /// `T`, by class, method and whether it asserts.
     pub receiver_predicates: HashMap<(smelt_hir::Symbol, smelt_hir::Symbol, bool), TypeId>,
@@ -945,6 +951,7 @@ impl HirCtx {
             class_bases: HashMap::new(),
             declared_class_members: HashMap::new(),
             declared_interfaces: HashMap::new(),
+            container_classes_declared: false,
             receiver_predicates: HashMap::new(),
             this_members: HashMap::new(),
             derived_records: HashMap::new(),

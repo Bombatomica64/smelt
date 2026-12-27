@@ -227,6 +227,25 @@ impl PyCollectionMethod {
         )
     }
 
+    /// Whether the method compares values the container holds: it finds an item,
+    /// or tells whether two containers are equal. A mapping finds a key.
+    #[must_use]
+    pub const fn compares_values(self) -> bool {
+        matches!(
+            self,
+            Self::Contains | Self::Count | Self::Index | Self::Remove | Self::Equals
+        )
+    }
+
+    /// Whether the call raises a `KeyError` that names its first argument.
+    #[must_use]
+    pub const fn names_missing_key(self) -> bool {
+        matches!(
+            self,
+            Self::MappingDelete | Self::MappingPop | Self::GetItem | Self::MoveToEnd
+        )
+    }
+
     /// Whether the call passes its first argument by reference (a key or
     /// item the method only reads, or another container).
     #[must_use]

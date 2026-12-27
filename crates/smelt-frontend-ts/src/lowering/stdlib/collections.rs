@@ -61,6 +61,7 @@ impl ModuleBuilder<'_> {
             Some(receiver) => receiver,
             None => self.expression(&member.object, body)?,
         };
+        let receiver = self.narrowed_receiver(receiver, body);
         let receiver_ty = self.type_param_constraint_or_self(Self::expr_ty(body, receiver));
         // A `recv?.method(args)` call whose receiver is `T | undefined` for a
         // modeled receiver `T` (Map/Set) desugars to the same modeled operation

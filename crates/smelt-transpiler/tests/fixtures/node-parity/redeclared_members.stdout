@@ -1,0 +1,52 @@
+bone 4 string:bone BONE
+rib RIB rib
+fat string:fat
+fatty
+4 milk string:milk
+4
+4
+4 number:4
+1 true 4
+false undefined
+m 5
+5 true
+dot1 4 dot1 undefined 4
+6 12 dot810 nonep2 2
+dot10 11 5
+undefined p1 undefined
+5
+dot11 12
+12 4.0 4
+8 14
+10
+11
+22 22
+C c c
+9 9
+Z {"k":"z"} [ 'k' ]
+4 4
+fish {}
+fish
+4 4
+undefined false
+fish {"food":"fish"}
+1 Tom { food: 'x' }
+4 fish
+b112
+b6310 [ 8, 3, 4 ] { deep: { n: 6 } } 30.0
+t 40 [ 9, 2 ] 2 b40210
+pq [ 1, 7 ] true b
+9
+2
+2
+[ 9, 2, 1 ]
+Err 3 m Err: m
+why why
+2 3 2 0
+8 null
+1 1 two
+3 3 3
+1
+true
+1 3
+two

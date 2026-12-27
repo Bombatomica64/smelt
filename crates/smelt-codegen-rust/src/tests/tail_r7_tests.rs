@@ -13,7 +13,7 @@ use super::*;
 #[test]
 fn returned_closure_param_follows_dropped_optional_target_type() {
     // The declared return type's parameter is optional over a type parameter
-    // (`Option<SmeltUnknown>` once erased), while the returned closure declares
+    // (`Option<SmeltUnknown>` once erased, which the text of a list of it makes it), while the returned closure declares
     // its own parameter as bare `unknown` (`SmeltUnknown`). The emitted closure
     // signature must adopt the `Option<SmeltUnknown>` contextual type so the
     // `Rc<{closure}>` coerces to the target `dyn Fn`.
@@ -24,6 +24,7 @@ function id2<T>(x: T): T {
 }
 export function make<V>(source: V): (target?: V) => boolean {
   source = id2(source);
+  console.log([source].join());
   return function (target?: unknown) {
     return target === source;
   };

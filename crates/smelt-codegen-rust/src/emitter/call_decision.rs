@@ -6,7 +6,7 @@
 //! and the attribution (`super::call_attribution`). Each used to work it out
 //! again, which is only right while every one of them asks the same question of
 //! the same state. [`super::plan::RepresentationPlan`] now holds one
-//! [`CallDecision`] per call, made after the last generic trial, and all of
+//! [`CallDecision`] per call, made after the generics are decided, and all of
 //! them read it.
 //!
 //! # What identifies a call
@@ -18,8 +18,8 @@
 //!
 //! # Before the plan
 //!
-//! While the trials run, which callees are generic is still open, so a trial
-//! render decides each part when it asks for it and nothing is kept.
+//! While the generics are decided, which callees are generic is still open, so
+//! each part is decided when it is asked for and nothing is kept.
 //!
 //! # Which type arguments
 //!
@@ -64,8 +64,8 @@ struct CallerScope {
     type_params: Vec<Symbol>,
     /// What an inherited copy replaces its base's type parameters with, sorted.
     inherited: Vec<(Symbol, TypeId)>,
-    /// Whether the caller is a free function or a closure, which a mismatch
-    /// between two renderings of one type can demote
+    /// Whether the caller is a free function or a closure, where two
+    /// renderings of one type can differ
     /// (`FunctionEmitter::argument_renders_alike_across_call`).
     demotable: bool,
 }
@@ -107,14 +107,18 @@ pub(crate) struct CallDecision {
 pub(crate) type CallDecisions = HashMap<CallKey, CallDecision>;
 
 /// Every call that passes erased values for its callee's type parameters, as
-/// the callee and the argument types.
+/// the callee, the type parameters the caller's Rust spells and the argument
+/// types.
 pub(crate) fn erased_calls(
     decisions: &CallDecisions,
-) -> impl Iterator<Item = (FuncId, impl Iterator<Item = TypeId>)> {
+) -> impl Iterator<Item = (FuncId, &[Symbol], impl Iterator<Item = TypeId>)> {
     decisions
         .iter()
         .filter(|(_, decision)| matches!(decision.monomorphization, Ok(None)))
-        .map(|(key, _)| (key.callee, key.args.iter().map(|(ty, _)| *ty)))
+        .map(|(key, _)| {
+            let args = key.args.iter().map(|(ty, _)| *ty);
+            (key.callee, key.scope.type_params.as_slice(), args)
+        })
 }
 
 /// Whether two decisions of one program erase the same calls.
@@ -247,6 +251,15 @@ impl FunctionEmitter<'_> {
         call: StaticCall<'_>,
         dest_ty: TypeId,
     ) -> Result<TypeId, EmitError> {
+        // Which method a copied body enters follows from the receiver, which the
+        // plan's key does not hold.
+        if let Some(answered) = self.copied_call_answer(call.function, call.args)? {
+            return if call.function.is_async && !call.function.is_generator {
+                self.type_id(Type::Future(answered))
+            } else {
+                Ok(answered)
+            };
+        }
         let result = match self.planned_call(call)? {
             Some(decision) => decision.result.clone(),
             None => self

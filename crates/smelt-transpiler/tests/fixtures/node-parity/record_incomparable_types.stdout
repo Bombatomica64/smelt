@@ -1,0 +1,8 @@
+{"a":"1","n":1,"b":true}
+t 2 t false 1 [ 'x', 'y' ] z
+2 false [ 'x', 'y' ] t a,n,b,l,t,z 6 true
+{"a":"1","n":2,"b":false,"l":["x","y"],"t":"t","z":"z"} {"a":"1","n":2,"b":false,"l":["x","y"],"t":"t","z":"z"} {"a":"1","n":2,"b":false,"l":["x","y"],"t":"t","z":"z"} {"a":"1","n":2,"b":false,"l":["x","y"],"t":"t","z":"z"} {"a":"1","n":2,"b":false,"l":["x","y"],"t":"t","z":"z"}
+{ a: '1', n: 2, b: false, l: [ 'x', 'y' ], t: 't', z: 'z' } { a: '1', n: 2, b: false, l: [ 'x', 'y' ], t: 't', z: 'z' }
+false false a,b,t,z
+5 true {"a":"1","n":5,"b":true} {"a":"1","n":5,"b":true}
+true null undefined {"a":"1","n":5,"b":true,"nil":null}

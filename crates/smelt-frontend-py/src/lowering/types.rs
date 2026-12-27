@@ -65,6 +65,9 @@ impl ModuleBuilder<'_> {
                     // (equal-or-narrower) description of it. Follow `ty`.
                     Some(inferred_ty)
                         if inferred_ty != declared
+                            // A body without a `return` of a value, where the
+                            // annotation takes no `None`, never ends.
+                            && !matches!(self.ctx.krate.types.get(inferred_ty), Some(Type::None(_)))
                             && owner == ReturnOwner::Function
                             && !self.contains_mutable_container(declared)
                             && !self.contains_mutable_container(inferred_ty)
@@ -211,12 +214,23 @@ impl ModuleBuilder<'_> {
     /// and is dropped, so the source annotation (or the explicit-annotation
     /// requirement) decides instead of a guess.
     fn resolved_spelling_to_hir(&mut self, spelling: &str) -> Option<TypeId> {
-        let parsed = ruff_python_parser::parse_expression(spelling).ok()?;
+        let written = with_parameter_lists_written(spelling);
+        let parsed = ruff_python_parser::parse_expression(written.as_deref().unwrap_or(spelling)).ok()?;
         let expr = parsed.syntax().body.as_ref();
         if self.mentions_nested_class_short_name(expr) || self.mentions_builtin_iterator_class(expr) {
             return None;
         }
-        self.annotation_to_hir(expr).ok()
+        let mut spelled = expr.clone();
+        if !self.tuple_classes.is_empty() {
+            let grouping = TupleClasses { classes: &self.tuple_classes, aliases: &self.tuple_aliases, param: None };
+            ruff_python_ast::visitor::transformer::Transformer::visit_expr(&grouping, &mut spelled);
+        }
+        if !self.spec_classes.is_empty() {
+            let classes = self.spec_classes.keys().cloned().collect();
+            let packing = SpecClasses { classes: &classes, spec: None, packed: HashSet::new() };
+            ruff_python_ast::visitor::transformer::Transformer::visit_expr(&packing, &mut spelled);
+        }
+        self.annotation_to_hir(&spelled).ok()
     }
 
     /// Whether a `ty` type spelling names one of the builtin iterator classes
@@ -285,6 +299,9 @@ impl ModuleBuilder<'_> {
         if let Some(error) = self.bare_py_collection_annotation(annotation) {
             return Err(error);
         }
+        if let Some(container) = self.abstract_collection_annotation(annotation)? {
+            return Ok(container);
+        }
         if let Expr::Name(name) = annotation {
             self.name_annotation(name.id.as_str(), name.range)
         } else if let Expr::StringLiteral(name) = annotation {
@@ -316,6 +333,12 @@ impl ModuleBuilder<'_> {
             // PEP 604: `T | U`
             if b.op == Operator::BitOr {
                 self.bitor_annotation(annotation)
+            } else if b.op == Operator::MatMult
+                && let Expr::Name(param) = b.left.as_ref()
+                && self.function_type_params.iter().any(|known| *known == param.id.as_str())
+            {
+                // `ty` spells a type parameter with its owner: `T@Tree`.
+                self.name_annotation(param.id.as_str(), param.range)
             } else {
                 Err(SmeltError::unsupported(
                     self.span(annotation.range()),
@@ -364,13 +387,14 @@ impl ModuleBuilder<'_> {
         /// Whether an expression is unambiguously a *type* expression.
         ///
         /// Only the forms that cannot appear as ordinary program data: a
-        /// `Union[..]`/`Optional[..]`/`Callable[..]`/`Literal[..]` subscript, or a PEP 604 `A | B` chain of
+        /// `Union[..]`/`Optional[..]`/`Callable[..]`/`Literal[..]` subscript,
+        /// one of a builtin container (`dict[str, int]`), or a PEP 604 `A | B` chain of
         /// type names.
         fn is_type_expression(value: &Expr) -> bool {
             match value {
                 Expr::Subscript(subscript) => matches!(
                     expr_type_name(&subscript.value),
-                    Some("Union" | "Optional" | "Callable" | "Literal")
+                    Some("Union" | "Optional" | "Callable" | "Literal" | "list" | "dict" | "set" | "frozenset" | "tuple" | "type")
                 ),
                 Expr::BinOp(binary) => {
                     binary.op == Operator::BitOr
@@ -502,6 +526,7 @@ impl ModuleBuilder<'_> {
                     self.collect_alias_params(element, params);
                 }
             }
+            Expr::Starred(starred) => self.collect_alias_params(&starred.value, params),
             // A quoted annotation names what its text does.
             Expr::StringLiteral(text) => {
                 if let Ok(parsed) = ruff_python_parser::parse_expression(text.value.to_str()) {
@@ -530,6 +555,7 @@ impl ModuleBuilder<'_> {
         let Some(name) = expr_type_name(&sub.value) else {
             return Ok(None);
         };
+        self.declare_callable_protocol(name);
         let Some(alias) = self.type_aliases.get(name).cloned() else {
             return Ok(None);
         };
@@ -567,6 +593,7 @@ impl ModuleBuilder<'_> {
             return Ok(self.intern_type(Type::TypeParam { name: symbol }));
         }
         // A module-level type alias resolves to the type it names.
+        self.declare_callable_protocol(name);
         if let Some(alias) = self.type_aliases.get(name).cloned() {
             let bare = Instantiation::new(alias.params.clone());
             return Ok(self.instantiate_alias(&alias, bare));
@@ -580,8 +607,12 @@ impl ModuleBuilder<'_> {
             "int" => Ok(self.intern_type(Type::PyInt)),
             "float" => Ok(self.intern_type(Type::Float)),
             "str" => Ok(self.intern_type(Type::PyStr)),
+            // What `typing` calls a text built from literals alone: only a
+            // checker tells it from any other.
+            "LiteralString" if !self.items.contains_key(name) => Ok(self.intern_type(Type::PyStr)),
             "bool" => Ok(self.intern_type(Type::Bool)),
             "None" | "NoneType" => Ok(self.intern_type(Type::UNDEFINED)),
+            "Never" | "NoReturn" if !self.items.contains_key(name) => Ok(self.intern_type(Type::Never)),
             // Any value at all. `object` says so; `Any` says nothing.
             "object" if !self.items.contains_key(name) => {
                 Ok(self.python_value(smelt_hir::ErasureReason::SourceUnknown, span, name))
@@ -598,11 +629,10 @@ impl ModuleBuilder<'_> {
             }
             other => {
                 // Unknown → assume a class type (will be resolved later).
-                let sym = self.intern_name(other);
-                Ok(self.intern_type(Type::Class {
-                    name: sym,
-                    args: vec![],
-                }))
+                let class = self.class_spelled(other);
+                let sym = self.intern_name(class.as_deref().unwrap_or(other));
+                let args = self.unfilled_arguments(sym, span);
+                Ok(self.intern_type(Type::Class { name: sym, args }))
             }
         }
     }
@@ -668,7 +698,11 @@ impl ModuleBuilder<'_> {
                 self.union_from_types(types, span)
             }
             "Literal" => self.literal_annotation(&sub.slice, span),
-            "Callable" => {
+            SYNTHESIZED_OMITTABLE => {
+                let declared = self.annotation_to_hir(&sub.slice)?;
+                Ok(if self.type_admits_none(declared) { declared } else { self.intern_type(Type::Optional(declared, smelt_hir::Absence::Undefined)) })
+            }
+            "Callable" | SYNTHESIZED_CALLABLE => {
                 // `Callable[[P1, P2], R]`
                 let (param_list_expr, return_expr) = two_type_args(&sub.slice, span)?;
                 let params = if let Expr::List(l) = param_list_expr {
@@ -695,23 +729,25 @@ impl ModuleBuilder<'_> {
             }
             // A generator: its yield type, nothing sent in, nothing returned.
             "Iterator" | "Generator" => self.generator_annotation(sub, type_name, span),
-            "Awaitable" | "Coroutine" => {
+            "Awaitable" | "Coroutine" | SYNTHESIZED_AWAITABLE => {
                 let inner = self.annotation_to_hir(&sub.slice)?;
                 Ok(self.intern_type(Type::Future(inner)))
             }
             _ => {
                 // Generic class: `Foo[T, U]`
                 let sym = self.intern_name(type_name);
-                let args = if let Expr::Tuple(t) = sub.slice.as_ref() {
-                    t.elts
-                        .iter()
-                        .map(|e| self.annotation_to_hir(e))
-                        .collect::<Result<Vec<_>, _>>()?
-                } else {
-                    vec![self.annotation_to_hir(&sub.slice)?]
-                };
+                let given = self.type_arguments(&sub.slice)?;
+                let args = if given.len() < self.class_params(sym).len() { self.completed_arguments(sym, given, span) } else { given };
                 Ok(self.intern_type(Type::Class { name: sym, args }))
             }
+        }
+    }
+
+    /// The type arguments a subscript gives: `int, str` of `Pair[int, str]`.
+    fn type_arguments(&mut self, slice: &Expr) -> Result<Vec<TypeId>, SmeltError> {
+        match slice {
+            Expr::Tuple(tuple) => tuple.elts.iter().map(|element| self.annotation_to_hir(element)).collect(),
+            single => Ok(vec![self.annotation_to_hir(single)?]),
         }
     }
 
@@ -845,4 +881,120 @@ fn is_float_like(ty: &Type) -> bool {
 fn relocated_annotation(mut expr: Expr, range: TextRange) -> Expr {
     ruff_python_ast::relocate::relocate_expr(&mut expr, range);
     expr
+}
+
+/// `spelling` with each parameter list that `ty` spells for a `ParamSpec`
+/// (`Counted[(a: int, /, b: str = "x"), bool]`) as the list an annotation
+/// writes. `None` when it has none, or one that a list cannot say.
+fn with_parameter_lists_written(spelling: &str) -> Option<String> {
+    let mut written = String::with_capacity(spelling.len());
+    let mut rest = spelling;
+    let mut is_changed = false;
+    while let Some((before, after)) = rest.split_once('(') {
+        let end = closing_bracket(after)?;
+        let (listed, remaining) = (after.get(..end)?, after.get(end..)?.strip_prefix(')')?);
+        // `(int, /) -> str` is a callable, and `(A | B)` a group.
+        let is_argument = before.trim_end().ends_with(['[', ',']) && !remaining.trim_start().starts_with("->");
+        if !is_argument {
+            return None;
+        }
+        let params = split_at_commas(listed).into_iter().filter(|param| *param != "/").map(written_parameter).collect::<Option<Vec<_>>>()?;
+        written.push_str(before);
+        written.push('[');
+        written.push_str(&params.join(", "));
+        written.push(']');
+        rest = remaining;
+        is_changed = true;
+    }
+    written.push_str(rest);
+    is_changed.then_some(written)
+}
+
+/// `spelling` with each `(int, /) -> str`, as `ty` spells a `Callable[[int], str]`,
+/// written as one. `None` for a function whose parameters have names, as a call
+/// of it may pass one by name, which no annotation says.
+fn with_callables_written(spelling: &str) -> Option<String> {
+    if !spelling.contains("->") {
+        return Some(spelling.to_owned());
+    }
+    let group = spelling.strip_prefix('(').and_then(|after| {
+        let end = closing_bracket(after)?;
+        Some((after.get(..end)?, after.get(end..)?.strip_prefix(')')?))
+    });
+    match group {
+        Some((inside, "")) => with_callables_written(inside),
+        Some((inside, rest)) if rest.starts_with(" -> ") => {
+            let mut takes = split_at_commas(inside);
+            if takes.pop_if(|last| *last == "/").is_none() && !takes.is_empty() {
+                return None;
+            }
+            let params = takes.into_iter().map(with_callables_written).collect::<Option<Vec<_>>>()?;
+            let returned = with_callables_written(rest.strip_prefix(" -> ")?)?;
+            Some(format!("{SYNTHESIZED_CALLABLE}[[{}], {returned}]", params.join(", ")))
+        }
+        _ => {
+            let arms = split_outside_brackets(spelling, '|');
+            let written = (arms.len() > 1).then(|| arms.into_iter().map(with_callables_written).collect::<Option<Vec<_>>>())??;
+            Some(written.join(" | "))
+        }
+    }
+}
+
+/// The names in the parameter list among the type arguments of `spelling`, an
+/// instance generic over a `ParamSpec`. `None` when one has no name.
+fn spelled_parameter_names(spelling: &str) -> Option<Vec<String>> {
+    let (_, after) = spelling.split_once('[')?;
+    let arguments = split_at_commas(after.get(..closing_bracket(after)?)?);
+    let listed = arguments.iter().find_map(|argument| argument.strip_prefix('(')?.strip_suffix(')'))?;
+    let params = split_at_commas(listed);
+    let is_plain = params.iter().all(|param| !param.starts_with('*') && *param != "/");
+    let names = params.iter().map(|param| Some(param.split_once(": ")?.0.to_owned())).collect::<Option<Vec<_>>>();
+    names.filter(|_| is_plain)
+}
+
+/// The type of the parameter that `ty` spells as `param`. `None` for one
+/// passed by name only, and for `*args` and `**kwargs`.
+fn written_parameter(param: &str) -> Option<String> {
+    if param.starts_with('*') {
+        return None;
+    }
+    let named = param.split_once(": ").filter(|(name, _)| name.chars().all(|letter| letter == '_' || letter.is_alphanumeric()));
+    let typed = named.map_or(param, |(_, ty)| ty);
+    if typed.contains('(') {
+        return None;
+    }
+    Some(typed.split_once(" = ").map_or_else(|| typed.to_owned(), |(ty, _)| format!("{SYNTHESIZED_OMITTABLE}[{ty}]")))
+}
+
+/// Where the bracket that `text` starts inside of closes.
+fn closing_bracket(text: &str) -> Option<usize> {
+    let mut depth = 0_u32;
+    for (index, letter) in text.char_indices() {
+        match letter {
+            '(' | '[' => depth = depth.saturating_add(1),
+            ')' | ']' if depth == 0 => return Some(index),
+            ')' | ']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The parts of `text` between its commas, those inside brackets aside.
+fn split_at_commas(text: &str) -> Vec<&str> {
+    split_outside_brackets(text, ',')
+}
+
+/// The parts of `text` between each `separator` that is not inside brackets.
+fn split_outside_brackets(text: &str, separator: char) -> Vec<&str> {
+    let mut depth = 0_i32;
+    let parts = text.split(|letter| {
+        match letter {
+            '(' | '[' => depth = depth.saturating_add(1),
+            ')' | ']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        letter == separator && depth == 0_i32
+    });
+    parts.map(str::trim).filter(|part| !part.is_empty()).collect()
 }

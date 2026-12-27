@@ -38,7 +38,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{FunctionType, Symbol, Type, TypeId};
+use smelt_hir::{FunctionType, PyValueOp, Symbol, Type, TypeId};
 use smelt_mir::{
     BasicBlock, Callee, FuncId, HirOrigin, LocalDecl, LocalId, Mir, MirFunction, Operand, Place,
     Rvalue, Statement, Terminator,
@@ -103,6 +103,21 @@ pub(crate) fn stored(mir: &Mir) -> Stored {
         .scan(&closure.blocks, &mut upcasts);
     }
     upcasts.found
+}
+
+/// The classes below `class` whose instances have its fields and no other, each
+/// with its type: held by value, one becomes a `class` and loses nothing.
+pub(crate) fn plain_values_below(mir: &Mir, class: Symbol) -> Vec<(Symbol, TypeId)> {
+    mir.classes
+        .iter()
+        .filter(|below| below.name != class && below.type_params.is_empty())
+        .filter(|below| mir.class_mro(below.name).contains(&class))
+        .filter(|below| !has_a_field_beyond(mir, below.name, class))
+        .filter_map(|below| {
+            let held = crate::classes::class_self_type(mir, below.name)?;
+            Some((below.name, held))
+        })
+        .collect()
 }
 
 /// Whether instances of `sub` store a field instances of `ancestor` do not. An
@@ -690,10 +705,26 @@ impl Body<'_> {
         let slot = Scoped::plain(dest);
         match value {
             Rvalue::Use(operand) => self.hand(operand, slot, upcasts),
+            Rvalue::BoundValue { .. } => {
+                for (held, bound) in crate::bound_traits::upcast_flows(mir, value) {
+                    upcasts.flow(Scoped::plain(held), Scoped::plain(bound), 0);
+                }
+            }
             Rvalue::List(items) | Rvalue::Set(items) | Rvalue::Tuple(items) => {
                 self.sequence(items, dest, upcasts);
             }
             Rvalue::Dict(entries) => self.entries(entries, dest, upcasts),
+            Rvalue::PySorted { .. }
+            | Rvalue::PyExtremum { .. }
+            | Rvalue::PyValueCall {
+                op: PyValueOp::Lt | PyValueOp::Lte | PyValueOp::Gt | PyValueOp::Gte,
+                ..
+            } => {
+                for (held, operand) in crate::emitter::python_operators::operand_flows(mir) {
+                    upcasts.flow(Scoped::plain(held), Scoped::plain(operand), 0);
+                }
+                self.operation(value, dest, upcasts);
+            }
             Rvalue::Struct { class, fields } => {
                 let scope = upcasts.scope_of(slot);
                 for (field, operand) in fields {

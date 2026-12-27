@@ -48,7 +48,6 @@
     reason = "emitter entrypoints reserve mutability for incremental generation state"
 )]
 #![expect(
-    clippy::manual_let_else,
     clippy::match_same_arms,
     clippy::needless_question_mark,
     clippy::option_if_let_else,
@@ -59,6 +58,7 @@
 #![cfg_attr(
     test,
     expect(
+        clippy::manual_let_else,
         clippy::match_wild_err_arm,
         clippy::panic,
         reason = "codegen tests keep fixture setup compact and fail fast on invalid test inputs"
@@ -73,8 +73,11 @@ mod argument_lists;
 pub(crate) mod base_init;
 mod bigint_prelude;
 pub(crate) mod bound_traits;
+pub(crate) mod claimed_params;
+pub(crate) mod class_equality;
 pub(crate) mod class_getter_slots;
 pub(crate) mod class_identity;
+pub(crate) mod class_keys;
 pub(crate) mod class_observation;
 pub(crate) mod class_polymorphism;
 pub(crate) mod class_proto;
@@ -84,10 +87,12 @@ pub(crate) mod classes;
 pub(crate) mod classify;
 pub(crate) mod closure_frame;
 mod console_inspect_prelude;
+mod container_classes;
 mod contract;
 mod crate_builder;
 mod crate_writer;
 pub(crate) mod cycle_collection;
+mod dataclass_equality;
 pub(crate) mod deep_equality;
 pub(crate) mod deps;
 mod derive_impls;
@@ -103,26 +108,36 @@ pub(crate) mod generic_elision;
 pub(crate) mod generic_inspection;
 pub(crate) mod generic_lifting;
 pub(crate) mod globals;
+mod growing_instances;
 mod implicit_generics;
+pub(crate) mod int_enums;
+pub(crate) mod item_use;
 pub(crate) mod json_extras;
 pub(crate) mod json_typed;
 pub(crate) mod lazy_view;
 pub(crate) mod list_links;
 pub(crate) mod loose_equality;
+mod map_key_params;
 pub(crate) mod missing_elements;
 mod module_map;
 pub(crate) mod names;
+mod object_text;
 mod options;
+pub(crate) mod param_scopes;
 pub(crate) mod place_types;
 mod prepared;
 mod presence_storage;
 mod program_types;
 mod py_int;
+mod python_callables;
 pub(crate) mod reachable_types;
 pub(crate) mod record_identity;
+pub(crate) mod record_keys;
+mod record_storage;
 pub(crate) mod reference_origin;
 mod reference_storage;
 mod reflection_prelude;
+pub(crate) mod rewritten_elements;
 pub(crate) mod runtime_demand;
 pub(crate) mod runtime_prelude;
 mod runtime_symbols_check;
@@ -134,9 +149,11 @@ pub(crate) mod stdlib;
 mod stored_callables;
 mod stored_shapes;
 pub(crate) mod stray_storage;
+pub(crate) mod strong_components;
 pub(crate) mod structural_views;
 pub(crate) mod test_plan;
 pub(crate) mod thrown;
+pub(crate) mod type_param_uses;
 pub(crate) mod type_substitution;
 mod typed_array_prelude;
 pub(crate) mod union_arm_fit;
@@ -162,6 +179,9 @@ pub use emitter::call_attribution::{
     CallAttribution, CallAttributions, CallKind, CallTarget, Cause, CauseStage,
     DestinationArgument, Implementation, ImplementationKind, Slot, StatedArgument, TypeArgument,
     TypeView,
+};
+pub use emitter::erasure_view::{
+    ErasedUse, ErasureView, LossStage, Lowered, Origin, PlannedSignature, UseKind,
 };
 pub use emitter::typedness::{KindCounts, Typedness, TypednessCounts, TypednessMeasurement};
 /// Prelude helpers that alias an erased generic list into another erased slot.

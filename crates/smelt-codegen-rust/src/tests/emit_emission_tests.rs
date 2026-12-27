@@ -455,7 +455,7 @@ function truthy(): boolean {
     assert_eq!(
         rust_items(&source, &["fn truthy"]),
         r"fn truthy() -> bool {
-let _smelt_tmp_0: bool = { let smelt_number = f64::NAN; smelt_number != 0.0 && !smelt_number.is_nan() };
+let _smelt_tmp_0: bool = false;
 return _smelt_tmp_0;
 }"
     );
@@ -689,7 +689,8 @@ SmeltGenerator::new(move |smelt_value| { *smelt_generator_input.borrow_mut() = S
 fn delegated() -> SmeltGenerator<f64, JsString, SmeltUnknown> {
 let smelt_generator_input = ::std::rc::Rc::new(::std::cell::RefCell::new(None));
 let smelt_generator_producer_input = smelt_generator_input.clone();
-let smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| { let smelt_generator_input = smelt_generator_producer_input; async move {
+let smelt_generator_completion = ::std::rc::Rc::new(::std::cell::Cell::new(SmeltCompletion::Own)); let smelt_generator_producer_completion = smelt_generator_completion.clone();
+let smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| { let smelt_generator_input = smelt_generator_producer_input; let smelt_generator_completion = smelt_generator_producer_completion; async move {
 let __smelt_delegate: SmeltGenerator<f64, JsString, SmeltUnknown>;
 let mut __smelt_delegate_step: SmeltGeneratorResult<f64, JsString>;
 let mut _smelt_tmp_4: bool;
@@ -705,13 +706,13 @@ _smelt_tmp_4 = matches!(__smelt_delegate_step, SmeltGeneratorResult::Complete(_)
 _smelt_tmp_5 = !(_smelt_tmp_4);
 if !(_smelt_tmp_5) { break; }
 _smelt_tmp_6 = match __smelt_delegate_step { SmeltGeneratorResult::Yielded(smelt_value) => smelt_value, SmeltGeneratorResult::Complete(smelt_value) => smelt_js_string_to_number(&smelt_value) };
-__smelt_delegate_step = { smelt_co.yield_(_smelt_tmp_6).await; let smelt_command = smelt_generator_input.borrow_mut().take().unwrap_or(SmeltGeneratorCommand::Next(None)); let smelt_returning = matches!(smelt_command, SmeltGeneratorCommand::Return(_)); let smelt_command = match smelt_command { SmeltGeneratorCommand::Next(smelt_value) => SmeltGeneratorCommand::Next(smelt_value.map(|smelt_value: SmeltUnknown| smelt_value)), SmeltGeneratorCommand::Return(smelt_value) => SmeltGeneratorCommand::Return(smelt_value.map(|smelt_value: JsString| smelt_value)), SmeltGeneratorCommand::Throw(smelt_error) => SmeltGeneratorCommand::Throw(smelt_error) }; match __smelt_delegate.clone().try_resume(smelt_command) { Ok(SmeltGeneratorResult::Complete(smelt_value)) if smelt_returning => { let smelt_value = smelt_value; return Ok(smelt_value) }, Ok(smelt_step) => smelt_step, Err(smelt_error) => return Err(smelt_error) } };
+__smelt_delegate_step = { smelt_co.yield_(_smelt_tmp_6).await; let smelt_command = smelt_generator_input.borrow_mut().take().unwrap_or(SmeltGeneratorCommand::Next(None)); let smelt_returning = matches!(smelt_command, SmeltGeneratorCommand::Return(_)); let smelt_command = match smelt_command { SmeltGeneratorCommand::Next(smelt_value) => SmeltGeneratorCommand::Next(smelt_value.map(|smelt_value: SmeltUnknown| smelt_value)), SmeltGeneratorCommand::Return(smelt_value) => { smelt_generator_completion.set(SmeltCompletion::Own); SmeltGeneratorCommand::Return(smelt_value.map(|smelt_value: JsString| smelt_value)) }, SmeltGeneratorCommand::Throw(smelt_error) => SmeltGeneratorCommand::Throw(smelt_error) }; match __smelt_delegate.clone().try_resume(smelt_command) { Ok(SmeltGeneratorResult::Complete(smelt_value)) if smelt_returning => { smelt_generator_completion.set(__smelt_delegate.clone().answered()); let smelt_value = smelt_value; return Ok(smelt_value) }, Ok(smelt_step) => smelt_step, Err(smelt_error) => return Err(smelt_error) } };
 }
 _smelt_tmp_8 = match __smelt_delegate_step { SmeltGeneratorResult::Yielded(smelt_value) => JsString::from(smelt_value.to_string()), SmeltGeneratorResult::Complete(smelt_value) => smelt_value };
 return Ok::<JsString, Box<dyn std::error::Error>>(_smelt_tmp_8);
 } });
 let mut smelt_generator = smelt_generator;
-SmeltGenerator::new(move |smelt_value| { *smelt_generator_input.borrow_mut() = Some(smelt_value); match smelt_generator.resume() { genawaiter::GeneratorState::Yielded(smelt_value) => Ok(SmeltGeneratorResult::Yielded(smelt_value)), genawaiter::GeneratorState::Complete(smelt_value) => smelt_value.map(SmeltGeneratorResult::Complete) } })
+SmeltGenerator::new(move |smelt_value| { *smelt_generator_input.borrow_mut() = Some(smelt_value); match smelt_generator.resume() { genawaiter::GeneratorState::Yielded(smelt_value) => Ok(SmeltGeneratorResult::Yielded(smelt_value)), genawaiter::GeneratorState::Complete(smelt_value) => smelt_value.map(SmeltGeneratorResult::Complete) } }).completing(smelt_generator_completion)
 }
 
 fn __smelt_symbol_iterator(&self) -> SmeltGenerator<f64, JsString, SmeltUnknown>
@@ -719,7 +720,8 @@ fn __smelt_symbol_iterator(&self) -> SmeltGenerator<f64, JsString, SmeltUnknown>
 fn delegated_iterable(value: IterableValue) -> SmeltGenerator<f64, JsString, SmeltUnknown> {
 let smelt_generator_input = ::std::rc::Rc::new(::std::cell::RefCell::new(None));
 let smelt_generator_producer_input = smelt_generator_input.clone();
-let smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| { let smelt_generator_input = smelt_generator_producer_input; async move {
+let smelt_generator_completion = ::std::rc::Rc::new(::std::cell::Cell::new(SmeltCompletion::Own)); let smelt_generator_producer_completion = smelt_generator_completion.clone();
+let smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| { let smelt_generator_input = smelt_generator_producer_input; let smelt_generator_completion = smelt_generator_producer_completion; async move {
 let __smelt_delegate: SmeltGenerator<f64, JsString, SmeltUnknown>;
 let mut __smelt_delegate_step: SmeltGeneratorResult<f64, JsString>;
 let mut _smelt_tmp_5: bool;
@@ -735,13 +737,13 @@ _smelt_tmp_5 = matches!(__smelt_delegate_step, SmeltGeneratorResult::Complete(_)
 _smelt_tmp_6 = !(_smelt_tmp_5);
 if !(_smelt_tmp_6) { break; }
 _smelt_tmp_7 = match __smelt_delegate_step { SmeltGeneratorResult::Yielded(smelt_value) => smelt_value, SmeltGeneratorResult::Complete(smelt_value) => smelt_js_string_to_number(&smelt_value) };
-__smelt_delegate_step = { smelt_co.yield_(_smelt_tmp_7).await; let smelt_command = smelt_generator_input.borrow_mut().take().unwrap_or(SmeltGeneratorCommand::Next(None)); let smelt_returning = matches!(smelt_command, SmeltGeneratorCommand::Return(_)); let smelt_command = match smelt_command { SmeltGeneratorCommand::Next(smelt_value) => SmeltGeneratorCommand::Next(smelt_value.map(|smelt_value: SmeltUnknown| smelt_value)), SmeltGeneratorCommand::Return(smelt_value) => SmeltGeneratorCommand::Return(smelt_value.map(|smelt_value: JsString| smelt_value)), SmeltGeneratorCommand::Throw(smelt_error) => SmeltGeneratorCommand::Throw(smelt_error) }; match __smelt_delegate.clone().try_resume(smelt_command) { Ok(SmeltGeneratorResult::Complete(smelt_value)) if smelt_returning => { let smelt_value = smelt_value; return Ok(smelt_value) }, Ok(smelt_step) => smelt_step, Err(smelt_error) => return Err(smelt_error) } };
+__smelt_delegate_step = { smelt_co.yield_(_smelt_tmp_7).await; let smelt_command = smelt_generator_input.borrow_mut().take().unwrap_or(SmeltGeneratorCommand::Next(None)); let smelt_returning = matches!(smelt_command, SmeltGeneratorCommand::Return(_)); let smelt_command = match smelt_command { SmeltGeneratorCommand::Next(smelt_value) => SmeltGeneratorCommand::Next(smelt_value.map(|smelt_value: SmeltUnknown| smelt_value)), SmeltGeneratorCommand::Return(smelt_value) => { smelt_generator_completion.set(SmeltCompletion::Own); SmeltGeneratorCommand::Return(smelt_value.map(|smelt_value: JsString| smelt_value)) }, SmeltGeneratorCommand::Throw(smelt_error) => SmeltGeneratorCommand::Throw(smelt_error) }; match __smelt_delegate.clone().try_resume(smelt_command) { Ok(SmeltGeneratorResult::Complete(smelt_value)) if smelt_returning => { smelt_generator_completion.set(__smelt_delegate.clone().answered()); let smelt_value = smelt_value; return Ok(smelt_value) }, Ok(smelt_step) => smelt_step, Err(smelt_error) => return Err(smelt_error) } };
 }
 _smelt_tmp_9 = match __smelt_delegate_step { SmeltGeneratorResult::Yielded(smelt_value) => JsString::from(smelt_value.to_string()), SmeltGeneratorResult::Complete(smelt_value) => smelt_value };
 return Ok::<JsString, Box<dyn std::error::Error>>(_smelt_tmp_9);
 } });
 let mut smelt_generator = smelt_generator;
-SmeltGenerator::new(move |smelt_value| { *smelt_generator_input.borrow_mut() = Some(smelt_value); match smelt_generator.resume() { genawaiter::GeneratorState::Yielded(smelt_value) => Ok(SmeltGeneratorResult::Yielded(smelt_value)), genawaiter::GeneratorState::Complete(smelt_value) => smelt_value.map(SmeltGeneratorResult::Complete) } })
+SmeltGenerator::new(move |smelt_value| { *smelt_generator_input.borrow_mut() = Some(smelt_value); match smelt_generator.resume() { genawaiter::GeneratorState::Yielded(smelt_value) => Ok(SmeltGeneratorResult::Yielded(smelt_value)), genawaiter::GeneratorState::Complete(smelt_value) => smelt_value.map(SmeltGeneratorResult::Complete) } }).completing(smelt_generator_completion)
 }"#
     );
 }
@@ -863,7 +865,7 @@ export function run(options?: Options): void {
         rust_items(&source, &["fn run"]),
         r"fn run(options: Option<Options>) -> () {
 let _smelt_tmp_1: Option<::std::rc::Rc<dyn Fn(&SmeltUnknown) -> SmeltUnknown>> = options.as_ref().and_then(|_smelt_value| _smelt_value.in_.clone());
-let _ = consume(_smelt_tmp_1.map(|smelt_value| { let smelt_callback = smelt_value.clone(); let smelt_source_callback = smelt_callback.clone(); let smelt_adapted: ::std::rc::Rc<dyn Fn(SmeltDate) -> SmeltUnknown> = ::std::rc::Rc::new(move |smelt_arg0: SmeltDate| (smelt_callback)(&(smelt_arg0.clone().into_smelt_unknown()))); smelt_link_function_identity(&smelt_adapted, &smelt_source_callback); smelt_adapted }));
+let _ = consume(_smelt_tmp_1.map(|smelt_value| { let _smelt_adapted_callback = smelt_value.clone(); let smelt_identity_source = _smelt_adapted_callback.clone(); let smelt_adapted = ::std::rc::Rc::new(move |smelt_arg0: SmeltDate| (_smelt_adapted_callback)(&(smelt_arg0.clone().into_smelt_unknown()))) as ::std::rc::Rc<dyn Fn(SmeltDate) -> SmeltUnknown>; smelt_link_function_identity(&smelt_adapted, &smelt_identity_source); smelt_adapted }));
 return;
 }"
     );
@@ -945,7 +947,7 @@ let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown| {
 closure_arg_0.clone()
 });
 let g = _smelt_tmp_2.clone();
-let _smelt_tmp_3: bool = takes_one(SmeltUnknown::Function({ let smelt_source_fn = g.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>((smelt_callback)(&(smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Null))))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, 1.0); smelt_erased_fn }));
+let _smelt_tmp_3: bool = takes_one(SmeltUnknown::Function({ let smelt_source_fn = g.clone(); let smelt_callback = smelt_source_fn.clone(); let smelt_erased_fn: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = if let Some(SmeltUnknown::Function(smelt_narrowed_fn)) = smelt_lookup_callable_object(&smelt_source_fn) { smelt_narrowed_fn } else { ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<_, Box<dyn std::error::Error>>((smelt_callback)(&(smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Undefined))))) }; smelt_link_function_identity(&smelt_erased_fn, &smelt_source_fn); smelt_register_function_length(&smelt_erased_fn, 1.0); smelt_erased_fn }));
 r = _smelt_tmp_3;
 return;
 }"
@@ -1345,7 +1347,7 @@ _smelt_tmp_4 = parts.len();
 _smelt_tmp_5 = _smelt_tmp_3 < _smelt_tmp_4;
 if !(_smelt_tmp_5) { break; }
 part = parts.borrow()[_smelt_tmp_3].clone();
-_smelt_tmp_6 = part.as_ref().is_some_and(|value| !value.is_empty());
+_smelt_tmp_6 = part.as_ref().is_some_and(|smelt_value| !smelt_value.is_empty());
 if _smelt_tmp_6 {
 _smelt_tmp_7 = part.expect("optional value was absent after narrowing");
 out = out + &_smelt_tmp_7;
@@ -2226,7 +2228,7 @@ const seen = reporter(1, 2, 3);
 
     assert!(
         source.contains(
-            "smelt_callback.call(vec![smelt_arg0.clone(), smelt_arg1.clone(), smelt_arg2.clone()])"
+            "_smelt_adapted_callback.call(vec![smelt_arg0.clone(), smelt_arg1.clone(), smelt_arg2.clone()])"
         ),
         "all three arguments must reach the erased callable:\n{source}"
     );

@@ -57,8 +57,8 @@ use std::convert::TryFrom;
 use smelt_hir::Type;
 
 use crate::{
-    BasicBlock, ClosureId, LocalDecl, LocalId, Mir, MirClosure, MirClosureCapture, Operand, Place,
-    Rvalue, Statement, Terminator,
+    BasicBlock, ClosureId, FunctionKind, LocalDecl, LocalId, Mir, MirClosure, MirClosureCapture,
+    Operand, Place, Rvalue, Statement, Terminator,
 };
 
 use super::context::{LoweringCtx, LoweringShared};
@@ -87,6 +87,17 @@ impl LoweringCtx<'_> {
             | smelt_hir::FunctionOwner::ClassStaticMethod { method, .. } => method,
             smelt_hir::FunctionOwner::Constructor { class } => class,
         })
+    }
+
+    /// Which kind of function a function item is.
+    fn function_item_kind(&self, item: smelt_hir::ItemId) -> Option<FunctionKind> {
+        let index = usize::try_from(item.0).ok()?;
+        let smelt_hir::Item::Function(function) = self.krate.items.get(index)? else {
+            return None;
+        };
+        let body = usize::try_from(function.body?.0).ok()?;
+        let is_generator = self.krate.bodies.get(body)?.is_generator();
+        Some(FunctionKind::of(function.is_async, is_generator))
     }
 
     /// The JavaScript `Function.length` a function item records
@@ -237,6 +248,10 @@ impl LoweringCtx<'_> {
             can_throw: function.can_throw || declared_throwing,
             is_generator: function.is_generator,
             is_async: function.is_async,
+            kind: closure
+                .function_item
+                .and_then(|item| self.function_item_kind(item))
+                .unwrap_or_else(|| FunctionKind::of(function.is_async, function.is_generator)),
             function_item_key,
             // A function item's value wrapper reports the item's own length.
             length: closure.length.or_else(|| {
@@ -580,12 +595,12 @@ pub(super) fn widen_throwing_closure_types(mir: &mut Mir) {
                     if !closure.can_throw || closure.is_generator {
                         continue;
                     }
-                    updates.push((*dest, closure.return_ty));
+                    updates.push(*dest);
                 }
             }
             updates
         };
-        for (local, return_ty) in updates {
+        for local in updates {
             let Some(local_decl) = local_index(local)
                 .and_then(|index| {
                     mir.functions
@@ -604,8 +619,6 @@ pub(super) fn widen_throwing_closure_types(mir: &mut Mir) {
                 continue;
             }
             function_ty.may_throw = true;
-            function_ty.return_ty =
-                widened_throwing_return(&mir.types, function_ty.return_ty, return_ty);
             let widened = mir.types.intern(Type::Function(function_ty));
             if let Some(local_decl_mut) = local_index(local).and_then(|index| {
                 mir.functions
@@ -672,13 +685,13 @@ pub(super) fn widen_throwing_closure_types(mir: &mut Mir) {
                         continue;
                     };
                     if nested.can_throw && !nested.is_generator {
-                        updates.push((*dest, nested.return_ty));
+                        updates.push(*dest);
                     }
                 }
             }
             updates
         };
-        for (local, return_ty) in updates {
+        for local in updates {
             let Some(local_decl) = local_index(local)
                 .and_then(|index| {
                     mir.closures
@@ -697,8 +710,6 @@ pub(super) fn widen_throwing_closure_types(mir: &mut Mir) {
                 continue;
             }
             function_ty.may_throw = true;
-            function_ty.return_ty =
-                widened_throwing_return(&mir.types, function_ty.return_ty, return_ty);
             let widened = mir.types.intern(Type::Function(function_ty));
             if let Some(local_decl_mut) = local_index(local).and_then(|index| {
                 mir.closures
@@ -846,32 +857,11 @@ fn widen_function_local_from_source(
         return false;
     }
     dest_fn.may_throw = true;
-    dest_fn.return_ty = widened_throwing_return(types, dest_fn.return_ty, source_fn.return_ty);
     let widened = types.intern(Type::Function(dest_fn));
     if let Some(local) = local_index(dest).and_then(|index| locals.get_mut(index)) {
         local.ty = widened;
         true
     } else {
         false
-    }
-}
-
-/// The return type a function-typed slot takes when a THROWING callable is
-/// stored in it and the slot is widened to `may_throw`.
-///
-/// The stored callable's return is normally the precise one, but `never` is
-/// the bottom type: a callable that never returns says nothing about what the
-/// slot's other callables return (`c ? rethrow : (e) => handle(e)`, with
-/// `rethrow: (e: unknown) => never`, still returns `handle`'s result). Taking
-/// `never` retyped such a slot's every call result to the erased bottom.
-fn widened_throwing_return(
-    types: &smelt_hir::TypeInterner,
-    slot_return: smelt_hir::TypeId,
-    stored_return: smelt_hir::TypeId,
-) -> smelt_hir::TypeId {
-    if matches!(types.get(stored_return), Some(Type::Never)) {
-        slot_return
-    } else {
-        stored_return
     }
 }

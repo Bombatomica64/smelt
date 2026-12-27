@@ -1045,7 +1045,6 @@ impl FunctionEmitter<'_> {
         // before handing it to the throw adapter.
         let reject_by_ref =
             self.synthesized_callback_param_is_shared_reference(self.type_id(Type::Unknown)?);
-        self.context.note_carrier_use();
         let (reject_input_text, reject_value) = if reject_by_ref {
             ("&SmeltUnknown", "smelt_error.clone()")
         } else {

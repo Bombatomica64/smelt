@@ -1,0 +1,44 @@
+same true
+w [ true, false, true, true ]
+show [ 'neither', 'text', 'list' ]
+typeof [ 'object', true, false, 'null', 'null' ]
+length TypeError
+call TypeError
+cell TypeError
+cell text null
+cell ok [ 3, 20 ]
+map text,neither,list
+filter 2
+includes [ true, 0, 3 ]
+json ["x",null,[1,2]]
+print [ 'x', null, [ 1, 2 ] ]
+sizes TypeError
+seen 211
+alias [ 4, 'late' ]
+nodes a1,gap,bz
+nodes bad TypeError
+kind TypeError
+spread {}
+map get [ true, true, 1 ]
+generic [ true, 'none' ]
+sum 1
+slot [ true, false ]
+wide [ true, 'object' ]
+entries a:null,b:2
+pattern [ true, 1 ]
+inner true
+prop union [ true, '{"v":null}' ]
+elem union [ true, 3 ]
+assign union [ true, '{"v":null}' ]
+push union [ true, 2 ]
+map union [ true, 1 ]
+dict union [ true, '{"k":null}' ]
+local union [ true ]
+return union [ true ]
+prop gone [ true, '{}' ]
+true
+true
+true
+true
+true
+[ 0, 2 ]

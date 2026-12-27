@@ -25,6 +25,8 @@ impl SmeltPyRepr for i32 { fn py_repr(&self) -> String { self.to_string() } }
 impl SmeltPyRepr for f64 { fn py_repr(&self) -> String { smelt_py_float_repr(*self) } }
 impl SmeltPyRepr for bool { fn py_repr(&self) -> String { if *self { "True".to_owned() } else { "False".to_owned() } } }
 impl SmeltPyRepr for () { fn py_repr(&self) -> String { "None".to_owned() } }
+//~ The empty tuple: Rust's `()` is `None`.
+impl SmeltPyRepr for [(); 0] { fn py_repr(&self) -> String { "()".to_owned() } }
 impl<T: SmeltPyRepr> SmeltPyRepr for Option<T> {
     fn py_repr(&self) -> String { self.as_ref().map_or_else(|| "None".to_owned(), SmeltPyRepr::py_repr) }
     fn py_str(&self) -> String { self.as_ref().map_or_else(|| "None".to_owned(), SmeltPyRepr::py_str) }
@@ -205,6 +207,7 @@ impl SmeltPyJson for i64 { fn py_json(&self, out: &mut String) { out.push_str(&s
 impl SmeltPyJson for f64 { fn py_json(&self, out: &mut String) { out.push_str(&smelt_py_json_float(*self)); } }
 impl SmeltPyJson for bool { fn py_json(&self, out: &mut String) { out.push_str(if *self { "true" } else { "false" }); } }
 impl SmeltPyJson for () { fn py_json(&self, out: &mut String) { out.push_str("null"); } }
+impl SmeltPyJson for [(); 0] { fn py_json(&self, out: &mut String) { out.push_str("[]"); } }
 impl SmeltPyJson for String { fn py_json(&self, out: &mut String) { smelt_py_json_string(self, out); } }
 impl<T: SmeltPyJson> SmeltPyJson for Option<T> { fn py_json(&self, out: &mut String) { match self { Some(value) => value.py_json(out), None => out.push_str("null") } } }
 impl<T: SmeltPyJson + ?Sized> SmeltPyJson for ::std::rc::Rc<T> { fn py_json(&self, out: &mut String) { (**self).py_json(out); } }
@@ -225,6 +228,12 @@ impl<K: SmeltPyJsonKey + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V: S
 // @smelt:end
 // @smelt:if dep_indexmap
 impl<K: SmeltPyJsonKey, V: SmeltPyJson> SmeltPyJson for ::indexmap::IndexMap<K, V> { fn py_json(&self, out: &mut String) { smelt_py_json_entries(self.iter(), out); } }
+// @smelt:end
+
+// @smelt:if js_keyed
+impl<K: SmeltPyJsonKey, V: SmeltPyJson> SmeltPyJson for SmeltJsMap<K, V> {
+    fn py_json(&self, out: &mut String) { smelt_py_json_entries(self.store.borrow().entries.iter().map(|(key, value)| (key, value)), out); }
+}
 // @smelt:end
 
 /// A tuple is a JSON array.

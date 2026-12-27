@@ -19,7 +19,9 @@
 //!   `Smelt-routers.toml`): lowered in-process, every source file is a
 //!   program (no Rust is generated or compiled);
 //! - a `.ts`/`.mts`/`.cts`/`.py` source file: lowered in-process with its local
-//!   imports, the whole crate is one program named by the path as given. This
+//!   imports and its definition-time code run as a build runs it
+//!   ([`crate::specialization`]), the whole crate is one program named by the
+//!   path as given. This
 //!   is how the examples corpus (`examples/typescript/end-to-end/*/input.ts`)
 //!   is measured without a Rust build.
 //!
@@ -370,10 +372,10 @@ fn measure_input(path: &Path, defines: &[(String, String)]) -> CliResult<Typedne
     }
 }
 
-/// Lower one source file in-process with its local imports. An unsupported
+/// Lower one source file in-process with its local imports, as a build does. An unsupported
 /// extension and a lowering failure are errors.
 pub(crate) fn lower_source(name: &str) -> CliResult<LoweredCrate> {
-    lowering::ManifestLowering::for_file(name)?
+    lowering::ManifestLowering::for_program(name)?
         .check()?
         .into_measured()
         .lower()

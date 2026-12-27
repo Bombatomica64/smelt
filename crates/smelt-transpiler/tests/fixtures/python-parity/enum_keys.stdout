@@ -1,0 +1,4 @@
+Paint.RED Paint.RED True 2 BLUE ['RED', 'BLUE']
+KeyError('GREEN')
+r {<Color.RED: 1>: 'r', <Color.BLUE: 2>: 'b'} True b
+{<Shade.RED: 1>: 'r', <Shade.BLUE: 2>: 'b'} b True {<Shade.RED: 1>} [<Shade.RED: 1>, <Shade.BLUE: 2>]

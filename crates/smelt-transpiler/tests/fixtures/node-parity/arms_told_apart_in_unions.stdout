@@ -1,0 +1,6 @@
+text a text 1 missing null yes no
+true null [ 3 ] [ 2 ]
+3 undefined undefined [ 3, 4, 9 ]
+6 15 2
+[ 1, 2, 7 ] [ 7, 1, 2 ]
+[ 'A', 'B' ] [ 2, 3 ]

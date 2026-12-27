@@ -1,7 +1,7 @@
 //! A list handed on is the same list; a list the source copies is another one.
 
 use crate::common::{TestResult, ensure};
-use crate::verified_program;
+use crate::{verified_program, verify_node_parity};
 
 /// Behaviour, against Node: a list passed on, returned, chosen by a
 /// conditional, or read from a field or a module binding is the same list, by
@@ -26,4 +26,12 @@ fn list_copies_stay_distinct() -> TestResult {
         )?;
     }
     Ok(())
+}
+
+/// A list seen at another type is the same list where the runtime keeps the
+/// items of both types erased: it was copied, and a push through the other
+/// name was lost.
+#[test]
+fn lists_of_erased_items() -> TestResult {
+    verify_node_parity("lists_of_erased_items")
 }

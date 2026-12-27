@@ -218,7 +218,34 @@ fn ts_shape_at_depth(facts: &TsTypeFacts, id: TsTypeId, depth: usize) -> String 
         | TsTypeKind::NonPrimitive
         | TsTypeKind::UniqueSymbol
         | TsTypeKind::Deferred(_)
-        | TsTypeKind::Truncated => ty.display.clone().unwrap_or_else(|| "?".to_owned()),
+        | TsTypeKind::Truncated => ty
+            .display
+            .clone()
+            .unwrap_or_else(|| plain_name(&ty.kind).to_owned()),
+    }
+}
+
+/// The name of a type without parts, for facts recorded without spellings.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every type with parts is spelled from them"
+)]
+const fn plain_name(kind: &TsTypeKind) -> &'static str {
+    match kind {
+        TsTypeKind::Any => "any",
+        TsTypeKind::Unknown => "unknown",
+        TsTypeKind::Never => "never",
+        TsTypeKind::Void => "void",
+        TsTypeKind::Undefined => "undefined",
+        TsTypeKind::Null => "null",
+        TsTypeKind::String => "string",
+        TsTypeKind::Number => "number",
+        TsTypeKind::Boolean => "boolean",
+        TsTypeKind::BigInt => "bigint",
+        TsTypeKind::Symbol | TsTypeKind::UniqueSymbol => "symbol",
+        TsTypeKind::NonPrimitive => "object",
+        TsTypeKind::Deferred(_) => "(not evaluated)",
+        _ => "…",
     }
 }
 

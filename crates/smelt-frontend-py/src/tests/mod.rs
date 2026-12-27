@@ -96,7 +96,9 @@ fn class_named<'a>(ctx: &'a HirCtx, name: &str) -> Result<&'a smelt_hir::Class, 
         .items
         .iter()
         .find_map(|item| match item {
-            Item::Class(class) if ctx.krate.symbols.get(class.name) == Some(name) => Some(class),
+            Item::Class(class) if ctx.krate.symbols.get(class.name) == Some(name) => {
+                Some(class.as_ref())
+            }
             _ => None,
         })
         .ok_or_else(|| format!("missing class `{name}`"))
@@ -315,6 +317,7 @@ mod basic_tests;
 mod builtins_sets_tests;
 mod category_tests;
 mod class_tests;
+mod class_type_params_tests;
 mod class_variable_tests;
 mod collections_a_tests;
 mod collections_b_tests;

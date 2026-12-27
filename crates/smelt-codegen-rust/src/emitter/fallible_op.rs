@@ -23,6 +23,20 @@ pub(super) struct FallibleOpCall {
     pub(super) source_ty: TypeId,
 }
 
+/// What `min(xs, key=f)` calls its key with ([`FunctionEmitter::python_extrema_key`]).
+pub(super) struct ExtremaKey {
+    /// The key, bound as `smelt_extrema_key`.
+    pub(super) closure: String,
+    /// The items, bound as `smelt_items`.
+    pub(super) items: String,
+    /// The pattern of one item, which binds `smelt_item`.
+    pub(super) entry: &'static str,
+    /// The iterator over `smelt_items`.
+    pub(super) walk: &'static str,
+    /// The call of the key with `smelt_item`.
+    pub(super) call: String,
+}
+
 impl FunctionEmitter<'_> {
     /// The runtime function of a Python division over operands of `ty`.
     fn python_division_fn(
@@ -53,7 +67,9 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("a Python dict read needs a dict"));
         };
         let dict_text = self.operand_borrow_expr(dict)?;
-        let cloned = if self.map_op_uses_smelt_record(dict_ty, *key_ty) {
+        let cloned = if self.map_op_uses_smelt_record(dict_ty, *key_ty)
+            || self.map_op_uses_js_key_map(dict_ty, *key_ty)
+        {
             ""
         } else {
             ".cloned()"
@@ -70,6 +86,21 @@ impl FunctionEmitter<'_> {
             ));
         }
         let key_text = self.dict_key_reference_expr(key, *key_ty)?;
+        // A key converted to the dict's own type is made once, for the read
+        // and for the error. A function has no `repr` of its own to raise with.
+        if self.operand_ty(key)? != *key_ty
+            && !self.text_needs_type_argument(*key_ty)
+            && !matches!(self.mir.types.get(*key_ty), Some(Type::Function(_)))
+        {
+            return Ok((
+                RenderedCall::propagating(RustExpr::atom(format!(
+                    "{{ let smelt_key = {key_text}; {dict_text}.get(smelt_key){cloned}.ok_or_else(|| smelt_py_key_error(smelt_key)) }}",
+                    key_text = key_text.tight(),
+                    dict_text = dict_text.tight(),
+                ))),
+                *value_ty,
+            ));
+        }
         Ok((
             RenderedCall::propagating(RustExpr::atom(format!(
                 "{dict_text}.get({key_text}){cloned}.ok_or_else(|| smelt_py_key_error({raised}))",
@@ -155,9 +186,16 @@ impl FunctionEmitter<'_> {
     }
 
     /// The argument of the `KeyError` a missing key raises: `reference`, a
-    /// reference to the key, or for a function, which has no text of its own
-    /// at run time, what `repr` says of its identity.
+    /// reference to the key, for one of a type parameter the text its type
+    /// argument writes, or for a function, which has no text of its own at run
+    /// time, what `repr` says of its identity.
     fn raised_key_text(&self, reference: &RustExpr, key_ty: TypeId) -> Result<String, EmitError> {
+        if self.text_needs_type_argument(key_ty) {
+            return Ok(format!(
+                "&({reference}).smelt_exception_arg()",
+                reference = reference.delimited()
+            ));
+        }
         if !matches!(self.mir.types.get(key_ty), Some(Type::Function(_))) {
             return Ok(reference.delimited().to_owned());
         }
@@ -169,10 +207,7 @@ impl FunctionEmitter<'_> {
 
     /// The mutable place a dict-mutating fallible op works on.
     fn dict_receiver_text(&self, dict: &Operand) -> Result<RustExpr, EmitError> {
-        let Some(local) = dict.local() else {
-            return Err(EmitError::new("a dict pop needs a local receiver"));
-        };
-        self.local_mut_value(local)
+        self.assignment_place_expr(Self::changed_dict_place(dict)?)
     }
 
     /// Renders Python's `d.pop(k)` with no default: the value, or a raised
@@ -217,10 +252,11 @@ impl FunctionEmitter<'_> {
         let Some(Type::Dict(key_ty, value_ty)) = self.mir.types.get(dict_ty) else {
             return Err(EmitError::new("dict popitem receiver must be a dict"));
         };
-        let pop = if self.dict_uses_smelt_record(*key_ty) {
-            "pop_last"
-        } else {
+        let pop = if smelt_mir::shared_storage::dict_renders_as_index_map(&self.mir.types, *key_ty)
+        {
             "pop"
+        } else {
+            "pop_last"
         };
         let dict_text = self.dict_receiver_text(dict)?;
         Ok((
@@ -375,12 +411,33 @@ impl FunctionEmitter<'_> {
         let Some(&Type::List(item_ty)) = self.mir.types.get(list_ty) else {
             return Err(EmitError::new("a Python min()/max() needs a list"));
         };
-        let Some(Type::Function(function_ty)) = self.mir.types.get(self.operand_ty(key)?) else {
-            return Err(EmitError::new("a min()/max() key must be a closure"));
-        };
         let (comparison, name) = match op {
             smelt_hir::NumericExtremaOp::Min => ("<", "min"),
             smelt_hir::NumericExtremaOp::Max => (">", "max"),
+        };
+        let extrema_key = self.python_extrema_key(list, key, item_ty)?;
+        Ok((
+            RenderedCall::propagating(RustExpr::atom(format!(
+                "{{ let mut smelt_extrema_key = {closure}; let smelt_items = {items}; let mut smelt_best = None; for {entry} in {walk} {{ let smelt_item_key = {call}; match &smelt_best {{ Some((smelt_best_key, _)) if !(smelt_item_key {comparison} *smelt_best_key) => {{}} _ => smelt_best = Some((smelt_item_key, smelt_item)), }} }} smelt_best.map(|(_, smelt_item)| smelt_item).ok_or_else(|| smelt_py_value_error(\"{name}() iterable argument is empty\")) }}",
+                closure = extrema_key.closure,
+                items = extrema_key.items,
+                entry = extrema_key.entry,
+                walk = extrema_key.walk.trim_end_matches(".into_iter()"),
+                call = extrema_key.call,
+            ))),
+            item_ty,
+        ))
+    }
+
+    /// The pieces of `min(xs, key=f)` that call the key once per item.
+    pub(super) fn python_extrema_key(
+        &self,
+        list: &Operand,
+        key: &Operand,
+        item_ty: TypeId,
+    ) -> Result<ExtremaKey, EmitError> {
+        let Some(Type::Function(function_ty)) = self.mir.types.get(self.operand_ty(key)?) else {
+            return Err(EmitError::new("a min()/max() key must be a closure"));
         };
         let unwrap_throw = if function_ty.may_throw {
             ".unwrap_or_else(|error: Box<dyn ::std::error::Error>| smelt_panic_throw(error))"
@@ -402,28 +459,30 @@ impl FunctionEmitter<'_> {
                 &self.render_scope(),
             )?
         };
-        let closure_expr = self.called_callback_expr(key)?;
         // `max` reads the list as it goes, so a key that changes it changes
         // what is still to come.
-        let (items, entry) = match self.walk_borrow(list, key) {
+        let (items, entry, walk) = match self.walk_borrow(list, key) {
             ElementBorrow::Hold => (
                 super::list_read_expr(&self.operand_borrow_expr(list)?).cloned_value(),
-                "smelt_item in smelt_items",
+                "smelt_item",
+                "smelt_items.into_iter()",
             ),
             ElementBorrow::Release => (
                 self.operand_expr(list)?,
-                "(_, smelt_item) in smelt_items.iterate_entries()",
+                "(_, smelt_item)",
+                "smelt_items.iterate_entries()",
             ),
         };
-        Ok((
-            RenderedCall::propagating(RustExpr::atom(format!(
-                "{{ let mut smelt_extrema_key = {closure}; let smelt_items = {items}; let mut smelt_best = None; for {entry} {{ let smelt_item_key = (smelt_extrema_key)({item_arg}){unwrap_throw}; match &smelt_best {{ Some((smelt_best_key, _)) if !(smelt_item_key {comparison} *smelt_best_key) => {{}} _ => smelt_best = Some((smelt_item_key, smelt_item)), }} }} smelt_best.map(|(_, smelt_item)| smelt_item).ok_or_else(|| smelt_py_value_error(\"{name}() iterable argument is empty\")) }}",
-                closure = closure_expr.delimited(),
-                items = items.tight(),
-                item_arg = item_arg.delimited(),
-            ))),
-            item_ty,
-        ))
+        Ok(ExtremaKey {
+            closure: self.called_callback_expr(key)?.delimited().to_owned(),
+            items: items.tight().to_string(),
+            entry,
+            walk,
+            call: format!(
+                "(smelt_extrema_key)({}){unwrap_throw}",
+                item_arg.delimited()
+            ),
+        })
     }
 
     /// Renders Python's `del xs[start:end:step]`: the positions
@@ -606,7 +665,7 @@ impl FunctionEmitter<'_> {
                 })?,
             ),
             Rvalue::PythonDictRead { dict, key } => self.python_dict_read_call(dict, key)?,
-            Rvalue::PyValueRead { value, target } => (
+            Rvalue::PyValueRead { value, target, .. } => (
                 RenderedCall::propagating(self.python_value_read_text(
                     &self.operand_borrow_expr(value)?,
                     self.operand_ty(value)?,
@@ -619,11 +678,26 @@ impl FunctionEmitter<'_> {
                 left,
                 right,
             } => (
-                self.python_value_call(*operator, left, right)?,
-                self.type_id(if operator.is_ordering() {
-                    Type::Bool
-                } else {
-                    Type::PyValue
+                self.python_value_call(*operator, left, right, dest_ty)?,
+                match dest_ty {
+                    Some(ty) if self.is_lifted_type_param(ty) => ty,
+                    _ if operator.is_ordering() => self.type_id(Type::Bool)?,
+                    _ => self.type_id(Type::PyValue)?,
+                },
+            ),
+            Rvalue::PySorted { list, key, reverse } => {
+                self.python_sorted_call(list, key.as_ref(), *reverse)?
+            }
+            Rvalue::PyExtremum {
+                op: extremum,
+                list,
+                key,
+            } => self.python_extremum_call(*extremum, list, key.as_ref())?,
+            Rvalue::PyValueMeasured { measure, value } => (
+                self.python_measure_call(*measure, value)?,
+                self.type_id(match measure {
+                    smelt_hir::PyValueMeasure::Len => Type::PyInt,
+                    smelt_hir::PyValueMeasure::Abs => Type::PyValue,
                 })?,
             ),
             Rvalue::BindingCheck { binding, unbound } => {

@@ -61,13 +61,16 @@ use std::collections::HashMap;
 mod check;
 pub(crate) mod db;
 
-pub use check::{CheckDiagnostic, CheckSeverity, CheckSource, check_sources};
+pub use check::{
+    CheckDiagnostic, CheckSeverity, CheckSource, check_sources, resolve_program_types,
+};
 
 use anyhow::{Context, Result, anyhow};
 use ruff_db::files::system_path_to_file;
 use ruff_db::parsed::parsed_module;
 use ruff_db::system::{OsSystem, SystemPathBuf};
-use ruff_python_ast::{Stmt, StmtFunctionDef};
+use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
+use ruff_python_ast::{Expr, ExprContext, Stmt, StmtFunctionDef};
 use ruff_text_size::Ranged;
 use ty_python_semantic::types::Type;
 use ty_python_semantic::{HasType, ProgramEnvironment, SemanticModel};
@@ -95,6 +98,12 @@ pub struct ResolvedModuleTypes {
     /// Module-level `NAME = value` statement start offset → resolved type
     /// spelling of `value`.
     module_bindings: HashMap<u32, String>,
+    /// Attribute target start offset (`self.name = value`) → resolved type
+    /// spelling of what it is given.
+    attribute_stores: HashMap<u32, String>,
+    /// Start offset of the arguments of a call that passes some by name → the
+    /// resolved type spelling of the object called, or whose member is.
+    keyword_receivers: HashMap<u32, String>,
 }
 
 impl ResolvedModuleTypes {
@@ -128,6 +137,26 @@ impl ResolvedModuleTypes {
     #[must_use]
     pub fn module_binding_type_at(&self, offset: u32) -> Option<&str> {
         self.module_bindings.get(&offset).map(String::as_str)
+    }
+
+    /// Return the resolved type spelling of what the attribute target that
+    /// starts at byte `offset` is given (`self.name = value`), if `ty`
+    /// resolved one.
+    ///
+    /// `offset` is a plain `u32` byte offset; see [`Self::return_type_at`].
+    #[must_use]
+    pub fn attribute_store_type_at(&self, offset: u32) -> Option<&str> {
+        self.attribute_stores.get(&offset).map(String::as_str)
+    }
+
+    /// Return the resolved type spelling of `t` for the call `t(..)` or
+    /// `t.member(..)` whose arguments start at byte `offset`, if it passes some
+    /// by name and `ty` resolved one.
+    ///
+    /// `offset` is a plain `u32` byte offset; see [`Self::return_type_at`].
+    #[must_use]
+    pub fn keyword_receiver_type_at(&self, offset: u32) -> Option<&str> {
+        self.keyword_receivers.get(&offset).map(String::as_str)
     }
 }
 
@@ -170,31 +199,36 @@ pub fn resolve_module_types(source: &str, module_stem: &str) -> Result<ResolvedM
 
     let file_system_path = SystemPathBuf::from_path_buf(file_path)
         .map_err(|original| anyhow!("non-UTF-8 source path: {}", original.display()))?;
-    let file = system_path_to_file(&db, &file_system_path).context("resolve file in ty db")?;
+    let resolved = file_types(&db, &file_system_path)?;
+    drop(guard);
+    Ok(resolved)
+}
+
+/// The types ty finds in the file at `path` of `db`.
+fn file_types(db: &SmeltTyDb, path: &SystemPathBuf) -> Result<ResolvedModuleTypes> {
+    let file = system_path_to_file(db, path).context("resolve file in ty db")?;
 
     // Since ty 0.0.10 the semantic model and the parser are keyed on the
     // program-scoped views of a file rather than the bare `File`: a
     // `ProgramFile` (file + program) for the model, and the `PythonFile`
     // (file + Python version) it carries for the parse.
-    let program_file = db.program().program_file(&db, file);
-    let model = SemanticModel::new(&db, program_file);
-    let parsed = parsed_module(&db, program_file.python_file(&db)).load(&db);
+    let program_file = db.program().program_file(db, file);
+    let model = SemanticModel::new(db, program_file);
+    let parsed = parsed_module(db, program_file.python_file(db)).load(db);
 
     // Rendering a `Type` needs the program it was resolved in.
     let environment = ProgramEnvironment::from_program(db.program());
 
     let mut collector = TypeCollector {
-        db: &db,
+        db,
         environment: &environment,
         model: &model,
         resolved: ResolvedModuleTypes::default(),
     };
     collector.collect_stmts(&parsed.syntax().body);
     collector.collect_module_bindings(&parsed.syntax().body);
-
-    let resolved = collector.resolved;
-    drop(guard);
-    Ok(resolved)
+    collector.visit_body(&parsed.syntax().body);
+    Ok(collector.resolved)
 }
 
 /// Best-effort temporary directory removal on drop.
@@ -237,14 +271,28 @@ struct TypeCollector<'a, 'db> {
 }
 
 impl TypeCollector<'_, '_> {
-    /// Record the value type of every top-level single-name assignment, so
-    /// the frontend can type a module global whose value is not a literal.
-    fn collect_module_bindings(&mut self, stmts: &[Stmt]) {
+    /// Record the value type of every single-name assignment of the module's
+    /// own code, in a loop or a branch too, so
+    /// the frontend can type a module global whose value is not a literal; and
+    /// what each decorated function is after its decorators.
+    fn collect_module_bindings<'ast>(&mut self, stmts: impl IntoIterator<Item = &'ast Stmt>) {
         for stmt in stmts {
+            if let Stmt::FunctionDef(func) = stmt {
+                if !func.decorator_list.is_empty()
+                    && let Some(ty) = func.inferred_type(self.model)
+                    && let Some(spelling) = displayable_type(self.db, self.environment, ty)
+                {
+                    self.resolved
+                        .module_bindings
+                        .insert(stmt.start().to_u32(), spelling);
+                }
+                continue;
+            }
             let Stmt::Assign(assign) = stmt else {
+                self.collect_module_bindings(child_stmts(stmt));
                 continue;
             };
-            if !matches!(assign.targets.as_slice(), [ruff_python_ast::Expr::Name(_)]) {
+            if !matches!(assign.targets.as_slice(), [Expr::Name(_)]) {
                 continue;
             }
             if let Some(ty) = assign.value.inferred_type(self.model)
@@ -320,6 +368,48 @@ impl TypeCollector<'_, '_> {
                 .return_types
                 .insert(func.start().to_u32(), spelling);
         }
+    }
+}
+
+/// Records what every attribute target of the module is given, and what each
+/// call that passes arguments by name is made of. An augmented
+/// assignment's target is read first, so its type is not that of a new value.
+impl<'ast> Visitor<'ast> for TypeCollector<'_, '_> {
+    fn visit_stmt(&mut self, stmt: &'ast Stmt) {
+        if !matches!(stmt, Stmt::AugAssign(_)) {
+            walk_stmt(self, stmt);
+        }
+    }
+
+    fn visit_expr(&mut self, expr: &'ast Expr) {
+        if let Expr::Attribute(attribute) = expr
+            && attribute.ctx == ExprContext::Store
+            && let Some(ty) = expr.inferred_type(self.model)
+            && let Some(spelling) = displayable_type(self.db, self.environment, ty)
+        {
+            self.resolved
+                .attribute_stores
+                .insert(expr.start().to_u32(), spelling);
+        }
+        if let Expr::Call(call) = expr
+            && !call.arguments.keywords.is_empty()
+        {
+            let called = call.func.inferred_type(self.model);
+            let receiver = match call.func.as_ref() {
+                Expr::Attribute(member) if matches!(called, Some(Type::BoundMethod(_))) => {
+                    member.value.inferred_type(self.model)
+                }
+                _ => called,
+            };
+            if let Some(ty) = receiver
+                && let Some(spelling) = displayable_type(self.db, self.environment, ty)
+            {
+                self.resolved
+                    .keyword_receivers
+                    .insert(call.arguments.start().to_u32(), spelling);
+            }
+        }
+        walk_expr(self, expr);
     }
 }
 

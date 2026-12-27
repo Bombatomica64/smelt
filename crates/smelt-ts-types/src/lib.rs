@@ -36,6 +36,7 @@ mod missing_members;
 mod node_types;
 mod project;
 mod shared_tuples;
+mod unchecked_unions;
 mod unchecked_values;
 mod undefined_members;
 mod walk;
@@ -53,6 +54,7 @@ use smelt_ts_model::{FileInstantiations, FileKeys, TupleRead};
 use crate::convert::Converter;
 use crate::missing_members::{Member, MissingMembers};
 use crate::shared_tuples::SharedTuples;
+use crate::unchecked_unions::UncheckedUnions;
 use crate::unchecked_values::UncheckedValues;
 use crate::undefined_members::UndefinedMembers;
 
@@ -150,13 +152,15 @@ pub fn analyze_program(
 }
 
 /// The parameters of `inputs` that an unchecked absent value reaches, by input
-/// path and start, with the absent values it may be.
+/// path and start, with the absent values it may be. Every converted union such a
+/// value reaches elsewhere gets an arm for it.
 fn unchecked_parameters(
     converter: &mut Converter<'_>,
     program: &tsrs_compiler::Program,
     inputs: &[SourceInput],
 ) -> Result<ParameterAbsences, TsTypesError> {
     let mut paths = HashMap::new();
+    let mut files = Vec::new();
     let mut unchecked = UncheckedValues::default();
     for input in inputs {
         let program_path = input.program_path();
@@ -164,10 +168,16 @@ fn unchecked_parameters(
             .get_source_file(&program_path)
             .ok_or_else(|| TsTypesError::MissingFile(program_path.clone()))?;
         unchecked.collect(converter, file);
+        files.push(file);
         paths.insert(program_path, input.path.as_str());
     }
-    Ok(unchecked
-        .reached()
+    let mut unions = UncheckedUnions::default();
+    for file in files {
+        unions.collect(converter, file, unchecked.arguments());
+    }
+    let reached = unchecked.reached();
+    converter.add_absences(&unions.reached(&unchecked.reached_by_name()));
+    Ok(reached
         .into_iter()
         .filter_map(|((file, start), absences)| {
             Some((((*paths.get(&file)?).to_owned(), start), absences))

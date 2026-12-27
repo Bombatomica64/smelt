@@ -57,7 +57,6 @@ impl FunctionEmitter<'_> {
             let value = self.operand_expr(operand)?;
             return Ok(value.postfix(".into_error()"));
         }
-        let _boundary = self.context.carrier_boundary();
         if !self.context.demand().has(Need::Unknown) {
             return Ok(RustExpr::atom(format!(
                 "std::io::Error::new(std::io::ErrorKind::Other, format!(\"{{}}\", {})).into()",

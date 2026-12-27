@@ -39,6 +39,12 @@ impl FunctionEmitter<'_> {
         value: &Rvalue,
         out: &mut String,
     ) -> Result<(), EmitError> {
+        if let Place::Field { base, field } = place
+            && let Some(statement) = self.bound_store_statement(*base, *field, value)?
+        {
+            out.push_str(&statement);
+            return Ok(());
+        }
         if let Rvalue::StoreBack(changed) = value
             && smelt_mir::shared_storage::is_shared_handle(
                 &self.mir.types,

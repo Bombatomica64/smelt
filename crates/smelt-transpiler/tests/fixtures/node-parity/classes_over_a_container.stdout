@@ -1,0 +1,9 @@
+2 q,4;z,1 [object Map] {} 0
+3 a,b,c {"note":"n"} true
+a a 3
+b b 3
+c c 3
+a,a|b,b|c,c 3
+5 true 6 1
+undefined 0
+true undefined

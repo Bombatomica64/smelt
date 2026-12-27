@@ -22,7 +22,7 @@ impl FunctionEmitter<'_> {
     ///
     /// A `rest` parameter is excluded. `...args` is not a list the caller already
     /// holds — the callee-side adapter *builds* it by packing the erased argument
-    /// vector (`function_args_from_smelt_args_text`), so there is nothing to borrow
+    /// vector (`coercion::function_adapter`), so there is nothing to borrow
     /// and a reference buys nothing. Excluding it also keeps the erased-callback
     /// adapters working: they receive such a parameter and re-erase it into a JS
     /// array, which needs ownership of the elements.
@@ -141,6 +141,13 @@ impl FunctionEmitter<'_> {
         else {
             return false;
         };
+        // The instance a base initializer copy builds is the derived class,
+        // though MIR types it at the base that declares the constructor.
+        if let Some(receiver) = self.role.base_initializer()
+            && receiver.receivers.contains(base)
+        {
+            return self.nested_slot_level(receiver.owner, *field).is_some();
+        }
         self.local_decl(*base).is_ok_and(|decl| {
             matches!(
                 self.mir.types.get(decl.ty),
@@ -397,7 +404,7 @@ impl FunctionEmitter<'_> {
     /// Returns nothing in exactly the situations where
     /// [`Self::current_function_type_params`] returns an empty set for a free
     /// function: text destined for a hoisted module-level item may not spell a
-    /// type parameter, and a body-cleanliness trial that set
+    /// type parameter, and
     /// `OwnGenerics::Erased` has already forced the whole signature back to the
     /// erased shape.
     pub(super) fn callback_generic_params(&self) -> Result<Vec<(LocalId, String)>, EmitError> {

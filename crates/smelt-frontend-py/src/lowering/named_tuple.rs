@@ -119,6 +119,22 @@ impl ModuleBuilder<'_> {
         self.named_tuple_field_read(receiver, class, &field, span, body).map(Some)
     }
 
+    /// The operands of `op`, where a named tuple beside a plain tuple is
+    /// compared as the tuple it is.
+    fn tuples_compared(&mut self, op: CmpOp, (left, right): (smelt_hir::ExprId, smelt_hir::ExprId), body: &mut Body) -> Result<(smelt_hir::ExprId, smelt_hir::ExprId), SmeltError> {
+        let is_tuple = |this: &Self, value| matches!(this.ctx.krate.types.get(Self::expr_ty(body, value)), Some(Type::Tuple(_)));
+        let (plain_left, plain_right) = (is_tuple(self, left), is_tuple(self, right));
+        let named = if plain_left { right } else { left };
+        let asks = matches!(op, CmpOp::Eq | CmpOp::NotEq | CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE);
+        let class = self.named_tuple_of(Self::expr_ty(body, named)).and_then(|(class, _)| self.ctx.krate.symbols.get(class));
+        // One that writes its own comparison is asked by it.
+        let compares_itself = |name: &str| ["__eq__", "__ne__", "__lt__", "__le__", "__gt__", "__ge__"].iter().any(|method| self.program_classes.function_giver(name, method).is_some());
+        if !asks || plain_left == plain_right || class.is_none_or(compares_itself) {
+            return Ok((left, right));
+        }
+        Ok((self.named_tuple_as_tuple(left, body)?.unwrap_or(left), self.named_tuple_as_tuple(right, body)?.unwrap_or(right)))
+    }
+
     /// A named-tuple value as the plain tuple of its fields, evaluated once:
     /// `{ let t = value; (t.f0, t.f1, ..) }`. `None` for any other value.
     fn named_tuple_as_tuple(

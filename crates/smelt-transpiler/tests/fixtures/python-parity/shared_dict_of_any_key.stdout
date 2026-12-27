@@ -1,0 +1,5 @@
+{1: 1, 'filled': 1} {1: 1, 'filled': 1} True True
+{(1, 'a'): [1], None: None} 2 [(1, 'a'), None] [[1], None] [((1, 'a'), [1]), (None, None)]
+(1, 'a') [1]
+None None
+{2.5: 1} {(1, 'a'): [1], None: None}

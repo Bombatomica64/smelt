@@ -1,0 +1,9 @@
+rex. 5
+5 2 2
+b b
+b
+picked 1
+no: '<' not supported between instances of 'int' and 'str'
+no: '<' not supported between instances of 'NoneType' and 'int'
+no: '<' not supported between instances of 'str' and 'int'
+picked 1.0

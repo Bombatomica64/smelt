@@ -1,0 +1,18 @@
+LOW1
+2 6 6
+True True True True
+1 <Level.LOW: 1> 1 LOW
+3 <Level.MID: 3> 3 MID
+5 <Level.HIGH: 5> 5 HIGH
+[<Level.LOW: 1>] {<Level.LOW: 1>: 'a'} (<Level.HIGH: 5>, 1)
+5 HIGH 3
+9 is not a valid Level
+True True True [<Level.LOW: 1>, <Level.HIGH: 5>]
+low high 5
+1 5 5.0 True True 20
+l o
+True False True 1 <Code.OK: 1> 2 OK True True
+<Level.LOW: 1>
+KeyError 'NOPE'
+2 is not a valid Level
+True 5 False 1 7

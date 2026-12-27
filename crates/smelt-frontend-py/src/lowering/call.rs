@@ -31,10 +31,19 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.lambda_template_call(call, body)? {
             return Ok(expr);
         }
+        if let Some(expr) = self.instance_function_call(call, body, type_hint)? {
+            return Ok(expr);
+        }
         if let Some(expr) = self.memo_store_call(call, body)? {
             return Ok(expr);
         }
         if let Some(expr) = self.partial_binding_call(call, body, type_hint)? {
+            return Ok(expr);
+        }
+        if let Some(expr) = self.instance_call(call, body, type_hint)? {
+            return Ok(expr);
+        }
+        if let Some(expr) = self.called_partial(call, body, type_hint)? {
             return Ok(expr);
         }
         if let Some(expr) = self.functools_partial_call(call, body)? {
@@ -65,7 +74,7 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.named_tuple_call_expression(call, body)? {
             return Ok(expr);
         }
-        if let Some(expr) = self.stdlib_module_call_expression(call, body)? {
+        if let Some(expr) = self.stdlib_module_call_expression(call, body, type_hint)? {
             return Ok(expr);
         }
         if let Some(expr) = self.string_call_expression(call, body)? {
@@ -89,7 +98,7 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.builtin_name_call_expression(call, body, type_hint, span)? {
             return Ok(expr);
         }
-        if let Some(expr) = self.named_item_call_expression(call, body, span)? {
+        if let Some(expr) = self.named_item_call_expression(call, body, type_hint)? {
             return Ok(expr);
         }
         if let Some(error) = self.unmapped_import_use(call.func.as_ref(), span) {
@@ -119,7 +128,10 @@ impl ModuleBuilder<'_> {
     fn print_with_keywords(&mut self, call: &ruff_python_ast::ExprCall, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let str_ty = self.intern_type(Type::PyStr);
         let none_ty = self.intern_type(Type::UNDEFINED);
-        let values = call.arguments.args.iter().map(|arg| self.expression(arg, body)).collect::<Result<Vec<_>, _>>()?;
+        let mut values = call.arguments.args.iter().map(|arg| self.expression(arg, body)).collect::<Result<Vec<_>, _>>()?;
+        for value in &mut values {
+            *value = self.held(*value, body);
+        }
         let mut sep = None;
         let mut end = None;
         let mut stderr = false;
@@ -181,10 +193,16 @@ impl ModuleBuilder<'_> {
     /// variable, a call of a class constructor, or a field of one of those.
     /// `None` for any other expression, whose type only lowering it tells.
     fn static_receiver_type(&mut self, receiver: &Expr, body: &Body) -> Option<TypeId> {
+        // A test may have proved more of a module variable or an attribute.
+        if let Some(key @ (NarrowKey::Global(_) | NarrowKey::Field(..) | NarrowKey::GlobalField(..))) = self.narrowing_key(receiver)
+            && let Some(proved) = self.scope.narrowed.get(key)
+        {
+            return Some(proved);
+        }
         match receiver {
             Expr::Name(name) => {
                 if let Some(&local) = self.scope.locals.get(name.id.as_str()) {
-                    let tested = self.scope.narrowed.get(&NarrowKey::Tested(local)).copied();
+                    let tested = self.found_type(local, body);
                     return Some(tested.or_else(|| self.readable_narrowing(local, body)).unwrap_or_else(|| Self::local_ty(body, local)));
                 }
                 let item = match self.module_variables.get(name.id.as_str()) {
@@ -206,10 +224,17 @@ impl ModuleBuilder<'_> {
                 }
                 let item = self.items.get(name.id.as_str())?;
                 match self.item_ref(*item) {
-                    Item::Class(class) => self.ctx.krate.types.lookup(&Type::Class { name: class.name, args: Vec::new() }),
+                    // Only lowering the arguments tells a generic class's.
+                    Item::Class(class) if class.type_params.is_empty() => self.ctx.krate.types.lookup(&Type::Class { name: class.name, args: Vec::new() }),
                     _ => None,
                 }
             }
+            // `lib.app`, a variable of another module.
+            Expr::Attribute(attr) if let Some(item) = self.module_member_item(attr) => match self.item_ref(item) {
+                Item::MutableGlobal(global) => Some(global.ty),
+                Item::Const(constant) => Some(constant.ty),
+                _ => None,
+            },
             Expr::Attribute(attr) => {
                 let owner = self.static_receiver_type(&attr.value, body)?;
                 let field = self.intern_name(attr.attr.as_str());
@@ -232,8 +257,10 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let span = self.span(call.range());
         let (target, return_ty, receiver) = self.super_target(method, span, body)?;
-        let args = self.member_call_args(call, MemberCallee { item: target, label: &format!("super().{method}()"), is_bound: true }, body)?;
-        self.super_alias_call((receiver, span), (method, args), return_ty, body)
+        let args = self.member_call_args(call, MemberCallee { item: target, label: &format!("super().{method}()"), is_bound: true, receiver: None }, body)?;
+        let own_class = Self::expr_ty(body, receiver);
+        let answer = self.super_alias_call((receiver, span), (method, args), return_ty, body)?;
+        Ok(self.super_at_own_class(answer, own_class, method, body))
     }
 
     /// Lower `super().name` read as a value where the class after the
@@ -247,7 +274,9 @@ impl ModuleBuilder<'_> {
         let span = self.span(attr.range());
         let getter = Self::super_getter_name(attr.attr.as_str());
         let (_, return_ty, receiver) = self.super_target(&getter, span, body)?;
-        self.super_alias_call((receiver, span), (&getter, Vec::new()), return_ty, body)
+        let own_class = Self::expr_ty(body, receiver);
+        let answer = self.super_alias_call((receiver, span), (&getter, Vec::new()), return_ty, body)?;
+        Ok(self.super_at_own_class(answer, own_class, attr.attr.as_str(), body))
     }
 
     /// The method a property `name` read through `super()` calls.
@@ -363,6 +392,7 @@ impl ModuleBuilder<'_> {
         &mut self,
         call: &ruff_python_ast::ExprCall,
         body: &mut Body,
+        type_hint: Option<TypeId>,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
         if let Some(expr) = self.file_io_call_expression(call, body)? {
             return Ok(Some(expr));
@@ -373,13 +403,10 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.urlparse_call_expression(call, body)? {
             return Ok(Some(expr));
         }
-        if let Some(expr) = self.int_new_call_expression(call, body)? {
+        if let Some(expr) = self.class_static_method_call_expression(call, body, type_hint)? {
             return Ok(Some(expr));
         }
-        if let Some(expr) = self.class_static_method_call_expression(call, body)? {
-            return Ok(Some(expr));
-        }
-        if let Some(expr) = self.class_method_call_expression(call, body)? {
+        if let Some(expr) = self.class_method_call_expression(call, body, type_hint)? {
             return Ok(Some(expr));
         }
         if let Some(expr) = self.module_member_call_expression(call, body)? {
@@ -665,6 +692,8 @@ impl ModuleBuilder<'_> {
                 // `print(x)` writes `str(x)`: a class instance's own text, or the
                 // one the type argument of a type parameter's value answers.
                 for arg in &mut args {
+                    *arg = self.held(*arg, body);
+                    self.special_methods_ran(&[*arg], TEXT_METHODS, body);
                     if self.prints_through_text(Self::expr_ty(body, *arg)) {
                         let arg_span = Self::expr_span(body, *arg);
                         *arg = self.python_text_expr(*arg, false, arg_span, body)?;
@@ -690,21 +719,7 @@ impl ModuleBuilder<'_> {
                     ));
                 };
                 let operand = self.expression(operand_expr, body)?;
-                if let Some(count) = self.named_tuple_len(operand, span, body) {
-                    return Ok(Some(count));
-                }
-                if let Some(len) = self.py_collection_len(operand, span, body) {
-                    let ty = self.intern_type(Type::PyInt);
-                    return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: len }, ty, span })));
-                }
-                let operand_ty = Self::expr_ty(body, operand);
-                if !self.supports_stdlib_len(operand_ty) {
-                    return Err(SmeltError::unsupported(
-                        span,
-                        "len() is only supported for list, dict, set, tuple, and str values",
-                    ));
-                }
-                return Ok(Some(self.machine_int_as_py_int(ExprKind::Len { operand }, span, body)));
+                return self.len_of(operand, span, body).map(Some);
             }
         }
         Ok(None)
@@ -719,27 +734,63 @@ impl ModuleBuilder<'_> {
         callee: MemberCallee<'_>,
         body: &mut Body,
     ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
-        if call.arguments.keywords.is_empty() {
-            let mut args = call.arguments.args.iter().map(|arg| self.expression(arg, body)).collect::<Result<Vec<_>, _>>()?;
-            for (arg, param) in args.iter_mut().zip(self.parameter_types(callee)) {
-                *arg = self.float_at_slot(*arg, param, body)?;
+        self.bound_member_args(call, callee, body).map(|(args, _)| args)
+    }
+
+    /// [`Self::member_call_args`], with what the call binds the type parameters
+    /// to that the receiver leaves open: the method's own, and a constructor's
+    /// class's.
+    fn bound_member_args(
+        &mut self,
+        call: &ruff_python_ast::ExprCall,
+        callee: MemberCallee<'_>,
+        body: &mut Body,
+    ) -> Result<(Vec<smelt_hir::ExprId>, Instantiation), SmeltError> {
+        let resolved = callee.item.and_then(|item| match self.item_ref(item) {
+            Item::Function(function) => Some(function.clone()),
+            _ => None,
+        });
+        // Asked of the callee's own parameters: a generic function that builds
+        // `Box(x)` may name its parameter `T` as the class does.
+        let is_generic = resolved.as_ref().is_some_and(|found| {
+            let open = Instantiation::new(self.member_type_params(found));
+            found.params.iter().any(|param| self.mentions_unbound(param.ty, &open))
+        });
+        if call.arguments.keywords.is_empty() && !is_generic {
+            let types = self.parameter_types(callee);
+            let mut args = Vec::with_capacity(call.arguments.args.len());
+            for (position, arg) in call.arguments.args.iter().enumerate() {
+                // A function has no type of its own that says what it takes.
+                let slot = types.get(position).copied().filter(|ty| self.takes_functions(*ty));
+                args.push(self.expression_with_hint(arg, body, slot)?);
             }
-            return Ok(args);
+            for (arg, param) in args.iter_mut().zip(types) {
+                let held = self.at_class_bound(*arg, param, body);
+                *arg = self.float_at_slot(held, param, body)?;
+            }
+            return Ok((args, Instantiation::default()));
         }
         let label = callee.label;
         let span = self.span(call.range());
-        let Some(Item::Function(function)) = callee.item.map(|item| self.item_ref(item).clone()) else {
+        let Some(function) = resolved else {
             return Err(SmeltError::unsupported(span, format!("{label} takes no keyword arguments")));
         };
         let receiver = self.unwritten_parameters(&function, callee.is_bound);
         let declared = function.params.get(receiver..).unwrap_or_default();
-        // The class's type parameters stand for the types this call passes.
-        let type_params = self.member_type_params(&function);
-        let params = declared.iter().map(|param| self.with_type_params(param.ty, &type_params)).collect::<Vec<_>>();
+        // What the receiver leaves open stands for the types this call passes.
+        let known = self.receiver_instantiation(&callee, &function);
+        let mut type_params = self.member_type_params(&function);
+        type_params.retain(|param| known.binding(*param).is_none());
+        let params = declared.iter().map(|param| self.instantiate(param.ty, &known)).collect::<Vec<_>>();
         let param_names = declared
             .iter()
             .map(|param| self.ctx.krate.symbols.get(param.name).unwrap_or("").to_owned())
             .collect::<Vec<_>>();
+        let packed = self.packed_member_call(call, &param_names, &params, body)?;
+        let given = packed.as_ref().map_or(call, |made| &made.call);
+        let named = param_names.iter().cloned().zip(declared.iter().map(|param| param.ty)).collect::<Vec<_>>();
+        let unpacking = self.unpacking_call(given, &named, &params, body);
+        let direct = unpacking.as_ref().unwrap_or(given);
         let required = function.required_params.map_or(params.len(), |count| count.saturating_sub(receiver));
         let defaults = params
             .iter()
@@ -752,8 +803,8 @@ impl ModuleBuilder<'_> {
                 defaulted.then(|| body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: *param, span }))
             })
             .collect::<Vec<_>>();
-        self.callable_call_args(
-            call,
+        let (mut args, instantiation) = self.instantiated_call_args(
+            direct,
             body,
             &CallableCallSignature {
                 params: &params,
@@ -763,8 +814,15 @@ impl ModuleBuilder<'_> {
                 defaults: &defaults,
                 label,
                 type_params: &type_params,
+                destination: None,
             },
-        )
+        )?;
+        if let Some(block) = packed.as_ref().and_then(|made| made.held)
+            && let Some(first) = args.first_mut()
+        {
+            *first = Self::block_result(Some(block), *first, body)?;
+        }
+        Ok((args, instantiation))
     }
 
     /// How many leading parameters of `function` no source argument binds: the
@@ -791,10 +849,9 @@ impl ModuleBuilder<'_> {
     ///
     /// The argument the call evaluates first binds every one of them, so the
     /// receiver still comes before them all. A name, a literal and a function
-    /// do nothing when evaluated and stay where they are. For a name that holds
-    /// only while no argument can rebind a local: a `nonlocal` one or a walrus,
-    /// both refused today, would have to bind it here too
-    /// (`show(b=n, a=bump())` passes the `n` from before `bump`).
+    /// do nothing when evaluated and stay where they are, unless the name is one
+    /// a nested function stores to: `show(b=n, a=bump())` passes the `n` from
+    /// before `bump`.
     ///
     /// This says the order only. What has to be held because a later operand
     /// changes it is the MIR lowering's to decide, as for every other operation
@@ -805,9 +862,12 @@ impl ModuleBuilder<'_> {
         written: &[usize],
         body: &mut Body,
     ) -> Result<(), SmeltError> {
+        let shared = self.scope.locals.iter().filter(|(name, _)| !self.scope.own_names.contains(*name)).map(|(_, local)| *local).collect::<HashSet<_>>();
         let runs = |value: smelt_hir::ExprId, kinds: &Body| {
-            kinds.exprs.get(usize::try_from(value.0).unwrap_or(usize::MAX)).is_some_and(|expr| {
-                !matches!(expr.kind, ExprKind::Literal(_) | ExprKind::Local(_) | ExprKind::Item(..) | ExprKind::Closure(..))
+            kinds.exprs.get(usize::try_from(value.0).unwrap_or(usize::MAX)).is_some_and(|expr| match expr.kind {
+                ExprKind::Local(local) => shared.contains(&local),
+                ExprKind::Literal(_) | ExprKind::Item(..) | ExprKind::Closure(..) => false,
+                _ => true,
             })
         };
         let effects = written
@@ -870,7 +930,7 @@ impl ModuleBuilder<'_> {
                 return Ok(None);
             };
             let names = function.params.iter().map(|param| param.name).collect::<Vec<_>>();
-            let types = self.parameter_types(MemberCallee { item: Some(dispatch.item), label: method, is_bound: true });
+            let types = self.parameter_types(MemberCallee { item: Some(dispatch.item), label: method, is_bound: true, receiver: None });
             let Some((_, first_names, first_types)) = &shared else {
                 shared = Some((dispatch.item, names, types));
                 continue;
@@ -902,18 +962,34 @@ impl ModuleBuilder<'_> {
         own.chain(of_class.into_iter().flatten().map(|param| param.name)).collect()
     }
 
-    /// `ty`, as a member of a class writes it, with the names in `type_params`
-    /// as type parameters: a class body spells its own `T` as a name it does
-    /// not know.
-    fn with_type_params(&mut self, ty: TypeId, type_params: &[Symbol]) -> TypeId {
-        let Some(kind) = self.ctx.krate.types.get(ty).cloned() else {
-            return ty;
-        };
-        let named = match &kind {
-            Type::Class { name, args } if args.is_empty() && type_params.contains(name) => Some(Type::TypeParam { name: *name }),
-            _ => kind.try_map_children(|child| Some(self.with_type_params(child, type_params))),
-        };
-        named.map_or(ty, |rebuilt| if rebuilt == kind { ty } else { self.intern_type(rebuilt) })
+    /// What the receiver of a call says about the type parameters of the class
+    /// declaring `function`.
+    fn receiver_instantiation(&mut self, callee: &MemberCallee<'_>, function: &Function) -> Instantiation {
+        match (callee.receiver, &function.owner) {
+            (Some(receiver), FunctionOwner::ClassMethod { class, .. } | FunctionOwner::ClassStaticMethod { class, .. } | FunctionOwner::Constructor { class }) => {
+                self.seen_from(receiver, *class)
+            }
+            _ => Instantiation::default(),
+        }
+    }
+
+    /// The construction `Class(..)`: the value is the class at the type
+    /// arguments `given` (`Stack[str]()`, or the slot it goes in), else at those
+    /// its arguments bind.
+    pub(crate) fn construction(
+        &mut self,
+        call: &ruff_python_ast::ExprCall,
+        class: Symbol,
+        given: Option<TypeId>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(call.range());
+        let label = format!("class '{}'", self.ctx.krate.symbols.source(class).unwrap_or_default());
+        let receiver = given.and_then(|slot| self.slot_of_class(slot, class));
+        let callee = MemberCallee { item: self.constructor_of(class), label: &label, is_bound: true, receiver };
+        let (args, solved) = self.bound_member_args(call, callee, body)?;
+        let ty = receiver.unwrap_or_else(|| self.solved_class_type(class, solved, span));
+        Ok(body.push_expr(HirExpr { kind: ExprKind::New { class, args, type_args: smelt_hir::TypeArguments::NOT_ASKED }, ty, span }))
     }
 
     /// Lower a named function call or class constructor call resolved by item table.
@@ -921,13 +997,26 @@ impl ModuleBuilder<'_> {
         &mut self,
         call: &ruff_python_ast::ExprCall,
         body: &mut Body,
-        span: Span,
+        type_hint: Option<TypeId>,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let span = self.span(call.range());
+        let mut given = None;
         // Named function call OR class constructor call. A hoisted nested
         // class is constructed through its qualified path (`Outer.Inner(..)`).
         let callee_name = match call.func.as_ref() {
             Expr::Name(name) => Some(name.id.to_string()),
             func @ Expr::Attribute(_) => self.nested_class_path(func),
+            // `Stack[str]()`: the class at the type arguments given.
+            Expr::Subscript(subscript) => {
+                let class = expr_type_name(&subscript.value)
+                    .filter(|name| !self.scope.locals.contains_key(*name))
+                    .map(str::to_owned)
+                    .filter(|name| self.items.get(name).is_some_and(|item| matches!(self.item_ref(*item), Item::Class(_))));
+                if class.is_some() {
+                    given = Some(self.annotation_to_hir(&call.func)?);
+                }
+                class
+            }
             _ => None,
         };
         if let Some(name_str) = callee_name.as_deref() {
@@ -948,20 +1037,8 @@ impl ModuleBuilder<'_> {
                                 format!("abstract class '{name_str}' cannot be constructed"),
                             ));
                         }
-                        let class_sym = c.name;
-                        let constructor = c.constructor;
-                        let class_ty = self.intern_type(Type::Class {
-                            name: class_sym,
-                            args: vec![],
-                        });
-                        let args = self.member_call_args(call, MemberCallee { item: constructor, label: &format!("class '{name_str}'"), is_bound: true }, body)?;
-                        return Ok(Some(body.push_expr(HirExpr {
-                            kind: ExprKind::New {
-                                class: class_sym,
-                                args, type_args: smelt_hir::TypeArguments::NOT_ASKED },
-                            ty: class_ty,
-                            span,
-                        })));
+                        let class = c.name;
+                        return self.construction(call, class, given.or(type_hint), body).map(Some);
                     }
                     Item::Function(f) => {
                         let function = f.clone();
@@ -1013,11 +1090,10 @@ impl ModuleBuilder<'_> {
                                 defaults: &defaults,
                                 label: "function",
                                 type_params: &type_params,
+                                destination: type_hint.map(|slot| (return_ty, slot)),
                             },
                         )?;
-                        // A generic callee's result is its return type under
-                        // the parameters this call solved.
-                        let call_ty = self.instantiate(return_ty, &instantiation);
+                        let call_ty = self.call_result(return_ty, instantiation, type_hint, span);
                         return Ok(Some(body.push_expr(HirExpr {
                             kind: ExprKind::Call { callee, args },
                             ty: call_ty,
@@ -1057,21 +1133,21 @@ impl ModuleBuilder<'_> {
         let callback_meta = self.scope.local_callbacks.get(name).cloned();
         let defaults = callback_meta
             .as_ref()
-            .map_or_else(|| vec![None; function.params.len()], |callback| {
-                callback.defaults.clone()
-            });
+            .map_or_else(|| self.omitted_values(&function.params, self.span(call.range()), body), |callback| callback.defaults.clone());
+        let names = callback_meta.as_ref().map(|callback| callback.names.as_slice()).filter(|names| names.len() == function.params.len());
         let callee = self.identifier_expression(name, call.func.range(), body)?;
         let args = self.callable_call_args(
             call,
             body,
             &CallableCallSignature {
                 params: &function.params,
-                param_names: None,
+                param_names: names,
                 vararg: callback_meta.as_ref().and_then(|callback| callback.vararg),
                 kwarg: callback_meta.as_ref().and_then(|callback| callback.kwarg),
                 defaults: &defaults,
                 label: "closure",
                 type_params: &[],
+                destination: None,
             },
         )?;
         Ok(Some(body.push_expr(HirExpr {
@@ -1107,7 +1183,7 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let callee = self.identifier_expression(name, call.func.range(), body)?;
-        let defaults = vec![None; function.params.len()];
+        let defaults = self.omitted_values(&function.params, self.span(call.range()), body);
         let args = self.callable_call_args(
             call,
             body,
@@ -1119,6 +1195,7 @@ impl ModuleBuilder<'_> {
                 defaults: &defaults,
                 label: "closure",
                 type_params: &[],
+                destination: None,
             },
         )?;
         Ok(Some(body.push_expr(HirExpr {
@@ -1126,6 +1203,14 @@ impl ModuleBuilder<'_> {
             ty: function.return_ty,
             span: self.span(call.range()),
         })))
+    }
+
+    /// What a call of a callable value passes for each parameter it leaves out:
+    /// nothing, where the callable's type says that the parameter may be left
+    /// to its default.
+    fn omitted_values(&self, params: &[TypeId], span: Span, body: &mut Body) -> Vec<Option<smelt_hir::ExprId>> {
+        let may_omit = |ty: TypeId| matches!(self.ctx.krate.types.get(ty), Some(Type::Optional(_, smelt_hir::Absence::Undefined)));
+        params.iter().map(|ty| may_omit(*ty).then(|| body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: *ty, span }))).collect()
     }
 
     /// Lower a call whose callee expression has a statically known function type.
@@ -1142,7 +1227,7 @@ impl ModuleBuilder<'_> {
         let Some(Type::Function(function)) = self.ctx.krate.types.get(callee_ty).cloned() else {
             return Ok(None);
         };
-        let defaults = vec![None; function.params.len()];
+        let defaults = self.omitted_values(&function.params, self.span(call.range()), body);
         let args = self.callable_call_args(
             call,
             body,
@@ -1154,6 +1239,7 @@ impl ModuleBuilder<'_> {
                 defaults: &defaults,
                 label: "callable expression",
                 type_params: &[],
+                destination: None,
             },
         )?;
         Ok(Some(body.push_expr(HirExpr {
@@ -1282,11 +1368,16 @@ impl ModuleBuilder<'_> {
     /// callable, with what this call binds the callee's type parameters to.
     fn instantiated_call_args(
         &mut self,
-        call: &ruff_python_ast::ExprCall,
+        written: &ruff_python_ast::ExprCall,
         body: &mut Body,
         signature: &CallableCallSignature<'_>,
     ) -> Result<(Vec<smelt_hir::ExprId>, Instantiation), SmeltError> {
+        let spread = self.spread_tuples(written, body);
+        let call = spread.as_ref().unwrap_or(written);
         let mut instantiation = Instantiation::new(signature.type_params.to_vec());
+        if let Some((returned, slot)) = signature.destination {
+            self.collect_destination(returned, slot, &mut instantiation);
+        }
         let span = self.span(call.range());
         let supplied_positional_count = call.arguments.args.len();
         if signature.param_names.is_none()
@@ -1321,23 +1412,21 @@ impl ModuleBuilder<'_> {
         // recover its parameter/return types from a `Callable[...]` parameter
         // (a bare lambda has no annotations of its own); it is otherwise inert
         // because the argument type is re-checked against the parameter below.
+        let positional_params = signature.vararg.map_or(packed_param_start, |meta| meta.after);
         let positional = call
             .arguments
             .args
             .iter()
-            .take(packed_param_start)
+            .take(positional_params)
             .enumerate()
-            .map(|(index, arg)| {
-                let hint = signature.params.get(index).copied().filter(|param| !self.mentions_unbound(*param, &instantiation));
-                self.callable_operand(arg, body, hint)
-            })
+            .map(|(index, arg)| self.call_argument(arg, signature.params.get(index).copied(), &instantiation, body))
             .collect::<Result<Vec<_>, _>>()?;
         let mut fixed_args = vec![None; packed_param_start];
         for (index, arg) in positional.into_iter().enumerate() {
             fixed_args[index] = Some(arg);
         }
         let mut extra_keywords = Vec::new();
-        let mut written = (0..supplied_positional_count.min(packed_param_start)).collect::<Vec<_>>();
+        let mut order = (0..supplied_positional_count.min(positional_params)).chain(signature.vararg.map(|meta| meta.index)).collect::<Vec<_>>();
         for keyword in &call.arguments.keywords {
             let Some(name) = keyword.arg.as_ref().map(|name| name.as_str()) else {
                 extra_keywords.push(keyword);
@@ -1362,9 +1451,8 @@ impl ModuleBuilder<'_> {
                     ),
                 ));
             }
-            let hint = signature.params.get(index).copied().filter(|param| !self.mentions_unbound(*param, &instantiation));
-            fixed_args[index] = Some(self.callable_operand(&keyword.value, body, hint)?);
-            written.push(index);
+            fixed_args[index] = Some(self.call_argument(&keyword.value, signature.params.get(index).copied(), &instantiation, body)?);
+            order.push(index);
         }
         if signature.kwarg.is_none() && !extra_keywords.is_empty() {
             return Err(SmeltError::unsupported(
@@ -1372,12 +1460,11 @@ impl ModuleBuilder<'_> {
                 format!("{} call has an unknown keyword argument", signature.label),
             ));
         }
-        self.evaluate_as_written(&mut fixed_args, &written, body)?;
-        let mut args = Vec::with_capacity(signature.params.len());
+        let mut supplied_args = Vec::with_capacity(signature.params.len());
         let passed: Vec<bool> = fixed_args.iter().map(Option::is_some).collect();
         for (index, supplied) in fixed_args.into_iter().enumerate() {
             if let Some(arg) = supplied {
-                args.push(arg);
+                supplied_args.push(arg);
                 continue;
             }
             let Some(default) = signature.defaults.get(index).and_then(|default| *default) else {
@@ -1389,47 +1476,46 @@ impl ModuleBuilder<'_> {
                     ),
                 ));
             };
-            args.push(default);
+            supplied_args.push(CallArgument::Lowered(default));
         }
         let packed_args = signature
             .vararg
             .map(|meta| {
-                let packed = call
-                    .arguments
-                    .args
-                    .iter()
-                    .skip(meta.index)
-                    .map(|arg| self.expression(arg, body))
-                    .collect::<Result<Vec<_>, _>>()?;
-                Ok::<_, SmeltError>((meta.item_ty, packed))
+                let given = call.arguments.args.get(meta.after..).unwrap_or_default();
+                self.packed_arguments(given, body).map(|packed| (meta.item_ty, packed))
             })
             .transpose()?;
         // What the call says about the callee's type parameters: the type of
         // each value it passes. A parameter left to its default says nothing.
-        for (index, param) in signature.params.iter().enumerate().take(args.len()) {
-            if passed[index] && self.module_function_argument(args[index], body).is_none() {
-                let supplied = Self::expr_ty(body, args[index]);
+        for (index, param) in signature.params.iter().enumerate().take(supplied_args.len()) {
+            if let CallArgument::Lowered(arg) = supplied_args[index]
+                && passed[index]
+                && self.module_function_argument(arg, body).is_none()
+            {
+                let supplied = Self::expr_ty(body, arg);
                 self.collect_type_evidence(*param, supplied, EvidencePosition::Lower, &mut instantiation);
             }
         }
         if let Some((item_ty, packed)) = &packed_args {
-            for arg in packed {
-                let supplied = Self::expr_ty(body, *arg);
+            for supplied in self.packed_item_types(packed, body) {
                 self.collect_type_evidence(*item_ty, supplied, EvidencePosition::Lower, &mut instantiation);
             }
         }
+        if let Some(meta) = signature.kwarg
+            && self.mentions_unbound(meta.value_ty, &instantiation)
+        {
+            for supplied in self.keyword_value_types(&extra_keywords, body)? {
+                self.collect_type_evidence(meta.value_ty, supplied, EvidencePosition::Lower, &mut instantiation);
+            }
+        }
         self.solve_type_evidence(&mut instantiation);
-        self.callback_arguments(&mut args, signature, &mut instantiation, body)?;
+        let mut lowered = self.callback_arguments(&supplied_args, signature, &mut instantiation, body)?.into_iter().map(Some).collect::<Vec<_>>();
         if let Some((item_ty, packed)) = packed_args {
             let item = self.instantiate(item_ty, &instantiation);
-            let packed = packed.into_iter().map(|arg| self.numbers_at_slot(arg, item, body)).collect::<Result<Vec<_>, _>>()?;
-            let rest_ty = self.intern_type(Type::List(item));
-            args.push(body.push_expr(HirExpr {
-                kind: ExprKind::ListLit(packed),
-                ty: rest_ty,
-                span,
-            }));
+            lowered.push(Some(self.packed_list(packed, item, span, body)?));
         }
+        self.evaluate_as_written(&mut lowered, &order, body)?;
+        let mut args = lowered.into_iter().flatten().collect::<Vec<_>>();
         if let Some(meta) = signature.kwarg {
             let value_ty = self.instantiate(meta.value_ty, &instantiation);
             args.push(self.kwargs_argument(&extra_keywords, value_ty, span, body)?);
@@ -1442,6 +1528,7 @@ impl ModuleBuilder<'_> {
             .map(|param| self.instantiate(*param, &instantiation))
             .collect::<Vec<_>>();
         for ((arg, expected), declared) in args.iter_mut().zip(&expected_types).zip(signature.params) {
+            *arg = self.held_for(*arg, *expected, body);
             *arg = self.tested_read_for(*arg, *expected, body);
             let supplied = Self::expr_ty(body, *arg);
             // An argument to a TypeScript function crosses into TypeScript's
@@ -1469,6 +1556,12 @@ impl ModuleBuilder<'_> {
             {
                 let arg_span = body.exprs.get(usize::try_from(arg.0).unwrap_or(usize::MAX)).map_or(span, |expr| expr.span);
                 *arg = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: *expected, span: arg_span });
+                // Where the parameter's type comes from this call, the `None`
+                // enters as a value of it: a bare constant would say `T` is
+                // `None`, against the other arguments.
+                if expected != declared {
+                    *arg = body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: *arg }, ty: *expected, span: arg_span });
+                }
                 continue;
             }
             // A value is an `Optional` of its own type (a defaulted
@@ -1485,8 +1578,8 @@ impl ModuleBuilder<'_> {
                     ),
                 ));
             }
-            let is_dynamic = self.holds_python_value(*expected) || self.holds_python_value(supplied);
-            if is_dynamic || smelt_hir::bools_at_ints(&self.ctx.krate.types, supplied, *expected) || self.has_int_at_float(supplied, *expected) {
+            let is_dynamic = self.holds_python_value(*expected) || self.holds_python_value(supplied) || self.bound_of(supplied).is_some();
+            if is_dynamic || smelt_hir::bools_at_ints(&self.ctx.krate.types, supplied, *expected) || self.has_int_at_float(supplied, *expected) || self.is_member_at_number(supplied, *expected) {
                 *arg = self.at_dynamic_slot(*arg, *expected, body)?;
                 continue;
             }
@@ -1510,64 +1603,203 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether the module function `arg`, passed for `param`, can say its own
-    /// types: it is not generic, or the call already binds what it receives.
-    fn callback_is_typed(&self, arg: smelt_hir::ExprId, param: TypeId, instantiation: &Instantiation, body: &Body) -> bool {
-        let generic = self
-            .module_function_argument(arg, body)
-            .is_some_and(|item| matches!(self.item_ref(item), Item::Function(function) if !function.type_params.is_empty()));
-        !generic
-            || match self.ctx.krate.types.get(param) {
-                Some(Type::Function(function)) => {
-                    !function.params.iter().any(|received| self.mentions_unbound(*received, instantiation))
-                }
-                _ => true,
+    /// The callable a parameter of type `ty` takes: `Callable[..]`, or the one
+    /// of a `Callable[..] | None`.
+    fn callable_type(&self, ty: TypeId) -> Option<&FunctionType> {
+        match self.ctx.krate.types.get(ty)? {
+            Type::Function(function) => Some(function),
+            Type::Optional(inner, _) => self.callable_type(*inner),
+            // The one callable of a union.
+            Type::Union(members) => {
+                let mut callables = members.iter().filter_map(|member| self.callable_type(*member));
+                callables.next().filter(|_| callables.next().is_none())
             }
+            _ => None,
+        }
     }
 
-    /// Turn each module function passed where the callee takes a callable
-    /// (`apply(add, 5)`) into a value there: the forwarding closure every
-    /// other value position of a `def` gets (`function_item_closure`), at the
-    /// parameter types it is called with.
+    /// Lower one argument of a call against the parameter it is passed for, or
+    /// keep a lambda until the call binds what it receives.
+    ///
+    /// The parameter's type is the argument's expected-type hint once it
+    /// mentions no type parameter this call has yet to bind. A lambda has no
+    /// types of its own, so for such a parameter it waits for the other
+    /// arguments (`callback_arguments`).
+    fn call_argument<'call>(
+        &mut self,
+        arg: &'call Expr,
+        param: Option<TypeId>,
+        instantiation: &Instantiation,
+        body: &mut Body,
+    ) -> Result<CallArgument<'call>, SmeltError> {
+        let hint = param.filter(|ty| !self.mentions_unbound(*ty, instantiation));
+        if let Expr::Lambda(lambda) = arg
+            && hint.is_none()
+            && lambda.parameters.is_some()
+            && param.is_some_and(|ty| self.callable_type(ty).is_some())
+        {
+            return Ok(CallArgument::Lambda(lambda));
+        }
+        if hint.is_none() && param.is_some() && Self::is_typed_by_its_slot(arg) {
+            return Ok(CallArgument::Waiting(arg));
+        }
+        if let Some(reference) = param.and_then(|ty| {
+            let expected = self.instantiate(ty, instantiation);
+            self.unpacking_reference(arg, ty, expected, body)
+        }) {
+            return Ok(CallArgument::Reference(Box::new(reference)));
+        }
+        if let Expr::Lambda(lambda) = arg
+            && hint.is_none()
+            && param.is_some_and(|ty| self.callable_type(ty).is_some())
+        {
+            return Ok(CallArgument::Lambda(lambda));
+        }
+        if hint.is_none()
+            && let Some(arity) = param.and_then(|ty| self.callable_type(ty)).map(|callable| callable.params.len())
+            && let Some(reference) = self.callable_reference(arg, arity, body)
+        {
+            return Ok(CallArgument::Reference(Box::new(reference)));
+        }
+        self.callable_operand(arg, body, hint).map(CallArgument::Lowered)
+    }
+
+    /// Whether the callback `arg`, passed for `param`, can say its own types: a
+    /// function that is not generic, or one the call already binds what it
+    /// receives.
+    fn callback_is_typed(&self, arg: &CallArgument<'_>, param: TypeId, instantiation: &Instantiation, body: &Body) -> bool {
+        let waits = match arg {
+            CallArgument::Lambda(_) => true,
+            CallArgument::Waiting(_) => return !self.mentions_unbound(param, instantiation),
+            CallArgument::Reference(reference) => reference.takes.is_none(),
+            CallArgument::Lowered(expr) => self
+                .module_function_argument(*expr, body)
+                .is_some_and(|item| matches!(self.item_ref(item), Item::Function(function) if !function.type_params.is_empty())),
+        };
+        !waits
+            || self.callable_type(param).is_none_or(|function| {
+                !function.params.iter().any(|received| self.mentions_unbound(*received, instantiation))
+            })
+    }
+
+    /// Turn each callback passed where the callee takes a callable into a
+    /// value there: a module function (`apply(add, 5)`) into the forwarding
+    /// closure every other value position of a `def` gets
+    /// (`function_item_closure`), a lambda into its closure, both at the
+    /// parameter types they are called with.
     ///
     /// A generic function has no types of its own to offer (`identity` is
-    /// `T -> T` for a `T` nobody but it knows), so it waits until the other
-    /// arguments bind what it receives, and then says what it returns:
-    /// `apply(identity, 2)` binds `U` to `int` through it. One whose
-    /// parameters nothing binds is passed at its declared types.
+    /// `T -> T` for a `T` nobody but it knows), and neither has a lambda, so
+    /// each waits until the other arguments bind what it receives, and then
+    /// says what it returns: `apply(identity, 2)` and `apply(lambda x: x, 2)`
+    /// bind `U` to `int` through it. A generic function whose parameters
+    /// nothing binds is passed at its declared types.
     fn callback_arguments(
         &mut self,
-        args: &mut [smelt_hir::ExprId],
+        supplied: &[CallArgument<'_>],
         signature: &CallableCallSignature<'_>,
         instantiation: &mut Instantiation,
         body: &mut Body,
-    ) -> Result<(), SmeltError> {
-        let mut callbacks: Vec<usize> = (0..args.len())
-            .filter(|&index| self.module_function_argument(args[index], body).is_some())
+    ) -> Result<Vec<smelt_hir::ExprId>, SmeltError> {
+        let mut args: Vec<Option<smelt_hir::ExprId>> = supplied.iter().map(CallArgument::lowered).collect();
+        let mut callbacks: Vec<usize> = (0..supplied.len())
+            .filter(|&index| supplied[index].lowered().is_none_or(|arg| self.module_function_argument(arg, body).is_some()))
             .collect();
         while !callbacks.is_empty() {
             let ready = callbacks
                 .iter()
-                .position(|&index| self.callback_is_typed(args[index], signature.params[index], instantiation, body));
+                .position(|&index| self.callback_is_typed(&supplied[index], signature.params[index], instantiation, body));
             let index = callbacks.remove(ready.unwrap_or(0));
-            let arg = args[index];
-            let Some(item) = self.module_function_argument(arg, body) else {
-                continue;
-            };
             let param = signature.params[index];
-            let expected = self.instantiate(param, instantiation);
-            let received = match self.ctx.krate.types.get(expected) {
-                Some(Type::Function(function)) if ready.is_some() => Some(function.params.clone()),
-                _ => None,
-            };
-            args[index] = self.function_item_closure(item, arg, received.as_deref(), body)?;
-            if ready.is_some() {
-                let supplied = Self::expr_ty(body, args[index]);
-                self.collect_type_evidence(param, supplied, EvidencePosition::Lower, instantiation);
-                self.solve_type_evidence(instantiation);
+            match &supplied[index] {
+                waiting @ (CallArgument::Lambda(_) | CallArgument::Reference(_)) => {
+                    let Some(lambda) = waiting.lambda() else {
+                        continue;
+                    };
+                    // `Box` says what it takes when nothing else does.
+                    if let (Some(takes), Some(callable)) = (waiting.takes(), self.callable_type(param).cloned()) {
+                        for (declared, taken) in callable.params.iter().zip(takes) {
+                            if self.mentions_unbound(*declared, instantiation) {
+                                self.collect_type_evidence(*declared, *taken, EvidencePosition::Upper, instantiation);
+                            }
+                        }
+                        self.solve_type_evidence(instantiation);
+                    }
+                    let unpacking = if let CallArgument::Lambda(own) = waiting { self.unpacking_lambda(own, param, instantiation, body) } else { None };
+                    let closure = self.lambda_argument(unpacking.as_ref().map_or(lambda, |reference| &reference.lambda), param, instantiation, body)?;
+                    args[index] = Some(closure.expr);
+                    // Only what the lambda returns is news: it receives what
+                    // this call told it to.
+                    if let Some(function) = self.callable_type(param) {
+                        self.collect_type_evidence(function.return_ty, closure.return_ty, EvidencePosition::Lower, instantiation);
+                    }
+                }
+                CallArgument::Waiting(display) => {
+                    let expected = self.instantiate(param, instantiation);
+                    let value = self.expression_with_hint(display, body, ready.map(|_| expected))?;
+                    args[index] = Some(value);
+                    if ready.is_none() {
+                        self.collect_type_evidence(param, Self::expr_ty(body, value), EvidencePosition::Lower, instantiation);
+                    }
+                }
+                CallArgument::Lowered(given) => {
+                    let arg = *given;
+                    let Some(item) = self.module_function_argument(arg, body) else {
+                        continue;
+                    };
+                    let expected = self.instantiate(param, instantiation);
+                    let received = ready.and_then(|_| self.callable_type(expected)).map(|function| function.params.clone());
+                    let closure = self.function_item_closure(item, arg, received.as_deref(), body)?;
+                    args[index] = Some(closure);
+                    if ready.is_none() {
+                        continue;
+                    }
+                    self.collect_type_evidence(param, Self::expr_ty(body, closure), EvidencePosition::Lower, instantiation);
+                }
+            }
+            self.solve_type_evidence(instantiation);
+        }
+        // A lambda's result can widen what the lambda itself receives
+        // (`twice(2, lambda x: x / 2)` makes `T` an `int | float`), or what
+        // another one does: one lowered at a narrower type is lowered again at
+        // the types the whole call settled on.
+        for (index, arg) in supplied.iter().enumerate() {
+            if let (Some(lambda), Some(lowered)) = (arg.lambda(), args[index])
+                && let expected = self.instantiate(signature.params[index], instantiation)
+                && !self.is_value_of(Self::expr_ty(body, lowered), expected)
+            {
+                args[index] = Some(self.lambda_argument(lambda, signature.params[index], instantiation, body)?.expr);
             }
         }
-        Ok(())
+        Ok(args.into_iter().flatten().collect())
+    }
+
+    /// Lower a lambda passed for `param` at the types `instantiation` gives it.
+    fn lambda_argument(
+        &mut self,
+        lambda: &ruff_python_ast::ExprLambda,
+        param: TypeId,
+        instantiation: &Instantiation,
+        body: &mut Body,
+    ) -> Result<LoweredClosure, SmeltError> {
+        let Some(declared) = self.callable_type(param).cloned() else {
+            return Err(SmeltError::unsupported(
+                self.span(lambda.range),
+                "lambda expressions require a `Callable[...]`/function-typed context",
+            ));
+        };
+        // Asked of the types as declared: a binding may itself be a type
+        // parameter of the caller.
+        if declared.params.iter().any(|received| self.mentions_unbound(*received, instantiation)) {
+            return Err(SmeltError::unsupported(
+                self.span(lambda.range),
+                "nothing in this call says what type the lambda's parameters have",
+            ));
+        }
+        let received: Vec<TypeId> = declared.params.iter().map(|ty| self.instantiate(*ty, instantiation)).collect();
+        let returned = (!self.mentions_unbound(declared.return_ty, instantiation))
+            .then(|| self.instantiate(declared.return_ty, instantiation));
+        self.lambda_closure(lambda, &received, returned, body)
     }
 
     /// Packs Python keyword arguments into the lowered `**kwargs` dictionary argument.
@@ -1590,7 +1822,7 @@ impl ModuleBuilder<'_> {
                 entries.push((key, value));
             } else {
                 Self::flush_kwargs_entries(&mut chunks, &mut entries, dict_ty, span, body);
-                let unpacked = self.expression(&keyword.value, body)?;
+                let unpacked = self.expression_with_hint(&keyword.value, body, Some(dict_ty))?;
                 if Self::expr_ty(body, unpacked) != dict_ty {
                     return Err(SmeltError::unsupported(
                         self.span(keyword.value.range()),
@@ -1692,14 +1924,19 @@ impl ModuleBuilder<'_> {
         {
             return Ok(None);
         }
-        let receiver = self.expression(&attr.value, body)?;
-        let receiver_ty = Self::expr_ty(body, receiver);
+        // `type(x).method()` calls the method of the class of `x` that `x` does.
         let method = attr.attr.as_str();
+        let subject = self.class_subject(&attr.value);
+        let receiver = self.expression(subject.unwrap_or(&attr.value), body)?;
+        let receiver_ty = Self::expr_ty(body, receiver);
+        if subject.is_some() && !self.class_method_dispatch(receiver_ty, method).is_some_and(|dispatch| dispatch.receiver_free) {
+            return Ok(None);
+        }
         // A union receiver dispatches statically when every arm declares the
         // method; see `union_method_return_ty`.
         if let Some((return_ty, method_sym)) = self.union_method_return_ty(receiver_ty, method) {
             let callee = self.union_callee(call, receiver_ty, method)?;
-            let args = self.member_call_args(call, MemberCallee { item: callee, label: &format!("method '{method}'"), is_bound: true }, body)?;
+            let args = self.member_call_args(call, MemberCallee { item: callee, label: &format!("method '{method}'"), is_bound: true, receiver: None }, body)?;
             return Ok(Some(body.push_expr(HirExpr {
                 kind: ExprKind::Method {
                     receiver,
@@ -1715,29 +1952,35 @@ impl ModuleBuilder<'_> {
         let Some(dispatch) = self.class_method_dispatch(receiver_ty, method) else {
             return Ok(None);
         };
-        let args = self.member_call_args(call, MemberCallee { item: Some(dispatch.item), label: &format!("method '{method}'"), is_bound: true }, body)?;
-        self.protocol_method_expr(
-            ProtocolMethodCall {
-                receiver,
-                method: method.to_owned(),
-                args,
-            },
-            body,
-        )
-        .map(Some)
+        let callee = MemberCallee { item: Some(dispatch.item), label: &format!("method '{method}'"), is_bound: true, receiver: Some(receiver_ty) };
+        let (args, solution) = self.bound_member_args(call, callee, body)?;
+        let asked = ProtocolMethodCall { receiver, method: method.to_owned(), args };
+        // `cls` is the class itself.
+        let is_instance = !matches!(attr.value.as_ref(), Expr::Name(name) if name.id.as_str() == "cls");
+        let answer = if is_instance { self.call_through_instance(asked, body)? } else { self.protocol_method_expr(asked, body)? };
+        // What the arguments say of the method's own type parameters.
+        let result = self.instantiate(Self::expr_ty(body, answer), &solution);
+        if let Some(expr) = usize::try_from(answer.0).ok().and_then(|index| body.exprs.get_mut(index)) {
+            expr.ty = result;
+        }
+        Ok(Some(self.at_own_class(answer, receiver_ty, method, body)))
     }
 
     /// The signature of `method` on a protocol-typed receiver, when the
     /// receiver's type is a protocol interface that declares it (directly or
     /// through a protocol it extends).
-    fn protocol_method_sig(&self, receiver_ty: TypeId, method: &str) -> Option<MethodSig> {
+    fn protocol_method_sig(&mut self, held_ty: TypeId, method: &str) -> Option<MethodSig> {
+        let receiver_ty = self.held_as(held_ty);
         let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(receiver_ty) else {
             return None;
         };
         let (methods, _) = self.protocol_members(*name)?;
-        methods
-            .into_iter()
-            .find(|sig| self.ctx.krate.symbols.get(sig.name) == Some(method))
+        let (owner, mut sig) = methods.into_iter().find(|(_, sig)| self.ctx.krate.symbols.get(sig.name) == Some(method))?;
+        for param in &mut sig.params {
+            param.ty = self.member_type(receiver_ty, owner, param.ty);
+        }
+        sig.return_ty = self.member_type(receiver_ty, owner, sig.return_ty);
+        Some(sig)
     }
 
     /// The positional arguments of a call of the protocol method `sig`, each
@@ -1820,9 +2063,15 @@ impl ModuleBuilder<'_> {
                     defaults: &defaults,
                     label: "protocol method",
                     type_params: &[],
+                    destination: None,
                 },
             )?
         };
+        // One held at a type parameter calls the method of its own type.
+        if self.bound_of(Self::expr_ty(body, receiver)).is_some() {
+            let kind = ExprKind::Method { receiver, method: sig.name, args, type_args: smelt_hir::TypeArguments::NOT_ASKED };
+            return Ok(body.push_expr(HirExpr { kind, ty: sig.return_ty, span }));
+        }
         // The slot's type, interned exactly as `protocol_def` declared it.
         let method_ty = self.intern_type(Type::Function(FunctionType {
             params: sig.params.iter().map(|param| param.ty).collect(),
@@ -1879,19 +2128,11 @@ impl ModuleBuilder<'_> {
             if self.exception_classes.contains_key(&class_name) {
                 return self.user_exception_new(&class_name, Some(call), span, body).map(Some);
             }
-            let class_ty = self.intern_type(Type::Class {
-                name: class_sym,
-                args: vec![],
-            });
-            let constructor = self.constructor_of(class_sym);
-            let args = self.member_call_args(call, MemberCallee { item: constructor, label: &format!("class '{class_name}'"), is_bound: true }, body)?;
-            return Ok(Some(body.push_expr(HirExpr {
-                kind: ExprKind::New {
-                    class: class_sym,
-                    args, type_args: smelt_hir::TypeArguments::NOT_ASKED },
-                ty: class_ty,
-                span,
-            })));
+            let class_ty = Self::local_ty(body, local);
+            if let Some(message) = self.construction_mismatch(call, class_sym) {
+                return self.raise_after_arguments(call, &message, class_ty, body).map(Some);
+            }
+            return self.construction(call, class_sym, Some(class_ty), body).map(Some);
         }
         Ok(None)
     }
@@ -1906,6 +2147,8 @@ impl ModuleBuilder<'_> {
         call: ProtocolMethodCall,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        // The method is one the program writes.
+        self.program_code_ran();
         let receiver = call.receiver;
         let method = call.method;
         let receiver_ty = Self::expr_ty(body, receiver);
@@ -1922,13 +2165,19 @@ impl ModuleBuilder<'_> {
                 format!("class method '{method}' is not a function item"),
             ));
         };
-        let return_ty = function.return_ty;
+        let (written_ty, owner) = (function.return_ty, function.owner);
         // The method's own symbol: a TypeScript class's `scaledBy` is
         // interned with its `scaled_by` rendering, which `intern_name` of the
         // source text would not reproduce.
-        let declared_method = match function.owner {
+        let declared_method = match owner {
             FunctionOwner::ClassMethod { method: declared, .. } => Some(declared),
             _ => None,
+        };
+        let return_ty = match owner {
+            FunctionOwner::ClassMethod { class, .. } | FunctionOwner::ClassStaticMethod { class, .. } => {
+                self.member_type(self.held_as(receiver_ty), class, written_ty)
+            }
+            _ => written_ty,
         };
         if dispatch.receiver_free {
             // Classmethod/staticmethod: drop the receiver and call the
@@ -1997,14 +2246,15 @@ impl ModuleBuilder<'_> {
             let Item::Function(function) = self.item_ref(dispatch.item) else {
                 return None;
             };
-            let FunctionOwner::ClassMethod { method: declared, .. } = function.owner else {
+            let FunctionOwner::ClassMethod { class, method: declared } = function.owner else {
                 return None;
             };
+            let written = function.return_ty;
             if method_symbol.is_some_and(|symbol| symbol != declared) {
                 return None;
             }
             method_symbol = Some(declared);
-            let return_ty = function.return_ty;
+            let return_ty = self.member_type(member, class, written);
             if !return_tys.contains(&return_ty) {
                 return_tys.push(return_ty);
             }
@@ -2027,7 +2277,7 @@ impl ModuleBuilder<'_> {
     /// Returns `None` when the receiver type is not a known class or the class
     /// declares no such method.
     fn class_method_dispatch(&self, receiver_ty: TypeId, method: &str) -> Option<ClassMethodDispatch> {
-        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(receiver_ty) else {
+        let Some(Type::Class { name, .. }) = self.ctx.krate.types.get(self.held_as(receiver_ty)) else {
             return None;
         };
         // Registries are keyed by SOURCE spelling, whichever frontend
@@ -2044,6 +2294,9 @@ impl ModuleBuilder<'_> {
                 item,
                 receiver_free: true,
             });
+        }
+        if let Some(item) = self.inherited_class_function(*name, method) {
+            return Some(ClassMethodDispatch { item, receiver_free: true });
         }
         // Instance methods dispatch through the receiver.
         let item = self
@@ -2069,6 +2322,8 @@ pub(crate) struct MemberCallee<'a> {
     /// Whether an instance method already has its receiver (`p.m(..)`, and not
     /// `P.m(p, ..)`).
     is_bound: bool,
+    /// The type of the instance it is called on.
+    receiver: Option<TypeId>,
 }
 
 /// A resolved class-method call target plus its dispatch shape.

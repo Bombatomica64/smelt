@@ -373,15 +373,14 @@ impl LocalScope {
     }
 
     /// Close a lexical block: every name the block declared with `let`/`const`
-    /// that SHADOWED an outer binding gets the outer binding back.
+    /// or `function` that SHADOWED an outer binding gets the outer binding back.
     ///
     /// The binding map is flat (one frame per function body), so without this
     /// an inner `for (let i ..)` overwrote the outer `i` for the rest of the
     /// enclosing body — and the outer loop's own `i++`, lowered after its
     /// body, incremented the INNER counter and never terminated (Hono's trie
-    /// router `#pushHandlerSets`). A name the block introduced fresh is left
-    /// bound: it cannot be read after the block in valid source, so removing
-    /// it would only risk a lookup some later lowering step still performs.
+    /// router `#pushHandlerSets`). A name the block introduced fresh is unbound:
+    /// after the block it names a module's declaration, or nothing.
     pub(in crate::lowering) fn close_lexical_block(
         &mut self,
         saved: &LocalBindings,
@@ -394,6 +393,8 @@ impl LocalScope {
             } else if let Some(outer) = saved.alias(name) {
                 self.bindings.locals.remove(name);
                 self.bindings.aliases.insert(name.clone(), outer);
+            } else {
+                self.unbind(name);
             }
         }
     }

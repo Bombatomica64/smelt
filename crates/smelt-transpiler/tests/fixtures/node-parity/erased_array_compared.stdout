@@ -1,0 +1,22 @@
+3
+true
+16263646967
+-1
+1,522
+1 2 3 4 9 1,5 2
+12349;2349;349; {"xs":[4,9],"rows":[[1,5],[2]]}
+false false
+false false 3 3 {"rows":[{"tags":["a","b","c"],"n":1}],"marks":[{"x":[1,2,3]}]}
+3 -1 1-2-3-4-8
+false true false false false
+3
+3 3 3 3 false true false false false
+{"maps":[{}],"opts":[[1,2,3],"w"],"eithers":[{"kind":"l","xs":[1,2,3]}],"sets":[{}],"nest":[{"a":{"x":[1,2,3]}}],"pair":[[[1,2,3],"p"]]} 3
+true false [object Object] true
+2
+3
+[ 7, 8, 9 ]
+true false [object Object] true
+[ 1, 2, 3, 4, 5 ] true
+true true
+6

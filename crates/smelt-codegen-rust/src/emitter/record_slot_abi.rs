@@ -38,6 +38,7 @@
 
 use super::FunctionEmitter;
 use super::function_name::signature_length;
+use super::representation::Representation;
 use super::types::MutablePrefix;
 use crate::EmitError;
 use crate::generic_bindings::{CalleeTypeParamBindings, bind_record_instantiation};
@@ -95,14 +96,15 @@ impl FunctionEmitter<'_> {
         from_ty: TypeId,
         from_env: &TypeSubstitution<'_>,
     ) -> Result<(&'static str, String), EmitError> {
-        let from_text = self
-            .without_erasure_records(|| self.rust_type(from_ty, false, from_env))?
-            .into_string();
         let Some(Type::Function(from)) = self.mir.types.get(from_ty) else {
             return Ok(("", String::new()));
         };
         if !self.context.demand().has(Need::FunctionIdentity)
-            || !Self::is_shared_callable(value, &from_text)
+            || value.is_borrowed_callback()
+            || !matches!(
+                self.representation(from_ty, from_env)?,
+                Representation::Callable(_)
+            )
         {
             return Ok(("", String::new()));
         }
@@ -277,6 +279,28 @@ impl FunctionEmitter<'_> {
                 })
                 .collect(),
         )
+    }
+
+    /// Whether the callable stored in the slot `field` of the record `record_ty`
+    /// takes the argument at `index` by reference, as the slot's declaration says.
+    pub(super) fn slot_takes_by_reference(
+        &self,
+        record_ty: TypeId,
+        field: Symbol,
+        index: usize,
+    ) -> bool {
+        let Some((declared_ty, _)) = self.declared_record_field_slot(record_ty, field) else {
+            return false;
+        };
+        let _declared_abi =
+            self.enter_declared_slot_abi(self.record_slot_is_nested(record_ty, field));
+        self.optional_callable(declared_ty)
+            .1
+            .is_some_and(|declared| {
+                declared.params.get(index).is_some_and(|param| {
+                    self.callback_param_is_shared_reference(declared, index, *param)
+                })
+            })
     }
 
     /// Re-wrap a callable already rendered at a record field's SUBSTITUTED type

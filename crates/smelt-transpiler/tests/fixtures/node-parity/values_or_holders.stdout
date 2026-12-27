@@ -1,0 +1,10 @@
+1+ 1,2+ - +
+1;2,3;0;! a;;b,c;;! null;!,1;
+1,2+ 0- undefined- undefined-
+1/a11 x/1,211 /01 /010
+1,2|1,2+y 0|0-n |-n tag2,tag3|tag4,tag5+y 5
+,1|,1+y ,1|,1+y true,false|true,false+y
+a1.5,1e+21b atag6b atag7b 7 a[object Object]b
+1,2+ q+ tag8,tag9+ 9
+1,2,3+ tag10+ 10 0-
+11 8

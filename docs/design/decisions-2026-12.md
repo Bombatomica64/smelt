@@ -95,12 +95,12 @@ Planted defects, each of which fails a test (recorded 2026-12-05):
   `166_closure_stored_on_its_receiver` used to hold a typed closure field and
   now carries it. A typed bound-method closure, with per-instance identity
   kept without the carrier, is follow-up work.
-- hono's `Context.json<T, U>` used to be demoted by codegen's generic trial,
+- hono's `Context.json<T, U>` used to be demoted by codegen's generic decision,
   because its body erases a `Response` (`this.#newResponse(..) as any`).
   It now stays generic (`fn json<T: ..>(&self, object: T, ..)`), by three
   general rules in codegen: `JSON.stringify` of a `T` is the
   `IntoSmeltUnknown` boundary, not an inspection
-  (`generic_lifting::body_only_moves`); a return type whose `T` sits only
+  (`type_param_uses::inspections`); a return type whose `T` sits only
   where no Rust type reads it (the arguments of an intersection alias the
   program does not define, an elided class parameter) is not a `T` the
   caller expects back (`FunctionEmitter::type_param_reaches_rust`); and a

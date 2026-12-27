@@ -57,3 +57,10 @@ fn a_bounded_method_takes_a_callback() -> TestResult {
 fn functions_in_values_keep_their_type_parameters() -> TestResult {
     verify_node_parity("function_type_parameters")
 }
+
+/// `this.c.food` and `this.c.purr()` of a `T extends Cat` in a class over `T`, and an abstract
+/// method inherited through two generic bases.
+#[test]
+fn bounded_members_in_classes() -> TestResult {
+    verified_program("bounded_members_in_classes", &[]).map(drop)
+}

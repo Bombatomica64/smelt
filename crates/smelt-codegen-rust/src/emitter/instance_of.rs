@@ -71,6 +71,14 @@ impl FunctionEmitter<'_> {
         class: Symbol,
     ) -> Result<RustExpr, EmitError> {
         let mut value_ty = self.operand_ty(operand)?;
+        // Only the erased copy of a type parameter's value knows its class.
+        if let Some(copy) = self.lifted_param_copy(operand)? {
+            return self.single_absence_instance_of_expr(
+                &copy,
+                self.type_id(Type::Unknown)?,
+                class,
+            );
+        }
         let present = smelt_hir::type_normalize::peel_optional(&self.mir.types, value_ty).0;
         let is_view = matches!(self.mir.types.get(present), Some(Type::Class { name, .. })
             if self.context.structural_views().is_target(*name));
@@ -179,6 +187,14 @@ impl FunctionEmitter<'_> {
                 ),
             )));
         }
+        // An instance of a class that extends `Map` or `Set` is one too: its
+        // class says so, not its storage. An erased operand may be either.
+        let by_class = self.extends_container_check(value, value_ty, class_name)?;
+        if let Some(check) = &by_class
+            && matches!(self.mir.types.get(value_ty), Some(Type::Class { .. }))
+        {
+            return Ok(check.clone());
+        }
         // A concrete source `Map`/`Set` is unconditionally an instance of its own
         // class, and any OTHER concrete operand carries no such identity. Those
         // are static answers about storage, which is why the two keep an arm; the
@@ -198,7 +214,21 @@ impl FunctionEmitter<'_> {
         {
             return Ok(RustExpr::path("false"));
         }
-        self.host_instance_of_expr(value, class, value_ty, class_name)
+        if by_class.is_none() {
+            return self.host_instance_of_expr(value, class, value_ty, class_name);
+        }
+        // Both tests read the operand, which is evaluated once.
+        let operand = RustExpr::path("smelt_operand");
+        let by_storage = self.host_instance_of_expr(&operand, class, value_ty, class_name)?;
+        let Some(check) = self.extends_container_check(&operand, value_ty, class_name)? else {
+            return Ok(by_storage);
+        };
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_operand = {}; {} || {} }}",
+            value.borrowed_value().delimited(),
+            by_storage.delimited(),
+            check.delimited()
+        )))
     }
 
     /// `value instanceof C` for a handle of a view, which the object behind it
@@ -293,7 +323,6 @@ impl FunctionEmitter<'_> {
                 .tag_check_raw(&erased, UnknownKind::Function)
                 .map(|check| Some(RustExpr::atom(check)));
         }
-        self.context.note_carrier_use();
         Ok(Some(RustExpr::chain(format!(
             "smelt_instance_of_object(&{})",
             erased.tight()
@@ -645,7 +674,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// `value instanceof C` for a class `C` the program declares.
-    fn declared_class_instance_of_expr(
+    pub(super) fn declared_class_instance_of_expr(
         &self,
         value: &RustExpr,
         value_ty: TypeId,
@@ -801,6 +830,23 @@ impl FunctionEmitter<'_> {
         }))
     }
 
+    /// The callable field that holds `method` in the representation of a
+    /// `receiver_ty`, and its type; `None` where the method is an inherent one.
+    pub(super) fn method_field(
+        &self,
+        receiver_ty: TypeId,
+        method: Symbol,
+    ) -> Option<(MirField, &smelt_hir::FunctionType)> {
+        let field = self
+            .structural_record_fields(receiver_ty)?
+            .into_iter()
+            .find(|field| field.name == method)?;
+        match self.mir.types.get(field.ty) {
+            Some(Type::Function(function)) => Some((field, function)),
+            _ => None,
+        }
+    }
+
     /// Render a method call through a stored callable field when the receiver's
     /// concrete Rust representation carries virtual method slots as fields.
     ///
@@ -816,15 +862,7 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
     ) -> Result<Option<RustExpr>, EmitError> {
         let receiver_ty = self.operand_ty(receiver)?;
-        let Some(field) = self
-            .structural_record_fields(receiver_ty)
-            .into_iter()
-            .flatten()
-            .find(|field| field.name == method)
-        else {
-            return Ok(None);
-        };
-        let Some(Type::Function(function)) = self.mir.types.get(field.ty) else {
+        let Some((field, function)) = self.method_field(receiver_ty, method) else {
             return Ok(None);
         };
 
@@ -832,7 +870,28 @@ impl FunctionEmitter<'_> {
         // struct declares it (a field, not the method's planned name).
         let method_name = self.context.names().field(self.mir, field.name);
         let receiver_text = self.operand_expr(receiver)?;
-        let rendered_args = self.indirect_call_args_text_with_abi(function, args, None, None)?;
+        // The slot is called as its declaration spells it: `&K` for a bare type
+        // parameter, whatever `K` is at this receiver.
+        let slot = if let Operand::Copy(Place::Local(base)) | Operand::Move(Place::Local(base)) =
+            receiver
+        {
+            Some(Operand::Copy(Place::Field {
+                base: *base,
+                field: method,
+            }))
+        } else {
+            None
+        };
+        let declared_params = slot
+            .as_ref()
+            .and_then(|callee| self.class_field_declared_function_type(callee))
+            .map(|declared| declared.params);
+        let rendered_args = self.indirect_call_args_text_with_abi(
+            function,
+            args,
+            declared_params.as_deref(),
+            slot.as_ref(),
+        )?;
         // A reference class keeps its declared fields inside the shared cell, so
         // the callable field is read through `.0.borrow()` exactly as
         // `place_expr` reads any other declared field of one. Without this the

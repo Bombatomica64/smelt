@@ -1,0 +1,15 @@
+1
+property 'NoneType' object has no attribute 'upper'
+4
+setter 'NoneType' object has no attribute 'upper'
+2
+operator 'NoneType' object has no attribute 'upper'
+[2, 1]
+key 'NoneType' object has no attribute 'upper'
+key in place 'NoneType' object has no attribute 'upper'
+[-1]
+map 'NoneType' object has no attribute 'upper'
+ABC
+1
+loop 'NoneType' object has no attribute 'upper'
+0 [1, 2] ABC

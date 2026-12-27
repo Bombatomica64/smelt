@@ -177,7 +177,7 @@ impl ModuleBuilder<'_> {
             (Some(slot), "set") => Some(self.intern_type(Type::Set(slot))),
             (Some(slot), "dict") => Some(self.intern_type(Type::Dict(slot, slot))),
             (Some(_), _) => None,
-            (None, _) => expected,
+            (None, _) => expected.map(|hint| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint).0),
         };
         match (constructor, call.arguments.args.as_ref()) {
             ("list", []) => {
@@ -273,8 +273,17 @@ impl ModuleBuilder<'_> {
         if let Some(listed) = self.py_collection_iteration_list(value, span, body) {
             return listed;
         }
-        let Some(Type::Set(item_ty)) = self.ctx.krate.types.get(Self::expr_ty(body, value)).cloned() else {
-            return value;
+        if let Some(listed) = self.tuple_as_list(value, body) {
+            return listed;
+        }
+        let item_ty = match self.ctx.krate.types.get(Self::expr_ty(body, value)) {
+            Some(&Type::Set(item)) => item,
+            // Iterating a dict gives its keys.
+            Some(&Type::Dict(key, _)) => {
+                let ty = self.intern_type(Type::List(key));
+                return body.push_expr(HirExpr { kind: ExprKind::DictProjection { op: DictProjectionOp::Keys, dict: value }, ty, span });
+            }
+            _ => return value,
         };
         let ty = self.intern_type(Type::List(item_ty));
         body.push_expr(HirExpr {
@@ -304,6 +313,9 @@ impl ModuleBuilder<'_> {
             return Ok(Some(listed));
         }
         let source_ty = Self::expr_ty(body, source);
+        if self.ctx.krate.types.get(source_ty) == Some(&Type::PyStr) {
+            return Ok(Some(self.iterable_as_list(source, body)));
+        }
         let (kind, ty) = match self.ctx.krate.types.get(source_ty) {
             Some(Type::List(_)) => (ExprKind::ListCopy { list: source }, source_ty),
             Some(Type::Set(item_type)) => {
@@ -325,6 +337,10 @@ impl ModuleBuilder<'_> {
                     },
                     self.intern_type(Type::List(key_ty)),
                 )
+            }
+            Some(Type::Tuple(items)) if Self::homogeneous_tuple_item_ty(items, span).is_err() => {
+                let every = (0..items.len()).collect();
+                return self.tuple_reads(source, every, |elts| Self::list_display(elts, arg.range()), body).map(Some);
             }
             Some(Type::Tuple(items)) => {
                 let item_ty = Self::homogeneous_tuple_item_ty(items, span)?;
@@ -370,7 +386,13 @@ impl ModuleBuilder<'_> {
                 "map/filter require callback and one list argument",
             ));
         };
-        let list = self.expression(list_arg, body)?;
+        let source = self.expression(list_arg, body)?;
+        if matches!(self.ctx.krate.types.get(Self::expr_ty(body, source)), Some(Type::Generator { is_async: false, .. }))
+            && let Some(resumed) = Self::callback_comprehension(op, callback_arg, list_arg)
+        {
+            return self.expression(&resumed, body).map(Some);
+        }
+        let list = self.iterable_as_list(source, body);
         let list_ty = Self::expr_ty(body, list);
         let Some(Type::List(element_ty)) = self.ctx.krate.types.get(list_ty) else {
             return Err(SmeltError::unsupported(
@@ -859,8 +881,8 @@ impl ModuleBuilder<'_> {
                 return_ty: closure.return_ty,
             });
         }
-        if let Some(lambda) = self.builtin_callback_lambda(arg, expected_param_tys.len()) {
-            let closure = self.lambda_closure(&lambda, expected_param_tys, None, body)?;
+        if let Some(reference) = self.callable_reference(arg, expected_param_tys.len(), body) {
+            let closure = self.lambda_closure(&reference.lambda, expected_param_tys, None, body)?;
             return Ok(ClosureCallback {
                 expr: closure.expr,
                 return_ty: closure.return_ty,
@@ -889,53 +911,6 @@ impl ModuleBuilder<'_> {
             expr,
             return_ty: function.return_ty,
         })
-    }
-
-    /// A builtin function named as a callback (`sorted(xs, key=len)`), as the
-    /// lambda that calls it with the callback's parameters: `len` becomes
-    /// `lambda a: len(a)`, so the call lowers through the same builtin rules
-    /// (and the same refusals) as a written call, typed by the values the
-    /// callback receives. The synthesized nodes take `arg`'s source range, so
-    /// a diagnostic points at the name. An unbound builtin-type method
-    /// (`str.lower`) calls the method on the first parameter. `None` when
-    /// `arg` is neither, or the program binds the name.
-    fn builtin_callback_lambda(&self, arg: &Expr, arity: usize) -> Option<ruff_python_ast::ExprLambda> {
-        let params = (0..arity).map(|position| format!("__smelt_builtin_arg_{position}")).collect::<Vec<_>>();
-        let (source, range) = match arg {
-            Expr::Name(name) => {
-                let spelled = name.id.as_str();
-                if self.program_binds_name(spelled) || !ruff_python_stdlib::builtins::is_python_builtin(spelled, ruff_python_ast::PythonVersion::default().minor, false) {
-                    return None;
-                }
-                (format!("lambda {list}: {spelled}({list})", list = params.join(", ")), name.range)
-            }
-            // An unbound method of a builtin type (`key=str.lower`) is the
-            // lambda calling it on its first argument: `str.lower` is
-            // `lambda a: a.lower()`, and the method call lowers (and is
-            // refused) by the ordinary method rules for the item's type.
-            Expr::Attribute(attr) => {
-                let Expr::Name(owner) = attr.value.as_ref() else {
-                    return None;
-                };
-                let owner_name = owner.id.as_str();
-                if !matches!(owner_name, "str" | "int" | "float" | "list" | "dict" | "set" | "tuple") || self.program_binds_name(owner_name) {
-                    return None;
-                }
-                let (first, rest) = params.split_first()?;
-                (
-                    format!("lambda {list}: {first}.{method}({rest})", list = params.join(", "), method = attr.attr.as_str(), rest = rest.join(", ")),
-                    attr.range,
-                )
-            }
-            _ => return None,
-        };
-        let parsed = ruff_python_parser::parse_expression(&source).ok()?;
-        let mut expr = *parsed.into_syntax().body;
-        ruff_python_ast::relocate::relocate_expr(&mut expr, range);
-        match expr {
-            Expr::Lambda(lambda) => Some(lambda),
-            _ => None,
-        }
     }
 
     /// `value`, or the closure that forwards to it when it names a module
@@ -984,11 +959,8 @@ impl ModuleBuilder<'_> {
         let Some(Type::Function(function)) = self.ctx.krate.types.get(item_ty).cloned() else {
             return Err(SmeltError::unsupported(span, "only a function can be passed as a callback"));
         };
-        if function.rest.is_some() || function.is_async {
-            return Err(SmeltError::unsupported(
-                span,
-                "a callback function with a `*args` tail or an `async def` is not supported",
-            ));
+        if function.rest.is_some() {
+            return Err(SmeltError::unsupported(span, "a callback function with a `*args` tail is not supported"));
         }
         let (type_params, has_variadics) = match self.item_ref(item) {
             Item::Function(declared) => (
@@ -1009,6 +981,16 @@ impl ModuleBuilder<'_> {
             Some(received_tys) if !has_variadics && (required..function.params.len()).contains(&received_tys.len()) => received_tys.len(),
             _ => function.params.len(),
         };
+        let name = match self.item_ref(item) {
+            Item::Function(declared) => self.ctx.krate.symbols.get(declared.name).map(str::to_owned),
+            _ => None,
+        };
+        // A decorated function is the value its decorators answered.
+        if arity == function.params.len()
+            && let Some(decorated) = name.as_deref().map(|written| format!("{DECORATED_PREFIX}{written}")).filter(|decorated| self.items.contains_key(decorated))
+        {
+            return self.identifier_expression(&decorated, TextRange::default(), body);
+        }
         let param_tys: Vec<TypeId> = function.params.iter().map(|param| self.instantiate(*param, &instantiation)).collect();
         let return_ty = self.instantiate(function.return_ty, &instantiation);
         let (own_tys, defaulted_tys) = param_tys.split_at(arity);
@@ -1042,6 +1024,7 @@ impl ModuleBuilder<'_> {
             is_async: false,
             may_throw: function.may_throw,
         }));
+        let name = name.map(|written| self.intern_name(written_function_name(&written)));
         Ok(body.push_expr(HirExpr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
                 params,
@@ -1050,7 +1033,7 @@ impl ModuleBuilder<'_> {
                 return_ty,
                 captures: Vec::new(),
                 body: body_id,
-                name: None,
+                name,
                 length: None,
                 function_item: Some(item),
                 this_binding: smelt_hir::ClosureThis::Own,
@@ -1071,7 +1054,12 @@ impl ModuleBuilder<'_> {
         // Drained at once: a generator expression is its list comprehension,
         // a generator object is collected (`drained_iterable`).
         let drained = self.drained_iterable(arg, body)?;
-        let source = self.generator_as_list(drained, body).unwrap_or(drained);
+        let collected = self.generator_as_list(drained, body).unwrap_or(drained);
+        let source = match self.ctx.krate.types.get(Self::expr_ty(body, collected)) {
+            // The characters of a `str`, the keys of a `dict`.
+            Some(Type::PyStr | Type::Dict(..)) => self.iterable_as_list(collected, body),
+            _ => collected,
+        };
         let source_ty = Self::expr_ty(body, source);
         let (kind, ty) = match self.ctx.krate.types.get(source_ty) {
             Some(Type::Set(_)) => (ExprKind::SetCopy { set: source }, source_ty),
@@ -1081,6 +1069,11 @@ impl ModuleBuilder<'_> {
                     ExprKind::ListToSet { list: source },
                     self.intern_type(Type::Set(item_ty)),
                 )
+            }
+            Some(Type::Tuple(items)) if !items.is_empty() && Self::homogeneous_tuple_item_ty(items, span).is_err() => {
+                let every = (0..items.len()).collect();
+                let display = |elts| Expr::Set(ruff_python_ast::ExprSet { node_index: ruff_python_ast::AtomicNodeIndex::NONE, range: arg.range(), elts });
+                return self.tuple_reads(source, every, display, body).map(Some);
             }
             Some(Type::Tuple(items)) => {
                 let item_ty = Self::homogeneous_tuple_item_ty(items, span)?;

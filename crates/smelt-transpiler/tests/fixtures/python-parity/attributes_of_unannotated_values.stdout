@@ -1,0 +1,3 @@
+Rect(w=2, h=3) 6 True
+['a', 'bcd'] 2 a {'a': 1, 'bcd': 3} None
+A

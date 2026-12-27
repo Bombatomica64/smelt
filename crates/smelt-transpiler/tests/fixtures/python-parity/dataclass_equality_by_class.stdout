@@ -1,0 +1,16 @@
+True True True True
+False False False False
+True False True
+False 2 1
+False True False
+True True
+True False
+True [False, False, False]
+True False
+True True k/1 True
+False True True False
+False True False
+False True False
+True False True
+AttributeError: 'Partial' object has no attribute 'b'
+True

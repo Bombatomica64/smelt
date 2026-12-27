@@ -37,8 +37,26 @@
 //! every rendering choice reads one demand, and a program that writes no link
 //! renders its lists exactly as before. An erased list narrowed back to a
 //! typed element is the typed list it is linked to
-//! (`smelt_narrow_linked_list`), so a list a callee hands back, or
+//! (`smelt_typed_array_list`), so a list a callee hands back, or
 //! an `unknown[]` asserted back to `number[]`, is the caller's array.
+//!
+//! # Erased arrays read at a type
+//!
+//! ```ts
+//! function kept(o: any) { const l: number[] = o.xs; o.xs = [0]; l.push(5); return [o, l]; }
+//! ```
+//!
+//! An array that was erased first (parsed, or written as an `any`) has a
+//! `Vec<SmeltUnknown>` and no typed list. Reading it at `number[]` makes one,
+//! linked to it the other way round, so the two directions are one rule: a
+//! list at another element type is the same array. The array may hold a value
+//! the element type cannot hold (a string at `number[]`). Typed code reads its
+//! conversion, as `o.xs[0] as number` does, and the array keeps the value until
+//! typed code writes that slot. [`elements_read_from_erased`] says which
+//! programs read one.
+//!
+//! A list that is only compared (`expect(chunk(xs, 2)).toEqual(..)`) is copied:
+//! no write can happen before it is gone (`smelt_mir::lists_only_compared`).
 //!
 //! # Functions as elements
 //!
@@ -73,10 +91,11 @@
 
 use std::collections::HashSet;
 
-use smelt_hir::{Type, TypeId};
-use smelt_mir::{LocalDecl, Mir};
+use smelt_hir::{Symbol, Type, TypeId};
+use smelt_mir::{LocalDecl, Mir, MirFunction};
 
 use crate::EmitError;
+use crate::classify::SlotOwner;
 use crate::emitter::{CallDecisions, EmitContext, FunctionEmitter};
 use crate::runtime_demand::Need;
 
@@ -90,7 +109,7 @@ use crate::rust::RustExpr;
 pub(crate) fn links_elements(mir: &Mir, source: TypeId, target: TypeId) -> bool {
     matches!(mir.types.get(target), Some(Type::Unknown))
         && !matches!(mir.types.get(source), Some(Type::Union(_)))
-        && links_source(mir, source)
+        && links_source(mir, source, |_| false)
 }
 
 /// Whether a list of `source`s at a slot whose elements are `target`s is the
@@ -187,7 +206,10 @@ fn elements_at_erased_slots(
             },
         );
     }
-    for (callee_id, args) in crate::emitter::erased_calls(calls) {
+    for function in &mir.functions {
+        elements_of_type_parameters(mir, context, function, Crossing::Out, &mut elements)?;
+    }
+    for (callee_id, spelled, args) in crate::emitter::erased_calls(calls) {
         let Some(callee) = mir.function(callee_id) else {
             continue;
         };
@@ -198,13 +220,215 @@ fn elements_at_erased_slots(
             for_each_list_slot(mir, arg, slot, &mut |from, _, to| {
                 let own = matches!(mir.types.get(to), Some(Type::TypeParam { name })
                     if callee.type_params.iter().any(|declared| declared.name == *name));
-                if own && emitter.links_element(from) {
+                let links = emitter.links_element(from)
+                    || holds_type_parameter(mir, from)
+                        && links_source(mir, from, |name| spelled.contains(&name));
+                if own && links {
                     elements.insert(from);
                 }
             });
         }
     }
     Ok(elements)
+}
+
+/// Whether `ty` is or holds a type parameter.
+fn holds_type_parameter(mir: &Mir, ty: TypeId) -> bool {
+    crate::generic_bindings::visit_type_params(mir, ty, &mut |_| true)
+}
+
+/// Add to `elements` those of every list the body of `function` or a closure in
+/// it hands to an erased-element slot ([`elements_at_erased_slots`]) or, for a
+/// crossing `way` in, takes from a list of erased items
+/// ([`elements_read_from_erased`]), where only the body can tell: an element
+/// that holds a type parameter the function has as a Rust generic, and a slot
+/// of an instance that holds its class's parameter erased.
+fn elements_of_type_parameters(
+    mir: &Mir,
+    context: &EmitContext,
+    function: &MirFunction,
+    way: Crossing,
+    elements: &mut HashSet<TypeId>,
+) -> Result<(), EmitError> {
+    let mut emitter = FunctionEmitter::new(mir, context, function)?;
+    emitter.apply_crate_generic_decision();
+    let declares = emitter.declares_type_params();
+    let mut add = |source: TypeId, slot: TypeId, owner: SlotOwner| {
+        for_each_list_slot(mir, source, slot, &mut |from, to_list, to| {
+            if way == Crossing::In {
+                if declares
+                    && emitter.is_erased_list_slot(present(mir, source))
+                    && holds_type_parameter(mir, to)
+                    && emitter.links_element(to)
+                {
+                    elements.insert(to);
+                }
+                return;
+            }
+            let held = held_by_instance(mir, owner, to);
+            let erased = match (mir.types.get(to), held) {
+                (_, Some(held)) => emitter.renders_erased(held).unwrap_or(false),
+                // Another function's: its call's question (`erased_calls`).
+                (Some(Type::TypeParam { .. }), _) if owner.is_declaration() => false,
+                _ => emitter.is_erased_list_slot(to_list),
+            };
+            let is_open = held.is_some() || declares && holds_type_parameter(mir, from);
+            if erased && is_open && emitter.links_element(from) {
+                elements.insert(from);
+            }
+        });
+    };
+    crate::type_param_uses::for_each_body_of(mir, function, |locals, blocks, return_ty| {
+        crate::classify::for_each_value_flow_in(mir, (locals, blocks), return_ty, &mut add);
+        crate::classify::for_each_function_value_argument(
+            mir,
+            (locals, blocks),
+            |argument, slot| {
+                if let Some(source) = argument.local().and_then(|local| local_ty(locals, local)) {
+                    // Its type is written in this body, and so are its slots.
+                    add(source, slot, SlotOwner::Body);
+                }
+            },
+        );
+    });
+    Ok(())
+}
+
+/// The type the instance a slot belongs to has for `item`, where that is a type
+/// parameter of the instance's class: `unknown` for the `V` of `items: V[]` in
+/// a `Box<unknown>`.
+fn held_by_instance(mir: &Mir, owner: SlotOwner, item: TypeId) -> Option<TypeId> {
+    let (SlotOwner::Instance(instance), Some(Type::TypeParam { name })) =
+        (owner, mir.types.get(item))
+    else {
+        return None;
+    };
+    let Some(Type::Class { name: class, args }) = mir.types.get(instance) else {
+        return None;
+    };
+    crate::structural_views::record_type_params(mir, *class)
+        .iter()
+        .zip(args)
+        .find_map(|(param, arg)| (param == name).then_some(*arg))
+}
+
+/// The element types of every list the program reads out of an erased value
+/// (`const l: number[] = o.xs`, `JSON.parse(text) as { rows: Row[] }`), or out
+/// of a list of erased items (`const l: number[] = anys`), and of those a typed
+/// function takes or answers across an erased slot.
+fn elements_read_from_erased(
+    mir: &Mir,
+    context: &EmitContext,
+) -> Result<HashSet<TypeId>, EmitError> {
+    let Some(host) = mir.functions.first() else {
+        return Ok(HashSet::new());
+    };
+    let emitter = FunctionEmitter::for_generated_item(mir, context, host, HashSet::new())?;
+    let erased = |ty: TypeId| emitter.renders_erased(present(mir, ty)).unwrap_or(false);
+    let mut elements = elements_crossing_from(mir, &erased);
+    crate::classify::for_each_value_flow_into_parts(mir, |source, slot| {
+        for_each_list_slot(mir, source, slot, &mut |from, _, to| {
+            // A slot of a type parameter is its own body's question
+            // ([`elements_of_type_parameters`]).
+            // Nothing is ever read from a list of `never`, which is `[]`.
+            if !matches!(mir.types.get(from), Some(Type::Never))
+                && emitter.stores_erased_without_a_scope(from)
+                && !holds_type_parameter(mir, to)
+            {
+                elements.insert(to);
+            }
+        });
+    });
+    elements.retain(|element| !emitter.stores_erased_without_a_scope(*element));
+    for function in &mir.functions {
+        elements_of_type_parameters(mir, context, function, Crossing::In, &mut elements)?;
+    }
+    Ok(elements)
+}
+
+/// The element types of the lists read out of a value of a type `erased` holds
+/// for ([`elements_read_from_erased`]).
+pub(crate) fn elements_crossing_from(
+    mir: &Mir,
+    erased: &impl Fn(TypeId) -> bool,
+) -> HashSet<TypeId> {
+    let mut crossings = Crossings {
+        mir,
+        elements: HashSet::new(),
+        seen: HashSet::new(),
+    };
+    crate::classify::for_each_erased_flow(mir, erased, |source, slot| {
+        match (source.is_none_or(erased), erased(slot)) {
+            (true, false) => crossings.visit(slot, Crossing::In),
+            (false, true) => {
+                if let Some(typed) = source {
+                    crossings.visit(typed, Crossing::Out);
+                }
+            }
+            _ => {}
+        }
+    });
+    crossings.elements
+}
+
+/// Which way a value crosses the erased boundary.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Crossing {
+    /// An erased value read at a type.
+    In,
+    /// A typed value handed to an erased slot.
+    Out,
+}
+
+impl Crossing {
+    /// The way a function's parameters cross when the function crosses this way.
+    const fn turned(self) -> Self {
+        match self {
+            Self::In => Self::Out,
+            Self::Out => Self::In,
+        }
+    }
+}
+
+/// The element types of the lists that cross into typed code.
+struct Crossings<'mir> {
+    /// The program whose types and records are walked.
+    mir: &'mir Mir,
+    /// The element types found so far.
+    elements: HashSet<TypeId>,
+    /// The types already walked, each once per way (a record may hold itself).
+    seen: HashSet<(TypeId, Crossing)>,
+}
+
+impl Crossings<'_> {
+    /// Collect the lists inside a value of type `ty` that crosses `way`.
+    fn visit(&mut self, ty: TypeId, way: Crossing) {
+        if !self.seen.insert((ty, way)) {
+            return;
+        }
+        match self.mir.types.get(ty) {
+            Some(Type::Function(function)) => {
+                for param in &function.params {
+                    self.visit(*param, way.turned());
+                }
+                self.visit(function.return_ty, way);
+            }
+            Some(Type::Class { name, .. }) => {
+                for field in crate::classify::record_fields(self.mir, *name) {
+                    self.visit(field.ty, way);
+                }
+            }
+            Some(other) => {
+                if let (Type::List(element), Crossing::In) = (other, way) {
+                    self.elements.insert(*element);
+                }
+                for child in other.children() {
+                    self.visit(child, way);
+                }
+            }
+            None => {}
+        }
+    }
 }
 
 /// Visit the list slot a list of type `source` lands in at `slot`: the slot
@@ -282,20 +506,40 @@ pub(crate) fn settle(
             collect_function_types(mir, ty, &mut settled.functions);
         }
     }
-    // A list, dictionary, map or set of functions a live object holds is the
-    // same container through its erased view (`emitter::live_view`).
-    for held in crate::emitter::live_view::live_field_types(mir, context) {
-        if matches!(
-            mir.types.get(present(mir, held)),
-            Some(Type::List(_) | Type::Dict(..) | Type::JsMap(..) | Type::Set(_))
-        ) {
-            collect_function_types(mir, held, &mut settled.functions);
+    // A list, dictionary, map or set of functions a record holds comes with it
+    // when the record is made from an erased value, and is the same container
+    // through a live object's erased view (`emitter::live_view`).
+    if context.demand().has(Need::Unknown) {
+        let records = mir
+            .interfaces
+            .iter()
+            .flat_map(|interface| crate::classes::effective_interface_fields(mir, interface));
+        let instances = mir
+            .classes
+            .iter()
+            .flat_map(|class| crate::classes::effective_class_fields(mir, class));
+        for held in records
+            .chain(instances)
+            .filter(|field| field.visibility.is_own_property())
+            .map(|field| field.ty)
+        {
+            if matches!(
+                mir.types.get(present(mir, held)),
+                Some(Type::List(_) | Type::Dict(..) | Type::JsMap(..) | Type::Set(_))
+            ) {
+                collect_function_types(mir, held, &mut settled.functions);
+            }
         }
     }
     settled
         .functions
-        .retain(|function| links_source(mir, *function));
-    for element in elements_at_erased_slots(mir, context, calls)? {
+        .retain(|function| links_source(mir, *function, |_| false));
+    let mut elements = elements_at_erased_slots(mir, context, calls)?;
+    let read = elements_read_from_erased(mir, context)?;
+    // Such a list converts its elements in place, whatever they are.
+    settled.links = !read.is_empty();
+    elements.extend(read);
+    for element in elements {
         let mut functions = HashSet::new();
         collect_function_types(mir, element, &mut functions);
         if crate::emitter::record_coercion::type_round_trips_with(mir, context, element, &functions)
@@ -331,20 +575,44 @@ fn collect_function_types(mir: &Mir, ty: TypeId, functions: &mut HashSet<TypeId>
     }
 }
 
-/// Whether a list element of type `source` is one a link carries: a concrete
-/// element (an erased or generic one already shares its representation), with
-/// no type parameter inside it. A union is concrete when it has an enum, which
-/// `FunctionEmitter::links_element` asks.
-pub(crate) fn links_source(mir: &Mir, source: TypeId) -> bool {
-    if matches!(
-        mir.types.get(source),
-        Some(Type::Unknown | Type::TypeParam { .. } | Type::None(_)) | None
-    ) {
+/// Whether converting a value of type `ty` converts every list inside it now, so
+/// that copying their elements leaves nothing behind that outlives the value. A
+/// function converts its lists when it is called, and it is the same function
+/// however often it is converted.
+pub(crate) fn converts_in_place(mir: &Mir, ty: TypeId) -> bool {
+    !reaches_a_function(mir, ty, &mut HashSet::new())
+}
+
+/// Whether a value of type `ty` holds a function, its records' fields included,
+/// or a value that may.
+fn reaches_a_function(mir: &Mir, ty: TypeId, seen: &mut HashSet<TypeId>) -> bool {
+    if !seen.insert(ty) {
         return false;
     }
-    let mut params = HashSet::new();
-    crate::generic_bindings::collect_type_param_occurrences(mir, source, &mut params);
-    params.is_empty()
+    match mir.types.get(ty) {
+        Some(Type::Function(_) | Type::TypeParam { .. } | Type::Unknown) | None => true,
+        Some(Type::Class { name, args }) => {
+            args.iter().any(|arg| reaches_a_function(mir, *arg, seen))
+                || crate::classify::record_fields(mir, *name)
+                    .iter()
+                    .any(|field| reaches_a_function(mir, field.ty, seen))
+        }
+        Some(other) => other
+            .children()
+            .any(|child| reaches_a_function(mir, child, seen)),
+    }
+}
+
+/// Whether a list element of type `source` is one a link carries: a concrete
+/// element (an erased one already shares its representation), whose type
+/// parameters are all Rust generics where the link is written, as `spelled`
+/// says: their bounds convert an element both ways. A union is concrete when it has an enum, which
+/// `FunctionEmitter::links_element` asks.
+pub(crate) fn links_source(mir: &Mir, source: TypeId, spelled: impl Fn(Symbol) -> bool) -> bool {
+    !matches!(
+        mir.types.get(source),
+        Some(Type::Unknown | Type::None(_)) | None
+    ) && !crate::generic_bindings::visit_type_params(mir, source, &mut |name| !spelled(name))
 }
 
 /// The declared type of `local`.
@@ -356,13 +624,12 @@ fn local_ty(locals: &[LocalDecl], local: smelt_mir::LocalId) -> Option<TypeId> {
 }
 
 /// The linked conversion of the typed list `list` to an erased-element list,
-/// with the element's JavaScript kind `expected` (the `TypeError` a value of
-/// another kind written through the erased side raises) and the element
+/// with the element's JavaScript kind `expected`, an expression (the `TypeError`
+/// a value of another kind written through the erased side raises), and the element
 /// erasure `element` (an expression of `smelt_value`).
 pub(crate) fn linked_list_expr(list: &RustExpr, expected: &str, element: &RustExpr) -> RustExpr {
     RustExpr::atom(format!(
-        "{{ let smelt_l: SmeltList<_> = {list}.into(); smelt_l.into_linked_unknown_list(\"{expected}\", |smelt_value| {element}) }}",
-        expected = expected.escape_default(),
+        "{{ let smelt_l: SmeltList<_> = {list}.into(); smelt_l.into_linked_unknown_list({expected}, |smelt_value| {element}) }}",
         list = list.tight(),
         element = element.delimited()
     ))
@@ -381,16 +648,5 @@ pub(crate) fn linked_record_list_expr(
         list = list.tight(),
         forward = forward.delimited(),
         back = back.delimited()
-    ))
-}
-
-/// The erased-element list `list` at a typed element: the typed list it is
-/// linked to, else its elements converted by `element` (an expression of
-/// `smelt_value`) under its identity.
-pub(crate) fn linked_typed_list_expr(list: &RustExpr, element: &RustExpr) -> RustExpr {
-    RustExpr::atom(format!(
-        "smelt_narrow_linked_list({list}, |smelt_value| {element})",
-        list = list.delimited(),
-        element = element.delimited()
     ))
 }

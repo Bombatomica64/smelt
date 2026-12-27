@@ -297,9 +297,14 @@ def object_fields(value: object) -> dict[str, object] | None:
                 "smelt::specialization-required: "
                 f"cannot inspect dataclass '{qualified_type_name(type(value))}': {error}"
             ) from error
-        return {
-            field.name: object.__getattribute__(value, field.name) for field in fields
-        }
+        # An instance may be without a field its `__init__` does not set.
+        state: dict[str, object] = {}
+        for field in fields:
+            try:
+                state[field.name] = object.__getattribute__(value, field.name)
+            except AttributeError:
+                continue
+        return state
     try:
         namespace = object.__getattribute__(value, "__dict__")
     except (AttributeError, TypeError):
@@ -320,6 +325,15 @@ def object_fields(value: object) -> dict[str, object] | None:
     return None
 
 
+def is_frozen_guard(owner: type, hook: str) -> bool:
+    """Whether `hook` is what `@dataclass(frozen=True)` writes on `owner`.
+
+    The decorator refuses a class that has one of its own.
+    """
+    params = vars(owner).get("__dataclass_params__")
+    return hook in ("__setattr__", "__delattr__") and getattr(params, "frozen", False) is True
+
+
 def dynamic_attribute_override(value: object) -> None:
     """Reject runtime-dynamic attribute protocols before serializing a partial shell."""
     hooks = ("__getattr__", "__getattribute__", "__setattr__", "__delattr__")
@@ -328,7 +342,7 @@ def dynamic_attribute_override(value: object) -> None:
             continue
         namespace = vars(owner)
         for hook in hooks:
-            if hook not in namespace:
+            if hook not in namespace or is_frozen_guard(owner, hook):
                 continue
             implementation = namespace[hook]
             try:
@@ -373,7 +387,8 @@ def annotation_type(annotation: object) -> dict[str, object]:
         return named_type("builtins.object")
     if annotation is None or annotation is type(None):
         return unit_type("null")
-    primitive = {
+    # Not every annotation can be a key: `P.args` has no hash.
+    primitive = None if not isinstance(annotation, type) else {
         bool: "bool",
         int: "int",
         float: "float",
@@ -527,6 +542,23 @@ def defining_module(value: object, fallback: str = "") -> str:
         if isinstance(owner_module, str):
             return owner_module
     return fallback
+
+
+def is_instance_storage(
+    class_value: type[object], name: str, raw_value: object
+) -> bool:
+    """Tell whether `name` is how CPython stores what the class declares.
+
+    `__slots__` puts a member descriptor in the class for each slot, and
+    `NamedTuple` a getter for each item beside its own helpers (`_make`).
+    """
+    if isinstance(raw_value, types.MemberDescriptorType):
+        return True
+    is_named_tuple = issubclass(class_value, tuple) and "_fields" in vars(class_value)
+    return is_named_tuple and (
+        name in getattr(class_value, "_fields", ())
+        or name in ("_make", "_replace", "_asdict", "_fields", "_field_defaults")
+    )
 
 
 def is_enum_machinery(class_value: type[object], name: str) -> bool:
@@ -736,7 +768,9 @@ def class_definition(
             continue
         if name == "_meta" and django_structure is not None:
             continue
-        if is_enum_machinery(class_value, name):
+        if is_enum_machinery(class_value, name) or is_instance_storage(
+            class_value, name, raw_value
+        ):
             continue
         method, mode = unwrap_method(raw_value)
         if method is not None:

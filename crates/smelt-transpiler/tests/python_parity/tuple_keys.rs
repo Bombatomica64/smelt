@@ -38,3 +38,14 @@ fn any_tuple_keys() -> TestResult {
     verified_program("any_tuple_keys")?;
     Ok(())
 }
+
+/// Behaviour, against `CPython`: the empty tuple is a tuple of no items, in a
+/// union with `None`, in another container, held as `object` and as JSON.
+#[test]
+fn empty_tuples() -> TestResult {
+    let sources = verified_program("empty_tuples")?;
+    ensure(
+        sources.contains("fn nothing() -> [(); 0]"),
+        "`tuple[()]` should not be the type of `None`",
+    )
+}

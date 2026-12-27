@@ -31,9 +31,8 @@ impl FunctionEmitter<'_> {
     /// way the method's signature takes it.
     ///
     /// A callback extracts to an owned `Rc<dyn Fn ..>` that calls the erased
-    /// function (`extract_function`); a borrowed callback parameter takes
-    /// `&*` of it, which a `&dyn Fn` and a `&F0` (`F0: Fn + ?Sized`) both
-    /// accept. A rest list extracts element-wise from the erased array the
+    /// function (`extract_function`), which is lent to a borrowed callback
+    /// parameter ([`Self::lent_function`]). A rest list extracts element-wise from the erased array the
     /// adapter packs the remaining arguments into. `convert` wraps the
     /// extraction, which an adapter that adopts untyped containers brackets.
     pub(crate) fn erased_proto_argument(
@@ -50,10 +49,8 @@ impl FunctionEmitter<'_> {
             ParameterPassing::MutableReference => {
                 format!("&mut ({value})", value = value.delimited())
             }
-            // The extracted callback is an owned `Rc<dyn Fn ..>`; `&*` of it
-            // binds both a `&dyn Fn` and a generic `&F0` (`F0: Fn + ?Sized`).
             ParameterPassing::BorrowedCallback => {
-                format!("&*({value})", value = value.delimited())
+                self.lent_function(&value, ty, &scope)?.into_string()
             }
             ParameterPassing::Owned => value.into_string(),
         })

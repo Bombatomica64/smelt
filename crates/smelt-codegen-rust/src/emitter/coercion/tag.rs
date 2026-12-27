@@ -278,38 +278,11 @@ impl FunctionEmitter<'_> {
         } else {
             place.borrowed_value()
         };
-        if let Some(named) = self.union_typeof_expr(&reference, value_ty)? {
+        if let Some(named) = self.typeof_by_shape(&reference, value_ty)? {
             return Ok(named);
         }
-        if let Some(named) = self.viewed_typeof_expr(&reference, value_ty)? {
-            return Ok(named);
-        }
-        // `T | undefined` with a concrete `T` whose `typeof` is fixed is
-        // decided by presence alone: `"undefined"` when absent, `T`'s spelling
-        // otherwise. Only an inner type whose spelling depends on the value
-        // (`classify::fixed_typeof`) goes through the erased helper.
-        if let Some(&Type::Optional(inner, absence)) = self.mir.types.get(value_ty)
-            && self.viewed_class_test("", inner)?.is_none()
-            && let Some(kind) = crate::classify::fixed_typeof(self.mir, inner)
-        {
-            // `typeof null` is `"object"`.
-            let absent = absence.unknown_kind().typeof_name();
-            return Ok(RustExpr::atom(format!(
-                "if ({reference}).is_some() {{ {kind:?} }} else {{ {absent:?} }}",
-                reference = reference.delimited()
-            )));
-        }
-        if let Some(&Type::Optional(inner, absence)) = self.mir.types.get(value_ty)
-            && let Some(named) = self.present_typeof_expr(inner)?
-        {
-            let absent = absence.unknown_kind().typeof_name();
-            return Ok(RustExpr::atom(format!(
-                "match {reference} {{ Some(smelt_value) => {named}, None => {absent:?} }}",
-                reference = reference.delimited(),
-                named = named.delimited()
-            )));
-        }
-        // So does an instance: an object with a call signature is a `"function"`.
+        // An optional whose value decides its spelling is asked through the
+        // erased helper. So is an instance: an object with a call signature is a `"function"`.
         if matches!(
             self.mir.types.get(value_ty),
             Some(Type::Optional(..) | Type::Class { .. })
@@ -325,16 +298,6 @@ impl FunctionEmitter<'_> {
             "smelt_typeof({reference})",
             reference = reference.delimited()
         )))
-    }
-
-    /// The `typeof` spelling of the `smelt_value` an optional of `inner` holds, when
-    /// the union arm or the object behind the view it is says it.
-    fn present_typeof_expr(&self, inner: TypeId) -> Result<Option<RustExpr>, EmitError> {
-        let held = RustExpr::path("smelt_value");
-        match self.union_typeof_expr(&held, inner)? {
-            Some(named) => Ok(Some(named)),
-            None => self.viewed_typeof_expr(&held, inner),
-        }
     }
 
     /// The test of whether the handle `value` of type `ty` is a view with a class
@@ -360,6 +323,44 @@ impl FunctionEmitter<'_> {
         Ok(test.map(|is_class| {
             RustExpr::atom(format!(
                 "if {is_class} {{ \"function\" }} else {{ \"object\" }}"
+            ))
+        }))
+    }
+
+    /// The `typeof` spelling of what `reference`, a reference to a value of
+    /// type `ty`, holds, read from the shape of the type alone.
+    ///
+    /// A concrete union has one arm per member. An absence names itself
+    /// (`typeof null` is `"object"`), and what it wraps answers in the same
+    /// way, one layer at a time. A view that may have a class behind it asks the
+    /// object. `None` when the present value's spelling
+    /// depends on the value (`classify::fixed_typeof`).
+    fn typeof_by_shape(
+        &self,
+        reference: &RustExpr,
+        ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let Some(&Type::Optional(inner, absence)) = self.mir.types.get(ty) else {
+            return match self.union_typeof_expr(reference, ty)? {
+                Some(named) => Ok(Some(named)),
+                None => self.viewed_typeof_expr(reference, ty),
+            };
+        };
+        let absent = absence.unknown_kind().typeof_name();
+        if self.viewed_class_test("", inner)?.is_none()
+            && let Some(kind) = crate::classify::fixed_typeof(self.mir, inner)
+        {
+            return Ok(Some(RustExpr::atom(format!(
+                "if ({reference}).is_some() {{ {kind:?} }} else {{ {absent:?} }}",
+                reference = reference.delimited()
+            ))));
+        }
+        let named = self.typeof_by_shape(&RustExpr::path("smelt_value"), inner)?;
+        Ok(named.map(|present| {
+            RustExpr::atom(format!(
+                "match {reference} {{ Some(smelt_value) => {present}, None => {absent:?} }}",
+                reference = reference.delimited(),
+                present = present.delimited()
             ))
         }))
     }
@@ -608,6 +609,14 @@ impl FunctionEmitter<'_> {
         &self,
         value: &Operand,
     ) -> Result<RustExpr, EmitError> {
+        // A class instance with a `[Symbol.toStringTag]` answers it itself.
+        let instance = self.operand_expr(value)?;
+        if let Some(tag) = self.class_tag_expr(&instance, self.operand_ty(value)?)? {
+            return Ok(RustExpr::atom(format!(
+                "format!(\"[object {{}}]\", {})",
+                tag.delimited()
+            )));
+        }
         let unknown_ty = self.type_id(Type::Unknown)?;
         let text = self.value_at_type(value, unknown_ty)?;
         Ok(RustExpr::chain(format!(
@@ -680,7 +689,6 @@ impl FunctionEmitter<'_> {
         text: &RustExpr,
         kind: smelt_hir::UnknownKind,
     ) -> Result<String, EmitError> {
-        self.context.note_carrier_use();
         let pattern = match kind {
             smelt_hir::UnknownKind::Null => "SmeltUnknown::Null",
             smelt_hir::UnknownKind::Undefined => "SmeltUnknown::Undefined",

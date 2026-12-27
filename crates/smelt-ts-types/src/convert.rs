@@ -33,6 +33,9 @@ use tsrs_core::P;
 
 use crate::Spellings;
 use crate::missing_members::{Member, declared_members};
+use crate::unchecked_unions::{Arms, present_arms};
+use crate::unchecked_values::absences_of;
+use smelt_ts_model::Absences;
 use smelt_ts_model::model::{
     TsAlias, TsDeferredKind, TsIndexSignature, TsLocation, TsObjectType, TsParameter, TsProperty,
     TsSignature, TsSymbolRef, TsTupleElement, TsTupleElementKind, TsType, TsTypeId, TsTypeKind,
@@ -154,6 +157,42 @@ impl<'checker> Converter<'checker> {
                 self.table.mark_shared(id);
             }
         }
+    }
+
+    /// Adds to every converted union of `unions` the absent values it is given.
+    pub(crate) fn add_absences(&mut self, unions: &HashMap<Arms, Absences>) {
+        if unions.is_empty() {
+            return;
+        }
+        let null = self.intrinsic(TsTypeKind::Null);
+        let undefined = self.intrinsic(TsTypeKind::Undefined);
+        for (&ty, &id) in &self.seen {
+            let Some(&given) = present_arms(ty).and_then(|arms| unions.get(&arms)) else {
+                continue;
+            };
+            let added = given.without(absences_of(ty));
+            let arms = [(added.undefined, undefined), (added.null, null)];
+            self.table.add_unchecked_arms(
+                id,
+                given,
+                arms.into_iter()
+                    .filter_map(|(gone, arm)| gone.then_some(arm)),
+            );
+        }
+    }
+
+    /// A type of `kind` the checker is not asked about.
+    fn intrinsic(&mut self, kind: TsTypeKind) -> TsTypeId {
+        let id = self.table.reserve();
+        self.table.fill(
+            id,
+            TsType {
+                kind,
+                display: None,
+                alias: None,
+            },
+        );
+        id
     }
 
     /// Every type converted so far.

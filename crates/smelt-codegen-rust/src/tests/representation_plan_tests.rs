@@ -1,10 +1,10 @@
-//! The final representation plan: one per program, the same for every
-//! consumer, whatever runtime the crate is emitted with.
+//! The final representation plan: one per program and runtime, the same for
+//! every consumer.
 
 use super::*;
 use crate::crate_builder::{FreeFunctionHome, emit_root};
 use crate::emitter::plan::RepresentationPlan;
-use crate::runtime_demand::GenericsCarrier;
+use crate::runtime_demand::{GenericsCarrier, RuntimeDemand};
 use crate::{SettledProgram, emit_source, measure_typedness};
 
 /// See [`an_emission_retried_with_the_carrier_keeps_the_plan`].
@@ -44,10 +44,9 @@ fn plan_of(mir: &Mir) -> RepresentationPlan {
 }
 
 /// A program planned without the erased runtime and then emitted with it: the
-/// trials of `moved` convert nothing, but the `Bag<unknown>` its module builds
-/// does. The retry reads the
-/// same plan (`RepresentationPlan::decide` asserts, in debug builds, that the
-/// runtime could not have changed it).
+/// calls of `moved` convert nothing, but the `Bag<unknown>` its module builds
+/// does. The retry
+/// decides again with the runtime it carries, and `moved` stays generic.
 #[test]
 fn an_emission_retried_with_the_carrier_keeps_the_plan() {
     let Some(mir) = lowered(RETRIED) else {
@@ -60,8 +59,12 @@ fn an_emission_retried_with_the_carrier_keeps_the_plan() {
         panic!("planning failed");
     };
     assert_eq!(program.plan().carrier(), GenericsCarrier::Speculative);
-    let demands_carrier = EmitContext::new_with(settled.mir(), GenericsCarrier::Speculative)
-        .is_ok_and(|context| context.demand().has(Need::Unknown));
+    let demands_carrier = EmitContext::new_with(
+        settled.mir(),
+        GenericsCarrier::Speculative,
+        RuntimeDemand::default(),
+    )
+    .is_ok_and(|context| context.demand().has(Need::Unknown));
     assert!(!demands_carrier, "only the retry carries the runtime");
     let Ok(root) = emit_root(
         &program,
@@ -75,21 +78,28 @@ fn an_emission_retried_with_the_carrier_keeps_the_plan() {
     assert!(root.source().contains("fn moved<T: "), "{}", root.source());
 }
 
-/// A program no trial needs the carrier for is planned without it; one whose
-/// body erases a `T` is planned with it, and is not tried without.
+/// A program no call needs the carrier for is planned without it, also one
+/// that asks an erased copy of its `T` a question: only its text holds the
+/// carrier, which the emission finds out. One with an erased parameter is not.
 #[test]
 fn the_plan_records_the_runtime_it_was_decided_against() {
     let moves = lowered("export function id<T>(value: T): T {\n  return value;\n}\n");
     let erases = lowered(
+        "export function text<T>(items: T[]): string {\n  return items.join();\n}\n\
+         export function used(): string {\n  return text([1, 2]);\n}\n",
+    );
+    let asks = lowered(
         "export function show<T>(value: T): string {\n  return typeof value;\n}\n\
          export function used(): string {\n  return show(1);\n}\n",
     );
-    let (Some(clean), Some(demoted)) = (moves, erases) else {
+    let (Some(clean), Some(demoted), Some(asked)) = (moves, erases, asks) else {
         panic!("the programs lower");
     };
     let plan = plan_of(&clean);
     assert_eq!(plan.carrier(), GenericsCarrier::Speculative);
-    assert_eq!(plan.generic_functions().len(), 1);
+    assert_eq!(plan.generics().lifted().len(), 1);
+    assert_eq!(plan_of(&asked).carrier(), GenericsCarrier::Speculative);
+    assert_eq!(plan_of(&asked).generics().lifted().len(), 1);
     assert_eq!(plan_of(&demoted).carrier(), GenericsCarrier::Always);
 }
 
@@ -157,10 +167,10 @@ fn unsettled_and_settled_mir_get_the_same_plan() {
     let settled_mir = settled.mir().clone();
     let plan = plan_of(&unsettled);
     assert_eq!(
-        plan.generic_functions(),
-        plan_of(&settled_mir).generic_functions()
+        plan.generics().lifted(),
+        plan_of(&settled_mir).generics().lifted()
     );
-    assert!(plan.generic_functions().len() >= 2, "generics survive");
+    assert!(plan.generics().lifted().len() >= 2, "generics survive");
     assert!(
         emit_source(&unsettled)
             .is_ok_and(|source| { emit_source(&settled_mir).is_ok_and(|again| source == again) })

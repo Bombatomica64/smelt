@@ -977,6 +977,15 @@ impl ModuleBuilder<'_> {
         if let Some(iterator) = self.iterable_thunk_call(value, span, body) {
             return Ok(Some(iterator));
         }
+        if let Some(Type::Union(arms)) = self
+            .ctx
+            .krate
+            .types
+            .get(Self::expr_ty(body, value))
+            .cloned()
+        {
+            return self.union_iterator(value, &arms, span, body);
+        }
         let Some((iterator, returned_ty)) = self.symbol_iterator_method(value, body) else {
             return Ok(None);
         };
@@ -1203,7 +1212,11 @@ impl ModuleBuilder<'_> {
                 else {
                     return Ok(value);
                 };
-                if !self.type_assignable_to(yield_ty, item_ty) {
+                // The `T` of a function value's own `<T>(items: Iterable<T> |
+                // readonly T[])` is what the value yields.
+                if !self.type_mentions_type_param(item_ty)
+                    && !self.type_assignable_to(yield_ty, item_ty)
+                {
                     return Ok(value);
                 }
                 let items_ty = self.ctx.krate.types.intern(Type::List(yield_ty));

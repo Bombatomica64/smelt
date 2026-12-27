@@ -1,8 +1,6 @@
 //! Grouped mutable state of the emitter.
 //!
-//! [`MintedItems`] is everything a body render writes into the shared context,
-//! so the generic trial's rollback ([`super::ContextCheckpoint`]) is one clone
-//! and one [`MintedItems::restore`], and a field added here cannot escape it.
+//! [`MintedItems`] is everything a body render writes into the shared context.
 //! Once the last body is written, the crate builder asks the context for the
 //! text of every minted item at once ([`EmitContext::hoisted_items_text`]);
 //! which tables exist and how each entry is spelled stays here.
@@ -15,7 +13,7 @@ use crate::{
     RECORD_ADAPTER_HELPER_PREFIX, RECORD_CONVERSION_HELPER_PREFIX, VALUE_ERASURE_HELPER_PREFIX,
 };
 use smelt_hir::TypeId;
-use smelt_mir::Mir;
+use smelt_mir::{FunctionKind, Mir};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -86,7 +84,7 @@ pub(crate) struct MintedItems {
     /// field whose own adaptation needs the same `(source, target)` pair
     /// (`swap(): Pair<T>` inside `Pair<T>`, `Pair<SmeltUnknown>` to
     /// `Pair<f64>`). Inlining it again would never end, so the cycle calls a
-    /// module-level helper instead (see `hoisted_record_adapter_call`).
+    /// module-level helper instead (see `hoisted_record_copy`).
     ///
     /// Keyed by the module-level Rust spellings `(source, target)`; the value
     /// is `(ordinal, body)`. Helper names start with
@@ -230,42 +228,6 @@ impl MintedItems {
             .truncate(mark.backend_erasures);
         emitted_needs.set(mark.emitted_needs);
     }
-
-    /// Put back the state in `saved`.
-    ///
-    /// Destructures `saved` with no `..`, so a new field fails to compile until
-    /// it is restored here.
-    pub(super) fn restore(&self, saved: Self) {
-        let Self {
-            function_item_accessors,
-            function_item_erased_fn_accessors,
-            function_item_typed_accessors,
-            record_conversion_helpers,
-            record_adapter_helpers,
-            value_erasure_helpers,
-            union_arm_names,
-            console_inspect_used,
-            backend_erasures,
-            emitted_needs,
-        } = saved;
-        self.function_item_accessors
-            .replace(function_item_accessors.into_inner());
-        self.function_item_erased_fn_accessors
-            .replace(function_item_erased_fn_accessors.into_inner());
-        self.function_item_typed_accessors
-            .replace(function_item_typed_accessors.into_inner());
-        self.record_conversion_helpers
-            .replace(record_conversion_helpers.into_inner());
-        self.record_adapter_helpers
-            .replace(record_adapter_helpers.into_inner());
-        self.value_erasure_helpers
-            .replace(value_erasure_helpers.into_inner());
-        self.union_arm_names.replace(union_arm_names.into_inner());
-        self.console_inspect_used
-            .set(console_inspect_used.into_inner());
-        self.backend_erasures.replace(backend_erasures.into_inner());
-        self.emitted_needs.set(emitted_needs.into_inner());
-    }
 }
 
 /// Analyses of one body, computed on first ask.
@@ -327,7 +289,7 @@ pub(super) struct ConversionGuards {
     ///
     /// Two coercions rebuild a value out of its parts and can therefore ask for
     /// a nested coercion of a component type: the field-wise record adapter
-    /// ([`FunctionEmitter::structural_record_adapter`]) and the
+    /// ([`FunctionEmitter::copied_record`]) and the
     /// callable-object `__smelt_call` read
     /// ([`FunctionEmitter::callable_object_call_slot_expr`], whose slot coercion
     /// goes on to adapt the call signature's return value). TypeScript callable
@@ -384,6 +346,14 @@ impl EmitContext {
                 Some((closure.function_item_key?, name))
             })
             .collect();
+        let item_kinds: HashMap<usize, FunctionKind> = mir
+            .closures
+            .iter()
+            .filter_map(|closure| Some((closure.function_item_key?, closure.kind)))
+            .filter(|(_, kind)| {
+                *kind != FunctionKind::Plain && self.demand.has(Need::FunctionNames)
+            })
+            .collect();
         for key in &identity_keys {
             // A `function` declaration is a JavaScript constructor and owns a
             // `prototype`; an arrow or method item does not (see
@@ -393,10 +363,14 @@ impl EmitContext {
             } else {
                 "SmeltFunctionIdentity::default()"
             };
-            let make = match item_names.get(key) {
+            let named = match item_names.get(key) {
                 Some(name) => format!("{fresh}.named({name:?})"),
                 None => fresh.to_owned(),
             };
+            let make = item_kinds.get(key).map_or_else(
+                || named.clone(),
+                |kind| format!("{named}.of_kind({:?})", kind.constructor_name()),
+            );
             out.push_str(&format!(
                 "\nfn __smelt_fn_identity_{key}() -> SmeltFunctionIdentity {{\n    thread_local! {{ static SMELT_FN_IDENTITY: SmeltFunctionIdentity = {make}; }}\n    SMELT_FN_IDENTITY.with(Clone::clone)\n}}\n"
             ));

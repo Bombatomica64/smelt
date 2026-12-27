@@ -57,3 +57,19 @@ fn methods_write_the_callers_list() -> TestResult {
 fn a_spread_list_is_the_callees_own() -> TestResult {
     verify_node_parity("spread_lists_are_copied")
 }
+
+/// A parameter declared `Iterable<T> | readonly T[]` takes the elements of
+/// whatever iterates (a `Set`, a `Map`, a string, a generator, a typed array, an
+/// object or an instance with a `[Symbol.iterator]`), in a direct call and in one
+/// through a function value.
+#[test]
+fn iterables_or_arrays() -> TestResult {
+    verified_program("iterables_or_arrays", &[]).map(drop)
+}
+
+/// A binding, a result, a parameter property and an optional parameter of that
+/// type take them too; a variable narrowed to an array stores a string whole.
+#[test]
+fn iterables_or_arrays_at_slots() -> TestResult {
+    verified_program("iterables_or_arrays_at_slots", &[]).map(drop)
+}
