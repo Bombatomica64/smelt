@@ -1002,6 +1002,72 @@ fn static_side_views(
     found.iter().filter(|view| stands(view)).copied().collect()
 }
 
+/// The classes a value without a type may hold, each with the shapes such a value is
+/// converted to that can view it, and every shape those lead to.
+///
+/// ```text
+/// const held: any = Pet;  const pet: Named = held;  // `pet` is the class
+/// ```
+///
+/// Which value reaches which conversion is not known, so each class that some value
+/// without a type may hold pairs with each record made from one
+/// (`crate::untyped_records`). A shape that leads to one the class has no view as is
+/// left out: the conversion copies there.
+fn untyped_side_views(
+    mir: &Mir,
+    edges: &BTreeSet<(usize, usize)>,
+    order: &[Symbol],
+    position: &HashMap<Symbol, usize>,
+) -> Vec<(Symbol, Symbol)> {
+    let untyped = std::cell::LazyCell::new(|| crate::untyped_records::of(mir));
+    let mut classes: HashSet<Symbol> =
+        crate::class_observation::ObservedClasses::constructed_with_statics(mir)
+            .into_iter()
+            .map(|class| class.name)
+            .collect();
+    for_each_class_value(mir, |class, slot| {
+        if !classes.contains(&class)
+            && slot.is_none_or(|shape| {
+                !static_side_shares(mir, class, shape) || untyped.contains(&shape)
+            })
+        {
+            classes.insert(class);
+        }
+    });
+    if classes.is_empty() {
+        return Vec::new();
+    }
+    let mut targets: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (from, to) in edges {
+        targets.entry(*from).or_default().push(*to);
+    }
+    let shapes: Vec<Vec<Symbol>> = order
+        .iter()
+        .filter(|shape| untyped.contains(shape))
+        .filter_map(|shape| position.get(shape))
+        .map(|shape| {
+            reachable([*shape], &targets)
+                .into_iter()
+                .filter_map(|index| order.get(index).copied())
+                .collect()
+        })
+        .collect();
+    let mut found = Vec::new();
+    for class in mir.classes.iter().map(|class| class.name) {
+        if classes.contains(&class) {
+            for led_to in &shapes {
+                if led_to
+                    .iter()
+                    .all(|shape| static_side_shares(mir, class, *shape))
+                {
+                    found.extend(led_to.iter().map(|shape| (class, *shape)));
+                }
+            }
+        }
+    }
+    found
+}
+
 /// Whether the record `other` declares none of the properties `absent`, or each at a
 /// type that widens to the one given or is widened by it.
 fn fits_absent(mir: &Mir, absent: &[(Symbol, TypeId)], other: Symbol) -> bool {
@@ -1015,6 +1081,18 @@ fn fits_absent(mir: &Mir, absent: &[(Symbol, TypeId)], other: Symbol) -> bool {
 /// Call `found(class, target)` for every place a class is read as an object of
 /// the shape `target`.
 fn for_each_static_side_view(mir: &Mir, mut found: impl FnMut(Symbol, Symbol)) {
+    for_each_class_value(mir, |class, slot| {
+        if let Some(shape) = slot
+            && static_side_shares(mir, class, shape)
+        {
+            found(class, shape);
+        }
+    });
+}
+
+/// Call `found(class, slot)` for every place a class is read as a value, `slot` being
+/// the record type it is read at, if it is one.
+fn for_each_class_value(mir: &Mir, mut found: impl FnMut(Symbol, Option<Symbol>)) {
     let functions = mir
         .functions
         .iter()
@@ -1034,10 +1112,14 @@ fn for_each_static_side_view(mir: &Mir, mut found: impl FnMut(Symbol, Symbol)) {
                 value: smelt_mir::Rvalue::ClassValue { class, .. },
                 ..
             } = statement
-                && let Some(Type::Class { name, .. }) = type_of(*dest)
-                && static_side_shares(mir, *class, *name)
             {
-                found(*class, *name);
+                found(
+                    *class,
+                    match type_of(*dest) {
+                        Some(Type::Class { name, .. }) => Some(*name),
+                        _ => None,
+                    },
+                );
             }
         }
     }
@@ -1049,6 +1131,8 @@ pub(crate) struct StructuralViews {
     /// Each class read as an object, with the view targets it is read as and
     /// those they convert on to.
     static_sides: HashMap<Symbol, Vec<Symbol>>,
+    /// Those of them that a value without a type may hold on its way to such a view.
+    untyped_sides: HashSet<Symbol>,
     /// Each view target with the shapes some value flow converts straight
     /// to it.
     direct_sources: HashMap<Symbol, Vec<Symbol>>,
@@ -1393,7 +1477,10 @@ impl StructuralViews {
         }
         // A class read as an object makes its slot's shape a target too.
         let mut static_sides: HashMap<Symbol, Vec<Symbol>> = HashMap::new();
-        for (class, target) in static_side_views(mir, &edges, &order, &position) {
+        let recovered = untyped_side_views(mir, &edges, &order, &position);
+        let untyped_sides = recovered.iter().map(|(class, _)| *class).collect();
+        let read = static_side_views(mir, &edges, &order, &position);
+        for (class, target) in read.into_iter().chain(recovered) {
             direct_sources.entry(target).or_default();
             static_sides.entry(class).or_default().push(target);
         }
@@ -1509,6 +1596,7 @@ impl StructuralViews {
             .collect();
         let mut views = Self {
             static_sides,
+            untyped_sides,
             direct_sources,
             implementors,
             targets,
@@ -1632,6 +1720,12 @@ impl StructuralViews {
         self.static_sides
             .get(&class)
             .is_some_and(|found| found.contains(&target))
+    }
+
+    /// The classes read as an object that a value without a type may hold on its way
+    /// there: the class value says which class it is.
+    pub(crate) const fn untyped_sides(&self) -> &HashSet<Symbol> {
+        &self.untyped_sides
     }
 
     /// Every class read as an object, by name, with the shapes it is viewed as.
@@ -3151,7 +3245,8 @@ pub(crate) fn upcast_handle_expr(
 
 /// The shapes whose erased origin `target`'s `SmeltFromUnknown` takes back as
 /// the same object: each implementor's handle type with the conversion of the
-/// recovered `smelt_subclass_origin` (`reference_origin`).
+/// recovered `smelt_subclass_origin` (`reference_origin`), and the static side of each
+/// class a value without a type may be.
 ///
 /// A generic target takes back the implementors that are its instance at the
 /// arguments it is recovered at, which only the running program knows: the
@@ -3179,8 +3274,25 @@ pub(crate) fn implementor_origins(
         origins.push(crate::class_polymorphism::SubclassOrigin {
             handle,
             upcast,
-            is_checked: false,
+            is_checked: is_generic(mir, target),
         });
+    }
+    let target_type = context.names().type_name(target)?.as_str().to_owned();
+    for (class, _) in views.static_sides_of(mir, target) {
+        if views.untyped_sides().contains(&class) {
+            let side = static_side_name(context.names().type_name(class)?.as_str());
+            let binder = crate::class_polymorphism::SUBCLASS_ORIGIN_BINDER;
+            let held = if views.is_closed(target) {
+                cases::case_text(&target_type, &side, binder)
+            } else {
+                binder.to_owned()
+            };
+            origins.push(crate::class_polymorphism::SubclassOrigin {
+                handle: format!("::std::rc::Rc<{side}>"),
+                upcast: format!("{target_type}({held})"),
+                is_checked: is_generic(mir, target),
+            });
+        }
     }
     Ok(origins)
 }

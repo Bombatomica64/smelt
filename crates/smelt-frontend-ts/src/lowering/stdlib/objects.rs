@@ -1501,14 +1501,18 @@ impl ModuleBuilder<'_> {
         // keyed by, so the typed handle and the erased view answer alike. Before
         // this the in-bounds comparison ran on every key, and a string key
         // parsed to `NaN` and answered a constant `false`.
-        if matches!(self.ctx.krate.types.get(dict_shape_ty), Some(Type::List(_)))
-            && !matches!(
-                self.ctx
-                    .krate
-                    .types
-                    .get(self.type_param_constraint_or_self(Self::expr_ty(body, key))),
-                Some(Type::Int | Type::Float)
-            )
+        //
+        // A typed array owns its elements, which no declared member names, so it is
+        // asked in the same way whatever the key is.
+        let is_named_key = !matches!(
+            self.ctx
+                .krate
+                .types
+                .get(self.type_param_constraint_or_self(Self::expr_ty(body, key))),
+            Some(Type::Int | Type::Float)
+        );
+        if (is_named_key && matches!(self.ctx.krate.types.get(dict_shape_ty), Some(Type::List(_))))
+            || self.is_typed_array_type(dict_shape_ty)
         {
             let span = self.span(call_span.start, call_span.end);
             let unknown_ty = self.erase_with(ErasureReason::ByName, "array named property");
@@ -1652,6 +1656,17 @@ impl ModuleBuilder<'_> {
         {
             key = body.push_expr(Expr {
                 kind: ExprKind::TypeAssert { value: key },
+                ty: key_ty,
+                span: self.span(call_span.start, call_span.end),
+            });
+        }
+        // A number names the property its text spells.
+        if !is_named_key && matches!(self.ctx.krate.types.get(key_ty), Some(Type::String)) {
+            key = body.push_expr(Expr {
+                kind: ExprKind::PrimitiveCast {
+                    op: smelt_hir::PrimitiveCastOp::ToString,
+                    operand: key,
+                },
                 ty: key_ty,
                 span: self.span(call_span.start, call_span.end),
             });

@@ -1519,11 +1519,6 @@ fn namespace_shapes_without_a_lowering_are_refused() -> TestResult {
             "export namespace Outer { export namespace In { export const v = 5; } }\n",
             "unresolved identifier `L.D`",
         ),
-        (
-            "const Box = class Inner { static self(): typeof Inner { return Inner; } };\nconsole.log(Box.self() === Box);\n",
-            "",
-            "unresolved identifier `Inner`",
-        ),
     ];
     for (main, imported, message) in cases {
         let project = project("namespace-early", ImportOrder::Written)?;

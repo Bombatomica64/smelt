@@ -232,6 +232,8 @@ declare_needs! {
     UrlThrowing,
     /// A keyed write in a `try` that may run a setter (`Rvalue::KeyedAccessorSet`).
     GuardedWrite,
+    /// A class value that is converted to an interface which views the class.
+    ClassSides,
     /// A property the value of a class keeps for a view of the class
     /// (`crate::stray_storage`).
     SideProperties,
@@ -284,6 +286,8 @@ declare_needs! {
     StreamWrite,
     /// `process.stdout` and `process.stderr` as values.
     ProcessStream,
+    /// `process.env` as a value.
+    ProcessEnv,
     /// The global `console` as a value.
     ConsoleObject,
     /// `node:events`.
@@ -869,6 +873,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::Construct, &[Need::Unknown, Need::ThisChannel]),
     (Need::InstanceOfValue, &[Need::Unknown]),
     (Need::ClassValue, &[Need::Unknown]),
+    (Need::ClassSides, &[Need::ClassValue]),
     (Need::SideProperties, &[Need::ClassValue]),
     (Need::VitestMock, &[Need::Unknown]),
     (Need::FastCheck, &[Need::Unknown, Need::VitestMock]),
@@ -985,6 +990,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::ProcessStream,
         &[Need::Unknown, Need::StreamWrite, Need::TextEncoding],
     ),
+    (Need::ProcessEnv, &[Need::JsString, Need::Record]),
     (
         Need::ConsoleObject,
         &[Need::Unknown, Need::ConsoleLine, Need::ConsoleFormatObject],
@@ -1317,6 +1323,9 @@ impl RuntimeDemand {
             .any(|name| views.holds_unnamed_cells(mir, name));
         if unnamed || views.stores_through_the_erased(mir) {
             demand.add(Need::Unknown);
+        }
+        if !views.untyped_sides().is_empty() {
+            demand.add(Need::ClassSides);
         }
         let strays = crate::stray_storage::StrayPlan::of(mir, &views);
         if !strays.is_empty() {

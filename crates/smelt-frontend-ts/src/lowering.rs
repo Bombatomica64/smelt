@@ -18,6 +18,7 @@ mod erasure;
 mod function_consts;
 mod function_names;
 mod function_statics;
+mod global_destructuring;
 mod hoisting;
 mod int32;
 mod js_text;
@@ -589,6 +590,8 @@ pub fn to_hir_with_options(
     ctx.rewrite_own_method_fields(&mut program, &allocator, path);
     // A module's generic function constants are the functions they name.
     function_consts::rewrite_generic_function_consts(&mut program, &allocator);
+    // A global taken apart by a pattern is read member by member.
+    global_destructuring::name_destructured_globals(&mut program, &allocator);
     // A `var` nested in a module's blocks is one module binding.
     module_vars::hoist_module_vars(&mut program, &allocator, path);
 
@@ -802,6 +805,8 @@ fn predeclaring_builder<'a, 'ctx>(
     ctx.rewrite_own_method_fields(program, allocator, path);
     // A module's generic function constants are the functions they name.
     function_consts::rewrite_generic_function_consts(program, allocator);
+    // A global taken apart by a pattern is read member by member.
+    global_destructuring::name_destructured_globals(program, allocator);
     // A `var` nested in a module's blocks is one module binding.
     module_vars::hoist_module_vars(program, allocator, path);
     // The predeclaration pass only records type and method surfaces; it never

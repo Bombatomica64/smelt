@@ -400,12 +400,7 @@ fn smelt_list_foreign(expected: &str, actual: &str) -> SmeltPanic { SmeltPanic {
 /// whose own conversion throws (`undefined` at a record) is one the element
 /// cannot hold like any other, so the throw is answered: the code that runs a
 /// step may be the erased side writing, or a use of an unrelated list.
-fn smelt_list_typed_step(step: impl FnOnce() -> SmeltListStep) -> SmeltListStep {
-    smelt_panic_catch_enter();
-    let stepped = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(step));
-    smelt_panic_catch_leave();
-    stepped.unwrap_or_else(|thrown| { SMELT_PANIC_VALUE.with(|slot| slot.borrow_mut().take()); match thrown.downcast::<SmeltPanic>() { Ok(error) => SmeltListStep::Foreign(*error), Err(other) => ::std::panic::resume_unwind(other) } })
-}
+fn smelt_list_typed_step(step: impl FnOnce() -> SmeltListStep) -> SmeltListStep { smelt_converted(step).unwrap_or_else(SmeltListStep::Foreign) }
 
 impl SmeltUnknown {
     /// The JavaScript kind of this value, as a `TypeError` names it.
