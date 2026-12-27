@@ -1,0 +1,17 @@
+ok text
+ok text1
+ok null
+ok [ 'text', null ]
+ok undefined
+ok [ 'a', 'n' ]
+ok true
+text
+NaN
+2
+a text
+n null
+
+3 1
+undefined
+[ 1, 'x' ]
+given x given 2 all 2 all 1 some none some some none

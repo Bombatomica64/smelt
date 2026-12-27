@@ -1,0 +1,12 @@
+TypeError an entry of this dictionary holds a string, which its declared type does not allow
+TypeError an entry of this dictionary holds a string, which its declared type does not allow
+TypeError an entry of this dictionary holds null, which its declared type does not allow
+TypeError an entry of this dictionary holds a string, which its declared type does not allow
+ok undefined
+ok [ 'a', 'n' ]
+ok true
+field,key,values,entries,null
+3 1
+undefined
+TypeError
+caught given 2 caught all 1 caught none caught some none
