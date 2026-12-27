@@ -53,6 +53,10 @@
 //! (`Fn((f64,)) -> bool`), and a function whose argument list does not lift,
 //! or whose callable view is dropped, emits exactly what it emitted before the
 //! frontend kept the parameter.
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "crate-visible items are shared with the packing of record calls"
+)]
 
 use std::collections::{HashMap, HashSet};
 

@@ -20,6 +20,10 @@
 //! A call at an instance that binds the list to nothing, or to a list, passes
 //! one list already and stays. The arguments are read where they were, in the
 //! same order: the new statement comes right before the call.
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "the pass is run by the argument-list settlement"
+)]
 
 use std::collections::{HashMap, HashSet};
 
