@@ -18,4 +18,7 @@ class Even { static v = 1; size = 2; } class Odd { static v = 1; static tag = 5;
 const held: any = [Even, Odd], even: Plain = held[0], tagged: Tagged = even, odd: Plain = held[1], other: Tagged = odd;
 tagged.v = 4; tagged.tag = "x"; console.log(Even.v, even.v, tagged.tag, held[0].tag, typeof tagged, odd.v, other.v);
 const instance: any = new Even(), its: Tagged = instance.constructor; its.v = 6; console.log(Even.v, its.tag, its === tagged);
+interface Inner { n: number } interface Outer { v: number; inner?: Inner }
+class Keeper { static v = 1; } const kept: any = Keeper, outer: Outer = kept, inner: Inner = { n: 1 };
+outer.inner = inner; outer.inner.n = 5; console.log(inner.n, outer.inner === inner, kept.inner.n);
 export {};
