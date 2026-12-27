@@ -230,7 +230,7 @@ DEFECTS = {
  # and refused where no typed code has the object
  'dv-alone': (LR, '::std::rc::Rc::strong_count(&self.record.store) > 1, |source|', 'true, |source|'),
  # a try right around the write does not see it
- 'dv-try': (R + 'emitter/control_flow/assign.rs', 'match value.filter(|_| shares)', 'match value.filter(|_| shares && false)'),
+ 'dv-try': (R + 'emitter/control_flow/assign.rs', 'match value.filter(|_| refuses)', 'match value.filter(|_| refuses && false)'),
  # nor through an untyped record
  'dv-record': ('crates/smelt-mir/src/lower/passes/erased_reads.rs', '        self.typed_dictionaries\n            && self.locals', '        false && self.typed_dictionaries\n            && self.locals'),
  # what untyped code added is not there for typed code
