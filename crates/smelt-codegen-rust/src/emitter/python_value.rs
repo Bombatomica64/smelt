@@ -755,7 +755,7 @@ pub(crate) fn python_typed_class_impl_text(
         function,
         class.type_params.iter().map(|param| param.name).collect(),
     )?;
-    let source_name = crate::class_identity::class_name(mir, class.name);
+    let source_name = crate::class_identity::python_class_name(mir, class.name);
     let own_type = format!("{class_name}{type_args}");
     let (mut upward, mut downward) = (String::new(), String::new());
     if context.is_polymorphic_class(class.name) {

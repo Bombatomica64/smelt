@@ -127,8 +127,9 @@ fn own_hash(mir: &Mir, context: &EmitContext, class: Symbol) -> Result<String, E
     });
     if let Some(protocol) = said {
         let Some(method) = protocol.and_then(|id| mir.function(id)) else {
-            let source = crate::class_identity::class_name(mir, class);
-            return Ok(unhashable(source.rsplit('.').next().unwrap_or(source)));
+            return Ok(unhashable(crate::class_identity::python_class_name(
+                mir, class,
+            )));
         };
         let call = protocol_method_call(mir, context, method, ("self", ""))?;
         return Ok(format!("Some(smelt_js_hash_one(&{call}))"));
@@ -203,10 +204,9 @@ pub(crate) fn dynamic_hash(
     });
     if let Some(protocol) = said {
         let Some(method) = protocol.and_then(|id| mir.function(id)) else {
-            let source = crate::class_identity::class_name(mir, class.name);
             return Ok(format!(
                 "|_| smelt_panic_throw(smelt_py_unhashable({:?}))",
-                source.rsplit('.').next().unwrap_or(source)
+                crate::class_identity::python_class_name(mir, class.name)
             ));
         };
         let call = protocol_method_call(mir, context, method, ("smelt_value", ""))?;

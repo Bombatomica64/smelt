@@ -109,3 +109,15 @@ fn a_base_method_calls_an_override_of_other_types() -> TestResult {
     verified_program("overrides_called_by_a_base")?;
     Ok(())
 }
+
+/// Behaviour, against `CPython`: `type(x).__name__` of a class written in
+/// another one is `Plain`, of a value typed as the class and of one held as an
+/// `object`; `Outer.Plain` is its `__qualname__`.
+///
+/// Planted defect (2026-12-27, restored after): the whole name, which prints
+/// `Outer.Plain` for the `object`.
+#[test]
+fn names_of_nested_classes() -> TestResult {
+    verified_program("names_of_nested_classes")?;
+    Ok(())
+}
