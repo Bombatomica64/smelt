@@ -212,12 +212,12 @@ fn settle_lists(
 }
 
 /// The argument lists of each record, by position (see [`record_lists`]).
-pub(super) type RecordLists = HashMap<Symbol, Vec<(usize, Symbol)>>;
+pub(crate) type RecordLists = HashMap<Symbol, Vec<(usize, Symbol)>>;
 
 /// The argument lists each record declares, with their positions among its type
 /// parameters: the ones a rest slot of its own members spells, and the ones it
 /// gives to another record's argument list.
-pub(super) fn record_lists(mir: &Mir) -> RecordLists {
+pub(crate) fn record_lists(mir: &Mir) -> RecordLists {
     let mut lists: RecordLists = HashMap::new();
     loop {
         let mut found = false;
@@ -244,7 +244,7 @@ pub(super) fn record_lists(mir: &Mir) -> RecordLists {
 
 /// Add to `spelled` each type parameter `ty` puts in a rest slot or gives to
 /// one of the argument lists in `lists`.
-pub(super) fn collect_argument_lists(
+pub(crate) fn collect_argument_lists(
     mir: &Mir,
     lists: &RecordLists,
     ty: TypeId,

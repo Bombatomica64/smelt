@@ -69,7 +69,7 @@ use smelt_mir::Mir;
 
 pub(crate) mod absent_properties;
 mod accessor_prelude;
-mod argument_lists;
+pub(crate) mod argument_lists;
 pub(crate) mod base_init;
 mod bigint_prelude;
 pub(crate) mod bound_traits;
@@ -122,7 +122,7 @@ mod module_map;
 pub(crate) mod names;
 mod object_text;
 mod options;
-mod packed_calls;
+pub(crate) mod packed_calls;
 pub(crate) mod param_scopes;
 pub(crate) mod place_types;
 mod prepared;

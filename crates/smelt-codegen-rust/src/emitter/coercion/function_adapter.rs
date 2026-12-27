@@ -547,10 +547,14 @@ impl FunctionEmitter<'_> {
         list: usize,
         scope: &RenderScope,
     ) -> Result<RustExpr, EmitError> {
-        let unknown = self.type_id(Type::Unknown)?;
-        if wanted.params.get(list) != Some(&unknown) {
+        let is_erased = wanted
+            .params
+            .get(list)
+            .is_some_and(|rest| self.is_erased_here(*rest));
+        if !is_erased {
             return Ok(RustExpr::path(format!("smelt_arg{list}")));
         }
+        let unknown = self.type_id(Type::Unknown)?;
         let items = self.mir.types.intern_late(Type::List(unknown));
         self.rendered_at_type(&self.received_argument(wanted, list), unknown, items, scope)
     }
@@ -609,8 +613,8 @@ impl FunctionEmitter<'_> {
                 };
                 let spread =
                     self.spread_at(&taken, (item, element), argument.is_inferred, scope)?;
-                let list = RustExpr::chain(format!("{spread}.collect::<{list_type}<_>>()"));
-                self.list_at_param(argument, list, element, scope)?
+                let tail = RustExpr::chain(format!("{spread}.collect::<{list_type}<_>>()"));
+                self.list_at_param(argument, tail, element, scope)?
             }
             ArgumentSource::Collected {
                 from,
@@ -669,7 +673,7 @@ impl FunctionEmitter<'_> {
 
     /// Whether a value of type `ty` is the erased one here: `unknown`, or a type
     /// parameter that has no name here.
-    fn is_erased_here(&self, ty: TypeId) -> bool {
+    pub(super) fn is_erased_here(&self, ty: TypeId) -> bool {
         matches!(self.mir.types.get(ty), Some(Type::Unknown | Type::Never)) || self.is_unspelled(ty)
     }
 

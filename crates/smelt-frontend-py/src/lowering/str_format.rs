@@ -162,8 +162,12 @@ impl FormatArguments {
                     return Ok(held.clone());
                 }
                 let (last, others) = self.unpacked.split_last().ok_or_else(|| format!("format field `{name}` names no keyword argument"))?;
-                let reads = others.iter().map(|dict| format!("{dict}[{name:?}] if {name:?} in {dict} else ")).collect::<String>();
-                Ok(format!("({reads}{last}[{name:?}])"))
+                let mut reads = Vec::new();
+                for dict in others {
+                    reads.push(format!("{dict}[{name:?}] if {name:?} in {dict}"));
+                }
+                reads.push(format!("{last}[{name:?}]"));
+                Ok(format!("({})", reads.join(" else ")))
             }
         }
     }

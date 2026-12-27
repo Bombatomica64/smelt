@@ -414,15 +414,13 @@ impl FunctionEmitter<'_> {
     /// this call fills the type parameter of a whole argument list with no type
     /// it can name, the adapter is given the arguments as one erased list.
     fn rest_item(&self, wanted: &Wanted<'_>, list: usize) -> Option<TypeId> {
-        match self.mir.types.get(*wanted.params.get(list)?)? {
-            Type::List(item) => Some(*item),
-            Type::Unknown
-                if crate::generic_bindings::argument_list_slot(self.mir, wanted.abi).is_some() =>
-            {
-                Some(self.mir.types.intern_late(Type::Unknown))
-            }
-            _ => None,
+        let rest = *wanted.params.get(list)?;
+        if let Type::List(item) = self.mir.types.get(rest)? {
+            return Some(*item);
         }
+        let stands_for_list = self.is_erased_here(rest)
+            && crate::generic_bindings::argument_list_slot(self.mir, wanted.abi).is_some();
+        stands_for_list.then(|| self.mir.types.intern_late(Type::Unknown))
     }
 
     /// Where the argument for the parameter `index` of `wrapped`, of type

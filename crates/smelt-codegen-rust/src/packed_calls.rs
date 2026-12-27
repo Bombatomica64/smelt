@@ -43,7 +43,7 @@ type ErasedSlots = HashMap<(Symbol, Symbol), ErasedSlot>;
 /// Pack the arguments of each call through a record slot whose argument list is
 /// in `erased` (see the module docs). Runs before the types are rewritten:
 /// `rest_list` is the type the lists become.
-pub(super) fn pack_erased_slot_calls(mir: &mut Mir, erased: &HashSet<Symbol>, rest_list: TypeId) {
+pub(crate) fn pack_erased_slot_calls(mir: &mut Mir, erased: &HashSet<Symbol>, rest_list: TypeId) {
     let slots = erased_slots(mir, erased);
     if slots.is_empty() {
         return;

@@ -3,9 +3,14 @@ const tryit = <Args extends any[], Return>(func: (...args: Args) => Return) => {
     ? Promise<[Error, undefined] | [undefined, Awaited<Return>]>
     : [Error, undefined] | [undefined, Return] => {
     try {
-      return [undefined, func(...args)] as any;
+      const result = func(...args);
+      return [undefined, result] as Return extends Promise<any>
+        ? Promise<[Error, undefined] | [undefined, Awaited<Return>]>
+        : [Error, undefined] | [undefined, Return];
     } catch (err) {
-      return [err as any, undefined] as any;
+      return [err as any, undefined] as Return extends Promise<any>
+        ? Promise<[Error, undefined] | [undefined, Awaited<Return>]>
+        : [Error, undefined] | [undefined, Return];
     }
   };
 };
