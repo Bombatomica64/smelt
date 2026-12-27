@@ -78,9 +78,26 @@ DEFECTS = {
  'no-statics': ('crates/smelt-mir/src/getter_names.rs', 'found.add_static(krate, class, &[STATIC_GETTER, STATIC_SETTER]);', 'found.add_static(krate, class, [STATIC_GETTER, STATIC_SETTER].get(2..).unwrap_or_default());'),
  # a tag answered by a getter is not asked
  'stored-tag': ('crates/smelt-runtime/src/runtime/to_string_tag.rs', 'if let SmeltUnknown::String(tag) = smelt_get_object_field(map, "__smelt_symbol_to_string_tag")', 'if let Some(SmeltUnknown::String(tag)) = map.get("__smelt_symbol_to_string_tag")'),
+ # --- the static side ---
+ # a function's own name is a property nobody gave it
+ 'side-name': (V, '"name" | "length" | "prototype" | "caller" | "arguments"', '"length" | "prototype" | "caller" | "arguments"'),
+ # a static method is no property of the class
+ 'side-method': (V, 'if owner == own && mir.symbols.source(method) == Some(text)', 'if owner == own && mir.symbols.source(method) == Some(text) && text.is_empty()'),
+ # two views of a class with one property at types that do not fit
+ 'side-stands': (V, 'found.iter().filter(|view| stands(view)).copied().collect()', 'found.iter().filter(|view| stands(view) || true).copied().collect()'),
+ # a static takes a value it cannot be
+ 'side-refuses': (R + 'stray_storage.rs', 'self.sides.get(&(class.0, field.0)) == Some(&Side::Refused)', 'self.sides.get(&(class.0, field.0)) == Some(&Side::Refused) && field.0 == u32::MAX'),
+ # the refusal has no way to the handler
+ 'side-guard': ('crates/smelt-mir/src/lower/passes/erased_reads.rs', '|| self.may_refuse_write(*base, PropertyKey::Field(*field)))', '|| (false && self.may_refuse_write(*base, PropertyKey::Field(*field))))'),
+ # nor that of a `delete`
+ 'side-delete': ('crates/smelt-mir/src/lower/passes/erased_reads.rs', '            && self.may_refuse_write(local, PropertyKey::of_index(key))', '            && false && self.may_refuse_write(local, PropertyKey::of_index(key))'),
+ # a deleted property of a class is still there
+ 'side-put': ('crates/smelt-runtime/src/runtime/stray.rs', 'None => { held.remove(key); } }', 'None => {} }'),
+ # a class seen in place is a constructor without a type
+ 'side-in-place': (R + 'untyped_records.rs', 'if crate::structural_views::static_side_shares(self.mir, *class, *name)', 'if false && crate::structural_views::static_side_shares(self.mir, *class, *name)'),
 }
 path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
-# getters 2
+# static side 1
