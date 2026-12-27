@@ -1743,15 +1743,14 @@ impl FunctionEmitter<'_> {
                     "match {dict_text} {{ SmeltUnknown::Object(smelt_map) => {index_keys}(&SmeltUnknown::Object(smelt_map.clone())).unwrap_or_else(|| smelt_for_in_object_keys(&smelt_map)), SmeltUnknown::Array(smelt_values) => smelt_values.own_keys().into_iter().map(Into::into).collect(), _ => Vec::new() }}",
                     index_keys = smelt_stdlib::runtime_symbols::byte_buffer::INDEX_KEYS, dict_text = dict_text.delimited(),
                 )))),
-                // `Reflect.ownKeys` reports the string keys AND the symbol keys,
-                // so unlike `Keys` above it cannot filter `__smelt_symbol:` out;
-                // the projection maps those storage keys back to symbol values.
-                // An array's own keys are its indices and named properties, all
-                // strings.
-                smelt_hir::DictProjectionOp::OwnKeys => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match {dict_text} {{ SmeltUnknown::Object(smelt_map) => {index_keys}(&SmeltUnknown::Object(smelt_map.clone())).map_or_else(|| smelt_own_object_keys(&smelt_map), |smelt_keys| smelt_keys.into_iter().map(|smelt_key| SmeltUnknown::String(smelt_key.clone().into())).collect()), SmeltUnknown::Array(smelt_values) => smelt_values.own_keys().into_iter().map(|smelt_key| SmeltUnknown::String(smelt_key.clone().into())).collect(), _ => Vec::new() }}",
-                    index_keys = smelt_stdlib::runtime_symbols::byte_buffer::INDEX_KEYS, dict_text = dict_text.delimited(),
-                )))),
+                // The keys a value owns without listing them are its kind's: an
+                // array's `length`, a class's statics.
+                smelt_hir::DictProjectionOp::OwnKeys => Ok(RustExpr::chain(format!(
+                    "smelt_own_property_keys(&{})", dict_text.tight()
+                ))),
+                smelt_hir::DictProjectionOp::OwnNames => Ok(RustExpr::chain(format!(
+                    "smelt_own_property_names(&{})", dict_text.tight()
+                ))),
                 // `Object.getOwnPropertySymbols` yields symbol VALUES. The stored
                 // key is `__smelt_symbol:<description>`; handing back the bare
                 // description (a `String`) made the caller lose the symbol tag, so
@@ -1806,6 +1805,7 @@ impl FunctionEmitter<'_> {
                 // general path below.
                 smelt_hir::DictProjectionOp::FromEntries
                 | smelt_hir::DictProjectionOp::OwnKeys
+                | smelt_hir::DictProjectionOp::OwnNames
                 | smelt_hir::DictProjectionOp::Symbols => None,
             };
             if let Some(method) = projection {
@@ -1819,8 +1819,8 @@ impl FunctionEmitter<'_> {
             }
         }
         match op {
-            smelt_hir::DictProjectionOp::FromEntries => {
-                Err(EmitError::new("fromEntries receiver must be erased"))
+            smelt_hir::DictProjectionOp::FromEntries | smelt_hir::DictProjectionOp::OwnNames => {
+                Err(EmitError::new(format!("the receiver of {op} must be erased")))
             }
             smelt_hir::DictProjectionOp::Keys => {
                 let Some(Type::Dict(key_ty, _) | Type::JsMap(key_ty, _)) =
@@ -2241,8 +2241,8 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let receiver = dict_ref.parenthesized_if_needed();
         let text = match op {
-            smelt_hir::DictProjectionOp::FromEntries => {
-                return Err(EmitError::new("fromEntries receiver must be erased"));
+            smelt_hir::DictProjectionOp::FromEntries | smelt_hir::DictProjectionOp::OwnNames => {
+                return Err(EmitError::new(format!("the receiver of {op} must be erased")));
             }
             // The keys read no value: a getter does not run, and an entry of
             // another type is not converted.
@@ -2297,6 +2297,7 @@ impl FunctionEmitter<'_> {
             | smelt_hir::DictProjectionOp::ForInKeys
             | smelt_hir::DictProjectionOp::Symbols
             | smelt_hir::DictProjectionOp::OwnKeys
+            | smelt_hir::DictProjectionOp::OwnNames
             | smelt_hir::DictProjectionOp::FromEntries => return Ok(projected),
         };
         Ok(projected.postfix(self.carrier_format(
