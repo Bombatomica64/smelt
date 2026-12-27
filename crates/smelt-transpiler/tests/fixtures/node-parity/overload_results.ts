@@ -66,20 +66,28 @@ console.log(describe(2), describe(0));
 
 // Nothing declares the element type of the result, so a body per call would
 // give back what the one body does.
-function spread<T, U, D extends number = 1>(
-  items: readonly T[],
-  each: (item: T) => U,
-  depth: D = 1 as D,
-): Array<FlatArray<U[], D>> {
-  const result: Array<FlatArray<U[], D>> = [];
-  const add = (value: unknown, left: number): void => {
-    if (Array.isArray(value) && left > 0) {
-      for (const part of value) add(part, left - 1);
-    } else {
-      result.push(value as FlatArray<U[], D>);
+function level<T, D extends number = 1>(items: readonly T[], depth = 1 as D): Array<FlatArray<T[], D>> {
+  const result: Array<FlatArray<T[], D>> = [];
+  const add = (parts: readonly T[], left: number) => {
+    for (const part of parts) {
+      if (Array.isArray(part) && left > 0) {
+        add(part, left - 1);
+      } else {
+        result.push(part as FlatArray<T[], D>);
+      }
     }
   };
-  for (const item of items) add(each(item), depth);
+  add(items, depth);
   return result;
+}
+function spread<T, U, D extends number = 1>(
+  items: readonly T[],
+  each: (item: T, index: number) => U,
+  depth: D = 1 as D,
+): Array<FlatArray<U[], D>> {
+  return level(
+    items.map((item, index) => each(item, index)),
+    depth,
+  );
 }
 console.log(JSON.stringify(spread([1, 2], (n) => [n, n * 10])), JSON.stringify(spread(["a"], (text) => [[text]], 2)));
