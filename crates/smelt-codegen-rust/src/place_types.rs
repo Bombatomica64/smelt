@@ -5,7 +5,10 @@
 )]
 
 use smelt_hir::{Symbol, Type, TypeId};
-use smelt_mir::{GlobalProjection, LocalDecl, LocalId, Mir, Operand, Place};
+use smelt_mir::{
+    BasicBlock, Callee, GlobalProjection, LocalDecl, LocalId, Mir, Operand, Place, Rvalue,
+    Terminator,
+};
 
 use crate::classify::strip_optionals;
 
@@ -66,4 +69,33 @@ pub(crate) fn element_ty(mir: &Mir, container: TypeId) -> Option<TypeId> {
         }
         _ => None,
     }
+}
+
+/// The types of the objects a change of whose properties their integrity level may
+/// refuse (`Object.freeze`), with an error that names the object's class.
+pub(crate) fn guarded_types(mir: &Mir) -> Vec<TypeId> {
+    let guarded = |locals: &[LocalDecl], blocks: &[BasicBlock]| -> Vec<TypeId> {
+        blocks
+            .iter()
+            .filter_map(|block| match &block.terminator {
+                Some(Terminator::Call {
+                    callee: Callee::Op(op, _),
+                    ..
+                }) => match &**op {
+                    Rvalue::ObjectIntegrityGuard { object, .. } => operand_ty(mir, locals, object),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    };
+    let functions = mir
+        .functions
+        .iter()
+        .flat_map(|function| guarded(&function.locals, &function.blocks));
+    let closures = mir
+        .closures
+        .iter()
+        .flat_map(|closure| guarded(&closure.locals, &closure.blocks));
+    functions.chain(closures).collect()
 }

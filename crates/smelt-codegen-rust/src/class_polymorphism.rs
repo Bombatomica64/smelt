@@ -1434,31 +1434,14 @@ pub(crate) fn redeclared_field_storage(
 pub(crate) fn class_name_hierarchies(mir: &Mir) -> HashSet<Symbol> {
     let mut roots = HashSet::new();
     let mut read = |class| roots.insert(crate::class_identity::hierarchy_root(mir, class));
-    let functions = mir
-        .functions
-        .iter()
-        .map(|function| (&function.locals, &function.blocks));
-    let closures = mir
-        .closures
-        .iter()
-        .map(|closure| (&closure.locals, &closure.blocks));
-    for (locals, blocks) in functions.chain(closures) {
-        for statement in blocks.iter().flat_map(|block| &block.statements) {
-            let smelt_mir::Statement::Assign { value, .. } = statement else {
-                continue;
-            };
-            match value {
-                smelt_mir::Rvalue::InstanceOf { class, .. } => {
-                    read(*class);
-                }
-                smelt_mir::Rvalue::ObjectIntegrityGuard { object, .. } => {
-                    let held = crate::place_types::operand_ty(mir, locals, object);
-                    if let Some(&Type::Class { name, .. }) = held.and_then(|ty| mir.types.get(ty)) {
-                        read(name);
-                    }
-                }
-                _ => {}
-            }
+    for value in crate::stdlib::rvalues(mir) {
+        if let smelt_mir::Rvalue::InstanceOf { class, .. } = value {
+            read(*class);
+        }
+    }
+    for ty in crate::place_types::guarded_types(mir) {
+        if let Some(&Type::Class { name, .. }) = mir.types.get(ty) {
+            read(name);
         }
     }
     crate::class_getter_slots::for_each_refusing_hierarchy(mir, |class| {
