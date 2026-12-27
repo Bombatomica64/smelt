@@ -815,8 +815,9 @@ export function readDynamic(derived: Derived): string {
     ensure!(
         ctx.krate.bodies.iter().any(|body| {
             body.exprs.iter().any(|expr| {
-                matches!(&expr.kind, ExprKind::Field { receiver, field, .. }
-                if symbol_is(&ctx, *field, "dynamic")
+                matches!(&expr.kind, ExprKind::Index { receiver, index }
+                if expr_at(body, *index).is_some_and(|key| matches!(&key.kind,
+                    ExprKind::Literal(Literal::String(name)) if name == "dynamic"))
                     && expr_at(body, *receiver).is_some_and(|seen| {
                         matches!(seen.kind, ExprKind::TypeAssert { .. })
                             && matches!(ctx.krate.types.get(seen.ty), Some(Type::Dict(key, value))

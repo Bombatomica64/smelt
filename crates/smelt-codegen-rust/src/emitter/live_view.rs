@@ -69,6 +69,7 @@ use smelt_mir::int_bools::operand_ty;
 use smelt_mir::{Mir, MirBody, Operand, Place, Rvalue};
 
 use super::field_entry::FieldEntry;
+use super::keyed_record::NamedArms;
 use super::{EmitContext, EmitError, FunctionEmitter, helper_reservation};
 use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
@@ -770,6 +771,7 @@ impl FunctionEmitter<'_> {
             .join(" ");
         let mut set_arms = String::new();
         let mut remove_arms = String::new();
+        let mut arms = NamedArms::default();
         for field in self.class_or_interface_fields(name) {
             if !field.visibility.is_own_property() {
                 continue;
@@ -828,6 +830,17 @@ impl FunctionEmitter<'_> {
             } else {
                 String::new()
             };
+            if stored_ty == field.ty
+                && pin.is_empty()
+                && self.is_signature_type(name, field.ty)
+                && entries
+                    .iter()
+                    .any(|entry| entry.key == key && entry.is_always_present())
+            {
+                let held =
+                    self.reference_field_read_expr(&RustExpr::path("self"), target, field.name)?;
+                arms.push(key, &held.cloned_value(), &place);
+            }
             // The slot of an overridable method is the typed callers' side of
             // the write; the object gets an own property that hides the method.
             let (written, taken) = if entries.iter().any(|entry| entry.key == key) {
@@ -886,7 +899,7 @@ impl FunctionEmitter<'_> {
                 "self.0.clone()"
             };
         let live_address = cases::address_text(self.context, name, "self");
-        let keyed = self.keyed_record_impl_text((name, rust_name), &part)?;
+        let keyed = self.keyed_record_impl_text((name, rust_name), &part, &arms)?;
         // The whole impl is the typed-to-erased crossing of this record, which
         // `smelt-unknown-report` classifies by the `impl SmeltLiveObject for`
         // marker.

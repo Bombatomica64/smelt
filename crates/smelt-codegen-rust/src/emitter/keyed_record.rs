@@ -22,7 +22,8 @@
 //! Behavior: an entry the open part has is the property, since the open part
 //! never has a name the type declares (`open_part_text` puts those in their
 //! fields), and a key that is none of those names is nowhere else. A declared
-//! name goes through the view, as it did.
+//! name of exactly the signature's type is its field ([`NamedArms`]), as long as
+//! the object keeps nothing beside its fields; any other goes through the view.
 //!
 //! Types: the temporary answers the types the dictionary did.
 
@@ -37,6 +38,41 @@ use smelt_mir::{
 use super::{EmitContext, EmitError, FunctionEmitter};
 use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
+
+/// The arms of a record's `smelt_named_get` and `smelt_named_set`: one for each
+/// declared property that is always there and holds what the signature says.
+#[derive(Debug, Default)]
+pub(super) struct NamedArms {
+    /// `if key == "size" { return Some(..); }`, one after the other.
+    get: String,
+    /// The same for a write, which answers `Ok(())`.
+    set: String,
+}
+
+impl NamedArms {
+    /// Add the property `key`, whose value is `held` and is stored at `place`.
+    pub(super) fn push(&mut self, key: &str, held: &RustExpr, place: &str) {
+        self.get.push_str(&format!(
+            "if key == {key:?} {{ return Some({}); }} ",
+            held.delimited()
+        ));
+        // What it held is dropped after the borrow.
+        self.set.push_str(&format!(
+            "if key == {key:?} {{ let smelt_held = ::std::mem::replace(&mut {place}, value); drop(smelt_held); return Ok(()); }} "
+        ));
+    }
+
+    /// The two methods; the trait's own answer for a record without one.
+    fn methods(&self) -> String {
+        if self.get.is_empty() {
+            return String::new();
+        }
+        format!(
+            "    #[inline]\n    fn smelt_named_get(&self, key: JsStr<'_>) -> Option<Self::Held> {{ {}None }}\n    #[inline]\n    fn smelt_named_set(&self, key: JsStr<'_>, value: Self::Held) -> Result<(), Self::Held> {{ {}Err(value) }}\n",
+            self.get, self.set
+        )
+    }
+}
 
 /// Whether `target` is the dictionary the index signature of the record `source`
 /// describes, in the program's types and in Rust.
@@ -264,6 +300,13 @@ impl FunctionEmitter<'_> {
         matches!(self.mir.types.get(ty), Some(Type::Class { name, .. }) if self.mir.index_dictionary(*name).is_some())
     }
 
+    /// Whether the index signature of the record `name` holds values of `ty`.
+    pub(super) fn is_signature_type(&self, name: Symbol, ty: TypeId) -> bool {
+        string_dictionary(self.mir, name).is_some_and(
+            |store| matches!(self.mir.types.get(store), Some(Type::Dict(_, held)) if *held == ty),
+        )
+    }
+
     /// The record `value` as the dictionary of its properties.
     pub(super) fn own_dictionary(value: &RustExpr) -> RustExpr {
         value.postfix(".smelt_dictionary()")
@@ -299,7 +342,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// The `SmeltKeyedRecord` impl of the record `name`: `open` is its open
-    /// part.
+    /// part, and `named` reads and writes its declared properties.
     ///
     /// # Errors
     /// When the conversion cannot be written.
@@ -307,6 +350,7 @@ impl FunctionEmitter<'_> {
         &self,
         (name, rust_name): (Symbol, &str),
         open: &str,
+        named: &NamedArms,
     ) -> Result<String, EmitError> {
         let Some(store) =
             string_dictionary(self.mir, name).filter(|_| has_keyed_impl(self.context))
@@ -327,11 +371,12 @@ impl FunctionEmitter<'_> {
         let generics =
             crate::structural_views::own_impl_generics_text(self.mir, self.context, name)?;
         Ok(format!(
-            "impl{generics} SmeltKeyedRecord for {} {{\n    type Key = {};\n    type Held = {};\n    fn smelt_open_part(&self) -> {store_ty} {{ {open} }}\n    fn smelt_dictionary(&self) -> {store_ty} {{ {} }}\n}}\n",
+            "impl{generics} SmeltKeyedRecord for {} {{\n    type Key = {};\n    type Held = {};\n    fn smelt_open_part(&self) -> {store_ty} {{ {open} }}\n    fn smelt_dictionary(&self) -> {store_ty} {{ {} }}\n{}}}\n",
             self.keyed_record_name(rust_name, name)?,
             self.rendered_type(key_ty)?,
             self.rendered_type(value_ty)?,
             view.delimited(),
+            named.methods(),
             store_ty = self.rendered_type(store)?,
         ))
     }

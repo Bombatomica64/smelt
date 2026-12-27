@@ -162,6 +162,17 @@ unfolding looks
 open_key_sound named beside fields part k b new =
   grind_qf (none_kept (beside k) (cond (named k) (fields k) (part k)) b, own_part (named k) (fields k) (part k) new)
 
+own_field : (b : Bool) (own held : Option ℕ) → b ≡ true → cond b own held ≡ own
+own_field true own held e = refl
+own_field false own held e = absurd (grind_qf e)
+
+-- With nothing beside the record, a declared name is its field, whatever the open part has.
+pub named_key_sound : (named : ℕ → Bool) (beside fields part : ℕ → Option ℕ) (k : ℕ)
+    → beside k ≡ none → named k ≡ true → looks named beside fields part k ≡ fields k
+unfolding looks
+named_key_sound named beside fields part k b own =
+  grind_qf (none_kept (beside k) (cond (named k) (fields k) (part k)) b, own_field (named k) (fields k) (part k) own)
+
 -- to unfold this is to unfold the functions that a query runs
 unfoldable pub runs : Unit {0}
 unfolding plan

@@ -5,7 +5,8 @@
 // (`SmeltKeyedRecord::smelt_dictionary`, a view like those of `live_view.rs`).
 // The others are in a dictionary of their own, which holds no declared name:
 // what it has under the key is the property, and a key that is no declared name
-// is there or nowhere. Only a declared name, an object that keeps values no
+// is there or nowhere. A declared name whose field is of the signature's type is
+// that field. Only the other declared names, an object that keeps values no
 // property of its type can hold, and the first property added need the view.
 
 // @smelt:item SmeltKeyed when keyed_records
@@ -20,6 +21,14 @@ pub trait SmeltKeyedRecord: SmeltLiveObject {
     fn smelt_open_part(&self) -> SmeltRecord<Self::Key, Self::Held>;
     //~ The whole object as a dictionary: the same object, read and written.
     fn smelt_dictionary(&self) -> SmeltRecord<Self::Key, Self::Held>;
+    //~ What the field of the declared name `key` holds, when it always holds a
+    //~ value of the signature's type; `None` for any other key. Asked, like the
+    //~ next, only of an object that keeps nothing beside its fields.
+    #[inline]
+    fn smelt_named_get(&self, _key: JsStr<'_>) -> Option<Self::Held> { None }
+    //~ Store `value` in that field; the value back for any other key.
+    #[inline]
+    fn smelt_named_set(&self, _key: JsStr<'_>, value: Self::Held) -> Result<(), Self::Held> { Err(value) }
 }
 
 /// A record that one operation reaches by a key: the dictionary of its properties,
@@ -38,7 +47,9 @@ impl<R: SmeltKeyedRecord> SmeltKeyed<R> where R::Key: ::std::cmp::Eq + ::std::ha
     fn get(&self, key: &R::Key) -> Option<R::Held> {
         if !self.keeps() {
             let found = self.0.smelt_open_part().get(key);
-            if found.is_some() || !self.declares(key) { return found; }
+            if found.is_some() { return found; }
+            let named = key.smelt_live_key().and_then(|key| self.0.smelt_named_get(key));
+            if named.is_some() || !self.declares(key) { return named; }
         }
         self.0.smelt_dictionary().get(key)
     }
@@ -47,9 +58,12 @@ impl<R: SmeltKeyedRecord> SmeltKeyed<R> where R::Key: ::std::cmp::Eq + ::std::ha
     #[allow(dead_code)]
     #[inline]
     fn insert(&self, key: R::Key, value: R::Held) {
-        if self.keeps() || self.declares(&key) { self.0.smelt_dictionary().insert(key, value); return; }
+        if self.keeps() { self.0.smelt_dictionary().insert(key, value); return; }
         let open = self.0.smelt_open_part();
         let Err(value) = open.smelt_replace(&key, value) else { return };
+        let left = match key.smelt_live_key() { Some(name) => self.0.smelt_named_set(name, value), None => Err(value) };
+        let Err(value) = left else { return };
+        if self.declares(&key) { self.0.smelt_dictionary().insert(key, value); return; }
         if smelt_open_shape_added(self.0.smelt_live_address(), &key) { open.insert(key, value); } else { self.0.smelt_dictionary().insert(key, value); }
     }
 }
