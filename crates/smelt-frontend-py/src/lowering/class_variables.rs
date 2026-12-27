@@ -86,6 +86,8 @@ pub struct ProgramClasses {
     modules: std::cell::RefCell<Vec<WrittenModule>>,
     /// The names of the copies of functions the program has.
     copies: std::cell::RefCell<HashSet<String>>,
+    /// The copy lowered for each instance (`smelt_hir::instances`).
+    made_copies: std::cell::RefCell<HashMap<InstanceId, MadeCopy>>,
 }
 
 impl ProgramClasses {

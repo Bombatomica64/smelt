@@ -1151,13 +1151,20 @@ impl ModuleBuilder<'_> {
     }
 
     /// The union of `items`, an arm that is a union itself joined in: `T | string`
-    /// at `T = number | string` is `number | string`.
+    /// at `T = number | string` is `number | string`. The absence of an arm is
+    /// that of the union, as where the source spells it: `T | number` at `T =
+    /// string | undefined` is `(string | number) | undefined`.
     fn joined_union(&mut self, items: Vec<smelt_hir::TypeId>) -> smelt_hir::TypeId {
         let mut arms = Vec::with_capacity(items.len());
+        let (mut undefined, mut null) = (false, false);
         for item in items {
-            let parts = match self.ctx.krate.types.get(item) {
+            let (present, may_be_undefined, may_be_null) =
+                smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, item);
+            undefined |= may_be_undefined;
+            null |= may_be_null;
+            let parts = match self.ctx.krate.types.get(present) {
                 Some(Type::Union(inner)) => inner.clone(),
-                _ => vec![item],
+                _ => vec![present],
             };
             for part in parts {
                 if !arms.contains(&part) {
@@ -1165,10 +1172,16 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
-        match arms.as_slice() {
+        let joined = match arms.as_slice() {
             [single] => *single,
             _ => self.ctx.krate.types.intern(Type::Union(arms)),
-        }
+        };
+        smelt_hir::type_normalize::rebuild_optional(
+            &mut self.ctx.krate.types,
+            joined,
+            undefined,
+            null,
+        )
     }
 
     /// Substitute generic type parameters within a previously lowered HIR type.

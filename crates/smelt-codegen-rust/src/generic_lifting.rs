@@ -280,7 +280,8 @@ fn is_inferable(
 ///   call that does not know it could only name one erased argument;
 /// - one a callback's answer is only claimed to be of
 ///   ([`crate::claimed_params::claims_an_answer`]). Naming the type would
-///   convert the answer to it, which loses what does not fit there.
+///   convert the answer to it, which loses what does not fit there;
+/// - one in a union that a container holds ([`holds_a_union_of`]).
 fn is_named_by_calls(
     mir: &Mir,
     function: &MirFunction,
@@ -312,6 +313,44 @@ fn is_named_by_calls(
         && (is_spelled_in(mir, function.return_ty, name) || in_params())
         && !own_argument_lists(mir, function).contains(&name)
         && !crate::claimed_params::claims_an_answer(mir, function, name)
+        && !holds_a_union_of(mir, function, name)
+}
+
+/// Whether a container that `function` takes or gives holds a union with the
+/// type parameter `name`: the `items` of `put<T>(items: (T | string)[])`.
+///
+/// The caller's list holds an enum of its own (`number | string`), so the call
+/// would hand over a converted copy, and what the function stores there would
+/// not reach the caller. Erased, the two are views of one list.
+fn holds_a_union_of(mir: &Mir, function: &MirFunction, name: Symbol) -> bool {
+    let taken = function
+        .params
+        .iter()
+        .filter_map(|param| function.locals.get(param.index()));
+    taken
+        .map(|local| local.ty)
+        .chain([function.return_ty])
+        .any(|ty| is_in_a_held_union(mir, ty, name))
+}
+
+/// Whether `ty` has a container whose items are, or hold, a union that mentions
+/// `name`.
+fn is_in_a_held_union(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
+    let mentions_in_union = |held: TypeId| {
+        let is_union = matches!(mir.types.get(held_type(mir, held)), Some(Type::Union(_)));
+        is_union && generic_bindings::type_param_occurs(mir, held, name)
+    };
+    match mir.types.get(ty) {
+        Some(kind @ (Type::List(_) | Type::Set(_) | Type::Dict(..))) => kind
+            .children()
+            .any(|held| mentions_in_union(held) || is_in_a_held_union(mir, held, name)),
+        // A callable is no container: what it takes and gives is converted at
+        // each of its calls.
+        Some(Type::Function(_)) | None => false,
+        Some(kind) => kind
+            .children()
+            .any(|part| is_in_a_held_union(mir, part, name)),
+    }
 }
 
 /// Whether the Rust type of a value of type `ty` spells the type parameter
@@ -474,6 +513,9 @@ pub(crate) fn type_param_refusal(
     if !is_inferable(mir, function, owned_callback_params, elision, name)
         && !is_named_by_calls(mir, function, owned_callback_params, name)
     {
+        if holds_a_union_of(mir, function, name) {
+            return Some(crate::type_param_uses::UseReason::CopiedIntoArgument.label());
+        }
         return Some("no inference source in the emitted signature");
     }
     if !callback_occurrences_are_liftable(mir, function, owned_callback_params, name) {

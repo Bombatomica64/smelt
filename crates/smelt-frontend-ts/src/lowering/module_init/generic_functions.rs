@@ -15,8 +15,9 @@
 //! after those it names itself: `pick`, `first`, `main`. The module's items keep
 //! the order of the source.
 //!
-//! One that reads a class of the module is not lowered above it: the members of
-//! a class are known once its declaration is lowered.
+//! One that reads a class or a constant declared above it is not lowered above
+//! that: the members of a class are known once its declaration is lowered, and
+//! a constant that only what follows it reads has its item from its statement on.
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
@@ -148,7 +149,8 @@ impl ModuleBuilder<'_> {
                 && own != span
                 && !statement.span().contains_inclusive(span)
                 && self.source_facts.mentions(span, entry.name)
-                && !self.reads_class_above(own, queue);
+                && !self.reads_class_above(own, queue)
+                && !self.reads_value_above(own, span, queue.generics.program);
             if !is_due {
                 continue;
             }
@@ -173,6 +175,26 @@ impl ModuleBuilder<'_> {
         queue
             .unlowered_classes()
             .any(|(name, class)| class.start < span.start && self.source_facts.mentions(span, name))
+    }
+
+    /// Whether the function at `span` names a variable that is declared above it,
+    /// by the statement at `current`, the one being lowered, or after that.
+    fn reads_value_above(&self, span: Span, current: Span, program: &Program<'_>) -> bool {
+        let variables = program.body.iter().filter_map(|statement| match statement {
+            Statement::VariableDeclaration(variable) => Some(variable),
+            Statement::ExportDeclaration(export) => match &export.declaration {
+                Declaration::VariableDeclaration(variable) => Some(variable),
+                _ => None,
+            },
+            _ => None,
+        });
+        variables
+            .filter(|variable| {
+                variable.span.end > current.start && variable.span.start < span.start
+            })
+            .flat_map(|variable| &variable.declarations)
+            .flat_map(|declared| declared.id.get_binding_identifiers())
+            .any(|name| self.source_facts.mentions(span, name.name.as_str()))
     }
 
     /// Lower the function declaration `function` of the module, or take what

@@ -314,6 +314,7 @@ impl ModuleBuilder<'_> {
         let Some(facts) = self.ts_facts else {
             return Vec::new();
         };
+        let items = self.ctx.krate.items.len();
         let mut requested: Vec<Requested> = Vec::new();
         for declared in signatures {
             if std::env::var_os("SMELT_C_TRACE").is_some() {
@@ -345,6 +346,7 @@ impl ModuleBuilder<'_> {
                 requested.extend(self.request_body(item, (name_text, name), &signature));
             }
         }
+        self.note_tried_records(items);
         requested
     }
 
@@ -367,7 +369,10 @@ impl ModuleBuilder<'_> {
         let facts = self.ts_facts?;
         let resolved = facts.overload_call(&self.path, call.start, call.end)?;
         let instance = facts.instantiation(&self.path, call.start, call.end);
-        let mut signature = self.overload_at_call(&declared, resolved, instance)?;
+        let items = self.ctx.krate.items.len();
+        let signature = self.overload_at_call(&declared, resolved, instance);
+        self.note_tried_records(items);
+        let mut signature = signature?;
         // Called at its own type parameters, it is the declaration.
         let is_declaration = signature.bindings.iter().all(|(name, bound)| {
             matches!(self.ctx.krate.types.get(*bound), Some(Type::TypeParam { name: own }) if own == name)
@@ -434,7 +439,11 @@ impl ModuleBuilder<'_> {
             Some(Outcome::Body(item)) => return Some(item),
             Some(Outcome::Unresolved(_)) => return None,
             Some(Outcome::Pending) => {}
-            None if signature.is_none() || !self.own_generics.contains(&key.declaration()) => {
+            None if signature.is_none()
+                || !key
+                    .item()
+                    .is_some_and(|item| self.own_generics.contains(&item)) =>
+            {
                 return None;
             }
             None => {}
@@ -491,7 +500,7 @@ impl ModuleBuilder<'_> {
             .ctx
             .krate
             .instances
-            .pending(|key| !own.contains(&key.declaration()));
+            .pending(|key| !key.item().is_some_and(|item| own.contains(&item)));
         for id in foreign {
             let closed = Outcome::Unresolved(Unresolved::ModuleIsLowered);
             self.ctx.krate.instances.settle(id, closed);
@@ -638,7 +647,9 @@ impl ModuleBuilder<'_> {
     fn request_wanted(&mut self, id: Option<InstanceId>, wanted: Wanted) -> Vec<InstanceId> {
         let mut requested = Vec::with_capacity(wanted.len());
         for (key, signature) in wanted {
-            let item = key.declaration();
+            let Some(item) = key.item() else {
+                continue;
+            };
             let known = self.ctx.krate.instances.find(&key).is_some();
             let count = self.ctx.krate.instances.requests_of(item);
             let wanted = self.ctx.krate.request_instance(key, id);
@@ -708,7 +719,7 @@ impl ModuleBuilder<'_> {
         functions: &dyn Fn(&str) -> Option<&'p oxc::ast::ast::Function<'a>>,
     ) -> Option<RequestedBody> {
         let key = self.ctx.krate.instances.key_of(id)?.clone();
-        let generic = key.declaration();
+        let generic = key.item()?;
         let (name, function) = self
             .items
             .iter()

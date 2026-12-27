@@ -86,8 +86,6 @@ struct WrittenNames {
     tuple_classes: std::collections::BTreeMap<String, TupleClass>,
     /// Its type aliases generic over one.
     tuple_aliases: std::collections::BTreeMap<String, TupleAlias>,
-    /// The copies of its functions.
-    function_instances: HashMap<(String, CallSolution), String>,
     /// Its functions that run only as copies.
     lowered_per_call: std::collections::BTreeMap<String, SmeltError>,
     /// The calls of its functions that ask for no copy.
@@ -163,7 +161,6 @@ impl ModuleBuilder<'_> {
         std::mem::swap(&mut self.tuple_params, &mut names.tuple_params);
         std::mem::swap(&mut self.tuple_classes, &mut names.tuple_classes);
         std::mem::swap(&mut self.tuple_aliases, &mut names.tuple_aliases);
-        std::mem::swap(&mut self.function_instances, &mut names.function_instances);
         std::mem::swap(&mut self.lowered_per_call, &mut names.lowered_per_call);
         std::mem::swap(&mut self.uncopied_calls, &mut names.uncopied_calls);
         std::mem::swap(&mut self.lowering_body, &mut names.lowering_body);

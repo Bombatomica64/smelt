@@ -33,7 +33,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ItemId, Symbol, Type, TypeId, TypeInterner};
+use crate::{FileId, ItemId, Symbol, Type, TypeId, TypeInterner};
 
 /// How a function is called: the types it takes and gives, and the arguments a
 /// call may leave out or pack.
@@ -70,20 +70,75 @@ pub struct Declaration {
     pub signature: CallSignature,
 }
 
+/// Which declaration an instance is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Definition {
+    /// The one of an item.
+    Item(ItemId),
+    /// One that runs only as its instances, and so has no item: what its module
+    /// knows as `name`.
+    Written {
+        /// The module it is written in.
+        module: FileId,
+        /// Its name there.
+        name: Symbol,
+    },
+}
+
+/// What a use says about a parameter of the declaration that is not a type.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Given {
+    /// A value parameter takes values of this type.
+    Slot(TypeId),
+    /// A value parameter is this class, which the body names.
+    Class(Definition),
+    /// A `ParamSpec` stands for these parameters.
+    Parameters(Vec<GivenParameter>),
+}
+
+/// One parameter of the list a `ParamSpec` stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct GivenParameter {
+    /// Its name, where a call may use it.
+    pub name: Option<Symbol>,
+    /// Its type, as a call passes it.
+    pub ty: TypeId,
+    /// How it is passed.
+    pub kind: ParameterKind,
+}
+
+/// How a call passes a parameter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ParameterKind {
+    /// Always.
+    Required,
+    /// It may be left out.
+    Defaulted,
+    /// It takes the rest of the positional arguments, of this type each.
+    Rest(TypeId),
+    /// It takes the rest of the named arguments, of this type each.
+    Keywords(TypeId),
+}
+
 /// What makes two requests one instance.
 ///
-/// Built by [`Instances::key`] and [`Instances::key_at`] only, which leave out what makes no
-/// difference: a parameter nothing reads, and a signature that the binding
-/// already gives.
+/// Built by [`Instances::key`] and [`Instances::key_at`], which leave out what
+/// makes no difference: a parameter nothing reads, and a signature that the
+/// binding already gives. [`InstanceKey::written`] is the key of a declaration
+/// the registry has not been told of.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct InstanceKey {
-    /// The declaration, never its name.
-    declaration: ItemId,
+    /// The declaration, never its name alone.
+    declaration: Definition,
     /// What its type parameters are, in the order they are declared.
     binding: Vec<(Symbol, TypeId)>,
     /// The signature asked for, where the declared one at `binding` differs: an
     /// overload's, or a result only the use knows.
     asked: Option<CallSignature>,
+    /// What the use says about parameters that are not types, by their names in
+    /// order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    given: Vec<(Symbol, Given)>,
 }
 
 impl InstanceKey {
@@ -127,16 +182,66 @@ impl InstanceKey {
                     .all(|(slot, ty)| is_instance(types, types.settled(*slot), &bound, *ty))
         };
         Self {
-            declaration: declaration.item,
+            declaration: Definition::Item(declaration.item),
             binding,
             asked: asked.map(settled).filter(|asked| !is_declared(asked)),
+            given: Vec::new(),
         }
     }
 
-    /// The declaration asked for.
+    /// The key of `declaration`, whose type parameters are `binding`, where the
+    /// use gives `given` for others of its parameters.
     #[must_use]
-    pub const fn declaration(&self) -> ItemId {
-        self.declaration
+    pub fn written(
+        types: &TypeInterner,
+        declaration: Definition,
+        binding: impl IntoIterator<Item = (Symbol, TypeId)>,
+        given: impl IntoIterator<Item = (Symbol, Given)>,
+    ) -> Self {
+        let settled = |found: Given| match found {
+            Given::Slot(ty) => Given::Slot(types.settled(ty)),
+            Given::Class(class) => Given::Class(class),
+            Given::Parameters(list) => Given::Parameters(
+                list.into_iter()
+                    .map(|parameter| GivenParameter {
+                        ty: types.settled(parameter.ty),
+                        kind: match parameter.kind {
+                            ParameterKind::Rest(item) => ParameterKind::Rest(types.settled(item)),
+                            ParameterKind::Keywords(value) => {
+                                ParameterKind::Keywords(types.settled(value))
+                            }
+                            kind @ (ParameterKind::Required | ParameterKind::Defaulted) => kind,
+                        },
+                        ..parameter
+                    })
+                    .collect(),
+            ),
+        };
+        let mut binding: Vec<_> = binding
+            .into_iter()
+            .map(|(name, ty)| (name, types.settled(ty)))
+            .collect();
+        binding.sort_by_key(|(name, _)| name.0);
+        let mut given: Vec<_> = given
+            .into_iter()
+            .map(|(name, found)| (name, settled(found)))
+            .collect();
+        given.sort_by_key(|(name, _)| name.0);
+        Self {
+            declaration,
+            binding,
+            asked: None,
+            given,
+        }
+    }
+
+    /// The item of the declaration asked for, where it has one.
+    #[must_use]
+    pub const fn item(&self) -> Option<ItemId> {
+        match self.declaration {
+            Definition::Item(item) => Some(item),
+            Definition::Written { .. } => None,
+        }
     }
 
     /// What its type parameters are.
@@ -154,10 +259,16 @@ impl InstanceKey {
     /// The types that tell this instance from another of its declaration.
     fn types(&self) -> impl Iterator<Item = TypeId> {
         let asked = self.asked.iter();
+        let given = self.given.iter().flat_map(|(_, given)| match given {
+            Given::Slot(ty) => vec![*ty],
+            Given::Class(_) => Vec::new(),
+            Given::Parameters(list) => list.iter().map(|parameter| parameter.ty).collect(),
+        });
         self.binding
             .iter()
             .map(|(_, ty)| *ty)
             .chain(asked.flat_map(|asked| asked.params.iter().copied().chain([asked.return_ty])))
+            .chain(given)
     }
 
     /// Whether this key asks for the declaration of `other` at types those of
@@ -564,7 +675,7 @@ impl Instances {
     pub fn requests_of(&self, declaration: ItemId) -> usize {
         self.all
             .iter()
-            .filter(|instance| instance.key.declaration == declaration)
+            .filter(|instance| instance.key.item() == Some(declaration))
             .count()
     }
 }
