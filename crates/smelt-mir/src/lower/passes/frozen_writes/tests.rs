@@ -43,16 +43,19 @@ fn guards(body: &str, freezes: bool) -> Vec<(PropertyChange, bool)> {
     function
         .blocks
         .iter()
-        .filter_map(|block| match &block.terminator {
-            Some(Terminator::Call {
+        .filter_map(|block| {
+            let Some(Terminator::Call {
                 callee: Callee::Op(value, _),
                 unwind,
                 ..
-            }) => match value.as_ref() {
-                Rvalue::ObjectIntegrityGuard { change, .. } => Some((*change, unwind.is_some())),
-                _ => None,
-            },
-            _ => None,
+            }) = &block.terminator
+            else {
+                return None;
+            };
+            let Rvalue::ObjectIntegrityGuard { change, .. } = value.as_ref() else {
+                return None;
+            };
+            Some((*change, unwind.is_some()))
         })
         .collect()
 }
