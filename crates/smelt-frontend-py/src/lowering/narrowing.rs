@@ -757,6 +757,8 @@ impl ModuleBuilder<'_> {
             match self.instance_answer(member, targets) {
                 InstanceAnswer::Always => passing.push(member),
                 InstanceAnswer::Never => {}
+                // A union with a member for the class holds none of it as an `int`.
+                InstanceAnswer::Subclass(_) if member_decides && self.is_python_int(member) => {}
                 InstanceAnswer::Subclass(_) => may_be_below = true,
             }
         }
@@ -787,6 +789,26 @@ impl ModuleBuilder<'_> {
         })))
     }
 
+    /// Whether `ty` is `int`, whose values may be members of an `Enum`.
+    fn is_python_int(&self, ty: TypeId) -> bool {
+        matches!(self.ctx.krate.types.get(ty), Some(Type::PyInt))
+    }
+
+    /// Whether one of `left` and `right` is `int` and the other an `Enum` whose
+    /// members are `int`s: the first may hold one.
+    fn is_int_beside_member(&self, left: TypeId, right: TypeId) -> bool {
+        let is_member = |ty| self.enum_data(ty) == Some(smelt_hir::PyEnumData::Int);
+        self.is_python_int(left) && is_member(right) || is_member(left) && self.is_python_int(right)
+    }
+
+    /// Whether `asked` is an `Enum` whose members are `int`s, or a class above one.
+    fn is_int_member_class(&self, asked: Symbol) -> bool {
+        self.ctx.enum_classes.iter().any(|(name, class)| {
+            class.also == Some(smelt_hir::PyEnumData::Int)
+                && self.ctx.krate.symbols.lookup_rendered(name, name).is_some_and(|member| self.class_extends(member, asked))
+        })
+    }
+
     /// Whether `value`, an instance of a class or of one below it, or a union
     /// with one, is an instance of a class in `targets`.
     fn runtime_class_test(&mut self, value: smelt_hir::ExprId, targets: &[PyInstanceTarget], span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
@@ -814,6 +836,10 @@ impl ModuleBuilder<'_> {
                 InstanceTest::Never => body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(false)), ty: bool_ty, span }),
             };
             return Self::block_result(Some(block), answer, body);
+        }
+        if self.is_python_int(value_ty) {
+            let kind = ExprKind::PyValueInstance { value, targets: targets.to_vec() };
+            return Ok(body.push_expr(HirExpr { kind, ty: bool_ty, span }));
         }
         let classes: Vec<Symbol> = targets
             .iter()
@@ -946,6 +972,8 @@ impl ModuleBuilder<'_> {
                         InstanceAnswer::Never
                     }
                 }
+                // An `int` slot may hold a member of an `IntEnum`.
+                (Some(Type::PyInt), PyInstanceTarget::Class(class)) if self.is_int_member_class(class) => InstanceAnswer::Subclass(class),
                 _ => InstanceAnswer::Never,
             };
             match one {
@@ -990,7 +1018,11 @@ impl ModuleBuilder<'_> {
     }
 
     /// `value` read as the class `target` that a test found it to be of.
-    fn read_as_class(&self, value: smelt_hir::ExprId, target: TypeId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+    fn read_as_class(&mut self, value: smelt_hir::ExprId, target: TypeId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+        if matches!(self.ctx.krate.types.get(Self::expr_ty(body, value)), Some(Type::PyInt)) && self.enum_data(target).is_some() {
+            let member = self.as_object(value, body);
+            return body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value: member, target, can_fail: true }, ty: target, span });
+        }
         let kind = match self.ctx.krate.types.get(target) {
             // The exception holds the instance.
             Some(&Type::Class { name: class, .. }) if self.is_any_exception(Self::expr_ty(body, value)) => ExprKind::PyExceptionInstance { exception: value, class },
@@ -1245,7 +1277,7 @@ impl ModuleBuilder<'_> {
         // where the test holds (`isinstance(shape, Box)` on a `shape: Shape`):
         // a read there is the checked downcast, so the value can flow where a
         // `Box` is expected, as `ty` narrows it.
-        if let Some(Type::Class { .. }) = self.ctx.krate.types.get(base_ty) {
+        if let Some(Type::Class { .. } | Type::PyInt) = self.ctx.krate.types.get(base_ty) {
             self.record_unlowered_ancestry(&[base_ty], &targets);
             let InstanceAnswer::Subclass(class) = self.instance_answer(base_ty, &targets) else {
                 return None;
@@ -1547,7 +1579,7 @@ impl ModuleBuilder<'_> {
 
     /// `read` at the type `narrowed` that a test found it to be of: a member of
     /// its union, or a class below its own.
-    fn found_member(&self, read: smelt_hir::ExprId, narrowed: TypeId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+    fn found_member(&mut self, read: smelt_hir::ExprId, narrowed: TypeId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
         let base_ty = Self::expr_ty(body, read);
         if base_ty == narrowed {
             return read;

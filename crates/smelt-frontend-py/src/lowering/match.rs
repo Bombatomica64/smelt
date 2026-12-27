@@ -565,7 +565,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Build a read of `subject`: its local, then each cast and attribute.
-    fn pattern_subject_read(&self, subject: &PatternSubject, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+    fn pattern_subject_read(&mut self, subject: &PatternSubject, span: Span, body: &mut Body) -> smelt_hir::ExprId {
         let mut read = body.push_expr(HirExpr { kind: ExprKind::Local(subject.local), ty: subject.local_ty, span });
         for step in &subject.steps {
             read = match *step {

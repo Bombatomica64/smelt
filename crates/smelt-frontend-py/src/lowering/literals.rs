@@ -45,16 +45,21 @@ impl ModuleBuilder<'_> {
     /// that made this list or set: nothing else holds it, so its items may become those of the slot.
     fn made_container_at(&mut self, expr: &Expr, value: smelt_hir::ExprId, slot: TypeId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let kinds = &self.ctx.krate.types;
-        let is_container = matches!(
-            (kinds.get(Self::expr_ty(body, value)), kinds.get(slot)),
-            (Some(Type::List(_)), Some(Type::List(_))) | (Some(Type::Set(_)), Some(Type::Set(_)))
-        );
+        let items = match (kinds.get(Self::expr_ty(body, value)), kinds.get(slot)) {
+            (Some(&Type::List(item)), Some(&Type::List(place))) | (Some(&Type::Set(item)), Some(&Type::Set(place))) => Some((item, place)),
+            _ => None,
+        };
+        let has_members = items.is_some_and(|(item, place)| self.has_narrower_number(item, place) && !self.has_int_at_float(item, place));
         let is_made = match expr {
             Expr::BinOp(_) => true,
-            Expr::Call(call) => matches!(call.func.as_ref(), Expr::Attribute(method) if matches!(method.attr.as_str(), "union" | "intersection" | "symmetric_difference")),
+            Expr::Call(call) => match call.func.as_ref() {
+                Expr::Attribute(method) => matches!(method.attr.as_str(), "union" | "intersection" | "symmetric_difference"),
+                Expr::Name(maker) => matches!(maker.id.as_str(), "list" | "set" | "sorted") && has_members && !self.program_binds_name(maker.id.as_str()),
+                _ => false,
+            },
             _ => false,
         };
-        if !is_container || !is_made || self.holds_free_type_param(slot) {
+        if items.is_none() || !is_made || self.holds_free_type_param(slot) {
             return Ok(value);
         }
         Ok(self.read_at_type(value, slot, body)?.unwrap_or(value))
@@ -123,7 +128,15 @@ impl ModuleBuilder<'_> {
         let Some(number) = self.number_part(slot, Self::expr_ty(body, given)) else {
             return given;
         };
-        // A member of an `IntEnum` is its number in a slot for one.
+        // A member of an `IntEnum` in a slot for an `int` is still that member.
+        if self.ctx.krate.types.get(number) == Some(&Type::PyInt) && self.enum_value_type(Self::expr_ty(body, given)) == Some(number) {
+            if self.data_enum_of(Self::expr_ty(body, given)).is_none() {
+                // Every arm is one or an `int`, so there is nothing to refuse.
+                return self.union_member_dispatch(given, span, body, |this, member, inner| Ok(this.number_at_slot(member, number, inner))).unwrap_or(given);
+            }
+            return body.push_expr(HirExpr { kind: ExprKind::PrimitiveCast { op: PrimitiveCastOp::MemberAtInt, operand: given }, ty: number, span });
+        }
+        // It is its number in one for a `float`.
         let value = self.member_value(given, body);
         let ty = Self::expr_ty(body, value);
         if ty == number {
@@ -190,11 +203,11 @@ impl ModuleBuilder<'_> {
                 self.number_parts_at_slot(value, place, body)
             }
             (Some(Type::Union(_)), Some(Type::Float | Type::Union(_)))
-                if self.has_int_at_float(source, slot) =>
+                if self.has_narrower_number(source, slot) =>
             {
                 self.union_member_dispatch(value, span, body, |this, member, inner| Ok(this.number_at_slot(member, slot, inner)))
             }
-            (Some(Type::Tuple(parts)), Some(Type::Tuple(slots))) if self.has_int_at_float(source, slot) => {
+            (Some(Type::Tuple(parts)), Some(Type::Tuple(slots))) if self.has_narrower_number(source, slot) => {
                 let block = body.push_block(span);
                 let whole = self.bind_temporary(value, span, body, block);
                 let mut items = Vec::with_capacity(parts.len());
@@ -206,7 +219,7 @@ impl ModuleBuilder<'_> {
                 let rebuilt = body.push_expr(HirExpr { kind: ExprKind::TupleLit(items), ty: slot, span });
                 Self::block_result(Some(block), rebuilt, body)
             }
-            (Some(Type::Optional(inner, _)), Some(Type::Optional(place, _))) if self.has_int_at_float(inner, place) => {
+            (Some(Type::Optional(inner, _)), Some(Type::Optional(place, _))) if self.has_narrower_number(inner, place) => {
                 let block = body.push_block(span);
                 let given = self.bind_temporary(value, span, body, block);
                 let bool_ty = self.intern_type(Type::Bool);
@@ -245,26 +258,41 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether a value of type `source` has an `int` or a `bool` where `slot`
-    /// declares a `float`: by itself, as the payload of an optional, as an arm
-    /// of a union of numbers, or as a part of a tuple.
+    /// declares a `float`.
     fn has_int_at_float(&mut self, source: TypeId, slot: TypeId) -> bool {
+        self.has_number_part(source, slot, false)
+    }
+
+    /// Whether a value of type `source` has a number or a member of an `Enum`
+    /// that `slot` declares as the `float`, `int` or `str` it also is.
+    fn has_narrower_number(&mut self, source: TypeId, slot: TypeId) -> bool {
+        self.has_number_part(source, slot, true)
+    }
+
+    /// [`Self::has_int_at_float`], or [`Self::has_narrower_number`] with
+    /// `members`: by itself, as the payload of an optional, as an arm of a union
+    /// of numbers, or as a part of a tuple.
+    fn has_number_part(&mut self, source: TypeId, slot: TypeId, members: bool) -> bool {
         let types = &self.ctx.krate.types;
         let (Some(source_kind), Some(slot_kind)) = (types.get(source).cloned(), types.get(slot).cloned()) else {
             return false;
         };
         match (&source_kind, &slot_kind) {
             (Type::Tuple(parts), Type::Tuple(slots)) => {
-                parts.len() == slots.len() && parts.iter().zip(slots).any(|(part, place)| self.has_int_at_float(*part, *place))
+                parts.len() == slots.len() && parts.iter().zip(slots).any(|(part, place)| self.has_number_part(*part, *place, members))
             }
-            (Type::Optional(inner, _), Type::Optional(place, _)) => self.has_int_at_float(*inner, *place),
-            (Type::Union(_) | Type::Tuple(_), Type::Optional(place, _)) => self.has_int_at_float(source, *place),
+            (Type::Optional(inner, _), Type::Optional(place, _)) => self.has_number_part(*inner, *place, members),
+            (Type::Union(_) | Type::Tuple(_), Type::Optional(place, _)) => self.has_number_part(source, *place, members),
             // `int | str` where `float | str` is declared, `bool | str` where
             // `int | str` is.
             (Type::Union(arms), Type::Union(_)) => {
                 arms.iter().any(|arm| self.number_part(slot, *arm).is_some()) && arms.iter().all(|arm| self.is_value_of(*arm, slot))
             }
             (Type::Union(arms), Type::Float) => arms.iter().all(|arm| *arm == slot || self.number_part(slot, *arm).is_some()),
-            _ => self.number_part(slot, source).is_some_and(|number| self.ctx.krate.types.get(number) == Some(&Type::Float)),
+            _ => {
+                let is_member = members && self.data_enum_of(source).is_some();
+                self.number_part(slot, source).is_some_and(|number| is_member || self.ctx.krate.types.get(number) == Some(&Type::Float))
+            }
         }
     }
 
@@ -2735,7 +2763,11 @@ impl ModuleBuilder<'_> {
         let against_none = <[_; 2]>::from(pair).into_iter().any(|operand| matches!(self.ctx.krate.types.get(Self::expr_ty(body, operand)), Some(Type::None(_))));
         let objects = match op {
             CmpOp::Eq | CmpOp::NotEq if !against_none => (self.compared_object(pair.0, body), self.compared_object(pair.1, body)),
-            CmpOp::Is | CmpOp::IsNot if !against_none => (self.whole_object(pair.0, body), self.whole_object(pair.1, body)),
+            CmpOp::Is | CmpOp::IsNot if !against_none => {
+                let as_member = self.is_int_beside_member(Self::expr_ty(body, pair.0), Self::expr_ty(body, pair.1));
+                let whole = |this: &mut Self, operand, inner: &mut Body| if as_member { this.as_object(operand, inner) } else { this.whole_object(operand, inner) };
+                (whole(self, pair.0, body), whole(self, pair.1, body))
+            }
             _ => pair,
         };
         let held_pair = self.tuples_compared(op, objects, body)?;
@@ -2757,6 +2789,9 @@ impl ModuleBuilder<'_> {
             CmpOp::Gt => BinOp::Gt,
             CmpOp::GtE => BinOp::Gte,
             CmpOp::In | CmpOp::NotIn => return self.contains_compare(held_left, held_right, span, body, op),
+            // An `int` may be a member of an `Enum`, which equals its number.
+            CmpOp::Is if self.is_python_int(Self::expr_ty(body, held_left)) && self.is_python_int(Self::expr_ty(body, held_right)) => BinOp::JsStrictEq,
+            CmpOp::IsNot if self.is_python_int(Self::expr_ty(body, held_left)) && self.is_python_int(Self::expr_ty(body, held_right)) => BinOp::JsStrictNotEq,
             CmpOp::Is => BinOp::Eq,
             CmpOp::IsNot => BinOp::NotEq,
         };

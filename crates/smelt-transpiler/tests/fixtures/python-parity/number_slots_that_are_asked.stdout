@@ -1,0 +1,5 @@
+bool number bool number True [True, 2]
+1 2.5 False False False False False True
+2 2 True True True True True False
+11.0 15.0 4 8
+<Level.HIGH: 2> True 1

@@ -41,6 +41,7 @@ mod init_on_the_instance;
 mod instance_tests;
 mod int_enums;
 mod int_in_a_float;
+mod int_members;
 mod item_methods;
 mod joined_containers;
 mod list_copies;
