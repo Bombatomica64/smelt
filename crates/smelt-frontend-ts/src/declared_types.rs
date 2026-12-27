@@ -11,10 +11,10 @@
     reason = "the module graph and lowering read it; `pub` here would be an unreachable_pub"
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use oxc::ast::ast::{
-    BindingIdentifier, Declaration, ExportDefaultDeclarationKind, Program, Statement,
+    BindingIdentifier, Class, Declaration, ExportDefaultDeclarationKind, Program, Statement,
     TSNamespaceDeclaration, TSNamespaceDeclarationBody,
 };
 use smelt_ts_model::model::TsLocation;
@@ -28,7 +28,12 @@ const PROGRAM_ROOT: &str = "/smelt/";
 /// level and in its namespaces: the path each is declared by (`Shop.Order` in
 /// `namespace Shop`), by where its name stands.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct DeclaredTypes(BTreeMap<u32, String>);
+pub(crate) struct DeclaredTypes {
+    /// The path of each, by where its name starts.
+    paths: BTreeMap<u32, String>,
+    /// The paths of the classes.
+    classes: HashSet<String>,
+}
 
 impl DeclaredTypes {
     /// Those of `program`.
@@ -44,18 +49,40 @@ impl DeclaredTypes {
     /// declared in the body of a class does not hide the class, and one declared
     /// in a function is none of these.
     pub(crate) fn at(&self, place: &TsLocation) -> Option<&str> {
-        let (_, path) = self.0.range(place.start..place.end).next()?;
+        let (_, path) = self.paths.range(place.start..place.end).next()?;
         Some(path)
+    }
+
+    /// The paths of them all, in source order, each once.
+    pub(crate) fn paths(&self) -> Vec<String> {
+        let mut seen = HashSet::new();
+        self.paths
+            .values()
+            .filter(|path| seen.insert(path.as_str()))
+            .cloned()
+            .collect()
+    }
+
+    /// Each path with where the name in its declaration starts.
+    pub(crate) fn places(&self) -> impl Iterator<Item = (u32, &str)> {
+        self.paths
+            .iter()
+            .map(|(start, path)| (*start, path.as_str()))
     }
 
     /// Whether the module declares a type by the path `path`.
     pub(crate) fn declares(&self, path: &str) -> bool {
-        self.0.values().any(|declared| declared == path)
+        self.paths.values().any(|declared| declared == path)
+    }
+
+    /// Whether the module declares a class by the path `path`.
+    pub(crate) fn declares_class(&self, path: &str) -> bool {
+        self.classes.contains(path)
     }
 
     /// Where the name of the type `path` stands in its first declaration.
     pub(crate) fn place_of(&self, path: &str) -> Option<u32> {
-        self.0
+        self.paths
             .iter()
             .find(|(_, declared)| *declared == path)
             .map(|(start, _)| *start)
@@ -71,7 +98,7 @@ impl DeclaredTypes {
                 }
                 Statement::ExportDefaultDeclaration(export) => match &export.declaration {
                     ExportDefaultDeclarationKind::ClassDeclaration(class) => {
-                        self.named(class.id.as_ref(), namespace);
+                        self.class(class, namespace);
                     }
                     ExportDefaultDeclarationKind::TSInterfaceDeclaration(interface) => {
                         self.named(Some(&interface.id), namespace);
@@ -90,7 +117,7 @@ impl DeclaredTypes {
     /// Add those `declaration` declares.
     fn declaration(&mut self, declaration: &Declaration<'_>, namespace: &str) {
         match declaration {
-            Declaration::ClassDeclaration(class) => self.named(class.id.as_ref(), namespace),
+            Declaration::ClassDeclaration(class) => self.class(class, namespace),
             Declaration::TSInterfaceDeclaration(interface) => {
                 self.named(Some(&interface.id), namespace);
             }
@@ -112,17 +139,24 @@ impl DeclaredTypes {
         }
     }
 
+    /// Add `class`, declared in `namespace`.
+    fn class(&mut self, class: &Class<'_>, namespace: &str) {
+        self.named(class.id.as_ref(), namespace);
+        self.classes
+            .extend(class.id.as_ref().map(|id| member_path(namespace, &id.name)));
+    }
+
     /// Add the type `id` names in `namespace`.
     fn named(&mut self, id: Option<&BindingIdentifier<'_>>, namespace: &str) {
         if let Some(id) = id {
-            self.0
+            self.paths
                 .insert(id.span.start, member_path(namespace, &id.name));
         }
     }
 }
 
 /// The path of the member `name` of `namespace`.
-fn member_path(namespace: &str, name: &str) -> String {
+pub(crate) fn member_path(namespace: &str, name: &str) -> String {
     if namespace.is_empty() {
         name.to_owned()
     } else {

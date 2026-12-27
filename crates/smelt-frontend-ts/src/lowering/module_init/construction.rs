@@ -131,13 +131,16 @@ impl<'ctx> ModuleBuilder<'ctx> {
         builder
     }
 
-    /// Bind the globals the program's declaration files declare
-    /// (`interface Env {}` in a `.d.ts` with no import or export), which every
+    /// Bind the globals the program declares (`interface Env {}` in a `.d.ts`
+    /// with no import or export, or in a `declare global` block), which every
     /// module sees without importing them. They are the only declarations of
     /// another module in scope before this one's imports are read.
     fn bind_ambient_declarations(&mut self) {
         for module in self.ctx.ambient_modules.clone() {
             self.bind_module_exports(&module);
+        }
+        for (name, declared) in self.ctx.module_graph.global_types().declared() {
+            self.bind_declaration(&declared, &name);
         }
     }
 

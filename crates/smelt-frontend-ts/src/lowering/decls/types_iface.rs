@@ -4,6 +4,8 @@
 use std::collections::HashMap;
 
 use crate::SmeltError;
+use crate::context::QualifiedExport;
+use crate::global_declarations::Home;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::state::interface_registry::LoweredInterface;
 use crate::lowering::support::source_spelling;
@@ -32,11 +34,8 @@ impl ModuleBuilder<'_> {
     ///
     /// `local_name` is the declaration's own identifier and `qualified_name` is
     /// that identifier after qualification has
-    /// applied the active namespace path. The rename map is keyed by the SOURCE
-    /// spelling of a module-scope declaration, and the scanner that builds it
-    /// only walks top-level statements, so a declaration nested in a namespace
-    /// (where the two names differ) is already disambiguated by its namespace
-    /// prefix and keeps that spelling untouched.
+    /// applied the active namespace path, which is what the rename map is keyed
+    /// by: two modules may each declare a `Shop.Order`.
     pub(in crate::lowering) fn declared_type_name_symbol(
         &mut self,
         local_name: &str,
@@ -50,9 +49,7 @@ impl ModuleBuilder<'_> {
         {
             return symbol;
         }
-        if local_name == qualified_name
-            && let Some(symbol) = self.module_qualified_type_name(local_name)
-        {
+        if let Some(symbol) = self.module_qualified_type_name(qualified_name) {
             return symbol;
         }
         self.intern_type_name(qualified_name)
@@ -355,49 +352,88 @@ impl ModuleBuilder<'_> {
             else {
                 continue;
             };
-            let target = self.type_symbol_of(&declared);
-            // The declarations of one interface have the same type parameters.
-            for param in interface
-                .type_parameters
-                .iter()
-                .flat_map(|list| &list.params)
-            {
-                let owner = TypeParamOwner {
-                    module: Some(declared.module.clone()),
-                    item: declared.name.clone(),
-                };
-                self.type_param_owners.insert(param.span.start, owner);
-            }
-            let type_params =
-                self.push_type_parameter_scope(interface.type_parameters.as_deref())?;
-            let mut members = StructuralMembers::default();
-            let mut extends = Vec::new();
-            let result = self.interface_members(interface, &mut members, &mut extends);
-            self.pop_type_parameter_scope();
-            result?;
-            self.ctx
-                .interface_additions
-                .entry(target)
-                .or_default()
-                .insert(
-                    (self.module_key.clone(), interface.span.start),
-                    InterfaceAddition { members, extends },
-                );
-            let adds_to_class = self
-                .ctx
-                .module_graph
-                .module(&declared.module)
-                .is_some_and(|record| !record.declares_interface(&declared.name));
-            if adds_to_class {
-                items.push(self.push_class_additions(
-                    target,
-                    &declared.name,
-                    type_params,
-                    interface,
-                ));
+            items.extend(self.add_to_interface(&declared, interface)?);
+        }
+        Ok(items)
+    }
+
+    /// Lower the global interfaces `statements` declare that are declared in
+    /// another module, for that module's own lowering of them to take in; see
+    /// [`crate::global_declarations`].
+    pub(in crate::lowering) fn global_additions(
+        &mut self,
+        statements: &[Statement<'_>],
+    ) -> Result<Vec<smelt_hir::ItemId>, SmeltError> {
+        let mut items = Vec::new();
+        for statement in statements {
+            let declaration = match statement {
+                Statement::ExportDeclaration(export) => Some(&export.declaration),
+                other => other.as_declaration(),
+            };
+            match declaration {
+                Some(Declaration::TSInterfaceDeclaration(interface)) => {
+                    let path = self.types.qualify(interface.id.name.as_str());
+                    let home = self.ctx.module_graph.global_home(&self.module_key, &path);
+                    if let Some(Home::Declared(declared)) = home.cloned() {
+                        items.extend(self.add_to_interface(&declared, interface)?);
+                    }
+                }
+                Some(Declaration::TSNamespaceDeclaration(namespace)) => {
+                    let TSNamespaceDeclarationBody::TSModuleBlock(block) = &namespace.body else {
+                        continue;
+                    };
+                    self.types.push_namespace(namespace.id.name.to_string());
+                    let added = self.global_additions(&block.body);
+                    self.types.pop_namespace();
+                    items.extend(added?);
+                }
+                _ => {}
             }
         }
         Ok(items)
+    }
+
+    /// Lower `interface`, another declaration of `declared`, for the lowering of
+    /// that one to take in. Returns the item it makes when `declared` is a class.
+    fn add_to_interface(
+        &mut self,
+        declared: &QualifiedExport,
+        interface: &oxc::ast::ast::TSInterfaceDeclaration<'_>,
+    ) -> Result<Option<smelt_hir::ItemId>, SmeltError> {
+        let target = self.type_symbol_of(&declared);
+        // The declarations of one interface have the same type parameters.
+        for param in interface
+            .type_parameters
+            .iter()
+            .flat_map(|list| &list.params)
+        {
+            let owner = TypeParamOwner {
+                module: Some(declared.module.clone()),
+                item: declared.name.clone(),
+            };
+            self.type_param_owners.insert(param.span.start, owner);
+        }
+        let type_params = self.push_type_parameter_scope(interface.type_parameters.as_deref())?;
+        let mut members = StructuralMembers::default();
+        let mut extends = Vec::new();
+        let result = self.interface_members(interface, &mut members, &mut extends);
+        self.pop_type_parameter_scope();
+        result?;
+        self.ctx
+            .interface_additions
+            .entry(target)
+            .or_default()
+            .insert(
+                (self.module_key.clone(), interface.span.start),
+                InterfaceAddition { members, extends },
+            );
+        let adds_to_class = self
+            .ctx
+            .module_graph
+            .module(&declared.module)
+            .is_some_and(|record| record.names_class(&declared.name));
+        Ok(adds_to_class
+            .then(|| self.push_class_additions(target, &declared.name, type_params, interface)))
     }
 
     /// The interface `declare module` blocks merge into the class `class`, which

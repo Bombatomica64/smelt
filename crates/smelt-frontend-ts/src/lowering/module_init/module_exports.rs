@@ -254,7 +254,8 @@ impl ModuleBuilder<'_> {
         };
         let ambient = record.is_ambient();
         let exported = record.exported_bindings();
-        for name in &exported {
+        let globals = record.global_paths();
+        for name in exported.iter().chain(&globals) {
             self.publish_binding(name, items);
         }
         if ambient {

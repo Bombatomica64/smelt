@@ -110,3 +110,65 @@ fn arguments_of_a_handler() -> TestResult {
         format!("{handlers} handlers at the argument of `App`:\n{main}"),
     )
 }
+
+/// Behaviour, against Node: a namespace declared in several blocks. What each
+/// block exports is one namespace; an interface, an enum and a class it does not
+/// export are its own, beside one of the same name in another block. A namespace
+/// of another module has the same name, and a type of the same name in it.
+///
+/// Type preservation, on the same source: an exported interface has the members
+/// of all blocks, two private ones are two types, and so are those of the two
+/// modules. No value is erased.
+#[test]
+fn namespace_blocks() -> TestResult {
+    let program = verified_program("namespace_blocks", &["orders.ts"])?;
+    for fields in [
+        "{\n    id: f64,\n    first: Shop_Line,\n    total: f64,\n    last: Shop_2_Line,\n}",
+        "{\n    x: Types_Hidden,\n    id: JsString,\n    y: Types_2_Hidden,\n}",
+        "struct Types_Deep_LeafInner {\n    n: f64,\n    m: f64,\n}",
+        "struct Box_OfInner<T> {\n    value: T,\n    tag: JsString,\n    all: SmeltList<T>,\n",
+        "{\n    name: JsString,\n    quantity: f64,\n}",
+    ] {
+        ensure(
+            program.contains(fields),
+            format!("no `{fields}` in:\n{program}"),
+        )?;
+    }
+    let main = generated_fn(&program, "main")?;
+    ensure(
+        !main.contains("SmeltUnknown") && !main.contains("SmeltRecord"),
+        format!("a type is not the declared one:\n{main}"),
+    )
+}
+
+/// Behaviour, against Node: interfaces, an alias and a namespace declared for the
+/// whole program, in `declare global` blocks of several modules and in a file of
+/// ambient declarations; one that a module has a type of the same name beside,
+/// and members added to types of the TypeScript library that nothing uses.
+///
+/// Type preservation, on the same source: each is one struct with the members of
+/// all its declarations, whichever module writes them.
+#[test]
+fn global_interfaces() -> TestResult {
+    let program = verified_program(
+        "global_interfaces",
+        &["env.d.ts", "g.ts", "h.ts", "clash.ts"],
+    )?;
+    for fields in [
+        "struct ExtraInner {\n    z: f64,\n    own: Option<Local>,\n    w: Option<JsString>,\n}",
+        "struct EnvInner {\n    host: JsString,\n    port: f64,\n}",
+        "struct Deep_LeafInner {\n    n: f64,\n    m: f64,\n}",
+        "{\n    g: f64,\n}",
+        "{\n    l: JsString,\n}",
+    ] {
+        ensure(
+            program.contains(fields),
+            format!("no `{fields}` in:\n{program}"),
+        )?;
+    }
+    let main = generated_fn(&program, "main")?;
+    ensure(
+        !main.contains("SmeltUnknown") && !main.contains("SmeltRecord"),
+        format!("a type is not the declared one:\n{main}"),
+    )
+}

@@ -13,19 +13,25 @@
 
 use std::collections::HashMap;
 
-use oxc::allocator::{Allocator, Vec as ArenaVec};
+use oxc::allocator::{Allocator, TakeIn as _, Vec as ArenaVec};
 use oxc::ast::ast::{
     Declaration, Program, Statement, TSInterfaceDeclaration, TSModuleBlock, TSNamespaceDeclaration,
     TSNamespaceDeclarationBody, TSSignature,
 };
+use oxc::ast::builder::AstBuilder;
 
 /// Merge the interfaces of `program`, those of its namespaces included.
+///
+/// Runs once `module_shapes` gave the members of a namespace in several blocks
+/// their paths, so such a namespace is an ambient one here, which exports all it
+/// declares: its blocks are one.
 pub(crate) fn merge<'a>(program: &mut Program<'a>, allocator: &'a Allocator) {
     merge_statements(&mut program.body, allocator);
 }
 
 /// Merge the interfaces `statements` declare under one name.
 fn merge_statements<'a>(statements: &mut ArenaVec<'a, Statement<'a>>, allocator: &'a Allocator) {
+    join_blocks(statements, allocator);
     let mut declared = HashMap::<String, usize>::new();
     let mut repeats = false;
     for statement in statements.iter_mut() {
@@ -57,6 +63,70 @@ fn merge_statements<'a>(statements: &mut ArenaVec<'a, Statement<'a>>, allocator:
             first.insert(name, statements.len());
         }
         statements.push(statement);
+    }
+}
+
+/// Move what the later blocks of a namespace declare into its first.
+fn join_blocks<'a>(statements: &mut ArenaVec<'a, Statement<'a>>, allocator: &'a Allocator) {
+    let mut first = HashMap::<String, usize>::new();
+    let body = std::mem::replace(statements, ArenaVec::new_in(&allocator));
+    for mut statement in body {
+        if let Some(namespace) = namespace_of(&mut statement) {
+            let name = namespace.id.name.to_string();
+            let known = first
+                .get(&name)
+                .and_then(|place| statements.get_mut(*place))
+                .and_then(namespace_of);
+            if let Some(earlier) = known {
+                let later = std::mem::replace(
+                    &mut own_block(namespace, allocator).body,
+                    ArenaVec::new_in(&allocator),
+                );
+                own_block(earlier, allocator).body.extend(later);
+                continue;
+            }
+            first.insert(name, statements.len());
+        }
+        statements.push(statement);
+    }
+}
+
+/// The block of `namespace`, where `namespace A.B { .. }` is `namespace A {
+/// namespace B { .. } }`.
+fn own_block<'n, 'a>(
+    namespace: &'n mut TSNamespaceDeclaration<'a>,
+    allocator: &'a Allocator,
+) -> &'n mut TSModuleBlock<'a> {
+    let builder = AstBuilder::new(allocator);
+    if let TSNamespaceDeclarationBody::TSNamespaceDeclaration(inner) = &mut namespace.body {
+        let inner = inner.take_in_box(&allocator);
+        let mut statements = ArenaVec::new_in(&allocator);
+        let span = inner.span;
+        statements.push(Statement::TSNamespaceDeclaration(inner));
+        namespace.body = TSNamespaceDeclarationBody::TSModuleBlock(TSModuleBlock::boxed(
+            span,
+            ArenaVec::new_in(&allocator),
+            statements,
+            &builder,
+        ));
+    }
+    match &mut namespace.body {
+        TSNamespaceDeclarationBody::TSModuleBlock(block) => block,
+        TSNamespaceDeclarationBody::TSNamespaceDeclaration(inner) => own_block(inner, allocator),
+    }
+}
+
+/// The namespace `statement` declares.
+fn namespace_of<'s, 'a>(
+    statement: &'s mut Statement<'a>,
+) -> Option<&'s mut TSNamespaceDeclaration<'a>> {
+    match statement {
+        Statement::TSNamespaceDeclaration(namespace) => Some(namespace),
+        Statement::ExportDeclaration(export) => match &mut export.declaration {
+            Declaration::TSNamespaceDeclaration(namespace) => Some(namespace),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -101,14 +171,7 @@ fn interface_of<'s, 'a>(
 
 /// The statements of the namespace `statement` declares.
 fn block_of<'s, 'a>(statement: &'s mut Statement<'a>) -> Option<&'s mut TSModuleBlock<'a>> {
-    let mut namespace: &mut TSNamespaceDeclaration<'a> = match statement {
-        Statement::TSNamespaceDeclaration(namespace) => namespace,
-        Statement::ExportDeclaration(export) => match &mut export.declaration {
-            Declaration::TSNamespaceDeclaration(namespace) => namespace,
-            _ => return None,
-        },
-        _ => return None,
-    };
+    let mut namespace = namespace_of(statement)?;
     loop {
         match &mut namespace.body {
             TSNamespaceDeclarationBody::TSModuleBlock(block) => return Some(block),

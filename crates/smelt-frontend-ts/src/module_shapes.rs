@@ -21,6 +21,10 @@
 //! those share what they export and nothing else, so its types take their paths
 //! like the members of a namespace that holds values. Spans are kept.
 //!
+//! What a `declare global { .. }` block declares is declared by the module like
+//! anything else, and [`ModuleShapes::globals`] says which names the whole
+//! program sees. One the module has a declaration of its own for is `global.X`.
+//!
 //! What an assignment writes has one shape too ([`PlainTargets`]): the types a
 //! target is asserted to (`grid[0]![1] = 2`, `(box.size as number) += 1`) say
 //! nothing at run time, and `({ a } = pair)` writes `({ a: a } = pair)`.
@@ -40,9 +44,10 @@ use oxc::ast::ast::{
     AssignmentTargetWithDefault, BindingIdentifier, BindingPattern, BindingProperty, ChainElement,
     Class, ClassElement, ClassType, Declaration, ExportDeclaration, ExportDefaultDeclarationKind,
     Expression, IdentifierName, IdentifierReference, MemberExpression, ObjectProperty, Program,
-    PropertyKey, SimpleAssignmentTarget, Statement, TSEnumDeclaration, TSImportEqualsDeclaration,
-    TSModuleReference, TSNamespaceDeclaration, TSNamespaceDeclarationBody, TSType, TSTypeName,
-    VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
+    PropertyKey, SimpleAssignmentTarget, Statement, TSEnumDeclaration, TSGlobalDeclaration,
+    TSImportEqualsDeclaration, TSModuleReference, TSNamespaceDeclaration,
+    TSNamespaceDeclarationBody, TSType, TSTypeName, VariableDeclaration, VariableDeclarationKind,
+    VariableDeclarator,
 };
 use oxc::ast::builder::AstBuilder;
 use oxc::ast_visit::{Visit, VisitMut, walk, walk_mut};
@@ -81,6 +86,9 @@ pub(crate) struct ModuleShapes {
     /// Where the block declaring each member of a namespace starts, by the
     /// member's path: a function of the block exists from there.
     pub(crate) member_blocks: HashMap<String, u32>,
+    /// What the `declare global` blocks of the module declare, by the name the
+    /// program knows it by: the name it is declared by here.
+    pub(crate) globals: IndexMap<String, String>,
     /// What the module declares that lowering has no correct shape for yet,
     /// where it stands and why.
     pub(crate) refusals: Vec<(oxc::span::Span, String)>,
@@ -114,6 +122,7 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
                 || bound_class_statement(statement).is_some()
                 || aliased_class_statement(statement).is_some()
                 || import_equals(statement).is_some()
+                || matches!(statement, Statement::TSGlobalDeclaration(_))
         })
     {
         return ModuleShapes::default();
@@ -534,6 +543,9 @@ impl Members<'_> {
             let exported = matches!(statement, Statement::ExportDeclaration(_));
             if let Some(outer) = outer {
                 self.refuse_this_function(statement, outer);
+            if let Statement::TSGlobalDeclaration(global) = statement {
+                self.collect_globals(global);
+            }
             }
             if exported
                 && let (Some(outer), Statement::ExportDeclaration(export)) = (outer, statement)
@@ -629,6 +641,28 @@ impl Members<'_> {
     /// Record `statement` as an alias when it is a `const alias = Class` of a
     /// class in [`Self::settled`], and keep that set to the classes declared
     /// since code last ran.
+    /// Collect what `global` declares for the whole program.
+    fn collect_globals(&mut self, global: &TSGlobalDeclaration<'_>) {
+        let Some(scope) = global.scope_id.get() else {
+            return;
+        };
+        for symbol in self.scoping.iter_bindings_in(scope) {
+            let name = self.scoping.symbol_name(symbol).to_owned();
+            let is_taken = self
+                .scoping
+                .iter_bindings_in(self.scoping.root_scope_id())
+                .any(|own| self.scoping.symbol_name(own) == name);
+            let declared = if is_taken {
+                let path = qualified(Some("global"), &name);
+                self.names.insert(symbol, path.clone());
+                path
+            } else {
+                name.clone()
+            };
+            self.shapes.globals.insert(name, declared);
+        }
+    }
+
     ///
     /// The alias is the class: the same value for good, read where the class
     /// is. It names the class by the class's name, so only a name no other
@@ -1317,6 +1351,12 @@ fn hoist<'a>(
     let aliases_class = aliased_statement(&statement)
         .and_then(|(binding, _)| binding.symbol_id.get())
         .is_some_and(|symbol| bindings.aliases.contains(&symbol));
+    if let Statement::TSGlobalDeclaration(global) = statement {
+        for declared in global.unbox().body.body {
+            into.extend(ambient_declaration(declared));
+        }
+        return;
+    }
     if let Some(import) = import_equals(&statement)
         && let Some(target) = import
             .id
@@ -1346,6 +1386,24 @@ fn hoist<'a>(
 /// Push the statements of a namespace body to `into`.
 fn hoist_body<'a>(
     body: TSNamespaceDeclarationBody<'a>,
+/// The declaration of `statement`, which stands in a `declare global` block:
+/// what it declares exists elsewhere.
+fn ambient_declaration(statement: Statement<'_>) -> Option<Statement<'_>> {
+    let mut declaration = match statement {
+        Statement::ExportDeclaration(export) => export.unbox().declaration,
+        other => other.try_into().ok()?,
+    };
+    match &mut declaration {
+        Declaration::VariableDeclaration(variable) => variable.declare = true,
+        Declaration::FunctionDeclaration(function) => function.declare = true,
+        Declaration::ClassDeclaration(class) => class.declare = true,
+        Declaration::TSEnumDeclaration(declared) => declared.declare = true,
+        Declaration::TSNamespaceDeclaration(namespace) => namespace.declare = true,
+        _ => {}
+    }
+    Some(declaration.into())
+}
+
     bindings: &Bindings,
     into: &mut ArenaVec<'a, Statement<'a>>,
     allocator: &'a Allocator,

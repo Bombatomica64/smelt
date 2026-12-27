@@ -815,6 +815,11 @@ pub fn predeclare_program_types(
         .iter()
         .map(|(path, ..)| ctx.module_key(path))
         .collect();
+    if let Some(facts) = ts_facts {
+        let paths = modules.iter().map(|(path, ..)| *path);
+        ctx.module_graph
+            .settle_globals(facts, order.iter().zip(paths));
+    }
     let rounds = ctx.module_graph.recursive_aliases().rounds_across(&order);
     let most = order.iter().map(|module| rounds.of(module)).max();
     let additions: Vec<(usize, Vec<(ModuleKey, u32)>)> = order
@@ -1243,8 +1248,9 @@ fn assignment_target_host_global_name<'a>(
     (smelt_stdlib::host_object_by_class(&property).is_some()).then_some(property)
 }
 
-/// Scan one TypeScript source for the MODULE-SCOPE type names it declares,
-/// across every type-level kind: `class`, `interface`, `type` alias and `enum`.
+/// Scan one TypeScript source for the type names it declares at its top level and
+/// in its namespaces (`Shop.Order`), across every type-level kind: `class`,
+/// `interface`, `type` alias and `enum`.
 ///
 /// The crate-level half lives in the transpiler, which unions these across
 /// every source before lowering begins and hands back a rename for any name
@@ -1263,60 +1269,22 @@ fn assignment_target_host_global_name<'a>(
 /// interface's field landed on the class struct (437 `E0609`, 222 `E0107` in
 /// the whole crate).
 ///
-/// Only top-level declarations count, the `export` spelling of each included. A
-/// class EXPRESSION and a declaration nested inside a function, a namespace or
-/// a test closure are deliberately skipped: none is nameable from another
-/// module under its bare spelling, so none can collide across modules, and each
-/// already has its own disambiguation (`anonymous_class_name`,
+/// A class EXPRESSION and a declaration nested inside a function or a test
+/// closure are deliberately skipped: none is nameable from another module, so
+/// none can collide across modules, and each already has its own disambiguation (`anonymous_class_name`,
 /// `enter_test_suite_class_scope`). Parse
 /// failures yield an empty list so scanning never blocks a build.
 #[must_use]
 pub fn scan_declared_type_names(source: &str, path: &str) -> Vec<String> {
-    let mut names = Vec::new();
     if is_generated_declaration_file(path, source) {
-        return names;
+        return Vec::new();
     }
     let allocator = Allocator::default();
     // The spans name no file: only the names are read.
     let Ok((program, _)) = parse_module(&allocator, source, FileId(0), path) else {
-        return names;
+        return Vec::new();
     };
-    for statement in &program.body {
-        match statement {
-            Statement::ExportDeclaration(export) => {
-                if let Some(name) = declared_type_name(&export.declaration) {
-                    names.push(name);
-                }
-            }
-            Statement::ExportDefaultDeclaration(export) => {
-                names.extend(module_graph::default_type_name(&export.declaration));
-            }
-            statement => {
-                if let Some(declaration) = statement.as_declaration()
-                    && let Some(name) = declared_type_name(declaration)
-                {
-                    names.push(name);
-                }
-            }
-        }
-    }
-    names
-}
-
-/// The module-scope type name a declaration introduces, if it introduces one.
-///
-/// The four type-level kinds only. A `function`, a `var`/`let`/`const` and a
-/// namespace introduce no type name that another module's type declaration can
-/// collide with in the generated Rust type namespace, so they answer `None` —
-/// and an anonymous class expression has no name to answer with.
-fn declared_type_name(declaration: &Declaration<'_>) -> Option<String> {
-    match declaration {
-        Declaration::ClassDeclaration(class) => class.id.as_ref().map(|id| id.name.to_string()),
-        Declaration::TSInterfaceDeclaration(interface) => Some(interface.id.name.to_string()),
-        Declaration::TSTypeAliasDeclaration(alias) => Some(alias.id.name.to_string()),
-        Declaration::TSEnumDeclaration(enum_decl) => Some(enum_decl.id.name.to_string()),
-        _ => None,
-    }
+    crate::declared_types::DeclaredTypes::collect(&program).paths()
 }
 
 /// AST collector for `globalThis.<HostName> = ...` writes anywhere in a program.

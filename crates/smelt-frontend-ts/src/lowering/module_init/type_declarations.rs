@@ -207,14 +207,20 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Lower what the module's `declare module` blocks add to interfaces of other
-    /// modules. The blocks lower again at their own statements, which reports
-    /// their errors and records their erasures.
+    /// Lower what the module's `declare module` and `declare global` blocks add
+    /// to interfaces of other modules. The blocks lower again at their own
+    /// statements, which reports their errors and records their erasures.
     pub(in crate::lowering) fn predeclare_interface_additions(&mut self, program: &Program<'_>) {
         let erasures = self.ctx.krate.erasures.len();
         for statement in &program.body {
-            if let Statement::TSExternalModuleDeclaration(block) = statement {
-                drop(self.interface_additions(block));
+            match statement {
+                Statement::TSExternalModuleDeclaration(block) => {
+                    drop(self.interface_additions(block));
+                }
+                Statement::TSGlobalDeclaration(global) => {
+                    drop(self.global_additions(&global.body.body));
+                }
+                _ => {}
             }
         }
         self.ctx.krate.erasures.truncate(erasures);

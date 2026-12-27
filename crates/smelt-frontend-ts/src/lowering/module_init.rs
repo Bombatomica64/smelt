@@ -243,6 +243,13 @@ impl ModuleBuilder<'_> {
                 }
                 continue;
             }
+            if let Statement::TSGlobalDeclaration(global) = statement {
+                match self.global_additions(&global.body.body) {
+                    Ok(items) => module.items.extend(items),
+                    Err(error) => errors.push(error),
+                }
+                continue;
+            }
             if let Statement::TSNamespaceDeclaration(module_decl) = statement {
                 match self.type_namespace_declaration(module_decl) {
                     Ok(items) => module.items.extend(items),
@@ -539,6 +546,7 @@ impl ModuleBuilder<'_> {
                     // `declare module "x"` is its own node in oxc. Skip it rather than falling
                     // through to the unsupported-statement diagnostic.
                     | Statement::TSExternalModuleDeclaration(_)
+                    | Statement::TSGlobalDeclaration(_)
                     | Statement::TSTypeAliasDeclaration(_)
                     // Enums are consumed during the collection phase
                     // (`collect_module_enums`): their members are const-folded
