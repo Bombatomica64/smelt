@@ -56,4 +56,4 @@ jobs:
         with:
           node-version: 24
       - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests -- undeclared_properties refused_writes instances_as_any
-# build 22
+# build 23

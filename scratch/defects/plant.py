@@ -79,10 +79,16 @@ DEFECTS = {
  # a tag answered by a getter is not asked
  'stored-tag': ('crates/smelt-runtime/src/runtime/to_string_tag.rs', 'if let SmeltUnknown::String(tag) = smelt_get_object_field(map, "__smelt_symbol_to_string_tag")', 'if let Some(SmeltUnknown::String(tag)) = map.get("__smelt_symbol_to_string_tag")'),
  # --- the static side ---
- # a function's own name is a property nobody gave it
- 'side-name': (V, '"name" | "length" | "prototype" | "caller" | "arguments"', '"length" | "prototype" | "caller" | "arguments"'),
+ # the class value has no name
+ 'side-name': (V, '"name" => Some(Self::Name),', '"name" => None,'),
  # a static method is no property of the class
- 'side-method': (V, 'if owner == own && mir.symbols.source(method) == Some(text)', 'if owner == own && mir.symbols.source(method) == Some(text) && text.is_empty()'),
+ 'side-method': (V, 'if name == text {\n                return Some(Self::Method);', 'if name == text && text.is_empty() {\n                return Some(Self::Method);'),
+ # what the class value holds fits every type
+ 'side-fits': (V, 'Some(member) if member.fits(mir, field.ty) =>', 'Some(member) if member.fits(mir, field.ty) || true =>'),
+ # a getter of the class is read as it is stored
+ 'side-getter': ('crates/smelt-runtime/src/runtime/stray.rs', 'match smelt_get_object_field(held, key) {', 'match held.get(key).unwrap_or(SmeltUnknown::Undefined) {'),
+ # a setter of the class does not run
+ 'side-setter': ('crates/smelt-runtime/src/runtime/stray.rs', 'smelt_object_put(held, key, value)', '{ held.insert(key, value); }'),
  # two views of a class with one property at types that do not fit
  'side-stands': (V, 'found.iter().filter(|view| stands(view)).copied().collect()', 'found.iter().filter(|view| stands(view) || true).copied().collect()'),
  # a static takes a value it cannot be
@@ -100,4 +106,4 @@ path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
-# static side 1
+# static side 2
