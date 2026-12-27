@@ -16,10 +16,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: bd5a8b0318ec37ef913fb2d41721c01b27862efa
+          ref: scratch/uc-lists
       - run: |
           mkdir -p target/debug
-          gh run download 52164957130 -R $GITHUB_REPOSITORY -n head-66561d56b56c1e7f350d494fccfee9b81a9e21f5 -D target/debug
+          gh run download 52171599012 -R $GITHUB_REPOSITORY -n bin-uc4 -D target/debug
           chmod +x target/debug/smelt
         env:
           GH_TOKEN: ${{ github.token }}
@@ -32,4 +32,4 @@ jobs:
         with:
           name: baseline-${{ matrix.lib }}
           path: baseline.json
-# 2
+# 3
