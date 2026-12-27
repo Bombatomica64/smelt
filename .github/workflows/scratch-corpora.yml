@@ -20,7 +20,7 @@ jobs:
           path: tools
       - uses: actions/checkout@v6
         with:
-          ref: feat/class-object-properties
+          ref: scratch/typeof-bounds
           path: code
       - run: |
           cp -a code/. . && rm -rf code

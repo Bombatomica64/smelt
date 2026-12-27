@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/typeof-bounds
+          ref: feat/class-object-properties
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -35,7 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/typeof-bounds
+          ref: feat/class-object-properties
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -47,7 +47,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/typeof-bounds
+          ref: feat/class-object-properties
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -56,4 +56,4 @@ jobs:
         with:
           node-version: 24
       - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests -- typeof narrow null frozen refused_writes class_ union guard optional
-# build 30
+# build 31
