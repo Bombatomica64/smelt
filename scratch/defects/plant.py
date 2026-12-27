@@ -4,6 +4,8 @@ R = 'crates/smelt-codegen-rust/src/'
 V, C, N, S, D = (R + p for p in ('structural_views.rs', 'structural_views/code.rs', 'structural_views/nested.rs', 'stray_storage/records.rs', 'runtime_demand.rs'))
 P = 'crates/smelt-mir/src/opt/plain_text/definitions.rs'
 K = R + 'structural_views/cases.rs'
+FZ = 'crates/smelt-mir/src/lower/passes/frozen_writes.rs'
+IN = 'crates/smelt-runtime/src/runtime/integrity.rs'
 DEFECTS = {
  # every view stays a trait object
  'never-closed': (V, '        self.closed.contains(&name)', '        self.closed.contains(&name) && name.0 == u32::MAX'),
@@ -107,9 +109,44 @@ DEFECTS = {
  'side-put': ('crates/smelt-runtime/src/runtime/stray.rs', 'None => { held.remove(key); } }', 'None => {} }'),
  # a class seen in place is a constructor without a type
  'side-in-place': (R + 'untyped_records.rs', 'if crate::structural_views::static_side_shares(self.mir, *class, *name)', 'if false && crate::structural_views::static_side_shares(self.mir, *class, *name)'),
+ # --- frozen writes ---
+ # the store-back of a nested write is a write of the program
+ 'fz-back': (FZ, 'if is_stored_back\n', 'if (is_stored_back && false)\n'),
+ # a private field is a property
+ 'fz-private': (FZ, "(!name.starts_with('#')).then(||", "(!name.starts_with('#') || true).then(||"),
+ # the elements of a typed array are protected
+ 'fz-typed': (FZ, '.is_some_and(smelt_stdlib::is_typed_array_class_name)', '.is_some_and(|name| smelt_stdlib::is_typed_array_class_name(name) && false)'),
+ # a module-level object is not guarded
+ 'fz-global': (FZ, '.and_then(|at| self.global_types.get(at).copied()),\n        };\n        let present', '.and_then(|at| self.global_types.get(at + 1_000_000).copied()),\n        };\n        let present'),
+ # a change that ends a block is not guarded
+ 'fz-end': (FZ, '}) => operation_change(value),\n                _ => None,', '}) => operation_change(value).filter(|_| false),\n                _ => None,'),
+ # the refusal of a function of `Object` has no way to the handler
+ 'fz-handler': ('crates/smelt-mir/src/lower/passes/erased_reads.rs', '        if self.freezes\n', '        if self.freezes && false\n'),
+ # a setter of a frozen object does not run
+ 'fz-setter': (IN, 'if change <= 1 && smelt_written_accessor', 'if change > 9 && smelt_written_accessor'),
+ # a write of a property the object lacks is no addition
+ 'fz-lacking': (IN, 'let lacking = if change == 0 { 1 } else { 3 };', 'let lacking = if change == 0 { 0 } else { 3 };'),
+ # a write of the prototype is one of a property
+ 'fz-proto': (IN, 'if key == "__proto__" && change == 1', 'if key == "__proto__" && change == 9'),
+ # any definition of a frozen object's property is refused
+ 'fz-same': (IN, 'descriptor.get("value").is_some_and(|value| !smelt_js_same_value(&value, &smelt_index_key(target, SmeltUnknown::String(key.into()))))', 'descriptor.contains_key("value")'),
+ # `Object.assign` onto a frozen object
+ 'fz-assign': ('crates/smelt-runtime/src/runtime/thrown.rs', '/*@if object_integrity*/', '/*@if object_integrity*/if false '),
+ # an array method through `any`
+ 'fz-method': (IN, '        "push" => SmeltListChange::Push(args.len()),', '        "push" => return,'),
+ # an overlapping copy starts at its first element
+ 'fz-overlap': (IN, 'if from < to && to < from + count {', 'if from < to && to < from {'),
+ # the function read as a value sets nothing
+ 'fz-value': ('crates/smelt-frontend-ts/src/lowering/stdlib/builtin_static_values.rs', 'body.push_stmt(Stmt::Expr(done));\n                        value', 'let _ = done;\n                        value'),
+ # a number names no property
+ 'fz-number': ('crates/smelt-frontend-ts/src/lowering/stdlib/objects.rs', 'Some(Type::Float | Type::Int) => {\n                        key = body', 'Some(Type::Bool) => {\n                        key = body'),
+ # a property that is there is not defined again
+ 'fz-again': ('crates/smelt-runtime/src/runtime/object_model.rs', 'if !enumerable && !exists { continue; }', 'if !enumerable { continue; }'),
+ # a view of a buffer has an element at every byte
+ 'fz-bytes': ('crates/smelt-runtime/src/runtime/property_access.rs', 'smelt_host_buffer_element_kind(marker).is_some() && smelt_host_buffer_element(map, key)', '!marker.is_empty() && smelt_host_buffer_element(map, key)'),
 }
 path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
-# static side 4
+# frozen writes 1

@@ -13,14 +13,14 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        name: [ side-name, side-stands, side-empty ]
+        name: [ fz-back, fz-private, fz-typed, fz-global, fz-end, fz-handler, fz-setter, fz-lacking, fz-proto, fz-same, fz-assign, fz-method, fz-overlap, fz-value, fz-number, fz-again, fz-bytes ]
     steps:
       - uses: actions/checkout@v6
         with:
           path: tools
       - uses: actions/checkout@v6
         with:
-          ref: feat/class-object-properties
+          ref: scratch/frozen-writes
           path: code
       - run: cp -a code/. . && python3 tools/scratch/defects/plant.py ${{ matrix.name }}
       - uses: ./.github/actions/setup-rust
@@ -32,6 +32,6 @@ jobs:
           rm -rf code
           export RUSTFLAGS="$RUSTFLAGS -A warnings"
           cargo build -p smelt-codegen-rust 2>&1 | tail -30; test "${PIPESTATUS[0]}" = 0
-          cargo test -p smelt-codegen-rust --lib structural_view_tests 2>&1 | grep -E '^test .*FAILED|^test result|^error' | tee -a out.txt || true
-          cargo test -p smelt-transpiler --test node_parity_tests -- undeclared_properties 2>&1 | grep -E '^test .*FAILED|^test result|^error' | tee -a out.txt || true
+          cargo test -p smelt-mir --lib frozen_writes 2>&1 | grep -E '^test .*FAILED|^test result|^error' | tee -a out.txt || true
+          cargo test -p smelt-transpiler --test node_parity_tests -- frozen integrity refused_list freeze seal assign 2>&1 | grep -E '^test .*FAILED|^test result|^error' | tee -a out.txt || true
           if grep -q FAILED out.txt; then echo "RESULT ${{ matrix.name }} FOUND"; else echo "RESULT ${{ matrix.name }} MISSED"; exit 1; fi
