@@ -315,6 +315,8 @@ declare_needs! {
     PyInt,
     /// A `bool` held by an `int` slot (`smelt_mir::int_bools`).
     IntBools,
+    /// A member of an `IntEnum` held by an `int` slot (`smelt_mir::int_bools`).
+    IntMembers,
     /// `==` of a Python value of no static type runs a class's own `__eq__`.
     PyObjectEq,
     /// A Python value of no static type is a dict key or a set member, and
@@ -693,6 +695,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     // An `int` raises Python's arithmetic errors and prints through `repr`.
     (Need::PyInt, &[Need::PyException, Need::PyRepr]),
     (Need::IntBools, &[Need::PyInt]),
+    (
+        Need::IntMembers,
+        &[Need::IntBools, Need::PyIntEnum, Need::PyValue],
+    ),
     (Need::PyHash, &[Need::PyInt]),
     (Need::PyIntEnum, &[Need::PyInt]),
     (
@@ -1390,6 +1396,9 @@ impl RuntimeDemand {
         }
         if smelt_mir::int_bools::int_holds_bool(mir) {
             demand.add(Need::IntBools);
+        }
+        if smelt_mir::int_bools::int_holds_member(mir) {
+            demand.add(Need::IntMembers);
         }
         let reachable = ReachableTypes::of(mir);
         demand.scan_declarations(mir);

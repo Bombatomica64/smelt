@@ -164,7 +164,10 @@ impl FunctionEmitter<'_> {
             return Ok(wrapped);
         }
         let conversion = self.convert(source_ty, target, scope)?;
-        if matches!(conversion, Conversion::Key { .. } | Conversion::PyInt(_)) {
+        if matches!(
+            conversion,
+            Conversion::Key { .. } | Conversion::PyInt(_) | Conversion::Member
+        ) {
             return self.write_conversion(conversion, &operand_expr, (source_ty, target), scope);
         }
         // A function goes into an `Any` as the shared handle its type names.
@@ -433,7 +436,10 @@ impl FunctionEmitter<'_> {
         // A conversion of one value says itself what it moves across the erased
         // runtime; one with parts has a reason for all of them.
         let _python_crossing = match conversion {
-            Conversion::Key { .. } | Conversion::PyInt(_) | Conversion::Python(_) => None,
+            Conversion::Key { .. }
+            | Conversion::PyInt(_)
+            | Conversion::Member
+            | Conversion::Python(_) => None,
             Conversion::Same
             | Conversion::KeyOfUnion
             | Conversion::Truth

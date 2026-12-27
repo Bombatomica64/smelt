@@ -2721,6 +2721,14 @@ fn erased_carrier_stays_four_words() {
     assert_eq!(::std::mem::size_of::<SmeltUnknown>(), 4 * word, "SmeltUnknown grew past four words");
 }
 
+/// An `int` that may be a member of an `Enum` is as large as one that may only be a
+/// big integer: the member is behind one handle.
+#[test]
+fn an_int_with_a_member_stays_two_words() {
+    let word = ::std::mem::size_of::<usize>();
+    assert_eq!(::std::mem::size_of::<SmeltPyInt>(), 2 * word, "SmeltPyInt: tag + number or handle");
+}
+
 /// The packed array identity keeps the id and the copy flag apart: a
 /// detached copy compares and keys by the same id as the array it copies.
 #[test]

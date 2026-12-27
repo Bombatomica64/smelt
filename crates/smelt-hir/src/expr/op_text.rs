@@ -110,6 +110,7 @@ impl PrimitiveCastOp {
             Self::ToFloat => "float",
             Self::ToInt32 => "int32",
             Self::BoolAtInt => "bool_at_int",
+            Self::MemberAtInt => "member_at_int",
             Self::BoolBesideInt => "bool_beside_int",
             Self::ParseFloat => "parse_float",
             Self::FromCharCodes => "from_char_codes",

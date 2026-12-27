@@ -107,6 +107,9 @@ pub enum PrimitiveCastOp {
     /// prints `True` and is an instance of `bool`, where [`Self::ToInt`]
     /// (`int(flag)`) is the number `0` or `1`.
     BoolAtInt,
+    /// Store a member of an `IntEnum` in an `int` slot. The value stays that
+    /// member: it prints and is an instance as one, and computes as its number.
+    MemberAtInt,
     /// A Python `bool` as the operand of `&`, `|` or `^` beside an `int`: the
     /// `bool` where that `int` may hold one, since two `bool`s answer a `bool`,
     /// and its number in a program where none does. Nothing stores it.

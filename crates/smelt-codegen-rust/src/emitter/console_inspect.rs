@@ -900,6 +900,11 @@ impl FunctionEmitter<'_> {
                 "smelt_py_str_repr({reference})",
                 reference = reference.delimited()
             )),
+            // An `int` that may hold a member of an `Enum` has two texts.
+            Type::PyInt if self.context.demand().has(Need::IntMembers) => RustExpr::chain(format!(
+                "SmeltPyRepr::py_repr({reference})",
+                reference = reference.delimited()
+            )),
             Type::PyValue => RustExpr::chain(format!(
                 "SmeltPyRepr::py_repr({reference})",
                 reference = reference.delimited()
