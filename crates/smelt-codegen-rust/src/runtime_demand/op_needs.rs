@@ -603,6 +603,9 @@ impl RuntimeDemand {
             | Rvalue::ListRemove { .. } => {
                 self.add(Need::PyException);
             }
+            Rvalue::RemovalCount { .. } => {
+                self.add(Need::Removals);
+            }
             Rvalue::Base64Transcode { .. } => {
                 self.add(Need::Base64);
             }
@@ -751,6 +754,7 @@ impl RuntimeDemand {
             | Rvalue::ListRange { .. }
             | Rvalue::TupleContains { .. }
             | Rvalue::DictContainsKey { .. }
+            | Rvalue::EnumeratedKeyKept { .. }
             | Rvalue::DictSet { .. }
             | Rvalue::DictRemoveKey { .. }
             | Rvalue::DictGet { .. }

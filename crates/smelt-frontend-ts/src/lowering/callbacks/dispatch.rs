@@ -554,9 +554,7 @@ impl ModuleBuilder<'_> {
         let returned = if let Some(annotation) = declared {
             Some(self.ts_type_to_hir(&annotation.type_annotation)?)
         } else if self.checker_function_returns_tuple(span.start, span.end) {
-            let records_before = self.ctx.krate.erasures.len();
-            let answer = self.checker_function_return_type(span.start, span.end);
-            self.without_type_params(answer, records_before)
+            self.checker_function_return_type(span.start, span.end)
         } else {
             None
         };
