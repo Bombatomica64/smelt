@@ -257,41 +257,6 @@ impl FunctionEmitter<'_> {
         None
     }
 
-    /// The exit join of a loop in a closure body, headed by `header` and
-    /// emitted on the path `active` up to `region_stop`.
-    ///
-    /// A closure loop has no `break` target: each exit, its normal one
-    /// included, is emitted inside the loop up to the region's end. With two
-    /// or more exits that rejoin, each stops at the join with a labelled
-    /// `break` of the loop instead, and the join follows the loop once.
-    pub(in crate::emitter) fn closure_loop_exit_join(
-        &self,
-        header: smelt_mir::BlockId,
-        active: &[smelt_mir::BlockId],
-        region_stop: Option<smelt_mir::BlockId>,
-    ) -> Option<smelt_mir::BlockId> {
-        let mut boundaries = active.to_vec();
-        boundaries.extend(region_stop);
-        let body = self.natural_loop_blocks(header, &boundaries);
-        boundaries.push(header);
-        let exits = self.loop_exits(&body, &boundaries);
-        let shape = LoopShape {
-            body,
-            exits,
-            boundaries,
-            last: None,
-        };
-        // Any exit's chain will do as the base, as long as it is one the
-        // others rejoin: an exit that returns on every path has a chain no
-        // other exit meets.
-        let join = shape.exits.iter().find_map(|base| {
-            self.common_exit_join(*base, &shape)
-                .filter(|(_, _, rejoined)| *rejoined >= 2)
-                .map(|(join, _, _)| join)
-        })?;
-        (!self.region_result_read_after(&[header], join, &shape.boundaries)).then_some(join)
-    }
-
     /// The blocks outside `body` that its edges lead to, minus `boundaries`
     /// (edges the walkers render as jumps), in block order.
     fn loop_exits(
