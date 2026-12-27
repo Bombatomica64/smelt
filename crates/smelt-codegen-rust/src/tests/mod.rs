@@ -292,6 +292,7 @@ fn emitted_function_body<'a>(source: &'a str, signature: &str) -> &'a str {
     rest.get(..end).unwrap_or(rest)
 }
 
+mod absent_type_argument_tests;
 mod accessor_field_tests;
 mod argument_list_tests;
 mod bigint_tests;

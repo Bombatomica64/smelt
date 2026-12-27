@@ -474,6 +474,10 @@ const hits = values.filter((value) => selected.has(value));
 /// Expectation corrected (branch rejoin at the post-dominator): the old text nested the rest of the
 /// body in the `else` of a branch whose arm throws/returns; the same statements now follow the `if`
 /// once. Behaviour is unchanged.
+///
+/// Expectation changed again: a failed `assert` raises `AssertionError`, as
+/// `CPython` does. It threw the text "assertion failed", which a handler saw as
+/// an `Exception` with a message no program wrote.
 #[test]
 fn emits_python_pytest_function_as_rust_test() {
     let source = source_for_py_path(
@@ -488,9 +492,11 @@ def test_truth():
     assert_eq!(
         rust_fn(&source, "smelt_test_body_test_truth"),
         r#"fn smelt_test_body_test_truth() -> Result<(), Box<dyn std::error::Error>> {
+let _smelt_tmp_1: SmeltPyException;
 let _smelt_tmp_0: bool = !(true);
 if _smelt_tmp_0 {
-return Err::<_, Box<dyn std::error::Error>>(std::io::Error::new(std::io::ErrorKind::Other, format!("{}", "assertion failed".to_owned())).into());
+_smelt_tmp_1 = SmeltPyException::new(&["AssertionError", "Exception", "BaseException"], vec![]);
+return Err::<_, Box<dyn std::error::Error>>(_smelt_tmp_1.into_error());
 }
 return Ok(());
 }"#

@@ -71,25 +71,40 @@ impl RepresentationPlan {
     /// 1. Which type parameters are Rust generics. The context they are decided
     ///    in is made from the types and operations of the program alone, so this
     ///    cannot depend on the next answer: there is none yet.
-    /// 2. What the generics need of the erased runtime
-    ///    ([`Self::needs_of_generics`]).
-    /// 3. Everything that depends on whether the program carries it: the live
+    /// 2. Which of them can be `null` or `undefined` themselves, which follows
+    ///    from the types each call gives them ([`AbsencePolicies`]).
+    /// 3. What the generics need of the erased runtime
+    ///    ([`Self::needs_of_generics`]): a `T` that can be absent is asked
+    ///    through it.
+    /// 4. Everything that depends on whether the program carries it: the live
     ///    views, the linked lists, how an argument crosses a call.
     pub(crate) fn decide(mir: &Mir) -> Result<Self, EmitError> {
-        let undecided = EmitContext::new_with(mir, RuntimeDemand::default())?;
+        let mut undecided = EmitContext::new_with(mir, RuntimeDemand::default())?;
         undecided.decide_generics(mir)?;
+        let has_generics = runtime_demand::has_type_parameters(mir);
+        if has_generics {
+            undecided.absences = Rc::new(AbsencePolicies::decide(mir, &undecided)?);
+        }
+        let absences = Rc::clone(&undecided.absences);
         let known = Self::needs_of_generics(mir, &undecided)?;
-        let context = if undecided.demand.union(known) == undecided.demand {
+        let mut context = if undecided.demand.union(known) == undecided.demand {
             undecided
         } else {
-            let mut context = EmitContext::new_with(mir, known)?;
-            context.generics = undecided.generics;
-            context.generic_candidates = undecided.generic_candidates;
-            context.body_analyses = undecided.body_analyses;
-            context
+            let mut carrying = EmitContext::new_with(mir, known)?;
+            carrying.generics = undecided.generics;
+            carrying.generic_candidates = undecided.generic_candidates;
+            carrying.body_analyses = undecided.body_analyses;
+            carrying
         };
         let is_carried = context.demand.has(Need::Unknown);
+        context.absences = Rc::default();
         let plan = Self::settle(mir, context, known)?;
+        if has_generics && !plan.absences.agree_on_the_absent(&absences) {
+            return Err(EmitError::new(
+                "internal: the settled plan gives other type parameters an absent value than the \
+                 decision its runtime was chosen by",
+            ));
+        }
         if !is_carried && plan.settled_needs().has(Need::Unknown) {
             return Err(EmitError::new(
                 "internal: the settled plan needs the erased runtime, which the decisions before \
@@ -114,8 +129,8 @@ impl RepresentationPlan {
             return Ok(known);
         }
         let is_needed = !context.generics.borrow().uses().is_empty()
+            || !context.absences.is_empty()
             || carrier_use::needs_the_carrier(mir, context)?
-            || !AbsencePolicies::decide(mir, context)?.is_empty()
             || Self::shares_containers(mir, context)?;
         Ok(if is_needed {
             known.with_need(Need::Unknown)

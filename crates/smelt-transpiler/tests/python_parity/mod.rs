@@ -5,6 +5,7 @@
 //! into each other without a conflict; two modules do not.
 
 mod argument_types;
+mod assertion_errors;
 mod bool_in_an_int;
 mod bounds;
 mod changed_lists;

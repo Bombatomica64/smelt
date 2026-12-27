@@ -9,6 +9,7 @@ mod absent_class_parameters;
 mod absent_instances;
 mod absent_members;
 mod absent_object_parameters;
+mod absent_type_arguments;
 mod absent_type_parameters;
 mod absent_values;
 mod adapted_functions;
