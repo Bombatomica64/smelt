@@ -1257,10 +1257,11 @@ impl ModuleBuilder<'_> {
         Some(facts)
     }
 
-    /// The class that a test for one class proves of a union's value: one below
-    /// the only member that can hold it (`Square` of a `Shape | int`).
-    fn class_below_member(&mut self, union: TypeId, passing: &[TypeId], failing: &[TypeId], targets: &[PyInstanceTarget]) -> Option<TypeId> {
-        if !passing.is_empty() || !matches!(self.ctx.krate.types.get(union), Some(Type::Union(_))) {
+    /// The class that a test for one class proves of a union's or an optional's
+    /// value: one below the only member that can hold it (`Square` of a
+    /// `Shape | int`, or of a `Shape | None`).
+    fn class_below_member(&mut self, held: TypeId, passing: &[TypeId], failing: &[TypeId], targets: &[PyInstanceTarget]) -> Option<TypeId> {
+        if !passing.is_empty() || !matches!(self.ctx.krate.types.get(held), Some(Type::Union(_) | Type::Optional(..))) {
             return None;
         }
         let above = self.members_above(failing, targets);
