@@ -37,3 +37,10 @@ fn classes_of_one_name_told_apart() -> TestResult {
 fn a_base_under_another_name() -> TestResult {
     verified_modules("a_base_under_another_name")
 }
+
+/// Behaviour, against `CPython`: a class named as a builtin exception is another
+/// class than the builtin one, for `except`, `isinstance` and `type`.
+#[test]
+fn a_class_named_as_a_builtin_error() -> TestResult {
+    verified_modules("a_class_named_as_a_builtin_error")
+}

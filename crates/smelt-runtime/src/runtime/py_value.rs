@@ -967,7 +967,7 @@ impl SmeltPyObject for SmeltPyException {
     fn class_names(&self) -> &'static [&'static str] { self.instance.as_ref().map_or(self.classes, |instance| instance.py_classes()) }
     fn object_repr(&self) -> String { self.py_repr() }
     fn object_str(&self) -> String { self.to_string() }
-    fn identity(&self) -> Option<usize> { Some(self.instance.as_ref().map_or_else(|| ::std::rc::Rc::as_ptr(&self.args).cast::<()>().addr(), |instance| ::std::rc::Rc::as_ptr(&instance.smelt_any()).cast::<()>().addr())) }
+    fn identity(&self) -> Option<usize> { Some(self.object_id()) }
     fn object_eq(&self, other: &dyn SmeltPyObject) -> bool { self.identity() == other.identity() }
 }
 impl SmeltPyTyped for SmeltPyException {

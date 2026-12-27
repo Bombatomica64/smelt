@@ -89,3 +89,27 @@ fn a_tested_optional_is_present() -> TestResult {
 fn an_exception_keeps_its_class_until_it_is_caught() -> TestResult {
     verify_python_parity("caught_classes")
 }
+
+/// Behaviour, against `CPython`: a caught exception, a parameter, a list item
+/// and an `Any` asked whether they are of an exception class below their static
+/// type, of the program and builtin, alone and in a tuple, with `isinstance`
+/// and in a `match`; what the test proves of the value in the branch.
+#[test]
+fn isinstance_of_exceptions() -> TestResult {
+    verify_python_parity("isinstance_of_exceptions")
+}
+
+/// Behaviour, against `CPython`: an instance of an exception class of the
+/// program passed, returned, stored and listed where an `Exception` goes keeps
+/// its class.
+#[test]
+fn exceptions_at_a_base() -> TestResult {
+    verify_python_parity("exceptions_at_a_base")
+}
+
+/// Behaviour, against `CPython`: a value held at a base, in an optional and in
+/// a union asked whether it is of a class below, and read as that class.
+#[test]
+fn isinstance_below_the_static_type() -> TestResult {
+    verify_python_parity("isinstance_below_the_static_type")
+}

@@ -151,3 +151,17 @@ fn a_type_of_the_other_language_keeps_its_name() {
         "class Order_1_: ...\nclass Line: ...\n"
     );
 }
+
+/// A builtin exception keeps its name, which the runtime raises it by.
+#[test]
+fn a_builtin_exception_keeps_its_name() {
+    let shop = "class TimeoutError(Exception): ...\ndef f(e: TimeoutError): ...\n";
+    let main = "import shop\nx = shop.TimeoutError\ny = TimeoutError\n";
+    assert_eq!(
+        texts(&[("shop", shop), ("main", main)]),
+        [
+            "class TimeoutError_1(Exception): ...\ndef f(e: TimeoutError_1): ...\n",
+            "import shop\nx = shop.TimeoutError_1\ny = TimeoutError\n",
+        ]
+    );
+}

@@ -63,17 +63,21 @@ fn declared_class_names(source: &str) -> Vec<String> {
 /// The new names of the classes of `modules`, module by module. The last module
 /// that declares a class keeps its name, the ones before it get a number; the
 /// name so made is one that no module has in its text. A name in `taken` is a
-/// type's of another language, which keeps it.
+/// type's of another language, which keeps it, as a builtin exception does: what
+/// the runtime raises has that name.
 fn renames_of(modules: &[ProgramModule<'_>], taken: &HashSet<String>) -> Vec<ClassRenames> {
     let declared = modules
         .iter()
         .map(|module| declared_class_names(module.source))
         .collect::<Vec<_>>();
+    let is_taken = |name: &str| {
+        taken.contains(name) || smelt_stdlib::py_exceptions::builtin_exception_chain(name).is_some()
+    };
     let mut totals = HashMap::<&str, usize>::new();
     for name in declared.iter().flatten() {
         let total = totals
             .entry(name)
-            .or_insert_with(|| usize::from(taken.contains(name)));
+            .or_insert_with(|| usize::from(is_taken(name)));
         *total = total.saturating_add(1);
     }
     let mut seen = HashMap::<&str, usize>::new();
@@ -90,7 +94,7 @@ fn renames_of(modules: &[ProgramModule<'_>], taken: &HashSet<String>) -> Vec<Cla
             let mut given = name.clone();
             if *ordinal < total {
                 given = format!("{name}_{ordinal}");
-                while taken.contains(&given)
+                while is_taken(&given)
                     || modules.iter().any(|module| module.source.contains(&given))
                 {
                     given.push('_');

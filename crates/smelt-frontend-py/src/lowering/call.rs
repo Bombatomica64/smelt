@@ -1543,6 +1543,7 @@ impl ModuleBuilder<'_> {
         for ((arg, expected), declared) in args.iter_mut().zip(&expected_types).zip(signature.params) {
             *arg = self.held_for(*arg, *expected, body);
             *arg = self.tested_read_for(*arg, *expected, body);
+            *arg = self.at_exception_slot(*arg, *expected, body);
             let supplied = Self::expr_ty(body, *arg);
             // An argument to a TypeScript function crosses into TypeScript's
             // view of its text (`smelt_hir::language_view`).

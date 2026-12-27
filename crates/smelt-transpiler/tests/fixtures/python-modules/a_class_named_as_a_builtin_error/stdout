@@ -1,0 +1,5 @@
+shop 3 TimeoutError TimeoutError('after 3')
+shop 2 builtin slow
+False True False
+TimeoutError TimeoutError('after 5')
+True False True

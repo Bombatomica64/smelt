@@ -898,6 +898,12 @@ pub(crate) fn python_typed_class_impl_text(
             ));
         }
     }
+    if exception_base(class).is_some() {
+        downward.push_str(&format!(
+            ".or_else(|| value.stored_as::<SmeltPyException>()?.instance_if({}))",
+            emitter.py_exception_downcast(class.name)?
+        ));
+    }
     let default_repr = format!("|_| \"<__main__.{source_name} object>\".to_owned()");
     let has_repr = super::py_text_protocol::class_has_python_repr(mir, context, class.name);
     let str_method = class.protocols.iter().find_map(|protocol| match protocol {
@@ -928,10 +934,7 @@ pub(crate) fn python_typed_class_impl_text(
     } else {
         "|_| None"
     };
-    let mut fields = format!(
-        ", classes: {}",
-        emitter.py_class_names_literal(&class_and_bases(mir, class))?
-    );
+    let mut fields = format!(", classes: {}", class_names_text(&emitter, mir, class)?);
     let typed_operators = if context.demand().has(Need::PyValueOps) {
         fields.push_str(&format!(", add: {}", class_add_text(mir, context, class)?));
         let operators = super::python_operators::ClassOperators::of(mir, context, class)?;
@@ -953,7 +956,7 @@ pub(crate) fn python_typed_class_impl_text(
     let class_names = if context.is_polymorphic_class(class.name) {
         "SmeltPyTyped::class_names(&self.clone().into_py_value())".to_owned()
     } else {
-        emitter.py_class_names_literal(&class_and_bases(mir, class))?
+        class_names_text(&emitter, mir, class)?
     };
     if context.demand().has(Need::PyIntEnum) {
         let number = crate::int_enums::number_text(mir, context, class, "smelt_value").map_or_else(
@@ -1073,6 +1076,40 @@ fn class_and_bases(mir: &Mir, class: &smelt_mir::MirClass) -> Vec<Symbol> {
         }
     }
     names
+}
+
+/// The names of `class` and every class above it, the builtin ones of an
+/// exception among them.
+fn class_names_text(
+    emitter: &FunctionEmitter<'_>,
+    mir: &Mir,
+    class: &smelt_mir::MirClass,
+) -> Result<String, EmitError> {
+    let own = emitter.py_class_names_literal(&class_and_bases(mir, class))?;
+    let chain = exception_base(class)
+        .and_then(|builtin| mir.symbols.get(builtin))
+        .and_then(smelt_stdlib::py_exceptions::builtin_exception_chain)
+        .unwrap_or_default();
+    let names = chain.iter().map(|name| format!(", {name:?}"));
+    Ok(format!(
+        "{}{}]",
+        own.trim_end_matches(']'),
+        names.collect::<String>()
+    ))
+}
+
+/// The builtin class above `class`, an exception of the program.
+fn exception_base(class: &smelt_mir::MirClass) -> Option<Symbol> {
+    class.protocols.iter().find_map(|protocol| match protocol {
+        MirClassProtocol::PyException { builtin_base, .. } => Some(*builtin_base),
+        MirClassProtocol::Add { .. }
+        | MirClassProtocol::Str { .. }
+        | MirClassProtocol::Repr { .. }
+        | MirClassProtocol::Eq { .. }
+        | MirClassProtocol::Hash { .. }
+        | MirClassProtocol::ObjectRepr { .. }
+        | MirClassProtocol::PyEnum { .. } => None,
+    })
 }
 
 /// A class's own `__add__` for an operand of no static type: `None` for an

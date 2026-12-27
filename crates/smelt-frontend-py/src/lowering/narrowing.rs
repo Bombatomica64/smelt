@@ -791,6 +791,23 @@ impl ModuleBuilder<'_> {
                 decided => Ok(inner.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(matches!(decided, InstanceTest::Always))), ty: bool_ty, span })),
             });
         }
+        if let Some(&Type::Optional(present, _)) = self.ctx.krate.types.get(value_ty) {
+            // `None` is an instance of none of them.
+            let block = body.push_block(span);
+            let local = self.bind_temporary(value, span, body, block);
+            let none_ty = self.intern_type(Type::UNDEFINED);
+            let none = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span });
+            let held = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: value_ty, span });
+            let is_present = body.push_expr(HirExpr { kind: ExprKind::BinOp { op: BinOp::NotEq, lhs: held, rhs: none }, ty: bool_ty, span });
+            let read = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: value_ty, span });
+            let payload = body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: read }, ty: present, span });
+            let answer = match self.instance_test(payload, targets, span, body)? {
+                InstanceTest::Dynamic(test) => self.short_circuit(BinOp::And, is_present, test, span, body),
+                InstanceTest::Always => is_present,
+                InstanceTest::Never => body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(false)), ty: bool_ty, span }),
+            };
+            return Self::block_result(Some(block), answer, body);
+        }
         let classes: Vec<Symbol> = targets
             .iter()
             .filter_map(|target| match self.instance_answer(value_ty, &[*target]) {
@@ -798,6 +815,12 @@ impl ModuleBuilder<'_> {
                 InstanceAnswer::Always | InstanceAnswer::Never => None,
             })
             .collect();
+        if self.is_any_exception(value_ty) {
+            // An error the runtime raised without a class is an `Exception`.
+            let catches_unclassified = classes.iter().any(|class| self.ctx.krate.symbols.get(*class) == Some("Exception"));
+            let kind = ExprKind::PyExceptionCaughtBy { exception: value, classes, catches_unclassified };
+            return Ok(body.push_expr(HirExpr { kind, ty: bool_ty, span }));
+        }
         if let [class] = classes.as_slice() {
             return Ok(body.push_expr(HirExpr { kind: ExprKind::InstanceOf { value, class: *class, rebound: false }, ty: bool_ty, span }));
         }
@@ -833,6 +856,11 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::unsupported(span, "isinstance() needs a type name or a tuple of them"));
         };
         let spelled = name.id.as_str();
+        if self.is_builtin_exception(spelled)
+            && let Some(class) = self.exception_class_chain(spelled).and_then(|chain| chain.into_iter().next())
+        {
+            return Ok(vec![PyInstanceTarget::Class(self.intern_name(&class))]);
+        }
         let builtin_target = match spelled {
             "int" => Some(PyInstanceTarget::Int),
             "float" => Some(PyInstanceTarget::Float),
@@ -886,6 +914,7 @@ impl ModuleBuilder<'_> {
         let mut answer = InstanceAnswer::Never;
         for target in targets {
             let one = match (self.ctx.krate.types.get(member), *target) {
+                (Some(&Type::Class { name, .. }), PyInstanceTarget::Class(class)) if let Some(answer) = self.exception_answer(name, class) => answer,
                 (Some(Type::PyInt | Type::Bool), PyInstanceTarget::Int)
                 | (Some(Type::Float), PyInstanceTarget::Float)
                 | (Some(Type::PyStr), PyInstanceTarget::Str)
@@ -916,6 +945,48 @@ impl ModuleBuilder<'_> {
             }
         }
         answer
+    }
+
+    /// Whether a value of the exception type `held` is an instance of the
+    /// exception class `class`. `None` where the program's class hierarchy
+    /// decides: for two classes of the program, and for any other class.
+    fn exception_answer(&self, held: Symbol, class: Symbol) -> Option<InstanceAnswer> {
+        let tested = self.ctx.krate.symbols.get(class)?;
+        let held = self.ctx.krate.symbols.get(held)?;
+        let is_builtin = self.is_builtin_exception(tested);
+        if held == smelt_stdlib::PY_EXCEPTION_CLASS_NAME {
+            // Every exception has this one type, whatever class it is of.
+            let is_exception = is_builtin || self.exception_classes.contains_key(tested);
+            return Some(match tested {
+                "BaseException" if is_builtin => InstanceAnswer::Always,
+                _ if is_exception => InstanceAnswer::Subclass(class),
+                _ => InstanceAnswer::Never,
+            });
+        }
+        let chain = self.exception_classes.get(held).filter(|_| is_builtin)?;
+        Some(if chain.iter().any(|above| above == tested) { InstanceAnswer::Always } else { InstanceAnswer::Never })
+    }
+
+    /// Whether `name` denotes a builtin exception class here.
+    fn is_builtin_exception(&self, name: &str) -> bool {
+        !self.exception_classes.contains_key(name)
+            && !self.module_class_bases.iter().any(|(class, _)| class == name)
+            && self.exception_class_chain(name).is_some()
+    }
+
+    /// Whether `ty` is the type of an exception of any class.
+    fn is_any_exception(&self, ty: TypeId) -> bool {
+        matches!(self.ctx.krate.types.get(ty), Some(&Type::Class { name, .. }) if self.ctx.krate.symbols.get(name) == Some(smelt_stdlib::PY_EXCEPTION_CLASS_NAME))
+    }
+
+    /// `value` read as the class `target` that a test found it to be of.
+    fn read_as_class(&self, value: smelt_hir::ExprId, target: TypeId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+        let kind = match self.ctx.krate.types.get(target) {
+            // The exception holds the instance.
+            Some(&Type::Class { name: class, .. }) if self.is_any_exception(Self::expr_ty(body, value)) => ExprKind::PyExceptionInstance { exception: value, class },
+            _ => ExprKind::UnknownCast { value, target },
+        };
+        body.push_expr(HirExpr { kind, ty: target, span })
     }
 
     /// Whether class `sub` is `sup` or inherits from it, through any of its
@@ -1152,7 +1223,8 @@ impl ModuleBuilder<'_> {
             let InstanceAnswer::Subclass(class) = self.instance_answer(base_ty, &targets) else {
                 return None;
             };
-            if targets.len() != 1 {
+            // A builtin exception has the one type every exception has.
+            if targets.len() != 1 || self.ctx.krate.symbols.get(class).is_some_and(|name| self.is_builtin_exception(name)) {
                 return None;
             }
             let narrowed = self.leaf_type(base_ty, class, self.span(call.range()));
@@ -1172,13 +1244,37 @@ impl ModuleBuilder<'_> {
         let (passing, failing): (Vec<TypeId>, Vec<TypeId>) =
             members.into_iter().partition(|&member| self.instance_answer(member, &targets) == InstanceAnswer::Always);
         let mut facts = NarrowingFacts::default();
-        if let Some(ty) = self.narrowed_member_type(base_ty, &passing) {
+        if let Some(ty) = self.class_below_member(base_ty, &passing, &failing, &targets) {
+            facts.then_facts.push((NarrowKey::Local(local), Fact::sure(ty)));
+        } else if let Some(ty) = self.narrowed_member_type(base_ty, &passing) {
             facts.then_facts.push((NarrowKey::Local(local), Fact::sure(ty)));
         }
         if let Some(ty) = self.narrowed_member_type(base_ty, &failing) {
             facts.else_facts.push((NarrowKey::Local(local), Fact::sure(ty)));
         }
         Some(facts)
+    }
+
+    /// The class that a test for one class proves of a union's value: one below
+    /// the only member that can hold it (`Square` of a `Shape | int`).
+    fn class_below_member(&mut self, union: TypeId, passing: &[TypeId], failing: &[TypeId], targets: &[PyInstanceTarget]) -> Option<TypeId> {
+        if !passing.is_empty() || !matches!(self.ctx.krate.types.get(union), Some(Type::Union(_))) {
+            return None;
+        }
+        let above = self.members_above(failing, targets);
+        let ([PyInstanceTarget::Class(class)], [member]) = (targets, above.as_slice()) else {
+            return None;
+        };
+        if self.ctx.krate.symbols.get(*class).is_some_and(|name| self.is_builtin_exception(name)) {
+            return Some(*member);
+        }
+        Some(self.leaf_type(*member, *class, Span::new(self.file_id, 0, 0)))
+    }
+
+    /// Those of `members` whose value may be an instance of a class in
+    /// `targets` below theirs.
+    fn members_above(&self, members: &[TypeId], targets: &[PyInstanceTarget]) -> Vec<TypeId> {
+        members.iter().copied().filter(|&member| matches!(self.instance_answer(member, targets), InstanceAnswer::Subclass(_))).collect()
     }
 
     /// Whether only running tells what class a value of type `ty` is of: a type
@@ -1199,6 +1295,7 @@ impl ModuleBuilder<'_> {
             PyInstanceTarget::Float => Type::Float,
             PyInstanceTarget::Str => Type::PyStr,
             PyInstanceTarget::Bool => Type::Bool,
+            PyInstanceTarget::Class(class) if self.ctx.krate.symbols.get(class).is_some_and(|name| self.is_builtin_exception(name)) => return Some(self.py_exception_type()),
             PyInstanceTarget::Class(class) => {
                 let generic = self.ctx.krate.items.iter().any(
                     |item| matches!(item, Item::Class(found) if found.name == class && !found.type_params.is_empty()),
@@ -1341,7 +1438,13 @@ impl ModuleBuilder<'_> {
         if base_ty == narrowed {
             return read;
         }
-        body.push_expr(HirExpr { kind: ExprKind::UnknownCast { value: read, target: narrowed }, ty: narrowed, span })
+        // A class below a member of the union is read through that member.
+        let through = match (self.ctx.krate.types.get(base_ty), self.ctx.krate.types.get(narrowed)) {
+            (Some(Type::Union(members)), Some(&Type::Class { name, .. })) if !members.contains(&narrowed) => self.members_above(members, &[PyInstanceTarget::Class(name)]).first().copied(),
+            _ => None,
+        };
+        let member = through.map_or(read, |member| body.push_expr(HirExpr { kind: ExprKind::UnknownCast { value: read, target: member }, ty: member, span }));
+        self.read_as_class(member, narrowed, span, body)
     }
 
     /// A read of `receiver.field` whose field an enclosing `is None` test
