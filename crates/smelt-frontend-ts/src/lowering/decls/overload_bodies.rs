@@ -66,6 +66,15 @@ use smelt_hir::{
     TypeParamDef, static_calls,
 };
 
+/// Whose body is being lowered.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::lowering) enum LoweredBody {
+    /// The body of the declaration, at its own type parameters.
+    Declaration,
+    /// The body of an instance, at the types it was requested with.
+    Instance,
+}
+
 /// How to lower a requested instance (`smelt_hir::instances`).
 #[derive(Clone)]
 pub(in crate::lowering) struct RequestedBody {
@@ -252,9 +261,9 @@ impl ModuleBuilder<'_> {
         let mut params = signature.params.clone();
         if signature.keeps_arity {
             let declared = self.ctx.krate.instances.signature_of(item)?.params.clone();
-            for (index, (slot, declared)) in params.iter_mut().zip(declared).enumerate() {
+            for (index, (slot, written)) in params.iter_mut().zip(declared).enumerate() {
                 let types = &mut self.ctx.krate.types;
-                if let Some(Type::Optional(_, absence)) = types.get(declared).cloned()
+                if let Some(Type::Optional(_, absence)) = types.get(written).cloned()
                     && !signature.given.contains(&index)
                 {
                     *slot = smelt_hir::type_normalize::optional_with(types, *slot, absence);
@@ -346,8 +355,8 @@ impl ModuleBuilder<'_> {
         self.note_tried_records(items);
         let mut signature = signature?;
         // Called at its own type parameters, it is the declaration.
-        let is_declaration = signature.bindings.iter().all(|(name, bound)| {
-            matches!(self.ctx.krate.types.get(*bound), Some(Type::TypeParam { name: own }) if own == name)
+        let is_declaration = signature.bindings.iter().all(|(param, bound)| {
+            matches!(self.ctx.krate.types.get(*bound), Some(Type::TypeParam { name }) if name == param)
         });
         if is_declaration {
             return None;
@@ -361,7 +370,7 @@ impl ModuleBuilder<'_> {
     /// `attempt(work)` in `defer<R>(work: () => Promise<R>)` calls `attempt` at
     /// `Promise<R>`, whose body is generic over `R`.
     fn open_type_params(
-        &mut self,
+        &self,
         signature: &OverloadSignature,
         call: oxc::span::Span,
     ) -> Vec<TypeParamDef> {
@@ -377,8 +386,7 @@ impl ModuleBuilder<'_> {
         let mut open: Vec<TypeParamDef> = Vec::new();
         while let Some(ty) = pending.pop() {
             match self.ctx.krate.types.get(ty) {
-                Some(Type::TypeParam { name }) if open.iter().all(|found| found.name != *name) => {
-                    let name = *name;
+                Some(&Type::TypeParam { name }) if open.iter().all(|found| found.name != name) => {
                     let constraint = self.types.param_constraint(name);
                     pending.extend(constraint);
                     open.push(TypeParamDef {
@@ -629,7 +637,7 @@ impl ModuleBuilder<'_> {
             };
             let known = self.ctx.krate.instances.find(&key).is_some();
             let count = self.ctx.krate.instances.requests_of(item);
-            let wanted = self.ctx.krate.request_instance(key, id);
+            let instance = self.ctx.krate.request_instance(key, id);
             let name = self
                 .items
                 .iter()
@@ -642,9 +650,9 @@ impl ModuleBuilder<'_> {
                     signature,
                     kept: None,
                 };
-                self.waiting_instances.insert(wanted, body);
+                self.waiting_instances.insert(instance, body);
             }
-            requested.push(wanted);
+            requested.push(instance);
         }
         requested
     }
@@ -738,9 +746,9 @@ impl ModuleBuilder<'_> {
         self.push_instance_scope(function, signature);
         self.kept_return = body.kept;
         let outer = self.instance_wants.replace(Vec::new());
-        self.lowers_instance = true;
+        self.lowered = LoweredBody::Instance;
         let lowered = self.lower_function_declaration(function, name, Some(signature));
-        self.lowers_instance = false;
+        self.lowered = LoweredBody::Declaration;
         let mut wants = std::mem::replace(&mut self.instance_wants, outer).unwrap_or_default();
         self.kept_return = None;
         self.pop_type_parameter_scope();
@@ -1144,9 +1152,13 @@ impl ModuleBuilder<'_> {
         }
         let types = &self.ctx.krate.types;
         match (types.get(slot), types.get(held)) {
-            (_, Some(Type::None(_))) | (None, _) | (_, None) => false,
-            (_, Some(Type::Optional(held, _))) => self.puts_another_type_in_a_param(slot, *held),
-            (Some(Type::Optional(slot, _)), _) => self.puts_another_type_in_a_param(*slot, held),
+            (_, Some(Type::None(_)) | None) | (None, _) => false,
+            (_, Some(Type::Optional(present, _))) => {
+                self.puts_another_type_in_a_param(slot, *present)
+            }
+            (Some(Type::Optional(present, _)), _) => {
+                self.puts_another_type_in_a_param(*present, held)
+            }
             (_, Some(Type::Union(arms))) => arms
                 .iter()
                 .any(|arm| self.puts_another_type_in_a_param(slot, *arm)),
@@ -1160,7 +1172,7 @@ impl ModuleBuilder<'_> {
                     && place
                         .children()
                         .zip(value.children())
-                        .any(|(slot, held)| self.puts_another_type_in_a_param(slot, held))
+                        .any(|(part, given)| self.puts_another_type_in_a_param(part, given))
             }
         }
     }

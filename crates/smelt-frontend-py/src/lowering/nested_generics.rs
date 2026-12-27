@@ -116,7 +116,7 @@ fn rename_own_param(function: &mut StmtFunctionDef, name: &str, around: &[ruff_p
         own_param_names(function).chain(around.iter().map(|param| param.name().as_str())).any(|taken| taken == free)
             || FreeNames::of(&function.parameters, &function.body).into_iter().any(|read| read == free)
     };
-    let Some(free) = (2_u32..).map(|number| format!("{name}{number}")).find(|free| !is_taken(free)) else {
+    let Some(free) = (2..=u32::MAX).map(|number| format!("{name}{number}")).find(|free| !is_taken(free)) else {
         return;
     };
     let renamed = RenamedParam { name, free };

@@ -68,7 +68,7 @@ pub(crate) struct MintedItems {
     /// scope (`return same` in `function stepFor<S>(): (x: S) => S`): each has
     /// an accessor `__smelt_fn_at_<key>` that keeps one value per type the
     /// parameter is given, so two reads at one type are `===`.
-    pub(crate) function_item_generic_accessors: RefCell<std::collections::BTreeMap<usize, ()>>,
+    pub(crate) function_item_generic_accessors: RefCell<std::collections::BTreeSet<usize>>,
     /// One generated conversion function per class type recovered from an
     /// erased value: `__smelt_from_unknown_record_<ordinal>(SmeltUnknown) -> T`.
     ///
@@ -189,7 +189,7 @@ impl MintedItems {
                 .collect(),
             function_item_generic_accessors: function_item_generic_accessors
                 .borrow()
-                .keys()
+                .iter()
                 .copied()
                 .collect(),
             record_conversion_helpers: record_conversion_helpers.borrow().keys().cloned().collect(),
@@ -232,10 +232,11 @@ impl MintedItems {
             function_item_typed_accessors,
             &mark.function_item_typed_accessors,
         );
-        retain_keys(
-            function_item_generic_accessors,
-            &mark.function_item_generic_accessors,
-        );
+        function_item_generic_accessors.borrow_mut().retain(|key| {
+            mark.function_item_generic_accessors
+                .binary_search(key)
+                .is_ok()
+        });
         retain_keys(record_conversion_helpers, &mark.record_conversion_helpers);
         retain_keys(record_adapter_helpers, &mark.record_adapter_helpers);
         retain_keys(value_erasure_helpers, &mark.value_erasure_helpers);
@@ -355,7 +356,7 @@ impl EmitContext {
                 self.minted
                     .function_item_generic_accessors
                     .borrow()
-                    .keys()
+                    .iter()
                     .copied(),
             );
         }
@@ -455,7 +456,7 @@ impl EmitContext {
         // One value per item and type it is read at, where that type names a
         // type parameter of the reader: which types those are is only known
         // where the reader is instantiated.
-        for key in self.minted.function_item_generic_accessors.borrow().keys() {
+        for key in self.minted.function_item_generic_accessors.borrow().iter() {
             let link = if links_identity {
                 format!(
                     " smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_{key}());"

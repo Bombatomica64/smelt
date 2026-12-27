@@ -231,9 +231,12 @@ impl Crate {
             }
             items
                 .iter()
-                .filter_map(|item| match item {
-                    Item::Interface(interface) => Some(interface),
-                    _ => None,
+                .filter_map(|item| {
+                    if let Item::Interface(interface) = item {
+                        Some(interface)
+                    } else {
+                        None
+                    }
                 })
                 .chain(shapes)
                 .find(|interface| interface.name == name)

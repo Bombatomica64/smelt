@@ -703,15 +703,15 @@ impl ModuleBuilder<'_> {
                         );
                         fixed_by_tuple = Some(params.len() + required.unwrap_or(elements.len()));
                         let name = binding.name.as_str();
-                        let span = this.span(binding.span.start, binding.span.end);
+                        let written_at = this.span(binding.span.start, binding.span.end);
                         let bound = this.bind_tuple_rest_params(
-                            name, tuple_ty, &elements, required, span, &mut body,
+                            name, tuple_ty, &elements, required, written_at, &mut body,
                         );
                         params.extend(bound.into_iter().map(|param| Param {
                             name: param.name,
                             local: param.local,
                             ty: param.ty,
-                            span,
+                            span: written_at,
                         }));
                         param_names.insert(name.to_owned());
                         return Ok(());

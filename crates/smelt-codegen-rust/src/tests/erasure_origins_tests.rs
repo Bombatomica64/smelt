@@ -174,7 +174,10 @@ fn a_type_parameter_a_call_leaves_open_is_lost_at_the_call() {
         assert_eq!((found.stage, found.reason.as_str()), lost_as, "{found:#?}");
         let span = found.span.expect("a place in the source");
         assert_eq!(
-            program.text.get(span.start as usize..span.end as usize),
+            program.text.get(
+                usize::try_from(span.start).expect("a place in the text")
+                    ..usize::try_from(span.end).expect("a place in the text")
+            ),
             Some("none()"),
             "{found:#?}"
         );

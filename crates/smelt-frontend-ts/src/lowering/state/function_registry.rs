@@ -31,7 +31,7 @@ use crate::context::ItemPredicate;
 use crate::lowering::{AssertionNarrowing, RestParam};
 
 /// What a name narrows by.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, Copy)]
 pub(in crate::lowering) struct SavedNarrowings {
     /// As a `value is T` predicate declared here, or imported with a concrete
     /// target.
@@ -203,15 +203,21 @@ impl FunctionRegistry {
 
     /// Put back what [`Self::take_narrowings`] took for `name`.
     pub(in crate::lowering) fn restore_narrowings(&mut self, name: &str, saved: SavedNarrowings) {
-        drop(self.take_narrowings(name));
+        let SavedNarrowings {
+            predicate,
+            assertion,
+            imported,
+            is_array_test,
+        } = saved;
+        let _ = self.take_narrowings(name);
         let key = || name.to_owned();
         self.predicates
-            .extend(saved.predicate.map(|found| (key(), found)));
+            .extend(predicate.map(|found| (key(), found)));
         self.assertions
-            .extend(saved.assertion.map(|found| (key(), found)));
+            .extend(assertion.map(|found| (key(), found)));
         self.imported_predicates
-            .extend(saved.imported.map(|found| (key(), found)));
-        self.array_tests.extend(saved.is_array_test.then(key));
+            .extend(imported.map(|found| (key(), found)));
+        self.array_tests.extend(is_array_test.then(key));
     }
 
     /// Record what `item`, a predicate or assertion another module declares,

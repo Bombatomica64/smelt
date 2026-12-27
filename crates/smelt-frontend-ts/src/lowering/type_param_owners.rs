@@ -123,7 +123,7 @@ impl<'a> Visit<'a> for OwnerCollector {
         for param in &it.params {
             let name = param.name.name.as_str();
             let written = (!is_the_class_list && self.class_params.contains(name)).then(|| {
-                let free = (2_u32..)
+                let free = (2..=u32::MAX)
                     .map(|number| format!("{name}{number}"))
                     .find(|free| !taken.contains(free) && !self.class_params.contains(free));
                 free.unwrap_or_else(|| name.to_owned())

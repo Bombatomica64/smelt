@@ -16,19 +16,17 @@ fn signatures(program: &str) -> BTreeSet<String> {
         .lines()
         .filter_map(|line| line.trim().strip_prefix("pub(crate) fn "))
         .filter_map(|line| {
-            let name = line
-                .find(['<', '('])
-                .and_then(|end| line.split_at_checked(end));
-            let (name, rest) = name?;
-            let rest = rest.trim_end_matches([' ', '{']).replace(BOUNDS, "");
-            let mut parts = rest.split("SmeltUnion");
+            let end = line.find(['<', '('])?;
+            let (name, written) = line.split_at_checked(end)?;
+            let signature = written.trim_end_matches([' ', '{']).replace(BOUNDS, "");
+            let mut parts = signature.split("SmeltUnion");
             let first = parts.next()?.to_owned();
             let unnumbered = parts.fold(first, |text, part| {
-                let part = part.trim_start_matches(|digit: char| digit.is_ascii_digit());
-                format!("{text}SmeltUnion{part}")
+                let after = part.trim_start_matches(|digit: char| digit.is_ascii_digit());
+                format!("{text}SmeltUnion{after}")
             });
-            let name = name.trim_end_matches(|end: char| end.is_ascii_digit() || end == '_');
-            Some(format!("{name}{unnumbered}"))
+            let plain = name.trim_end_matches(|last: char| last.is_ascii_digit() || last == '_');
+            Some(format!("{plain}{unnumbered}"))
         })
         .collect()
 }

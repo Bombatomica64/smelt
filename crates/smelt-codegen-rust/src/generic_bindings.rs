@@ -207,9 +207,12 @@ impl CalleeTypeParamBindings {
 
     /// The type of each parameter that has one.
     pub(crate) fn concrete(&self) -> impl Iterator<Item = TypeId> + '_ {
-        self.bindings.values().filter_map(|binding| match binding {
-            TypeParamBinding::Concrete(ty) => Some(*ty),
-            _ => None,
+        self.bindings.values().filter_map(|binding| {
+            if let TypeParamBinding::Concrete(ty) = binding {
+                Some(*ty)
+            } else {
+                None
+            }
         })
     }
 

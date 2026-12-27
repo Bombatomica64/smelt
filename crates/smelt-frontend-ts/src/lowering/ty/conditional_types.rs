@@ -76,8 +76,10 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             let ty = self.types.param_type(&name);
-            if let Some(Type::TypeParam { name }) = ty.and_then(|ty| self.ctx.krate.types.get(ty)) {
-                self.types.set_promised_param(*name);
+            if let Some(Type::TypeParam { name: param }) =
+                ty.and_then(|ty| self.ctx.krate.types.get(ty))
+            {
+                self.types.set_promised_param(*param);
             }
         }
     }
@@ -184,9 +186,8 @@ impl ModuleBuilder<'_> {
                 _ => self.is_or_is_apart(&ty, false, None),
             },
             TSType::TSTypeReference(reference) => {
-                let argument = match reference.type_arguments.as_ref()?.params.as_slice() {
-                    [argument] => argument,
-                    _ => return None,
+                let [argument] = reference.type_arguments.as_ref()?.params.as_slice() else {
+                    return None;
                 };
                 if !self.is_promise_type(target) {
                     return None;

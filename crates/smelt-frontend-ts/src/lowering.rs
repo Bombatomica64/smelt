@@ -1699,8 +1699,8 @@ struct ModuleBuilder<'ctx> {
     /// The instances that the function being lowered calls and that are not
     /// settled; `None` where nothing lowers it again once they are.
     instance_wants: Option<decls::overload_bodies::Wanted>,
-    /// Whether the body of an instance is being lowered.
-    lowers_instance: bool,
+    /// Whose body is being lowered.
+    lowered: decls::overload_bodies::LoweredBody,
     /// The items a function expression was lifted to: each belongs to the body
     /// it is written in, and goes with it.
     lifted_functions: HashSet<smelt_hir::ItemId>,

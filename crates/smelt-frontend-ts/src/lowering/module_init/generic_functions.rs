@@ -154,8 +154,8 @@ impl ModuleBuilder<'_> {
             if !is_due {
                 continue;
             }
-            if let Some(entry) = queue.generics.functions.get_mut(index) {
-                entry.state = State::Started(None);
+            if let Some(started) = queue.generics.functions.get_mut(index) {
+                started.state = State::Started(None);
             }
             self.lower_generics_before(own, queue, module_items);
             let anchor = self.span(statement.span().start, statement.span().end);
@@ -163,8 +163,8 @@ impl ModuleBuilder<'_> {
                 this.settled_function(function, queue.generics.program)
             });
             self.note_lowered_function(statement, module_items);
-            if let Some(entry) = queue.generics.functions.get_mut(index) {
-                entry.state = State::Started(Some(lowered));
+            if let Some(settled) = queue.generics.functions.get_mut(index) {
+                settled.state = State::Started(Some(lowered));
             }
         }
     }

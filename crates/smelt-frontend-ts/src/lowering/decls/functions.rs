@@ -376,8 +376,8 @@ impl ModuleBuilder<'_> {
                 {
                     // The `Optional<T>` ABI of a defaulted parameter and its body
                     // prelude follow `function_parameter_abi`; see there.
-                    let (ty, default_initializer) = if let Some(overload) = shaped {
-                        let ty = overload.params.get(index).copied().ok_or_else(|| {
+                    let (ty, default_initializer) = if let Some(own) = shaped {
+                        let ty = own.params.get(index).copied().ok_or_else(|| {
                             SmeltError::unsupported(
                                 this.span(param.span.start, param.span.end),
                                 "an overload body needs a parameter at every implementation position",
@@ -448,8 +448,8 @@ impl ModuleBuilder<'_> {
                             "destructured rest parameters need rest binding lowering",
                         ));
                     };
-                    let ty = if let Some(overload) = shaped {
-                        let elements = overload
+                    let ty = if let Some(own) = shaped {
+                        let elements = own
                             .params
                             .get(function.params.items.len()..)
                             .unwrap_or_default()
@@ -490,7 +490,7 @@ impl ModuleBuilder<'_> {
                                 } else {
                                     crate::lowering::tuple_rest::tuple_rest_required(rest.type_annotation.as_deref())
                                 },
-                                shaped.map(|overload| overload_rest_names(overload, function.params.items.len())),
+                                shaped.map(|own| overload_rest_names(own, function.params.items.len())),
                                 span,
                                 &mut body,
                             )

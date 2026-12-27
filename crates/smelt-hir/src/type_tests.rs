@@ -95,6 +95,10 @@ const STRING_MEMBERS: &[&str] = &[
 ];
 
 /// What is known of a value.
+#[expect(
+    variant_size_differences,
+    reason = "a type id is one word, and boxing it would cost another"
+)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Known {
     /// It is of this type.
@@ -168,6 +172,10 @@ struct Tests<'a> {
 impl Tests<'_> {
     /// What `expr` of `body` is known to give; `None` when it does something
     /// else than look at values.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "recogniser: any other expression may do something else than look at values"
+    )]
     fn expr(
         &self,
         body: &Body,
@@ -315,6 +323,10 @@ impl Tests<'_> {
     }
 
     /// What the statements of `block` may come to.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "recogniser: any other statement may do something else than test values"
+    )]
     fn block(
         &self,
         body: &Body,
@@ -389,6 +401,10 @@ impl Tests<'_> {
     }
 
     /// Whether `value` is truthy.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other type may be falsy, or is not known by its type"
+    )]
     fn truth(&self, value: Known) -> Option<bool> {
         match value {
             Known::Truth(truth) => Some(truth),
@@ -411,6 +427,10 @@ impl Tests<'_> {
 
     /// The property `field` of `value`. `None` when reading it may throw or run
     /// code.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other type may run code when it is read, or holds what the program put there"
+    )]
     fn member(&self, value: Known, field: Symbol) -> Option<Known> {
         let name = self.krate.symbols.source(field)?;
         let is_inherited = OBJECT_MEMBERS.contains(&name);
@@ -421,7 +441,7 @@ impl Tests<'_> {
                 Type::Future(_) => &["then", "catch", "finally"],
                 Type::Float => &["toExponential", "toFixed", "toPrecision"],
                 Type::Bool => &[],
-                Type::String => return Some(self.string_member(name)),
+                Type::String => return Some(Self::string_member(name)),
                 _ => return None,
             },
             Known::Truth(_) | Known::Undefined | Known::Any => return None,
@@ -438,7 +458,7 @@ impl Tests<'_> {
 
     /// The property `name` of a string: its characters and its length differ,
     /// and what it inherits is a function.
-    fn string_member(&self, name: &str) -> Known {
+    fn string_member(name: &str) -> Known {
         if STRING_MEMBERS.contains(&name) || OBJECT_MEMBERS.contains(&name) {
             Known::Function
         } else if name == "length"
@@ -452,6 +472,10 @@ impl Tests<'_> {
     }
 
     /// Whether the runtime kind of `value` is `kind`.
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other type has values of more than one runtime kind, or an open one"
+    )]
     fn is_kind(&self, value: Known, kind: UnknownKind) -> Option<bool> {
         let found = match value {
             Known::Undefined => UnknownKind::Undefined,
@@ -483,26 +507,29 @@ fn binding(body: &Body, stmt: &Stmt) -> Option<(LocalId, ExprId)> {
     };
     match body.patterns.get(pat.0 as usize)? {
         Pattern::Binding(local) => Some((*local, *value)),
-        _ => None,
+        Pattern::Tuple(_) => None,
     }
 }
 
 /// The local `expr` reads.
 fn local_of(body: &Body, expr: ExprId) -> Option<LocalId> {
-    match body.exprs.get(expr.0 as usize)?.kind {
-        ExprKind::Local(local) => Some(local),
-        _ => None,
+    if let ExprKind::Local(local) = body.exprs.get(expr.0 as usize)?.kind {
+        Some(local)
+    } else {
+        None
     }
 }
 
 /// The local whose truth the condition `cond` is.
 fn truth_tested(body: &Body, cond: ExprId) -> Option<LocalId> {
-    match body.exprs.get(cond.0 as usize)?.kind {
-        ExprKind::PrimitiveCast {
-            op: PrimitiveCastOp::ToBool,
-            operand,
-        } => local_of(body, operand),
-        _ => local_of(body, cond),
+    if let ExprKind::PrimitiveCast {
+        op: PrimitiveCastOp::ToBool,
+        operand,
+    } = body.exprs.get(cond.0 as usize)?.kind
+    {
+        local_of(body, operand)
+    } else {
+        local_of(body, cond)
     }
 }
 

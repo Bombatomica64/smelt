@@ -67,7 +67,7 @@ impl Written {
         let name = format!("asked{}", self.count);
         self.count += 1;
         self.source
-            .push_str(&format!("function {name}(value: any): any {{ {body} }}\n"));
+            .extend(["function ", &name, "(value: any): any { ", &body, " }\n"]);
         Ok(name)
     }
 }

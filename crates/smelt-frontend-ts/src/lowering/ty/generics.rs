@@ -250,7 +250,7 @@ impl ModuleBuilder<'_> {
             || format!("@{}", param.span.start),
             |owner| owner.path.clone(),
         );
-        let written = known.and_then(|owner| owner.written.as_deref());
+        let written = known.and_then(|found| found.written.as_deref());
         let key = format!("{spelling}\u{1f}tp{}:{owner}", self.file_id.0);
         let symbols = &mut self.ctx.krate.symbols;
         let name = symbols.intern_rendered(&key, written.unwrap_or(spelling));

@@ -334,9 +334,12 @@ fn same_constructor(one: &Type, other: &Type) -> bool {
     hollow(one) == hollow(other)
 }
 
+/// The fields of a record type, each with its name.
+pub type Fields = Vec<(Symbol, TypeId)>;
+
 /// The fields of a record type the compiler made for an object, `None` for any
 /// other class.
-pub type Shape<'a> = dyn Fn(Symbol) -> Option<Vec<(Symbol, TypeId)>> + 'a;
+pub type Shape<'a> = dyn Fn(Symbol) -> Option<Fields> + 'a;
 
 /// A pair of types [`MadeOf::embeds`] is being asked of.
 struct Asked {
@@ -412,10 +415,11 @@ impl MadeOf<'_> {
     }
 
     /// The fields of `ty`, a record the compiler made.
-    fn fields(&self, ty: &Type) -> Option<Vec<(Symbol, TypeId)>> {
-        match ty {
-            Type::Class { name, .. } => (self.shape)(*name),
-            _ => None,
+    fn fields(&self, ty: &Type) -> Option<Fields> {
+        if let Type::Class { name, .. } = ty {
+            (self.shape)(*name)
+        } else {
+            None
         }
     }
 
@@ -451,6 +455,10 @@ pub enum Unresolved {
 }
 
 /// What a request came to.
+#[expect(
+    variant_size_differences,
+    reason = "an item id is one word, and boxing it would cost another"
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Outcome {
     /// Asked for and not lowered yet, or being lowered.

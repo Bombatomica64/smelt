@@ -342,6 +342,10 @@ console.log(count([1, 2]));
 /// that of a function it calls, may answer an element that is not there: no
 /// `string` says so.
 #[test]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "a failed assertion is how the test fails"
+)]
 fn a_function_value_that_may_miss_an_element_keeps_its_own_types() -> Result<(), String> {
     let mut ctx = HirCtx::new();
     let source = ts!(r"

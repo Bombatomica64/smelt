@@ -1330,9 +1330,10 @@ mod host_family {
             ("__smelt_date".to_owned(), SmeltUnknown::Number(1.0)),
             ("crop".to_owned(), SmeltUnknown::Number(2.0)),
         ])));
-        assert!(record.clone().set_smelt_time(9e15).is_nan(), "past the range clips to NaN");
+        let same = record.clone();
+        assert!(same.set_smelt_time(9e15).is_nan(), "past the range clips to NaN");
         record.set_smelt_time(7.0);
-        assert_eq!(record.smelt_date().get_time(), 7.0, "a clone of the record is the same date");
+        assert_eq!(same.smelt_date().get_time(), 7.0, "a clone of the record is the same date");
     }
 
     /// `node:path` normalizes like POSIX `path`.

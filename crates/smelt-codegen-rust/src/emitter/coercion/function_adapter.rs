@@ -1022,7 +1022,7 @@ impl FunctionEmitter<'_> {
             .minted
             .function_item_generic_accessors
             .borrow_mut()
-            .insert(key, ());
+            .insert(key);
         Ok(Some(format!(
             "__smelt_fn_at_{key}(|| -> {type_text} {{ {wrapper} }})",
             wrapper = wrapper.delimited(),

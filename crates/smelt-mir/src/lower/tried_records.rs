@@ -12,6 +12,15 @@ use smelt_hir::{Item, Symbol, Type, TypeId};
 
 use crate::{Mir, MirInterface};
 
+/// The name of `item`, when it is a record.
+const fn record_name(item: &Item) -> Option<Symbol> {
+    if let Item::Interface(record) = item {
+        Some(record.name)
+    } else {
+        None
+    }
+}
+
 /// Remove the records of `krate.tried_records` that nothing in `mir` mentions.
 ///
 /// The backend declares an enum for every union of the type table, so a record
@@ -21,27 +30,16 @@ pub(super) fn drop_unmentioned(krate: &smelt_hir::Crate, mir: &mut Mir) {
         .tried_records
         .iter()
         .filter_map(|id| krate.items.get(usize::try_from(id.0).ok()?))
-        .filter_map(|item| match item {
-            Item::Interface(record) => Some(record.name),
-            _ => None,
-        })
+        .filter_map(record_name)
         .collect();
     if tried.is_empty() {
         return;
     }
-    let (mut left, others): (Vec<MirInterface>, Vec<MirInterface>) =
-        std::mem::take(&mut mir.interfaces)
-            .into_iter()
-            .partition(|record| tried.contains(&record.name));
-    let order: Vec<Symbol> = krate
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            Item::Interface(record) => Some(record.name),
-            _ => None,
-        })
+    let mut left: Vec<MirInterface> = mir
+        .interfaces
+        .extract_if(.., |record| tried.contains(&record.name))
         .collect();
-    mir.interfaces = others;
+    let order: Vec<Symbol> = krate.items.iter().filter_map(record_name).collect();
     let mut pending = Vec::new();
     mir.visit_types(&mut |ty| pending.push(ty));
     let unions = mir.types.all().iter().zip(0..);

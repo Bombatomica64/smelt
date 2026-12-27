@@ -6,7 +6,7 @@
 )]
 
 use super::{
-    Binder, CallSignature, Declaration, InstanceKey, Instances, MadeOf, Outcome, Unresolved,
+    Binder, CallSignature, Declaration, Fields, InstanceKey, Instances, MadeOf, Outcome, Unresolved,
 };
 use crate::{ItemId, Symbol, Type, TypeId, TypeInterner};
 
@@ -28,8 +28,7 @@ fn signature(params: &[TypeId], return_ty: TypeId) -> CallSignature {
 /// The key of the item `item`, whose body reads each of `names`.
 fn key(
     types: &TypeInterner,
-    item: u32,
-    names: &[Symbol],
+    (item, names): (u32, &[Symbol]),
     declared: &CallSignature,
     binding: &[(Symbol, TypeId)],
     asked: &CallSignature,
@@ -50,7 +49,7 @@ fn key(
 }
 
 /// No record of these tests is one the compiler made.
-const fn no_shape(_: Symbol) -> Option<Vec<(Symbol, TypeId)>> {
+const fn no_shape(_: Symbol) -> Option<Fields> {
     None
 }
 
@@ -66,8 +65,7 @@ fn a_signature_the_binding_gives_makes_no_other_instance() {
     let binding = [(T, number)];
     let written = key(
         &types,
-        0,
-        &[T],
+        (0, &[T]),
         &declared,
         &binding,
         &signature(&[numbers], number),
@@ -80,8 +78,7 @@ fn a_signature_the_binding_gives_makes_no_other_instance() {
     // A result only the use knows is another function.
     let wider = key(
         &types,
-        0,
-        &[T],
+        (0, &[T]),
         &declared,
         &binding,
         &signature(&[numbers], text),
@@ -92,7 +89,10 @@ fn a_signature_the_binding_gives_makes_no_other_instance() {
         rest: Some(0),
         ..signature(&[numbers], number)
     };
-    assert_ne!(written, key(&types, 0, &[T], &declared, &binding, &packed));
+    assert_ne!(
+        written,
+        key(&types, (0, &[T]), &declared, &binding, &packed)
+    );
 }
 
 /// Keys that a map by name, by the types of the signature, or by the bound
@@ -110,8 +110,7 @@ fn what_only_looks_equal_is_another_instance() {
     let asked = signature(&[bound], number);
     let one = key(
         &types,
-        0,
-        &[T, U],
+        (0, &[T, U]),
         &declared,
         &[(T, number), (U, text)],
         &asked,
@@ -119,8 +118,7 @@ fn what_only_looks_equal_is_another_instance() {
     // The same parameter and result types, and a body that reads `T` another way.
     let swapped = key(
         &types,
-        0,
-        &[T, U],
+        (0, &[T, U]),
         &declared,
         &[(T, text), (U, number)],
         &asked,
@@ -129,8 +127,7 @@ fn what_only_looks_equal_is_another_instance() {
     // Another declaration, whatever its name is.
     let other = key(
         &types,
-        1,
-        &[T, U],
+        (1, &[T, U]),
         &declared,
         &[(T, number), (U, text)],
         &asked,
@@ -139,8 +136,7 @@ fn what_only_looks_equal_is_another_instance() {
     // The order the bindings come in does not.
     let reordered = key(
         &types,
-        0,
-        &[T, U],
+        (0, &[T, U]),
         &declared,
         &[(U, text), (T, number)],
         &asked,
@@ -179,8 +175,7 @@ fn a_type_an_argument_mentioned_first_is_the_spelled_one() {
     let at = |ty| {
         key(
             &types,
-            0,
-            &[T],
+            (0, &[T]),
             &declared,
             &[(T, ty)],
             &signature(&[ty], ty),
@@ -198,14 +193,20 @@ fn chain(
     let of_t = types.intern(Type::TypeParam { name: T });
     let declared = signature(&[of_t], of_t);
     let mut instances = Instances::default();
-    let (mut at, mut asker, mut asked) = (start, None, 0);
+    let (mut at, mut last, mut count) = (start, None, 0);
     loop {
-        let wanted = key(types, 0, &[T], &declared, &[(T, at)], &signature(&[at], at));
-        let id = instances.request((types, &no_shape), wanted, asker);
-        if instances.outcome(id) != Some(Outcome::Pending) || asker == Some(id) || asked == 50 {
-            return (asked, instances.outcome(id));
+        let wanted = key(
+            types,
+            (0, &[T]),
+            &declared,
+            &[(T, at)],
+            &signature(&[at], at),
+        );
+        let id = instances.request((types, &no_shape), wanted, last);
+        if instances.outcome(id) != Some(Outcome::Pending) || last == Some(id) || count == 50 {
+            return (count, instances.outcome(id));
         }
-        (at, asker, asked) = (grow(types, at), Some(id), asked + 1);
+        (at, last, count) = (grow(types, at), Some(id), count + 1);
     }
 }
 
@@ -279,12 +280,14 @@ fn written_type(types: &mut TypeInterner, written: &serde_json::Value) -> TypeId
         .collect();
     let only = held.first().copied();
     let ty = match (made_by.expect("a type has a name"), only) {
-        ("number", None) => Type::Float,
         ("text", None) => Type::String,
         ("list", Some(item)) => Type::List(item),
         ("set", Some(item)) => Type::Set(item),
         ("tuple", _) => Type::Tuple(held),
-        (other, _) => panic!("unknown type `{other}`"),
+        (other, _) => {
+            assert_eq!(other, "number", "a type the cases name");
+            Type::Float
+        }
     };
     types.intern(ty)
 }
@@ -327,8 +330,7 @@ fn a_larger_type_somebody_else_asks_for_is_taken() {
     for ty in [number, numbers] {
         let wanted = key(
             &types,
-            0,
-            &[T],
+            (0, &[T]),
             &declared,
             &[(T, ty)],
             &signature(&[ty], ty),
@@ -345,22 +347,16 @@ fn a_body_is_lowered_after_those_it_waits_for() {
     let of_t = types.intern(Type::TypeParam { name: T });
     let declared = signature(&[of_t], of_t);
     let mut instances = Instances::default();
-    let ids: Vec<_> = (0..3)
-        .map(|item| {
-            let wanted = key(
-                &types,
-                item,
-                &[T],
-                &declared,
-                &[(T, number)],
-                &signature(&[number], number),
-            );
-            instances.request((&types, &no_shape), wanted, None)
-        })
-        .collect();
-    let [first, second, third] = ids[..] else {
-        panic!("three instances");
-    };
+    let [first, second, third] = [0, 1, 2].map(|item| {
+        let wanted = key(
+            &types,
+            (item, &[T]),
+            &declared,
+            &[(T, number)],
+            &signature(&[number], number),
+        );
+        instances.request((&types, &no_shape), wanted, None)
+    });
     instances.wait(first, [second, third]);
     assert_eq!(instances.next_ready(|_| true), Some(second));
     assert!(instances.settle(second, Outcome::Body(ItemId(7))));

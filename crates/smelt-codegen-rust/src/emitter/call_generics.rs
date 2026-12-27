@@ -1118,10 +1118,7 @@ impl FunctionEmitter<'_> {
             );
             for (name, built) in instance {
                 if let Some(ty) = built
-                    && !matches!(
-                        bindings.get(*name),
-                        Some(crate::generic_bindings::TypeParamBinding::Concrete(_))
-                    )
+                    && !matches!(bindings.get(*name), Some(TypeParamBinding::Concrete(_)))
                 {
                     bindings.state(*name, *ty);
                 }
@@ -1136,10 +1133,7 @@ impl FunctionEmitter<'_> {
                 && self.type_mentions_any(target_ty, class_type_params)
                 && class_type_params.iter().all(|name| {
                     !type_param_occurs(self.mir, target_ty, *name)
-                        || matches!(
-                            bindings.get(*name),
-                            Some(crate::generic_bindings::TypeParamBinding::Concrete(_))
-                        )
+                        || matches!(bindings.get(*name), Some(TypeParamBinding::Concrete(_)))
                 })
             {
                 return Ok(StaticArgumentKind::ClassCallback {
@@ -2157,7 +2151,7 @@ impl CallMonomorphization {
             .iter()
             .map(
                 |param| match pinned.and_then(|call| call.bindings.get(param.name)) {
-                    Some(crate::generic_bindings::TypeParamBinding::Concrete(ty)) => Some(ty),
+                    Some(TypeParamBinding::Concrete(ty)) => Some(ty),
                     _ => None,
                 },
             )
