@@ -115,6 +115,7 @@ mod regexp_patterns;
 mod regexp_state;
 mod repeated_container_arguments;
 mod required_keys;
+mod returned_casts;
 mod root_instances;
 mod same_values;
 mod selected_callbacks;

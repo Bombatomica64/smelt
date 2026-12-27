@@ -376,44 +376,51 @@ impl FunctionEmitter<'_> {
         self.emit_terminator(block.id, terminator, out)
     }
 
-    /// Emits a statement unless it is a dead narrowing cast before an unknown return.
+    /// Emits a statement of `block`, unless it is the cast its `return` looks
+    /// through ([`Self::cast_of_the_return`]).
     pub(super) fn emit_statement_for_block(
         &self,
         block: &BasicBlock,
         statement: &Statement,
         out: &mut String,
     ) -> Result<(), EmitError> {
-        if self.statement_is_dead_unknown_return_cast(block, statement)? {
+        let is_last = block
+            .statements
+            .last()
+            .is_some_and(|last| std::ptr::eq(last, statement));
+        if is_last && self.cast_of_the_return(block)?.is_some() {
             return Ok(());
         }
         self.emit_statement(statement, out)
     }
 
-    /// Returns whether a statement only narrows an unknown value immediately returned as unknown.
-    fn statement_is_dead_unknown_return_cast(
+    /// The erased value `block` ends by casting to a narrower type only to
+    /// return it as `unknown`: a type assertion converts nothing at run time, so
+    /// the `return` answers that value and the cast is not written.
+    ///
+    /// The cast has to be the last statement. One the body reads before it
+    /// returns has taken the erased value, and the `return` answers the cast one.
+    fn cast_of_the_return<'a>(
         &self,
-        block: &BasicBlock,
-        statement: &Statement,
-    ) -> Result<bool, EmitError> {
-        if self.mir.types.get(self.function.return_ty) != Some(&Type::Unknown) {
-            return Ok(false);
-        }
-        let Statement::Assign {
-            dest,
-            value: Rvalue::UnknownCast { value, .. },
-        } = statement
-        else {
-            return Ok(false);
-        };
-        if self.mir.types.get(self.operand_ty(value)?) != Some(&Type::Unknown) {
-            return Ok(false);
-        }
-        Ok(matches!(
-            &block.terminator,
+        block: &'a BasicBlock,
+    ) -> Result<Option<&'a Operand>, EmitError> {
+        let (
             Some(Terminator::Return(
-                Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local))
-            )) if local == dest
-        ))
+                Operand::Copy(Place::Local(returned)) | Operand::Move(Place::Local(returned)),
+            )),
+            Some(Statement::Assign {
+                dest,
+                value: Rvalue::UnknownCast { value, .. },
+            }),
+        ) = (&block.terminator, block.statements.last())
+        else {
+            return Ok(None);
+        };
+        let is_unknown = |ty: TypeId| self.mir.types.get(ty) == Some(&Type::Unknown);
+        Ok((returned == dest
+            && is_unknown(self.function.return_ty)
+            && is_unknown(self.operand_ty(value)?))
+        .then_some(value))
     }
 
     /// Emits a single statement.
@@ -740,7 +747,10 @@ impl FunctionEmitter<'_> {
                 arms,
                 default,
             } => self.emit_match(Some(current), scrutinee, arms, *default, out),
-            Terminator::Return(operand) => self.emit_return_terminator(operand, out),
+            Terminator::Return(operand) => {
+                let cast = self.cast_of_the_return(self.block(current)?)?;
+                self.emit_return_terminator(cast.unwrap_or(operand), out)
+            }
             Terminator::Throw(operand) => {
                 // Shared with the closure-body emitter so the two throw paths
                 // cannot drift; see `emitter::throw`.
@@ -844,31 +854,6 @@ impl FunctionEmitter<'_> {
 }
 
 impl FunctionEmitter<'_> {
-    /// The operand a `return` reads. A narrowed temporary returned as
-    /// `unknown` returns the erased value it was cast from, as the same tagged
-    /// value; its cast statement is not emitted
-    /// (`statement_is_dead_unknown_return_cast`, same condition). Every return
-    /// kind reads the source, a fallible or async one included: reading the
-    /// temporary there read an unassigned local.
-    fn returned_operand<'a>(&'a self, returned: &'a Operand) -> Result<&'a Operand, EmitError> {
-        if self.mir.types.get(self.function.return_ty) != Some(&Type::Unknown) {
-            return Ok(returned);
-        }
-        let Some(local) = returned.local() else {
-            return Ok(returned);
-        };
-        match self.single_assignment_unknown_cast_source(local) {
-            Some(source)
-                if self.mir.types.get(self.operand_ty(source)?) == Some(&Type::Unknown) =>
-            {
-                Ok(source)
-            }
-            Some(_) | None => Ok(returned),
-        }
-    }
-}
-
-impl FunctionEmitter<'_> {
     /// What returning `operand` settles the body's promise, of a `target`, with:
     /// the awaited promise and its type. `None` when it is no promise, or this
     /// body hands promises out (`Self::settles_returns`).
@@ -964,13 +949,8 @@ impl FunctionEmitter<'_> {
     }
 
     /// A `return`, with the adoption and wrapping the function kind asks of it.
-    fn emit_return_terminator(
-        &self,
-        returned: &Operand,
-        out: &mut String,
-    ) -> Result<(), EmitError> {
+    fn emit_return_terminator(&self, operand: &Operand, out: &mut String) -> Result<(), EmitError> {
         let body_return_ty = self.body_return_ty();
-        let operand = self.returned_operand(returned)?;
         if let Some((settled, settled_ty)) = self.settled_return(operand, body_return_ty)? {
             self.binding_uses.record_early_return();
             if body_return_ty == self.none_ty {
