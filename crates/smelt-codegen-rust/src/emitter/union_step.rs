@@ -344,23 +344,35 @@ impl FunctionEmitter<'_> {
         Ok(self.arms_at(target, members, scope)?.map(OutOfUnion::Arms))
     }
 
-    /// Whether the union of `members` answered by a call binds an arm to a
-    /// union or an optional: `T | int` at `T = int | float` is `int | float`,
-    /// the two levels flattened, so that arm holds a value of any arm of
-    /// `target` and converts as the union it is.
+    /// Whether the union of `members` answered by a call converts arm by arm,
+    /// each at the type the call binds it to.
+    ///
+    /// `T | int` at `T = int | float` is `int | float`, the two levels
+    /// flattened, so that arm holds a value of any arm of `target` and converts
+    /// as the union it is. One that is erased is erased by its own type when that
+    /// says which absent value it holds: `T | number` at `T = (string | null)[]`
+    /// holds `null`s, and the enum of the callee does not know it.
     fn flattens(&self, members: &[TypeId], target: TypeId, scope: &RenderScope) -> bool {
         let types = &self.mir.types;
-        let layered = members.iter().any(|member| {
-            let bound = self.call_bound_member(*member, scope);
-            bound != *member
-                && matches!(types.get(bound), Some(Type::Union(_) | Type::Optional(..)))
-        });
-        layered
+        let bound_anew = || {
+            members.iter().filter_map(|member| {
+                let bound = self.call_bound_member(*member, scope);
+                (bound != *member).then_some(bound)
+            })
+        };
+        let layered = || {
+            bound_anew()
+                .any(|bound| matches!(types.get(bound), Some(Type::Union(_) | Type::Optional(..))))
+        };
+        let holds_null =
+            || bound_anew().any(|bound| self.holds_null_absent_in(bound, 0, &|_, _| false));
+        let has_arms = self.concrete_union_members(target).is_some()
+            || matches!(types.get(target), Some(Type::Optional(..)));
+        let is_erased = !has_arms && self.has_dynamic_shape(target);
+        (has_arms && layered() || is_erased && holds_null())
             && members
                 .iter()
                 .all(|member| self.call_arm_erased_ty(*member, scope).is_none())
-            && (self.concrete_union_members(target).is_some()
-                || matches!(types.get(target), Some(Type::Optional(..))))
     }
 
     /// The ways from the arms of the union `source` into those of the union

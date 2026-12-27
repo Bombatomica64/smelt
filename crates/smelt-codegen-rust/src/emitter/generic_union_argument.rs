@@ -237,7 +237,8 @@ impl FunctionEmitter<'_> {
     }
 
     /// The one arm of `parameter` a value of type `source` enters: the arm of its
-    /// own type, or the only one it is wrapped or seen in place as.
+    /// own type, the only one it is wrapped or seen in place as, or, when there is
+    /// none, the arm that stores any value (`Partial<T>` at an erased `T`).
     fn arm_entered(&self, parameter: &UnionArgument, source: TypeId) -> Option<(usize, TypeId)> {
         let arms = || parameter.arms.iter().copied().enumerate();
         if let Some(own) = arms().find(|(_, arm)| *arm == source) {
@@ -248,7 +249,16 @@ impl FunctionEmitter<'_> {
                 || self.record_fits(source, *arm)
                 || parameter.erased && self.union_member_shape_matches_source(source, *arm)
         });
-        entered.next().filter(|_| entered.next().is_none())
+        let first = entered.next();
+        if first.is_some() {
+            return first.filter(|_| entered.next().is_none());
+        }
+        let types = &self.mir.types;
+        let is_erased = |ty: TypeId| types.get(types.stored(ty)) == Some(&Type::Unknown);
+        // An erased value is routed by its tag, not by its type.
+        (!is_erased(source))
+            .then(|| arms().find(|(_, arm)| is_erased(*arm)))
+            .flatten()
     }
 
     /// `value`, of type `source`, in the arm of `parameter` it enters.

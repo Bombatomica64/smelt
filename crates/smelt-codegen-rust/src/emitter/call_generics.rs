@@ -1890,10 +1890,10 @@ impl FunctionEmitter<'_> {
     ) -> Result<TypeId, EmitError> {
         let emitted = self.callee_emitted_type_params(function);
         let unknown = self.type_id(Type::Unknown)?;
-        let erased = function
-            .type_params
-            .iter()
-            .map(|param| param.name)
+        let mut mentioned = HashSet::new();
+        crate::generic_bindings::collect_type_param_occurrences(self.mir, ty, &mut mentioned);
+        let erased = mentioned
+            .into_iter()
             .filter(|name| !emitted.contains(name))
             .map(|name| (name, unknown));
         let at = crate::generic_bindings::CalleeTypeParamBindings::stated(erased);
