@@ -26,3 +26,24 @@ fn later_classes() -> TestResult {
         format!("a member of a class lowered later is erased:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: an object type written above the alias it names.
+///
+/// Type preservation, on the same source: it is one struct, whose field has the
+/// alias's type. None is left of the lowering that did not know the alias yet.
+#[test]
+fn later_aliases() -> TestResult {
+    let program = verified_program("later_aliases", &[])?;
+    ensure(
+        program.contains("    unit: JsString,") && !program.contains("    unit: SmeltUnknown,"),
+        format!("a struct with an unknown field is left:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a union of object types written above the alias one
+/// names. The union of the lowering that did not know the alias is still
+/// declared, so its records are too.
+#[test]
+fn later_union_aliases() -> TestResult {
+    verified_program("later_union_aliases", &[]).map(drop)
+}

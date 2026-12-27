@@ -743,6 +743,7 @@ pub(crate) fn lower_to_emittable_mir(
     );
     smelt_codegen_rust::settle_class_getter_slots(&mut mir);
     smelt_codegen_rust::settle_destination_instances(&mut mir);
+    smelt_mir::drop_unused_records(&mut mir);
     Ok(EmittableMir { mir, settled })
 }
 
