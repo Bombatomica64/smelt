@@ -113,6 +113,8 @@ enum ArmConversion {
     EmptyArray,
     /// A Python `int` as the double it is stored as in a `float`.
     ToDouble,
+    /// A member of an `IntEnum` or a `StrEnum` as the `int` or `str` it also is.
+    ToValue,
 }
 
 /// An arm of a target union that TypeScript assigns a value to.
@@ -597,6 +599,15 @@ impl FunctionEmitter<'_> {
             if is_int {
                 widened.push(arm(held, ArmConversion::ToDouble));
             }
+            // A slot for an `int` holds a member's number.
+            let is_member = matches!(self.mir.types.get(target), Some(Type::PyInt | Type::PyStr))
+                && matches!(self.mir.types.get(declared), Some(Type::Class { .. }))
+                && crate::int_enums::member_data(self.mir, declared).is_some_and(|data| {
+                    crate::int_enums::member_data(self.mir, target) == Some(data)
+                });
+            if is_member {
+                widened.push(arm(held, ArmConversion::ToValue));
+            }
             let is_above = matches!(way, Way::Upcast);
             if is_above {
                 upcast.push(arm(held, ArmConversion::Converted));
@@ -617,7 +628,7 @@ impl FunctionEmitter<'_> {
             if erases {
                 by_tag.push(arm(read.unwrap_or(held), ArmConversion::ByTag));
             }
-            if is_target || is_int || is_above || enters || erases {
+            if is_target || is_int || is_member || is_above || enters || erases {
                 continue;
             }
             // An array or an empty record that the untyped value it was read
@@ -1003,6 +1014,11 @@ impl FunctionEmitter<'_> {
                 ))
             }
             ArmConversion::ToDouble => value.postfix(".to_f64_lossy()"),
+            ArmConversion::ToValue => {
+                crate::int_enums::held_value_text(self.mir, self.context, arm.held, "value")
+                    .map(|text| RustExpr::atom(format!("{text}.clone()")))
+                    .ok_or_else(|| EmitError::new("internal: a member has a value"))?
+            }
         };
         let taken = match arm.into {
             Some(index) => format!(

@@ -646,8 +646,10 @@ pub(crate) fn emit_reference_record_storage(
                 impl_writer.line(
                     "fn same_js_key(&self, other: &Self) -> bool { self.smelt_same_member(other) }",
                 );
-                impl_writer
-                    .line("fn js_key_hash(&self) -> Option<u64> { self.smelt_member_hash_key() }");
+                let hash = crate::class_keys::key_hash_method(context);
+                impl_writer.line(format!(
+                    "fn js_key_hash(&self) -> Option<u64> {{ self.{hash}() }}"
+                ));
             },
         );
     } else if needs_unknown

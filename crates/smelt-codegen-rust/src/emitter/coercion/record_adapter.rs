@@ -102,11 +102,11 @@ impl FunctionEmitter<'_> {
         // A record built from a class instance stands for that instance
         // (`crate::function_identity`, records built from a class instance).
         if self.context.carries_function_identity(*name)
-            && self.is_reference_class_type(source)
             && !self.mir.has_class(*name)
+            && let Some(token) = self.instance_token(source)
         {
             field_text.push(format!(
-                "{}: {}::of(&smelt_struct_value.0)",
+                "{}: {}::{token}",
                 crate::function_identity::FUNCTION_IDENTITY_FIELD,
                 crate::function_identity::FUNCTION_TOKEN_TYPE
             ));
@@ -156,6 +156,23 @@ impl FunctionEmitter<'_> {
             "{{ let smelt_struct_value = {value_text}; {built} }}",
             value_text = value_text.cloned_value().tight()
         )))
+    }
+
+    /// The token of a record built from `smelt_struct_value`, an instance of
+    /// type `source`: the instance's identity, and the instance itself in a
+    /// program that asks for it (`crate::protocol_objects`).
+    fn instance_token(&self, source: TypeId) -> Option<&'static str> {
+        let is_instance = matches!(
+            self.mir.types.get(source),
+            Some(Type::Class { name, .. }) if self.mir.has_class(*name)
+        );
+        let keeps_object = is_instance && crate::protocol_objects::are_kept(self.context);
+        match (self.is_reference_class_type(source), keeps_object) {
+            (true, true) => Some("of_object(&smelt_struct_value.0, smelt_struct_value.clone())"),
+            (true, false) => Some("of(&smelt_struct_value.0)"),
+            (false, true) => Some("of_value(smelt_struct_value.clone())"),
+            (false, false) => None,
+        }
     }
 
     /// `name: value` for `property` of a new record of type `target`, built from

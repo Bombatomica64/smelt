@@ -180,7 +180,7 @@ fn classes_near_an_equality(mir: &Mir) -> HashSet<Symbol> {
 }
 
 /// Whether `class` is a Python `Enum`.
-fn is_enum(class: &MirClass) -> bool {
+pub(crate) fn is_enum(class: &MirClass) -> bool {
     class
         .protocols
         .iter()

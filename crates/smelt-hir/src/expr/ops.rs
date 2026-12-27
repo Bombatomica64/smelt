@@ -365,28 +365,102 @@ pub enum PyInstanceTarget {
     Class(crate::Symbol),
 }
 
+/// An arithmetic operator of Python.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PyArithmeticOp {
+    /// `a + b`.
+    Add,
+    /// `a - b`.
+    Sub,
+    /// `a * b`.
+    Mul,
+    /// `a / b`.
+    Div,
+    /// `a // b`.
+    FloorDiv,
+    /// `a % b`.
+    Mod,
+    /// `a ** b`.
+    Pow,
+    /// `a << b`.
+    Shl,
+    /// `a >> b`.
+    Shr,
+    /// `a & b`.
+    And,
+    /// `a | b`.
+    Or,
+    /// `a ^ b`.
+    Xor,
+}
+
+impl PyArithmeticOp {
+    /// Every operator.
+    pub const ALL: [Self; 12] = [
+        Self::Add,
+        Self::Sub,
+        Self::Mul,
+        Self::Div,
+        Self::FloorDiv,
+        Self::Mod,
+        Self::Pow,
+        Self::Shl,
+        Self::Shr,
+        Self::And,
+        Self::Or,
+        Self::Xor,
+    ];
+
+    /// The Python spelling of `a <op> b` and of `a <op>= b`.
+    #[must_use]
+    pub const fn spellings(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Add => ("+", "+="),
+            Self::Sub => ("-", "-="),
+            Self::Mul => ("*", "*="),
+            Self::Div => ("/", "/="),
+            Self::FloorDiv => ("//", "//="),
+            Self::Mod => ("%", "%="),
+            Self::Pow => ("**", "**="),
+            Self::Shl => ("<<", "<<="),
+            Self::Shr => (">>", ">>="),
+            Self::And => ("&", "&="),
+            Self::Or => ("|", "|="),
+            Self::Xor => ("^", "^="),
+        }
+    }
+
+    /// The methods that answer it: the left operand's, the right operand's,
+    /// and the one of the augmented assignment.
+    #[must_use]
+    pub const fn methods(self) -> [&'static str; 3] {
+        match self {
+            Self::Add => ["__add__", "__radd__", "__iadd__"],
+            Self::Sub => ["__sub__", "__rsub__", "__isub__"],
+            Self::Mul => ["__mul__", "__rmul__", "__imul__"],
+            Self::Div => ["__truediv__", "__rtruediv__", "__itruediv__"],
+            Self::FloorDiv => ["__floordiv__", "__rfloordiv__", "__ifloordiv__"],
+            Self::Mod => ["__mod__", "__rmod__", "__imod__"],
+            Self::Pow => ["__pow__", "__rpow__", "__ipow__"],
+            Self::Shl => ["__lshift__", "__rlshift__", "__ilshift__"],
+            Self::Shr => ["__rshift__", "__rrshift__", "__irshift__"],
+            Self::And => ["__and__", "__rand__", "__iand__"],
+            Self::Or => ["__or__", "__ror__", "__ior__"],
+            Self::Xor => ["__xor__", "__rxor__", "__ixor__"],
+        }
+    }
+}
+
 /// A Python operator whose operand has no static type
 /// (see [`crate::Type::PyValue`]), decided by the types the operands hold when
 /// it runs. A pair of types with no rule raises `TypeError`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PyValueOp {
-    /// `a + b`, a dynamic value.
-    Add,
-    /// `a - b`, a dynamic value.
-    Sub,
-    /// `a * b`, a dynamic value.
-    Mul,
-    /// `a / b`, a dynamic value.
-    Div,
-    /// `a += b`: the value `a` is bound to afterwards. A mutable container is
-    /// changed in place.
-    AddInPlace,
-    /// `a -= b`, as [`Self::AddInPlace`].
-    SubInPlace,
-    /// `a *= b`, as [`Self::AddInPlace`].
-    MulInPlace,
-    /// `a /= b`, as [`Self::AddInPlace`].
-    DivInPlace,
+    /// `a + b` or another operator, a dynamic value.
+    Arithmetic(PyArithmeticOp),
+    /// `a += b` or another one: the value `a` is bound to afterwards. A mutable
+    /// container is changed in place.
+    InPlace(PyArithmeticOp),
     /// `a < b`, a `bool`.
     Lt,
     /// `a <= b`, a `bool`.
@@ -405,6 +479,12 @@ pub enum PyValueMeasure {
     Len,
     /// `abs(x)`, a dynamic value.
     Abs,
+    /// `-x`, a dynamic value.
+    Neg,
+    /// `+x`, a dynamic value.
+    Pos,
+    /// `~x`, a dynamic value.
+    Invert,
 }
 
 impl PyValueMeasure {
@@ -414,6 +494,9 @@ impl PyValueMeasure {
         match self {
             Self::Len => "len",
             Self::Abs => "abs",
+            Self::Neg => "-",
+            Self::Pos => "+",
+            Self::Invert => "~",
         }
     }
 }
@@ -429,14 +512,8 @@ impl PyValueOp {
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Add => "+",
-            Self::Sub => "-",
-            Self::Mul => "*",
-            Self::Div => "/",
-            Self::AddInPlace => "+=",
-            Self::SubInPlace => "-=",
-            Self::MulInPlace => "*=",
-            Self::DivInPlace => "/=",
+            Self::Arithmetic(op) => op.spellings().0,
+            Self::InPlace(op) => op.spellings().1,
             Self::Lt => "<",
             Self::Lte => "<=",
             Self::Gt => ">",

@@ -1751,6 +1751,7 @@ const RESERVED_METHODS: &[&str] = &[
     "smelt_debug",
     "smelt_handles",
     "smelt_identity",
+    crate::protocol_objects::OBJECT_METHOD,
     "smelt_root",
     instance_of::CLASS_METHOD_NAME,
     "into_smelt_unknown_as_concrete",
@@ -2127,6 +2128,11 @@ fn declared_methods(
     if context.structural_views().names_class(target) {
         methods.push(Declared::required(instance_of::CLASS_METHOD));
     }
+    if crate::protocol_objects::are_kept(context) {
+        methods.push(Declared::required(
+            crate::protocol_objects::OBJECT_SIGNATURE,
+        ));
+    }
     if wrapped(context, target, erases) {
         methods.extend(
             crate::view_retarget::TRAIT_METHODS
@@ -2487,6 +2493,12 @@ fn record_methods(
     if context.structural_views().names_class(target) {
         methods.push(instance_of::record_method(mir, concrete));
     }
+    if crate::protocol_objects::are_kept(context) {
+        methods.push(Method::new(
+            crate::protocol_objects::OBJECT_SIGNATURE.to_owned(),
+            crate::protocol_objects::view_body(mir, concrete, &concrete_type, taken),
+        ));
+    }
     if wrapped(context, target, erases) {
         methods.extend(
             crate::view_retarget::TRAIT_METHODS
@@ -2594,6 +2606,12 @@ fn static_side_methods(
     }
     if context.structural_views().names_class(target) {
         methods.push(instance_of::static_side_method());
+    }
+    if crate::protocol_objects::are_kept(context) {
+        methods.push(Method::new(
+            crate::protocol_objects::OBJECT_SIGNATURE.to_owned(),
+            crate::protocol_objects::NO_OBJECT.to_owned(),
+        ));
     }
     for further in context.structural_views().targets(target) {
         let further_type = context.names().type_name(*further)?.as_str().to_owned();

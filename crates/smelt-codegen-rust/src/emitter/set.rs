@@ -1,5 +1,6 @@
 //! Set emission helpers.
 
+use super::call::RenderedCall;
 use super::early_argument::{EarlyArgument, in_block};
 use super::*;
 use crate::rust::RustExpr;
@@ -58,7 +59,7 @@ impl FunctionEmitter<'_> {
         // item type equals it (`1.0 in {1}`); one of another type is not.
         if self.is_untyped_key_of(item, item_ty)? {
             return Ok(RustExpr::atom(format!(
-                "{{ match {}.as_key() {{ Some(smelt_needle) => {}.contains(&smelt_needle), None => false }} }}",
+                "{{ match {}.as_member() {{ Some(smelt_needle) => {}.contains(&smelt_needle), None => false }} }}",
                 self.operand_borrow_expr(item)?.tight(),
                 self.operand_borrow_expr(set)?.tight()
             )));
@@ -78,12 +79,23 @@ impl FunctionEmitter<'_> {
         // `Eq`.
         Ok({
             let receiver = self.operand_borrow_expr(set)?;
-            receiver.postfix(format!(
-                ".contains({})",
-                self.shared_reference_argument_expr(item, item_ty)?
-                    .delimited()
-            ))
+            let sought = self.shared_reference_argument_expr(item, item_ty)?;
+            let found = receiver.postfix(format!(".contains({})", sought.delimited()));
+            self.unless_a_set(item_ty, &sought, found)
         })
+    }
+
+    /// `found`, the search for `sought` in a set of items of type `item_ty`; `false` for
+    /// a Python set, which has no hash and is a member of none.
+    fn unless_a_set(&self, item_ty: TypeId, sought: &RustExpr, found: RustExpr) -> RustExpr {
+        if !matches!(self.mir.types.get(item_ty), Some(Type::PyValue)) {
+            return found;
+        }
+        RustExpr::atom(format!(
+            "(!{}.is_set() && {})",
+            sought.tight(),
+            found.delimited()
+        ))
     }
 
     /// Whether `item` is a Python value of no static type looked up in a set
@@ -191,14 +203,8 @@ impl FunctionEmitter<'_> {
         }
     }
 
-    /// Converts a set removal operation to Rust text.
-    pub(super) fn set_remove_expr(
-        &self,
-        op: smelt_hir::SetRemoveOp,
-        set: &Operand,
-        item: &Operand,
-        dest_ty: TypeId,
-    ) -> Result<RustExpr, EmitError> {
+    /// Takes `item` out of `set`: whether it was there.
+    fn set_removal(&self, set: &Operand, item: &Operand) -> Result<RustExpr, EmitError> {
         let set_ty = self.operand_ty(set)?;
         let Some(Type::Set(item_ty)) = self.mir.types.get(set_ty) else {
             return Err(EmitError::new("set remove receiver must be a set"));
@@ -215,17 +221,17 @@ impl FunctionEmitter<'_> {
         // stores `SmeltUnknown`, so the lookup key must be erased to match.
         // Whether the item was there. A Python value of no static type is
         // looked up as in `set_contains_expr`.
-        let removed = if self.is_untyped_key_of(item, *item_ty)? {
+        if self.is_untyped_key_of(item, *item_ty)? {
             let EarlyArgument { binding, text } =
                 Self::argument_before_guard(place, item, self.operand_expr(item)?, "smelt_key");
-            in_block(
+            Ok(in_block(
                 &binding,
                 RustExpr::atom(format!(
-                    "(match {}.as_key() {{ Some(smelt_item) => {}.remove(&smelt_item), None => false }})",
+                    "(match {}.as_member() {{ Some(smelt_item) => {}.remove(&smelt_item), None => false }})",
                     text.tight(),
                     set_text.tight()
                 )),
-            )
+            ))
         } else {
             let (binding, item_text) = if Self::is_read_early(place, item) {
                 let owned = self.value_at_type(item, *item_ty)?;
@@ -236,11 +242,26 @@ impl FunctionEmitter<'_> {
                     self.shared_reference_argument_expr(item, *item_ty)?,
                 )
             };
-            in_block(
+            Ok(in_block(
                 &binding,
-                set_text.postfix(format!(".remove({})", item_text.delimited())),
-            )
-        };
+                self.unless_a_set(
+                    *item_ty,
+                    &item_text,
+                    set_text.postfix(format!(".remove({})", item_text.delimited())),
+                ),
+            ))
+        }
+    }
+
+    /// Converts a set removal operation to Rust text.
+    pub(super) fn set_remove_expr(
+        &self,
+        op: smelt_hir::SetRemoveOp,
+        set: &Operand,
+        item: &Operand,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let removed = self.set_removal(set, item)?;
         match op {
             smelt_hir::SetRemoveOp::Delete => {
                 if !matches!(self.mir.types.get(dest_ty), Some(Type::Bool)) {
@@ -257,16 +278,28 @@ impl FunctionEmitter<'_> {
                     removed = removed.tight()
                 )))
             }
-            smelt_hir::SetRemoveOp::Remove => {
-                if !matches!(self.mir.types.get(dest_ty), Some(Type::None(_))) {
-                    return Err(EmitError::new("set remove destination must be None"));
-                }
-                Ok(RustExpr::atom(format!(
-                    "{{ if !{removed} {{ panic!(\"set remove missing item\"); }} () }}",
-                    removed = removed.tight()
-                )))
-            }
+            smelt_hir::SetRemoveOp::Remove => Err(EmitError::new(
+                "Python's set.remove() is a call that can raise",
+            )),
         }
+    }
+
+    /// Renders Python's `s.remove(item)`, which raises a `KeyError` whose one
+    /// argument is the item where the set has none.
+    pub(super) fn python_set_remove_call(
+        &self,
+        set: &Operand,
+        item: &Operand,
+    ) -> Result<RenderedCall, EmitError> {
+        let removed = self.set_removal(set, item)?;
+        let raised = self.raised_key_text(
+            &RustExpr::loose(format!("&{}", self.operand_expr(item)?.tight())),
+            self.operand_ty(item)?,
+        )?;
+        Ok(RenderedCall::propagating(RustExpr::atom(format!(
+            "if {removed} {{ Ok(()) }} else {{ Err(smelt_py_key_error({raised})) }}",
+            removed = removed.delimited()
+        ))))
     }
 
     /// Converts a set copy operation to Rust text.
@@ -311,22 +344,68 @@ impl FunctionEmitter<'_> {
                 "set algebra destination must match the operand set type",
             ));
         }
+        // The algebra helpers answer owned members (a set is a shared store
+        // read by snapshot), and collecting them mints the NEW set JS returns.
+        Ok(self.set_members_of(op, left, right)?.postfix(".collect()"))
+    }
+
+    /// The members of `left` and `right` that `op` answers, as an iterator.
+    ///
+    /// Two equal members of a union, or of an `Any`, may be two objects, `1` and `1.0`:
+    /// Python's intersection answers those of the smaller set, and of `right` where
+    /// neither is smaller.
+    fn set_members_of(
+        &self,
+        op: smelt_hir::SetBinaryOp,
+        left: &Operand,
+        right: &Operand,
+    ) -> Result<RustExpr, EmitError> {
         let method = match op {
             smelt_hir::SetBinaryOp::Union => "union",
             smelt_hir::SetBinaryOp::Intersection => "intersection",
             smelt_hir::SetBinaryOp::Difference => "difference",
             smelt_hir::SetBinaryOp::SymmetricDifference => "symmetric_difference",
         };
-        // The algebra helpers answer owned members (a set is a shared store
-        // read by snapshot), and collecting them mints the NEW set JS returns.
-        Ok({
-            let receiver = self.operand_expr(left)?;
-            receiver.postfix(format!(
-                ".{}(&{}).collect()",
-                method,
-                self.operand_expr(right)?.tight()
-            ))
-        })
+        let (one, other) = (self.operand_expr(left)?, self.operand_expr(right)?);
+        let tells_objects_apart = match self.mir.types.get(self.operand_ty(left)?) {
+            Some(Type::Set(item)) => self.equal_members_differ(*item),
+            _ => false,
+        };
+        if op == smelt_hir::SetBinaryOp::Intersection && tells_objects_apart {
+            return Ok(RustExpr::atom(format!(
+                "(if {second}.len() <= {first}.len() {{ {second}.intersection(&{first}) }} else {{ {first}.intersection(&{second}) }})",
+                first = one.tight(),
+                second = other.tight()
+            )));
+        }
+        Ok(one.postfix(format!(".{method}(&{})", other.tight())))
+    }
+
+    /// Whether two members of type `item` that are equal may print otherwise: a Python
+    /// union of numbers or with an `Enum`, or an `Any`.
+    fn equal_members_differ(&self, item: TypeId) -> bool {
+        match self.mir.types.get(item) {
+            Some(Type::PyValue) => true,
+            Some(Type::Union(arms)) => {
+                let is_number = |arm: &&TypeId| {
+                    matches!(
+                        self.mir.types.get(**arm),
+                        Some(
+                            Type::PyInt
+                                | Type::Float
+                                | Type::Bool
+                                | Type::PyStr
+                                | Type::Class { .. }
+                        )
+                    )
+                };
+                let is_python = |arm: &TypeId| {
+                    matches!(self.mir.types.get(*arm), Some(Type::PyInt | Type::PyStr))
+                };
+                arms.iter().any(is_python) && arms.iter().filter(is_number).count() > 1
+            }
+            _ => false,
+        }
     }
 
     /// Converts an in-place set update (`s |= t`) to Rust text.
@@ -359,16 +438,9 @@ impl FunctionEmitter<'_> {
                 "an in-place set update needs a place receiver",
             ));
         };
-        let method = match op {
-            smelt_hir::SetBinaryOp::Union => "union",
-            smelt_hir::SetBinaryOp::Intersection => "intersection",
-            smelt_hir::SetBinaryOp::Difference => "difference",
-            smelt_hir::SetBinaryOp::SymmetricDifference => "symmetric_difference",
-        };
-        let members = self.operand_expr(set)?.postfix(format!(
-            ".{method}(&{}).collect::<::std::vec::Vec<_>>()",
-            self.operand_expr(other)?.tight()
-        ));
+        let members = self
+            .set_members_of(op, set, other)?
+            .postfix(".collect::<::std::vec::Vec<_>>()");
         let place_text = self.assignment_place_expr(place)?;
         Ok(RustExpr::atom(format!(
             "{{ let smelt_members = {members}; {place}.clear(); {place}.extend(smelt_members); () }}",

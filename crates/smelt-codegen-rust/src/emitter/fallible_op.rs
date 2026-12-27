@@ -189,7 +189,11 @@ impl FunctionEmitter<'_> {
     /// reference to the key, for one of a type parameter the text its type
     /// argument writes, or for a function, which has no text of its own at run
     /// time, what `repr` says of its identity.
-    fn raised_key_text(&self, reference: &RustExpr, key_ty: TypeId) -> Result<String, EmitError> {
+    pub(super) fn raised_key_text(
+        &self,
+        reference: &RustExpr,
+        key_ty: TypeId,
+    ) -> Result<String, EmitError> {
         if self.text_needs_type_argument(key_ty) {
             return Ok(format!(
                 "&({reference}).smelt_exception_arg()",
@@ -223,6 +227,18 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("dict pop receiver must be a dict"));
         };
+        let remove = self.dict_remove_method(dict_ty, *key_ty);
+        if self.is_untyped_key_of(key, *key_ty)? {
+            let removed = self.entry_of_untyped_key(dict, &RustExpr::path("smelt_key"), remove)?;
+            return Ok((
+                RenderedCall::propagating(RustExpr::atom(format!(
+                    "{{ let smelt_key = {key}; {removed}.ok_or_else(|| smelt_py_key_error(&smelt_key)) }}",
+                    key = self.operand_expr(key)?.delimited(),
+                    removed = removed.tight()
+                ))),
+                *value_ty,
+            ));
+        }
         let dict_text = self.dict_receiver_text(dict)?;
         let key_text = if matches!(self.mir.types.get(*key_ty), Some(Type::Function(_))) {
             // A function key is a shared handle of the dict's callable type.
@@ -230,7 +246,6 @@ impl FunctionEmitter<'_> {
         } else {
             self.operand_expr(key)?
         };
-        let remove = self.dict_remove_method(dict_ty, *key_ty);
         Ok((
             RenderedCall::propagating(RustExpr::atom(format!(
                 "{{ let smelt_key = {key_text}; {dict_text}.{remove}(&smelt_key).ok_or_else(|| smelt_py_key_error({raised})) }}",
@@ -300,7 +315,7 @@ impl FunctionEmitter<'_> {
         let list_text = self.operand_borrow_expr(list)?;
         Ok((
             RenderedCall::propagating(RustExpr::atom(format!(
-                "{{ let smelt_index: i64 = {index}; let mut smelt_items = {list_text}.borrow_mut(); let smelt_len = i64::try_from(smelt_items.len()).unwrap_or(i64::MAX); let smelt_at = if smelt_index < 0 {{ smelt_index.saturating_add(smelt_len) }} else {{ smelt_index }}; if smelt_len == 0 {{ Err(smelt_py_index_error(\"pop from empty list\")) }} else {{ usize::try_from(smelt_at).ok().filter(|smelt_at| *smelt_at < smelt_items.len()).map(|smelt_at| smelt_items.remove(smelt_at)).ok_or_else(|| smelt_py_index_error(\"pop index out of range\")) }} }}",
+                "{{ let smelt_index: i64 = {index}; let smelt_list = &{list_text}; let mut smelt_items = smelt_list.borrow_mut(); let smelt_len = i64::try_from(smelt_items.len()).unwrap_or(i64::MAX); let smelt_at = if smelt_index < 0 {{ smelt_index.saturating_add(smelt_len) }} else {{ smelt_index }}; if smelt_len == 0 {{ Err(smelt_py_index_error(\"pop from empty list\")) }} else {{ usize::try_from(smelt_at).ok().filter(|smelt_at| *smelt_at < smelt_items.len()).map(|smelt_at| smelt_items.remove(smelt_at)).ok_or_else(|| smelt_py_index_error(\"pop index out of range\")) }} }}",
                 index = self.operand_expr(index)?.delimited(),
                 list_text = list_text.tight()
             ))),
@@ -319,7 +334,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let list_text = self.operand_borrow_expr(list)?;
         Ok(RustExpr::atom(format!(
-            "{{ let smelt_index: i64 = {index}; let mut smelt_items = {list_text}.borrow_mut(); let smelt_len = i64::try_from(smelt_items.len()).unwrap_or(i64::MAX); let smelt_at = if smelt_index < 0 {{ smelt_index.saturating_add(smelt_len) }} else {{ smelt_index }}; usize::try_from(smelt_at).ok().filter(|smelt_at| *smelt_at < smelt_items.len()).map(|smelt_at| {{ smelt_items.remove(smelt_at); }}).ok_or_else(|| smelt_py_index_error(\"list assignment index out of range\")) }}",
+            "{{ let smelt_index: i64 = {index}; let smelt_list = &{list_text}; let mut smelt_items = smelt_list.borrow_mut(); let smelt_len = i64::try_from(smelt_items.len()).unwrap_or(i64::MAX); let smelt_at = if smelt_index < 0 {{ smelt_index.saturating_add(smelt_len) }} else {{ smelt_index }}; usize::try_from(smelt_at).ok().filter(|smelt_at| *smelt_at < smelt_items.len()).map(|smelt_at| {{ smelt_items.remove(smelt_at); }}).ok_or_else(|| smelt_py_index_error(\"list assignment index out of range\")) }}",
             index = self.operand_expr(index)?.delimited(),
             list_text = list_text.tight()
         )))
@@ -691,6 +706,10 @@ impl FunctionEmitter<'_> {
             Rvalue::PySorted { list, key, reverse } => {
                 self.python_sorted_call(list, key.as_ref(), *reverse)?
             }
+            Rvalue::PyListSort { list, key, reverse } => (
+                self.python_list_sort_call(list, key.as_ref(), *reverse)?,
+                self.type_id(Type::UNDEFINED)?,
+            ),
             Rvalue::PyExtremum {
                 op: extremum,
                 list,
@@ -700,7 +719,10 @@ impl FunctionEmitter<'_> {
                 self.python_measure_call(*measure, value)?,
                 self.type_id(match measure {
                     smelt_hir::PyValueMeasure::Len => Type::PyInt,
-                    smelt_hir::PyValueMeasure::Abs => Type::PyValue,
+                    smelt_hir::PyValueMeasure::Abs
+                    | smelt_hir::PyValueMeasure::Neg
+                    | smelt_hir::PyValueMeasure::Pos
+                    | smelt_hir::PyValueMeasure::Invert => Type::PyValue,
                 })?,
             ),
             Rvalue::PyValueMethod {
@@ -778,6 +800,14 @@ impl FunctionEmitter<'_> {
                 key,
                 default: None,
             } => self.python_dict_pop_call(dict, key)?,
+            Rvalue::SetRemove {
+                op: smelt_hir::SetRemoveOp::Remove,
+                set,
+                item,
+            } => (
+                self.python_set_remove_call(set, item)?,
+                self.type_id(Type::UNDEFINED)?,
+            ),
             Rvalue::DictPopItem { dict } => self.python_dict_popitem_call(dict)?,
             Rvalue::CheckedCollectionNext {
                 set,
@@ -818,6 +848,16 @@ impl FunctionEmitter<'_> {
                     self.py_collection_op_expr(*method, receiver, method_args)?;
                 (RenderedCall::propagating(text), source_ty)
             }
+            Rvalue::PyListStoreAt { list, index } => (
+                RenderedCall::propagating(RustExpr::chain(format!(
+                    "smelt_py_store_at({}, {})",
+                    self.operand_borrow_expr(list)?
+                        .postfix(".len()")
+                        .delimited(),
+                    self.operand_expr(index)?.delimited()
+                ))),
+                self.type_id(Type::FixedInt(smelt_hir::IntWidth::Usize))?,
+            ),
             Rvalue::PyListDeleteAt { list, index } => (
                 RenderedCall::propagating(self.python_list_delete_at_expr(list, index)?),
                 self.type_id(Type::UNDEFINED)?,
