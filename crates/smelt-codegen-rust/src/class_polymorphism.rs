@@ -68,7 +68,7 @@
 use crate::structural_views::cases::{self, Method};
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Symbol, Type};
+use smelt_hir::Symbol;
 use smelt_mir::{Mir, MirClass, MirField};
 
 use crate::classes::{effective_class_fields, find_class};
@@ -1440,7 +1440,7 @@ pub(crate) fn class_name_hierarchies(mir: &Mir) -> HashSet<Symbol> {
         }
     }
     for ty in crate::place_types::guarded_types(mir) {
-        if let Some(&Type::Class { name, .. }) = mir.types.get(ty) {
+        if let Some(&smelt_hir::Type::Class { name, .. }) = mir.types.get(ty) {
             read(name);
         }
     }

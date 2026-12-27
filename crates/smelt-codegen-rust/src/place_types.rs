@@ -77,15 +77,17 @@ pub(crate) fn guarded_types(mir: &Mir) -> Vec<TypeId> {
     let guarded = |locals: &[LocalDecl], blocks: &[BasicBlock]| -> Vec<TypeId> {
         blocks
             .iter()
-            .filter_map(|block| match &block.terminator {
-                Some(Terminator::Call {
+            .filter_map(|block| {
+                if let Some(Terminator::Call {
                     callee: Callee::Op(op, _),
                     ..
-                }) => match &**op {
-                    Rvalue::ObjectIntegrityGuard { object, .. } => operand_ty(mir, locals, object),
-                    _ => None,
-                },
-                _ => None,
+                }) = &block.terminator
+                    && let Rvalue::ObjectIntegrityGuard { object, .. } = &**op
+                {
+                    operand_ty(mir, locals, object)
+                } else {
+                    None
+                }
             })
             .collect()
     };
