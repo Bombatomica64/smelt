@@ -189,8 +189,6 @@ DEFECTS = {
                     .all(""", """                if led_to
                     .iter()
                     .any("""),
- # a property without a field is not kept
- 'uc-stray': (S.replace('/records.rs', '.rs'), 'let mut found = views.untyped_sides().clone();', 'let mut found = HashSet::new();'),
  # a shadowed global is taken for the global
  'uc-shadow': (GD, '.symbol_id().is_none()', '.symbol_id().is_none() || true'),
  # a default is lost
@@ -213,4 +211,4 @@ path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
-# untyped sides 1
+# untyped sides 2
