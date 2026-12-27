@@ -378,11 +378,21 @@ impl ModuleBuilder<'_> {
             // returns takes it from where it is used. A call the checker types
             // as the source's `unknown` is one (`T` is `unknown` for
             // `ov(f: (v: unknown) => unknown, 0)`, whatever `0` alone says).
+            // So is a value the arguments leave a part of open and the checker
+            // knows whole: `R | F` of `first(text(), none)`, whose `none`
+            // answers nothing, is `string | undefined`.
             let substituted = self.substitute_type_params(declared, &bindings);
+            let is_value = !matches!(self.ctx.krate.types.get(declared), Some(Type::Function(_)));
+            let is_open = |builder: &ModuleBuilder<'_>, ty| {
+                builder.type_holds_erased_part(ty)
+                    || builder.overload_constraint_contains_unresolved_type_param(ty)
+            };
+            let known =
+                resolved.filter(|ty| is_value && is_open(self, substituted) && !is_open(self, *ty));
             if self.checker_types_as_unknown(call.span.start, call.span.end) {
                 resolved.unwrap_or(substituted)
             } else {
-                substituted
+                known.unwrap_or(substituted)
             }
         });
         self.claim_the_body_keeps(callee, return_ty, args, call.span, body)
