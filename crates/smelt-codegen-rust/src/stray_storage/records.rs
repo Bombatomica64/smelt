@@ -26,7 +26,7 @@ use std::collections::{BTreeSet, HashSet};
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{Mir, MirField};
 
-use super::{Crossing, ERASED, StrayPlan, absent_text, hierarchy, key_text};
+use super::{Crossing, ERASED, Side, StrayPlan, absent_text, hierarchy, key_text};
 use crate::EmitError;
 use crate::emitter::EmitContext;
 use crate::structural_views::{self, StructuralViews};
@@ -181,31 +181,39 @@ impl StrayPlan {
     /// Find the records one of these properties holds, and every type an object of
     /// theirs is seen as.
     pub(super) fn find_records(&mut self, mir: &Mir, views: &StructuralViews) {
-        let mut found = BTreeSet::new();
+        // A class value takes records too: for a property it keeps, and for a static.
+        let mut types: Vec<TypeId> = self
+            .sides
+            .values()
+            .map(|side| match side {
+                Side::Kept(ty) | Side::Refused(ty) => *ty,
+            })
+            .collect();
         for (owner, name) in &self.stored {
             let declared = |record: Symbol| {
                 structural_views::view_source_fields(mir, record)
                     .into_iter()
                     .flatten()
                     .find(|field| field.name.0 == *name)
-                    .map(|field| smelt_hir::type_normalize::peel_optional(&mir.types, field.ty).0)
+                    .map(|field| field.ty)
             };
             // One it does not declare has the types of the views that do.
-            let types = declared(Symbol(*owner)).map_or_else(
-                || {
-                    let seen = views.targets(Symbol(*owner)).iter();
-                    seen.filter_map(|target| declared(*target)).collect()
-                },
-                |own| vec![own],
-            );
-            for held in types {
-                let Some(Type::Class { name: record, .. }) = mir.types.get(held) else {
-                    continue;
-                };
-                for kin in hierarchy(mir, *record).into_iter().chain([*record]) {
-                    found.insert(kin.0);
-                    found.extend(views.targets(kin).iter().map(|target| target.0));
-                }
+            if let Some(own) = declared(Symbol(*owner)) {
+                types.push(own);
+            } else {
+                let seen = views.targets(Symbol(*owner)).iter();
+                types.extend(seen.filter_map(|target| declared(*target)));
+            }
+        }
+        let mut found = BTreeSet::new();
+        for ty in types {
+            let held = smelt_hir::type_normalize::peel_optional(&mir.types, ty).0;
+            let Some(Type::Class { name: record, .. }) = mir.types.get(held) else {
+                continue;
+            };
+            for kin in hierarchy(mir, *record).into_iter().chain([*record]) {
+                found.insert(kin.0);
+                found.extend(views.targets(kin).iter().map(|target| target.0));
             }
         }
         self.records = found;

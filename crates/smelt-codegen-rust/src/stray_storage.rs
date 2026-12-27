@@ -280,8 +280,8 @@ pub(crate) struct StrayPlan {
 enum Side {
     /// The class has no such static field: its class value has it, seen at this type.
     Kept(TypeId),
-    /// The static is refused what its type does not have.
-    Refused,
+    /// The static, of this type, is refused what its type does not have.
+    Refused(TypeId),
 }
 
 impl StrayPlan {
@@ -398,7 +398,7 @@ impl StrayPlan {
                             }
                         }
                         SideHolds::Static(own) if assigned && own != field.ty => {
-                            self.sides.insert(key, Side::Refused);
+                            self.sides.insert(key, Side::Refused(own));
                         }
                         SideHolds::Static(_) | SideHolds::Nowhere | SideHolds::OutOfReach => {}
                     }
@@ -429,7 +429,7 @@ impl StrayPlan {
 
     /// Whether a view may assign the static `field` of `class` a value it cannot be.
     pub(crate) fn side_refuses(&self, class: Symbol, field: Symbol) -> bool {
-        self.sides.get(&(class.0, field.0)) == Some(&Side::Refused)
+        matches!(self.sides.get(&(class.0, field.0)), Some(Side::Refused(_)))
     }
 
     /// Whether [`Self::side_refuses`] holds of some class seen as `target`.
@@ -575,7 +575,7 @@ impl StrayPlan {
             })
             .chain(self.sides.values().filter_map(|side| match side {
                 Side::Kept(ty) => Some(*ty),
-                Side::Refused => None,
+                Side::Refused(_) => None,
             }))
             .collect()
     }
