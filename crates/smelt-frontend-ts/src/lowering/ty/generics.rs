@@ -537,8 +537,7 @@ impl ModuleBuilder<'_> {
     /// A method is emitted inside its class's `impl`, and it is also stored in
     /// a virtual-method slot (`Rc<dyn Fn ..>`, see
     /// `virtual_class_method_fields`) and in the prototype entries; neither
-    /// can be generic over the method's own parameters, so Rust never lifts
-    /// them (`HirCtx::erased_item_type_params`). A bounded one is therefore
+    /// can be generic over the method's own parameters. A bounded one is therefore
     /// fixed at its bound, by the same erase-to-constraint rule as a generic
     /// closure ([`Self::push_closure_type_parameter_scope`]): every `D` a caller
     /// can pass IS a `Date`, so the method, its slot and every override agree on
@@ -1132,24 +1131,16 @@ impl ModuleBuilder<'_> {
 
     /// The type parameters a callable item declares.
     ///
-    /// A free function or lifted arrow const carries them on
-    /// `Function::type_params`. Methods keep them only in
-    /// `HirCtx::erased_item_type_params` (their emitted definitions render
-    /// them as `SmeltUnknown`). Anything else declares none.
+    /// A function, a lifted arrow const and a method carry them on
+    /// `Function::type_params`. Anything else declares none.
     pub(in crate::lowering) fn callee_own_type_params(
         &self,
         item: smelt_hir::ItemId,
     ) -> Vec<TypeParamDef> {
-        if let smelt_hir::Item::Function(function) = self.item_ref(item)
-            && !function.type_params.is_empty()
-        {
-            return function.type_params.clone();
+        match self.item_ref(item) {
+            smelt_hir::Item::Function(function) => function.type_params.clone(),
+            _ => Vec::new(),
         }
-        self.ctx
-            .erased_item_type_params
-            .get(&item)
-            .cloned()
-            .unwrap_or_default()
     }
 
     /// The union of `items`, an arm that is a union itself joined in: `T | string`

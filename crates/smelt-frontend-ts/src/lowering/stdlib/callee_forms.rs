@@ -544,7 +544,7 @@ impl ModuleBuilder<'_> {
         let span = self.span(call.span.start, call.span.end);
         let dropped = call.arguments.iter().skip(limit).map(CallArg::Source);
         self.thread_dropped_arguments(callee, &mut args, dropped, span, body)?;
-        Ok(self.pack_value_call_arguments(function, args, &[], span, body))
+        self.pack_value_call_arguments(function, args, &[], span, body)
     }
 
     /// Call through a transparent assertion: `(f as Fn)(..)`.

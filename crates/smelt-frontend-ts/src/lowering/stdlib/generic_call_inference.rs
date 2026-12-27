@@ -12,26 +12,18 @@ pub(in crate::lowering) type Bindable<'a> =
     &'a dyn Fn(&ModuleBuilder<'_>, smelt_hir::Symbol, Option<smelt_hir::TypeId>) -> bool;
 
 impl ModuleBuilder<'_> {
-    /// Instantiate a generic METHOD's declared result type for one call.
+    /// The declared result `return_ty` of a generic method whose parameters
+    /// the receiver's type does not say, at one call.
     ///
-    /// Used by the class-method and static-method call paths, which resolve a
-    /// concrete method item. Typing the call with its declared return verbatim
-    /// would leak a method-level type parameter (`list<U = number>(): U[]`,
-    /// `static bag<T>(): Record<string, T>`) into the caller as a raw `TypeParam`,
-    /// aliasing any same-named caller parameter.
+    /// With no parameters to read arguments against, each of the method's own
+    /// `type_params` is `unknown`: the declared return as it is would leak a
+    /// `T` of the method into the caller, aliasing a parameter of that name
+    /// there. A method whose parameters are known is typed as a function is
+    /// ([`Self::instantiated_call_return`]).
     ///
-    /// `type_params` are the method's OWN type parameters (recorded in
-    /// `HirCtx::erased_item_type_params`). Only these are instantiated:
-    /// `return_ty` may still mention the enclosing class's parameters (already
-    /// substituted from the receiver's arguments by `resolve_method`, or
-    /// deliberately left as the caller's own `this` parameters), and those must
-    /// never be rebound here.
-    ///
-    /// DYNAMIC BOUNDARY: every own parameter becomes `unknown`, without
-    /// argument inference. Codegen emits a method's own type parameters as
-    /// `SmeltUnknown` (methods are never generic over them in Rust), so typing
-    /// the result from the arguments would promise a concrete container the
-    /// erased definition does not return.
+    /// `return_ty` may also mention the enclosing class's parameters, which
+    /// `resolve_method` substituted from the receiver or left as the caller's
+    /// own; those are never bound here.
     ///
     /// Returns `return_ty` unchanged for a non-generic method, and keeps the
     /// declared return where instantiation would turn it into a function that

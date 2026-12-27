@@ -1207,13 +1207,11 @@ impl ModuleBuilder<'_> {
             // generics, as a free function's are: codegen emits them as Rust
             // generics on the method (`fn map<U: ..>(&self, ..)`) when they
             // lift, and erases only the ones that do not. A constructor takes
-            // its generics from the class. The declared ones are also recorded
-            // in `erased_item_type_params` below so calls can tell them apart
-            // from the caller's.
+            // its generics from the class.
             type_params: if is_constructor {
                 Vec::new()
             } else {
-                method_type_params.clone()
+                method_type_params
             },
             params,
             rest: rest.map(|rest| rest.index),
@@ -1242,11 +1240,6 @@ impl ModuleBuilder<'_> {
                 }
             },
         }));
-        if !method_type_params.is_empty() {
-            self.ctx
-                .erased_item_type_params
-                .insert(item, method_type_params);
-        }
         Ok(item)
     }
 }

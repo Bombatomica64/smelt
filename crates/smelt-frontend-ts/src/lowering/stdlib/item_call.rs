@@ -866,7 +866,7 @@ impl ModuleBuilder<'_> {
                 .collect::<Vec<_>>();
             let span = self.span(call.span.start, call.span.end);
             let args =
-                self.pack_value_call_arguments(&function, args, &spread_positions, span, body);
+                self.pack_value_call_arguments(&function, args, &spread_positions, span, body)?;
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::ClosureCall { callee, args },
                 ty: function.return_ty,

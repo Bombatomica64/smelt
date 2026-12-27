@@ -662,9 +662,10 @@ impl ModuleBuilder<'_> {
             .unwrap_or(value))
     }
 
-    /// Lower `...items` as an argument of a call: a `Set` or a synchronous
-    /// iterator (`f(...xs.values())`) as the list of what it yields, which is
-    /// what the callee receives, and any other operand as it is.
+    /// Lower `...items` as an argument of a call: a `Set`, a `Map`,
+    /// a string or a synchronous iterator (`f(...xs.values())`) as the list of
+    /// what it yields, which is what the callee receives, and any other operand
+    /// as it is.
     pub(in crate::lowering) fn spread_argument_value(
         &mut self,
         spread: &SpreadElement<'_>,
@@ -681,10 +682,12 @@ impl ModuleBuilder<'_> {
         span: oxc::span::Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.map_spread_entries(value, self.span(span.start, span.end), body);
         if !matches!(
             self.ctx.krate.types.get(Self::expr_ty(body, value)),
             Some(
                 Type::Set(_)
+                    | Type::String
                     | Type::Generator {
                         is_async: false,
                         ..

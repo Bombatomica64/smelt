@@ -619,18 +619,6 @@ pub struct HirCtx {
     /// derived property list. Crate-wide so every module spelling the same
     /// derivation names the same struct.
     pub derived_records: HashMap<(TypeId, Vec<(smelt_hir::Symbol, bool)>), TypeId>,
-    /// Type parameters a callable item DECLARES in source but whose HIR item
-    /// does not carry (its `Function::type_params` is empty).
-    ///
-    /// Class methods and static methods do not yet
-    /// materialize their own generics: codegen renders each such parameter as
-    /// `SmeltUnknown` in the definition. A call to one must still know which
-    /// type parameters in the declared signature are the CALLEE's own, so the
-    /// call's result substitutes them (to the erased type the definition really
-    /// returns) instead of leaking a raw `TypeParam` that, being identified by
-    /// name, would alias a same-named parameter of the caller. Keyed by the
-    /// callee's item id.
-    pub erased_item_type_params: HashMap<ItemId, Vec<TypeParamDef>>,
     /// Function type parameters carried as their element type: the source
     /// constrains them to an array, and inside their declaration their name
     /// resolves to a list of the parameter (`lowering/ty/element_params.rs`).
@@ -940,7 +928,6 @@ impl HirCtx {
             receiver_predicates: HashMap::new(),
             this_members: HashMap::new(),
             derived_records: HashMap::new(),
-            erased_item_type_params: HashMap::new(),
             element_carried_type_params: HashSet::new(),
             argument_list_type_params: HashSet::new(),
             callable_view_type_params: HashMap::new(),
@@ -1123,7 +1110,6 @@ impl HirCtx {
         self.assertion_view_slots.retain(|item, _| kept(item));
         self.nested_written_globals.retain(|item| kept(item));
         self.date_returning_functions.retain(|item| kept(item));
-        self.erased_item_type_params.retain(|item, _| kept(item));
         self.module_bindings.retain(|_, bindings| {
             bindings.retain(|_, item| kept(item));
             true

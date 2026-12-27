@@ -180,3 +180,27 @@ fn the_order_of_modules_changes_no_instance() -> TestResult {
         "the order of the modules changes the signatures",
     )
 }
+
+/// Rule: a call of a generic method with a rest parameter, static or not, is
+/// typed by its arguments, as a call of a function is.
+///
+/// Behaviour, against Node: the list holds the caller's own objects, spread or
+/// written. Type preservation: a call at two records answers a list of them,
+/// and only the call given an `unknown` answers erased values.
+#[test]
+fn a_rest_method_answers_the_types_of_its_arguments() -> TestResult {
+    let program = verified_program("generic_rest_methods", &[])?;
+    for call in [
+        ": SmeltList<Order> = bag.gather(",
+        ": SmeltList<f64> = bag.after(",
+        ": SmeltList<Order> = Bag::<SmeltUnknown>::all(",
+        ": Option<Order> = Bag::<SmeltUnknown>::last(",
+        ": SmeltList<SmeltUnknown> = smelt_alias_erased_generic_list(bag.gather(",
+    ] {
+        ensure(
+            program.contains(call),
+            format!("no `{call}` in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
