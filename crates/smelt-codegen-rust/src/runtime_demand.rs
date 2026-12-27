@@ -1382,9 +1382,6 @@ impl RuntimeDemand {
         {
             demand.add(Need::AccessorDicts);
         }
-        if asks_for_own_names(mir) {
-            demand.add(Need::OwnNames);
-        }
         if crate::emitter::live_view::program_shares_dictionaries(mir) {
             demand.add(Need::SharedDictionaries);
         }
@@ -2454,6 +2451,20 @@ impl RuntimeDemand {
                 }
             });
         }
+        // The keys an untyped value has, or one of them, include the ones its kind
+        // hides (`smelt_own_property_keys`).
+        if match value {
+            Rvalue::DictProjection { op, .. } => {
+                matches!(
+                    op,
+                    smelt_hir::DictProjectionOp::OwnKeys | smelt_hir::DictProjectionOp::OwnNames
+                )
+            }
+            Rvalue::DictContainsKey { dict, .. } => operand_is_erased_local(mir, locals, dict),
+            _ => false,
+        } {
+            self.add(Need::OwnNames);
+        }
         // `json()` and friends read through the member's erased host method.
         if !self.has(Need::BodyHostMethod) {
             value.reads(|operand| {
@@ -3100,32 +3111,6 @@ fn logs_a_value_holding_a_function(
 ) -> bool {
     logs_a_value_where(locals, terminator, |ty| {
         crate::classes::type_holds_function(mir, ty, crate::classes::NominalStorage::Followed)
-    })
-}
-
-/// Whether the program asks an untyped value for the keys it has, or for one of them.
-fn asks_for_own_names(mir: &Mir) -> bool {
-    mir.bodies().any(|body| {
-        let untyped = |operand: &Operand| {
-            operand
-                .local()
-                .and_then(|local| body.locals.get(local.index()))
-                .is_some_and(|decl| mir.types.get(decl.ty) == Some(&Type::Unknown))
-        };
-        body.blocks
-            .iter()
-            .flat_map(|block| &block.statements)
-            .any(|statement| match statement.value() {
-                Some(Rvalue::DictProjection { op, .. }) => {
-                    matches!(
-                        op,
-                        smelt_hir::DictProjectionOp::OwnKeys
-                            | smelt_hir::DictProjectionOp::OwnNames
-                    )
-                }
-                Some(Rvalue::DictContainsKey { dict, .. }) => untyped(dict),
-                _ => false,
-            })
     })
 }
 

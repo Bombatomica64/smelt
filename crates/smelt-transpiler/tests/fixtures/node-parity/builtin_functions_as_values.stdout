@@ -1,0 +1,22 @@
+ownKeys function ownKeys 1
+names function getOwnPropertyNames 1
+symbols function getOwnPropertySymbols 1
+define function defineProperty 3
+defineAll function defineProperties 2
+all function all 1
+allSettled function allSettled 1
+any function any 1
+race function race 1
+[ 'a', Symbol(mark) ] [ 'a' ] [ Symbol(mark) ]
+[ [ 'x' ], [ 'y' ] ]
+1 5 6 7 [ 'a', 'b', 'c' ]
+3 [ 1, 2, 3 ] function push 1
+function map 1 function reduce 1 function padStart 1
+[ 2, 4 ] 16
+ABC 1.0 [ 2, 3 ]
+true true undefined
+[ 1, 2, 3 ] 1
+TypeError
+[ 1, 2, 'three' ]
+1 1
+2 { status: 'fulfilled', value: 1 } rejected no

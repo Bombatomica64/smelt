@@ -75,6 +75,22 @@ impl ClassName {
     }
 }
 
+/// What a class name meant around the class that has it now.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::lowering) struct OuterClass {
+    /// What the module knew about the name.
+    known: Option<ClassName>,
+    /// The scoped type symbol of the name.
+    scoped: Option<Symbol>,
+}
+
+impl OuterClass {
+    /// Whether the name was a class.
+    pub(in crate::lowering) const fn is_class(&self) -> bool {
+        self.known.is_some()
+    }
+}
+
 /// The state of a class name, as one answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::lowering) enum ClassState {
@@ -478,6 +494,49 @@ impl ClassRegistry {
             self.body_depth += 1;
         } else {
             self.body_depth -= 1;
+        }
+    }
+
+    /// What `name` means here, for [`Self::restore_name`].
+    pub(in crate::lowering) fn outer_class(&self, name: &str) -> OuterClass {
+        OuterClass {
+            known: self.names.get(name).copied(),
+            scoped: self.scoped_type_names.get(name).copied(),
+        }
+    }
+
+    /// Make `name` the class `symbol` whose bodies are lowered next, whatever class
+    /// has the name around it, until [`Self::restore_name`].
+    pub(in crate::lowering) fn enter_class(&mut self, name: &str, symbol: Symbol) -> OuterClass {
+        let outer = self.outer_class(name);
+        self.names.insert(
+            name.to_owned(),
+            ClassName {
+                declared: Some(ClassDeclaration::Class),
+                item: None,
+            },
+        );
+        self.scoped_type_names.insert(name.to_owned(), symbol);
+        outer
+    }
+
+    /// Give `name` the meaning `outer` it had before.
+    pub(in crate::lowering) fn restore_name(&mut self, name: &str, outer: OuterClass) {
+        match outer.known {
+            Some(known) => {
+                self.names.insert(name.to_owned(), known);
+            }
+            None => {
+                self.names.remove(name);
+            }
+        }
+        match outer.scoped {
+            Some(symbol) => {
+                self.scoped_type_names.insert(name.to_owned(), symbol);
+            }
+            None => {
+                self.scoped_type_names.remove(name);
+            }
         }
     }
 

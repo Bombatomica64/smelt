@@ -1746,7 +1746,7 @@ impl FunctionEmitter<'_> {
                 // The keys a value owns without listing them are its kind's: an
                 // array's `length`, a class's statics.
                 smelt_hir::DictProjectionOp::OwnKeys => Ok(RustExpr::chain(format!(
-                    "smelt_own_property_keys(&{})", dict_text.tight()
+                    "smelt_reflect_own_keys(&{})", dict_text.tight()
                 ))),
                 smelt_hir::DictProjectionOp::OwnNames => Ok(RustExpr::chain(format!(
                     "smelt_own_property_names(&{})", dict_text.tight()
@@ -1759,7 +1759,7 @@ impl FunctionEmitter<'_> {
                 // description as `SmeltUnknown::Symbol` keeps the round trip: the
                 // property-key mapping turns that tag back into the prefixed key.
                 smelt_hir::DictProjectionOp::Symbols => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match {dict_text} {{ SmeltUnknown::Object(smelt_map) => smelt_map.keys().into_iter().filter_map(|smelt_key| smelt_own_symbol_key_value(&smelt_key)).collect(), _ => Vec::new() }}", dict_text = dict_text.delimited()
+                    "match {dict_text} {{ SmeltUnknown::Object(smelt_map) => smelt_map.keys().into_iter().filter_map(smelt_key_symbol_value).collect(), _ => Vec::new() }}", dict_text = dict_text.delimited()
                 )))),
                 // `Object.values`/`Object.entries` of a byte-backed view are its
                 // decoded elements, paired with their index keys — the same own-key
