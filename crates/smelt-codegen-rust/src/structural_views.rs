@@ -156,11 +156,9 @@
 //! (`crate::globals`), so what implements the target's trait is a unit struct
 //! per class, `ConfigSmeltStaticSide`, whose accessors read and store that
 //! storage through the converting guards. The frontend lowers the class name
-//! at the slot's type; [`static_side_shares`] says when every property of the
-//! target is such a static, or an optional one the class has no static for: what is
-//! assigned to that is kept by the class value (`crate::stray_storage`). A target
-//! naming a static method, a `readonly` static or a getter keeps the field-wise
-//! conversion.
+//! at the slot's type. A property that is no such static ([`SideHolds`]) is one of the
+//! class value, the object code without types has: a static method, an accessor, the
+//! class's `name`, and an optional one the class lacks until it is assigned.
 #![expect(
     clippy::redundant_pub_crate,
     reason = "view planning is shared by classification, the storage emitters and the function emitter"
@@ -765,76 +763,163 @@ fn static_side_fields(mir: &Mir, class: Symbol) -> HashMap<Symbol, TypeId> {
         .collect()
 }
 
+/// Where the class `class`, as an object, has a property of a shape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SideHolds {
+    /// In a static field that a view reaches ([`static_side_fields`]), of this type.
+    Static(TypeId),
+    /// In the class value: a static method or accessor, a `readonly` static, and the
+    /// `name`, `length` and `prototype` of every class.
+    ClassValue,
+    /// Nowhere, until one is assigned.
+    Nowhere,
+    /// Where no view reaches it: at a type the shape does not have, or in the prototype
+    /// of every function, whose members the class value lacks.
+    OutOfReach,
+}
+
 /// Whether the class `class`, as an object, can be viewed as the shape
-/// `target`: every property `target` declares is a static field of the class
-/// that a view reaches ([`static_side_fields`]), at the same type or a
-/// narrower one ([`seen_in_place`]), or an optional one the class may be given
-/// ([`side_may_lack`]).
+/// `target`: the static fields are seen in place ([`seen_in_place`]), and each other
+/// property is one the class value answers, or an optional one it may be given.
 pub(crate) fn static_side_shares(mir: &Mir, class: Symbol, target: Symbol) -> bool {
     let Some(properties) = static_side_properties(mir, class, target) else {
         return false;
     };
-    let (statics, lacking): (Vec<_>, Vec<_>) =
-        properties.iter().partition(|(_, held)| held.is_some());
-    seen_in_place(
-        &mir.types,
-        statics.iter().map(|(field, held)| (*held, field.ty)),
-    ) && lacking
-        .iter()
-        .all(|(field, _)| side_may_lack(mir, class, (target, field)))
+    let closed = record_type_params(mir, target).is_empty();
+    let statics = properties.iter().filter_map(|(field, held)| {
+        let SideHolds::Static(held) = held else {
+            return None;
+        };
+        Some((Some(*held), field.ty))
+    });
+    seen_in_place(&mir.types, statics)
+        && properties.iter().all(|(field, held)| match held {
+            SideHolds::Static(_) => true,
+            SideHolds::ClassValue => closed,
+            SideHolds::Nowhere => {
+                closed
+                    && matches!(
+                        mir.types.get(field.ty),
+                        Some(Type::Optional(_, smelt_hir::Absence::Undefined))
+                    )
+            }
+            SideHolds::OutOfReach => false,
+        })
 }
 
-/// The properties of the shape `target`, each with the type the class `class`, as an
-/// object, stores it at: `None` for one that is no static of the class.
+/// The properties of the shape `target`, each with where the class `class`, as an
+/// object, has it.
 pub(crate) fn static_side_properties(
     mir: &Mir,
     class: Symbol,
     target: Symbol,
-) -> Option<Vec<(MirField, Option<TypeId>)>> {
+) -> Option<Vec<(MirField, SideHolds)>> {
     let statics = static_side_fields(mir, class);
     let wanted = crate::classes::effective_interface_fields(mir, is_viewable_shape(mir, target)?);
     Some(
         wanted
             .into_iter()
             .map(|field| {
-                let held = statics.get(&field.name).copied();
+                let held = statics.get(&field.name).map_or_else(
+                    || other_side_property(mir, class, &field),
+                    |held| SideHolds::Static(*held),
+                );
                 (field, held)
             })
             .collect(),
     )
 }
 
-/// Whether the class `class` has no property `field` until one is assigned: the shape
-/// `target` has it optional, at a type that names no parameter, and neither the class
-/// nor a class it extends declares a static of that name. Every function has a `name`.
-fn side_may_lack(mir: &Mir, class: Symbol, (target, field): (Symbol, &MirField)) -> bool {
-    let text = mir.symbols.source(field.name).unwrap_or_default();
-    let declares = |own: Symbol| {
-        crate::classes::find_class(mir, own).is_some_and(|found| {
-            found
-                .static_fields
-                .iter()
-                .any(|held| held.name == field.name)
-        }) || mir.functions.iter().any(|function| {
-            matches!(
-                function.origin,
-                smelt_mir::HirOrigin::ClassStaticMethod { class: owner, method, .. }
-                    if owner == own && mir.symbols.source(method) == Some(text)
-            )
+/// What the class value answers a property with.
+#[derive(Clone, Copy)]
+enum ClassMember {
+    /// A value of this type.
+    Of(TypeId),
+    /// The class's name.
+    Name,
+    /// The number of its constructor's parameters.
+    Length,
+    /// A static method.
+    Method,
+    /// Its prototype.
+    Prototype,
+}
+
+impl ClassMember {
+    /// That of the class `class` under the name `field`, which is no static field that
+    /// a view reaches.
+    fn of(mir: &Mir, class: Symbol, field: Symbol) -> Option<Self> {
+        let text = mir.symbols.source(field).unwrap_or_default();
+        let declared = |own: Symbol| {
+            crate::classes::find_class(mir, own)
+                .into_iter()
+                .flat_map(|found| &found.static_fields)
+                .find(|held| held.name == field && held.visibility.is_own_property())
+                .map(|held| Self::Of(held.ty))
+                .or_else(|| Self::declared_method(mir, own, text))
+        };
+        std::iter::once(class)
+            .chain(mir.class_mro(class))
+            .find_map(declared)
+            .or(match text {
+                "name" => Some(Self::Name),
+                "length" => Some(Self::Length),
+                "prototype" => Some(Self::Prototype),
+                _ => None,
+            })
+    }
+
+    /// The static method or accessor `text` the class `own` declares.
+    fn declared_method(mir: &Mir, own: Symbol, text: &str) -> Option<Self> {
+        mir.functions.iter().find_map(|function| {
+            let smelt_mir::HirOrigin::ClassStaticMethod { class, method, .. } = function.origin
+            else {
+                return None;
+            };
+            let name = mir.symbols.source(method).filter(|_| class == own)?;
+            if name == text {
+                return Some(Self::Method);
+            }
+            (crate::class_proto::accessor_property(name)? == text).then(|| {
+                // A setter takes what the property holds.
+                let taken = function.params.first().and_then(|param| {
+                    let index = usize::try_from(param.0).ok()?;
+                    Some(function.locals.get(index)?.ty)
+                });
+                Self::Of(taken.unwrap_or(function.return_ty))
+            })
         })
-    };
-    matches!(
-        mir.types.get(field.ty),
-        Some(Type::Optional(_, smelt_hir::Absence::Undefined))
-    ) && !matches!(
-        text,
-        "name" | "length" | "prototype" | "caller" | "arguments"
-    ) && record_type_params(mir, target).is_empty()
-        && !mir
-            .class_mro(class)
-            .into_iter()
-            .chain([class])
-            .any(declares)
+    }
+
+    /// Whether a property of type `wanted` can hold it.
+    fn fits(self, mir: &Mir, wanted: TypeId) -> bool {
+        let wanted = smelt_hir::type_normalize::peel_optional(&mir.types, wanted).0;
+        match mir.types.get(wanted) {
+            Some(Type::Unknown) => return true,
+            Some(Type::Union(arms)) => return arms.iter().any(|arm| self.fits(mir, *arm)),
+            _ => {}
+        }
+        match self {
+            Self::Of(held) => field_access(mir, held, wanted).is_some(),
+            Self::Name => mir.types.get(wanted).is_some_and(Type::is_text),
+            Self::Length => matches!(mir.types.get(wanted), Some(Type::Float | Type::Int)),
+            Self::Method => matches!(mir.types.get(wanted), Some(Type::Function(_))),
+            Self::Prototype => true,
+        }
+    }
+}
+
+/// Where the class `class` has the property `field` of a shape, which is no static
+/// field that a view reaches.
+fn other_side_property(mir: &Mir, class: Symbol, field: &MirField) -> SideHolds {
+    let text = mir.symbols.source(field.name).unwrap_or_default();
+    let of_functions = smelt_stdlib::is_object_prototype_member(text)
+        || matches!(text, "apply" | "arguments" | "bind" | "call" | "caller");
+    match ClassMember::of(mir, class, field.name) {
+        Some(member) if member.fits(mir, field.ty) => SideHolds::ClassValue,
+        None if !of_functions => SideHolds::Nowhere,
+        _ => SideHolds::OutOfReach,
+    }
 }
 
 /// The shapes each class is read as an object of. One with a property the class lacks
@@ -861,7 +946,7 @@ fn static_side_views(
         let absent: Vec<(Symbol, TypeId)> = static_side_properties(mir, *class, *shape)
             .into_iter()
             .flatten()
-            .filter(|(_, held)| held.is_none())
+            .filter(|(_, held)| *held == SideHolds::Nowhere)
             .map(|(field, _)| (field.name, field.ty))
             .collect();
         if absent.is_empty() {
@@ -2525,8 +2610,8 @@ impl SideProperty<'_> {
         ))
     }
 
-    /// The same where the class declares no such static: what was assigned is a
-    /// property of the class value, which code without types sees too.
+    /// The same where the class has no such static field: the property is one of the
+    /// class value, which code without types sees too.
     fn assigned(
         &self,
         accessors: &AccessorNames,
@@ -2573,7 +2658,9 @@ fn static_side_declaration(
     let class_name = mir.symbols.source(class).unwrap_or_default();
     let value = if context.strays().side_keeps_any(class) {
         let (_, class_value) = crate::emitter::FunctionEmitter::static_side(mir, context, class)?;
-        format!(" fn class_value() -> SmeltUnknown {{ {class_value} }}")
+        format!(
+            " fn class_value() -> SmeltUnknown {{ ::std::thread_local! {{ static SMELT_VALUE: SmeltUnknown = {class_value}; }} SMELT_VALUE.with(Clone::clone) }}"
+        )
     } else {
         String::new()
     };

@@ -264,6 +264,9 @@ fn an_undeclared_optional_property_is_a_view_that_keeps_what_untyped_code_wrote(
         ("const o: Bare = TextSide; use(o);", Slot::View),
         ("const o: Bare = CountSide; use(o);", Slot::Copy),
         ("const o: Bare = MethodSide; use(o);", Slot::Copy),
+        // Whatever else the class holds is asked of its class value.
+        ("const o: Bare = FixedSide; use(o);", Slot::Kept),
+        ("const o: Bare = GetterSide; use(o);", Slot::Kept),
         (
             "const o: Bare = Side; const c: Count = Side; c.b = 5; use(o);",
             Slot::Copy,
@@ -383,6 +386,8 @@ fn an_undeclared_optional_property_is_a_view_that_keeps_what_untyped_code_wrote(
              class Side {{ static a = 1; }}\nclass TextSide {{ static a = 1; static b = 's'; }}\n\
              class CountSide {{ static a = 1; static b = 5; }}\n\
              class MethodSide {{ static a = 1; static b(): void {{}} }}\n\
+             class FixedSide {{ static a = 1; static readonly b = 's'; }}\n\
+             class GetterSide {{ static a = 1; static get b(): string {{ return 's'; }} }}\n\
              function take(s: Slot): void {{ s.a = 2; }}\nfunction use(b: Bare): void {{ take(b); }}\n\
              {helper}\nfunction run(): void {{ {arrival} }}\n"
         );

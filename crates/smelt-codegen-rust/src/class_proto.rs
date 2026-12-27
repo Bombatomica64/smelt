@@ -1595,6 +1595,12 @@ pub(crate) fn class_static_entries(
     Ok(joined_accessors(entries))
 }
 
+/// The property whose getter or setter the method `name` is.
+pub(crate) fn accessor_property(name: &str) -> Option<&str> {
+    name.strip_prefix(GETTER_PREFIX)
+        .or_else(|| name.strip_prefix(SETTER_PREFIX))
+}
+
 /// `entries` with the getter and the setter of each property as one accessor entry, in
 /// the place of the first of the two.
 fn joined_accessors(entries: Vec<(String, RustExpr)>) -> Vec<(String, RustExpr)> {

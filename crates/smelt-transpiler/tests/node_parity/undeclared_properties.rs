@@ -90,6 +90,17 @@ fn a_class_is_given_a_property() -> TestResult {
     )
 }
 
+/// Rule: a class seen as an object is the class also where the type asks for more than
+/// its writable statics: a static method, an accessor, a `readonly` static, its name.
+///
+/// Behaviour, against Node: writes through such a view reach the class, an inherited
+/// method runs with the class as `this`, a setter runs, and a write that only a getter
+/// answers, or a getter that throws, reaches the `catch`.
+#[test]
+fn a_class_is_seen_with_its_members() -> TestResult {
+    verified_program("class_seen_with_its_members", &[]).map(drop)
+}
+
 /// A static holds only values of its own type. A write through a wider view of the
 /// class that it has no room for, and a `delete` of it, throw a `TypeError` the program
 /// can catch and leave the static as it was, where Node changes it.

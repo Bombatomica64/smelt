@@ -78,7 +78,7 @@ use crate::{
     presence_storage,
     rust::RustExpr,
     structural_views::{
-        self, FieldAccess, StructuralViews,
+        self, FieldAccess, SideHolds, StructuralViews,
         cases::{Method, ViewedCell},
     },
 };
@@ -278,7 +278,7 @@ pub(crate) struct StrayPlan {
 /// What becomes of a value assigned to a property of a class read as an object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Side {
-    /// The class has no such static: its class value keeps it, seen at this type.
+    /// The class has no such static field: its class value has it, seen at this type.
     Kept(TypeId),
     /// The static is refused what its type does not have.
     Refused,
@@ -388,13 +388,16 @@ impl StrayPlan {
                         .any(|through| written.contains(&(*through, field.name)));
                     let key = (class.0, field.name.0);
                     match held {
-                        None if assigned || open => {
+                        SideHolds::ClassValue => {
+                            self.sides.insert(key, Side::Kept(field.ty));
+                        }
+                        SideHolds::Nowhere if assigned || open => {
                             self.sides.insert(key, Side::Kept(field.ty));
                             if open {
                                 self.undeclared.insert((shape.0, field.name.0));
                             }
                         }
-                        Some(own) if assigned && own != field.ty => {
+                        SideHolds::Static(own) if assigned && own != field.ty => {
                             self.sides.insert(key, Side::Refused);
                         }
                         _ => {}
