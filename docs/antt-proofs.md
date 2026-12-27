@@ -67,7 +67,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
 | `Seen` | `seen_as` in `record_views.rs`: is an object seen at another record type one object there, though its properties hold records that are seen at others in turn? | `viewed_sound`: where the plan answers `viewed`, no chain of reads through the view, however long, comes to a property the object does not answer. So a type that holds itself may be taken for a view while it is asked, and nothing is copied at any depth |
-| `Open` | `keep_open` and `store_open` in `stray_properties.rs`: may a read of a named property take what its field holds, when the type has an index signature beside it (`{ [k: string]: number \| string; count: number }`)? | `direct_sound`: where the answer is `direct`, every run leaves the property's value in the field, and it fits. `checked_sound`: a read that asks first gives what JavaScript's object holds, at the declared type, or throws. `place_sound`: whatever ran, the field and the value kept beside the record are together what the object holds, so no write is lost. `entry_sound`: with nothing beside the record, what the dictionary of the undeclared properties has under a key is the property, which `SmeltKeyed` (`keyed_record.rs`) relies on; `part_stays_open`: a write never puts a declared name there |
+| `Open` | `keep_open` and `store_open` in `stray_properties.rs`: may a read of a named property take what its field holds, when the type has an index signature beside it (`{ [k: string]: number \| string; count: number }`)? | `direct_sound`: where the answer is `direct`, every run leaves the property's value in the field, and it fits. `checked_sound`: a read that asks first gives what JavaScript's object holds, at the declared type, or throws. `place_sound`: whatever ran, the field and the value kept beside the record are together what the object holds, so no write is lost. `entry_sound`: with nothing beside the record, what the dictionary of the undeclared properties has under a key is the property, which `SmeltKeyed` (`keyed_record.rs`) relies on; `open_key_sound`: a key that is no declared name is there or nowhere; `part_stays_open`: a write never puts a declared name there |
 | `Plain` | `Definitions::plain` in `plain_text.rs`: can the first text of a `console` call hold a `%`, which makes it a format? | `plain_sound`: where the plan answers `printed`, the variable holds no `%` at any point of any run, whatever order the assignments run in and however often. `slice_taken`: a slice of a text holds no `%` of its own |
 
 `close`, `step`, `merge`, `implies`, `covers` and `answer` are programs. The theorems are about
@@ -668,3 +668,14 @@ In `Called` (2026-12-27). Each was refused by the theorem named.
 | only the first called function's answers count | `all_returned_has` | 1 |
 | yes where the set is not known | `only_sound` | 6 |
 | only the first untyped record opens its group; a group that is the record alone | `in_open`, both | 0: the cases are about one slot, `counted_calls_tests.rs` has the groups |
+
+In `Open` (2026-12-27). Each was refused by the theorem named.
+
+| Planted | Refused at |
+| --- | --- |
+| a plan that forgets the index signature; one that forgets the other views | `direct_sound`, both |
+| a value kept beside the record read as if the field held it | `checked_sound` |
+| a value the field cannot hold that is dropped | `place_sound` |
+| the open part asked before the values kept beside the record | `entry_sound`, `open_key_sound` |
+| the open part taken for the answer under a declared name too | `open_key_sound` |
+| a declared name written to the open part | `part_stays_open` |

@@ -145,6 +145,23 @@ unfolding looks
 entry_sound named beside fields part k v clean b e =
   nothing_beside (beside k) (cond (named k) (fields k) (part k)) v b (entry (named k) (fields k) (part k) v (clean k) e)
 
+own_part : (b : Bool) (own held : Option ℕ) → b ≡ false → cond b own held ≡ held
+own_part true own held e = absurd (grind_qf e)
+own_part false own held e = refl
+
+none_kept : (kept other : Option ℕ) → kept ≡ none → orElse kept other ≡ other
+unfolding orElse
+none_kept none other e = refl
+none_kept (some w) other e = absurd (grind_qf e)
+
+-- With nothing beside the record, a key that is no declared name is in the open part or nowhere: what the open part
+-- answers for it, an absence as well, is the answer.
+pub open_key_sound : (named : ℕ → Bool) (beside fields part : ℕ → Option ℕ) (k : ℕ)
+    → beside k ≡ none → named k ≡ false → looks named beside fields part k ≡ part k
+unfolding looks
+open_key_sound named beside fields part k b new =
+  grind_qf (none_kept (beside k) (cond (named k) (fields k) (part k)) b, own_part (named k) (fields k) (part k) new)
+
 -- to unfold this is to unfold the functions that a query runs
 unfoldable pub runs : Unit {0}
 unfolding plan

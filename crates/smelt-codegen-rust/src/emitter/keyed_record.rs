@@ -21,7 +21,8 @@
 //!
 //! Behavior: an entry the open part has is the property, since the open part
 //! never has a name the type declares (`open_part_text` puts those in their
-//! fields). Any other key goes through the view, as it did.
+//! fields), and a key that is none of those names is nowhere else. A declared
+//! name goes through the view, as it did.
 //!
 //! Types: the temporary answers the types the dictionary did.
 
@@ -231,12 +232,18 @@ fn note_whole(operand: &Operand, whole: &mut HashSet<LocalId>) {
 
 /// The operand `statement` reads one entry of, that may not be there.
 const fn entry_receiver(statement: &Statement) -> Option<&Operand> {
-    match statement {
-        Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => match value {
-            Rvalue::OptionalIndex { receiver, .. } => Some(receiver),
-            _ => None,
-        },
-        Statement::DictEntryUpdate { .. } | Statement::StorageLive(_) => None,
+    if let Statement::Assign {
+        value: Rvalue::OptionalIndex { receiver, .. },
+        ..
+    }
+    | Statement::AssignPlace {
+        value: Rvalue::OptionalIndex { receiver, .. },
+        ..
+    } = statement
+    {
+        Some(receiver)
+    } else {
+        None
     }
 }
 

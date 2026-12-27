@@ -36,6 +36,8 @@ fn named_properties_stand_beside_the_keys() -> TestResult {
         format!("the named property is erased:\n{generated}"),
     )?;
     verified_program("open_record_key_order", &[])?;
+    verified_program("open_record_missing_keys", &[])?;
+    verified_program("open_record_added_keys", &[])?;
     Ok(())
 }
 

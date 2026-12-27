@@ -433,7 +433,7 @@ pub(crate) fn erased_value_is(mir: &Mir, value: &str, ty: TypeId) -> Option<Stri
 /// The text of a live object for the properties its index signature describes
 /// ([`FunctionEmitter::open_part_text`]).
 struct OpenPartText {
-    /// The last arm of the single-key read.
+    /// What the single-key read does for a name that is not declared.
     read: String,
     /// The last statement of the single-key write.
     write: String,
@@ -637,10 +637,9 @@ impl FunctionEmitter<'_> {
                 self.context.names().field_text(self.mir, store.name)
             )
         } else {
-            format!(
-                "{}.clone()",
-                self.reference_field_read_place("self", target, store.name)?
-            )
+            RustExpr::chain(self.reference_field_read_place("self", target, store.name)?)
+                .cloned_value()
+                .into_string()
         };
         let open = format!(
             "let mut smelt_open: {} = {held};",
@@ -664,7 +663,7 @@ impl FunctionEmitter<'_> {
         };
         Ok(Some(OpenPartText {
             read: format!(
-                " else {{ {open} let smelt_held = smelt_open.get({lent}); if let Some(smelt_held) = smelt_held {{ smelt_object_entries.push((\"\", {})); }} }}",
+                "{{ {open} let smelt_held = smelt_open.get({lent}); if let Some(smelt_held) = smelt_held {{ smelt_object_entries.push((\"\", {})); }} }}",
                 erased.delimited()
             ),
             write: format!(
@@ -864,6 +863,12 @@ impl FunctionEmitter<'_> {
             entries: open_entries,
             part,
         } = open.unwrap_or_default();
+        // The declared names come first.
+        let otherwise = if read.is_empty() || get_arms.is_empty() {
+            read
+        } else {
+            format!(" else {read}")
+        };
         let remove_method = if remove_arms.is_empty() && !is_open {
             String::new()
         } else {
@@ -896,7 +901,7 @@ impl FunctionEmitter<'_> {
                  \x20       let smelt_object_value = self;\n\
                  \x20       let smelt_struct_value = self;\n\
                  \x20       let mut smelt_object_entries = SmeltLiveSlot(None);\n\
-                 \x20       {get_arms}{read}\n\
+                 \x20       {get_arms}{otherwise}\n\
                  \x20       smelt_object_entries.0\n\
                  \x20   }}\n\
                  \x20   #[allow(unused_variables)]\n\

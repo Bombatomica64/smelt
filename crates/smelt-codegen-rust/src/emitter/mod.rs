@@ -432,8 +432,8 @@ pub(crate) struct EmitContext {
     /// The reference records whose erased and map views read and write the
     /// record itself (see [`live_view`]), computed once from the set above.
     live_records: HashSet<Symbol>,
-    /// Whether some record type has an index signature ([`keyed_record`]).
-    open_records: bool,
+    /// The record types with an index signature ([`keyed_record`]).
+    open_records: HashSet<Symbol>,
     /// See [`live_view::map_viewed_classes`].
     map_viewed_classes: HashSet<Symbol>,
     /// See [`live_view::live_classes`].
@@ -813,7 +813,7 @@ impl EmitContext {
             structural_views,
             strays,
             cycle_plan,
-            open_records: crate::classify::open_records(mir).next().is_some(),
+            open_records: crate::classify::open_records(mir).collect(),
             live_records: live_view::live_records(mir, &reference_classes, &demand),
             map_viewed_classes,
             live_classes: live_view::live_classes(mir, &reference_classes, &demand),
@@ -947,8 +947,8 @@ impl EmitContext {
     }
 
     /// Whether some record type has an index signature.
-    pub(crate) const fn has_open_records(&self) -> bool {
-        self.open_records
+    pub(crate) fn has_open_records(&self) -> bool {
+        !self.open_records.is_empty()
     }
 
     /// Whether `symbol` is a class read as a typed dictionary (see

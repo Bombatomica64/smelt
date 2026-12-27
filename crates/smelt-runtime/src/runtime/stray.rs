@@ -155,7 +155,7 @@ fn smelt_stray_change<R>(cell: &::std::rc::Rc<dyn ::std::any::Any>, order: impl 
     let order = if exists { Vec::new() } else { order() };
     SMELT_OPEN_SHAPES.with(|shapes| {
         if shapes.borrow().wants_sweep(cell) { smelt_sweep_address_table(shapes); }
-        change(shapes.borrow_mut().slot(cell, || SmeltOpenShape { order, extras: Vec::new(), deleted: Vec::new() }))
+        shapes.borrow_mut().slot(cell, || SmeltOpenShape { order, extras: Vec::new(), deleted: Vec::new() }).changed(change)
     })
 }
 /// Keep `value`, which the field `key` cannot hold, as that property of the
