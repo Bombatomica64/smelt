@@ -46,6 +46,7 @@ mod object_text;
 mod operand_order;
 mod printed_text;
 mod program_decorators;
+mod range_loops;
 mod stored_attributes;
 mod stored_class_attributes;
 mod subclass_slots;
