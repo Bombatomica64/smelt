@@ -17,7 +17,9 @@
 //!   member of an imported namespace is.
 //!
 //! A namespace of types alone has no body to run, and lowers as a scope of type
-//! names (`type_namespace_declaration`). Spans are kept.
+//! names (`type_namespace_declaration`), unless it is written in several blocks:
+//! those share what they export and nothing else, so its types take their paths
+//! like the members of a namespace that holds values. Spans are kept.
 //!
 //! What an assignment writes has one shape too ([`PlainTargets`]): the types a
 //! target is asserted to (`grid[0]![1] = 2`, `(box.size as number) += 1`) say
@@ -68,7 +70,7 @@ pub(crate) struct ValueNamespace {
 /// What [`normalize`] took out of a module: the names that stand for others.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ModuleShapes {
-    /// The namespaces that hold values, by path.
+    /// The namespaces whose members the module declares, by path.
     pub(crate) namespaces: IndexMap<String, ValueNamespace>,
     /// What each exported `import alias = Util.f` names, by the alias.
     pub(crate) exported_aliases: IndexMap<String, String>,
@@ -105,9 +107,10 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
         allocator,
     );
     let shadowed = shadowed_imports(program);
+    let split = split_namespaces(&program.body);
     if shadowed.is_empty()
         && !program.body.iter().any(|statement| {
-            value_namespace(statement).is_some()
+            flattened_namespace(statement, &split).is_some()
                 || bound_class_statement(statement).is_some()
                 || aliased_class_statement(statement).is_some()
                 || import_equals(statement).is_some()
@@ -133,6 +136,7 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
         copies: HashMap::new(),
         import_aliases: HashSet::new(),
         imported_aliases: HashMap::new(),
+        split,
         shapes: ModuleShapes::default(),
     };
     members.collect(&program.body, None);
@@ -156,6 +160,7 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
         aliases,
         copies,
         import_aliases,
+        split,
         ..
     } = rewrite.members;
     let body = std::mem::replace(&mut program.body, ArenaVec::new_in(&allocator));
@@ -164,6 +169,7 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
         aliases,
         copies,
         import_aliases,
+        split,
     };
     for statement in body {
         hoist(statement, false, &bindings, &mut program.body, allocator);
@@ -224,12 +230,44 @@ impl<'a> Visit<'a> for NestedDeclarations<'_> {
     }
 }
 
-/// The namespace `statement` declares, when it holds values.
+/// The namespace `statement` declares, when its members become declarations of
+/// the module: it holds values, or it is one of `split`.
 ///
 /// `declare namespace` states what exists elsewhere; it has no values here.
-fn value_namespace<'s, 'a>(statement: &'s Statement<'a>) -> Option<&'s TSNamespaceDeclaration<'a>> {
+fn flattened_namespace<'s, 'a>(
+    statement: &'s Statement<'a>,
+    split: &HashSet<String>,
+) -> Option<&'s TSNamespaceDeclaration<'a>> {
     let namespace = declared_namespace(statement)?;
-    (!namespace.declare && holds_values(namespace)).then_some(namespace)
+    (!namespace.declare && (holds_values(namespace) || split.contains(namespace.id.name.as_str())))
+        .then_some(namespace)
+}
+
+/// The namespaces `statements` declare in several blocks, and those with such a
+/// one inside.
+fn split_namespaces(statements: &[Statement<'_>]) -> HashSet<String> {
+    let mut seen = HashSet::new();
+    let mut split = HashSet::new();
+    let blocks = statements
+        .iter()
+        .filter_map(declared_namespace)
+        .filter(|namespace| !namespace.declare);
+    for namespace in blocks {
+        let mut body = &namespace.body;
+        while let TSNamespaceDeclarationBody::TSNamespaceDeclaration(inner) = body {
+            body = &inner.body;
+        }
+        let splits_inside = matches!(
+            body,
+            TSNamespaceDeclarationBody::TSModuleBlock(block)
+                if !split_namespaces(&block.body).is_empty()
+        );
+        let name = namespace.id.name.as_str();
+        if !seen.insert(name) || splits_inside {
+            split.insert(name.to_owned());
+        }
+    }
+    split
 }
 
 /// The namespace `statement` declares.
@@ -482,6 +520,8 @@ struct Members<'s> {
     /// The `import alias = A.B` of an imported `A`, by symbol, with `A.B`:
     /// their references are rewritten to that dotted name.
     imported_aliases: HashMap<SymbolId, String>,
+    /// See [`split_namespaces`].
+    split: HashSet<String>,
     /// The namespaces and aliases found.
     shapes: ModuleShapes,
 }
@@ -529,7 +569,7 @@ impl Members<'_> {
             let namespace = if outer.is_some() {
                 declared_namespace(statement).filter(|namespace| !namespace.declare)
             } else {
-                value_namespace(statement)
+                flattened_namespace(statement, &self.split)
             };
             if let Some(namespace) = namespace {
                 // A namespace a block keeps to itself has the block's path.
@@ -1242,6 +1282,8 @@ struct Bindings {
     copies: HashMap<SymbolId, String>,
     /// See [`Members::import_aliases`].
     import_aliases: HashSet<SymbolId>,
+    /// See [`split_namespaces`].
+    split: HashSet<String>,
 }
 
 /// Push `statement`, which stands in a namespace or at the top level of the
@@ -1258,7 +1300,7 @@ fn hoist<'a>(
     let runs_namespace = if in_namespace {
         declared_namespace(&statement).is_some_and(|namespace| !namespace.declare)
     } else {
-        value_namespace(&statement).is_some()
+        flattened_namespace(&statement, &bindings.split).is_some()
     };
     if runs_namespace {
         let namespace = match statement {
