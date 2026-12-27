@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: fix/setter-main
+          ref: feat/class-object-properties
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -35,10 +35,25 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: fix/setter-main
+          ref: feat/class-object-properties
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
           save-if: false
       - run: cargo test --no-fail-fast --lib ${{ matrix.crates }}
-# build 19
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: feat/class-object-properties
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-build
+          save-if: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests -- undeclared_properties refused_writes instances_as_any
+# build 20
