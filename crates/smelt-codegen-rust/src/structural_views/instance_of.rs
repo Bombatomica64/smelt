@@ -60,8 +60,7 @@ pub(super) fn tested_types(mir: &Mir) -> HashSet<Symbol> {
                     | Rvalue::UnknownIs {
                         value,
                         kind: UnknownKind::Function | UnknownKind::Object,
-                    }
-                    | Rvalue::ObjectIntegrityGuard { object: value, .. },
+                    },
                 ..
             } = statement
                 && let Some(ty) = crate::place_types::operand_ty(mir, locals, value)
@@ -69,6 +68,9 @@ pub(super) fn tested_types(mir: &Mir) -> HashSet<Symbol> {
                 named_types(mir, ty, &mut found);
             }
         }
+    }
+    for ty in crate::place_types::guarded_types(mir) {
+        named_types(mir, ty, &mut found);
     }
     found
 }
