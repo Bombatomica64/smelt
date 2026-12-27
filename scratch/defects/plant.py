@@ -6,6 +6,8 @@ P = 'crates/smelt-mir/src/opt/plain_text/definitions.rs'
 K = R + 'structural_views/cases.rs'
 FZ = 'crates/smelt-mir/src/lower/passes/frozen_writes.rs'
 IN = 'crates/smelt-runtime/src/runtime/integrity.rs'
+FD = 'crates/smelt-frontend-ts/src/lowering/decls/field_definitions.rs'
+CC = 'crates/smelt-frontend-ts/src/lowering/decls/class_construction.rs'
 DEFECTS = {
  # every view stays a trait object
  'never-closed': (V, '        self.closed.contains(&name)', '        self.closed.contains(&name) && name.0 == u32::MAX'),
@@ -144,9 +146,36 @@ DEFECTS = {
  'fz-again': ('crates/smelt-runtime/src/runtime/object_model.rs', 'if !enumerable && !exists { continue; }', 'if !enumerable { continue; }'),
  # a view of a buffer has an element at every byte
  'fz-bytes': ('crates/smelt-runtime/src/runtime/property_access.rs', 'smelt_host_buffer_element_kind(marker).is_some() && smelt_host_buffer_element(map, key)', '!marker.is_empty() && smelt_host_buffer_element(map, key)'),
+ # --- fields a class defines on a frozen instance ---
+ # the borrow of a captured dictionary lives while its keys are asked
+ 'fz-held': (R + 'emitter/object_integrity.rs', 'smelt_integrity_guard(Some(smelt_held_id), |smelt_level|', 'smelt_integrity_guard(Some({target}.id), |smelt_level|'),
+ # a negative index of a frozen array is written nowhere
+ 'fz-negative': ('crates/smelt-frontend-ts/src/lowering/stmt/negative_index.rs', '            Some(Type::List(_))\n        ) {\n            let span', '            Some(Type::Set(_))\n        ) {\n            let span'),
+ # a field is written, not defined
+ 'fz-define': (FD, '            .filter(|name| self.ctx.sets_integrity_levels && ', '            .filter(|name| name.is_empty() && '),
+ # a field of the base is defined as a new one
+ 'fz-redefine': (FD, 'let change = if self.inherits_property(class_ty, field) {', 'let change = if false && self.inherits_property(class_ty, field) {'),
+ # the prototype's name of an error is its own
+ 'fz-error-name': (FD, 'own.name == field && !(is_prototype_name && own.span == class.span)', 'own.name == field && !(is_prototype_name && false)'),
+ # a private field is a property
+ 'fz-hidden': (FD, "&& !name.starts_with('#')", ""),
+ # a field without an initializer is not defined
+ 'fz-absent': (CC, '                    if was_seen {', '                    if was_seen && false {'),
+ # nor is that of a parameter
+ 'fz-parameter': ('crates/smelt-frontend-ts/src/lowering/decls/class_methods.rs', 'for (field, _, _, span) in &resolved_parameter_properties {', 'for (field, _, _, span) in resolved_parameter_properties.iter().take(0) {'),
+ # the initializer runs after the check
+ 'fz-value-first': (FD, '        if !self.ctx.sets_integrity_levels\n            || matches!(', '        if self.ctx.sets_integrity_levels\n            || matches!('),
+ # a sealed object takes a new definition
+ 'fz-sealed-field': (IN, '5 if level >= 2', '5 if level >= 3'),
+ # the store after a definition is checked again
+ 'fz-twice': (FZ, '.then_some(at)\n    }\n\n    /// The change made', '.then_some(usize::MAX)\n    }\n\n    /// The change made'),
+ # a union has no identity
+ 'fz-union': (R + 'emitter/object_integrity.rs', ') => self.integrity_id_text(&value, *member)?,', ') => RustExpr::path("None"),'),
+ # nor has a value of a type parameter
+ 'fz-parameter-id': (R + 'reference_storage.rs', 'fn smelt_integrity_id(&self) -> Option<usize> {{ Some({}) }}', 'fn smelt_integrity_id(&self) -> Option<usize> {{ let _ = {}; None }}'),
 }
 path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
-# frozen writes 3
+# frozen writes 4
