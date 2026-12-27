@@ -1096,7 +1096,11 @@ fn getter_of<'mir>(mir: &'mir Mir, class: &MirClass, property: &str) -> Option<&
 }
 
 /// The setter of `property` an instance of `class` has.
-fn setter_of<'mir>(mir: &'mir Mir, class: &MirClass, property: &str) -> Option<&'mir MirFunction> {
+pub(crate) fn setter_of<'mir>(
+    mir: &'mir Mir,
+    class: &MirClass,
+    property: &str,
+) -> Option<&'mir MirFunction> {
     accessor_of(mir, class, SETTER_PREFIX, property)
 }
 
@@ -1129,6 +1133,18 @@ fn setter_adapter(
     method_adapter(mir, context, class, function, &rust_method)
 }
 
+/// The entry of a getter-only accessor that names `owner`, the class declaring it, which
+/// JavaScript names when it refuses a write; `None` when that is `class` itself, which
+/// the instance names.
+fn declaring_class_entry(mir: &Mir, class: &MirClass, owner: smelt_hir::Symbol) -> Option<String> {
+    (owner != class.name).then(|| {
+        format!(
+            "(\"__smelt_declared_by\".to_owned(), SmeltUnknown::String({:?}.into()))",
+            class_source_name(mir, owner)
+        )
+    })
+}
+
 /// Emit the `__smelt_proto_entries` inherent method for a class.
 ///
 /// Returns `None` when the class exposes no eligible method, so a class that
@@ -1143,7 +1159,12 @@ pub(crate) fn class_proto_entries_method(
         let Some(function) = function_by_id(mir, method) else {
             continue;
         };
-        let HirOrigin::ClassMethod { method: name, .. } = function.origin else {
+        let HirOrigin::ClassMethod {
+            class: owner,
+            method: name,
+            ..
+        } = function.origin
+        else {
             continue;
         };
         let source_name = mir
@@ -1192,7 +1213,8 @@ pub(crate) fn class_proto_entries_method(
                     ", (\"__smelt_setter\".to_owned(), {})",
                     setter_adapter(mir, context, class.name, written)?.delimited()
                 ),
-                None => String::new(),
+                None => declaring_class_entry(mir, class, owner)
+                    .map_or_else(String::new, |entry| format!(", {entry}")),
             };
             format!(
                 "SmeltUnknown::Object(SmeltObject::new(Vec::from([(\"__smelt_get\".to_owned(), {adapter}){setter_entry}])))",
@@ -1501,7 +1523,8 @@ pub(crate) fn static_receiver_path(
 }
 
 /// A class's static methods as `(property key, erased function)` entries of its
-/// class value.
+/// class value, and its static accessors as an instance's class value holds those of
+/// the instance: one entry `__smelt_method:<property>` with the getter and the setter.
 ///
 /// In JavaScript a static method is an own property of the class object, so
 /// `Counter[key]()` and `pattern[P.matcher]()` on a class read through a
@@ -1591,7 +1614,44 @@ pub(crate) fn class_static_entries(
         )?;
         entries.push((source_name, adapter));
     }
-    Ok(entries)
+    Ok(joined_accessors(entries))
+}
+
+/// `entries` with the getter and the setter of each property as one accessor entry, in
+/// the place of the first of the two.
+fn joined_accessors(entries: Vec<(String, RustExpr)>) -> Vec<(String, RustExpr)> {
+    let half = |name: &str| {
+        [
+            (GETTER_PREFIX, "__smelt_get"),
+            (SETTER_PREFIX, "__smelt_setter"),
+        ]
+        .into_iter()
+        .find_map(|(prefix, marker)| Some((name.strip_prefix(prefix)?.to_owned(), marker)))
+    };
+    let mut joined = Vec::new();
+    let mut accessors: Vec<(String, usize, Vec<String>)> = Vec::new();
+    for (name, adapter) in entries {
+        let Some((property, marker)) = half(&name) else {
+            joined.push((name, adapter));
+            continue;
+        };
+        let written = format!("({marker:?}.to_owned(), {})", adapter.delimited());
+        if let Some((.., halves)) = accessors.iter_mut().find(|(held, ..)| *held == property) {
+            halves.push(written);
+        } else {
+            accessors.push((property.clone(), joined.len(), vec![written]));
+            joined.push((format!("{METHOD_KEY_PREFIX}{property}"), adapter));
+        }
+    }
+    for (_, position, halves) in accessors {
+        if let Some((_, value)) = joined.get_mut(position) {
+            *value = RustExpr::chain(format!(
+                "SmeltUnknown::Object(SmeltObject::new(Vec::from([{}])))",
+                halves.join(", ")
+            ));
+        }
+    }
+    joined
 }
 
 /// Look up a MIR function by id.

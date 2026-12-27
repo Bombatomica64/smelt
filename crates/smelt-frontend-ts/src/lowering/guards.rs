@@ -720,6 +720,7 @@ impl ModuleBuilder<'_> {
         match self.ctx.krate.types.get(resolved) {
             // An unconstrained type parameter resolves to itself here.
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)) => true,
+            Some(Type::Optional(..)) => self.static_typeof_match(resolved, "undefined").is_none(),
             Some(Type::Union(items)) => {
                 let items = items.clone();
                 let mut agrees = None;
@@ -928,11 +929,7 @@ impl ModuleBuilder<'_> {
             // `typeof null` is `"object"`.
             Some(Type::Optional(inner, absence)) => {
                 let present = self.static_typeof_match(inner, expected)?;
-                let absent = expected
-                    == match absence {
-                        Absence::Undefined => "undefined",
-                        Absence::Null => "object",
-                    };
+                let absent = expected == absence.typeof_name();
                 (present == absent).then_some(present)
             }
             // The absent value itself: callers decide an absent case the
@@ -941,6 +938,13 @@ impl ModuleBuilder<'_> {
             // `type_matches_typeof` answers "may be" (`object` or `undefined`),
             // which is not a fold.
             Some(Type::None(_)) => Some(expected == "undefined"),
+            // An object or a class, which is a function: the value says which.
+            Some(_)
+                if matches!(expected, "object" | "function")
+                    && self.may_be_a_class(resolved_ty) =>
+            {
+                None
+            }
             Some(_) => Some(self.type_matches_typeof(resolved_ty, expected)),
             None => None,
         }
@@ -951,7 +955,8 @@ impl ModuleBuilder<'_> {
     /// Concrete types answer through the shared map, [`Type::runtime_kind`].
     /// `None` is `"undefined"`. An optional is not folded: absent it is
     /// `"undefined"`, present it is its value's. A future is not folded either
-    /// (`static_typeof_match` declines it too). Both stay a runtime `typeof`.
+    /// (`static_typeof_match` declines it too), nor an interface a class can be seen
+    /// through. All stay a runtime `typeof`.
     pub(super) fn typeof_type_name(&self, ty: smelt_hir::TypeId) -> Option<&'static str> {
         // A statics frame is the class value of a per-evaluation class
         // (`decls::evaluation_statics`), and a class is a function.
@@ -964,6 +969,9 @@ impl ModuleBuilder<'_> {
             && self.ctx.krate.symbols.get(*name) == Some(smelt_stdlib::HOST_CONSTRUCTOR_CLASS_NAME)
         {
             return Some("function");
+        }
+        if self.may_be_a_class(ty) {
+            return None;
         }
         match self.ctx.krate.types.get(ty) {
             Some(Type::None(_)) => Some("undefined"),

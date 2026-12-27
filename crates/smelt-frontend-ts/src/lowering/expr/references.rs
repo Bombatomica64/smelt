@@ -482,6 +482,9 @@ impl ModuleBuilder<'_> {
         // converts (a checked downcast of a polymorphic handle), so a read
         // AND a write of a subclass member (`s.h = 7`) address the
         // subclass's field instead of a field the base type does not have.
+        // An instance is never absent: of an optional local it is the payload.
+        let (present_ty, ..) =
+            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, base_ty);
         if ty != base_ty
             && let (
                 Some(Type::Class {
@@ -492,11 +495,14 @@ impl ModuleBuilder<'_> {
                     ..
                 }),
             ) = (
-                self.ctx.krate.types.get(base_ty),
+                self.ctx.krate.types.get(present_ty),
                 self.ctx.krate.types.get(ty),
             )
             && base_class != narrowed_class
         {
+            if let Some(read) = body.expr_at_mut(local_expr) {
+                read.ty = present_ty;
+            }
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::TypeAssert { value: local_expr },
                 ty,
@@ -563,17 +569,15 @@ impl ModuleBuilder<'_> {
         // has to already BE the arm. A container arm is left to the operation
         // that reads it: a list method takes its receiver as it stands, and
         // asks for the arm itself ([`Self::narrowed_receiver`]).
-        let (inner, _, _) =
-            smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, base_ty);
-        if inner != base_ty
-            && ty != inner
+        if present_ty != base_ty
+            && ty != present_ty
             && ty != base_ty
-            && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(_)))
-            && self.reads_as_projected_arm(ty, inner)
+            && matches!(self.ctx.krate.types.get(present_ty), Some(Type::Union(_)))
+            && self.reads_as_projected_arm(ty, present_ty)
         {
             return Ok(Self::projected_optional_arm(
                 local,
-                inner,
+                present_ty,
                 ty,
                 self.span(start, end),
                 body,
@@ -584,15 +588,15 @@ impl ModuleBuilder<'_> {
         // projected out of the present value. What is left may be the absences
         // alone, which the local itself is read for.
         let (kept, _, _) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
-        if inner != base_ty
+        if present_ty != base_ty
             && kept != ty
-            && kept != inner
+            && kept != present_ty
             && !matches!(
                 self.ctx.krate.types.get(kept),
                 Some(Type::None(_) | Type::Never)
             )
-            && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(_)))
-            && self.union_payload_is_concrete(inner)
+            && matches!(self.ctx.krate.types.get(present_ty), Some(Type::Union(_)))
+            && self.union_payload_is_concrete(present_ty)
         {
             body.narrow_from(local_expr, base_ty);
         }

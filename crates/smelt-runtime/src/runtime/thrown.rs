@@ -743,7 +743,8 @@ fn smelt_global_object() -> SmeltUnknown { thread_local! { static SMELT_GLOBAL_O
 // `smelt_index_assign` so a function, array or byte-backed target keeps its own
 // write rules (a class value's own statics land in their storage).
 // @smelt:item smelt_unknown_assign when unknown & unknown_assign
-/// `Object.assign(target, source)` onto an erased target, in place.
+/// `Object.assign(target, source)` onto an erased target, in place: each
+/// property is read off the source and assigned, so accessors run on both sides.
 //~ The members of an unmodeled import are not known, so a function target keeps
 //~ the import itself, and a read of a member it lacks answers it.
 fn smelt_unknown_assign(target: &mut SmeltUnknown, source: &SmeltUnknown) { match target { SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_object(), SmeltUnknown::Bool(_) | SmeltUnknown::Number(_) | SmeltUnknown::String(_) => *target = SmeltUnknown::Object(SmeltObject::new(Vec::<(String, SmeltUnknown)>::new())), _ => {} } if let (SmeltUnknown::Function(function), SmeltUnknown::Object(object)) = (&*target, source) && object.contains_key("__smelt_unmodeled") { smelt_set_function_property(function, "__smelt_method:__smelt_unmodeled", source.clone()); return; } for (key, value) in smelt_copied_properties(source) { smelt_index_assign(target, key, value); } smelt_assign_host_slots(target, source); }

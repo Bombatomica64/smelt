@@ -928,7 +928,11 @@ impl ModuleBuilder<'_> {
         // receiver in any other position keeps the rejection.
         let receiver = match &member.object {
             Expression::StaticMemberExpression(object) if !reject_unmodeled_function_field => {
-                self.static_member_with_absent_fallback(object, body, true, false, false)?
+                let held =
+                    self.static_member_with_absent_fallback(object, body, true, false, false)?;
+                // `kept.item.lives = 8` after `kept.item instanceof Cat` writes the
+                // instance, which is the object itself.
+                self.checker_instance_read(object.span, held, body)
             }
             object => self.expression(object, body)?,
         };

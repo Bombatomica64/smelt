@@ -1640,7 +1640,8 @@ impl ModuleBuilder<'_> {
     /// Guard the write of the member `member` names, in a crate that sets
     /// integrity levels (`ModuleBuilder::guard_property_change`): a write of
     /// a frozen object's property throws a `TypeError`. A static member of a
-    /// class (`C.count = 1`) is the class's storage, not an object property.
+    /// class (`C.count = 1`) is the class's storage, not an object property,
+    /// and a private field (`this.#n = 1`) is no property at all.
     fn guard_member_write(
         &mut self,
         member: &oxc::ast::ast::MemberExpression<'_>,
@@ -1657,15 +1658,11 @@ impl ModuleBuilder<'_> {
         {
             return Ok(());
         }
-        let private_key;
         let (key, index) = match member {
             oxc::ast::ast::MemberExpression::ComputedMemberExpression(computed) => {
-                ("property", Some(&computed.expression))
+                ("", Some(&computed.expression))
             }
-            oxc::ast::ast::MemberExpression::PrivateFieldExpression(private) => {
-                private_key = format!("#{}", private.field.name);
-                (private_key.as_str(), None)
-            }
+            oxc::ast::ast::MemberExpression::PrivateFieldExpression(_) => return Ok(()),
             oxc::ast::ast::MemberExpression::StaticMemberExpression(field) => {
                 (field.property.name.as_str(), None)
             }

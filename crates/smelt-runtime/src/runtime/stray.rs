@@ -327,7 +327,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V: PartialEq> SmeltRecord<K, 
 /// cloned.
 fn smelt_stray_clone(source: usize, copy: &::std::rc::Rc<dyn ::std::any::Any>) {
     let Some((order, extras, deleted)) = smelt_open_shape_read(source, |shape| (shape.order.clone(), shape.extras.clone(), shape.deleted.clone())) else { return };
-    let extras = extras.into_iter().map(|(key, value)| (key, smelt_structured_clone(value))).collect();
+    let extras = extras.into_iter().map(|(key, value)| (key, smelt_structured_clone(&value))).collect();
     smelt_stray_change(copy, Vec::new, |shape| { shape.order = order; shape.extras = extras; shape.deleted = deleted; });
 }
 // @smelt:item-end
@@ -343,7 +343,7 @@ impl<K, V> SmeltRecord<K, V> {
         let (mut entries, mut kept) = (Vec::new(), Vec::new());
         for (name, beside, value) in link.kept_entries()? {
             if beside { kept.push(name.clone()); }
-            entries.push((name, smelt_structured_clone(value)));
+            entries.push((name, smelt_structured_clone(&value)));
         }
         let order = entries.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();
         let (extras, fields) = entries.into_iter().partition::<Vec<_>, _>(|(name, _)| kept.contains(name));

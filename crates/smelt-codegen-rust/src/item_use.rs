@@ -348,7 +348,9 @@ impl<'mir> ItemUse<'mir> {
             // Text, numbers, dates, the host: the value itself.
             Rvalue::ThisRead
             | Rvalue::MethodPlaceholder
+            // The write that follows it is judged where it is made.
             | Rvalue::AccessorSet { .. }
+            | Rvalue::KeyedAccessorSet { .. }
             | Rvalue::RequirePromiseReceiver { .. }
             | Rvalue::NumericAbs { .. }
             | Rvalue::NumericRound { .. }

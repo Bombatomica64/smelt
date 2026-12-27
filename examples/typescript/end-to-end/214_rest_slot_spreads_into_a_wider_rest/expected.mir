@@ -32,9 +32,9 @@ fn new (FuncId(1)) -> Box
     %1 temp: fn(String, ...List<String | Float>) -> String
     %2 temp: fn(String, ...List<String | Float>) -> String
   bb0:
-    %0 = struct0 {}
+    %0 = struct1 {}
     %1 = closure ClosureId(1) []
-    %0.field1 = move %1
+    %0.field2 = move %1
     %2 = closure ClosureId(2) []
     %0.field3 = move %2
     return move %0
@@ -73,15 +73,15 @@ fn main (FuncId(2)) -> None throws
   bb1:
     %0 = move %3
     %4 = []
-    %5 = closure_call copy %0.field1("zero", move %4)
+    %5 = closure_call copy %0.field2("zero", move %4)
     %6 = call @console_log(move %5) -> bb2
   bb2:
     %7 = [1.0]
-    %8 = closure_call copy %0.field1("one", move %7)
+    %8 = closure_call copy %0.field2("one", move %7)
     %9 = call @console_log(move %8) -> bb3
   bb3:
     %10 = [1.0, 2.0, 3.0]
-    %11 = closure_call copy %0.field1("three", move %10)
+    %11 = closure_call copy %0.field2("three", move %10)
     %12 = call @console_log(move %11) -> bb4
   bb4:
     %13 = []

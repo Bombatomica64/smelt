@@ -81,7 +81,7 @@ fn get (FuncId(2)) -> Future<Float>
     %8 temp: Future<Float>
     %9 temp: Map<String, Future<Float>>
   bb0:
-    %2 = dict_get copy %0.field3, copy %1, _
+    %2 = dict_get copy %0.field1, copy %1, _
     %5 = copy %2 != undefined
     switch move %5 ? bb1 : bb2
   bb1:
@@ -90,7 +90,7 @@ fn get (FuncId(2)) -> Future<Float>
   bb2:
     %7 = len copy %1
     %3 = async_resolve(0.0, move %7)
-    %9 = dict_set copy %0.field3, move %1, copy %3
+    %9 = dict_set copy %0.field1, move %1, copy %3
     return move %3
 
 fn new (FuncId(3)) -> Memo
@@ -100,7 +100,7 @@ fn new (FuncId(3)) -> Memo
   bb0:
     %0 = struct0 {}
     %1 = {}
-    %0.field3 = move %1
+    %0.field1 = move %1
     return move %0
 
 fn smelt_global_init__cache__0 (FuncId(4)) -> Dict<String, Future<String>>

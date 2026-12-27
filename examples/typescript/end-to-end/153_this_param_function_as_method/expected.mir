@@ -21,12 +21,12 @@ fn match (FuncId(0)) -> List<String>
     %12 temp: List<String>
   bb0:
     %5 = this
-    %3 = copy %5.field8
+    %3 = copy %5.field5
     %4 = []
     %7 = closure ClosureId(0) [copy %4, copy %3]
     %2 = move %7
     %8 = this
-    %8.field9 = copy %2
+    %8.field2 = copy %2
     %9 = dict_keys copy %3
     %10 = len move %9
     %11 = call @console_log("first match", move %10) -> bb1
@@ -63,16 +63,16 @@ fn add (FuncId(2)) -> None
   bb0:
     %5 = move %1 + " "
     %4 = move %5 + move %2
-    %7 = dict_contains_key copy %0.field8, copy %4, own
+    %7 = dict_contains_key copy %0.field5, copy %4, own
     %8 = !move %7
     switch move %8 ? bb1 : bb2
   bb1:
-    %9 = copy %0.field8
+    %9 = copy %0.field5
     %10 = []
     %9[copy %4] = move %10
     goto bb2
   bb2:
-    %11 = copy %0.field8
+    %11 = copy %0.field5
     %13 = dict_entry_push copy %11[move %4], move %3 else "Cannot read properties of undefined (reading 'push')"
     return undefined
 
@@ -120,12 +120,12 @@ fn new (FuncId(4)) -> TableRouter
     %1 temp: Dict<String, List<String>>
     %2 temp: fn(String, String) -> List<String>
   bb0:
-    %0 = struct0 {}
-    %0.field7 = "TableRouter"
+    %0 = struct4 {}
+    %0.field0 = "TableRouter"
     %1 = {}
-    %0.field8 = move %1
+    %0.field5 = move %1
     %2 = closure ClosureId(1) []
-    %0.field9 = move %2
+    %0.field2 = move %2
     return move %0
 
 fn new (FuncId(5)) -> SmartRouter
@@ -134,10 +134,10 @@ fn new (FuncId(5)) -> SmartRouter
     %1 param routers: List<Router>
     %2 temp: fn(String, String) -> List<String>
   bb0:
-    %0 = struct10 {}
-    %0.field7 = "SmartRouter"
+    %0 = struct11 {}
+    %0.field0 = "SmartRouter"
     %2 = closure ClosureId(2) [copy %0]
-    %0.field9 = move %2
+    %0.field2 = move %2
     %0.field31 = move %1
     return move %0
 
@@ -163,7 +163,7 @@ fn add (FuncId(6)) -> None throws
     switch move %8 ? bb2 : bb4
   bb2:
     %4 = copy %5[copy %6]!inb
-    %9 = closure_call copy %4.field4(copy %1, copy %2, copy %3)
+    %9 = closure_call copy %4.field1(copy %1, copy %2, copy %3)
     goto bb3
   bb3:
     %6 = copy %6 + 1
@@ -192,7 +192,7 @@ fn new (FuncId(8)) -> App
     %9 temp: Bool
     %10 temp: fn(String) -> Float
   bb0:
-    %0 = struct11 {}
+    %0 = struct12 {}
     %3 = []
     %0.field41 = move %3
     %4 = global_get #0
@@ -334,17 +334,17 @@ fn main (FuncId(11)) -> None throws
   bb3:
     %12 = call fn2(copy %0, "POST", "/b", "three") -> bb4
   bb4:
-    %13 = bind_this copy %0.field9, copy %0
+    %13 = bind_this copy %0.field2, copy %0
     %14 = closure_call move %13("GET", "/a")
     %15 = string_join move %14, ","
     %16 = call @console_log(move %15) -> bb5
   bb5:
-    %17 = bind_this copy %0.field9, copy %0
+    %17 = bind_this copy %0.field2, copy %0
     %18 = closure_call move %17("POST", "/b")
     %19 = string_join move %18, ","
     %20 = call @console_log(move %19) -> bb6
   bb6:
-    %21 = bind_this copy %0.field9, copy %0
+    %21 = bind_this copy %0.field2, copy %0
     %22 = closure_call move %21("GET", "/zz")
     %23 = len move %22
     %24 = call @console_log(move %23) -> bb7
@@ -363,22 +363,22 @@ fn main (FuncId(11)) -> None throws
     %1 = move %31
     %32 = call fn6(copy %1, "GET", "/x", "hx") -> bb12
   bb12:
-    %33 = bind_this copy %1.field9, copy %1
+    %33 = bind_this copy %1.field2, copy %1
     %34 = closure_call move %33("GET", "/x")
     %35 = string_join move %34, ","
     %36 = call @console_log(move %35) -> bb13
   bb13:
-    %37 = bind_this copy %1.field9, copy %1
+    %37 = bind_this copy %1.field2, copy %1
     %38 = closure_call move %37("GET", "/x")
     %39 = string_join move %38, ","
     %40 = call @console_log(move %39) -> bb14
   bb14:
-    %41 = bind_this copy %1.field9, copy %1
+    %41 = bind_this copy %1.field2, copy %1
     %42 = closure_call move %41("GET", "/y")
     %43 = len move %42
     %44 = call @console_log(move %43) -> bb15
   bb15:
-    %45 = call @console_log(copy %1.field7) -> bb16
+    %45 = call @console_log(copy %1.field0) -> bb16
   bb16:
     %46 = closure ClosureId(5) []
     %47 = {"prefix": "hi "}
@@ -402,11 +402,11 @@ fn main (FuncId(11)) -> None throws
     %59 = call fn8() -> bb19
   bb19:
     %8 = move %59
-    %60 = bind_this copy %8.field15, copy %8
+    %60 = bind_this copy %8.field13, copy %8
     %61 = closure_call move %60("/a")
-    %62 = bind_this copy %8.field16, copy %8
+    %62 = bind_this copy %8.field14, copy %8
     %63 = closure_call move %62("/b")
-    %64 = bind_this copy %8.field15, copy %8
+    %64 = bind_this copy %8.field13, copy %8
     %65 = closure_call move %64("/c")
     %66 = call @console_log(move %61, move %63, move %65) -> bb20
   bb20:
@@ -457,13 +457,13 @@ closure ClosureId(2) -> List<String> throws
   bb0:
     %6 = copy %2.field31
     %3 = copy %6[0.0]
-    %4 = closure_call copy %3.field9(move %0, move %1)
-    %8 = bind_this copy %3.field9, copy %3
+    %4 = closure_call copy %3.field2(move %0, move %1)
+    %8 = bind_this copy %3.field2, copy %3
     %5 = move %8
     %9 = closure ClosureId(3) [copy %5]
-    %2.field9 = move %9
-    %10 = "SmartRouter + " + copy %3.field7
-    %2.field7 = move %10
+    %2.field2 = move %9
+    %10 = "SmartRouter + " + copy %3.field0
+    %2.field0 = move %10
     return move %4
 
 closure ClosureId(3) -> List<String>

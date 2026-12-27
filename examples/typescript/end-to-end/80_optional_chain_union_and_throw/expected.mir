@@ -10,7 +10,7 @@ fn fill (FuncId(0)) -> String throws
     %5 temp: Registry
     %6 temp: String
   bb0:
-    %2 = copy %0?.method3(copy %1, true)
+    %2 = copy %0?.method1(copy %1, true)
     %3 = copy %0 == undefined
     switch move %3 ? bb1 : bb2
   bb1:
