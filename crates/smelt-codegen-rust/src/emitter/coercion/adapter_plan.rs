@@ -442,9 +442,9 @@ impl FunctionEmitter<'_> {
             .and_then(|list| Some((list, self.rest_item(wanted, list)?)));
         let collected = if wrapped.abi.rest != Some(index) {
             None
-        } else if self.is_erased_unknown_rest_function(wrapped.abi) {
-            Some(self.type_id(Type::Unknown)?)
-        } else if self.is_argument_list_of(wrapped.abi, param) {
+        } else if self.is_erased_unknown_rest_function(wrapped.abi)
+            || self.is_argument_list_of(wrapped.abi, param)
+        {
             Some(self.type_id(Type::Unknown)?)
         } else {
             item_of(param)
