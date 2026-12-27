@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: fix/view-enum-main
+          ref: fix/setter-main
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -25,22 +25,16 @@ jobs:
         with:
           name: bin-h
           path: target/debug/smelt
-      - run: cargo test -p smelt-codegen-rust --lib structural_view
-        continue-on-error: true
-  base:
+  units:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: c749d872c1afff3faea0bd57b17dc451b1f3c960
+          ref: fix/setter-main
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
           save-if: false
-      - run: cargo build --bin smelt
-      - uses: actions/upload-artifact@v7
-        with:
-          name: bin-base
-          path: target/debug/smelt
-# build 17
+      - run: cargo test --no-fail-fast --lib -p smelt-codegen-rust -p smelt-mir -p smelt-frontend-ts -p smelt-runtime
+# build 18
