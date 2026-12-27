@@ -551,12 +551,10 @@ impl FunctionEmitter<'_> {
         let (from, to, is_list) = match (types.get(from_ty), types.get(to_ty)) {
             (Some(Type::Optional(from, _)), Some(Type::Optional(to, _))) => (*from, *to, false),
             (Some(Type::List(from)), Some(Type::List(to))) => (*from, *to, true),
-            (Some(Type::Function(from)), Some(Type::Function(to)))
-                if !self.slot_abis_differ(to, from) =>
-            {
-                return Ok(value_text.clone());
+            _ if self.slot_abi_bridge_needed((from_ty, from_env), (to_ty, to_env))? => {
+                return self.slot_abi_bridge(value_text, (from_ty, from_env), (to_ty, to_env));
             }
-            _ => return self.slot_abi_bridge(value_text, (from_ty, from_env), (to_ty, to_env)),
+            _ => return Ok(value_text.clone()),
         };
         let bridged = self.held_slot_abi_bridge(&held, (from, from_env), (to, to_env))?;
         if bridged.as_str() == held.as_str() {
