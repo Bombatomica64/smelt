@@ -1516,23 +1516,27 @@ impl ModuleBuilder<'_> {
         let version_entry =
             string_entry("version", smelt_stdlib::NODE_PROFILE_VERSION_STRING, body);
         let mut entries = vec![version_entry, (versions_key, versions)];
-        let streams: &[(&str, bool)] = if self.ctx.names_process_streams {
-            &[("stdout", false), ("stderr", true)]
-        } else {
-            &[]
-        };
-        for &(field, stderr) in streams {
+        for field in ["stdout", "stderr", "env", "argv"] {
+            if !self.ctx.named_process_members.contains(field) {
+                continue;
+            }
             let key = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::String(field.to_owned())),
                 ty: string_ty,
                 span,
             });
-            let stream = body.push_expr(Expr {
-                kind: ExprKind::ProcessStream { stderr },
-                ty: unknown_ty,
-                span,
-            });
-            entries.push((key, stream));
+            let value = match field {
+                "env" => self.process_env_value(span, body),
+                "argv" => self.process_argv_value(span, body),
+                _ => body.push_expr(Expr {
+                    kind: ExprKind::ProcessStream {
+                        stderr: field == "stderr",
+                    },
+                    ty: unknown_ty,
+                    span,
+                }),
+            };
+            entries.push((key, value));
         }
         let object = body.push_expr(Expr {
             kind: ExprKind::DictLit(entries),

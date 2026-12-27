@@ -22,8 +22,8 @@
 use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::Expression;
 use smelt_hir::{
-    AsyncOp, Body, ErasureReason, Expr, ExprKind, FunctionType, IntegrityOp, Literal, LocalDecl,
-    Param, PrimitiveCastOp, PropertyLookup, Span, Stmt, Type,
+    AsyncOp, Body, ErasureReason, Expr, ExprKind, FunctionType, IntegrityOp, ListWalk, Literal,
+    LocalDecl, Param, Pattern, PrimitiveCastOp, PropertyLookup, RecordMerge, Span, Stmt, Type,
 };
 
 impl ModuleBuilder<'_> {
@@ -210,6 +210,9 @@ impl ModuleBuilder<'_> {
                     },
                 ))
             }
+            ("Object", "assign" | "create" | "getPrototypeOf" | "setPrototypeOf") => {
+                self.object_link_function_value(member.property.name.as_str(), span, outer_body)
+            }
             // `Object.freeze(o)` and the like: the level is set, or asked for,
             // as the direct call does (`object_integrity_call`).
             ("Object", name) => {
@@ -311,6 +314,110 @@ impl ModuleBuilder<'_> {
             }
             _ => None,
         }
+    }
+
+    /// The value of a function of `Object` that copies properties or links prototypes,
+    /// over the operation its direct call lowers to for untyped arguments.
+    fn object_link_function_value(
+        &mut self,
+        name: &str,
+        span: Span,
+        outer_body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        let ty = self.erase_at(
+            ErasureReason::RuntimeNarrowing,
+            span,
+            "Object function value",
+        );
+        if name == "assign" {
+            let sources_ty = self.ctx.krate.types.intern(Type::List(ty));
+            return Some(self.builtin_value_closure(
+                [("target", ty), ("sources", sources_ty)],
+                (Some(1), 1),
+                ty,
+                span,
+                outer_body,
+                |this, body, [target, sources]| {
+                    this.assign_each_source(target, sources, ty, span, body)
+                },
+            ));
+        }
+        if name == "setPrototypeOf" {
+            return Some(self.builtin_value_closure(
+                [("o", ty), ("proto", ty)],
+                (None, 2),
+                ty,
+                span,
+                outer_body,
+                |_, body, [target, prototype]| {
+                    body.push_expr(Expr {
+                        kind: ExprKind::SetPrototypeOf { target, prototype },
+                        ty,
+                        span,
+                    })
+                },
+            ));
+        }
+        let creates = name == "create";
+        Some(self.builtin_value_closure(
+            [("o", ty)],
+            (None, 1),
+            ty,
+            span,
+            outer_body,
+            |_, body, [value]| {
+                let kind = if creates {
+                    ExprKind::ObjectFromPrototype { prototype: value }
+                } else {
+                    ExprKind::PrototypeSentinel {
+                        value,
+                        own_slot_shadows: false,
+                    }
+                };
+                body.push_expr(Expr { kind, ty, span })
+            },
+        ))
+    }
+
+    /// Copy the properties of each item of the list `sources` to `target`, which it answers.
+    fn assign_each_source(
+        &mut self,
+        target: smelt_hir::ExprId,
+        sources: smelt_hir::ExprId,
+        ty: smelt_hir::TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let item = body.push_local(LocalDecl {
+            name: Some(self.intern_source_name("source")),
+            ty,
+            mutable: false,
+            span,
+        });
+        let pat = body.push_pattern(Pattern::Binding(item));
+        let each_block = body.push_block(span);
+        let source = body.push_expr(Expr {
+            kind: ExprKind::Local(item),
+            ty,
+            span,
+        });
+        let copied = body.push_expr(Expr {
+            kind: ExprKind::DictAssign {
+                target,
+                sources: vec![source],
+                merge: RecordMerge::Assign,
+            },
+            ty,
+            span,
+        });
+        body.push_stmt_to_block(each_block, Stmt::Expr(copied));
+        body.push_stmt(Stmt::For {
+            pat,
+            iter: sources,
+            body: each_block,
+            walk: ListWalk::Iterator,
+        });
+        target
     }
 
     /// The function value `parseInt`. Without a radix, or with `0`, the text says the base.

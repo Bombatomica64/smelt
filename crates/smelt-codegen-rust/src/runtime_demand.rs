@@ -283,6 +283,8 @@ declare_needs! {
     StreamWrite,
     /// `process.stdout` and `process.stderr` as values.
     ProcessStream,
+    /// `process.env` as a value.
+    ProcessEnv,
     /// The global `console` as a value.
     ConsoleObject,
     /// `node:events`.
@@ -904,6 +906,7 @@ const REQUIRES: &[(Need, &[Need])] = &[
         Need::ProcessStream,
         &[Need::Unknown, Need::StreamWrite, Need::TextEncoding],
     ),
+    (Need::ProcessEnv, &[Need::JsString, Need::Record]),
     (
         Need::ConsoleObject,
         &[Need::Unknown, Need::ConsoleLine, Need::ConsoleFormatObject],

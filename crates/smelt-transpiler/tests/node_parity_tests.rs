@@ -6389,6 +6389,36 @@ fn typed_array_own_elements() -> TestResult {
     verified_program("typed_array_own_elements", &[]).map(drop)
 }
 
+/// `process.env` held, passed on, taken apart and written.
+#[test]
+fn process_env_values() -> TestResult {
+    verified_program("process_env_values", &[]).map(drop)
+}
+
+/// `Math.pow`, `atan2`, `imul`, `hypot` and `clz32` as values.
+#[test]
+fn math_function_values() -> TestResult {
+    verified_program("math_function_values", &[]).map(drop)
+}
+
+/// `Object.assign`, `create`, `getPrototypeOf` and `setPrototypeOf` as values.
+#[test]
+fn object_function_values() -> TestResult {
+    verified_program("object_function_values", &[]).map(drop)
+}
+
+/// Which text names an element, and what `for...in` over a typed array visits.
+#[test]
+fn canonical_element_keys() -> TestResult {
+    verified_program("canonical_element_keys", &[]).map(drop)
+}
+
+/// A class named as a value inside its own bodies.
+#[test]
+fn own_class_name_as_value() -> TestResult {
+    verified_program("own_class_name_as_value", &[]).map(drop)
+}
+
 /// The refusal comes after the value of the write is evaluated.
 #[test]
 fn frozen_write_order() -> TestResult {

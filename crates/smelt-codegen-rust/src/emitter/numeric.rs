@@ -441,20 +441,19 @@ impl FunctionEmitter<'_> {
 
     /// Converts a numeric hypot operation to Rust text.
     pub(super) fn numeric_hypot_expr(&self, args: &[Operand]) -> Result<RustExpr, EmitError> {
-        for arg in args {
-            if !matches!(
-                self.mir.types.get(self.operand_ty(arg)?),
-                Some(Type::Int | Type::Float)
-            ) {
-                return Err(EmitError::new("numeric hypot operands must be numeric"));
-            }
-        }
         let mut rendered = RustExpr::path("0.0f64");
         for arg in args {
-            rendered = rendered.postfix(format!(
-                ".hypot({})",
-                self.float_operand_expr(arg)?.delimited()
-            ));
+            rendered = match self.mir.types.get(self.operand_ty(arg)?) {
+                Some(Type::Int | Type::Float) => rendered.postfix(format!(
+                    ".hypot({})",
+                    self.float_operand_expr(arg)?.delimited()
+                )),
+                Some(Type::List(_)) => list_read_expr(&self.operand_expr(arg)?).postfix(format!(
+                    ".iter().cloned().fold({}, f64::hypot)",
+                    rendered.delimited()
+                )),
+                _ => return Err(EmitError::new("numeric hypot operands must be numeric")),
+            };
         }
         Ok(rendered)
     }

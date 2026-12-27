@@ -696,10 +696,10 @@ pub struct HirCtx {
     /// for the level, and a keyed write through an assertion have a guard
     /// (`ExprKind::ObjectIntegrityGuard`).
     pub sets_integrity_levels: bool,
-    /// Whether any source of the crate names `stdout` or `stderr`: only then
-    /// does `process` read as a value carry its streams, which a program that
-    /// asks it for its version does not pay for.
-    pub names_process_streams: bool,
+    /// Those of the members `stdout`, `stderr`, `env` and `argv` that some source of
+    /// the crate names: only these does `process` read as a value carry, which a
+    /// program that asks it for its version does not pay for.
+    pub named_process_members: HashSet<&'static str>,
     /// Project source files that are NOT part of the crate being lowered.
     ///
     /// Canonical paths of files the manifest's source roots contain (excludes
@@ -968,7 +968,7 @@ impl HirCtx {
             callable_object_aliases: Published::default(),
             written_host_globals: HashSet::new(),
             sets_integrity_levels: false,
-            names_process_streams: false,
+            named_process_members: HashSet::new(),
             project_sources_outside_crate: HashSet::new(),
             type_renames: HashMap::new(),
             top_level_type_names: HashSet::new(),

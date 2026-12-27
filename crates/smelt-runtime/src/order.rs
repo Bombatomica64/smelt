@@ -377,6 +377,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_json_bigint"),
     Entry::Item("smelt_stream_write"),
     Entry::Item("smelt_process_stream"),
+    Entry::Item("smelt_process_env"),
     Entry::Item("smelt_console"),
 ];
 

@@ -453,9 +453,16 @@ impl FunctionEmitter<'_> {
             } => self.typed_array_new_expr(class_name, args),
             // A real read: a server must see its environment (`PORT`). The
             // profile's one fixed variable, `TZ`, never reaches here.
+            // A program that holds `process.env` as a value can write to it.
+            Rvalue::ProcessEnvRead { name } if self.context.demand().has(Need::ProcessEnv) => {
+                Ok(RustExpr::chain(format!(
+                    "smelt_process_env().get(&JsString::from({name:?})).flatten()"
+                )))
+            }
             Rvalue::ProcessEnvRead { name } => {
                 Ok(RustExpr::loose(format!("::std::env::var({name:?}).ok()")))
             }
+            Rvalue::ProcessEnv => Ok(RustExpr::atom("smelt_process_env()")),
             Rvalue::ProcessArgv => Ok(self.process_argv_expr()),
             Rvalue::ConsoleValue => {
                 self.context.mark_console_inspect_used();
