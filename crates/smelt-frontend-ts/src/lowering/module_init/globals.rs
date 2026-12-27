@@ -96,6 +96,10 @@ impl ModuleBuilder<'_> {
                 && decl.kind == oxc::ast::ast::VariableDeclarationKind::Const
                 && let Some(init) = &declarator.init
                 && let Some(object) = Self::object_const_initializer(init)
+                && let declared = declarator
+                    .type_annotation
+                    .as_ref()
+                    .and_then(|annotation| self.ts_type_to_hir(&annotation.type_annotation).ok())
                 && let Ok(mut value) = {
                     // The declared annotation types the folded metadata, so a
                     // body that recreates the const (`paths[p][1]`) reads the
@@ -103,17 +107,13 @@ impl ModuleBuilder<'_> {
                     // erased inference.
                     // Unannotated, the literal takes the type TypeScript
                     // inferred for the binding (`checker_literal_binding_type`).
-                    let type_hint = declarator
-                        .type_annotation
-                        .as_ref()
-                        .and_then(|annotation| {
-                            self.ts_type_to_hir(&annotation.type_annotation).ok()
-                        })
-                        .or_else(|| {
-                            self.checker_literal_binding_type(binding.span.start, binding.span.end)
-                        });
+                    let type_hint = declared.or_else(|| {
+                        self.checker_literal_binding_type(binding.span.start, binding.span.end)
+                    });
                     self.object_const_from_expression(object, type_hint)
                 }
+                && declared
+                    .is_none_or(|ty| ty == value.ty || !self.binding_may_change(&binding.name))
             {
                 if let Some(collection) = self.const_collection_from_object_const(&value) {
                     self.consts.set_object_value_collection(
@@ -143,16 +143,6 @@ impl ModuleBuilder<'_> {
                     binding.name.as_str().to_owned(),
                     collection,
                 );
-            }
-            if folds
-                && decl.kind == oxc::ast::ast::VariableDeclarationKind::Const
-                && !self.consts.has_object(binding.name.as_str())
-                && let Some(init) = &declarator.init
-                && let Some(mut map_const) = self.map_const_from_initializer(init)
-            {
-                map_const.site = Some(self.span(init.span().start, init.span().end));
-                self.consts
-                    .set_object(binding.name.as_str().to_owned(), map_const);
             }
             if matches!(
                 decl.kind,

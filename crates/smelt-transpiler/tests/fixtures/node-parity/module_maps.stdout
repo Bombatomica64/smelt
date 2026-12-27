@@ -1,0 +1,12 @@
+x q [ 'a', 'b', 1, 2 ] axbyxayb 2 [ 3, 2, false ] [ [ 'k', 1 ], [ 'late', 2 ] ] 2 true
+Map(2) { 'k' => 1, 'late' => 2 }
+[ [ 'a', 1 ], [ 'b', 2 ] ]
+[
+  '[["a",1],["__proto","x"]]',
+  'a,__proto',
+  2,
+  '__proto',
+  'a1__protox',
+  2,
+  0
+]
