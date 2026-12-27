@@ -8,7 +8,7 @@
 //! record, so a plan never holds another one: converting a property is
 //! [`FunctionEmitter::convert`]'s question.
 
-use smelt_hir::{Symbol, Type, TypeId};
+use smelt_hir::{Type, TypeId};
 use smelt_mir::MirField;
 
 use super::super::polymorphic_cast::Downcast;
