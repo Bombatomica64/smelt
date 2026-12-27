@@ -46,7 +46,10 @@ impl FunctionEmitter<'_> {
     /// Converts an operand for len() to its Rust text representation.
     pub(super) fn len_operand_expr(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
         match operand {
-            Operand::Copy(place) | Operand::Move(place) => self.place_expr(place),
+            Operand::Copy(place) | Operand::Move(place) => match self.borrowed_field_expr(place)? {
+                Some(field) => Ok(field),
+                None => self.place_expr(place),
+            },
             Operand::Const(_) => self.operand_expr(operand),
         }
     }

@@ -22,7 +22,7 @@ pub(super) fn lowered(source: &str) -> Result<Mir, String> {
 }
 
 /// Lower TypeScript source to optimized MIR.
-pub(super) fn mir_of(source: &str) -> Result<Mir, String> {
+pub fn mir_of(source: &str) -> Result<Mir, String> {
     let mut mir = lowered(source)?;
     opt::optimize(&mut mir);
     Ok(mir)
