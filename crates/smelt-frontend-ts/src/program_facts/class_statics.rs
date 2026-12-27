@@ -21,6 +21,7 @@ use oxc::span::SourceType;
 
 /// Whether a class can be the object behind an interface.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ClassObjects {
     /// No class has a static property, which an interface could ask for.
     #[default]
