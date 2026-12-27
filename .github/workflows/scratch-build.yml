@@ -25,22 +25,6 @@ jobs:
         with:
           name: bin-h
           path: target/debug/smelt
-  main963:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: fix/setter-main
-      - uses: ./.github/actions/setup-rust
-        with:
-          shared-key: ci-build
-          save-if: false
-      - run: cargo build --bin smelt
-      - uses: actions/upload-artifact@v7
-        with:
-          name: bin-963
-          path: target/debug/smelt
   units:
     runs-on: ubuntu-latest
     strategy:
@@ -72,4 +56,4 @@ jobs:
         with:
           node-version: 24
       - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests -- undeclared_properties refused_writes instances_as_any
-# build 21
+# build 22
