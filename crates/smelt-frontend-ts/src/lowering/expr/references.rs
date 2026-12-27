@@ -2200,6 +2200,37 @@ impl ModuleBuilder<'_> {
         )
     }
 
+    /// `function` with the types its value has where the type parameters are
+    /// `type_args`. A function read as a value is one instance of its
+    /// declaration: `return lazyEmpty` in a function returning
+    /// `LazyEvaluator<S>` is `lazyEmpty` at `S`. A parameter nothing states
+    /// stays the declaration's own, and so does the whole signature when one
+    /// is open: half an instance is the type of no use.
+    fn function_at(
+        &mut self,
+        mut function: smelt_hir::Function,
+        type_args: &smelt_hir::TypeArguments,
+    ) -> smelt_hir::Function {
+        let smelt_hir::TypeArguments::Each(arguments) = type_args else {
+            return function;
+        };
+        let stated: Option<crate::lowering::HashMap<_, _>> = arguments
+            .iter()
+            .map(|argument| match argument.value {
+                smelt_hir::TypeArgumentValue::Resolved(ty) => Some((argument.param, ty)),
+                smelt_hir::TypeArgumentValue::Unresolved(_) => None,
+            })
+            .collect();
+        let Some(stated) = stated.filter(|stated| !stated.is_empty()) else {
+            return function;
+        };
+        for param in &mut function.params {
+            param.ty = self.substitute_type_params(param.ty, &stated);
+        }
+        function.return_ty = self.substitute_type_params(function.return_ty, &stated);
+        function
+    }
+
     /// Wrap a function item in a closure value capped at a caller-supplied arity.
     ///
     /// JavaScript callback call sites adapt arity at runtime: a caller that
@@ -2227,6 +2258,9 @@ impl ModuleBuilder<'_> {
             ));
         };
         let span = self.span(start, end);
+        let item_ty = self.item_expr_type(item, span)?;
+        let type_args = self.value_type_args(item, item_ty, span);
+        let function = self.function_at(function, &type_args);
         let wrapped_params_len = function.params.len().min(max_params);
         let truncated = wrapped_params_len < function.params.len();
         let mut closure_body = Body::new(None, span);
@@ -2252,8 +2286,6 @@ impl ModuleBuilder<'_> {
                 span: param.span,
             }));
         }
-        let item_ty = self.item_expr_type(item, span)?;
-        let type_args = self.value_type_args(item, item_ty, span);
         let callee = closure_body.push_expr(Expr {
             kind: ExprKind::Item(item, type_args),
             ty: item_ty,

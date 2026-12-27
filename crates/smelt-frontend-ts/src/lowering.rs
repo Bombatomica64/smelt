@@ -1700,6 +1700,9 @@ struct ModuleBuilder<'ctx> {
     instance_wants: Option<decls::overload_bodies::Wanted>,
     /// Whether the body of an instance is being lowered.
     lowers_instance: bool,
+    /// The items a function expression was lifted to: each belongs to the body
+    /// it is written in, and goes with it.
+    lifted_functions: HashSet<smelt_hir::ItemId>,
     /// What the function declaration lowered last calls and is not settled, and
     /// the erasures recorded for it.
     unsettled_calls: (decls::overload_bodies::Wanted, std::ops::Range<usize>),

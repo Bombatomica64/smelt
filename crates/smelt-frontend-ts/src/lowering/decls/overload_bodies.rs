@@ -527,7 +527,10 @@ impl ModuleBuilder<'_> {
         let lowered = self.lower_requested(function, &mut body);
         self.note_tried_records(items);
         let attempt = match lowered {
-            Some((_, wanted)) if !wanted.is_empty() => Attempt::Waits(wanted),
+            Some((early, wanted)) if !wanted.is_empty() => {
+                self.take_back_body(early.body);
+                Attempt::Waits(wanted)
+            }
             Some((lowered, _)) if self.settles(&lowered, body.kept) => {
                 Attempt::Lowered(Box::new(lowered))
             }
@@ -567,10 +570,7 @@ impl ModuleBuilder<'_> {
                 again |= self.returned_by(id) != claimed;
                 match attempt {
                     Attempt::Lowered(lowered) => {
-                        let index = usize::try_from(item.0).unwrap_or(usize::MAX);
-                        if let Some(slot) = self.ctx.krate.items.get_mut(index) {
-                            *slot = Item::Function(*lowered);
-                        }
+                        self.put_function(item, *lowered);
                         circle.push((id, item));
                     }
                     // It calls one nothing asked for before, which joins them.
@@ -580,6 +580,7 @@ impl ModuleBuilder<'_> {
                         again = true;
                     }
                     Attempt::DoesNotSettle => {
+                        self.take_back_function(item);
                         let dropped = Outcome::Unresolved(Unresolved::DoesNotSettle);
                         again |= self.ctx.krate.instances.settle(id, dropped);
                     }
@@ -699,19 +700,13 @@ impl ModuleBuilder<'_> {
             }
             // What the first body erased is not in the program.
             self.ctx.krate.erasures.drain(recorded.clone());
-            let index = usize::try_from(item.0).unwrap_or(usize::MAX);
-            if let Some(Item::Function(before)) = self.ctx.krate.items.get(index) {
-                self.take_back_body(before.body);
-            }
+            self.take_back_function(item);
             let first = self.ctx.krate.erasures.len();
             let outer = self.instance_wants.replace(Vec::new());
             let lowered = self.lower_function_declaration(function, name, None);
             wants = std::mem::replace(&mut self.instance_wants, outer).unwrap_or_default();
             recorded = first..self.ctx.krate.erasures.len();
-            let lowered = lowered?.function;
-            if let Some(slot) = self.ctx.krate.items.get_mut(index) {
-                *slot = Item::Function(lowered);
-            }
+            self.put_function(item, lowered?.function);
         }
         Ok(())
     }
@@ -1285,8 +1280,25 @@ impl ModuleBuilder<'_> {
         kept
     }
 
-    /// Empty `body` and the closures it makes, which nothing calls: every body
-    /// of the crate is in the program.
+    /// Make `function` what the item `item` is, in place of the function it was.
+    fn put_function(&mut self, item: ItemId, function: Function) {
+        self.take_back_function(item);
+        let index = usize::try_from(item.0).unwrap_or(usize::MAX);
+        if let Some(slot) = self.ctx.krate.items.get_mut(index) {
+            *slot = Item::Function(function);
+        }
+    }
+
+    /// Take back the body of the function `item`
+    /// ([`Self::take_back_body`]).
+    fn take_back_function(&mut self, item: ItemId) {
+        if let Item::Function(function) = self.item_ref(item) {
+            self.take_back_body(function.body);
+        }
+    }
+
+    /// Empty `body`, the closures it makes and the functions lifted out of it,
+    /// which nothing calls: every body of the crate is in the program.
     fn take_back_body(&mut self, body: Option<BodyId>) {
         let mut pending: Vec<BodyId> = body.into_iter().collect();
         while let Some(id) = pending.pop() {
@@ -1300,10 +1312,18 @@ impl ModuleBuilder<'_> {
             let mut empty = smelt_hir::Body::new(None, span);
             empty.id = id;
             let taken = std::mem::replace(slot, empty);
-            pending.extend(taken.exprs.iter().filter_map(|expr| match &expr.kind {
-                ExprKind::Closure(closure) => Some(closure.body),
-                _ => None,
-            }));
+            for expr in &taken.exprs {
+                match &expr.kind {
+                    ExprKind::Closure(closure) => pending.push(closure.body),
+                    // Each lifted function is taken once: it may call itself.
+                    ExprKind::Item(item, _) if self.lifted_functions.remove(item) => {
+                        if let Item::Function(lifted) = self.item_ref(*item) {
+                            pending.extend(lifted.body);
+                        }
+                    }
+                    _ => {}
+                }
+            }
         }
     }
 

@@ -961,10 +961,10 @@ impl FunctionEmitter<'_> {
     ///
     /// Returns `None` — keep the inline fresh wrapper — for a user closure
     /// (each arrow expression IS a distinct function), a non-function
-    /// destination, an erased-rest callable (it has its own per-item accessor),
-    /// or a callable type that mentions a type parameter in scope:
-    /// the accessor is a module-level `fn` with no generics, so a type it
-    /// cannot spell has no single cached value.
+    /// destination, or an erased-rest callable (it has its own per-item
+    /// accessor). A callable type that mentions a type parameter in scope has
+    /// no one value: [`Self::function_item_generic_accessor`] keeps one for
+    /// each type it stands for.
     pub(in crate::emitter) fn function_item_typed_accessor(
         &self,
         id: smelt_mir::ClosureId,
@@ -987,7 +987,8 @@ impl FunctionEmitter<'_> {
         let hoisted = HoistedModuleItemScope::enter(self);
         let module_text = self.rendered_type(dest_ty)?;
         if module_text != scoped_text {
-            return Ok(None);
+            drop(hoisted);
+            return self.function_item_generic_accessor(key, id, dest_ty, &scoped_text);
         }
         let wrapper = self.closure_expr_for_type(id, dest_ty)?;
         drop(hoisted);
@@ -1004,6 +1005,28 @@ impl FunctionEmitter<'_> {
             .entry((key, module_text.into_string()))
             .or_insert_with(|| (next_ordinal, wrapper.into_string()));
         Ok(Some(format!("__smelt_fn_typed_{key}_{ordinal}()")))
+    }
+
+    /// The value of the function item `key`, wrapped by the closure `id`, at
+    /// the type `dest_ty`, which names a type parameter in scope: the accessor
+    /// is handed how to make it, since only this place can spell the type.
+    fn function_item_generic_accessor(
+        &self,
+        key: usize,
+        id: smelt_mir::ClosureId,
+        dest_ty: TypeId,
+        type_text: &crate::rust::RustType,
+    ) -> Result<Option<String>, EmitError> {
+        let wrapper = self.closure_expr_for_type(id, dest_ty)?;
+        self.context
+            .minted
+            .function_item_generic_accessors
+            .borrow_mut()
+            .insert(key, ());
+        Ok(Some(format!(
+            "__smelt_fn_at_{key}(|| -> {type_text} {{ {wrapper} }})",
+            wrapper = wrapper.delimited(),
+        )))
     }
 
     /// The erased callable that calls the function `smelt_callback`, of type

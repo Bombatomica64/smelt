@@ -106,6 +106,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             waiting_overloads: Vec::new(),
             instance_wants: None,
             lowers_instance: false,
+            lifted_functions: HashSet::new(),
             unsettled_calls: (Vec::new(), 0..0),
             own_generics: HashSet::new(),
             excluded_modules,

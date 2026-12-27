@@ -232,6 +232,26 @@ impl ModuleBuilder<'_> {
                 span,
             }));
         }
+        // A callee of fixed parameters takes a tuple's elements as its
+        // arguments, as `f(...args)` does: how many there are is in the type.
+        if let Some(Type::Function(function)) = self.ctx.krate.types.get(receiver_ty).cloned()
+            && matches!(
+                self.ctx.krate.types.get(Self::expr_ty(body, callee)),
+                Some(Type::Function(_))
+            )
+            && function.rest.is_none()
+            && let Some(mut elements) = self.tuple_value_elements(arguments, span, body)
+        {
+            elements.truncate(function.params.len());
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::ClosureCall {
+                    callee,
+                    args: elements,
+                },
+                ty,
+                span,
+            }));
+        }
         // A `ClosureCallSpread`'s runtime argument list is a `SmeltList<SmeltUnknown>`,
         // and the emitter resolves `List(Unknown)` out of the type table to render it.
         // Intern it here — at the one site that creates such a call from `apply` — so a

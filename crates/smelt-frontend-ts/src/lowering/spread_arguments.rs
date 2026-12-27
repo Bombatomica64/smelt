@@ -514,6 +514,18 @@ impl ModuleBuilder<'_> {
         let operand = self.spread_argument_value(spread, body)?;
         let operand = Self::peel_assertion_of_list(operand, body, &self.ctx.krate.types);
         let operand = self.shared_tuple_elements(operand, spread.argument.span(), body);
+        Ok(self.tuple_value_elements(operand, span, body))
+    }
+
+    /// The elements of `operand`, one expression each, where its type says how
+    /// many it has: a tuple, or an optional tuple whose absence throws. `None`
+    /// for anything else.
+    pub(in crate::lowering) fn tuple_value_elements(
+        &mut self,
+        operand: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> Option<Vec<smelt_hir::ExprId>> {
         let operand_ty = Self::expr_ty(body, operand);
         let resolved = self.type_param_constraint_or_self(operand_ty);
         let (tuple_ty, optional) = match self.ctx.krate.types.get(resolved).cloned() {
@@ -529,10 +541,10 @@ impl ModuleBuilder<'_> {
             }
             // Not statically widthed: hand it back unexpanded rather than
             // rejecting it. See `CallArg::UnexpandedSpread`.
-            _ => return Ok(None),
+            _ => return None,
         };
         let Some(Type::Tuple(items)) = self.ctx.krate.types.get(tuple_ty).cloned() else {
-            return Ok(None);
+            return None;
         };
 
         let spread_name = self.intern_synthesized_name("__smelt_spread");
@@ -578,7 +590,7 @@ impl ModuleBuilder<'_> {
         if let Some(first) = expanded.first_mut() {
             *first = Self::block_value(held, *first, span, body);
         }
-        Ok(Some(expanded))
+        Some(expanded)
     }
 
     /// Emit `if (spread == null) throw new TypeError(..)` before an optional

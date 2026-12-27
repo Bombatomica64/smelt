@@ -641,7 +641,8 @@ impl ModuleBuilder<'_> {
 
     /// What `supplied`, given where `declared` is written, says about the type
     /// parameters: as [`Self::collect_type_evidence`], and for an abstract
-    /// collection given another container, what their items say.
+    /// collection given another container, what their items say. The items may
+    /// be such collections again: a `list[str]` for `Iterable[Iterable[T]]`.
     fn collect_open_evidence(&mut self, (declared, supplied): (TypeId, TypeId), span: Span, evidence: &mut Instantiation) {
         let types = &self.ctx.krate.types;
         let present = |ty: TypeId| match types.get(ty) {
@@ -649,6 +650,13 @@ impl ModuleBuilder<'_> {
             _ => ty,
         };
         let (wanted, given) = (present(declared), present(supplied));
+        let is_collection = |item: TypeId| matches!(types.get(present(item)), Some(Type::List(_) | Type::Set(_)));
+        if let (Some(&Type::List(inner)), Some(&Type::List(held))) | (Some(&Type::Set(inner)), Some(&Type::Set(held))) = (types.get(wanted), types.get(given))
+            && is_collection(inner)
+        {
+            self.collect_open_evidence((inner, held), span, evidence);
+            return;
+        }
         let item = match (types.get(wanted), types.get(given)) {
             (Some(Type::List(_)), Some(Type::List(_))) | (Some(Type::Set(_)), Some(Type::Set(_))) | (None, _) => None,
             (Some(&(Type::List(item) | Type::Set(item))), Some(_)) => Some(item),
@@ -659,7 +667,7 @@ impl ModuleBuilder<'_> {
             return;
         };
         if let Ok(Some(supplied_item)) = self.iter_item_type(given, span) {
-            self.collect_type_evidence(declared_item, supplied_item, EvidencePosition::Lower, evidence);
+            self.collect_open_evidence((declared_item, supplied_item), span, evidence);
         }
     }
 
