@@ -667,14 +667,13 @@ impl FunctionEmitter<'_> {
         {
             let inner =
                 crate::class_polymorphism::inner_literal(self.mir, self.context, *name, &inits)?;
+            let cell = crate::structural_views::cases::new_cell(self.context, *name, &inner)?;
             if extras == Some(crate::json_extras::ExtrasStorage::OpenShape) {
                 text.push_str(&format!(
-                    "    let record = {struct_name}(::std::rc::Rc::new(::std::cell::RefCell::new({inner})));\n    object.smelt_adopt(&record);\n    Ok(record)"
+                    "    let record = {struct_name}({cell});\n    object.smelt_adopt(&record);\n    Ok(record)"
                 ));
             } else {
-                text.push_str(&format!(
-                    "    Ok({struct_name}(::std::rc::Rc::new(::std::cell::RefCell::new({inner}))))"
-                ));
+                text.push_str(&format!("    Ok({struct_name}({cell}))"));
             }
             return Ok(text);
         }

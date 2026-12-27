@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::rust::RustExpr;
+use crate::structural_views::cases::Method;
 
 impl FunctionEmitter<'_> {
     /// Attach a callable object's dropped own properties to its erased slot.
@@ -384,7 +385,7 @@ impl FunctionEmitter<'_> {
         (source, target): (TypeId, TypeId),
         method: Symbol,
         (name, receiver): (&str, &str),
-    ) -> Result<Option<String>, EmitError> {
+    ) -> Result<Option<Method>, EmitError> {
         let slot = self.virtual_method_slot(source, target, method, &SlotReceiver::SourceValue)?;
         Ok(match slot {
             Some(VirtualSlot::Bound(bound)) => Some(bound.method(name, receiver)),
@@ -400,7 +401,7 @@ impl FunctionEmitter<'_> {
         slot: &smelt_hir::FunctionType,
         name: &str,
         get: &str,
-    ) -> Result<String, EmitError> {
+    ) -> Result<Method, EmitError> {
         let mut params = vec!["self: ::std::rc::Rc<Self>".to_owned()];
         params.extend(self.callback_arg_decls(
             slot,
@@ -411,10 +412,13 @@ impl FunctionEmitter<'_> {
             .map(|index| format!("smelt_arg{index}"))
             .collect::<Vec<_>>()
             .join(", ");
-        Ok(format!(
-            "fn {name}({}) -> {} {{ let smelt_callable = (*self.{get}()).clone(); smelt_callable({args}) }}",
-            params.join(", "),
-            self.slot_return_text(slot)?
+        Ok(Method::new(
+            format!(
+                "fn {name}({}) -> {}",
+                params.join(", "),
+                self.slot_return_text(slot)?
+            ),
+            format!("let smelt_callable = (*self.{get}()).clone(); smelt_callable({args})"),
         ))
     }
 
@@ -943,7 +947,7 @@ impl BoundMethod {
     }
 
     /// The method `name` that runs it on `receiver`.
-    fn method(&self, name: &str, receiver: &str) -> String {
+    fn method(&self, name: &str, receiver: &str) -> Method {
         let Self {
             receiver_mut,
             params,
@@ -952,8 +956,9 @@ impl BoundMethod {
             ..
         } = self;
         let separator = if params.is_empty() { "" } else { ", " };
-        format!(
-            "fn {name}(self: ::std::rc::Rc<Self>{separator}{params}) -> {return_ty} {{ let {receiver_mut}smelt_method_receiver = {receiver}; {body} }}"
+        Method::new(
+            format!("fn {name}(self: ::std::rc::Rc<Self>{separator}{params}) -> {return_ty}"),
+            format!("let {receiver_mut}smelt_method_receiver = {receiver}; {body}"),
         )
     }
 }

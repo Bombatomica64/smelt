@@ -427,11 +427,10 @@ fn own_record_option(
         .first()
         .ok_or_else(|| EmitError::new("a program with a view has no function"))?;
     let item = FunctionEmitter::for_generated_item(mir, context, host, params_of(mir, held))?;
-    let records = item.viewed_records(wanted, held);
-    if records.is_empty() {
-        return Ok("None".to_owned());
-    }
-    item.write_viewed_record(&records, held)
+    item.viewed_records(wanted, held).map_or_else(
+        || Ok("None".to_owned()),
+        |viewed| item.write_viewed_record(&viewed, held),
+    )
 }
 
 #[cfg(test)]
