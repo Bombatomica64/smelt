@@ -83,6 +83,8 @@ pub trait DateLike {
     fn smelt_date(&self) -> SmeltDate;
     //~ `getTime()`.
     fn get_time(&self) -> f64 { self.smelt_date().get_time() }
+    //~ `setTime(..)` and what every other setter stores; answers the time value.
+    fn set_smelt_time(&self, time_ms: f64) -> f64 { self.smelt_date().set_time(time_ms).get_time() }
 }
 impl DateLike for SmeltDate { fn smelt_date(&self) -> SmeltDate { self.clone() } }
 
@@ -90,7 +92,12 @@ impl DateLike for SmeltDate { fn smelt_date(&self) -> SmeltDate { self.clone() }
 
 // @smelt:item impl_DateLike_for_SmeltUnknown when date & unknown
 /// The date behind an erased value, which a caller that has only an `any` gives.
-impl DateLike for SmeltUnknown { fn smelt_date(&self) -> SmeltDate { SmeltDate::smelt_from_unknown(self.clone()) } }
+//~ A `Date` subclass keeps its time value in its marker record, so a setter
+//~ writes there; the record of a plain `Date` writes through to the date.
+impl DateLike for SmeltUnknown {
+    fn smelt_date(&self) -> SmeltDate { SmeltDate::smelt_from_unknown(self.clone()) }
+    fn set_smelt_time(&self, time_ms: f64) -> f64 { let time_ms = SmeltDate::clip(time_ms); if let Self::Object(date) = self { date.insert("__smelt_date", Self::Number(time_ms)); } time_ms }
+}
 
 // @smelt:item-end
 

@@ -444,6 +444,24 @@ impl ModuleBuilder<'_> {
                     .item()
                     .is_some_and(|item| self.own_generics.contains(&item)) =>
             {
+                if std::env::var_os("SMELT_C_TRACE").is_some() && signature.is_some() {
+                    eprintln!(
+                        "CTRACE FOREIGN {} in {} {:?} open {}",
+                        key.item()
+                            .and_then(|item| self.ctx.krate.items.get(item.0 as usize))
+                            .and_then(|item| match item {
+                                Item::Function(function) =>
+                                    self.ctx.krate.symbols.get(function.name),
+                                _ => None,
+                            })
+                            .unwrap_or("?"),
+                        self.path,
+                        key.binding(),
+                        signature
+                            .as_ref()
+                            .is_some_and(|signature| !signature.type_params.is_empty())
+                    );
+                }
                 return None;
             }
             None => {}

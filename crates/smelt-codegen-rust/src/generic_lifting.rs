@@ -1351,7 +1351,7 @@ fn callback_occurrences_are_liftable(
 
 /// What a parameter of type `ty` holds one or more of, or nothing: the element
 /// of its lists, past any absence.
-fn held_type(mir: &Mir, ty: TypeId) -> TypeId {
+pub(crate) fn held_type(mir: &Mir, ty: TypeId) -> TypeId {
     match mir.types.get(ty) {
         Some(Type::Optional(inner, _) | Type::List(inner)) => held_type(mir, *inner),
         _ => ty,

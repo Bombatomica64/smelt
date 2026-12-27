@@ -356,8 +356,10 @@ impl FunctionEmitter<'_> {
             }
             return Ok(self.mutable_reference_kind(target_ty, callee_bindings));
         }
-        // Rung 4b: an owned callback carrying the callee's own generics.
-        if matches!(self.mir.types.get(target_ty), Some(Type::Function(_)))
+        // Rung 4b: an owned callback carrying the callee's own generics, or an
+        // absence or a list that holds some.
+        let held_ty = crate::generic_lifting::held_type(self.mir, target_ty);
+        if matches!(self.mir.types.get(held_ty), Some(Type::Function(_)))
             && free_function_type_params
                 .iter()
                 .any(|name| crate::generic_bindings::type_param_occurs(self.mir, target_ty, *name))
@@ -591,7 +593,7 @@ impl FunctionEmitter<'_> {
                 match callee_bindings {
                     Some(bindings) => {
                         let slot = TypeSubstitution::lexical(&caller_scope).with_bindings(bindings);
-                        self.slot_abi_bridge(
+                        self.held_slot_abi_bridge(
                             &value,
                             (*substituted_target_ty, &value_side),
                             (*declared_target_ty, &slot),

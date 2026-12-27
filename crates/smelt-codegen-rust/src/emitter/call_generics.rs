@@ -295,7 +295,8 @@ impl FunctionEmitter<'_> {
     ///    parameters and arguments correspond by position;
     /// 3. no parameter position that mentions a type parameter is left to the
     ///    trailing default-argument loop, which renders the *erased* default and
-    ///    would pin the parameter to `SmeltUnknown`;
+    ///    would pin the parameter to `SmeltUnknown`, but for one that may be
+    ///    absent, whose `None` is of any type;
     /// 4. every type parameter the callee declares as a Rust generic is
     ///    `Concrete`. An `Unbound` parameter is
     ///    precisely "rustc has nothing to infer from" — passing through anyway
@@ -361,8 +362,11 @@ impl FunctionEmitter<'_> {
                 .unwrap_or(local_ty);
             let Some(arg) = args.get(index) else {
                 // (3) — an omitted argument in a generic-mentioning position
-                // would be rendered as the erased default.
-                if self.type_mentions_any(target_ty, &own_params) {
+                // would be rendered as the erased default. One that is absent
+                // is `None` whatever the others pin.
+                if self.type_mentions_any(target_ty, &own_params)
+                    && !matches!(self.mir.types.get(target_ty), Some(Type::Optional(..)))
+                {
                     return Ok(None);
                 }
                 declared.push(target_ty);

@@ -1233,6 +1233,13 @@ impl FunctionEmitter<'_> {
                     target_ty,
                     monomorphization.as_ref().map(|pinned| &pinned.bindings),
                 )?);
+            } else if monomorphization.is_some()
+                && matches!(self.mir.types.get(target_ty), Some(Type::Optional(..)))
+                && self
+                    .type_mentions_any(target_ty, &self.callee_free_function_type_params(function))
+            {
+                // What the call pins says what is missing.
+                rendered_args.push(RustExpr::path("None"));
             } else {
                 rendered_args.push(self.missing_argument_value(target_ty)?);
             }

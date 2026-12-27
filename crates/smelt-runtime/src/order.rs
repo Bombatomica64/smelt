@@ -299,6 +299,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("SmeltUrl"),
     Entry::Item("impl_IntoSmeltUnknown_for_SmeltUrl"),
     Entry::Item("SmeltDate"),
+    Entry::Item("impl_DateLike_for_SmeltUnknown"),
     Entry::Item("impl_IntoSmeltUnknown_for_SmeltDate"),
     Entry::Item("smelt_date_local_offset"),
     Entry::Item("smelt_unknown_date_zone"),
