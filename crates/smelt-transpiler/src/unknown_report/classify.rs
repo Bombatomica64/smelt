@@ -900,7 +900,7 @@ fn governed_spans(
 
 /// `let` statements whose bound local is used on the line, and only inside
 /// `governed` spans: a helper that exists to serve the boundary expression
-/// (the decoding closure `let smelt_item = |smelt_value: SmeltUnknown| ..;`
+/// (the decoding closure `let smelt_to_item = |smelt_value: SmeltUnknown| ..;`
 /// applied to each element a boundary conversion recovers).
 ///
 /// Every use must be governed: a local that also reaches ordinary code is

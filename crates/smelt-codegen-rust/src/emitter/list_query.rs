@@ -681,7 +681,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether `ty` is `T | undefined` with `undefined` as its absent value.
-    fn is_undefined_optional(&self, ty: TypeId) -> bool {
+    pub(super) fn is_undefined_optional(&self, ty: TypeId) -> bool {
         matches!(
             self.mir.types.get(ty),
             Some(Type::Optional(_, smelt_hir::Absence::Undefined))

@@ -40,10 +40,10 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use smelt_hir::{Symbol, Type, TypeId, TypeInterner};
+use smelt_hir::{Absence, ListCallbackOp, Symbol, Type, TypeId, TypeInterner};
 use smelt_mir::{
-    BasicBlock, BodyOwner, GlobalProjection, LocalDecl, LocalId, LocalInit, LocalKind, Mir,
-    MirBodyMut, Operand, Place, Read, ReadMut, Rvalue, Statement,
+    BasicBlock, BlockId, BodyOwner, Callee, GlobalProjection, LocalDecl, LocalId, LocalInit,
+    LocalKind, Mir, MirBodyMut, Operand, Place, Read, ReadMut, Rvalue, Statement, Terminator,
 };
 
 use crate::generic_bindings::substitute_existing_type;
@@ -90,6 +90,16 @@ pub fn settle_function_arguments(mir: &mut Mir) {
         .collect();
     mir.types.retire(&memo);
     settle_operand_reads(mir, settled_reads, &containers);
+    // The reads were compared at the types the program told. Nothing holds one
+    // any more, nor one this pass only interned to pair it with another.
+    for index in 0..mir.types.all().len() {
+        if let Ok(ty) = u32::try_from(index).map(TypeId) {
+            settled
+                .entry(ty)
+                .or_insert_with(|| replaced(&mut mir.types, ty, &containers));
+        }
+    }
+    mir.types.retire(&settled);
 }
 
 /// The instances of the records in `owners` with an argument in `held`: the
@@ -327,30 +337,35 @@ fn is_erased_value(types: &TypeInterner, ty: TypeId) -> bool {
 /// values is an erased value, converted to the `F | undefined` of the program
 /// after it.
 fn answer_in_place(mir: &mut Mir, member: &OperandRead, stored: TypeId) {
-    let mut slots = HashMap::new();
-    pair_types(&mir.types, member.ty, stored, &mut slots);
-    let answer = mir.body(member.owner).and_then(|body| {
-        let statements = &body.blocks.get(member.block)?.statements;
-        let Statement::Assign { dest, .. } = statements.get(member.statement?)? else {
-            return None;
-        };
-        let decl = body.locals.get(usize::try_from(dest.0).ok()?)?;
-        Some((*dest, decl.ty, decl.span))
-    });
-    let Some((dest, told, span)) = answer else {
+    let Some((dest, operation)) = answered_by(mir, member) else {
         return;
     };
-    let answered = replaced(&mut mir.types, told, &slots);
+    let slot = mir
+        .types
+        .get(stored)
+        .and_then(|kind| found_part(&mir.types, kind))
+        .filter(|_| may_find_nothing(operation));
+    let Some((told, span)) = mir.body(member.owner).and_then(|body| {
+        let decl = body.locals.get(usize::try_from(dest.0).ok()?)?;
+        Some((decl.ty, decl.span))
+    }) else {
+        return;
+    };
+    let mut slots = HashMap::new();
+    pair_types(&mir.types, member.ty, stored, &mut slots);
+    let answered = match slot {
+        Some(held) if slots.values().any(|own| *own == held) => {
+            mir.types.intern(Type::Optional(held, Absence::Undefined))
+        }
+        _ => replaced(&mut mir.types, told, &slots),
+    };
     if answered == told {
         return;
     }
-    let (Some(at), Some(MirBodyMut { locals, blocks, .. })) =
-        (member.statement, body_mut(mir, member.owner))
-    else {
+    let Some(MirBodyMut { locals, blocks, .. }) = body_mut(mir, member.owner) else {
         return;
     };
-    let (Ok(next), Some(block)) = (u32::try_from(locals.len()), blocks.get_mut(member.block))
-    else {
+    let Ok(next) = u32::try_from(locals.len()) else {
         return;
     };
     let value = LocalId(next);
@@ -360,16 +375,106 @@ fn answer_in_place(mir: &mut Mir, member: &OperandRead, stored: TypeId) {
         span,
         init: LocalInit::Definite,
     });
-    if let Some(Statement::Assign { dest: written, .. }) = block.statements.get_mut(at) {
-        *written = value;
+    let converted = Statement::Assign {
+        dest,
+        value: Rvalue::Use(Operand::Copy(Place::Local(value))),
+    };
+    answer_into(blocks, member, value, answered, converted);
+}
+
+/// The local the operation that reads `member` answers into, and the operation.
+fn answered_by<'mir>(mir: &'mir Mir, member: &OperandRead) -> Option<(LocalId, &'mir Rvalue)> {
+    let block = mir.body(member.owner)?.blocks.get(member.block)?;
+    let Some(at) = member.statement else {
+        return match block.terminator.as_ref()? {
+            Terminator::Call {
+                callee: Callee::Op(operation, _),
+                dest,
+                ..
+            } => Some((*dest, operation)),
+            _ => None,
+        };
+    };
+    match block.statements.get(at)? {
+        Statement::Assign { dest, value } => Some((*dest, value)),
+        _ => None,
     }
-    block.statements.insert(
-        at.saturating_add(1),
-        Statement::Assign {
-            dest,
-            value: Rvalue::Use(Operand::Copy(Place::Local(value))),
-        },
-    );
+}
+
+/// Whether `operation` answers a part of its container or, where it finds none,
+/// `undefined`: the absence is the operation's own, beside any the part has.
+const fn may_find_nothing(operation: &Rvalue) -> bool {
+    matches!(
+        operation,
+        Rvalue::OptionalIndex { .. }
+            | Rvalue::DictGet { default: None, .. }
+            | Rvalue::ListPop { .. }
+            | Rvalue::ListShift { .. }
+            | Rvalue::ListCallback {
+                op: ListCallbackOp::Find | ListCallbackOp::FindLast,
+                ..
+            }
+    )
+}
+
+/// The part of the container `kind` a search of it finds.
+fn found_part(types: &TypeInterner, kind: &Type) -> Option<TypeId> {
+    match kind {
+        Type::Optional(inner, _) => found_part(types, types.get(*inner)?),
+        Type::List(part) | Type::Dict(_, part) | Type::JsMap(_, part) => Some(*part),
+        _ => None,
+    }
+}
+
+/// Give the operation that reads `member` the local `value`, of type `answered`,
+/// for its answer, and run `converted` once it has one.
+///
+/// An operation that ends its block, because what it throws has a handler, is
+/// followed by a block of its own: others may enter the one it went on to.
+fn answer_into(
+    blocks: &mut Vec<BasicBlock>,
+    member: &OperandRead,
+    value: LocalId,
+    answered: TypeId,
+    converted: Statement,
+) {
+    let after = blocks
+        .iter()
+        .map(|block| block.id.0)
+        .max()
+        .map_or(0, |last| last.saturating_add(1));
+    let Some(block) = blocks.get_mut(member.block) else {
+        return;
+    };
+    if let Some(at) = member.statement {
+        if let Some(Statement::Assign { dest, .. }) = block.statements.get_mut(at) {
+            *dest = value;
+        }
+        block.statements.insert(at.saturating_add(1), converted);
+        return;
+    }
+    let Some(Terminator::Call {
+        callee: Callee::Op(_, rendered),
+        dest,
+        target,
+        ..
+    }) = &mut block.terminator
+    else {
+        return;
+    };
+    let span = block.span;
+    *dest = value;
+    if rendered.is_some() {
+        *rendered = Some(answered);
+    }
+    let next = std::mem::replace(target, BlockId(after));
+    blocks.push(BasicBlock {
+        id: BlockId(after),
+        statements: vec![converted],
+        terminator: Some(Terminator::Goto(next)),
+        method_walk: false,
+        span,
+    });
 }
 
 /// Add to `slots` each part of `told` that `stored` has another type for.
