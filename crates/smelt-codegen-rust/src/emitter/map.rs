@@ -1746,10 +1746,10 @@ impl FunctionEmitter<'_> {
                 // The keys a value owns without listing them are its kind's: an
                 // array's `length`, a class's statics.
                 smelt_hir::DictProjectionOp::OwnKeys => Ok(RustExpr::chain(format!(
-                    "smelt_reflect_own_keys(&{})", dict_text.tight()
+                    "smelt_reflect_own_keys(&{})", self.operand_borrow_expr(dict)?.tight()
                 ))),
                 smelt_hir::DictProjectionOp::OwnNames => Ok(RustExpr::chain(format!(
-                    "smelt_own_property_names(&{})", dict_text.tight()
+                    "smelt_own_property_names(&{})", self.operand_borrow_expr(dict)?.tight()
                 ))),
                 // `Object.getOwnPropertySymbols` yields symbol VALUES. The stored
                 // key is `__smelt_symbol:<description>`; handing back the bare
