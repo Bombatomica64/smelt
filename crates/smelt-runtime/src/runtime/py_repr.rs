@@ -35,6 +35,8 @@ impl<T: SmeltPyRepr + ?Sized> SmeltPyRepr for ::std::rc::Rc<T> { fn py_repr(&sel
 //~ A borrowed value has its referent's text: a closure parameter taken by
 //~ reference is formatted as `SmeltPyRepr::py_str(&param)`.
 impl<T: SmeltPyRepr + ?Sized> SmeltPyRepr for &T { fn py_repr(&self) -> String { (**self).py_repr() } fn py_str(&self) -> String { (**self).py_str() } }
+//~ A parameter that its function changes is a `&mut`.
+impl<T: SmeltPyRepr + ?Sized> SmeltPyRepr for &mut T { fn py_repr(&self) -> String { (**self).py_repr() } fn py_str(&self) -> String { (**self).py_str() } }
 
 impl SmeltPyRepr for String {
     fn py_str(&self) -> String { self.clone() }
@@ -203,6 +205,8 @@ fn smelt_py_json_float(value: f64) -> String {
     else { smelt_py_float_repr(value) }
 }
 
+//~ A parameter that its function changes is a `&mut`.
+impl<T: SmeltPyJson + ?Sized> SmeltPyJson for &mut T { fn py_json(&self, out: &mut String) { (**self).py_json(out); } }
 impl SmeltPyJson for i64 { fn py_json(&self, out: &mut String) { out.push_str(&self.to_string()); } }
 impl SmeltPyJson for f64 { fn py_json(&self, out: &mut String) { out.push_str(&smelt_py_json_float(*self)); } }
 impl SmeltPyJson for bool { fn py_json(&self, out: &mut String) { out.push_str(if *self { "true" } else { "false" }); } }
