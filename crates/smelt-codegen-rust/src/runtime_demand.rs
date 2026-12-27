@@ -1331,8 +1331,13 @@ impl RuntimeDemand {
         if crate::emitter::live_view::program_lends_sets(mir) {
             demand.add(Need::NestedContainers);
         }
-        if crate::emitter::counted_calls::CountedCalls::of(mir).omits_some() {
+        let counted = crate::emitter::counted_calls::CountedCalls::of(mir);
+        if counted.omits_some() {
             demand.add(Need::CountedCalls);
+            // A method in a slot is kept whole as an erased function.
+            if counted.counts_in_a_method() {
+                demand.add(Need::ErasedFunction);
+            }
         }
         if smelt_mir::int_bools::int_holds_bool(mir) {
             demand.add(Need::IntBools);

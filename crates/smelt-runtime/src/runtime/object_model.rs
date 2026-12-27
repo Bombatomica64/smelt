@@ -356,7 +356,21 @@ fn smelt_set_prototype_of(target: SmeltUnknown, prototype: SmeltUnknown) -> Smel
 
 // @smelt:item smelt_define_properties when define_properties
 /// Install a property-descriptor table on an erased object (`Object.defineProperties`).
-fn smelt_define_properties(target: SmeltUnknown, descriptors: SmeltUnknown) -> SmeltUnknown { if let (SmeltUnknown::Object(map), SmeltUnknown::Object(table)) = (&target, &descriptors) { for (key, descriptor) in table.iter() { let SmeltUnknown::Object(entry) = descriptor else { continue }; let enumerable = match entry.get("enumerable") { None | Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(value)) => value, Some(SmeltUnknown::Number(value)) => value != 0.0 && !value.is_nan(), Some(SmeltUnknown::String(value)) => !value.is_empty(), Some(_) => true }; if !enumerable { continue; } let value = if let Some(value) = entry.get("value") { value } else if let Some(getter) = entry.get("get") { match getter { SmeltUnknown::Function(getter) => (getter)(Vec::new()).unwrap_or(SmeltUnknown::Undefined), other => other } } else { SmeltUnknown::Undefined }; map.insert(key, value); } } target }
+fn smelt_define_properties(target: SmeltUnknown, descriptors: SmeltUnknown) -> SmeltUnknown {
+    if let (SmeltUnknown::Object(map), SmeltUnknown::Object(table)) = (&target, &descriptors) {
+        for (key, descriptor) in table.iter() {
+            let SmeltUnknown::Object(entry) = descriptor else { continue };
+            let enumerable = match entry.get("enumerable") { None | Some(SmeltUnknown::Null) | Some(SmeltUnknown::Undefined) => false, Some(SmeltUnknown::Bool(value)) => value, Some(SmeltUnknown::Number(value)) => value != 0.0 && !value.is_nan(), Some(SmeltUnknown::String(value)) => !value.is_empty(), Some(_) => true };
+            //~ A property that is there already keeps what the descriptor leaves
+            //~ out: `{ value: 7 }` changes its value and it stays enumerable.
+            let known = map.contains_key(&key);
+            if !enumerable && !known { continue; }
+            let value = if let Some(value) = entry.get("value") { value } else if let Some(getter) = entry.get("get") { match getter { SmeltUnknown::Function(getter) => (getter)(Vec::new()).unwrap_or(SmeltUnknown::Undefined), other => other } } else if known { continue } else { SmeltUnknown::Undefined };
+            map.insert(key, value);
+        }
+    }
+    target
+}
 
 // @smelt:item-end
 

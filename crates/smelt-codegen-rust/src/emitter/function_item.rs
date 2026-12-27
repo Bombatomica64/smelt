@@ -546,7 +546,10 @@ impl FunctionEmitter<'_> {
     /// blocker (see [`Self::emit`]).
     pub(crate) fn emit_method(&mut self, out: &mut String) -> Result<(), EmitError> {
         self.apply_crate_generic_decision();
-        let emitted = self.emit_method_definition(out);
+        let emitted = self
+            .emit_method_definition(out)
+            .and_then(|()| self.given_methods_text())
+            .map(|text| out.push_str(&text));
         emitted.map_err(|error| error.with_site(|| self.current_function_site()))
     }
 
@@ -615,6 +618,7 @@ impl FunctionEmitter<'_> {
                     out.push_str(&format!(
                         "    fn {name}{generics}({rendered_params}) -> SmeltFuture<{inner_ret}> {{\n"
                     ));
+                    out.push_str(&self.override_dispatch_prologue()?);
                     return self.emit_async_method_owned_self_body(&inner_ret, out);
                 }
                 let return_text = if self.role.is_inherited_copy()

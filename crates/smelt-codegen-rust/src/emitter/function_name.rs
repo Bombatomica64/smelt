@@ -286,20 +286,20 @@ impl FunctionEmitter<'_> {
         let Some(held) = HeldFunction::of(self.mir, &own, &self.function.locals, operand) else {
             return false;
         };
+        self.slot_functions().only_holds(self.mir, &held, accepts)
+    }
+
+    /// What the program stores into its slots.
+    fn slot_functions(&self) -> &SlotFunctions {
         self.context
             .slot_functions
             .get_or_init(|| SlotFunctions::of(self.mir))
-            .only_holds(self.mir, &held, accepts)
     }
 
     /// The closure every store into `slot` creates, when they agree on one
     /// ([`super::slot_function_names`]).
     fn slot_closure(&self, slot: FunctionSlot) -> Option<&MirClosure> {
-        let id = self
-            .context
-            .slot_functions
-            .get_or_init(|| SlotFunctions::of(self.mir))
-            .closure(slot)?;
+        let id = self.slot_functions().closure(slot)?;
         self.mir.closures.get(usize::try_from(id.0).ok()?)
     }
 

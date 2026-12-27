@@ -62,6 +62,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Tuples` | `Path` and `SharedTuples::reached` in `shared_tuples.rs`: which tuple types may be Rust tuples, which are copied where a JavaScript one is handed on | `value_sound`: where the answer is `value`, no write goes to a value of the type, however often and in whatever order the program has handed it on. `after_covers`, `append_covers`: a path that names only its first steps stands for everything further inside, and loses no value |
 | `Keys` | `reached` in `missing_members.rs`, fed by `undefined_members.rs`: which required members that admit `undefined` a value can lack | `present_sound`: where the answer is no, every object seen at the member has the key, whatever types it was used at, asserted to or deleted through before. How the uses of a program are found is not in the model |
 | `Generics` | `generic_decision.rs` with `type_param_seams.rs` and `argument_is_published` of `list_escape.rs`: which functions keep a type parameter as a Rust generic | `published_sound`: a function that keeps the list it is given, itself or through a call, is known to. `kept_sound`: where the last round found nothing, a container that is kept is never the copy a generic function handed on. `linked_needs`: a list, which is linked to the erased one and so never a copy, costs a function its parameter only where it asks what an item holds. `opaque`: no function left generic asks what an item holds. `plan_sound`: both, where the plan answers `generic`. `shrinks`, `loses`: a round only takes away, and takes one away unless it is the last |
+| `Called` | `SlotFunctions::functions` in `slot_function_names.rs` and the groups of `untyped_fields.rs`: which functions a called value can be | `known_sound`: at every read of a slot, a member or an answer, whatever has run before, the function found is in the set, or the set is not known. `only_sound`: so where all of the set take the arguments as the call gives them, the function called does. `open_sound`: an object that code without types has is open at every record type it is seen as |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
@@ -154,6 +155,10 @@ The proofs do not show that the Rust is correct. Trusted are:
   and global write that gives a variable a text is among its definitions, and which operand the characters of a result
   come from (`slice`, `trim`, `repeat`, `toUpperCase`, `join`, NFC and NFD add no `%` of their own; NFKC can, so it
   counts as a text from elsewhere, and so does everything that is not listed);
+- for `Called`, the facts: that `scan_body` and `scan_literals` see every statement that names the slot it stores into,
+  that `untyped_records.rs` finds every record a value without a type can hold, and `for_each_value_flow_into_parts`
+  every conversion of a record. The set of a member asks for no order and no class, so nothing is trusted about either.
+  A store that a runtime function makes on its own counts as one without a type;
 - for `Int32`: the kill rule in `refinements` (a test narrows a local only while nothing else can write
   it: no other write under the test, the statement's own write at the same loop depth, no capture); that
   the walk visits every store; that a read of an `int32` slot gives an `int32`; the bounds of a string's
@@ -428,6 +433,23 @@ covers both operands: the model takes it, and the Rust has to find it.
 
 `a_function_is_generic_as_its_proof_says` in `generic_decision_tests.rs` writes each case as a TypeScript program.
 
+### `called.json`
+
+```json
+{"name": "stored_with_another_slot", "facts": [["store", "say", "plain"], ["store", "tell", "counts"], ["keep", "say", "tell"]],
+ "counting": ["counts"], "ask": {"slot": "say"}, "answer": "whole"}
+```
+
+- `facts`: `["store", slot, function]`, `["keep", slot, slot]` (the first gets what the second holds), `["other", slot]`
+  (it gets a value that is not followed), `["untyped", slot]` (code without types can write it), `["method", slot, function]`,
+  `["getter", slot, function]`, `["returns", function, function]`, `["unsaid", function]` (it returns a value that is not followed).
+- `counting` names the functions that count their arguments.
+- `ask` is `{"slot": s}`, `{"body": f}`, or `{"answer": ask}`: what a call of that gives.
+- `answer`: `"typed"` if no function there can be one that counts, else `"whole"`. `"typed"` where the file says `"whole"` is
+  a **wrong value**.
+
+`emitter/slot_function_names/cases.rs` writes each case as a TypeScript program.
+
 ## How to write one
 
 1. Run `scripts/check_proofs.py --prepare`. It puts AnTT's library in `proofs/.antt`, writes
@@ -446,7 +468,8 @@ AnTT has a [guide for agents](https://github.com/anthropics/rattle/blob/main/ski
 ## CI
 
 `.github/workflows/proofs.yml` runs the script when `proofs/`, the bounds prover, `integer_range.rs`,
-`int32.rs`, `structural_views.rs`, `viewed_handles.rs`, `shared_tuples.rs`, the script or the pin changes. The Rust tests on the shared cases run in `ci.yml`. It builds AnTT from the pinned source, never from a downloaded binary,
+`int32.rs`, `structural_views.rs`, `viewed_handles.rs`, `untyped_fields.rs`,
+`slot_function_names.rs`, `shared_tuples.rs`, the script or the pin changes. The Rust tests on the shared cases run in `ci.yml`. It builds AnTT from the pinned source, never from a downloaded binary,
 and caches it by commit. A run whose cache entry is missing takes the build's 6 minutes or so on top.
 
 Planted defects (2026-12-23, each restored after):
@@ -611,3 +634,19 @@ In `Generics` (2026-12-26). Each was refused by the theorem named.
 | a set counts as linked where it is stored | `kept_sound` | 5 |
 | a function that stores a linked list is erased | `linked_needs` | 1 |
 | a call that counts only while its callee is generic | `kept_sound` | 0: the first round judges it all the same |
+
+In `Called` (2026-12-27). Each was refused by the theorem named.
+
+| Planted | Refused at | Cases |
+| --- | --- | --- |
+| a store without a type is ignored | `slot_has` | 3 |
+| a stored value that is not followed is ignored | `slot_has` | 1 |
+| what another slot holds counts as nothing new | `kept` | 1 |
+| a getter is ignored | `known_sound` | 2 |
+| a method of a subclass is ignored | `known_sound` | 2 |
+| a return that is not followed is ignored | `returned_has` | 1 |
+| a set that is not known is taken as empty | `joined_left`, `joined_right` | 6 |
+| only the first of two sets is kept | `joined_left`, `joined_right` | 6 |
+| only the first called function's answers count | `all_returned_has` | 1 |
+| yes where the set is not known | `only_sound` | 6 |
+| only the first untyped record opens its group; a group that is the record alone | `in_open`, both | 0: the cases are about one slot, `counted_calls_tests.rs` has the groups |

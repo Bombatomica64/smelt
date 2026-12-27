@@ -6,6 +6,7 @@ use super::static_call_args::ArgumentLayout;
 use super::*;
 use crate::rust::RustExpr;
 use smelt_hir::FunctionType;
+use std::borrow::Cow;
 
 /// A rendered call, and whether it propagates the callee's error.
 ///
@@ -506,12 +507,66 @@ impl FunctionEmitter<'_> {
         );
         call_text = self.wrap_native_async_call_expr(callee, call_text)?;
         let answer = self.call_result_at(&call_text, callee, args, dest_ty)?;
-        match callee {
-            Callee::Indirect(function) => self.counted_call(function, args, answer, dest_ty),
-            Callee::Static(..) | Callee::Builtin(_) | Callee::Op(..) | Callee::BaseInit(_) => {
-                Ok(answer)
-            }
+        self.counted_answer(callee, args, answer, dest_ty)
+    }
+
+    /// `answer`, what `callee(args)` answers, or that of the function that what
+    /// is called holds only a part of ([`Self::counted_call`]).
+    pub(super) fn counted_answer(
+        &self,
+        callee: &Callee,
+        args: &[Operand],
+        answer: RustExpr,
+        dest_ty: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        match self.called_value(callee, args)? {
+            Some((value, given)) => self.counted_call(&value, given, answer, dest_ty),
+            None => Ok(answer),
         }
+    }
+
+    /// The function value that `callee(args)` calls, with the arguments it gets:
+    /// a method kept in a slot is called without its receiver.
+    pub(super) fn called_value<'c>(
+        &self,
+        callee: &'c Callee,
+        args: &'c [Operand],
+    ) -> Result<Option<(Cow<'c, Operand>, &'c [Operand])>, EmitError> {
+        Ok(match callee {
+            Callee::Indirect(function) => Some((Cow::Borrowed(function), args)),
+            Callee::Static(id, _) => match args.split_first() {
+                Some((receiver, given)) => self
+                    .slot_of_method_call(*id, receiver)?
+                    .map(|slot| (Cow::Owned(slot), given)),
+                None => None,
+            },
+            Callee::Builtin(_) | Callee::Op(..) | Callee::BaseInit(_) => None,
+        })
+    }
+
+    /// The slot of `receiver` that a call of its method `id` goes through.
+    fn slot_of_method_call(
+        &self,
+        id: FuncId,
+        receiver: &Operand,
+    ) -> Result<Option<Operand>, EmitError> {
+        let Some(function) = self.mir.function(id) else {
+            return Ok(None);
+        };
+        let HirOrigin::ClassMethod { method, .. } = function.origin else {
+            return Ok(None);
+        };
+        let is_super_call = self
+            .written_receiver_class(receiver)?
+            .is_some_and(|class| self.context.is_super_call(self.mir, class, id));
+        if is_super_call
+            || self
+                .method_field(self.operand_ty(receiver)?, method)
+                .is_none()
+        {
+            return Ok(None);
+        }
+        Ok(counted_calls::kept_method(receiver, method))
     }
 
     /// The value `call_text` of the call `callee(args)` at the destination
@@ -717,7 +772,7 @@ impl FunctionEmitter<'_> {
             && let Some(call_text) =
                 self.optional_indirect_call_expr_for_dest(indirect_callee, args, dest_ty, true)?
         {
-            return Ok(call_text);
+            return self.counted_call(indirect_callee, args, call_text, dest_ty);
         }
         let rendered = self.rendered_call(callee, args, Some(dest_ty))?;
         // A closure body that is itself fallible returns
@@ -742,7 +797,8 @@ impl FunctionEmitter<'_> {
         // declared type here makes the coercion a no-op whenever the destination
         // is erased, so the concrete value is bound to an erased local and the
         // argument is what rustc reports as mismatched (E0308).
-        self.call_result_at(&call_text, callee, args, dest_ty)
+        let answer = self.call_result_at(&call_text, callee, args, dest_ty)?;
+        self.counted_answer(callee, args, answer, dest_ty)
     }
 
     /// Bind every argument that reads through a `RefCell` borrow to a local.
@@ -1064,16 +1120,23 @@ impl FunctionEmitter<'_> {
             .written_receiver_class(receiver)?
             .filter(|class| self.context.is_super_call(self.mir, *class, function.id))
             .and_then(|_| crate::classes::super_copy_name(self.context, function));
-        let method_name = match &super_copy {
-            Some(name) => name.clone(),
-            None => self.method_rust_name(method)?,
-        };
         if super_copy.is_none()
             && let Some(field_call) =
                 self.call_virtual_function_field_expr(receiver, method, rest)?
         {
             return Ok(field_call.into());
         }
+        // The method that keeps how many arguments the call gives.
+        let given_method = if super_copy.is_none() {
+            self.given_method_call(function, receiver, rest.len())?
+        } else {
+            None
+        };
+        let is_padded = given_method.is_none();
+        let method_name = match super_copy.clone().or(given_method) {
+            Some(name) => name,
+            None => self.method_rust_name(method)?,
+        };
         // A method declaring its own Rust generics (`map<U>`) is
         // monomorphized here exactly as a free function is: the same
         // decision types the call's result (`call_emitted_source_ty`),
@@ -1100,7 +1163,8 @@ impl FunctionEmitter<'_> {
         // `&mut T` has no value-shaped default to invent, and such a
         // parameter is only reachable through an explicit argument.
         // Same rule, same reason, as `indirect_call_args_expr`.
-        for param in function.params.iter().skip(rest.len().saturating_add(1)) {
+        let omitted = function.params.iter().skip(rest.len().saturating_add(1));
+        for param in omitted.take_while(|_| is_padded) {
             if self.parameter_needs_mutable_reference_in(function, *param) {
                 break;
             }
@@ -1109,6 +1173,9 @@ impl FunctionEmitter<'_> {
             rendered_args.push(self.default_value(target_ty)?);
         }
         self.widen_copied_call_arguments(function, args, &mut rendered_args)?;
+        if !is_padded {
+            rendered_args.truncate(rest.len());
+        }
         // An argument read through a reference class's cell
         // (`this.0.borrow()._path.clone()`) holds its `Ref` guard to
         // the end of the statement, so a method on a reference

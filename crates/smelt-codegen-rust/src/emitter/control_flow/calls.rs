@@ -49,6 +49,7 @@ impl FunctionEmitter<'_> {
             let call_text = self
                 .rendered_call(callee, args, Some(local.ty))?
                 .into_expression();
+            let call_text = self.counted_answer(callee, args, call_text, local.ty)?;
             out.push_str(&format!(
                 "    let _ = {call_text};\n",
                 call_text = call_text.delimited()
@@ -205,6 +206,22 @@ impl FunctionEmitter<'_> {
         } else {
             Some(self.call_dest_type(callee, dest, ty)?.into_string())
         };
+        if let Some((function, given)) = self.called_value(callee, args)?
+            && self.may_be_counted(&function, given)?
+        {
+            // One of two calls runs, each with its own way to fail.
+            let counted = self.call_expr_for_dest(callee, args, ty)?;
+            let answer = self.rendered_type(ty)?;
+            return Ok(Attempt {
+                result: panic_guarded(&RustExpr::atom(format!(
+                    "(|| -> Result<{answer}, {ERROR_BOX}> {{ Ok({}) }})()",
+                    counted.delimited()
+                ))),
+                value: RustExpr::path("__smelt_value"),
+                dest_type,
+                failures: Failures::ErrorOrPanic,
+            });
+        }
         let rendered = self.rendered_call(callee, args, Some(ty))?;
         if !rendered.propagates() {
             // A native `async fn` call is wrapped in `SmeltFuture` here exactly

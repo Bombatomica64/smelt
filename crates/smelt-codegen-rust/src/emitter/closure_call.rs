@@ -378,6 +378,27 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// `callback`, the shared callback of the erased function made for `closure`,
+    /// registered under its name as a typed one is
+    /// ([`Self::register_typed_function_name`]).
+    pub(super) fn named_callback(
+        &self,
+        closure: &MirClosure,
+        callback: String,
+    ) -> Result<String, EmitError> {
+        if !self.context.demand().has(Need::FunctionNames)
+            || self.captures_borrowed_callback(closure)?
+        {
+            return Ok(callback);
+        }
+        Ok(match self.static_name_of(closure)? {
+            Some(name) if !name.is_empty() => {
+                format!("smelt_named_function({callback}, {name:?})")
+            }
+            Some(_) | None => callback,
+        })
+    }
+
     /// [`Self::closure_value_expr`] before its name registration.
     fn closure_value_unnamed_expr(
         &self,

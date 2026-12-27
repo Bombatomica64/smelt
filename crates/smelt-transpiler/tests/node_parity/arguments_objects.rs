@@ -154,3 +154,63 @@ fn a_parameter_takes_the_argument_supplied_for_it() -> TestResult {
     }
     Ok(())
 }
+
+/// `Object.assign`, a computed key on an `any`, a literal and a descriptor store
+/// a function that no statement names the field of. The call then finds it, and
+/// `name` and `length` are its own. A field that nothing of this gets to keeps
+/// the plain call.
+#[test]
+fn a_function_stored_without_types_is_the_one_called() -> TestResult {
+    let program = verified_program(
+        "functions_stored_without_types",
+        &[
+            "assigned.ts",
+            "computed.ts",
+            "statics.ts",
+            "literals.ts",
+            "defined.ts",
+            "copied.ts",
+            "known.ts",
+        ],
+    )?;
+    for text in [
+        "fn closed(field: Closed) -> ",
+        "({ let smelt_field = field.0.borrow().murmur.clone(); smelt_field })(JsString::from(\"a\"), None);",
+    ] {
+        ensure(
+            program.contains(text),
+            format!("no `{text}` in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// A call through the base class gives an override with a rest list, or one that
+/// reads `arguments`, the arguments the call has: also for an async method, a
+/// generator, a generic method, a base of another module, and in a `try`.
+#[test]
+fn an_override_counts_the_arguments_of_a_call_through_its_base() -> TestResult {
+    let program = verified_program(
+        "overrides_that_count",
+        &[
+            "methods.ts",
+            "generic_methods.ts",
+            "imported_bases.ts",
+            "imported_async.ts",
+            "counted_base.ts",
+            "plain_base.ts",
+            "caught.ts",
+        ],
+    )?;
+    for signature in [
+        "fn __smelt_say_given_1(&self, text: JsString) -> JsString",
+        "fn __smelt_later_given_1(&self, text: JsString) -> SmeltFuture<JsString>",
+        "fn say(&self, text: JsString, times: Option<f64>) -> JsString",
+    ] {
+        ensure(
+            program.contains(signature),
+            format!("no `{signature}` in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

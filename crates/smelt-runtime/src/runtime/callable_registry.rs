@@ -498,6 +498,13 @@ fn smelt_lookup_callable_object<F: ?Sized>(function: &::std::rc::Rc<F>) -> Optio
 fn smelt_whole_function_at(address: usize) -> Option<::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>> {
     SMELT_CALLABLES.with(|table| table.borrow().get(address).and_then(|meta| match &meta.callable_object { Some(SmeltUnknown::Function(whole)) => Some(whole.clone()), _ => None }))
 }
+
+/// `adapted`, the erased callback of the typed callable at `address`, or that of
+/// the function it holds only a part of.
+#[allow(dead_code)]
+fn smelt_whole_callback(address: usize, adapted: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> SmeltUnknown>) -> ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> SmeltUnknown> {
+    match smelt_whole_function_at(address) { Some(whole) => ::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| (whole)(args).unwrap_or_else(|error| smelt_panic_throw(error))), None => adapted }
+}
 // @smelt:end
 
 // @smelt:end

@@ -192,9 +192,10 @@ impl FunctionEmitter<'_> {
         {
             return Ok(None);
         }
-        let Some(callback) = self.smelt_erased_function_callback_expr(operand, target)? else {
+        let Some(adapted) = self.smelt_erased_function_callback_expr(operand, target)? else {
             return Ok(None);
         };
+        let callback = self.whole_callback(operand, adapted)?;
         let length = self.operand_function_length(operand)?;
         // The erased callable is the same JavaScript function as the typed
         // one it adapts: it shares its identity (`===`, own properties, a
@@ -225,6 +226,37 @@ impl FunctionEmitter<'_> {
             "SmeltErasedFunction {{ callback: {callback}, length: {length}.0, object: None }}",
             callback = callback.delimited()
         ))))
+    }
+
+    /// `adapted`, the callback made of the typed function `smelt_identity_source`
+    /// that `operand` holds, or the function that one holds only a part of, where
+    /// it may count its arguments ([`super::counted_calls`]).
+    fn whole_callback(&self, operand: &Operand, adapted: RustExpr) -> Result<RustExpr, EmitError> {
+        let Some(Type::Function(source)) = self.mir.types.get(self.operand_ty(operand)?) else {
+            return Ok(adapted);
+        };
+        let place = operand.place().filter(|_| {
+            self.context.demand().has(Need::CountedCalls)
+                && source.rest.is_none()
+                && self
+                    .context
+                    .counted_calls()
+                    .reach(self.mir, &source.params, source.return_ty)
+                && !self.only_holds(operand, |called| !counted_calls::counts_its_list(called))
+        });
+        let Some(held) = place else {
+            return Ok(adapted);
+        };
+        if self.is_function_parameter_place(held)?
+            || !self.is_callable_handle(self.place_ty(held)?)?
+            || self.place_expr(held)?.is_borrowed_callback()
+        {
+            return Ok(adapted);
+        }
+        Ok(RustExpr::atom(format!(
+            "smelt_whole_callback(smelt_callable_object_key(&smelt_identity_source), {})",
+            adapted.delimited()
+        )))
     }
 
     /// Adapt a typed function operand to the runtime callback stored by

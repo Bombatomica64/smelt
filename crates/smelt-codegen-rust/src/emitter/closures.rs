@@ -331,6 +331,7 @@ impl FunctionEmitter<'_> {
                         "{{ let smelt_callback = ::std::rc::Rc::new({adjusted_closure}); ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| {return_text}) }}"
                     )
                 };
+                let callback = self.named_callback(source_closure, callback)?;
                 // A length read off a bound function's target is read before the
                 // callback takes the target.
                 let erased_function = RustExpr::loose(if source_closure_is_bound {

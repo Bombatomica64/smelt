@@ -1,4 +1,4 @@
-//! The `Function.prototype.name` a function-typed storage slot provably holds.
+//! The functions a function-typed storage slot provably holds, and their name.
 //!
 //! A function's name is fixed when the function value is created
 //! ([`super::function_name`]). A read whose operand is a local follows that
@@ -29,7 +29,13 @@
 //! Field slots are keyed by the field's symbol alone, not by its class, so a
 //! subclass writing an inherited field, or two classes sharing a field name,
 //! are judged together: a disagreement only loses the static answer, never
-//! picks the wrong name.
+//! picks the wrong name. An object literal stores into every property of its
+//! names that a record type declares.
+//!
+//! Code without types can store into a slot too, and no statement says so:
+//! `Object.assign(one, ..)`, `held[key] = f` on an `any`. Which slots it can
+//! reach is what [`UntypedFields`] says. Nothing is known of those: no name, no
+//! `length`, no set of functions.
 //!
 //! # Which functions a called value can be
 //!
@@ -41,27 +47,21 @@
 //! stored again with its own value, as a subclass does that declares it anew,
 //! gains nothing. Anything else is not known.
 //!
-//! No function is missing from that set. Take a run and the first moment a slot,
-//! or the answer of a function, is a function outside its set. A slot becomes one
-//! by a store, and every store of the program is counted above: it stores a
-//! closure, which is then in the set, or the slot's own earlier value, which was
-//! in it before that moment, or something else, for which there is no set. An
-//! answer is a `return` of a closure, in the set, or there is no set. A method
-//! is no store and is counted by its name. So there is no such moment, however
-//! the program branches or loops: the set ignores the order of the stores.
-//!
 //! # Requirements
 //!
-//! Behavior: a slot answered here holds, at every read, a function created
-//! by one of the counted closure definitions, so its JavaScript `name` is
-//! that definition's. That holds because every typed store into the slot is
-//! one of the statements above; an erased value never reaches a typed slot
-//! without a typed store (an erased object view of an instance is a snapshot
-//! or a live view whose writes land through the class's own setters, which
-//! are MIR bodies scanned here).
-//! Type preservation: the answer is a string constant; no value changes type.
+//! Behavior: at every read, whatever has run before, the function that is found
+//! is one of the set, or the answer is that the set is not known. `Called.antt`
+//! (`docs/antt-proofs.md`) proves it of a list of facts: the stores, copies,
+//! methods, getters and returns of a program, and the slots that code without
+//! types can write. It also proves that an object which such code has is in a
+//! group [`UntypedFields`] calls open, whatever type it is read at.
+//! Trusted is that the facts are the program's: that the scan below sees every
+//! statement that stores into a slot, and `UntypedFields` every way from a
+//! record to a value without a type.
+//! Type preservation: the answer is a string constant, a number or a choice
+//! between two calls; no value changes type.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::opt::shared_locals::SharedLocals;
@@ -69,6 +69,11 @@ use smelt_mir::{
     BasicBlock, BodyOwner, Callee, ClosureId, Constant, GlobalProjection, HirOrigin, LocalDecl,
     LocalId, Mir, MirBody, MirGlobalInit, Operand, Place, Rvalue, Statement, Terminator,
 };
+
+use crate::untyped_fields::UntypedFields;
+
+#[cfg(test)]
+mod cases;
 
 /// How many `a = b` copies are followed back to a closure definition.
 const COPY_CHAIN_LIMIT: usize = 16;
@@ -254,12 +259,18 @@ pub(crate) struct SlotFunctions {
     stored: HashMap<FunctionSlot, Option<Vec<ClosureId>>>,
     /// The closures a function answers, for one that answers nothing else.
     answers: HashMap<BodyOwner, Vec<ClosureId>>,
+    /// The slots that code without types can store into.
+    untyped: UntypedFields,
 }
 
 impl SlotFunctions {
     /// Scan every function and closure body of `mir`.
     pub(crate) fn of(mir: &Mir) -> Self {
-        let mut slots = Self::default();
+        let mut slots = Self {
+            untyped: UntypedFields::of(mir),
+            ..Self::default()
+        };
+        let properties = properties_by_name(mir);
         let shared = SharedLocals::of(mir);
         for body in mir.bodies() {
             if let Some(closures) = returned_closures(&OwnBody::of(body, &shared)) {
@@ -287,7 +298,8 @@ impl SlotFunctions {
             }
         }
         for body in mir.bodies() {
-            slots.scan_body(mir, &OwnBody::of(body, &shared));
+            slots.scan_body(mir, body, &shared);
+            slots.scan_literals(mir, body, &properties, &shared);
         }
         slots
     }
@@ -295,9 +307,21 @@ impl SlotFunctions {
     /// The closure every store into `slot` creates, when they agree on one
     /// name: the first such closure (its name is the slot's name).
     pub(super) fn closure(&self, slot: FunctionSlot) -> Option<ClosureId> {
+        if self.is_untyped(slot) {
+            return None;
+        }
         match self.slots.get(&slot)? {
             SlotContents::Closures(_, closure) => Some(*closure),
             SlotContents::Unknown => None,
+        }
+    }
+
+    /// Whether code without types can store into `slot`: no statement then says
+    /// what it holds.
+    pub(super) fn is_untyped(&self, slot: FunctionSlot) -> bool {
+        match slot {
+            FunctionSlot::Global(global) => self.untyped.has_global(global),
+            FunctionSlot::Field(field) => self.untyped.has_member(field),
         }
     }
 
@@ -322,11 +346,13 @@ impl SlotFunctions {
         let closures = |ids: &[ClosureId]| ids.iter().copied().map(BodyOwner::Closure).collect();
         match held {
             HeldFunction::Body(owner) => Some(vec![*owner]),
-            HeldFunction::Global(global) => self
-                .stored
-                .get(&FunctionSlot::Global(*global))?
-                .as_deref()
-                .map(closures),
+            HeldFunction::Global(global) => {
+                let slot = FunctionSlot::Global(*global);
+                if self.is_untyped(slot) {
+                    return None;
+                }
+                self.stored.get(&slot)?.as_deref().map(closures)
+            }
             HeldFunction::Answer(function) => {
                 let mut answered = Vec::new();
                 for owner in self.functions(mir, function)? {
@@ -340,7 +366,7 @@ impl SlotFunctions {
                     if mir.has_class(*name)
                         && !mir.has_interface(*name)
                         && !crate::classes::class_name_renders_erased(mir, *name));
-                if !is_own {
+                if !is_own || self.is_untyped(FunctionSlot::Field(*field)) {
                     return None;
                 }
                 let mut members: Vec<BodyOwner> = mir
@@ -388,7 +414,8 @@ impl SlotFunctions {
     }
 
     /// Record every slot store in one body.
-    fn scan_body(&mut self, mir: &Mir, body: &OwnBody<'_>) {
+    fn scan_body(&mut self, mir: &Mir, scanned: MirBody<'_>, shared: &SharedLocals) {
+        let body = &OwnBody::of(scanned, shared);
         let stores = body.blocks.iter().flat_map(|block| &block.statements);
         for statement in stores {
             let (slot, value) = match statement {
@@ -413,13 +440,44 @@ impl SlotFunctions {
                 Statement::StorageLive(_) => continue,
             };
             if let FunctionSlot::Field(field) = slot
-                && reads_field(body, value, field)
+                && reads_field(mir, scanned, body, value, field)
             {
                 continue;
             }
             let contents = stored_closure(mir, body, value);
             self.record(slot, contents);
             self.scan_nested_stores(mir, body, value);
+        }
+    }
+
+    /// Record what the literals of one body store into the properties they
+    /// name: `{ say: f }` is an object of any record type that declares `say`.
+    fn scan_literals(
+        &mut self,
+        mir: &Mir,
+        body: MirBody<'_>,
+        properties: &HashMap<&str, HashSet<Symbol>>,
+        shared: &SharedLocals,
+    ) {
+        let own = OwnBody::of(body, shared);
+        let values = body.blocks.iter().flat_map(BasicBlock::values);
+        for value in values {
+            let Rvalue::Dict(entries) = value else {
+                continue;
+            };
+            for (key, stored) in entries {
+                let Operand::Const(Constant::String(name)) = key else {
+                    continue;
+                };
+                let ty = crate::record_identity::operand_type(mir, body.locals, stored);
+                if ty.is_some_and(|held| is_never_function(mir, held)) {
+                    continue;
+                }
+                for field in properties.get(name.as_str()).into_iter().flatten() {
+                    let contents = operand_closure(mir, &own, stored);
+                    self.record(FunctionSlot::Field(*field), contents);
+                }
+            }
         }
     }
 
@@ -439,12 +497,58 @@ impl SlotFunctions {
     }
 }
 
-/// Whether `value` is what a field `field` held: storing it there again, as a
-/// subclass does that declares the field anew, brings no other function.
-fn reads_field(body: &OwnBody<'_>, value: &Rvalue, field: Symbol) -> bool {
+/// The properties that the records of `mir` declare, by their name in source.
+fn properties_by_name(mir: &Mir) -> HashMap<&str, HashSet<Symbol>> {
+    let mut named: HashMap<&str, HashSet<Symbol>> = HashMap::new();
+    let classes = mir.classes.iter().map(|class| class.name);
+    let interfaces = mir.interfaces.iter().map(|interface| interface.name);
+    for record in classes.chain(interfaces) {
+        for (name, field) in crate::classify::record_properties(mir, record) {
+            named.entry(name).or_default().insert(field.name);
+        }
+    }
+    named
+}
+
+/// Whether no value of type `ty` is a function.
+fn is_never_function(mir: &Mir, ty: TypeId) -> bool {
+    matches!(
+        mir.types.get(ty),
+        Some(
+            Type::Bool
+                | Type::String
+                | Type::Float
+                | Type::Int
+                | Type::BigInt
+                | Type::Symbol
+                | Type::None(_)
+                | Type::List(_)
+                | Type::Tuple(_)
+                | Type::Set(_)
+                | Type::Dict(..)
+                | Type::JsMap(..)
+        )
+    )
+}
+
+/// Whether `value` is what the field `field` of some record held: storing it
+/// there again, as a subclass does that declares the field anew, brings no other
+/// function. What a value without a type answers for that name can be any.
+fn reads_field(
+    mir: &Mir,
+    scanned: MirBody<'_>,
+    body: &OwnBody<'_>,
+    value: &Rvalue,
+    field: Symbol,
+) -> bool {
+    let is_record = |base: &LocalId| {
+        let held = scanned.local_decl(*base).map(|decl| decl.ty);
+        matches!(held.and_then(|ty| mir.types.get(ty)), Some(Type::Class { name, .. })
+            if !crate::classes::class_name_renders_erased(mir, *name))
+    };
     let is_that_field = |operand: &Operand| {
-        matches!(operand, Operand::Copy(Place::Field { field: read, .. })
-            | Operand::Move(Place::Field { field: read, .. }) if *read == field)
+        matches!(operand.place(), Some(Place::Field { base, field: read })
+            if *read == field && is_record(base))
     };
     let read = |rvalue: &Rvalue| {
         matches!(rvalue, Rvalue::Use(operand) | Rvalue::UnknownCast { value: operand, .. }
