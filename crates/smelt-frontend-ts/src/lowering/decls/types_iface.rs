@@ -244,12 +244,18 @@ impl ModuleBuilder<'_> {
         Ok(item)
     }
 
-    /// Whether an interface member is an index signature over `number`.
-    fn is_numeric_index_signature(member: &TSSignature<'_>) -> bool {
-        matches!(member, TSSignature::TSIndexSignature(index) if matches!(
-            index.parameter.type_annotation.type_annotation,
-            oxc::ast::ast::TSType::TSNumberKeyword(_)
-        ))
+    /// Whether an array is a value of `interface`: it has an index signature over
+    /// `number`, and none over `string`, which an array has not.
+    fn admits_an_array(interface: &oxc::ast::ast::TSInterfaceDeclaration<'_>) -> bool {
+        use oxc::ast::ast::TSType;
+        let has_index = |is_key: fn(&TSType<'_>) -> bool| {
+            interface.body.body.iter().any(|member| {
+                matches!(member, TSSignature::TSIndexSignature(index)
+                    if is_key(&index.parameter.type_annotation.type_annotation))
+            })
+        };
+        has_index(|key| matches!(key, TSType::TSNumberKeyword(_)))
+            && !has_index(|key| matches!(key, TSType::TSStringKeyword(_)))
     }
 
     /// Lower a TypeScript interface declaration to HIR.
@@ -260,18 +266,18 @@ impl ModuleBuilder<'_> {
         let local_name_text = interface.id.name.as_str();
         let name_text = self.types.qualify(local_name_text);
         let name = self.declared_type_name_symbol(local_name_text, &name_text);
-        if interface
-            .body
-            .body
-            .iter()
-            .any(Self::is_numeric_index_signature)
-        {
+        if Self::admits_an_array(interface) {
             self.classes.mark_array_like(name);
         }
         let type_params = self.push_record_type_parameter_scope(
             interface.type_parameters.as_deref(),
             RecordMembers::Interface(interface),
         )?;
+        if let Some(ty) = self.interface_dictionary(name, interface) {
+            self.pop_type_parameter_scope();
+            let span = self.span(interface.span.start, interface.span.end);
+            return Ok(self.push_dictionary_interface((name, name_text), type_params, ty?, span));
+        }
         let mut declared = StructuralMembers::default();
         let mut heritage_refs = Vec::new();
         let result = self.interface_members(interface, &mut declared, &mut heritage_refs);

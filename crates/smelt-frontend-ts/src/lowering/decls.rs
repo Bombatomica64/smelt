@@ -19,6 +19,7 @@ pub(crate) mod evaluation_statics;
 mod function_expressions;
 mod functions;
 mod implicit_any;
+mod indexed_interface;
 mod inferred_types;
 mod inherited_statics;
 pub(in crate::lowering) mod overload_bodies;

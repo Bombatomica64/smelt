@@ -290,6 +290,9 @@ impl ModuleBuilder<'_> {
         for member in &literal.members {
             if let TSSignature::TSIndexSignature(index) = member {
                 member_tys.push(self.ts_type_to_hir(&index.type_annotation.type_annotation)?);
+                if self.is_symbol_index(index) {
+                    key_ty = self.ctx.krate.types.intern(Type::PropKey);
+                }
             }
             // A member under a runtime key (`[k]: V` with a block-local
             // `const k = Symbol()`) has no field name, but its value is still
@@ -322,9 +325,19 @@ impl ModuleBuilder<'_> {
                 field.ty
             });
         }
+        Ok(self.dictionary_of(key_ty, member_tys))
+    }
+
+    /// The dictionary with keys of `key_ty` whose values are of the types
+    /// `member_tys`.
+    pub(in crate::lowering) fn dictionary_of(
+        &mut self,
+        key_ty: smelt_hir::TypeId,
+        member_tys: Vec<smelt_hir::TypeId>,
+    ) -> smelt_hir::TypeId {
         if member_tys.is_empty() {
             let value_ty = self.erase(ErasureReason::OpenLayout);
-            return Ok(self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty)));
+            return self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty));
         }
         // The value type is the FLAT union of the members' types, as a union
         // annotation lowers: `{ a: string; b?: string }` holds `string` or
@@ -380,7 +393,7 @@ impl ModuleBuilder<'_> {
         } else {
             value_ty
         };
-        Ok(self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty)))
+        self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty))
     }
 
     /// Lower an object-shaped intersection `A & B` structurally.
