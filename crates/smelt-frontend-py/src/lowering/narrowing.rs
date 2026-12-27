@@ -822,6 +822,13 @@ impl ModuleBuilder<'_> {
             }
             return Ok(targets);
         }
+        // A class of an imported module, `shop.Order`.
+        if let Expr::Attribute(attribute) = target
+            && let Some(item) = self.module_member_item(attribute)
+            && let Item::Class(class) = self.item_ref(item)
+        {
+            return Ok(vec![PyInstanceTarget::Class(class.name)]);
+        }
         let Expr::Name(name) = target else {
             return Err(SmeltError::unsupported(span, "isinstance() needs a type name or a tuple of them"));
         };

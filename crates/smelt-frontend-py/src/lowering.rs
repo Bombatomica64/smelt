@@ -753,6 +753,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
                 _ => {}
             }
         }
+        self.alias_imported_classes(&import_statements(&parsed.body));
         // An annotation of a global may name an alias; pass 1 records each alias
         // again, where every class it names is known.
         for stmt in &module.body {
@@ -770,6 +771,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         }
         self.defer_bodies = BodyLowering::Eager;
         self.register_module_namespace(&hir_module);
+        self.queue_waiting_bodies(parsed);
         self.lower_deferred_bodies(&mut errors);
 
         // Pass 2 — lower the remaining module-level statements into the
@@ -819,6 +821,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
         if !errors.is_empty() || !self.failed_definitions.is_empty() {
             return Err(errors);
         }
+        self.lower_waiting_bodies();
         hir_module.items.append(&mut self.pending_module_items);
 
         if self.module_awaits {

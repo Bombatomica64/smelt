@@ -84,6 +84,10 @@ pub struct ProgramClasses {
     dataclass_members: std::cell::RefCell<HashMap<Symbol, Vec<DataclassMember>>>,
     /// The modules lowered so far, and what the names of each mean in it.
     modules: std::cell::RefCell<Vec<WrittenModule>>,
+    /// The bodies that wait for a module lowered later.
+    waiting: std::cell::RefCell<Vec<WaitingBodies>>,
+    /// The errors of those that did not lower.
+    waiting_errors: std::cell::RefCell<Vec<SmeltError>>,
     /// The names of the copies of functions the program has.
     copies: std::cell::RefCell<HashSet<String>>,
 }
