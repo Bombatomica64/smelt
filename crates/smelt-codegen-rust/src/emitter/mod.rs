@@ -169,6 +169,7 @@ mod flow_state;
 mod function_identity_eq;
 mod function_item;
 mod function_name;
+mod held_borrow;
 mod helper_reservation;
 mod local_binding;
 mod slot_function_names;
@@ -1145,6 +1146,12 @@ impl EmitContext {
     /// statement (see [`smelt_mir::list_borrow`]), analysed once per crate.
     pub(crate) fn list_borrow_facts(&self, mir: &Mir) -> &smelt_mir::list_borrow::ListBorrowFacts {
         self.body_analyses.list_borrow_facts(mir)
+    }
+
+    /// Which temporaries only name a field for the operation after them (see
+    /// [`smelt_mir::borrow_region`]), analysed once per crate.
+    pub(crate) fn field_names(&self, mir: &Mir) -> &smelt_mir::borrow_region::FieldNames {
+        self.body_analyses.field_names(mir)
     }
 
     /// Whether some read of the optional `local` of `owner` at its payload type
@@ -2255,6 +2262,9 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// Whether the conversion being rendered makes one of them, whose elements
     /// are copied rather than linked; see [`Self::converts_for`].
     copies_elements: std::cell::Cell<bool>,
+    /// The temporaries written as the field they are read from
+    /// (`emitter::held_borrow`), computed on first request.
+    named_fields: ::std::cell::OnceCell<HashMap<LocalId, held_borrow::NamedField>>,
     /// Single-use primitive fields read from narrowed concrete unions.
     union_projections: ::std::cell::OnceCell<HashMap<LocalId, union_projection::Projection>>,
     /// Counted traversal whose body can borrow the whole list.

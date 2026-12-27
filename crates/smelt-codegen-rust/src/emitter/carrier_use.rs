@@ -294,7 +294,9 @@ impl FunctionEmitter<'_> {
                 )
             ))
             .then(nothing),
-            Rvalue::FunctionName { .. } | Rvalue::CollectionNext { .. } => Some(nothing()),
+            Rvalue::FunctionName { .. }
+            | Rvalue::CollectionNext { .. }
+            | Rvalue::RemovalCount { .. } => Some(nothing()),
 
             // Into a list, out of one, or from one to another.
             Rvalue::ListPush { list, item } => self
@@ -415,6 +417,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::ListIterator { .. }
             | Rvalue::TupleToList { .. } => self.list_moves(value, slot)?,
             Rvalue::DictContainsKey { .. }
+            | Rvalue::EnumeratedKeyKept { .. }
             | Rvalue::DictRemoveKey { .. }
             | Rvalue::DictGet { .. }
             | Rvalue::DictPop { .. }

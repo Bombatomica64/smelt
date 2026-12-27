@@ -160,6 +160,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::IsEmpty { operand, .. }
             | Rvalue::FunctionName { operand } => moves(operand),
             Rvalue::WalkGoesOn { position } => moves(position),
+            Rvalue::RemovalCount { object } => moves(object),
             // Whether a variable is assigned yet.
             Rvalue::BindingCheck { .. } => Self::new(Answer::Moves),
             Rvalue::CollectionNext { collection, .. }
@@ -231,7 +232,8 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::DictPopItem { dict }
             | Rvalue::DictCopy { dict }
             | Rvalue::DictProjection { dict, .. } => moves(dict),
-            Rvalue::DictContainsKey { dict, key, .. }
+            Rvalue::EnumeratedKeyKept { object: dict, key, .. }
+            | Rvalue::DictContainsKey { dict, key, .. }
             | Rvalue::DictRemoveKey { dict, key }
             | Rvalue::DictGet { dict, key, .. }
             | Rvalue::DictPop { dict, key, .. }
@@ -580,6 +582,9 @@ impl<'mir> ItemUse<'mir> {
             | PyCollectionMethod::PopItem
             | PyCollectionMethod::MostCommon
             | PyCollectionMethod::Elements
+            | PyCollectionMethod::RangeHasNext
+            | PyCollectionMethod::RangeNext
+            | PyCollectionMethod::Reversed
             | PyCollectionMethod::Total => Self::new(Answer::Moves),
             PyCollectionMethod::Set | PyCollectionMethod::SetDefault => keyed().stores(args.get(1)),
             PyCollectionMethod::Update => keyed().merges(args),
