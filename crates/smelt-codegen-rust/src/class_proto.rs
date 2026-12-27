@@ -1628,11 +1628,11 @@ pub(crate) fn class_own_names<'mir>(
     let mut prototype = vec!["constructor"];
     let add = |names: &mut Vec<&'mir str>, name: Option<&'mir str>| {
         // A private member is no property.
-        names.extend(name.filter(|name| !name.starts_with('#') && !names.contains(name)));
+        names.extend(name.filter(|new| !new.starts_with('#') && !names.contains(new)));
     };
     let member = |symbol| text(symbol).map(|name| accessor_property(name).unwrap_or(name));
     // How a class reaches a static it inherits is no member of its own.
-    let reaches_inherited = |function: smelt_mir::FuncId| {
+    let reaches_inherited = |function: FuncId| {
         class.static_fields.iter().any(|field| {
             field
                 .inherited
