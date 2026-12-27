@@ -291,6 +291,7 @@ fn constraints_that_order() -> TestResult {
         ("kept", "K: "),
         ("least", "N: "),
         ("joined", "N: "),
+        ("smallest", "N: "),
     ] {
         is_one_generic(&sources, name, param)?;
     }

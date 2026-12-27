@@ -301,8 +301,14 @@ impl ModuleBuilder<'_> {
         if let Some(answered) = self.overloaded_call(call, body, type_hint)? {
             return Ok(Some(answered));
         }
-        let named = if let Expr::Call(inner) = call.func.as_ref() { inner } else { call };
-        if self.called_generic(named).is_none() {
+        if let Some(answered) = self.unpacked_call(call, body, type_hint)? {
+            return Ok(Some(answered));
+        }
+        let is_generic = match call.func.as_ref() {
+            Expr::Call(inner) => self.answering_call(inner, body).is_some(),
+            _ => self.called_generic(call).is_some(),
+        };
+        if !is_generic {
             let Some(rewritten) = self.call_by_argument_types(call, body)? else {
                 return Ok(None);
             };
@@ -329,10 +335,11 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<Option<ruff_python_ast::ExprCall>, SmeltError> {
         let mut rewritten = call.clone();
-        if let Expr::Call(inner) = call.func.as_ref() {
-            let Some(function) = self.called_generic(inner) else {
+        if let Expr::Call(answering) = call.func.as_ref() {
+            let Some((function, answered)) = self.answering_call(answering, body) else {
                 return Ok(None);
             };
+            let inner = &answered;
             let (Some((takes, _)), [_, ..]) = (function.returns.as_deref().and_then(callable_parts), call.arguments.args.as_ref()) else {
                 return Ok(None);
             };
@@ -351,8 +358,16 @@ impl ModuleBuilder<'_> {
                 return Ok(None);
             }
             let mut solution = CallSolution::default();
-            for (annotation, arg) in listed.elts.iter().zip(rewritten.arguments.args.iter_mut()) {
-                self.solve_from(annotation, arg, (&function, &open), &mut solution, (held, block, body))?;
+            let mut values = rewritten.arguments.args.iter_mut().collect::<Vec<_>>();
+            for (index, annotation) in listed.elts.iter().enumerate() {
+                let Some([before @ .., arg]) = values.get_mut(..=index) else {
+                    break;
+                };
+                if let Some(ty) = self.passed_lambda_type(arg, annotation, (&function, inner), body) {
+                    self.unify_annotation(annotation, (ty, self.packed_of(ty, &[], None)), (None, &open), &mut solution);
+                    continue;
+                }
+                self.solve_from(annotation, (before, arg), (&function, &open), &mut solution, (held, block, body))?;
             }
             let name = self.function_instance(&function, &solution)?;
             let mut callee = inner.clone();
@@ -366,19 +381,15 @@ impl ModuleBuilder<'_> {
         let mut solution = CallSolution::default();
         let spec = self.param_spec_of(&function).unwrap_or_default();
         self.solve_from_passed(&function, call, &mut solution, body)?;
-        let mut positional = function.parameters.posonlyargs.iter().chain(&function.parameters.args);
-        for arg in &mut rewritten.arguments.args {
-            if let Some(annotation) = positional.next().and_then(|param| param.annotation()) {
-                self.solve_from(annotation, arg, (&function, &[spec.as_str()]), &mut solution, (held, block, body))?;
-            }
-        }
         let own = |name: &str| function.parameters.find(name).is_some();
-        for keyword in &mut rewritten.arguments.keywords {
-            let Some(name) = keyword.arg.as_ref().map(ToString::to_string) else {
-                continue;
-            };
-            if let Some(annotation) = function.parameters.find(&name).and_then(|param| param.annotation()) {
-                self.solve_from(annotation, &mut keyword.value, (&function, &[spec.as_str()]), &mut solution, (held, block, body))?;
+        let positional = function.parameters.posonlyargs.iter().chain(&function.parameters.args).map(Some).chain(std::iter::repeat(None)).take(rewritten.arguments.args.len());
+        let named = rewritten.arguments.keywords.iter().map(|keyword| keyword.arg.as_ref().and_then(|name| function.parameters.find(name.as_str())));
+        let annotations = positional.map(|param| param.and_then(|found| found.annotation())).chain(named.map(|param| param.and_then(|found| found.annotation()))).collect::<Vec<_>>();
+        let keyword_values = rewritten.arguments.keywords.iter_mut().map(|keyword| &mut keyword.value);
+        let mut values = rewritten.arguments.args.iter_mut().chain(keyword_values).collect::<Vec<_>>();
+        for (index, annotation) in annotations.into_iter().enumerate() {
+            if let (Some(written), Some([before @ .., arg])) = (annotation, values.get_mut(..=index)) {
+                self.solve_from(written, (before, arg), (&function, &[spec.as_str()]), &mut solution, (held, block, body))?;
             }
         }
         for keyword in &mut rewritten.arguments.keywords {
@@ -474,14 +485,64 @@ impl ModuleBuilder<'_> {
         self.called_function(call).filter(|function| !self.function_type_param_names(function).is_empty())
     }
 
+    /// The type of the lambda `arg`, passed for a parameter annotated
+    /// `annotation` of what the call `inner` of `function` answers: that call
+    /// says what the lambda takes.
+    fn passed_lambda_type(&mut self, arg: &Expr, annotation: &Expr, (function, inner): (&StmtFunctionDef, &ruff_python_ast::ExprCall), body: &mut Body) -> Option<TypeId> {
+        let (Expr::Lambda(lambda), (Expr::List(listed), _)) = (arg, callable_parts(annotation)?) else {
+            return None;
+        };
+        let given = given_arguments(function, inner)?;
+        let params = self.function_type_param_names(function);
+        let mut evidence = Instantiation::new(params.iter().map(|name| self.intern_name(name)).collect());
+        for argument in &given {
+            let declared = self.with_type_params(params.clone(), |this| this.annotation_to_hir(&argument.annotation)).ok();
+            if let (Some(ty), Some(supplied)) = (declared, self.argument_type(argument, body)) {
+                self.collect_open_evidence((ty, supplied), self.span(inner.range()), &mut evidence);
+            }
+        }
+        self.solve_type_evidence(&mut evidence);
+        let mut takes = Vec::new();
+        for written in &listed.elts {
+            let declared = self.with_type_params(params.clone(), |this| this.annotation_to_hir(written)).ok()?;
+            takes.push(self.instantiate(declared, &evidence));
+        }
+        let enclosing = std::mem::replace(&mut self.purpose, LoweringPurpose::Type);
+        let closure = self.lambda_closure(lambda, &takes, None, body);
+        self.purpose = enclosing;
+        Some(Self::expr_ty(body, closure.ok()?.expr))
+    }
+
+    /// The generic function that `call`, itself called, runs, and the call of
+    /// it: of a method (`bus.tagged(7)(f)`) that answers a function of a type
+    /// parameter which only its own call gives, the method as a function.
+    fn answering_call(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Option<(std::rc::Rc<StmtFunctionDef>, ruff_python_ast::ExprCall)> {
+        if let Some(function) = self.called_generic(call) {
+            return Some((function, call.clone()));
+        }
+        let (method, direct) = self.called_method(call, body)?;
+        self.answers_open_callable(&method).then(|| (std::rc::Rc::new(method), direct))
+    }
+
+    /// Whether `function` answers a callable that takes a type parameter which
+    /// none of its own parameters mentions.
+    fn answers_open_callable(&self, function: &StmtFunctionDef) -> bool {
+        let Some((takes, _)) = function.returns.as_deref().and_then(callable_parts) else {
+            return false;
+        };
+        let is_given = |param: &str| function.parameters.iter().filter_map(|given| given.annotation()).any(|annotation| mentions_one_of(annotation, [param]));
+        self.function_type_param_names(function).iter().any(|param| mentions_one_of(takes, [param.as_str()]) && !is_given(param))
+    }
+
     /// Add to `solution` what the argument `arg` of a parameter annotated
     /// `annotation` says about the type parameters `open`. An argument whose
-    /// type only its lowering tells is evaluated first, into `held`.
+    /// type only its lowering tells is evaluated first, into `held`, and so are
+    /// those `before` it that may not be evaluated after it.
     #[expect(clippy::too_many_arguments, reason = "the call's facts beside the lowering position")]
     fn solve_from(
         &mut self,
         annotation: &Expr,
-        arg: &mut Expr,
+        (before, arg): (&mut [&mut Expr], &mut Expr),
         (function, open): (&StmtFunctionDef, &[&str]),
         solution: &mut CallSolution,
         (held, block, body): (&mut Vec<String>, smelt_hir::BlockId, &mut Body),
@@ -493,6 +554,11 @@ impl ModuleBuilder<'_> {
         let (given, ty) = if let Some(found) = self.named_callable(arg, body) {
             found
         } else {
+            for earlier in before {
+                if !self.may_swap(earlier, arg) {
+                    self.hold_in_place(earlier, (&mut *held, block), None, body)?;
+                }
+            }
             let (name, ty) = self.hold_value(arg, block, body)?;
             held.push(name);
             (self.packed_of(ty, &[], None), ty)
@@ -502,10 +568,18 @@ impl ModuleBuilder<'_> {
         Ok(())
     }
 
-    /// The parameters and the type of a callable that `arg` names.
+    /// The parameters and the type of a callable that `arg` names, or that the
+    /// call `arg` of a function answers.
     fn named_callable(&mut self, arg: &Expr, body: &Body) -> Option<(Vec<PackedParameter>, TypeId)> {
         let Expr::Name(name) = arg else {
-            return None;
+            let Expr::Call(call) = arg else {
+                return None;
+            };
+            let Item::Function(made) = self.item_ref(*self.items.get(call.func.as_name_expr()?.id.as_str())?) else {
+                return None;
+            };
+            let ty = (made.type_params.is_empty() && !made.is_async).then_some(made.return_ty)?;
+            return self.callable_type(ty).is_some().then(|| (self.packed_of(ty, &[], None), ty));
         };
         if let Some(&local) = self.scope.locals.get(name.id.as_str()) {
             let callback = self.scope.local_callbacks.get(name.id.as_str());

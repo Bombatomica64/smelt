@@ -177,7 +177,7 @@ impl ModuleBuilder<'_> {
         if let Some(annotation) = store.annotation {
             return self.annotation_to_hir(annotation).ok();
         }
-        let written = store.value.and_then(|value| self.constructor_value_type(value, parameters).or_else(|| self.literal_value_type(value)));
+        let written = store.value.and_then(|value| self.given_value_type(value, store.target, parameters).or_else(|| self.literal_value_type(value)));
         if written.is_some() {
             return written;
         }
@@ -189,6 +189,18 @@ impl ModuleBuilder<'_> {
             return None;
         }
         self.resolved_spelling_to_hir(&spelling)
+    }
+
+    /// The type of `value`, which the attribute at `target` is given, as far as
+    /// `parameters` and its own shape say. What a construction leaves open of
+    /// its class (`Task(area)`), `ty` may know.
+    fn given_value_type(&mut self, value: &Expr, target: TextRange, parameters: &HashMap<&str, TypeId>) -> Option<TypeId> {
+        let given = self.constructor_value_type(value, parameters)?;
+        if !value.is_call_expr() || !self.holds_python_value(given) {
+            return Some(given);
+        }
+        let spelling = self.resolved_types.attribute_store_type_at(target.start()).map(str::to_owned);
+        spelling.and_then(|spelled| self.resolved_spelling_to_hir(&spelled)).or(Some(given))
     }
 
     /// The type of an attribute that holds a `held` and is given a `stored`.

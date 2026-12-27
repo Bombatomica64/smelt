@@ -208,6 +208,9 @@ impl FunctionEmitter<'_> {
                 "tuple slice destination must have one field per selected item",
             ));
         }
+        if selected_items.is_empty() {
+            return Ok(RustExpr::atom(crate::stdlib::empty_tuple(self.mir)));
+        }
         let tuple_text = self.operand_expr(tuple)?;
         let items_text = (start..end)
             .zip(selected_items.iter().zip(dest_items))

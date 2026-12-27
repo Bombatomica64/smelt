@@ -338,6 +338,10 @@ impl ModuleBuilder<'_> {
                     self.intern_type(Type::List(key_ty)),
                 )
             }
+            Some(Type::Tuple(items)) if Self::homogeneous_tuple_item_ty(items, span).is_err() => {
+                let every = (0..items.len()).collect();
+                return self.tuple_reads(source, every, |elts| Self::list_display(elts, arg.range()), body).map(Some);
+            }
             Some(Type::Tuple(items)) => {
                 let item_ty = Self::homogeneous_tuple_item_ty(items, span)?;
                 (
@@ -1065,6 +1069,11 @@ impl ModuleBuilder<'_> {
                     ExprKind::ListToSet { list: source },
                     self.intern_type(Type::Set(item_ty)),
                 )
+            }
+            Some(Type::Tuple(items)) if !items.is_empty() && Self::homogeneous_tuple_item_ty(items, span).is_err() => {
+                let every = (0..items.len()).collect();
+                let display = |elts| Expr::Set(ruff_python_ast::ExprSet { node_index: ruff_python_ast::AtomicNodeIndex::NONE, range: arg.range(), elts });
+                return self.tuple_reads(source, every, display, body).map(Some);
             }
             Some(Type::Tuple(items)) => {
                 let item_ty = Self::homogeneous_tuple_item_ty(items, span)?;

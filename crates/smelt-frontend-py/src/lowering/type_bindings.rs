@@ -286,6 +286,15 @@ impl ModuleBuilder<'_> {
                 }
                 self.collect_type_evidence(declared_fn.return_ty, supplied_fn.return_ty, position, instantiation);
             }
+            // A value that no arm without parameters takes is of the one arm
+            // of its kind: a function given for `str | Callable[[T], bool]`.
+            (Type::Union(arms), _) if !matches!(supplied_ty, Type::Union(_)) && !arms.contains(&supplied) => {
+                let is_of_kind = |arm: &&TypeId| self.ctx.krate.types.get(**arm).is_some_and(|ty| std::mem::discriminant(ty) == std::mem::discriminant(&supplied_ty));
+                let mut alike = arms.iter().filter(is_of_kind).copied();
+                if let (Some(arm), None) = (alike.next(), alike.next()) {
+                    self.collect_type_evidence(arm, supplied, position, instantiation);
+                }
+            }
             // An instance can store what a parameter of its class types, as a
             // list can.
             (Type::Class { name, args }, Type::Class { .. }) => {
@@ -470,8 +479,10 @@ impl ModuleBuilder<'_> {
             // A callable that takes at least what it is given and returns at
             // most what is read of it.
             (Type::Function(wanted), Type::Function(given)) => {
+                // An `async def` answers an awaitable, as `Callable[.., Awaitable[T]]` says.
+                let answers_future = |function: &FunctionType| matches!(self.ctx.krate.types.get(function.return_ty), Some(Type::Future(_)));
                 wanted.params.len() == given.params.len()
-                    && wanted.is_async == given.is_async
+                    && (wanted.is_async == given.is_async || answers_future(wanted) && answers_future(given))
                     && wanted.rest == given.rest
                     && wanted.params.iter().zip(&given.params).all(|(passed, taken)| self.is_value_of(*passed, *taken))
                     && self.is_value_of(given.return_ty, wanted.return_ty)

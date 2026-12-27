@@ -17,6 +17,12 @@
 // A method is the same with a function of its instance, applied after the
 // class, that the method of the class calls.
 //
+// A decorator that answers something else (an instance of its class, or of
+// the class it is), or a function that only its instance types, leaves the
+// name to the assignment itself:
+//
+//     f = d(__smelt_undecorated_f)
+//
 // A decorator without types, or one the program does not write, is run when
 // the program is built (`lowering/specialization.rs`).
 
@@ -84,6 +90,12 @@ fn has_typed_decorators(function: &StmtFunctionDef, functions: &ModuleFunctions)
     !function.decorator_list.is_empty() && function.returns.is_some() && decorated_signatures(function, functions).is_some()
 }
 
+/// Whether every decorator of `function` is one whose answer the program types,
+/// be it a function or not, so that the function lowers as `f = d(f)`.
+fn has_written_decorators(function: &StmtFunctionDef, decorators: &ModuleDecorators) -> bool {
+    !function.decorator_list.is_empty() && function.returns.is_some() && function.decorator_list.iter().all(|decorator| decorators.is_typed(&decorator.expression))
+}
+
 /// The signature of `function` under each of its decorators, the one applied
 /// first first.
 fn decorated_signatures(function: &StmtFunctionDef, functions: &ModuleFunctions) -> Option<Vec<DecoratedSignature>> {
@@ -110,6 +122,12 @@ impl DecoratedSignature {
         let types = self.types_for(takes, given)?;
         let mut answered = result.clone();
         types.visit_expr(&mut answered);
+        // What only the decorator's instance says (`T` of `event.on`).
+        let own = decorator.type_params.iter().flat_map(|params| params.iter()).filter(|param| !param.is_param_spec()).map(|param| param.name().as_str());
+        let unknown = own.filter(|name| !types.types.contains_key(*name)).collect::<Vec<_>>();
+        if mentions_one_of(answers, unknown.iter().copied()) {
+            return None;
+        }
         let awaited = awaited_annotation(&answered).cloned();
         let is_async = awaited.is_some();
         let returns = awaited.unwrap_or(answered);
@@ -204,9 +222,10 @@ fn positional_parameter(name: &str, annotation: Expr) -> ruff_python_ast::Parame
 
 /// The functions of the module-level `stmt` whose decorators the program
 /// types: itself, or the methods of the class it is.
-fn typed_decorated<'a>(stmt: &'a Stmt, functions: &ModuleFunctions) -> Vec<&'a StmtFunctionDef> {
+fn typed_decorated<'a>(stmt: &'a Stmt, decorators: &ModuleDecorators) -> Vec<&'a StmtFunctionDef> {
+    let functions = &decorators.functions;
     match stmt {
-        Stmt::FunctionDef(function) if has_typed_decorators(function, functions) => vec![function],
+        Stmt::FunctionDef(function) if has_typed_decorators(function, functions) || has_written_decorators(function, decorators) => vec![function],
         Stmt::ClassDef(class) => class
             .body
             .iter()
@@ -243,141 +262,6 @@ fn depends_on_its_class(method: &StmtFunctionDef) -> bool {
         Expr::Attribute(attribute) => is_private(attribute.attr.as_str()),
         _ => false,
     })
-}
-
-/// The functions that each module of a program may use as decorators, for the
-/// check of what has to run when the program is built.
-#[derive(Default)]
-pub struct ProgramDecorators {
-    /// The modules, by the name each is imported by.
-    modules: HashMap<String, DecoratorModule>,
-}
-
-/// A module, as far as its decorators go.
-struct DecoratorModule {
-    /// The functions it writes.
-    functions: ModuleFunctions,
-    /// Its imports.
-    imports: Vec<Stmt>,
-    /// Whether it is a package's `__init__`.
-    is_package: bool,
-}
-
-impl ProgramDecorators {
-    /// Read the modules, each the name it is imported by, whether it is a
-    /// package's `__init__`, and its source. One that does not parse is
-    /// skipped: its own lowering reports the error.
-    #[must_use]
-    pub fn read<'source>(sources: impl IntoIterator<Item = (String, bool, &'source str)>) -> Self {
-        let modules = sources.into_iter().filter_map(|(name, is_package, source)| {
-            let parsed = ruff_python_parser::parse_module(source).ok()?;
-            let body = &parsed.syntax().body;
-            let imports = import_statements(body).into_iter().cloned().collect();
-            Some((name, DecoratorModule { functions: undecorated_functions(body), imports, is_package }))
-        });
-        Self { modules: modules.collect() }
-    }
-
-    /// `source`, the module `name`, without the decorators that lower as
-    /// ordinary code. Every other character keeps its place.
-    #[must_use]
-    pub fn without_typed(&self, name: Option<&str>, source: &str) -> String {
-        let Ok(parsed) = ruff_python_parser::parse_module(source) else {
-            return source.to_owned();
-        };
-        let body = &parsed.syntax().body;
-        let mut functions = name.map_or_else(HashMap::new, |module| self.imported(module));
-        functions.extend(undecorated_functions(body));
-        let mut kept = source.to_owned();
-        let mut nested = NestedDecorators::default();
-        ruff_python_ast::visitor::Visitor::visit_body(&mut nested, body);
-        let typed = body.iter().flat_map(|stmt| typed_decorated(stmt, &functions)).flat_map(|function| &function.decorator_list).map(|decorator| decorator.range);
-        for decorator in typed.chain(nested.ranges) {
-            let range = std::ops::Range::<usize>::from(decorator);
-            let blank = source.get(range.clone()).unwrap_or_default().chars().map(|character| if character == '\n' { "\n".to_owned() } else { " ".repeat(character.len_utf8()) }).collect::<String>();
-            kept.replace_range(range, &blank);
-        }
-        kept
-    }
-
-    /// The functions that the module `name` imports, by what it calls them.
-    fn imported(&self, name: &str) -> ModuleFunctions {
-        let mut found = ModuleFunctions::new();
-        let Some(module) = self.modules.get(name) else {
-            return found;
-        };
-        for (source, member, local) in module.imports.iter().flat_map(|stmt| imported_names(stmt, name, module.is_package)) {
-            let named = member.as_ref().and_then(|imported| self.function(&source, imported, &mut Vec::new()));
-            found.extend(named.map(|function| (local.clone(), function)));
-            let whole = member.map_or_else(|| source.clone(), |imported| format!("{source}.{imported}"));
-            if let Some(other) = self.modules.get(&whole) {
-                found.extend(other.functions.iter().map(|(own, function)| (format!("{local}.{own}"), std::rc::Rc::clone(function))));
-            }
-        }
-        found
-    }
-
-    /// The function that `member` of the module `name` is, there or where that
-    /// module imports it from. `seen` are the places looked at.
-    fn function(&self, name: &str, member: &str, seen: &mut Vec<(String, String)>) -> Option<std::rc::Rc<StmtFunctionDef>> {
-        let place = (name.to_owned(), member.to_owned());
-        if seen.contains(&place) {
-            return None;
-        }
-        seen.push(place);
-        let module = self.modules.get(name)?;
-        module.functions.get(member).cloned().or_else(|| {
-            let mut imports = module.imports.iter().flat_map(|stmt| imported_names(stmt, name, module.is_package));
-            imports.find_map(|(source, imported, local)| imported.filter(|_| local == member).and_then(|written| self.function(&source, &written, seen)))
-        })
-    }
-}
-
-/// What `stmt` imports in the module `within`: of each name the module it comes
-/// from, the member of it when it is one, and what it is called.
-fn imported_names(stmt: &Stmt, within: &str, is_package: bool) -> Vec<(String, Option<String>, String)> {
-    match stmt {
-        Stmt::ImportFrom(import) => {
-            let written = import.module.as_ref().map_or("", |name| name.as_str());
-            let source = if import.level == 0 { written.to_owned() } else { relative_module(within, is_package, written, import.level) };
-            import.names.iter().map(|alias| (source.clone(), Some(alias.name.to_string()), alias.asname.as_ref().unwrap_or(&alias.name).to_string())).collect()
-        }
-        Stmt::Import(import) => import.names.iter().map(|alias| (alias.name.to_string(), None, alias.asname.as_ref().unwrap_or(&alias.name).to_string())).collect(),
-        _ => Vec::new(),
-    }
-}
-
-/// The module that `written`, after `level` dots, names in the module `within`.
-/// One dot is the module's own package, each further one the package around it.
-fn relative_module(within: &str, is_package: bool, written: &str, level: u32) -> String {
-    let above = usize::try_from(level).unwrap_or(usize::MAX).saturating_sub(usize::from(is_package));
-    let kept = within.split('.').count().saturating_sub(above);
-    let named = within.split('.').take(kept).chain(Some(written)).filter(|part| !part.is_empty());
-    named.collect::<Vec<_>>().join(".")
-}
-
-/// The decorators of functions declared inside functions. Each runs when the
-/// function around it does, never while the module is defined.
-#[derive(Default)]
-struct NestedDecorators {
-    /// Where each stands.
-    ranges: Vec<TextRange>,
-    /// Whether the walk is inside a function.
-    is_nested: bool,
-}
-
-impl<'a> ruff_python_ast::visitor::Visitor<'a> for NestedDecorators {
-    fn visit_stmt(&mut self, stmt: &'a Stmt) {
-        let outer = self.is_nested;
-        if let Stmt::FunctionDef(function) = stmt {
-            if outer {
-                self.ranges.extend(function.decorator_list.iter().map(|decorator| decorator.range));
-            }
-            self.is_nested = true;
-        }
-        ruff_python_ast::visitor::walk_stmt(self, stmt);
-        self.is_nested = outer;
-    }
 }
 
 /// The module-level functions among `body` that no decorator replaces.
@@ -431,29 +315,44 @@ impl ModuleBuilder<'_> {
     /// The module with each function whose decorators the program types
     /// rewritten, or `None` when there is none.
     fn decorated_module(&mut self, module: &ModModule) -> Option<ModModule> {
-        let decorated = module.body.iter().flat_map(|stmt| typed_decorated(stmt, &self.generic_functions)).map(|function| function.range).collect::<Vec<_>>();
+        let name = self.program_module_name();
+        let mut decorators = self.program_classes.decorators.of_module(name.as_deref(), &module.body);
+        decorators.functions.extend(self.generic_functions.iter().map(|(known, function)| (known.clone(), std::rc::Rc::clone(function))));
+        self.decorators = decorators;
+        let decorated = module.body.iter().flat_map(|stmt| typed_decorated(stmt, &self.decorators)).map(|function| function.range).collect::<Vec<_>>();
         if decorated.is_empty() {
             return None;
         }
         // What such a decorator prints, it prints when the program runs.
         if let Some(specialization) = self.specialization.as_mut() {
             specialization.outputs.retain(|output| !output.offset.is_some_and(|offset| decorated.iter().any(|range| range.contains(offset.into()))));
-            // Nor is the method it makes one the class is built with.
-            for record in &mut specialization.module.definitions {
-                let class = module.body.iter().find(|stmt| matches!(stmt, Stmt::ClassDef(class) if class.name.as_str() == record.binding_name));
-                if let (Some(stmt), smelt_specialize::Definition::Class(built)) = (class, &mut record.definition) {
-                    let typed = typed_decorated(stmt, &self.generic_functions);
-                    built.methods.retain(|method| !typed.iter().any(|function| function.name.as_str() == method.name));
-                }
+        }
+        // Nor is the method it makes one the class is built with.
+        for class in module.body.iter().filter(|stmt| stmt.is_class_def_stmt()) {
+            let typed = typed_decorated(class, &self.decorators).into_iter().map(|method| method.name.to_string()).collect::<Vec<_>>();
+            if let Stmt::ClassDef(written) = class {
+                self.without_built_methods(written.name.as_str(), &typed);
             }
         }
         let mut rewritten = module.clone();
         rewritten.body = module.body.iter().flat_map(|stmt| match stmt {
-            Stmt::FunctionDef(function) if has_typed_decorators(function, &self.generic_functions) => self.decorated_function(function),
+            Stmt::FunctionDef(function) if has_typed_decorators(function, &self.decorators.functions) => self.decorated_function(function),
+            Stmt::FunctionDef(function) if has_written_decorators(function, &self.decorators) => decorated_assignment(function),
             Stmt::ClassDef(class) => self.decorated_methods(class),
             other => vec![other.clone()],
         }).collect();
         Some(rewritten)
+    }
+
+    /// Leave `names` out of the methods that `class` got when the program was
+    /// built: they are lowered elsewhere, from what the module writes.
+    fn without_built_methods(&mut self, class: &str, names: &[String]) {
+        let records = self.specialization.iter_mut().flat_map(|specialization| &mut specialization.module.definitions);
+        for record in records.filter(|record| record.binding_name == class) {
+            if let smelt_specialize::Definition::Class(built) = &mut record.definition {
+                built.methods.retain(|method| !names.contains(&method.name));
+            }
+        }
     }
 
     /// The statements that `class` with its decorated methods is: the class,
@@ -466,7 +365,7 @@ impl ModuleBuilder<'_> {
             let Stmt::FunctionDef(method) = stmt else {
                 continue;
             };
-            let Some(function) = method_function(class, method).filter(|function| has_typed_decorators(function, &self.generic_functions)) else {
+            let Some(function) = method_function(class, method).filter(|function| has_typed_decorators(function, &self.decorators.functions)) else {
                 continue;
             };
             let mut stmts = self.decorated_function(&function);
@@ -486,7 +385,7 @@ impl ModuleBuilder<'_> {
     /// The statements that `function` with its decorators is.
     fn decorated_function(&self, function: &StmtFunctionDef) -> Vec<Stmt> {
         let name = function.name.as_str();
-        let steps = decorated_signatures(function, &self.generic_functions).unwrap_or_default();
+        let steps = decorated_signatures(function, &self.decorators.functions).unwrap_or_default();
         let Some(last) = steps.last() else {
             return vec![Stmt::FunctionDef(function.clone())];
         };
