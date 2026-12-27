@@ -27,6 +27,10 @@ jobs:
           path: target/debug/smelt
   units:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        crates: [ "-p smelt-codegen-rust", "-p smelt-mir -p smelt-frontend-ts -p smelt-runtime" ]
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
@@ -36,5 +40,5 @@ jobs:
         with:
           shared-key: ci-build
           save-if: false
-      - run: cargo test --no-fail-fast --lib -p smelt-codegen-rust -p smelt-mir -p smelt-frontend-ts -p smelt-runtime
-# build 18
+      - run: cargo test --no-fail-fast --lib ${{ matrix.crates }}
+# build 19
