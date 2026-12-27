@@ -7,26 +7,29 @@ permissions:
   contents: read
   actions: read
 jobs:
-  remeda:
+  library:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        lib: [ remeda, es-toolkit ]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: fix/view-enum
+          ref: bd5a8b0318ec37ef913fb2d41721c01b27862efa
       - run: |
           mkdir -p target/debug
-          gh run download 52099855479 -R $GITHUB_REPOSITORY -n bin-h -D target/debug
+          gh run download 52164957130 -R $GITHUB_REPOSITORY -n head-66561d56b56c1e7f350d494fccfee9b81a9e21f5 -D target/debug
           chmod +x target/debug/smelt
         env:
           GH_TOKEN: ${{ github.token }}
       - uses: ./.github/actions/corpus-checkout
         with:
-          name: remeda
-      - run: python3 scripts/ci_corpus.py generate remeda
-      - run: target/debug/smelt smelt-unknown-report target/compat-repos/remeda/dist-smelt/src --format json > baseline.json
+          name: ${{ matrix.lib }}
+      - run: python3 scripts/ci_corpus.py generate ${{ matrix.lib }}
+      - run: target/debug/smelt smelt-unknown-report target/compat-repos/${{ matrix.lib }}/dist-smelt/src --format json > baseline.json
       - uses: actions/upload-artifact@v7
         with:
-          name: baseline-remeda
+          name: baseline-${{ matrix.lib }}
           path: baseline.json
-# 1
+# 2
