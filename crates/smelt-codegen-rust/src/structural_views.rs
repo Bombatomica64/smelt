@@ -774,10 +774,11 @@ pub(crate) fn static_side_shares(mir: &Mir, class: Symbol, target: Symbol) -> bo
     let Some(properties) = static_side_properties(mir, class, target) else {
         return false;
     };
-    let (held, lacking): (Vec<_>, Vec<_>) = properties.iter().partition(|(_, held)| held.is_some());
+    let (statics, lacking): (Vec<_>, Vec<_>) =
+        properties.iter().partition(|(_, held)| held.is_some());
     seen_in_place(
         &mir.types,
-        held.iter().map(|(field, held)| (*held, field.ty)),
+        statics.iter().map(|(field, held)| (*held, field.ty)),
     ) && lacking
         .iter()
         .all(|(field, _)| side_may_lack(mir, class, (target, field)))
@@ -790,13 +791,13 @@ pub(crate) fn static_side_properties(
     class: Symbol,
     target: Symbol,
 ) -> Option<Vec<(MirField, Option<TypeId>)>> {
-    let held = static_side_fields(mir, class);
+    let statics = static_side_fields(mir, class);
     let wanted = crate::classes::effective_interface_fields(mir, is_viewable_shape(mir, target)?);
     Some(
         wanted
             .into_iter()
             .map(|field| {
-                let held = held.get(&field.name).copied();
+                let held = statics.get(&field.name).copied();
                 (field, held)
             })
             .collect(),
@@ -2401,12 +2402,12 @@ fn static_side_methods(
             field,
             keyed: crate::presence_storage::is_presence_field(mir, target, field.name),
         };
-        let held = statics
+        let same_name = statics
             .iter()
             .find(|candidate| candidate.name == field.name);
         let (read, write) =
             accessor_signatures(context, (target, field.name), accessors, field_type);
-        let (current, guard, store) = match held {
+        let (current, guard, store) = match same_name {
             Some(held) => property.of_static(held, accessors)?,
             None => property.assigned(accessors)?,
         };
@@ -2504,7 +2505,7 @@ impl SideProperty<'_> {
             let stored = narrowed_value_text(self.crossing, "smelt_value", wanted, held.ty)?;
             format!("let smelt_stored = {stored}; {};", held.store)
         };
-        let (current, stored) = if self.keyed {
+        let (read, write) = if self.keyed {
             let presence = crate::presence_storage::PRESENCE_TYPE;
             (
                 format!("{presence}::Present({current})"),
@@ -2518,8 +2519,8 @@ impl SideProperty<'_> {
             (current, stored)
         };
         Ok((
-            current.clone(),
-            format!("SmeltFieldWrite::converted({current}, |smelt_value| {{ {stored} }})"),
+            read.clone(),
+            format!("SmeltFieldWrite::converted({read}, |smelt_value| {{ {write} }})"),
             refused.store_method(&accessors.get_mut)?,
         ))
     }

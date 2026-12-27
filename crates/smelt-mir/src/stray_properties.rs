@@ -451,6 +451,8 @@ pub struct StrayProperties {
     stored: WiderTypes<Symbol>,
     /// By class, the names its instances answer by a getter or a method.
     computed: HashMap<Symbol, HashSet<Symbol>>,
+    /// The type of each static of the program's classes.
+    statics: Vec<(Symbol, TypeId)>,
 }
 
 impl StrayProperties {
@@ -463,6 +465,12 @@ impl StrayProperties {
             seen: HashMap::new(),
             stored: HashMap::new(),
             computed: HashMap::new(),
+            statics: mir
+                .classes
+                .iter()
+                .flat_map(|class| &class.static_fields)
+                .map(|field| (field.name, field.ty))
+                .collect(),
         };
         let records = records(mir, &mut found.types);
         found.computed = records
@@ -675,6 +683,27 @@ impl StrayProperties {
                 .into_iter()
                 .filter_map(|ty| self.seen.get(&ty))
                 .any(|view| self.view_read_can_throw(view, key))
+    }
+
+    /// Whether writing or deleting the property `key` of a value of type `receiver`
+    /// can throw. The value may be a class seen as an object, and a static holds
+    /// only values of its own type, so it refuses one that only `receiver` admits.
+    #[must_use]
+    pub fn write_can_throw(&self, receiver: TypeId, key: PropertyKey<'_>) -> bool {
+        !self.statics.is_empty()
+            && receiver_types(&self.types, receiver)
+                .into_iter()
+                .filter_map(|ty| self.seen.get(&ty))
+                .any(|view| {
+                    let Seen::Record(_, declared) = view else {
+                        return false;
+                    };
+                    declared.iter().filter(|own| own.is(key)).any(|own| {
+                        self.statics
+                            .iter()
+                            .any(|(name, held)| *name == own.symbol && !self.admits(*held, own.ty))
+                    })
+                })
     }
 
     /// [`Self::read_can_throw`] for one type the receiver may have.

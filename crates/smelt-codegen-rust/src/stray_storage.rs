@@ -429,6 +429,18 @@ impl StrayPlan {
         self.sides.get(&(class.0, field.0)) == Some(&Side::Refused)
     }
 
+    /// Whether [`Self::side_refuses`] holds of some class seen as `target`.
+    pub(crate) fn sides_refuse(
+        &self,
+        views: &StructuralViews,
+        target: Symbol,
+        field: Symbol,
+    ) -> bool {
+        views
+            .static_sides()
+            .any(|(class, shapes)| shapes.contains(&target) && self.side_refuses(class, field))
+    }
+
     /// Add those `target` leaves, being seen at the type arguments `seen_at`;
     /// `named` answers those of its sources.
     fn find(

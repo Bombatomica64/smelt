@@ -334,7 +334,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Renders [`Rvalue::AccessorSet`]. A field that no accessor answers always
-    /// holds a value.
+    /// holds a value; where a class may refuse the write, this makes it.
     pub(in crate::emitter) fn accessor_set_expr(
         &self,
         receiver: &Operand,
@@ -358,6 +358,16 @@ impl FunctionEmitter<'_> {
                 self.value_at_type(value, self.place_ty(&place)?)?
                     .delimited()
             )));
+        }
+        if let Some(owner) = self.view_target_name(base_ty)
+            && self
+                .context
+                .strays()
+                .sides_refuse(self.context.structural_views(), owner, field)
+        {
+            let mut write = String::new();
+            self.emit_assign_place_statement(&place, &Rvalue::Use(value.clone()), &mut write)?;
+            return Ok(RustExpr::atom(format!("{{ {} false }}", write.trim())));
         }
         if !self.reads_accessor(base_ty, field) {
             return Ok(RustExpr::atom("true"));
