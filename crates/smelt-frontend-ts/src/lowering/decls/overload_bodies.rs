@@ -354,10 +354,13 @@ impl ModuleBuilder<'_> {
         let signature = self.overload_at_call(&declared, resolved, instance);
         self.note_tried_records(items);
         let mut signature = signature?;
-        // Called at its own type parameters, it is the declaration.
-        let is_declaration = signature.bindings.iter().all(|(param, bound)| {
-            matches!(self.ctx.krate.types.get(*bound), Some(Type::TypeParam { name }) if name == param)
-        });
+        // Called at its own type parameters, it is the declaration. One that
+        // binds none may still be asked for at other types: a type parameter
+        // its bound stands for is part of no binding.
+        let is_declaration = !signature.bindings.is_empty()
+            && signature.bindings.iter().all(|(param, bound)| {
+                matches!(self.ctx.krate.types.get(*bound), Some(Type::TypeParam { name }) if name == param)
+            });
         if is_declaration {
             return None;
         }
