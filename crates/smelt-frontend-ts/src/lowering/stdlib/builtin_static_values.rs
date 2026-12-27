@@ -22,14 +22,14 @@
 use crate::lowering::ModuleBuilder;
 use oxc::ast::ast::Expression;
 use smelt_hir::{
-    AsyncOp, Body, ErasureReason, Expr, ExprKind, FunctionType, IntegrityOp, ListWalk, Literal,
-    LocalDecl, Param, Pattern, PrimitiveCastOp, PropertyLookup, RecordMerge, Span, Stmt, Type,
+    AsyncOp, Body, DictProjectionOp, ErasureReason, Expr, ExprKind, FunctionType, IntegrityOp,
+    ListWalk, Literal, LocalDecl, Param, Pattern, PrimitiveCastOp, PropertyLookup, RecordMerge,
+    Span, Stmt, Type,
 };
 
 impl ModuleBuilder<'_> {
-    /// The value of `Promise.resolve`/`reject`/`all`, `Array.from`/`of`,
-    /// `Reflect.has`/`deleteProperty`, `Symbol.for`/`keyFor` or one of `Object`'s
-    /// integrity functions (`Object.freeze`) read as a function (see the module docs), or `None` for any other member or a shadowed namespace.
+    /// The value of a static function of one of these namespaces read as a function
+    /// (see the module docs), or `None` for any other member or a shadowed namespace.
     pub(in crate::lowering) fn builtin_static_function_value(
         &mut self,
         member: &oxc::ast::ast::StaticMemberExpression<'_>,
@@ -97,41 +97,8 @@ impl ModuleBuilder<'_> {
                     },
                 ))
             }
-            // `Promise.all(values)`: the values read as a list of futures (a
-            // plain value is an already-settled one), awaited in order.
-            ("Promise", "all") => {
-                let values_ty = erased(self, "Promise.all values");
-                let item_ty = erased(self, "Promise.all value");
-                let future_item_ty = self.ctx.krate.types.intern(Type::Future(item_ty));
-                let pending_list_ty = self.ctx.krate.types.intern(Type::List(future_item_ty));
-                let results_ty = self.ctx.krate.types.intern(Type::List(item_ty));
-                let future_ty = self.ctx.krate.types.intern(Type::Future(results_ty));
-                Some(self.builtin_value_closure(
-                    [("values", values_ty)],
-                    (None, 1),
-                    future_ty,
-                    span,
-                    outer_body,
-                    |this, body, [first]| {
-                        this.require_promise_receiver("Promise.all", span, body);
-                        let futures = body.push_expr(Expr {
-                            kind: ExprKind::UnknownCast {
-                                value: first,
-                                target: pending_list_ty,
-                            },
-                            ty: pending_list_ty,
-                            span,
-                        });
-                        body.push_expr(Expr {
-                            kind: ExprKind::AsyncOp {
-                                op: AsyncOp::All,
-                                args: vec![futures],
-                            },
-                            ty: future_ty,
-                            span,
-                        })
-                    },
-                ))
+            ("Promise", name @ ("all" | "allSettled" | "any" | "race")) => {
+                Some(self.promise_combinator_value(name, span, outer_body))
             }
             // `Array.from(items)`: the items' elements copied into a new array,
             // read through their iterator as the direct call reads them.
@@ -210,6 +177,17 @@ impl ModuleBuilder<'_> {
                     },
                 ))
             }
+            ("Reflect", "ownKeys") => {
+                Some(self.own_keys_function_value(DictProjectionOp::OwnKeys, span, outer_body))
+            }
+            ("Object", "getOwnPropertyNames") => {
+                Some(self.own_keys_function_value(DictProjectionOp::OwnNames, span, outer_body))
+            }
+            ("Object", "getOwnPropertySymbols") => {
+                Some(self.own_keys_function_value(DictProjectionOp::Symbols, span, outer_body))
+            }
+            ("Object", "defineProperties") => Some(self.define_properties_value(span, outer_body)),
+            ("Object", "defineProperty") => Some(self.define_property_value(span, outer_body)),
             ("Object", "assign" | "create" | "getPrototypeOf" | "setPrototypeOf") => {
                 self.object_link_function_value(member.property.name.as_str(), span, outer_body)
             }
@@ -314,6 +292,133 @@ impl ModuleBuilder<'_> {
             }
             _ => None,
         }
+    }
+
+    /// `Promise.all(values)` and the like: the values read as a list of futures (a
+    /// plain value is an already-settled one), combined as the direct call combines them.
+    fn promise_combinator_value(
+        &mut self,
+        name: &str,
+        span: Span,
+        outer_body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let (op, answers_one) = match name {
+            "race" => (AsyncOp::Race, true),
+            "any" => (AsyncOp::Any, true),
+            "allSettled" => (AsyncOp::AllSettled, false),
+            _ => (AsyncOp::All, false),
+        };
+        // The builtin is generic in its items, and a function value has one type.
+        let item_ty = self.erase_at(
+            ErasureReason::RuntimeNarrowing,
+            span,
+            "Promise combinator value",
+        );
+        let types = &mut self.ctx.krate.types;
+        let future_item_ty = types.intern(Type::Future(item_ty));
+        let pending_list_ty = types.intern(Type::List(future_item_ty));
+        let results_ty = if answers_one {
+            item_ty
+        } else {
+            types.intern(Type::List(item_ty))
+        };
+        let future_ty = types.intern(Type::Future(results_ty));
+        self.builtin_value_closure(
+            [("values", item_ty)],
+            (None, 1),
+            future_ty,
+            span,
+            outer_body,
+            |this, body, [first]| {
+                this.require_promise_receiver(&format!("Promise.{name}"), span, body);
+                let futures = body.push_expr(Expr {
+                    kind: ExprKind::UnknownCast {
+                        value: first,
+                        target: pending_list_ty,
+                    },
+                    ty: pending_list_ty,
+                    span,
+                });
+                body.push_expr(Expr {
+                    kind: ExprKind::AsyncOp {
+                        op,
+                        args: vec![futures],
+                    },
+                    ty: future_ty,
+                    span,
+                })
+            },
+        )
+    }
+
+    /// `Reflect.ownKeys` and the functions of `Object` that answer some of the same keys.
+    fn own_keys_function_value(
+        &mut self,
+        op: DictProjectionOp,
+        span: Span,
+        outer_body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = self.erase_at(ErasureReason::RuntimeNarrowing, span, "own keys target");
+        let return_ty = self.own_property_keys_type(op);
+        self.builtin_value_closure(
+            [("target", ty)],
+            (None, 1),
+            return_ty,
+            span,
+            outer_body,
+            |this, body, [target]| this.own_property_keys(op, target, span, body),
+        )
+    }
+
+    /// `Object.defineProperties(o, descriptors)`, as its direct call defines them.
+    fn define_properties_value(&mut self, span: Span, outer_body: &mut Body) -> smelt_hir::ExprId {
+        let ty = self.erase_at(ErasureReason::RuntimeNarrowing, span, "defineProperties");
+        self.builtin_value_closure(
+            [("o", ty), ("properties", ty)],
+            (None, 2),
+            ty,
+            span,
+            outer_body,
+            |_, body, [target, descriptors]| {
+                body.push_expr(Expr {
+                    kind: ExprKind::DefineProperties {
+                        target,
+                        descriptors,
+                    },
+                    ty,
+                    span,
+                })
+            },
+        )
+    }
+
+    /// `Object.defineProperty(o, key, descriptor)`: a table of one descriptor.
+    fn define_property_value(&mut self, span: Span, outer_body: &mut Body) -> smelt_hir::ExprId {
+        let ty = self.erase_at(ErasureReason::RuntimeNarrowing, span, "defineProperty");
+        let key_ty = self.ctx.krate.types.intern(Type::PropKey);
+        let table_ty = self.ctx.krate.types.intern(Type::Dict(key_ty, ty));
+        self.builtin_value_closure(
+            [("o", ty), ("p", key_ty), ("attributes", ty)],
+            (None, 3),
+            ty,
+            span,
+            outer_body,
+            |_, body, [target, key, descriptor]| {
+                let descriptors = body.push_expr(Expr {
+                    kind: ExprKind::DictLit(Vec::from([(key, descriptor)])),
+                    ty: table_ty,
+                    span,
+                });
+                body.push_expr(Expr {
+                    kind: ExprKind::DefineProperties {
+                        target,
+                        descriptors,
+                    },
+                    ty,
+                    span,
+                })
+            },
+        )
     }
 
     /// The value of a function of `Object` that copies properties or links prototypes,

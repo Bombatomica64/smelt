@@ -1820,7 +1820,9 @@ impl FunctionEmitter<'_> {
         }
         match op {
             smelt_hir::DictProjectionOp::FromEntries | smelt_hir::DictProjectionOp::OwnNames => {
-                Err(EmitError::new(format!("the receiver of {op} must be erased")))
+                Err(EmitError::new(format!(
+                    "the receiver of {op} must be erased"
+                )))
             }
             smelt_hir::DictProjectionOp::Keys => {
                 let Some(Type::Dict(key_ty, _) | Type::JsMap(key_ty, _)) =
@@ -2242,7 +2244,9 @@ impl FunctionEmitter<'_> {
         let receiver = dict_ref.parenthesized_if_needed();
         let text = match op {
             smelt_hir::DictProjectionOp::FromEntries | smelt_hir::DictProjectionOp::OwnNames => {
-                return Err(EmitError::new(format!("the receiver of {op} must be erased")));
+                return Err(EmitError::new(format!(
+                    "the receiver of {op} must be erased"
+                )));
             }
             // The keys read no value: a getter does not run, and an entry of
             // another type is not converted.

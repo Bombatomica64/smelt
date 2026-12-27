@@ -222,7 +222,8 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let op = match (object.name(), member.property.name.as_str()) {
-            ("Object", "keys" | "getOwnPropertyNames") => DictProjectionOp::Keys,
+            ("Object", "keys") => DictProjectionOp::Keys,
+            ("Object", "getOwnPropertyNames") => DictProjectionOp::OwnNames,
             ("Object", "values") => DictProjectionOp::Values,
             ("Object", "entries") => DictProjectionOp::Entries,
             ("Reflect", "ownKeys") => DictProjectionOp::OwnKeys,
@@ -262,7 +263,7 @@ impl ModuleBuilder<'_> {
         }
         // A namespace value's keys are its export names, fixed by the module
         // (`lowering::namespace_value`).
-        if op == DictProjectionOp::Keys
+        if matches!(op, DictProjectionOp::Keys | DictProjectionOp::OwnNames)
             && let Some(expr) = self.namespace_keys_expression(
                 dict_ty,
                 self.span(call.span.start, call.span.end),
@@ -271,6 +272,17 @@ impl ModuleBuilder<'_> {
         {
             return Ok(Some(expr));
         }
+        // A dictionary lists every string key it has. Any other value is asked at
+        // run time, where its kind says which more it owns.
+        let is_dictionary = matches!(self.ctx.krate.types.get(dict_ty), Some(Type::Dict(..)));
+        if !is_dictionary && matches!(op, DictProjectionOp::OwnKeys | DictProjectionOp::OwnNames) {
+            let span = self.span(call.span.start, call.span.end);
+            return Ok(Some(self.own_property_keys(op, dict, span, body)));
+        }
+        let op = match op {
+            DictProjectionOp::OwnNames => DictProjectionOp::Keys,
+            other => other,
+        };
         let (key_type, value_type) = match self.ctx.krate.types.get(dict_ty) {
             Some(Type::Dict(key_type, value_type)) => (*key_type, *value_type),
             Some(
@@ -284,20 +296,14 @@ impl ModuleBuilder<'_> {
                 let key_ty = self.ctx.krate.types.intern(Type::String);
                 let value_ty = self.erase_unless_unknown(dict_ty, ErasureReason::UntypedBuiltin);
                 let target = self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty));
-                // `Reflect.ownKeys` reads an erased receiver directly: a record
-                // view of it could not ask a proxy's `ownKeys` trap.
-                if op != DictProjectionOp::OwnKeys
-                    || !matches!(self.ctx.krate.types.get(dict_ty), Some(Type::Unknown))
-                {
-                    dict = body.push_expr(Expr {
-                        kind: ExprKind::UnknownCast {
-                            value: dict,
-                            target,
-                        },
-                        ty: target,
-                        span: self.span(call.span.start, call.span.end),
-                    });
-                }
+                dict = body.push_expr(Expr {
+                    kind: ExprKind::UnknownCast {
+                        value: dict,
+                        target,
+                    },
+                    ty: target,
+                    span: self.span(call.span.start, call.span.end),
+                });
                 (key_ty, value_ty)
             }
             Some(Type::Union(items))
@@ -337,7 +343,7 @@ impl ModuleBuilder<'_> {
         let value_ty = value_type;
         let ty = match op {
             DictProjectionOp::FromEntries => return Ok(None),
-            DictProjectionOp::Keys | DictProjectionOp::ForInKeys => {
+            DictProjectionOp::Keys | DictProjectionOp::OwnNames | DictProjectionOp::ForInKeys => {
                 self.ctx.krate.types.intern(Type::List(key_ty))
             }
             // `Reflect.ownKeys` is declared `(target: object) => (string |
@@ -381,6 +387,40 @@ impl ModuleBuilder<'_> {
             ty,
             span: self.span(call.span.start, call.span.end),
         })))
+    }
+
+    /// Every key `value` owns (`op` is `OwnKeys`), its string keys (`OwnNames`) or its symbols,
+    /// asked of the value itself: its kind has some that no enumeration lists.
+    pub(in crate::lowering) fn own_property_keys(
+        &mut self,
+        op: DictProjectionOp,
+        value: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let ty = self.own_property_keys_type(op);
+        // not a new erasure: the value is only looked at by the runtime helper.
+        let unknown = self.unknown_type(NotNewErasure::RuntimeHelperSignature);
+        let dict = Self::erase_to_unknown(value, unknown, span, body);
+        body.push_expr(Expr {
+            kind: ExprKind::DictProjection { op, dict },
+            ty,
+            span,
+        })
+    }
+
+    /// What [`Self::own_property_keys`] answers for `op`: text for the string keys, and
+    /// for a list that can hold symbols the tagged value that can be either.
+    pub(in crate::lowering) fn own_property_keys_type(
+        &mut self,
+        op: DictProjectionOp,
+    ) -> smelt_hir::TypeId {
+        let item_ty = if op == DictProjectionOp::OwnNames {
+            self.ctx.krate.types.intern(Type::String)
+        } else {
+            self.erase_with(ErasureReason::UnmodeledType, "Reflect.ownKeys key")
+        };
+        self.ctx.krate.types.intern(Type::List(item_ty))
     }
 
     /// The type of the keys a record's string-key enumeration yields

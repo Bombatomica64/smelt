@@ -479,6 +479,9 @@ declare_needs! {
     /// (`emitter::live_view::program_mixes_entries`): given a value its type does not
     /// have, the dictionary becomes a view of an untyped object.
     MixedEntries,
+    /// A question about the keys an untyped value has: all of them, or whether one is
+    /// there. A class owns its statics and its prototype its methods by name.
+    OwnNames,
     /// A typed list converted to an erased-element slot (`unknown[]`, or the
     /// `T[]` of a generic whose `T` stays erased), linked to it rather than
     /// copied (`smelt_list_sync`, `crate::list_links`).
@@ -1378,6 +1381,9 @@ impl RuntimeDemand {
             && crate::emitter::live_view::program_reads_stored_getters_typed(mir)
         {
             demand.add(Need::AccessorDicts);
+        }
+        if asks_for_own_names(mir) {
+            demand.add(Need::OwnNames);
         }
         if crate::emitter::live_view::program_shares_dictionaries(mir) {
             demand.add(Need::SharedDictionaries);
@@ -3094,6 +3100,32 @@ fn logs_a_value_holding_a_function(
 ) -> bool {
     logs_a_value_where(locals, terminator, |ty| {
         crate::classes::type_holds_function(mir, ty, crate::classes::NominalStorage::Followed)
+    })
+}
+
+/// Whether the program asks an untyped value for the keys it has, or for one of them.
+fn asks_for_own_names(mir: &Mir) -> bool {
+    mir.bodies().any(|body| {
+        let untyped = |operand: &Operand| {
+            operand
+                .local()
+                .and_then(|local| body.locals.get(local.index()))
+                .is_some_and(|decl| mir.types.get(decl.ty) == Some(&Type::Unknown))
+        };
+        body.blocks
+            .iter()
+            .flat_map(|block| &block.statements)
+            .any(|statement| match statement.value() {
+                Some(Rvalue::DictProjection { op, .. }) => {
+                    matches!(
+                        op,
+                        smelt_hir::DictProjectionOp::OwnKeys
+                            | smelt_hir::DictProjectionOp::OwnNames
+                    )
+                }
+                Some(Rvalue::DictContainsKey { dict, .. }) => untyped(dict),
+                _ => false,
+            })
     })
 }
 

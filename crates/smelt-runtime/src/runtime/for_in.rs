@@ -146,3 +146,67 @@ fn smelt_own_object_keys(map: &SmeltObject) -> Vec<SmeltUnknown> { /*@if constru
 fn smelt_own_js_map_keys<V: Clone>(map: &SmeltJsMap<SmeltUnknown, V>) -> Vec<SmeltUnknown> { let mut strings = Vec::new(); let mut symbols = Vec::new(); for (key, _) in smelt_own_js_map_entries(map) { if matches!(key, SmeltUnknown::Symbol(_)) { symbols.push(key); } else { strings.push(key); } } strings.extend(symbols); strings }
 
 // @smelt:item-end
+
+// @smelt:item smelt_own_property_keys when own_names & unknown
+// @smelt:if class_own_names
+/// The names each program class owns, in the order JavaScript lists them: as a value,
+/// and as its prototype.
+const SMELT_CLASS_OWN_NAMES: &[(&str, &[&str], &[&str])] = &[
+// @smelt:slot class_own_names
+];
+/// The names the class value or class prototype `map` owns by its declaration; `None`
+/// for any other object.
+fn smelt_class_own_names(map: &SmeltObject) -> Option<&'static [&'static str]> {
+    let row = |tag: &str| SMELT_CLASS_OWN_NAMES.iter().find(|(name, _, _)| *name == tag);
+    if let Some(SmeltUnknown::String(covered)) = map.get("__smelt_class_value") { return row(covered.to_string_lossy().split(',').next()?).map(|(_, own, _)| *own); }
+    row(&smelt_class_prototype_tag(map)?.to_string_lossy()).map(|(_, _, own)| *own)
+}
+// @smelt:end
+/// Every key `value` owns, enumerable or not: strings, then symbols.
+//~ What an enumeration lists is known already; this adds the names the kind of the value
+//~ has without listing them.
+fn smelt_own_property_keys(value: &SmeltUnknown) -> Vec<SmeltUnknown> {
+    let text = |key: &str| SmeltUnknown::String(key.into());
+    let (hidden, listed) = match value {
+        SmeltUnknown::Null | SmeltUnknown::Undefined => smelt_throw_builtin_error("TypeError", "Cannot convert undefined or null to object".to_owned()),
+        SmeltUnknown::String(held) => return (0..held.len()).map(|index| text(&index.to_string())).chain([text("length")]).collect(),
+        SmeltUnknown::Array(items) => {
+            let mut keys = items.own_keys();
+            let named = keys.iter().position(|key| smelt_canonical_array_index(key).is_none()).unwrap_or(keys.len());
+            keys.insert(named, "length".to_owned());
+            return keys.iter().map(|key| text(key)).collect();
+        }
+        SmeltUnknown::Function(function) => {
+            let constructs = !matches!(smelt_function_value_property(function, "prototype"), SmeltUnknown::Undefined);
+            let hidden = if constructs { vec!["length", "name", "prototype"] } else { vec!["length", "name"] };
+            (hidden, smelt_function_members(function).into_iter().map(|(key, _)| smelt_key_symbol_value(&key).unwrap_or(SmeltUnknown::String(key))).collect())
+        }
+        SmeltUnknown::Object(map) => {
+            if let Some(keys) = smelt_host_buffer_index_keys(value) { return keys.into_iter().map(SmeltUnknown::String).collect(); }
+            if let Some(SmeltUnknown::String(held)) = map.get("__smelt_string").and_then(|_| map.get("value")) { return smelt_own_property_keys(&SmeltUnknown::String(held)); }
+            (smelt_hidden_own_names(map), smelt_own_object_keys(map))
+        }
+        _ => (Vec::new(), Vec::new()),
+    };
+    let owns = |key: &SmeltUnknown| hidden.contains(&&*smelt_property_key(key.clone()).to_string());
+    let (mut keys, mut symbols): (Vec<_>, Vec<_>) = (Vec::new(), Vec::new());
+    for key in hidden.iter().map(|name| smelt_key_symbol_value_text(name).unwrap_or_else(|| text(name))).chain(listed.into_iter().filter(|key| !owns(key))) {
+        if matches!(key, SmeltUnknown::Symbol(_)) { symbols.push(key); } else { keys.push(key); }
+    }
+    keys.extend(symbols);
+    keys
+}
+/// The names the object `map` owns that no enumeration lists, or that come before those.
+fn smelt_hidden_own_names(map: &SmeltObject) -> Vec<&'static str> {
+// @smelt:if class_own_names
+    if let Some(names) = smelt_class_own_names(map) { return names.to_vec(); }
+// @smelt:end
+    if map.contains_key("__smelt_regexp") { return vec!["lastIndex"]; }
+    if !map.contains_key("__smelt_error") { return Vec::new(); }
+    let written = |key: &str| map.get(key).is_some_and(|held| !matches!(&held, SmeltUnknown::Undefined) && !matches!(&held, SmeltUnknown::String(said) if said.is_empty()));
+    ["stack", "message", "cause"].into_iter().filter(|key| *key == "stack" || written(key)).collect()
+}
+/// The string keys among [`smelt_own_property_keys`].
+fn smelt_own_property_names(value: &SmeltUnknown) -> Vec<JsString> { smelt_own_property_keys(value).into_iter().filter_map(|key| match key { SmeltUnknown::String(key) => Some(key), _ => None }).collect() }
+
+// @smelt:item-end

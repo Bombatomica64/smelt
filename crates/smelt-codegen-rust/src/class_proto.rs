@@ -1617,6 +1617,56 @@ pub(crate) fn class_static_entries(
     Ok(joined_accessors(entries))
 }
 
+/// The names `class` owns as JavaScript lists them: those of the class value, its static
+/// methods and accessors before its static fields, and those of its prototype.
+pub(crate) fn class_own_names<'mir>(
+    mir: &'mir Mir,
+    class: &MirClass,
+) -> (Vec<&'mir str>, Vec<&'mir str>) {
+    let text = |name| mir.names.get(name).or_else(|| mir.symbols.get(name));
+    let mut own = vec!["length", "name", "prototype"];
+    let mut prototype = vec!["constructor"];
+    let add = |names: &mut Vec<&'mir str>, name: Option<&'mir str>| {
+        // A private member is no property.
+        if let Some(name) = name.filter(|name| !name.starts_with('#'))
+            && !names.contains(&name)
+        {
+            names.push(name);
+        }
+    };
+    let member = |name| text(name).map(|name| accessor_property(name).unwrap_or(name));
+    for function in &mir.functions {
+        match function.origin {
+            HirOrigin::ClassStaticMethod {
+                class: owner,
+                method,
+                ..
+            } if owner == class.name => add(&mut own, member(method)),
+            // An arrow function in a field is the instance's own.
+            HirOrigin::ClassMethod {
+                class: owner,
+                method,
+                ..
+            } if owner == class.name
+                && !class.own_methods.iter().any(|held| held.name == method) =>
+            {
+                add(&mut prototype, member(method));
+            }
+            _ => {}
+        }
+    }
+    for field in &class.static_fields {
+        if field.inherited.is_none() && !matches!(field.visibility, smelt_hir::Visibility::Hidden) {
+            add(&mut own, text(field.name));
+        }
+    }
+    // A name that is an index comes first, in order.
+    for names in [&mut own, &mut prototype] {
+        names.sort_by_key(|name| name.parse::<u32>().map_or(u64::MAX, u64::from));
+    }
+    (own, prototype)
+}
+
 /// The property whose getter or setter the method `name` is.
 pub(crate) fn accessor_property(name: &str) -> Option<&str> {
     name.strip_prefix(GETTER_PREFIX)

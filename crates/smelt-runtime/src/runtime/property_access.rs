@@ -444,12 +444,11 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     //~ A builtin read as a value is a marker record (`smelt_builtin_namespace`),
     //~ and JavaScript answers property reads on it: `Array.prototype` is the
     //~ builtin's prototype object and `Array.isArray` is a function value. Both
-    //~ resolve through the shared modeled-member registry, so the value spelling
-    //~ of a member and its call spelling agree. An own field still wins, and an
+    //~ are the functions their calls run. An own field still wins, and an
     //~ unmodeled member stays `undefined` rather than becoming a callable that
     //~ cannot run.
-    if !map.contains_key(field) { if let Some(SmeltUnknown::String(class)) = map.get("__smelt_builtin_namespace").and_then(|_| map.get("name")) { if field == "prototype" { return smelt_builtin_prototype_object(&class.to_string_lossy()); } if let Some(member) = smelt_builtin_member_value(&class.to_string_lossy(), "static", field) { return member; } } }
-    if let Some(SmeltUnknown::String(class)) = map.get("__smelt_builtin_prototype") { if field == "constructor" && !map.contains_key("constructor") { return smelt_builtin_namespace(&class.to_string_lossy()); } if let Some(member) = smelt_builtin_member_value(&class.to_string_lossy(), "prototype", field) { return member; } }
+    if !map.contains_key(field) { if let Some(SmeltUnknown::String(class)) = map.get("__smelt_builtin_namespace").and_then(|_| map.get("name")) { if field == "prototype" { return smelt_builtin_prototype_object(&class.to_string_lossy()); } if let Some(member) = smelt_builtin_member_value(&class.to_string_lossy(), field) { return member; } } }
+    if let Some(SmeltUnknown::String(class)) = map.get("__smelt_builtin_prototype") { if field == "constructor" && !map.contains_key("constructor") { return smelt_builtin_namespace(&class.to_string_lossy()); } if let Some(member) = smelt_builtin_prototype_method(&class.to_string_lossy(), field) { return member; } }
     //~ A live view (`smelt_live_container`) answers from the typed container
     //~ it was erased from; its marker array is refreshed before any other
     //~ read below walks it.
@@ -825,6 +824,12 @@ fn smelt_boxed_string_own_property(map: &SmeltObject, key: &str) -> bool { let S
 fn smelt_has_own_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized)) -> bool { let key = key.host_text(); let key: &str = &key;
     match value {
         SmeltUnknown::Object(map) if let Some(marker) = smelt_host_buffer_marker(map) => smelt_host_buffer_element_kind(marker).is_some() && smelt_host_buffer_element(map, key).is_some(),
+// @smelt:if class_own_names
+        SmeltUnknown::Object(map) if smelt_class_own_names(map).is_some() => smelt_own_property_keys(value).into_iter().any(|owned| smelt_property_key(owned) == key),
+// @smelt:end
+// @smelt:if own_names
+        SmeltUnknown::Null | SmeltUnknown::Undefined => smelt_throw_builtin_error("TypeError", "Cannot convert undefined or null to object".to_owned()),
+// @smelt:end
         //~ A class value owns its `prototype`, which a read answers from the
         //~ interned class prototype rather than a stored entry.
         SmeltUnknown::Object(map) => map.contains_key(key) || smelt_boxed_string_own_property(map, key) || /*@if class_value*/smelt_class_value_property(map, key) == Some(true) || /*@end*/(key == "prototype" && map.contains_key("__smelt_class_value")),
@@ -845,6 +850,9 @@ fn smelt_has_own_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Siz
 //~ included -- inherits `Object.prototype`'s members.
 /// Whether `value` has `key` as an own OR inherited property (JS `key in value`).
 fn smelt_has_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized)) -> bool { let key = key.host_text(); let key: &str = &key;
+// @smelt:if own_names
+    if smelt_unknown_is_nullish(value) { smelt_throw_builtin_error("TypeError", format!("Cannot use 'in' operator to search for '{key}' in {}", if matches!(value, SmeltUnknown::Null) { "null" } else { "undefined" })); }
+// @smelt:end
     /*@if construct*/if let Some(answer) = smelt_proxy_has(value, key) { return answer; }/*@end*/
     if smelt_has_own_property(value, key) { return true; }
     // A buffer view holds its `length`/`byteLength` accessors on this object;
