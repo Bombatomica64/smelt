@@ -9,6 +9,7 @@
 //! reached through a value whose identity is only known at runtime, and the
 //! constructed object's shape is whatever the constructor decided.
 
+use crate::class_identity::class_tag;
 use crate::rust::RustExpr;
 use smelt_hir::{Type, TypeId};
 use smelt_mir::{Mir, Operand};
@@ -74,12 +75,12 @@ impl FunctionEmitter<'_> {
         class: smelt_hir::Symbol,
         constructor: Option<&Operand>,
     ) -> Result<RustExpr, EmitError> {
-        let mut covered = vec![self.symbol_source_name(class)?];
+        let mut covered = vec![class_tag(self.mir, class)];
         for candidate in &self.mir.classes {
             let mut base = candidate.base;
             while let Some(name) = base {
                 if name == class {
-                    covered.push(self.symbol_source_name(candidate.name)?);
+                    covered.push(class_tag(self.mir, candidate.name));
                     break;
                 }
                 base = crate::classes::find_class(self.mir, name).and_then(|found| found.base);

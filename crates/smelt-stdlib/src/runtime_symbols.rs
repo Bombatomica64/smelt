@@ -454,6 +454,9 @@ pub mod markers {
     pub const SMELT_CALL: &str = "__smelt_call";
     /// `__smelt_class`.
     pub const SMELT_CLASS: &str = "__smelt_class";
+    /// What separates the name of a class from what tells it from another class
+    /// of that name, in a class tag ([`SMELT_CLASS`]). No name has it.
+    pub const CLASS_TAG_SEPARATOR: char = '\0';
     /// `__smelt_unmodeled`.
     pub const SMELT_UNMODELED: &str = "__smelt_unmodeled";
     /// `__smelt_class_value`.

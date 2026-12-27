@@ -1285,17 +1285,51 @@ fn assignment_target_host_global_name<'a>(
 /// `enter_test_suite_class_scope`). Parse
 /// failures yield an empty list so scanning never blocks a build.
 #[must_use]
-pub fn scan_declared_type_names(source: &str, path: &str) -> Vec<DeclaredTypeName> {
+pub fn scan_declared_type_names(source: &str, path: &str) -> ScannedTypeNames {
     if is_generated_declaration_file(path, source) {
-        return Vec::new();
+        return ScannedTypeNames::default();
     }
     let allocator = Allocator::default();
     // The spans name no file: only the names are read.
     let Ok((program, shapes)) = parse_module(&allocator, source, FileId(0), path) else {
-        return Vec::new();
+        return ScannedTypeNames::default();
     };
-    ModuleRecord::collect(&program, is_typescript_declaration_path(path), shapes)
-        .declared_type_names()
+    let record = ModuleRecord::collect(&program, is_typescript_declaration_path(path), shapes);
+    let mut mentioned = HostClassCollector::default();
+    oxc::ast_visit::Visit::visit_program(&mut mentioned, &program);
+    mentioned.names.retain(|name| !record.binds_name(name));
+    ScannedTypeNames {
+        declared: record.declared_type_names(),
+        host_classes: mentioned.names,
+    }
+}
+
+/// What [`scan_declared_type_names`] reads of a module.
+#[derive(Debug, Default)]
+pub struct ScannedTypeNames {
+    /// The types it declares.
+    pub declared: Vec<DeclaredTypeName>,
+    /// The host's classes it names (`Map`, `Error`), as values or as types: a
+    /// class another module declares by such a name is another class.
+    pub host_classes: HashSet<String>,
+}
+
+/// Collects the host class names a program mentions.
+#[derive(Default)]
+struct HostClassCollector {
+    /// The names.
+    names: HashSet<String>,
+}
+
+impl<'a> oxc::ast_visit::Visit<'a> for HostClassCollector {
+    fn visit_identifier_reference(&mut self, reference: &oxc::ast::ast::IdentifierReference<'a>) {
+        let name = reference.name.as_str();
+        if smelt_stdlib::typescript_stdlib_class(name).is_some()
+            || smelt_stdlib::instance_of_rule(name).is_some()
+        {
+            self.names.insert(name.to_owned());
+        }
+    }
 }
 
 /// A type a module declares, as [`scan_declared_type_names`] reads it.

@@ -83,7 +83,7 @@ impl ManifestSeed {
             type_renames: manifest_type_renames(sources, &declared),
             top_level_type_names: declared
                 .into_iter()
-                .flatten()
+                .flat_map(|module| module.declared)
                 .map(|name| name.path)
                 .collect(),
             module_identities: manifest_module_identities(sources, module_names),

@@ -179,6 +179,14 @@ fn smelt_object_from_prototype(prototype: SmeltUnknown) -> SmeltUnknown { let mu
 // in spread, in `JSON.stringify` and in structural equality, all of
 // which JavaScript hides it from. Leaving it out keeps every one of
 // those answers right and only loses a direct `o.k` read.
+// @smelt:item smelt_class_display_name when shared_class_names
+/// The name of the class tagged `tag`, as JavaScript and Python print it.
+//~ A class that shares its name with another is tagged with the name, a NUL
+//~ and the name the crate declares it by (`class_identity::class_tag` in the
+//~ emitter). The tag is the class; only what prints a name cuts it.
+fn smelt_class_display_name(tag: &str) -> &str { tag.split_once('\0').map_or(tag, |(name, _)| name) }
+// @smelt:item-end
+
 // @smelt:item smelt_class_prototype when unknown
 //~ A class's prototype is ONE erased object per class, interned by the class's
 //~ tag (the name its instances carry in `__smelt_class`), so
@@ -215,16 +223,15 @@ fn smelt_class_builder(tag: &str) -> Option<SmeltUnknown> { SMELT_CLASS_BUILDERS
 const SMELT_CLASS_PROTO_KEY: &str = "__smelt_method:__smelt_class_proto";
 
 /// The program class tagged `tag`, as its base's tag (`""` for a root
-/// class); `None` when no class, or more than one, carries the tag.
-//~ Two classes of one source name in different modules share a tag, so a
-//~ table keyed by it cannot tell them apart: such a tag is neither interned
-//~ nor linked to a base.
+/// class); `None` when no class carries the tag.
+//~ Two classes of one source name have two tags (`class_identity::class_tag`
+//~ in the emitter), so a table keyed by the tag tells them apart.
 fn smelt_program_class(tag: &str) -> Option<&'static str> { SMELT_PROGRAM_CLASSES.iter().find(|(name, _, _)| *name == tag).map(|(_, base, _)| *base) }
 
 /// The methods the prototype of the program class tagged `tag` carries.
 type SmeltPrototypeMethods = fn() -> Vec<(String, SmeltUnknown)>;
 
-/// Every uniquely tagged program class: its tag, its base's tag (`""` for a
+/// Every program class: its tag, its base's tag (`""` for a
 /// root) and the generated builder of its prototype's methods, if it has any.
 //~ The methods are `this`-taking erased functions under `__smelt_method:`
 //~ keys, linked to the same identities as an instance's own adapters, so
@@ -322,12 +329,12 @@ const SMELT_CLASS_VALUE_BUILDERS: &[(&str, fn() -> SmeltUnknown)] = &[
 //~ which builds through the class's erased constructor once an instance
 //~ recorded it). Its statics come from the class's builder
 //~ (`SMELT_CLASS_VALUE_BUILDERS`), and the program's first read fills in the
-//~ constructor (`smelt_intern_class_value`). A tag no unique program class
+//~ constructor (`smelt_intern_class_value`). A tag no program class
 //~ claims keeps the per-tag constructor function itself.
 fn smelt_class_value_of(tag: &str) -> SmeltUnknown {
     if let Some(found) = SMELT_CLASS_VALUES.with(|values| values.borrow().get(tag).cloned()) { return found; }
     if smelt_program_class(tag).is_none() { return smelt_class_constructor(tag.to_owned()); }
-    let value = SmeltUnknown::Object(SmeltObject::new(Vec::from([("name".to_owned(), SmeltUnknown::String(tag.into())), ("__smelt_class_value".to_owned(), SmeltUnknown::String(smelt_program_class_coverage(tag).as_str().into())), ("__smelt_call".to_owned(), smelt_class_constructor(tag.to_owned())), (SMELT_CLASS_PENDING_KEY.to_owned(), SmeltUnknown::Bool(true))])));
+    let value = SmeltUnknown::Object(SmeltObject::new(Vec::from([("name".to_owned(), SmeltUnknown::String(/*@if !shared_class_names*/tag/*@end*//*@if shared_class_names*/smelt_class_display_name(tag)/*@end*/.into())), ("__smelt_class_value".to_owned(), SmeltUnknown::String(smelt_program_class_coverage(tag).as_str().into())), ("__smelt_call".to_owned(), smelt_class_constructor(tag.to_owned())), (SMELT_CLASS_PENDING_KEY.to_owned(), SmeltUnknown::Bool(true))])));
     SMELT_CLASS_VALUES.with(|values| { values.borrow_mut().insert(tag.to_owned(), value.clone()); });
     /*@if class_value*/if let Some((_, build)) = SMELT_CLASS_VALUE_BUILDERS.iter().find(|(name, _)| *name == tag) && let SmeltUnknown::Object(class) = &value { build(); class.insert(SMELT_CLASS_PENDING_KEY, SmeltUnknown::Bool(true)); }/*@end*/
     value
@@ -338,7 +345,7 @@ fn smelt_class_value_of(tag: &str) -> SmeltUnknown {
 /// `Object.setPrototypeOf(target, prototype)` on an erased object.
 //~ The link goes into `SMELT_OBJECT_PROTOTYPES`, which every prototype read and
 //~ chain walk consults first. A class prototype also stamps its class tag, so
-//~ name-based `instanceof` and `.constructor` agree with the chain; any other
+//~ tag-based `instanceof` and `.constructor` agree with the chain; any other
 //~ prototype takes a class tag away. Not an object: no link to record, as
 //~ JavaScript ignores the call for a primitive target.
 fn smelt_set_prototype_of(target: SmeltUnknown, prototype: SmeltUnknown) -> SmeltUnknown {

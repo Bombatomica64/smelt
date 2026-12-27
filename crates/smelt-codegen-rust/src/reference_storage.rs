@@ -1360,12 +1360,10 @@ fn emit_reference_class_into_smelt_unknown_impl(
                             crate::class_identity::CLASS_IDENTITY_FIELD
                         )
                     } else {
-                        let source = mir
-                            .names
-                            .get(class)
-                            .or_else(|| mir.symbols.get(class))
-                            .unwrap_or(name);
-                        format!("{source:?}.into()")
+                        format!(
+                            "{}.into()",
+                            crate::class_identity::identity_literal(mir, class)
+                        )
                     };
                     fn_writer.line(format!(
                         "__smelt_entries.push(({:?}.to_owned(), SmeltUnknown::String({tag})));",

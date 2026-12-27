@@ -384,13 +384,13 @@ fn smelt_instance_of_object(value: &SmeltUnknown) -> bool {
 
 // @smelt:item smelt_class_value when class_value & unknown
 //~ A class as a runtime value: callable through `__smelt_call` when its
-//~ constructor is known, named, carrying the classes `instanceof` accepts
+//~ constructor is known, named after its tag, carrying the classes `instanceof` accepts
 //~ (itself and its subclasses, comma separated), and holding its static
 //~ methods as own properties, keyed as `smelt_property_key` keys them.
 //~ Interned per class (`smelt_intern_class_value`), so every read of a class
 //~ is one value, except a class with per-evaluation statics, which is a new
 //~ class at every evaluation of its declaration.
-fn smelt_class_value(name: &str, covered: &str, constructor: SmeltUnknown, statics: Vec<(String, SmeltUnknown)>) -> SmeltUnknown { let mut entries = Vec::from([("name".to_owned(), SmeltUnknown::String(name.into())), ("__smelt_class_value".to_owned(), SmeltUnknown::String(covered.into())), ("__smelt_call".to_owned(), constructor)]); let per_evaluation = statics.iter().any(|(key, _)| key == "__smelt_method:__smelt_class_frame"); entries.extend(statics); let value = SmeltUnknown::Object(SmeltObject::new(entries)); if per_evaluation || smelt_program_class(name).is_none() { value } else { smelt_intern_class_value(name, value) } }
+fn smelt_class_value(tag: &str, covered: &str, constructor: SmeltUnknown, statics: Vec<(String, SmeltUnknown)>) -> SmeltUnknown { let mut entries = Vec::from([("name".to_owned(), SmeltUnknown::String(/*@if !shared_class_names*/tag/*@end*//*@if shared_class_names*/smelt_class_display_name(tag)/*@end*/.into())), ("__smelt_class_value".to_owned(), SmeltUnknown::String(covered.into())), ("__smelt_call".to_owned(), constructor)]); let per_evaluation = statics.iter().any(|(key, _)| key == "__smelt_method:__smelt_class_frame"); entries.extend(statics); let value = SmeltUnknown::Object(SmeltObject::new(entries)); if per_evaluation || smelt_program_class(tag).is_none() { value } else { smelt_intern_class_value(tag, value) } }
 
 //~ A class's MUTABLE static fields are live storage the program reads and
 //~ writes directly (`Box.PI`), so a class value cannot hold copies of them:

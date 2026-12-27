@@ -133,7 +133,7 @@ impl crate::lowering::ModuleBuilder<'_> {
     }
 
     /// The name JavaScript gives what this module declares as `declared`.
-    fn js_name(&self, declared: &str) -> String {
+    pub(in crate::lowering) fn js_name(&self, declared: &str) -> String {
         self.ctx
             .module_graph
             .module(&self.module_key)

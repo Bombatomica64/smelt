@@ -1690,6 +1690,13 @@ impl ModuleRecord {
         self.declared_types.declares_class(path)
     }
 
+    /// Whether `name` is a value, a type or an import of the module.
+    pub(crate) fn binds_name(&self, name: &str) -> bool {
+        self.declares_value(name)
+            || self.imports.contains_key(name)
+            || self.declared_types.paths().iter().any(|path| path == name)
+    }
+
     /// Whether the module declares types for the whole program.
     pub(crate) fn declares_globals(&self) -> bool {
         self.ambient || !self.shapes.globals.is_empty()

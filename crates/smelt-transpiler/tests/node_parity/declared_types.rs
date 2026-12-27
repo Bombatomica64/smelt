@@ -182,3 +182,35 @@ fn global_interfaces() -> TestResult {
         format!("a type is not the declared one:\n{main}"),
     )
 }
+
+/// Behaviour, against Node: classes of one name in two modules, each with a
+/// subclass; in two blocks of a namespace; beside a class expression, a local
+/// class and a built-in class. `instanceof`, prototypes, constructors, classes as keys and thrown
+/// errors tell them apart, and what is printed is the name they share.
+///
+/// Type preservation, on the same source: narrowing to one of them gives its
+/// own type, and a class no other class shares its name with is tagged with
+/// the name alone.
+#[test]
+fn class_identity() -> TestResult {
+    let program = verified_program("class_identity", &["a.ts", "b.ts"])?;
+    for fields in ["struct Order {\n    name: JsString,", "struct Rush {"] {
+        ensure(
+            program.contains(fields),
+            format!("no `{fields}` in:\n{program}"),
+        )?;
+    }
+    for tag in [
+        r#"("Order", "","#,
+        r#"("Order\0Order_1", "","#,
+        r#"("Rush", "Order","#,
+        r#"("Rush\0Rush_1", "Order\0Order_1","#,
+        r#"("Map", "","#,
+    ] {
+        ensure(
+            program.contains(tag),
+            format!("no class tagged `{tag}` in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

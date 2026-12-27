@@ -1,6 +1,20 @@
 //! Runtime class identity: which generated classes carry the hidden
 //! `_smelt_class` tag naming the class an instance was constructed as.
 //!
+//! # The tag of a class
+//!
+//! A class is its declaration: two modules, or two blocks of a namespace, may
+//! each declare a class `Order`, and an instance of one is none of the other.
+//! [`class_tag`] is what stands for the class at run time, everywhere: in the
+//! marker of an erased instance, in what `instanceof` compares, and as the key
+//! of the class's prototype, its value and its constructor. It is the class's
+//! name when no other class of the program has that name. Otherwise it is the
+//! name, a separator and the name the crate declares the class by, and the
+//! runtime cuts it at the separator where it prints the name
+//! (`smelt_class_display_name`).
+//!
+//! # The hidden field
+//!
 //! Smelt flattens inheritance: a subclass is its own struct carrying its base's
 //! fields first (`classes::effective_class_fields`), and a value whose static
 //! type is the base is the BASE struct. Passing a `Sub` where a `Base` is
@@ -11,8 +25,8 @@
 //! `false` from the static type alone, where JavaScript answers `true`: an
 //! object's class is a property of the object, not of the slot holding it.
 //!
-//! The tag is that property. It is an `&'static str` field holding the source
-//! name of the class whose constructor allocated the instance:
+//! The tag is that property. It is an `&'static str` field holding the tag
+//! of the class whose constructor allocated the instance:
 //!
 //! - every struct literal that ALLOCATES an instance (a constructor's `this`)
 //!   writes its own class's name;
@@ -44,6 +58,7 @@ use std::fmt::Write as _;
 
 use smelt_hir::Symbol;
 use smelt_mir::{Mir, MirClass, Rvalue, Statement};
+use smelt_stdlib::runtime_symbols::markers::CLASS_TAG_SEPARATOR;
 
 use crate::class_observation::ObservedClasses;
 use crate::classes::find_class;
@@ -147,19 +162,49 @@ fn tested_roots(mir: &Mir) -> HashSet<Symbol> {
     roots
 }
 
-/// The Rust string literal a tag of `class` holds: the class's source name,
-/// which is also what its erasure's `__smelt_class` marker carries and what
-/// `instanceof` compares.
-pub(crate) fn identity_literal(mir: &Mir, class: Symbol) -> String {
-    let name = mir
-        .names
+/// The name `class` has in its source.
+pub(crate) fn class_name(mir: &Mir, class: Symbol) -> &str {
+    mir.names
         .get(class)
         .or_else(|| mir.symbols.get(class))
-        .unwrap_or("class");
-    format!("{name:?}")
+        .unwrap_or("class")
 }
 
-/// The source names a tag may hold for an instance that is `target` or one of
+/// Whether another class of the program has the name of `class`.
+fn shares_name(mir: &Mir, class: Symbol) -> bool {
+    let name = class_name(mir, class);
+    mir.classes.iter().any(|other| {
+        other.name != class && is_instance_class(other) && class_name(mir, other.name) == name
+    })
+}
+
+/// Whether two classes of the program have one name, so that a tag is not
+/// always a name.
+pub(crate) fn has_shared_names(mir: &Mir) -> bool {
+    let mut names = HashSet::new();
+    mir.classes
+        .iter()
+        .filter(|class| is_instance_class(class))
+        .any(|class| !names.insert(class_name(mir, class.name)))
+}
+
+/// What stands for `class` at run time; see the module docs.
+pub(crate) fn class_tag(mir: &Mir, class: Symbol) -> String {
+    let name = class_name(mir, class);
+    match mir.symbols.get(class) {
+        Some(declared) if declared != name && shares_name(mir, class) => {
+            format!("{name}{CLASS_TAG_SEPARATOR}{declared}")
+        }
+        _ => name.to_owned(),
+    }
+}
+
+/// The Rust string literal of the tag of `class`.
+pub(crate) fn identity_literal(mir: &Mir, class: Symbol) -> String {
+    format!("{:?}", class_tag(mir, class))
+}
+
+/// The tags of an instance that is `target` or one of
 /// its descendants: the set `value instanceof target` accepts.
 pub(crate) fn identity_literals_extending(mir: &Mir, target: Symbol) -> Vec<String> {
     let mut literals = Vec::new();

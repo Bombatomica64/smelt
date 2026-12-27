@@ -177,16 +177,14 @@ impl FunctionEmitter<'_> {
         crate::stdlib::stdlib_class_of_class_symbol(self.mir, *name)
     }
 
-    /// The `&'static [&'static str]` literal of the class names `classes`.
-    pub(in crate::emitter) fn py_class_names_literal(
-        &self,
-        classes: &[Symbol],
-    ) -> Result<String, EmitError> {
-        let names = classes
+    /// The `&'static [&'static str]` literal of the tags of `classes`
+    /// ([`crate::class_identity::class_tag`]).
+    pub(in crate::emitter) fn py_class_tags_literal(&self, classes: &[Symbol]) -> String {
+        let tags = classes
             .iter()
-            .map(|class| self.symbol_name(*class).map(|name| format!("{name:?}")))
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(format!("&[{}]", names.join(", ")))
+            .map(|class| crate::class_identity::identity_literal(self.mir, *class))
+            .collect::<Vec<_>>();
+        format!("&[{}]", tags.join(", "))
     }
 
     /// `SmeltPyException::new(chain, args)`: an instance of the class whose
@@ -196,7 +194,7 @@ impl FunctionEmitter<'_> {
         classes: &[Symbol],
         args: &[Operand],
     ) -> Result<RustExpr, EmitError> {
-        let chain = self.py_class_names_literal(classes)?;
+        let chain = self.py_class_tags_literal(classes);
         let arg_texts = args
             .iter()
             .map(|arg| self.py_exception_arg_text(arg, &self.operand_expr(arg)?))
@@ -215,7 +213,7 @@ impl FunctionEmitter<'_> {
         catches_unclassified: bool,
     ) -> Result<RustExpr, EmitError> {
         let exception_text = self.operand_expr(exception)?;
-        let names = self.py_class_names_literal(classes)?;
+        let names = self.py_class_tags_literal(classes);
         Ok(exception_text.postfix(format!(".caught_by({names}, {catches_unclassified})")))
     }
 

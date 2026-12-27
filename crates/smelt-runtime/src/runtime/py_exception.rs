@@ -70,9 +70,17 @@ trait SmeltPyExceptionObject: ::std::fmt::Debug {
     //~ `BaseException.__repr__`: the runtime class's name and the arguments'
     //~ `repr`s.
     fn py_default_repr(&self) -> String {
-        let name = self.py_classes().first().copied().unwrap_or("Exception");
+        let name = smelt_py_exception_name(self.py_classes());
         format!("{name}({})", self.py_args().0.iter().map(|arg| arg.repr.as_str()).collect::<Vec<_>>().join(", "))
     }
+}
+
+/// The name Python prints for the class of an exception whose chain is
+/// `classes`: that of its own class.
+fn smelt_py_exception_name(classes: &'static [&'static str]) -> &'static str {
+    let name = classes.first().copied().unwrap_or("Exception");
+    /*@if shared_class_names*/let name = smelt_class_display_name(name);/*@end*/
+    name
 }
 
 /// The two texts a constructor argument of an exception is ever shown as.
@@ -169,7 +177,7 @@ impl SmeltPyException {
 
     //~ `type(e).__name__`.
     fn type_name(&self) -> &'static str {
-        self.instance.as_ref().map_or(self.classes, |instance| instance.py_classes()).first().copied().unwrap_or("Exception")
+        smelt_py_exception_name(self.instance.as_ref().map_or(self.classes, |instance| instance.py_classes()))
     }
 
     //~ `e.args`.
@@ -334,7 +342,7 @@ impl SmeltPyRepr for SmeltPyException {
         if let Some(instance) = &self.instance {
             return instance.py_text_repr();
         }
-        let name = self.classes.first().copied().unwrap_or("Exception");
+        let name = smelt_py_exception_name(self.classes);
         format!("{name}({})", self.args.iter().map(|arg| arg.repr.as_str()).collect::<Vec<_>>().join(", "))
     }
     fn py_str(&self) -> String { self.to_string() }

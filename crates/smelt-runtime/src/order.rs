@@ -140,6 +140,7 @@ pub const ORDER: &[Entry] = &[
     Entry::Blank("unknown"),
     Entry::Blank("unknown"),
     Entry::Item("SMELT_OBJECT_PROTOTYPES"),
+    Entry::Item("smelt_class_display_name"),
     Entry::Item("smelt_class_prototype"),
     Entry::Item("smelt_set_prototype_of"),
     Entry::Item("smelt_define_properties"),
