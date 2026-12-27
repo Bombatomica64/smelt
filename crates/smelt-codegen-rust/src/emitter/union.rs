@@ -2915,8 +2915,9 @@ impl FunctionEmitter<'_> {
             Some(Type::Dict(_, _)) => true,
             Some(Type::Class { name, .. }) => {
                 if let Ok(Some(host)) = self.stdlib_class_of_symbol(*name)
+                    && let Ok(spelled) = self.symbol_name(*name)
                     && let Some(answer) =
-                        smelt_stdlib::stdlib_class_instance_has_property(host, field)
+                        smelt_stdlib::stdlib_class_instance_has_property(host, spelled, field)
                 {
                     return answer;
                 }

@@ -258,6 +258,7 @@ mod code_unit_locals;
 mod typeof_str_locals;
 mod vec_list_locals;
 pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
+pub(crate) mod host_members;
 mod types;
 pub(crate) mod union;
 mod union_projection;
@@ -487,6 +488,8 @@ pub(crate) struct EmitContext {
     /// What reading a value back from its untyped form has to know of the
     /// program (see [`untyped_reads`]).
     untyped_reads: untyped_reads::UntypedReads,
+    /// The host classes the program can hold an instance of.
+    host_classes: host_members::HostClasses,
     /// Whether the crate carries a JavaScript `bigint` (see
     /// `Need::BigInt`). The `SmeltUnknown::BigInt` tag only
     /// exists in such a crate, so an exhaustive match over the erased carrier
@@ -816,6 +819,7 @@ impl EmitContext {
             erased_view_write_through: view_write_through::program_writes_erased_fields(mir),
             program_reads_this: demand.has(Need::ThisRead),
             untyped_reads: untyped_reads::UntypedReads::of(mir),
+            host_classes: host_members::HostClasses::of(mir),
             needs_bigint: demand.has(Need::BigInt),
             python_crossing: std::cell::Cell::default(),
             demand,

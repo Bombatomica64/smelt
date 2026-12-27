@@ -705,12 +705,35 @@ const PAIR_ITERABLE_MEMBERS: &[&str] = &["entries", "forEach", "keys", "values"]
 /// members Smelt's runtime implements, so `'headers' in request` is `true`
 /// and `'raw' in request` is `false` for every `Request`.
 ///
+/// `name` is the class as the program spells it: a `Buffer` is a typed array with
+/// members of its own.
+///
 /// `None` for a class whose surface is not listed here: the caller must not
 /// guess, and keeps its existing (runtime or conservative) answer.
 #[must_use]
-pub fn stdlib_class_instance_has_property(class: StdlibClass, member: &str) -> Option<bool> {
+pub fn stdlib_class_instance_has_property(
+    class: StdlibClass,
+    name: &str,
+    member: &str,
+) -> Option<bool> {
     let own = stdlib_class_instance_members(class)?;
-    Some(own.iter().any(|members| members.contains(&member)) || is_object_prototype_member(member))
+    Some(
+        own.iter().any(|members| members.contains(&member))
+            || (name == "Buffer" && BUFFER_MEMBERS.contains(&member))
+            || is_object_prototype_member(member),
+    )
+}
+
+/// Whether each instance of the host class spelled `name` has `member`. `false` for a
+/// class whose members are not listed.
+#[must_use]
+pub fn host_class_has_member(name: &str, member: &str) -> bool {
+    let class = if name == "Buffer" {
+        Some(StdlibClass::TypedArray)
+    } else {
+        typescript_stdlib_class(name)
+    };
+    class.and_then(|host| stdlib_class_instance_has_property(host, name, member)) == Some(true)
 }
 
 /// The runtime block a [`StdlibClass`] needs in the generated crate
@@ -910,6 +933,97 @@ const TYPED_ARRAY_MEMBERS: &[&str] = &[
     "with",
 ];
 
+/// What a `Buffer` has beside the members of a typed array.
+const BUFFER_MEMBERS: &[&str] = &[
+    "asciiSlice",
+    "asciiWrite",
+    "base64Slice",
+    "base64Write",
+    "base64urlSlice",
+    "base64urlWrite",
+    "compare",
+    "copy",
+    "equals",
+    "hexSlice",
+    "hexWrite",
+    "inspect",
+    "latin1Slice",
+    "latin1Write",
+    "offset",
+    "parent",
+    "readBigInt64BE",
+    "readBigInt64LE",
+    "readBigUInt64BE",
+    "readBigUInt64LE",
+    "readBigUint64BE",
+    "readBigUint64LE",
+    "readDoubleBE",
+    "readDoubleLE",
+    "readFloatBE",
+    "readFloatLE",
+    "readInt16BE",
+    "readInt16LE",
+    "readInt32BE",
+    "readInt32LE",
+    "readInt8",
+    "readIntBE",
+    "readIntLE",
+    "readUInt16BE",
+    "readUInt16LE",
+    "readUInt32BE",
+    "readUInt32LE",
+    "readUInt8",
+    "readUIntBE",
+    "readUIntLE",
+    "readUint16BE",
+    "readUint16LE",
+    "readUint32BE",
+    "readUint32LE",
+    "readUint8",
+    "readUintBE",
+    "readUintLE",
+    "swap16",
+    "swap32",
+    "swap64",
+    "toJSON",
+    "ucs2Slice",
+    "ucs2Write",
+    "utf8Slice",
+    "utf8Write",
+    "write",
+    "writeBigInt64BE",
+    "writeBigInt64LE",
+    "writeBigUInt64BE",
+    "writeBigUInt64LE",
+    "writeBigUint64BE",
+    "writeBigUint64LE",
+    "writeDoubleBE",
+    "writeDoubleLE",
+    "writeFloatBE",
+    "writeFloatLE",
+    "writeInt16BE",
+    "writeInt16LE",
+    "writeInt32BE",
+    "writeInt32LE",
+    "writeInt8",
+    "writeIntBE",
+    "writeIntLE",
+    "writeUInt16BE",
+    "writeUInt16LE",
+    "writeUInt32BE",
+    "writeUInt32LE",
+    "writeUInt8",
+    "writeUIntBE",
+    "writeUIntLE",
+    "writeUint16BE",
+    "writeUint16LE",
+    "writeUint32BE",
+    "writeUint32LE",
+    "writeUint8",
+    "writeUintBE",
+    "writeUintLE",
+];
+
 /// A class surface: several member lists, read as their union.
 type MemberLists = &'static [&'static [&'static str]];
 
@@ -974,31 +1088,31 @@ mod tests {
     #[test]
     fn host_instance_in_answers_the_spec_surface() {
         assert_eq!(
-            stdlib_class_instance_has_property(StdlibClass::Request, "headers"),
+            stdlib_class_instance_has_property(StdlibClass::Request, "Request", "headers"),
             Some(true)
         );
         assert_eq!(
-            stdlib_class_instance_has_property(StdlibClass::Request, "json"),
+            stdlib_class_instance_has_property(StdlibClass::Request, "Request", "json"),
             Some(true)
         );
         assert_eq!(
-            stdlib_class_instance_has_property(StdlibClass::Request, "toString"),
+            stdlib_class_instance_has_property(StdlibClass::Request, "Request", "toString"),
             Some(true)
         );
         assert_eq!(
-            stdlib_class_instance_has_property(StdlibClass::Request, "raw"),
+            stdlib_class_instance_has_property(StdlibClass::Request, "Request", "raw"),
             Some(false)
         );
         assert_eq!(
-            stdlib_class_instance_has_property(StdlibClass::Response, "status"),
+            stdlib_class_instance_has_property(StdlibClass::Response, "Response", "status"),
             Some(true)
         );
         assert_eq!(
-            stdlib_class_instance_has_property(StdlibClass::Headers, "status"),
+            stdlib_class_instance_has_property(StdlibClass::Headers, "Headers", "status"),
             Some(false)
         );
         assert_eq!(
-            stdlib_class_instance_has_property(StdlibClass::Date, "getTime"),
+            stdlib_class_instance_has_property(StdlibClass::Date, "Date", "getTime"),
             None
         );
     }

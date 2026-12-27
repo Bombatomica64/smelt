@@ -166,11 +166,22 @@ impl FunctionEmitter<'_> {
                     PropertyLookup::Own => "smelt_has_own_property",
                     PropertyLookup::PrototypeChain => "smelt_has_property",
                 };
-                return Ok(RustExpr::chain(format!(
+                let present = RustExpr::chain(format!(
                     "{helper}(&({dict_text}), &({key_value}))",
                     dict_text = dict_text.delimited(),
                     key_value = key_value.delimited()
-                )));
+                ));
+                let markers = match (lookup, self.operand_string_literal(key)) {
+                    (PropertyLookup::PrototypeChain, Some(member)) => {
+                        self.context.host_classes.markers_with(&member)
+                    }
+                    _ => Vec::new(),
+                };
+                return if markers.is_empty() {
+                    Ok(present)
+                } else {
+                    self.host_member_expr(&present, &dict_text, &markers)
+                };
             }
             return Ok(RustExpr::path("false"));
         };
@@ -1918,11 +1929,24 @@ impl FunctionEmitter<'_> {
                     // The `SmeltRecord` / `SmeltJsMap` / plain-dict split the
                     // sibling `Keys` arm needs therefore does not apply here, so
                     // this is one branch rather than three identical ones.
+                    // A typed array's keys are its element indices, as for `Keys`.
                     if self.records_may_hold_markers(*key_ty) {
-                        Ok(RustExpr::chain(format!(
+                        let keys = format!(
                             "smelt_for_in_record_keys(&{dict_text})",
                             dict_text = dict_text.tight()
-                        )))
+                        );
+                        Ok(RustExpr::chain(
+                            if self.dict_holds_erased_values(self.operand_ty(dict)?) {
+                                format!(
+                                    "{helper}(&{dict_text}).unwrap_or_else(|| {keys})",
+                                    helper =
+                                        smelt_stdlib::runtime_symbols::byte_buffer::RECORD_INDEX_KEYS,
+                                    dict_text = dict_text.tight()
+                                )
+                            } else {
+                                keys
+                            },
+                        ))
                     } else {
                         Ok(RustExpr::atom_on(
                             &dict_text,
