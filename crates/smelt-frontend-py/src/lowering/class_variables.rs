@@ -69,6 +69,8 @@ pub struct ProgramClasses {
     module_names: std::collections::BTreeMap<String, String>,
     /// What each module's decorators may name.
     decorators: ProgramDecorators,
+    /// The names of classes that several modules declare.
+    distinct: crate::distinct_classes::DistinctClasses,
     /// The types `ty` finds in each module of a program of several, with the
     /// module's path and source.
     types: Vec<(String, String, crate::ty_resolve::ResolvedTypes)>,
@@ -113,6 +115,19 @@ impl ProgramClasses {
     pub fn with_module_names(mut self, names: impl IntoIterator<Item = (String, String)>) -> Self {
         self.module_names = names.into_iter().collect();
         self
+    }
+
+    /// The same program, read from the texts of `distinct`.
+    #[must_use]
+    pub fn with_distinct_classes(mut self, distinct: crate::distinct_classes::DistinctClasses) -> Self {
+        self.distinct = distinct;
+        self
+    }
+
+    /// The names of the classes that several modules declare.
+    #[must_use]
+    pub const fn distinct_classes(&self) -> &crate::distinct_classes::DistinctClasses {
+        &self.distinct
     }
 
     /// The same program, with the types of `modules`, each its path and its

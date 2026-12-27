@@ -37,7 +37,7 @@ impl ModuleBuilder<'_> {
         // The class itself: `Shape.__name__`, and `cls.__name__` in a class
         // method, which is of one class.
         if let Some((class, _)) = self.class_object_receiver(attr, body) {
-            let name = self.ctx.krate.symbols.get(class).map_or_default(bare_class_name).to_owned();
+            let name = self.ctx.krate.symbols.get(class).map_or_default(|name| self.program_classes.distinct_classes().shown_name(name)).to_owned();
             let ty = self.intern_type(Type::PyStr);
             return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::String(name)), ty, span: self.span(attr.range) })));
         }
@@ -129,13 +129,14 @@ impl ModuleBuilder<'_> {
             arena.push_expr(HirExpr { kind: ExprKind::Literal(Literal::String(name.to_owned())), ty: str_ty, span })
         };
         // Deepest descendants first, each tested before its ancestors.
-        let mut chain = name_text(bare_class_name(class_name), body);
         let program = std::rc::Rc::clone(&self.program_classes);
+        let distinct = program.distinct_classes();
+        let mut chain = name_text(distinct.shown_name(class_name), body);
         for descendant in program.hierarchy().below(class_name) {
             let class = self.intern_name(descendant);
             let value = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: value_ty, span });
             let cond = body.push_expr(HirExpr { kind: ExprKind::InstanceOf { value, class, rebound: false }, ty: bool_ty, span });
-            let named = name_text(bare_class_name(descendant), body);
+            let named = name_text(distinct.shown_name(descendant), body);
             chain = body.push_expr(HirExpr { kind: ExprKind::Conditional { cond, then_expr: named, else_expr: chain }, ty: str_ty, span });
         }
         chain

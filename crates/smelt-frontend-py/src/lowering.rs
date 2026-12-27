@@ -103,6 +103,12 @@ impl ModuleAnalysis {
 pub(crate) struct ModuleBuilder<'ctx> {
     /// Source file ID for spans created while lowering.
     file_id: FileId,
+    /// The text that was parsed, when it is not the source
+    /// (`distinct_classes.rs`).
+    changed_text: Option<crate::distinct_classes::ModuleText>,
+    /// The dataclass whose `__repr__` is being written: a field that holds the
+    /// class itself has that text.
+    repr_being_written: Option<Symbol>,
     /// Source path used for module metadata and diagnostics.
     path: String,
     /// Whether this module is the program entry (`__name__ == "__main__"`).
@@ -571,6 +577,8 @@ impl<'ctx> ModuleBuilder<'ctx> {
         Self {
             file_id,
             pytest_mode: test_support::is_pytest_file(&path),
+            changed_text: None,
+            repr_being_written: None,
             path,
             is_entry: false,
             ctx,

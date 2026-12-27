@@ -9,7 +9,7 @@
 //!
 //! Enable the frontend with `cargo build --features python` (the default).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{Crate, FileId, ItemId, ModuleId};
 
@@ -81,26 +81,67 @@ pub(crate) fn module_names(
 }
 
 /// Reads the classes of the Python modules `sources`, before any is lowered.
+/// `taken` are the names of the program's TypeScript types.
 #[cfg(feature = "python")]
-pub(crate) fn read_program_classes(sources: &[&ManifestSource]) -> PyProgramClasses {
+pub(crate) fn read_program_classes(
+    sources: &[&ManifestSource],
+    taken: &HashSet<String>,
+) -> PyProgramClasses {
+    let distinct = distinct_classes(sources, taken);
+    let texts = sources
+        .iter()
+        .map(|source| {
+            let path = source.path.display().to_string();
+            let text = distinct.text_of(&path, &source.source).to_owned();
+            (path, text)
+        })
+        .collect::<Vec<_>>();
+    let decorators = decorators_of(sources, |source| {
+        distinct.text_of(&source.path.display().to_string(), &source.source)
+    });
     std::rc::Rc::new(
-        smelt_frontend_py::ProgramClasses::read(
-            sources.iter().map(|source| source.source.as_str()),
-        )
-        .with_module_names(module_names(sources))
-        .with_decorators(program_decorators(sources))
-        .with_types_of(
-            sources
-                .iter()
-                .map(|source| (source.path.display().to_string(), source.source.clone()))
-                .collect(),
-        ),
+        smelt_frontend_py::ProgramClasses::read(texts.iter().map(|(_, text)| text.as_str()))
+            .with_distinct_classes(distinct)
+            .with_module_names(module_names(sources))
+            .with_decorators(decorators)
+            .with_types_of(texts),
     )
+}
+
+/// Gives each class of the Python modules `sources` a name no other one has,
+/// nor a type of `taken`.
+#[cfg(feature = "python")]
+fn distinct_classes(
+    sources: &[&ManifestSource],
+    taken: &HashSet<String>,
+) -> smelt_frontend_py::DistinctClasses {
+    let names = module_names(sources);
+    let modules = sources
+        .iter()
+        .map(|source| {
+            let path = source.path.display().to_string();
+            smelt_frontend_py::ProgramModule {
+                name: names.get(&path).cloned(),
+                path,
+                source: &source.source,
+            }
+        })
+        .collect::<Vec<_>>();
+    smelt_frontend_py::DistinctClasses::of_program(&modules, taken)
 }
 
 /// Reads what the decorators of the Python modules `sources` may name.
 #[cfg(feature = "python")]
 pub(crate) fn program_decorators(sources: &[&ManifestSource]) -> ProgramDecorators {
+    decorators_of(sources, |source| source.source.as_str())
+}
+
+/// [`program_decorators`], each source read as `text_of` gives it.
+#[cfg(feature = "python")]
+fn decorators_of<'source>(
+    sources: &[&'source ManifestSource],
+    text_of: impl Fn(&'source ManifestSource) -> &'source str,
+) -> ProgramDecorators {
     let names = module_names(sources);
     ProgramDecorators::read(sources.iter().filter_map(|source| {
         let is_package = source
@@ -108,7 +149,7 @@ pub(crate) fn program_decorators(sources: &[&ManifestSource]) -> ProgramDecorato
             .file_stem()
             .is_some_and(|stem| stem == "__init__");
         let name = names.get(&source.path.display().to_string())?;
-        Some((name.clone(), is_package, source.source.as_str()))
+        Some((name.clone(), is_package, text_of(source)))
     }))
 }
 
@@ -439,7 +480,11 @@ pub(crate) const fn program_decorators(_sources: &[&ManifestSource]) -> ProgramD
 
 /// Without the Python frontend no Python class is read.
 #[cfg(not(feature = "python"))]
-pub(crate) const fn read_program_classes(_sources: &[&ManifestSource]) -> PyProgramClasses {}
+pub(crate) const fn read_program_classes(
+    _sources: &[&ManifestSource],
+    _taken: &HashSet<String>,
+) -> PyProgramClasses {
+}
 
 /// Returns the Python state unchanged with a "not compiled in" diagnostic.
 #[cfg(not(feature = "python"))]

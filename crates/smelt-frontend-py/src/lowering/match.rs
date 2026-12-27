@@ -379,7 +379,7 @@ impl ModuleBuilder<'_> {
         let span = self.span(class_pattern.range);
         let class_name = match class_pattern.cls.as_ref() {
             Expr::Name(name) => name.id.as_str().to_owned(),
-            other => self.nested_class_path(other).ok_or_else(|| {
+            other => self.attribute_class(other).ok_or_else(|| {
                 SmeltError::unsupported(span, "a class pattern must name a class")
             })?,
         };

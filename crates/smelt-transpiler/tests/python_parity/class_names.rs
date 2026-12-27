@@ -1,0 +1,39 @@
+//! Classes that several modules of a program declare under one name.
+//!
+//! Each program is a folder of `fixtures/python-modules`
+//! (`class_methods_across_modules.rs`).
+
+use super::class_methods_across_modules::verified_modules;
+use crate::common::TestResult;
+
+/// Behaviour, against `CPython`: ordinary classes, dataclasses, enums,
+/// exceptions, protocols, typed dictionaries and private classes of one name in
+/// two modules, each printed under the name it was written with.
+///
+/// Planted defect (2026-12-27, restored after): the classes keep their names,
+/// which fails this test and the ones below.
+#[test]
+fn classes_of_one_name() -> TestResult {
+    verified_modules("classes_of_one_name")
+}
+
+/// Behaviour, against `CPython`: such classes through a package, a star import,
+/// an alias, quoted types, a parameter of the class's name, and as decorators.
+#[test]
+fn classes_of_one_name_in_a_package() -> TestResult {
+    verified_modules("classes_of_one_name_in_a_package")
+}
+
+/// Behaviour, against `CPython`: `type`, `isinstance`, `except` and `repr` tell
+/// two classes of one name apart.
+#[test]
+fn classes_of_one_name_told_apart() -> TestResult {
+    verified_modules("classes_of_one_name_told_apart")
+}
+
+/// Behaviour, against `CPython`: a class below one that is imported under
+/// another name has its fields and methods, and is below it at run time.
+#[test]
+fn a_base_under_another_name() -> TestResult {
+    verified_modules("a_base_under_another_name")
+}

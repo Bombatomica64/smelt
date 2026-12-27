@@ -155,6 +155,7 @@ impl ModuleBuilder<'_> {
         }
         let span = self.span(class.range);
         let class_sym = self.intern_name(class_name_str);
+        self.record_written_name(class_name_str);
         let class_ty = self.own_class_type(class_sym);
         let materialized = self.materialized_class_definition(class_name_str).cloned();
 
@@ -505,7 +506,13 @@ impl ModuleBuilder<'_> {
                             .get(sibling)
                             .is_some_and(|id| matches!(self.item_ref(*id), Item::Class(_)))
                     });
-                Some(sibling.unwrap_or_else(|| name.id.as_str().to_owned()))
+                // `from shop import Order as Base` binds the class to another
+                // name than its own.
+                let imported = || match self.item_ref(*self.items.get(name.id.as_str())?) {
+                    Item::Class(class) => self.ctx.krate.symbols.get(class.name).map(str::to_owned),
+                    _ => None,
+                };
+                Some(sibling.or_else(imported).unwrap_or_else(|| name.id.as_str().to_owned()))
             }
             Expr::Attribute(_) => {
                 if let Some(nested) = self.nested_class_path(base_value) {
@@ -539,6 +546,20 @@ impl ModuleBuilder<'_> {
         }
         let item_id = *self.items.get(&path)?;
         matches!(self.item_ref(item_id), Item::Class(_)).then_some(path)
+    }
+
+    /// The class that an attribute chain names: `Outer.Inner`, or the class
+    /// `Order` of another module (`shop.Order`).
+    fn attribute_class(&self, expr: &Expr) -> Option<String> {
+        self.nested_class_path(expr).or_else(|| {
+            let Expr::Attribute(attribute) = expr else {
+                return None;
+            };
+            match self.item_ref(self.module_member_item(attribute)?) {
+                Item::Class(class) => self.ctx.krate.symbols.get(class.name).map(ToOwned::to_owned),
+                _ => None,
+            }
+        })
     }
 
     /// Resolve a definition-time expression evaluated in `scope` to the
@@ -1099,7 +1120,10 @@ impl ModuleBuilder<'_> {
                 .class_methods
                 .get(class_name_str)
                 .is_some_and(|methods| methods.contains_key("__repr__"));
-            if !has_repr && let Some(repr_id) = self.synthesize_dataclass_repr((class_sym, class_ty), &shown, span)? {
+            self.repr_being_written = Some(class_sym);
+            let written = if has_repr { None } else { self.synthesize_dataclass_repr((class_sym, class_ty), &shown, span)? };
+            self.repr_being_written = None;
+            if let Some(repr_id) = written {
                 method_ids.push(repr_id);
                 hir_module.items.push(repr_id);
                 self.class_methods
@@ -1110,7 +1134,8 @@ impl ModuleBuilder<'_> {
         }
         let mut protocols = self.python_class_protocols(method_ids)?;
         if self.has_object_text(class_ty) {
-            let name = format!("{}.{class_name_str}", self.module_name());
+            let written = self.program_classes.distinct_classes().qualified_name(class_name_str);
+            let name = format!("{}.{written}", self.module_name());
             protocols.push(ClassProtocol::ObjectRepr { name: self.intern_synthesized_name(&name) });
         }
         protocols.extend(self.equality_protocol(class_name_str, class_ty));
