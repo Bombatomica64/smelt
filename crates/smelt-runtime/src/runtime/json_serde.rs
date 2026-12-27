@@ -199,6 +199,9 @@ fn smelt_json_property(replacer: &SmeltJsonReplacer, holder: &SmeltUnknown, key:
 // @smelt:if boxed_primitives
     if let SmeltUnknown::Object(object) = &value && let Some(primitive) = smelt_boxed_primitive(object) { return primitive; }
 // @smelt:end
+    //~ A function with properties of its own and a class are functions, which have no
+    //~ JSON text.
+    if matches!(&value, SmeltUnknown::Object(object) if object.contains_key("__smelt_call")) { return SmeltUnknown::Undefined; }
     value
 }
 // @smelt:item-end
@@ -389,8 +392,6 @@ fn smelt_json_write_erased(key: SmeltJsonKey<'_>, value: SmeltUnknown, out: &mut
     let value = if matches!(value, SmeltUnknown::Object(_)) { smelt_json_property(&SmeltJsonReplacer::None, &SmeltUnknown::Undefined, key, value) } else { value };
     match &value {
         SmeltUnknown::Undefined | SmeltUnknown::Function(_) | SmeltUnknown::Symbol(_) => Ok(false),
-        //~ A callable object at the top is a function, as in `smelt_json_stringify_value`.
-        SmeltUnknown::Object(object) if matches!(key, SmeltJsonKey::Top) && object.contains_key("__smelt_call") => Ok(false),
         _ => { smelt_json_write(&value, &SmeltJsonReplacer::None, &mut Vec::new(), out)?; Ok(true) }
     }
 }
@@ -477,7 +478,6 @@ fn smelt_json_stringify_value_with(value: &SmeltUnknown, replacer: &SmeltUnknown
     let answered = smelt_json_property(&reader, &holder, SmeltJsonKey::Top, value.clone());
     match &answered {
         SmeltUnknown::Undefined | SmeltUnknown::Function(_) | SmeltUnknown::Symbol(_) => Ok(None),
-        SmeltUnknown::Object(object) if object.contains_key("__smelt_call") => Ok(None),
         _ => { let mut out = String::new(); smelt_json_write(&answered, &reader, &mut Vec::new(), &mut out)?; Ok(Some(out)) }
     }
 }

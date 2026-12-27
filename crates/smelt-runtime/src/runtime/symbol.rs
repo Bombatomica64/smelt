@@ -265,7 +265,14 @@ mod smelt_prop_key {
         pub fn smelt_storage(&self) -> SmeltRecord<JsString, V> { self.record.clone() }
     }
 // @smelt:end
-// @smelt:if accessor_dicts
+// @smelt:if mixed_entries
+    impl<V: SmeltFromUnknown + Clone + 'static> SmeltPropKeyRecord<V> {
+        //~ The copies of its store (`SmeltRecord::smelt_assign`).
+        pub fn smelt_assign(&self, source: &Self, admit: impl Fn(JsString)) { self.record.smelt_assign(&source.record, admit); }
+        pub fn smelt_copy(&self) -> Self { Self::of(self.record.smelt_copy()) }
+    }
+// @smelt:end
+// @smelt:if viewed_objects
     impl<V> SmeltPropKeyRecord<V> {
         //~ The record over `view`, a live view of an object with accessors
         //~ (`SmeltObject::smelt_accessor_view`).

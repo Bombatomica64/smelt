@@ -407,6 +407,7 @@ pub const CONSOLE_INSPECT: &[Entry] = &[
     Entry::Item("impl_SmeltInspect_for_SmeltRecord"),
     Entry::Item("impl_SmeltInspect_for_functions"),
     Entry::Item("impl_SmeltInspect_for_erased_containers"),
+    Entry::Item("smelt_inspect_class"),
     Entry::Item("impl_SmeltInspect_for_SmeltMatch"),
     Entry::Item("smelt_convert_erased"),
 ];
