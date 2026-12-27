@@ -1064,6 +1064,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> smelt_hir::ExprId {
+        let receiver = self.list_as_record(receiver, body).unwrap_or(receiver);
         let rest_ty = if let Some(Type::Dict(_, _)) =
             self.ctx.krate.types.get(Self::expr_ty(body, receiver))
         {

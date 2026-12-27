@@ -332,6 +332,10 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
     // can name its source file; see `Mir::file_paths`.
     mir.accessor_fields.clone_from(&krate.accessor_fields);
     mir.container_classes.clone_from(&krate.container_classes);
+    mir.has_module_states = krate
+        .modules
+        .iter()
+        .any(|module| module.on_demand.is_some());
     mir.stored_getters = crate::GetterNames::stored(krate);
     mir.declared_getters = crate::GetterNames::declared(krate);
     mir.keyed_record_reads.clone_from(&krate.keyed_record_reads);
@@ -405,6 +409,13 @@ pub fn lower_hir(source: &smelt_hir::Crate) -> Result<Mir, Vec<LowerError>> {
         .private_functions
         .iter()
         .filter_map(|item| item_functions.get(item).copied())
+        .collect();
+    mir.python_methods = krate
+        .python_methods
+        .iter()
+        .filter_map(|(item, parameters)| {
+            Some((item_functions.get(item).copied()?, parameters.clone()))
+        })
         .collect();
     let global_ids = lower_globals(krate, &mut mir, &item_functions, &mut errors);
     let rebound_host_classes = rebound_host_classes(krate);
@@ -1126,6 +1137,10 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // uses all accept its declared type has that type, and checks nothing. It
     // appends to blocks only, so the positions `facts` recorded still hold.
     passes::wide_reads::keep_declared_types(mir, facts);
+    // Requires: every body lowered. Establishes: a variable that only shows items
+    // of a Python container that may hold one of another type is a dynamic value.
+    // It changes types and statements in place, so the positions still hold.
+    passes::shown_values::keep_strays(mir);
     // Requires: every body lowered, with the statement positions `facts`
     // recorded. Establishes: every default value of a record ends, a constructor's
     // settled fields are in its struct literal, a read of a field that may be unset

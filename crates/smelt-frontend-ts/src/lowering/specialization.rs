@@ -197,6 +197,8 @@ impl ModuleBuilder<'_> {
             ));
         }
         crate::asserted_targets::unwrap(&mut parsed.program, &allocator);
+        crate::reflect_calls::rewrite(&mut parsed.program, &allocator);
+        crate::generator_params::bind_at_call(&mut parsed.program, &allocator);
         let function = parsed
             .program
             .body

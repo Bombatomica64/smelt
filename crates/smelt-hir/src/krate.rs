@@ -112,6 +112,10 @@ pub struct Crate {
     /// from outside.
     #[serde(default)]
     pub private_functions: Vec<ItemId>,
+    /// The parameters of each method of a Python class. A call on a value of no
+    /// static type binds its arguments to them when the program runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub python_methods: Vec<(ItemId, PyMethodParameters)>,
     /// The JavaScript `Function.prototype.name` of function items whose item
     /// symbol is not that name (a module-private `const f = () => ..` lifted to
     /// a crate-unique `f__module_<id>` item reports `"f"`).
@@ -135,6 +139,17 @@ pub struct Crate {
     /// function at that binding reaches the instance.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub binding_instances: Vec<BindingInstance>,
+}
+
+/// The parameters of a method of a Python class, as a call binds them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PyMethodParameters {
+    /// Their names, and how a call may pass them.
+    pub shape: crate::PyCallShape,
+    /// Of each one in [`crate::PyCallShape::parameters`], whether its default is
+    /// `None`: the call that leaves it out then passes what one that gives
+    /// `None` passes.
+    pub none_by_default: Vec<bool>,
 }
 
 /// How one test module's tests run, in vitest's file model.

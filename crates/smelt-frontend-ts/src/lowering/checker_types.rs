@@ -417,7 +417,16 @@ impl ModuleBuilder<'_> {
             Some(position) if !erased => smelt_hir::type_normalize::peel_optional(types, position),
             _ => (whole, undefined, null),
         };
-        let own_undefined = own_undefined || may_miss;
+        // A position that takes any value takes `undefined`, so a missing one is
+        // no error: `args[0]` of `...args: [key?: unknown | string]`.
+        let takes_any = !erased
+            && match types.get(own) {
+                Some(Type::Union(arms)) => arms
+                    .iter()
+                    .any(|arm| matches!(types.get(*arm), Some(Type::Unknown))),
+                own => matches!(own, Some(Type::Unknown)),
+            };
+        let own_undefined = own_undefined || may_miss || takes_any;
         let wanted =
             smelt_hir::type_normalize::rebuild_optional(types, own, own_undefined, own_null);
         // An erased element says itself that it is missing.
@@ -3961,7 +3970,7 @@ impl DeclaredMember {
 }
 
 /// Whether checker type `id` is `undefined`/`void` or a union with such a member.
-fn checker_type_admits_undefined(facts: &TsTypeFacts, id: TsTypeId) -> bool {
+pub(super) fn checker_type_admits_undefined(facts: &TsTypeFacts, id: TsTypeId) -> bool {
     match facts.types.get(id).map(|ty| &ty.kind) {
         Some(TsTypeKind::Undefined | TsTypeKind::Void) => true,
         Some(TsTypeKind::Union { members, .. }) => members.iter().any(|member| {

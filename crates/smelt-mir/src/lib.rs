@@ -86,6 +86,8 @@ mod types;
 mod unused_records;
 /// MIR validation and diagnostics.
 mod validate;
+/// Whether a Python container can be given a value of another type.
+pub mod wide_stores;
 
 pub use closure_sites::{
     ClosureSite, SiteLookup, remove_unconstructed_closures, sync_capture_sources,

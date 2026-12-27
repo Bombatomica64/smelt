@@ -429,7 +429,8 @@ impl ModuleBuilder<'_> {
                     "a starred exception constructor argument is not supported",
                 ));
             }
-            let value = self.expression(arg, body)?;
+            let given = self.expression(arg, body)?;
+            let value = self.whole_tuple(given, body);
             self.require_exception_arg_text(value, arg.range(), body)?;
             lowered.push(value);
         }
@@ -602,10 +603,11 @@ impl ModuleBuilder<'_> {
             Some(Type::Dict(key, value)) => self.has_python_text(*key) && self.has_python_text(*value),
             // A class instance shows its `__repr__` inside a container, or
             // what `object` writes: its class and its address.
-            Some(Type::Class { args, .. }) if self.py_collection_item_type(ty).is_some() => {
+            Some(Type::Class { args, .. }) if self.py_collection_item_type(ty).is_some() || self.any_length_item(ty).is_some() => {
                 let items = args.clone();
                 items.iter().all(|arg| self.has_python_text(*arg))
             }
+            Some(Type::Class { name, .. }) if self.repr_being_written == Some(*name) => true,
             Some(Type::Class { .. }) if self.class_text_method(ty, true).is_some() || self.has_object_text(ty) => true,
             Some(Type::Class { name, .. }) => matches!(
                 self.ctx.krate.symbols.get(*name),
@@ -626,6 +628,7 @@ impl ModuleBuilder<'_> {
         self.class_text_method(ty, false).is_some()
             || self.has_object_text(ty)
             || self.py_collection_item_type(ty).is_some()
+            || self.any_length_item(ty).is_some()
             || self.holds_type_param(ty) && self.has_python_text(ty)
     }
 
@@ -698,14 +701,6 @@ impl ModuleBuilder<'_> {
                 ProtocolMethodCall { receiver: value, method: method.to_owned(), args: Vec::new() },
                 body,
             );
-        }
-        // `repr(n)` of an `int` is `str(n)`, its decimal digits.
-        if matches!(self.ctx.krate.types.get(value_ty), Some(Type::PyInt)) {
-            return Ok(body.push_expr(HirExpr {
-                kind: ExprKind::PrimitiveCast { op: PrimitiveCastOp::ToString, operand: value },
-                ty: str_ty,
-                span,
-            }));
         }
         if !repr && matches!(self.ctx.krate.types.get(value_ty), Some(Type::Bool | Type::PyInt | Type::Float)) {
             return Ok(body.push_expr(HirExpr {
@@ -856,16 +851,19 @@ impl ModuleBuilder<'_> {
         names
             .into_iter()
             .map(|name| {
-                let Expr::Name(name_expr) = name else {
-                    return Err(SmeltError::unsupported(
-                        self.span(name.range()),
-                        "an `except` clause must name exception classes",
-                    ));
+                let class = match name {
+                    Expr::Name(own) => own.id.to_string(),
+                    other => self.attribute_class(other).ok_or_else(|| {
+                        SmeltError::unsupported(
+                            self.span(name.range()),
+                            "an `except` clause must name exception classes",
+                        )
+                    })?,
                 };
-                self.exception_class_chain(name_expr.id.as_str()).ok_or_else(|| {
+                self.exception_class_chain(&class).ok_or_else(|| {
                     SmeltError::unsupported(
                         self.span(name.range()),
-                        format!("`{}` is not an exception class", name_expr.id),
+                        format!("`{class}` is not an exception class"),
                     )
                 })
             })

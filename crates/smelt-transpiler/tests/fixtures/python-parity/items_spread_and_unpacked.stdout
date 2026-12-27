@@ -1,0 +1,20 @@
+1 2
+a-1-2-x-y-2.5!
+x y
+
+a-2.5!
+
+1 b None
+1 2
+0,2,4
+a b c
+k
+[1], [2]
+12
+not enough values to unpack (expected 2, got 1)
+too many values to unpack (expected 2, got 3)
+not enough values to unpack (expected 2, got 0)
+zyx
+not enough values to unpack (expected 2, got 1)
+1 2 3
+[5, 6]

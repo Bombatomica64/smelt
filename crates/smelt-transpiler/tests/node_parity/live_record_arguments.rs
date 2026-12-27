@@ -99,6 +99,22 @@ fn the_literals_of_one_call_share_its_type_parameter() -> TestResult {
     )
 }
 
+/// Rule: a list of dictionaries at a slot of records is a copy unless the
+/// program links the two lists, so a call that appends to it keeps the list's
+/// own item type.
+///
+/// Behaviour, against Node: the list holds what the callee appended, also in a
+/// program that holds an `unknown`. Type preservation: `put` takes the list as
+/// it is.
+#[test]
+fn a_list_of_literals_is_not_copied_for_a_call_beside_an_unknown() -> TestResult {
+    let program = verified_program("literals_beside_an_unknown", &[])?;
+    ensure(
+        program.contains("put(&mut rows, "),
+        "`put` appends to `rows` itself",
+    )
+}
+
 /// Rule: a variable's object literal of one value type is a typed dictionary
 /// when a callee takes it as a bare `T` and answers a `T`, which may lack keys.
 ///

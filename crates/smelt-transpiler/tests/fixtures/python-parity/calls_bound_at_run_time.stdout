@@ -1,0 +1,106 @@
+TypeError: f() missing 2 required positional arguments: 'a' and 'b'
+TypeError: f() missing 2 required positional arguments: 'a' and 'b'
+TypeError: g() missing 2 required positional arguments: 'a' and 'b'
+TypeError: v() missing 1 required positional argument: 'a'
+TypeError: f() missing 1 required positional argument: 'b'
+TypeError: K.m() missing 1 required positional argument: 'a'
+TypeError: K.__init__() missing 1 required positional argument: 'a'
+TypeError: f() missing 1 required positional argument: 'b'
+TypeError: f() missing 1 required positional argument: 'b'
+TypeError: g() missing 1 required positional argument: 'b'
+1 () 2 {}
+0 1 3 0 1
+1 3
+1 2
+1 2 3 0 1
+1 2 3 5 1
+1 2 1 2
+1 (2,) 2 {}
+0 1 2 0 1
+1 2
+1 2
+1 2 3 0 1
+1 2 3 5 1
+TypeError: g() takes 2 positional arguments but 3 positional arguments (and 2 keyword-only arguments) were given
+1 (2, 3) 2 {}
+TypeError: f() takes from 2 to 3 positional arguments but 4 were given
+TypeError: K.m() takes from 2 to 3 positional arguments but 4 were given
+TypeError: K.__init__() takes from 2 to 3 positional arguments but 4 were given
+TypeError: f() takes from 2 to 3 positional arguments but 4 were given
+TypeError: f() takes from 2 to 3 positional arguments but 4 positional arguments (and 1 keyword-only argument) were given
+TypeError: g() takes 2 positional arguments but 4 positional arguments (and 2 keyword-only arguments) were given
+1 (2, 3, 4) 2 {}
+TypeError: f() takes from 2 to 3 positional arguments but 5 were given
+TypeError: K.m() takes from 2 to 3 positional arguments but 5 were given
+TypeError: K.__init__() takes from 2 to 3 positional arguments but 5 were given
+TypeError: f() missing 2 required positional arguments: 'a' and 'b'
+TypeError: f() missing 1 required positional argument: 'b'
+TypeError: g() missing 1 required positional argument: 'b'
+TypeError: v() missing 1 required keyword-only argument: 'k'
+TypeError: v() missing 1 required positional argument: 'a'
+1 2 3 0 1
+TypeError: v() missing 1 required keyword-only argument: 'k'
+TypeError: K.__init__() missing 1 required positional argument: 'a'
+TypeError: K.m() missing 1 required positional argument: 'a'
+1 2 3 0 1
+TypeError: f() got multiple values for argument 'a'
+TypeError: g() got some positional-only arguments passed as keyword arguments: 'a'
+TypeError: v() got multiple values for argument 'a'
+TypeError: v() missing 1 required keyword-only argument: 'k'
+TypeError: __main__.f() got multiple values for keyword argument 'b'
+TypeError: v() got multiple values for argument 'a'
+1 2
+1 2
+TypeError: f() got an unexpected keyword argument 'ky'. Did you mean 'k'?
+TypeError: f() got multiple values for argument 'a'
+TypeError: g() got some positional-only arguments passed as keyword arguments: 'a'
+TypeError: v() got multiple values for argument 'a'
+TypeError: v() missing 1 required keyword-only argument: 'k'
+TypeError: __main__.f() got multiple values for keyword argument 'b'
+TypeError: v() got multiple values for argument 'a'
+TypeError: K.__init__() got an unexpected keyword argument 'ky'
+TypeError: K.m() got an unexpected keyword argument 'ky'
+TypeError: f() got an unexpected keyword argument 'j'
+TypeError: f() got multiple values for argument 'a'
+TypeError: g() got some positional-only arguments passed as keyword arguments: 'a'
+TypeError: v() got multiple values for argument 'a'
+1 () 2 {'j': 1}
+TypeError: f() got multiple values for argument 'a'
+TypeError: v() got multiple values for argument 'a'
+TypeError: K.__init__() got an unexpected keyword argument 'k'
+TypeError: K.m() got an unexpected keyword argument 'k'
+TypeError: f() got an unexpected keyword argument 'j'
+TypeError: f() got an unexpected keyword argument 'j'
+1 1 2 1
+1 () 2 {'b': 1, 'j': 1}
+TypeError: v() missing 1 required positional argument: 'a'
+TypeError: __main__.f() got multiple values for keyword argument 'b'
+1 (2,) 2 {'x': 2, 'b': 1, 'j': 1, 'q': 1}
+TypeError: K.__init__() got an unexpected keyword argument 'k'
+TypeError: K.m() got an unexpected keyword argument 'k'
+TypeError: f() got an unexpected keyword argument 'zzzzz'
+TypeError: f() got an unexpected keyword argument 'zzzzz'
+TypeError: g() got an unexpected keyword argument 'zzzzz'
+TypeError: v() missing 1 required keyword-only argument: 'k'
+TypeError: v() missing 1 required positional argument: 'a'
+TypeError: f() got an unexpected keyword argument 'zzzzz'
+TypeError: v() missing 1 required keyword-only argument: 'k'
+TypeError: K.__init__() got an unexpected keyword argument 'zzzzz'
+TypeError: K.m() got an unexpected keyword argument 'zzzzz'
+TypeError: f() missing 1 required positional argument: 'a'
+1 2 3 0 1
+TypeError: g() missing 2 required keyword-only arguments: 'k' and 'j'
+TypeError: v() missing 1 required keyword-only argument: 'k'
+TypeError: v() missing 1 required positional argument: 'a'
+TypeError: __main__.f() got multiple values for keyword argument 'b'
+TypeError: v() missing 1 required keyword-only argument: 'k'
+TypeError: K.__init__() missing 1 required positional argument: 'a'
+TypeError: K.m() missing 1 required positional argument: 'a'
+TypeError: outer.<locals>.inner() missing 1 required positional argument: 'a'
+1 5
+TypeError: outer.<locals>.inner() got an unexpected keyword argument 'c'
+1 2 (3,) 1
+1 2 (3, 9, 1, 2, 3) 2
+0 1 (2, 3) 0
+7 2 () 0
+1 2 () 0 1 5 (6,) 3

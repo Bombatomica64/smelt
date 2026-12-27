@@ -532,6 +532,13 @@ impl RuntimeDemand {
             Rvalue::PyValueCall { .. } | Rvalue::PyValueMeasured { .. } => {
                 self.add(Need::PyValueOps);
             }
+            Rvalue::PyValueMethod { .. } | Rvalue::PyValueContains { .. } => {
+                self.add(Need::PyValueMethods);
+            }
+            Rvalue::PyValueIterate { .. } => {
+                self.add(Need::PyValueMethods);
+                self.add(Need::IteratorResult);
+            }
             Rvalue::PySorted { .. } => {
                 self.add(Need::PyValueOps);
                 self.add(Need::PySort);
@@ -560,14 +567,27 @@ impl RuntimeDemand {
             Rvalue::PythonListRead { .. } => {
                 self.add(Need::PythonListRead);
             }
+            Rvalue::PythonUnpack { .. } => self.add(Need::PythonUnpack),
+            Rvalue::PyValueUnpack { .. } => {
+                self.add(Need::PyValueMethods);
+                self.add(Need::PythonUnpack);
+                self.add(Need::IteratorResult);
+            }
             Rvalue::PyExceptionNew { .. } => {
                 self.add(Need::PyException);
             }
+            Rvalue::PyCallBinding { step, .. } => {
+                self.add(match step {
+                    smelt_hir::PyCallStep::Keywords { .. }
+                    | smelt_hir::PyCallStep::Arguments(_) => Need::PyCallBinding,
+                    smelt_hir::PyCallStep::Describe { .. } | smelt_hir::PyCallStep::Held => {
+                        Need::PyHeldCall
+                    }
+                });
+            }
             // The container's own type pulls its block in (`add_stdlib_class`);
             // an op on one is listed so the dispatch stays exhaustive.
-            Rvalue::PyCollectionNew { .. } | Rvalue::PyCollectionOp { .. } => {
-                self.add(Need::PyCollections);
-            }
+            Rvalue::PyCollectionNew { .. } | Rvalue::PyCollectionOp { .. } => {}
             Rvalue::PyStr { .. } => {
                 self.add(Need::PyRepr);
             }

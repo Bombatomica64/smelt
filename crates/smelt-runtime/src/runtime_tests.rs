@@ -2500,6 +2500,47 @@ mod py_collections_family {
     }
 
     #[test]
+    fn a_tuple_prints_compares_and_orders_by_its_items() {
+        let tuple = |values: &[i64]| SmeltPyTuple::new(ints(values));
+        assert_eq!(tuple(&[]).py_repr(), "()");
+        assert_eq!(tuple(&[1]).py_repr(), "(1,)");
+        assert_eq!(tuple(&[1, 2]).py_repr(), "(1, 2)");
+        assert_eq!(tuple(&[1, 2]), tuple(&[1, 2]));
+        assert!(tuple(&[1]) < tuple(&[1, 0]) && tuple(&[2]) > tuple(&[1, 9]));
+        assert_eq!(tuple(&[1, 2]).get(-1).expect("in range"), SmeltPyInt::from(2_i64));
+        assert!(tuple(&[1, 2]).get(2).is_err() && tuple(&[1, 2]).get(-3).is_err());
+        let keys: SmeltJsSet<SmeltPyTuple<SmeltPyInt>> = [tuple(&[1]), tuple(&[1, 2]), tuple(&[1])].into_iter().collect();
+        assert_eq!(keys.len(), 2, "a set holds equal tuples once");
+        assert!(keys.contains(&tuple(&[1, 2])) && !keys.contains(&tuple(&[2, 1])));
+    }
+
+    /// `def f(a, /, b=.., *, c)`, called as `given` and `names` say.
+    fn bound(given: i64, names: &str) -> String {
+        const SHAPE: SmeltPyCallShape = SmeltPyCallShape { callee: "f", parameters: &[("a", false), ("b", true), ("c", false)], positional_only: 1, positional: 2, takes_items: false, takes_names: false, is_plain_class: false };
+        smelt_py_bind_arguments(&SHAPE, &SmeltPyInt::from(given), &chars(names)).map_or_else(|error| error.to_string(), |()| "bound".to_owned())
+    }
+
+    /// The texts are what `CPython` 3.14 prints for the same calls.
+    #[test]
+    fn a_call_binds_as_cpython_binds_it_or_raises_its_error() {
+        assert_eq!(bound(1, "c"), "bound");
+        assert_eq!(bound(1, "bc"), "bound");
+        for (given, names, error) in [
+            (0, "c", "f() missing 1 required positional argument: 'a'"),
+            (1, "", "f() missing 1 required keyword-only argument: 'c'"),
+            (2, "bc", "f() got multiple values for argument 'b'"),
+            (0, "ac", "f() got some positional-only arguments passed as keyword arguments: 'a'"),
+            (3, "", "f() takes from 1 to 2 positional arguments but 3 were given"),
+        ] {
+            assert!(bound(given, names).contains(error), "f({given}, {names}): {}", bound(given, names));
+        }
+        let passed = chars("b");
+        assert!(smelt_py_add_keywords("f", &passed, &chars("c")).is_ok());
+        let repeated = smelt_py_add_keywords("f", &passed, &chars("b")).expect_err("passed twice");
+        assert!(repeated.to_string().contains("f() got multiple values for keyword argument 'b'"));
+    }
+
+    #[test]
     fn a_counter_reads_zero_without_inserting_and_ranks_ties_in_insertion_order() {
         let letters = SmeltPyCounter::new(chars("abracadabra"));
         assert_eq!(letters.get(&"z".to_owned()), SmeltPyInt::from(0_i64));

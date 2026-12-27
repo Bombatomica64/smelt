@@ -38,7 +38,7 @@ const GENERATED_TYPE_PARAM_BOUNDS: &str =
 
 /// The same set in a program without the erased carrier: the erasure traits
 /// do not exist there, and no body converts a value to or from the carrier
-/// (`runtime_demand::GenericsCarrier::Speculative` checks the emitted text).
+/// (`gates::assert_no_carrier` checks the emitted text).
 const CARRIER_FREE_TYPE_PARAM_BOUNDS: &str = "Clone + Default + 'static";
 
 /// [`GENERATED_TYPE_PARAM_BOUNDS`] in a program where a generic body stores a

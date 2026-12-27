@@ -133,15 +133,6 @@ pub(super) fn erase_the_same_calls(left: &CallDecisions, right: &CallDecisions) 
         .all(|key| erased(left, key) == erased(right, key))
 }
 
-/// Whether some part of some call could not be decided.
-pub(super) fn any_failed(decisions: &CallDecisions) -> bool {
-    decisions.values().any(|decision| {
-        decision.monomorphization.is_err()
-            || decision.arguments.is_err()
-            || decision.result.is_err()
-    })
-}
-
 impl FunctionEmitter<'_> {
     /// The static call `callee(args)` makes; `None` for a callee of any other
     /// kind.

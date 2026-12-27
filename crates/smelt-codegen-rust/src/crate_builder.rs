@@ -14,14 +14,14 @@ use crate::classes::{
 };
 use crate::contract::PRELUDE_END_MARKER;
 use crate::deps::GeneratedDep;
-use crate::emitter::plan::{PlannedContext, RepresentationPlan};
+use crate::emitter::plan::PlannedContext;
 use crate::emitter::{self, EmitContext, FunctionEmitter};
 use crate::gates::assert_runtime_symbols_defined;
 use crate::globals::emit_mutable_globals;
 use crate::prepared::{PreparedProgram, SettledProgram};
 use crate::program_types::emit_program_types;
 use crate::reference_storage::field_setter_host;
-use crate::runtime_demand::{self, GenericsCarrier, Need, RuntimeDemand};
+use crate::runtime_demand::{self, Need, RuntimeDemand};
 use crate::runtime_prelude::emit_runtime_prelude;
 use crate::{EmitError, GeneratedAllocator, class_proto, classes, id_index};
 
@@ -63,61 +63,17 @@ pub fn emit_source_with_allocator(
 /// `Some(source)` keeps the function in the crate root; returning `None` lets the
 /// caller store it elsewhere, such as in source-shaped sibling modules.
 ///
-/// A program whose generic items or converting views would be its only reason to
-/// carry the erased runtime is first emitted without it (`GenericsCarrier::Speculative`). The
-/// result is kept when it names no part of the carrier and no runtime symbol it
-/// does not define; otherwise, or when that emission fails, the program is
-/// emitted again with the carrier demanded, under the plan decided with it.
-/// A plan whose calls needed the carrier skips the attempt.
+/// The program is written once, under its plan. A use of the erased runtime the
+/// plan does not expect is an error (`RuntimeDemand::carrier`), and so is a name
+/// of it in the text of a program without one.
 pub(crate) fn emit_root(
     program: &PreparedProgram<'_>,
     allocator: GeneratedAllocator,
     startup: crate::startup::Startup,
     mut route_free_function: impl FnMut(&MirFunction, &EmitContext) -> FreeFunctionHome,
 ) -> Result<EmittedRoot, EmitError> {
-    if program.plan().carrier() == GenericsCarrier::Speculative
-        && let Ok(root) = emit_root_with(
-            program.mir(),
-            program.plan(),
-            allocator,
-            startup.clone(),
-            &mut route_free_function,
-            GenericsCarrier::Speculative,
-        )
-        && (root.carries_carrier || root.is_carrier_free())
-    {
-        return Ok(root);
-    }
-    // The plan made without the erased runtime does not say which arguments a
-    // call adopts: nothing is erased there. With the runtime such a call hands a
-    // container over through it, so the plan is made again.
-    let decided_again;
-    let plan = if program.plan().carrier() == GenericsCarrier::Speculative {
-        decided_again = RepresentationPlan::with_the_carrier(program.mir())?;
-        &decided_again
-    } else {
-        program.plan()
-    };
-    emit_root_with(
-        program.mir(),
-        plan,
-        allocator,
-        startup,
-        &mut route_free_function,
-        GenericsCarrier::Always,
-    )
-}
-
-/// [`emit_root`] under one generics policy.
-fn emit_root_with(
-    mir: &Mir,
-    plan: &RepresentationPlan,
-    allocator: GeneratedAllocator,
-    startup: crate::startup::Startup,
-    mut route_free_function: impl FnMut(&MirFunction, &EmitContext) -> FreeFunctionHome,
-    generics: GenericsCarrier,
-) -> Result<EmittedRoot, EmitError> {
-    let context = PlannedContext::for_emission(mir, plan, generics, startup)?;
+    let mir = program.mir();
+    let context = PlannedContext::for_emission(mir, program.plan(), startup)?;
     let (header, body, module_functions, erasures) =
         CrateBuilder::with_prelude(mir, &context, allocator)?
             .emit_free_functions(&mut route_free_function)?
@@ -125,14 +81,17 @@ fn emit_root_with(
             .emit_bound_traits()?
             .flush_hoisted_items()
             .finish()?;
-    Ok(EmittedRoot {
+    let root = EmittedRoot {
         header,
         body,
         module_functions,
         erasures,
         dependencies: generated_deps(&context.settled_demand()),
-        carries_carrier: context.demand().has(Need::Unknown),
-    })
+    };
+    if !context.demand().has(Need::Unknown) {
+        crate::gates::assert_no_carrier(root.sources())?;
+    }
+    Ok(root)
 }
 
 /// Where a free function's definition goes.
@@ -156,22 +115,14 @@ pub(crate) struct EmittedRoot {
     pub(crate) erasures: Vec<smelt_hir::ErasureRecord>,
     /// The crates the emitted runtime links.
     pub(crate) dependencies: Vec<GeneratedDep>,
-    /// The emitted runtime holds the erased carrier.
-    pub(crate) carries_carrier: bool,
 }
 
 impl EmittedRoot {
-    /// Whether no source of this crate names the erased carrier or a runtime
-    /// symbol it does not define: the check a carrier-free speculation must
-    /// pass (see [`emit_root`]).
-    fn is_carrier_free(&self) -> bool {
-        let sources = || {
-            [self.header.as_str(), self.body.as_str()]
-                .into_iter()
-                .chain(self.module_functions.iter().map(|(_, text)| text.as_str()))
-        };
-        !crate::runtime_symbols_check::names_the_carrier(sources())
-            && crate::runtime_symbols_check::undefined_runtime_symbols(sources()).is_empty()
+    /// The text of every file of the crate root and its modules.
+    fn sources(&self) -> impl Iterator<Item = &str> {
+        [self.header.as_str(), self.body.as_str()]
+            .into_iter()
+            .chain(self.module_functions.iter().map(|(_, text)| text.as_str()))
     }
 
     /// The crate root's whole text.

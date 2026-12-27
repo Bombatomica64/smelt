@@ -241,6 +241,13 @@ impl LoweringCtx<'_> {
                 }
                 let base =
                     self.materialize_operand_local(receiver_operand, receiver_ty, expr.span)?;
+                // `o.m.f(x)` reads `o.m` once, for the member and for the `this`
+                // of the call.
+                let receiver_kind = self.hir_expr(*receiver)?.kind.clone();
+                if self.may_run_untold_getter(&receiver_kind)? {
+                    self.exprs
+                        .insert(*receiver, Operand::Copy(Place::Local(base)));
+                }
                 let place = Place::Field {
                     base,
                     field: *field,

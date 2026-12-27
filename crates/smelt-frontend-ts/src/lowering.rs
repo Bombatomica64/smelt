@@ -952,6 +952,8 @@ fn parse_module<'a>(
         // A declaration file says `export =` of a value the crate does not have.
         let is_value = !parsed.program.source_type.is_typescript_definition()
             && crate::commonjs_modules::export_the_value(&mut parsed.program, allocator);
+        crate::reflect_calls::rewrite(&mut parsed.program, allocator);
+        crate::generator_params::bind_at_call(&mut parsed.program, allocator);
         let mut shapes = module_shapes::normalize(&mut parsed.program, allocator);
         shapes.is_value = is_value;
         crate::merged_interfaces::merge(&mut parsed.program, allocator);

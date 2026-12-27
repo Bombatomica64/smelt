@@ -1,0 +1,18 @@
+1
+2
+s
+<1> 1 1 False
+<2> 2 2 True
+<s> s 's' False
+s s ['1', '2', 's']
+s 1 [2]
+0 2
+x x
+a
+b
+a 1
+b x
+1
+x
+x {'a': 1}
+2 2 True

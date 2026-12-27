@@ -146,6 +146,15 @@ pub struct OverloadSignature {
     pub bindings: Vec<(smelt_hir::Symbol, TypeId)>,
 }
 
+impl OverloadSignature {
+    /// Whether a call at this signature supplies every parameter, as the call a
+    /// body was instantiated for does.
+    pub(crate) fn supplies_every_param(&self) -> bool {
+        self.required_params
+            .is_none_or(|required| required >= self.params.len())
+    }
+}
+
 /// One source module's identity as a key of the crate-wide export tables.
 ///
 /// The canonical path when the module exists on disk, so `./a.ts`, `a.ts` and

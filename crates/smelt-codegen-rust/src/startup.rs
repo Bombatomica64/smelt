@@ -76,11 +76,6 @@ struct ModuleState {
 }
 
 impl Startup {
-    /// Whether some module has a state of its own.
-    pub(crate) const fn has_states(&self) -> bool {
-        !self.modules.is_empty()
-    }
-
     /// The state of the module whose body `function` is.
     fn state_of(&self, function: FuncId) -> Option<&ModuleState> {
         self.modules.iter().find(|module| {

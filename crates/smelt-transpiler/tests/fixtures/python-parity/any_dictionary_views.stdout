@@ -1,0 +1,41 @@
+dict_keys(['a', 'b', 'z']) dict_values([1, 2, 26]) dict_items([('a', 1), ('b', 2), ('z', 26)])
+3 3 3 True
+True True True False
+['b', 'z'] [2, 26] ['b', 'z']
+dict_keys dict_values dict_items
+dict_keys([]) 0 False
+odict_keys(['a', 'z']) odict_values([1, 26]) odict_items([('a', 1), ('z', 26)])
+2 2 2 True
+True True True False
+['z'] [26] ['z']
+odict_keys odict_values odict_items
+odict_keys([]) 0 False
+dict_keys(['a', 'z']) dict_values([4, 26]) dict_items([('a', 4), ('z', 26)])
+2 2 2 True
+True True True False
+['z'] [26] ['z']
+dict_keys dict_values dict_items
+dict_keys([]) 0 False
+dict_keys(['a', 'z']) dict_values([4, 26]) dict_items([('a', 4), ('z', 26)])
+2 2 2 True
+True True True False
+['z'] [26] ['z']
+dict_keys dict_values dict_items
+dict_keys([]) 0 False
+True True False True
+True False False False
+True True False False
+True True False
+['b'] ['x'] True
+False False False
+False False False
+TypeError '<' not supported between instances of 'dict_values' and 'dict_values'
+TypeError 'dict_keys' object is not subscriptable
+AttributeError 'dict_values' object has no attribute 'isdisjoint'
+1
+20
+a 1
+b 2
+RuntimeError dictionary changed size during iteration
+RuntimeError dictionary changed size during iteration
+dict_values([1, 's']) 2

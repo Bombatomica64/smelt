@@ -83,8 +83,7 @@ impl ModuleBuilder<'_> {
             return None;
         };
         let name = attribute.attr.as_str();
-        let is_candidate = |class: &StmtClassDef| class.body.iter().any(|stmt| matches!(stmt, Stmt::FunctionDef(function) if function.name.as_str() == name));
-        if !self.module_classes.values().any(|class| is_candidate(class)) && !self.program_classes.writes_method(name) || matches!(attribute.value.as_ref(), Expr::Name(root) if self.class_named(root.id.as_str())) {
+        if !self.program_classes.writes_method(name) || matches!(attribute.value.as_ref(), Expr::Name(root) if self.class_named(root.id.as_str())) {
             return None;
         }
         let receiver = GivenArgument { name: String::new(), annotation: Expr::clone(&attribute.value), declared: None, value: Expr::clone(&attribute.value), is_rest: false };

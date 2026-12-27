@@ -3029,6 +3029,14 @@ fn optional_tuple_elements() -> TestResult {
     verify_node_parity("optional_tuple_elements")
 }
 
+/// A position of a tuple that takes any value (`[key?: unknown | string]`) may
+/// be missing: `args[0]` of a call without arguments is `undefined`. Where the
+/// tuple is a list because its length is read, the read threw a `TypeError`.
+#[test]
+fn missing_erased_tuple_elements() -> TestResult {
+    verify_node_parity("missing_erased_tuple_elements")
+}
+
 /// `Promise.any` fulfils with the first entry that fulfils and rejects with
 /// an `AggregateError` holding every reason when all reject. It panicked at
 /// run time ("value is not a function").
@@ -6149,7 +6157,7 @@ fn class_value_shares_statics() -> TestResult {
         "the fields of `s`",
     )?;
     ensure(
-        program.contains("impl SmeltRecord") && program.contains(" for ConfigSmeltStaticSide {"),
+        program.contains("ConfigSmeltStaticSide(::std::rc::Rc<ConfigSmeltStaticSide>)"),
         "`o` views the statics of `Config`",
     )
 }

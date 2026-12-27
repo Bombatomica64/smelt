@@ -198,6 +198,19 @@ impl<T> SmeltSlots<T> {
     fn to_vec(&self) -> Vec<T> where T: Clone { if self.holed().is_none() { self.values.clone() } else { self.iter().cloned().collect() } }
     fn into_vec(self) -> Vec<T> { match self.places { SmeltSlotPlaces::Far(moved) if !moved.holed.is_empty() => moved.holed.into_iter().flatten().collect(), _ => self.values } }
 
+    // @smelt:if py_wide
+    //~ What `read` answers for every value, each in the slot and at the position
+    //~ of its own, so a running loop goes on where it was.
+    #[allow(dead_code)]
+    fn same_places<R>(&self, mut read: impl FnMut(&T) -> R) -> SmeltSlots<R> {
+        let places = match &self.places {
+            SmeltSlotPlaces::Plain => SmeltSlotPlaces::Plain,
+            SmeltSlotPlaces::Near { first, kept } => SmeltSlotPlaces::Near { first: *first, kept: *kept },
+            SmeltSlotPlaces::Far(moved) => SmeltSlotPlaces::Far(Box::new(SmeltMovedSlots { holed: moved.holed.iter().map(|value| value.as_ref().map(&mut read)).collect(), live: moved.live, leading: moved.leading, runs: moved.runs.clone(), end: moved.end })),
+        };
+        SmeltSlots { values: self.values.iter().map(read).collect(), places }
+    }
+    // @smelt:end
     //~ Append `value`, at the next slot and the next position.
     #[inline]
     fn push(&mut self, value: T) {

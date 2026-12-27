@@ -15,7 +15,7 @@ module examples/typescript/end-to-end/71_const_arrow_literal_hint/input.ts (Modu
     #4: String = "label"
     #5: String = "fn"
     #6: Opts = {#2: #3, #4: #5}
-    #7: fn(Opts) -> String = @0(show_fn)
+    #7: fn(Opts) -> String = @1(show_fn)
     #8: String = call #7(#6)
     #9: None = @2(console_log)
     #10: None = call #9(#8)
@@ -45,24 +45,23 @@ module examples/typescript/end-to-end/71_const_arrow_literal_hint/input.ts (Modu
     #34: None = @5(console_log)
     #35: None = call #34(#33)
     #36: fn(Optional<Opts>) -> String = %0
-    #37: Optional<Opts> = undefined
-    #38: String = closure_call #36(#37)
-    #39: None = @6(console_log)
-    #40: None = call #39(#38)
-    #41: fn(List<Opts>) -> Float = closure BodyId(3) captures 0 -> Float
-    #42: fn(List<Opts>) -> Float = %2
-    #43: String = "status"
-    #44: Float = 1.0
-    #45: Opts = {#43: #44}
-    #46: String = "status"
-    #47: Float = 2.0
-    #48: String = "label"
-    #49: String = "two"
-    #50: Opts = {#46: #47, #48: #49}
-    #51: List<Opts> = [#45, #50]
-    #52: Float = closure_call #42(#51)
-    #53: None = @7(console_log)
-    #54: None = call #53(#52)
+    #37: String = closure_call #36()
+    #38: None = @6(console_log)
+    #39: None = call #38(#37)
+    #40: fn(List<Opts>) -> Float = closure BodyId(3) captures 0 -> Float
+    #41: fn(List<Opts>) -> Float = %2
+    #42: String = "status"
+    #43: Float = 1.0
+    #44: Opts = {#42: #43}
+    #45: String = "status"
+    #46: Float = 2.0
+    #47: String = "label"
+    #48: String = "two"
+    #49: Opts = {#45: #46, #47: #48}
+    #50: List<Opts> = [#44, #49]
+    #51: Float = closure_call #41(#50)
+    #52: None = @7(console_log)
+    #53: None = call #52(#51)
   stmts
     s0: let %0: fn(Optional<Opts>) -> String = #0
     s1: let %1: fn(Opts) -> String = #1
@@ -70,20 +69,20 @@ module examples/typescript/end-to-end/71_const_arrow_literal_hint/input.ts (Modu
     s3: #19
     s4: #28
     s5: #35
-    s6: #40
-    s7: let %2: fn(List<Opts>) -> Float = #41
-    s8: #54
+    s6: #39
+    s7: let %2: fn(List<Opts>) -> Float = #40
+    s8: #53
 
 interned types
-  t0 = Opts
-  t1 = Optional<Opts>
+  t0 = Float
+  t1 = Optional<Float>
   t2 = String
-  t3 = fn(Optional<Opts>) -> String
-  t4 = fn(Opts) -> String
-  t5 = List<Opts>
-  t6 = Float
-  t7 = fn(List<Opts>) -> Float
-  t8 = fn(Opts) -> String
-  t9 = Optional<Float>
-  t10 = Optional<String>
+  t3 = Optional<String>
+  t4 = Opts
+  t5 = Optional<Opts>
+  t6 = fn(Optional<Opts>) -> String
+  t7 = fn(Opts) -> String
+  t8 = List<Opts>
+  t9 = fn(List<Opts>) -> Float
+  t10 = fn(Opts) -> String
   t11 = None

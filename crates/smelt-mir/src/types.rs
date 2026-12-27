@@ -121,6 +121,10 @@ pub struct Mir {
     /// [`smelt_hir::Crate::container_classes`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub container_classes: Vec<(Symbol, String)>,
+    /// Whether some module has a state of its own, because code asks for it while
+    /// it runs or because evaluating it waits ([`smelt_hir::Module::on_demand`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_module_states: bool,
     /// The names of the getters a record of the program can store.
     #[serde(default)]
     pub stored_getters: crate::GetterNames,
@@ -162,6 +166,10 @@ pub struct Mir {
     /// [`smelt_hir::Crate::private_functions`].
     #[serde(default)]
     pub private_functions: std::collections::BTreeSet<FuncId>,
+    /// The parameters of the methods of Python classes, from
+    /// [`smelt_hir::Crate::python_methods`].
+    #[serde(default)]
+    pub python_methods: std::collections::BTreeMap<FuncId, smelt_hir::PyMethodParameters>,
     /// How each test module's tests run, carried from
     /// [`smelt_hir::Crate::test_plans`]: its bodies are the
     /// [`HirOrigin::Body`] of the functions it names.
@@ -227,6 +235,7 @@ impl Mir {
             names,
             accessor_fields: Vec::new(),
             container_classes: Vec::new(),
+            has_module_states: false,
             stored_getters: crate::GetterNames::default(),
             declared_getters: crate::GetterNames::default(),
             keyed_record_reads: Vec::new(),
@@ -236,6 +245,7 @@ impl Mir {
             inherited_member_types: Vec::new(),
             constructible_function_items: std::collections::BTreeSet::new(),
             private_functions: std::collections::BTreeSet::new(),
+            python_methods: std::collections::BTreeMap::new(),
             test_plans: Vec::new(),
             argument_lists_settled: false,
             index: crate::index::MirIndex::default(),

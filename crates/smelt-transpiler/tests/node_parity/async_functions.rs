@@ -84,6 +84,14 @@ fn async_iteration() -> TestResult {
     verified_program("async_iteration", &[]).map(drop)
 }
 
+/// Requests made of an async generator while it runs (`it.next(); it.next()`)
+/// ran it at once and panicked; a `for await` read its values before code that
+/// comes first; `return` before the first `next` ran the body.
+#[test]
+fn async_generator_requests() -> TestResult {
+    verified_program("async_generator_requests", &[]).map(drop)
+}
+
 /// Behaviour, against Node: `c ? value : promise`, `c && promise` and
 /// `promise ?? value` settle with either arm, returned or awaited. Such a
 /// function did not compile.

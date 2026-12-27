@@ -15,6 +15,7 @@ use super::super::FunctionEmitter;
 use crate::EmitError;
 use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
+use crate::structural_views::cases;
 
 /// Where the identity of an object is read.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,15 +29,29 @@ pub(in crate::emitter) enum Identity {
     Generator,
     /// The address of the cell a handle that may be a view has its root in.
     ViewRoot,
-    /// The address of its cell.
-    Cell,
+    /// The address of the cell of a handle of this record.
+    Cell(Symbol),
     /// The object id a record has once it is erased, which is the one of the
     /// dictionary it may have been made from.
     ErasedRecord(Symbol),
-    /// The object a record stands in for, or itself.
-    StandsFor,
+    /// The object this record stands in for, or itself.
+    StandsFor(Symbol),
     /// That of the container an instance of a class that extends one holds.
     Held(Box<HeldIdentity>),
+}
+
+impl Identity {
+    /// Whether it is read from the value itself, and not from its erased form.
+    pub(in crate::emitter) const fn is_typed(&self) -> bool {
+        match self {
+            Self::ObjectId | Self::IdField | Self::Cell(_) => true,
+            Self::Generator
+            | Self::ViewRoot
+            | Self::ErasedRecord(_)
+            | Self::StandsFor(_)
+            | Self::Held(_) => false,
+        }
+    }
 }
 
 /// The container an instance of a class that extends one holds.
@@ -123,7 +138,7 @@ impl FunctionEmitter<'_> {
         }
         self.context
             .is_reference_class(class)
-            .then_some(Identity::Cell)
+            .then_some(Identity::Cell(class))
     }
 
     /// Where the identity of a value of type `ty` is read when it is compared
@@ -162,11 +177,12 @@ impl FunctionEmitter<'_> {
                 }))
             });
         }
-        if self.is_plain_handle(ty)
+        if let Some(name) = record
+            && self.is_plain_handle(ty)
             && self.is_plain_handle(other)
             && (self.may_stand_in(ty) || self.may_stand_in(other))
         {
-            return Some(Identity::StandsFor);
+            return Some(Identity::StandsFor(name));
         }
         self.identity(ty)
     }
@@ -206,9 +222,9 @@ impl FunctionEmitter<'_> {
                 "(({}).smelt_identity() as usize)",
                 value.delimited()
             )),
-            Identity::Cell => RustExpr::atom(format!(
-                "(::std::rc::Rc::as_ptr(&({}).0) as *const () as usize)",
-                value.delimited()
+            Identity::Cell(record) => RustExpr::atom(format!(
+                "({})",
+                cases::address_text(self.context, *record, &format!("({})", value.delimited()))
             )),
             Identity::ErasedRecord(record) => {
                 RustExpr::atom(crate::function_identity::reference_object_id(
@@ -217,9 +233,10 @@ impl FunctionEmitter<'_> {
                     &format!("({})", value.delimited()),
                 ))
             }
-            Identity::StandsFor => {
-                RustExpr::atom(format!("smelt_record_identity(&({}).0)", value.delimited()))
-            }
+            Identity::StandsFor(record) => RustExpr::atom(format!(
+                "smelt_record_identity(&{})",
+                cases::shared_cell(self.context, *record, &format!("({})", value.delimited()))
+            )),
             Identity::Held(held) => {
                 let container =
                     self.reference_field_read_expr(value, held.instance, held.contents)?;
