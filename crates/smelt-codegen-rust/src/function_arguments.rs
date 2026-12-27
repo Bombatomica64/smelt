@@ -81,7 +81,7 @@ pub fn settle_function_arguments(mir: &mut Mir) {
             .entry(ty)
             .or_insert_with(|| replaced(types, ty, &containers))
     });
-    let operands: Vec<OperandRead> = operands
+    let settled_reads: Vec<OperandRead> = operands
         .into_iter()
         .map(|read| OperandRead {
             ty: settle_in(&mut mir.types, read.ty, (&owners, &held), &mut memo),
@@ -89,7 +89,7 @@ pub fn settle_function_arguments(mir: &mut Mir) {
         })
         .collect();
     mir.types.retire(&memo);
-    settle_operand_reads(mir, operands, &containers);
+    settle_operand_reads(mir, settled_reads, &containers);
 }
 
 /// The instances of the records in `owners` with an argument in `held`: the
@@ -297,12 +297,12 @@ fn settle_operand_reads(
             ..read
         };
         if is_erased_value(&mir.types, stored) {
-            let moved = OperandRead {
+            let whole = OperandRead {
                 ty: replaced(&mut mir.types, moved.ty, containers),
                 ..moved
             };
-            if let Some(MirBodyMut { locals, blocks, .. }) = body_mut(mir, moved.owner)
-                && read_member_first(locals, blocks, &moved)
+            if let Some(MirBodyMut { locals, blocks, .. }) = body_mut(mir, whole.owner)
+                && read_member_first(locals, blocks, &whole)
             {
                 before = before.saturating_add(1);
             }
