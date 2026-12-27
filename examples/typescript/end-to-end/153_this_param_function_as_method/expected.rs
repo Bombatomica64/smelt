@@ -1927,6 +1927,7 @@ fn smelt_lookup_callable_object<F: ?Sized>(function: &::std::rc::Rc<F>) -> Optio
     smelt_read_callable(function, |meta| meta.callable_object.clone())
 }
 
+
 /// Whether two callables denote the same JavaScript function value.
 fn smelt_same_function_identity<L: ?Sized, R: ?Sized>(left: &::std::rc::Rc<L>, right: &::std::rc::Rc<R>) -> bool { let left_key = smelt_callable_object_key(left); let right_key = smelt_callable_object_key(right); left_key == right_key || smelt_function_identity_of(left_key) == smelt_function_identity_of(right_key) }
 
@@ -3646,13 +3647,13 @@ fn smelt_class_builder(tag: &str) -> Option<SmeltUnknown> { SMELT_CLASS_BUILDERS
 const SMELT_CLASS_PROTO_KEY: &str = "__smelt_method:__smelt_class_proto";
 
 /// The program class tagged `tag`, as its base's tag (`""` for a root
-/// class); `None` when no class, or more than one, carries the tag.
+/// class); `None` when no class carries the tag.
 fn smelt_program_class(tag: &str) -> Option<&'static str> { SMELT_PROGRAM_CLASSES.iter().find(|(name, _, _)| *name == tag).map(|(_, base, _)| *base) }
 
 /// The methods the prototype of the program class tagged `tag` carries.
 type SmeltPrototypeMethods = fn() -> Vec<(String, SmeltUnknown)>;
 
-/// Every uniquely tagged program class: its tag, its base's tag (`""` for a
+/// Every program class: its tag, its base's tag (`""` for a
 /// root) and the generated builder of its prototype's methods, if it has any.
 const SMELT_PROGRAM_CLASSES: &[(&str, &str, Option<SmeltPrototypeMethods>)] = &[
         ("TableRouter", "", None),
@@ -4381,7 +4382,7 @@ fn smelt_function_method(receiver: SmeltUnknown, method: &str) -> SmeltUnknown {
             SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
                 let receiver_method = smelt_is_receiver_method(&function);
                 let this_arg = args.first().map_or(SmeltUnknown::Undefined, Clone::clone);
-                let forwarded: Vec<SmeltUnknown> = if method == "apply" { let mut forwarded = if receiver_method { ::std::vec![this_arg.clone()] } else { Vec::new() }; if let Some(SmeltUnknown::Array(values)) = args.get(1) { forwarded.extend(values.clone().into_vec()); } forwarded } else if receiver_method { args.into_iter().collect() } else { args.into_iter().skip(1).collect() };
+                let forwarded: Vec<SmeltUnknown> = if method == "apply" { let mut forwarded = if receiver_method { ::std::vec![this_arg.clone()] } else { Vec::new() }; match args.get(1) { Some(SmeltUnknown::Array(values)) => forwarded.extend(values.clone().into_vec()), Some(values @ SmeltUnknown::Object(_)) => forwarded.extend(smelt_array_from(values.clone()).into_vec()), _ => {} } forwarded } else if receiver_method { args.into_iter().collect() } else { args.into_iter().skip(1).collect() };
                 let _smelt_this_guard = smelt_push_this(this_arg);
                 function(forwarded)
             }))
@@ -5158,7 +5159,7 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     if field == "name" && !map.contains_key("name") { if let Some(SmeltUnknown::String(class_name)) = map.get("__smelt_error") { return SmeltUnknown::String(class_name); } }
     if field == "constructor" && !map.contains_key("constructor") { if let Some(SmeltUnknown::String(class_name)) = map.get("__smelt_class") { smelt_note_class_builder(map, &class_name); return smelt_class_value_of(&class_name.to_string_lossy()); } }
     if field == "constructor" && !map.contains_key("constructor") && let Some(tag) = smelt_class_prototype_tag(map) { return smelt_class_value_of(&tag.to_string_lossy()); }
-    if field == "prototype" && !map.contains_key("prototype") && map.contains_key("__smelt_class_value") && let Some(SmeltUnknown::String(tag)) = map.get("name") { return smelt_class_prototype(&tag.to_string_lossy()); }
+    if field == "prototype" && !map.contains_key("prototype") && let Some(SmeltUnknown::String(covered)) = map.get("__smelt_class_value") { return smelt_class_prototype(covered.to_string_lossy().split(',').next().unwrap_or_default()); }
     if let Some(element) = smelt_host_buffer_element(map, field) { return element; }
     if field == "constructor" && !map.contains_key("constructor") { if let Some(class) = smelt_marker_constructor_class(map) { return smelt_builtin_namespace(class); } }
     if map.contains_key("__smelt_global_object") && !map.contains_key(field) && smelt_builtin_construct_kind(field).is_some() { return smelt_builtin_namespace(field); }
@@ -7843,7 +7844,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_43 = _smelt_tmp_42.len() as f64;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_43))); };
     let _ = { smelt_console_log(format_args!("{}", s.0.borrow().name.clone())); };
-    _smelt_tmp_46 = __smelt_fn_typed_1_0();
+    _smelt_tmp_46 = __smelt_fn_typed_2_0();
     _smelt_tmp_47 = SmeltRecord24754b52e541c7b2 { prefix: JsString::from("hi ") };
     _smelt_tmp_48 = { let smelt_bound_callee = _smelt_tmp_46.clone();                          let smelt_bound_receiver = _smelt_tmp_47;                          let smelt_bound: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_bound_arg_0| {                          let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_bound_receiver.clone(); ::std::rc::Rc::new(move || { let smelt_object_value = smelt_bound_receiver.clone(); let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("prefix".to_owned(), SmeltUnknown::String(smelt_object_value.prefix.into()))); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) }) });                          (smelt_bound_callee)(smelt_bound_arg_0) }); smelt_bound };
     __smelt_bind_callee = _smelt_tmp_48.clone();
@@ -7857,7 +7858,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     bound = _smelt_tmp_49.clone();
     _smelt_tmp_50 = (bound)(JsString::from("bob"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_50)); };
-    _smelt_tmp_52 = __smelt_fn_typed_1_0();
+    _smelt_tmp_52 = __smelt_fn_typed_2_0();
     _smelt_tmp_53 = SmeltRecord24754b52e541c7b2 { prefix: JsString::from("yo ") };
     _smelt_tmp_54 = { let smelt_bound_callee = _smelt_tmp_52.clone();                          let smelt_bound_receiver = _smelt_tmp_53;                          let smelt_bound: ::std::rc::Rc<dyn Fn(JsString) -> JsString> = ::std::rc::Rc::new(move |smelt_bound_arg_0| {                          let _smelt_this_guard = smelt_push_this_lazy({ let smelt_bound_receiver = smelt_bound_receiver.clone(); ::std::rc::Rc::new(move || { let smelt_object_value = smelt_bound_receiver.clone(); let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("prefix".to_owned(), SmeltUnknown::String(smelt_object_value.prefix.into()))); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) }) });                          (smelt_bound_callee)(smelt_bound_arg_0) }); smelt_bound };
     __smelt_bind_callee_1 = _smelt_tmp_54.clone();
@@ -7893,7 +7894,7 @@ impl TableRouter {
     this.0.borrow_mut().name = JsString::from("TableRouter");
     let _smelt_tmp_1: SmeltRecord<JsString, SmeltList<JsString>> = SmeltRecord::from([]);
     this.0.borrow_mut().table = _smelt_tmp_1;
-    let _smelt_tmp_2 = __smelt_fn_typed_0_0();
+    let _smelt_tmp_2 = __smelt_fn_typed_1_0();
     this.0.borrow_mut().match_ = _smelt_tmp_2.clone();
     return this;
     }
@@ -8075,32 +8076,32 @@ impl App {
     }
 }
 
-fn __smelt_fn_identity_0() -> SmeltFunctionIdentity {
+fn __smelt_fn_identity_1() -> SmeltFunctionIdentity {
     thread_local! { static SMELT_FN_IDENTITY: SmeltFunctionIdentity = SmeltFunctionIdentity::constructor().named("match"); }
     SMELT_FN_IDENTITY.with(Clone::clone)
 }
 
-fn __smelt_fn_identity_1() -> SmeltFunctionIdentity {
+fn __smelt_fn_identity_2() -> SmeltFunctionIdentity {
     thread_local! { static SMELT_FN_IDENTITY: SmeltFunctionIdentity = SmeltFunctionIdentity::constructor().named("greet"); }
     SMELT_FN_IDENTITY.with(Clone::clone)
 }
 
-type SmeltFnTyped0_0 = ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>>;
-fn __smelt_fn_typed_0_0() -> SmeltFnTyped0_0 {
-    thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped0_0> = ::std::cell::OnceCell::new(); }
-    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped0_0 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString| {
-    let _smelt_tmp_2: SmeltList<JsString> = match_(closure_arg_0, closure_arg_1);
-    _smelt_tmp_2
-    }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_0()); smelt_function }).clone())
-}
-
-type SmeltFnTyped1_0 = ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
+type SmeltFnTyped1_0 = ::std::rc::Rc<dyn Fn(JsString, JsString) -> SmeltList<JsString>>;
 fn __smelt_fn_typed_1_0() -> SmeltFnTyped1_0 {
     thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped1_0> = ::std::cell::OnceCell::new(); }
-    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped1_0 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
+    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped1_0 = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: JsString| {
+    let _smelt_tmp_2: SmeltList<JsString> = match_(closure_arg_0, closure_arg_1);
+    _smelt_tmp_2
+    }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_1()); smelt_function }).clone())
+}
+
+type SmeltFnTyped2_0 = ::std::rc::Rc<dyn Fn(JsString) -> JsString>;
+fn __smelt_fn_typed_2_0() -> SmeltFnTyped2_0 {
+    thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped2_0> = ::std::cell::OnceCell::new(); }
+    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped2_0 = ::std::rc::Rc::new(|closure_arg_0: JsString| {
     let _smelt_tmp_1: JsString = greet(closure_arg_0);
     _smelt_tmp_1
-    }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_1()); smelt_function }).clone())
+    }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_2()); smelt_function }).clone())
 }
 
 // ==== source_main.rs

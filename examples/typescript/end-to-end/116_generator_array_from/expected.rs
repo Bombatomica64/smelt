@@ -1692,6 +1692,7 @@ fn smelt_lookup_callable_object<F: ?Sized>(function: &::std::rc::Rc<F>) -> Optio
     smelt_read_callable(function, |meta| meta.callable_object.clone())
 }
 
+
 /// Whether two callables denote the same JavaScript function value.
 fn smelt_same_function_identity<L: ?Sized, R: ?Sized>(left: &::std::rc::Rc<L>, right: &::std::rc::Rc<R>) -> bool { let left_key = smelt_callable_object_key(left); let right_key = smelt_callable_object_key(right); left_key == right_key || smelt_function_identity_of(left_key) == smelt_function_identity_of(right_key) }
 
@@ -2782,13 +2783,13 @@ fn smelt_class_builder(tag: &str) -> Option<SmeltUnknown> { SMELT_CLASS_BUILDERS
 const SMELT_CLASS_PROTO_KEY: &str = "__smelt_method:__smelt_class_proto";
 
 /// The program class tagged `tag`, as its base's tag (`""` for a root
-/// class); `None` when no class, or more than one, carries the tag.
+/// class); `None` when no class carries the tag.
 fn smelt_program_class(tag: &str) -> Option<&'static str> { SMELT_PROGRAM_CLASSES.iter().find(|(name, _, _)| *name == tag).map(|(_, base, _)| *base) }
 
 /// The methods the prototype of the program class tagged `tag` carries.
 type SmeltPrototypeMethods = fn() -> Vec<(String, SmeltUnknown)>;
 
-/// Every uniquely tagged program class: its tag, its base's tag (`""` for a
+/// Every program class: its tag, its base's tag (`""` for a
 /// root) and the generated builder of its prototype's methods, if it has any.
 const SMELT_PROGRAM_CLASSES: &[(&str, &str, Option<SmeltPrototypeMethods>)] = &[
 ];
@@ -3543,16 +3544,49 @@ fn smelt_erased_step<Y, R>(step: &SmeltUnknown, yielded: impl Fn(SmeltUnknown) -
     let field = |name: &str| match step { SmeltUnknown::Object(step) => step.get(name).unwrap_or(SmeltUnknown::Undefined), _ => SmeltUnknown::Undefined };
     if matches!(field("done"), SmeltUnknown::Bool(true)) { SmeltGeneratorResult::Complete(returned(field("value"))) } else { SmeltGeneratorResult::Yielded(yielded(field("value"))) }
 }
+type SmeltGeneratorStep<Y, R> = ::std::pin::Pin<Box<dyn ::std::future::Future<Output = Result<SmeltGeneratorResult<Y, R>, Box<dyn ::std::error::Error>>>>>;
+#[derive(Clone, Copy, PartialEq)]
+enum SmeltBodyState { Unstarted, Started, Finished }
 pub struct SmeltAsyncGenerator<Y, R, N> {
     resume: ::std::rc::Rc<dyn Fn(SmeltGeneratorCommand<N, R>) -> SmeltFuture<SmeltGeneratorResult<Y, R>>>,
-    completed: ::std::rc::Rc<::std::cell::RefCell<Option<R>>>,
+    completed: Option<::std::rc::Rc<::std::cell::RefCell<Option<R>>>>,
 }
 impl<Y, R, N> Clone for SmeltAsyncGenerator<Y, R, N> { fn clone(&self) -> Self { Self { resume: self.resume.clone(), completed: self.completed.clone() } } }
 impl<Y, R, N> ::std::fmt::Debug for SmeltAsyncGenerator<Y, R, N> { fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result { formatter.write_str("SmeltAsyncGenerator") } }
 impl<Y: Clone + 'static, R: Clone + Default + 'static, N> Default for SmeltAsyncGenerator<Y, R, N> { fn default() -> Self { Self::new(|_| SmeltFuture::resolved(SmeltGeneratorResult::Complete(R::default()))) } }
 impl<Y: Clone + 'static, R: Clone + 'static, N> SmeltAsyncGenerator<Y, R, N> {
-    fn new(resume: impl Fn(SmeltGeneratorCommand<N, R>) -> SmeltFuture<SmeltGeneratorResult<Y, R>> + 'static) -> Self { Self { resume: ::std::rc::Rc::new(resume), completed: ::std::rc::Rc::new(::std::cell::RefCell::new(None)) } }
-    fn resume(&self, command: SmeltGeneratorCommand<N, R>) -> SmeltFuture<SmeltGeneratorResult<Y, R>> { if let Some(value) = self.completed.borrow().clone() { return SmeltFuture::from_future(Box::pin(async move { Ok(SmeltGeneratorResult::Complete(value)) })); } let future = (self.resume)(command); let completed = self.completed.clone(); SmeltFuture::from_future(Box::pin(async move { let result = future.await?; if let SmeltGeneratorResult::Complete(value) = &result { *completed.borrow_mut() = Some(value.clone()); } Ok(result) })) }
+    fn new(resume: impl Fn(SmeltGeneratorCommand<N, R>) -> SmeltFuture<SmeltGeneratorResult<Y, R>> + 'static) -> Self { Self { resume: ::std::rc::Rc::new(resume), completed: Some(::std::rc::Rc::new(::std::cell::RefCell::new(None))) } }
+    fn resume(&self, command: SmeltGeneratorCommand<N, R>) -> SmeltFuture<SmeltGeneratorResult<Y, R>> { let Some(completed) = self.completed.clone() else { return (self.resume)(command) }; if let Some(value) = completed.borrow().clone() { return SmeltFuture::from_future(Box::pin(async move { Ok(SmeltGeneratorResult::Complete(value)) })); } let future = (self.resume)(command); SmeltFuture::from_future(Box::pin(async move { let result = future.await?; if let SmeltGeneratorResult::Complete(value) = &result { *completed.borrow_mut() = Some(value.clone()); } Ok(result) })) }
+    fn started(step: impl Fn(SmeltGeneratorCommand<N, R>) -> SmeltGeneratorStep<Y, R> + 'static) -> Self where R: Default, N: 'static {
+        let step = ::std::rc::Rc::new(step);
+        let requests = ::std::rc::Rc::new(::std::cell::RefCell::new(::std::collections::VecDeque::new()));
+        let state = ::std::rc::Rc::new(::std::cell::Cell::new(SmeltBodyState::Unstarted));
+        let running = ::std::rc::Rc::new(::std::cell::Cell::new(false));
+        let resume = move |command| {
+            let (promise, settle) = SmeltFuture::with_resolvers();
+            requests.borrow_mut().push_back((command, settle));
+            if running.replace(true) { return promise; }
+            let (step, requests, state, running) = (step.clone(), requests.clone(), state.clone(), running.clone());
+            smelt_spawn_now(Box::pin(async move {
+                loop {
+                    let next = requests.borrow_mut().pop_front();
+                    let Some((command, settle)) = next else { break };
+                    if state.get() == SmeltBodyState::Unstarted { state.set(if matches!(command, SmeltGeneratorCommand::Next(_)) { SmeltBodyState::Started } else { SmeltBodyState::Finished }); }
+                    if matches!(command, SmeltGeneratorCommand::Return(_)) { let _ = SmeltFuture::resolved(()).smelt_await().await; }
+                    let settled = if state.get() == SmeltBodyState::Finished {
+                        match command { SmeltGeneratorCommand::Next(_) => Ok(SmeltGeneratorResult::Complete(R::default())), SmeltGeneratorCommand::Return(value) => Ok(SmeltGeneratorResult::Complete(value.unwrap_or_default())), SmeltGeneratorCommand::Throw(error) => Err(error) }
+                    } else {
+                        smelt_promise_body(step(command)).await
+                    };
+                    if !matches!(settled, Ok(SmeltGeneratorResult::Yielded(_))) { state.set(SmeltBodyState::Finished); }
+                    settle.smelt_settle_result(settled);
+                }
+                running.set(false);
+            }));
+            promise
+        };
+        Self { resume: ::std::rc::Rc::new(resume), completed: None }
+    }
     #[allow(dead_code)]
     fn from_erased(iterator: SmeltUnknown, sent: impl Fn(N) -> SmeltUnknown + 'static, returned_in: impl Fn(R) -> SmeltUnknown + 'static, yielded: impl Fn(SmeltUnknown) -> Y + 'static, returned: impl Fn(SmeltUnknown) -> R + 'static) -> Self where R: Default {
         let (yielded, returned) = (::std::rc::Rc::new(yielded), ::std::rc::Rc::new(returned));
@@ -3717,7 +3751,7 @@ fn smelt_function_method(receiver: SmeltUnknown, method: &str) -> SmeltUnknown {
             SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
                 let receiver_method = smelt_is_receiver_method(&function);
                 let this_arg = args.first().map_or(SmeltUnknown::Undefined, Clone::clone);
-                let forwarded: Vec<SmeltUnknown> = if method == "apply" { let mut forwarded = if receiver_method { ::std::vec![this_arg.clone()] } else { Vec::new() }; if let Some(SmeltUnknown::Array(values)) = args.get(1) { forwarded.extend(values.clone().into_vec()); } forwarded } else if receiver_method { args.into_iter().collect() } else { args.into_iter().skip(1).collect() };
+                let forwarded: Vec<SmeltUnknown> = if method == "apply" { let mut forwarded = if receiver_method { ::std::vec![this_arg.clone()] } else { Vec::new() }; match args.get(1) { Some(SmeltUnknown::Array(values)) => forwarded.extend(values.clone().into_vec()), Some(values @ SmeltUnknown::Object(_)) => forwarded.extend(smelt_array_from(values.clone()).into_vec()), _ => {} } forwarded } else if receiver_method { args.into_iter().collect() } else { args.into_iter().skip(1).collect() };
                 let _ = this_arg;
                 function(forwarded)
             }))
@@ -4125,7 +4159,7 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     if field == "name" && !map.contains_key("name") { if let Some(SmeltUnknown::String(class_name)) = map.get("__smelt_error") { return SmeltUnknown::String(class_name); } }
     if field == "constructor" && !map.contains_key("constructor") { if let Some(SmeltUnknown::String(class_name)) = map.get("__smelt_class") { smelt_note_class_builder(map, &class_name); return smelt_class_value_of(&class_name.to_string_lossy()); } }
     if field == "constructor" && !map.contains_key("constructor") && let Some(tag) = smelt_class_prototype_tag(map) { return smelt_class_value_of(&tag.to_string_lossy()); }
-    if field == "prototype" && !map.contains_key("prototype") && map.contains_key("__smelt_class_value") && let Some(SmeltUnknown::String(tag)) = map.get("name") { return smelt_class_prototype(&tag.to_string_lossy()); }
+    if field == "prototype" && !map.contains_key("prototype") && let Some(SmeltUnknown::String(covered)) = map.get("__smelt_class_value") { return smelt_class_prototype(covered.to_string_lossy().split(',').next().unwrap_or_default()); }
     if let Some(element) = smelt_host_buffer_element(map, field) { return element; }
     if field == "constructor" && !map.contains_key("constructor") { if let Some(class) = smelt_marker_constructor_class(map) { return smelt_builtin_namespace(class); } }
     if map.contains_key("__smelt_global_object") && !map.contains_key(field) && smelt_builtin_construct_kind(field).is_some() { return smelt_builtin_namespace(field); }

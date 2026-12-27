@@ -116,20 +116,29 @@ fn build_fixture(name: &str, modules: &[&str]) -> TestResult<(FixtureFiles, Temp
     for (file, text) in &files {
         fs::write(root.join("src").join(file), text)?;
     }
+    // No import names a file of ambient declarations.
+    let ambient = modules
+        .iter()
+        .filter(|module| module.ends_with(".d.ts"))
+        .map(|module| format!(", \"src/{module}\""))
+        .collect::<Vec<_>>()
+        .concat();
     fs::write(
         root.join("Smelt.toml"),
-        r#"[project]
+        format!(
+            r#"[project]
 name = "node-parity"
 version = "0.1.0"
 
 [sources]
-entries = ["src/main.ts"]
+entries = ["src/main.ts"{ambient}]
 
 [output]
 target = "./dist"
 crate-name = "node_parity"
 build = false
-"#,
+"#
+        ),
     )?;
     smelt_in(root, &["build"])?;
     Ok((files, project))
@@ -3017,6 +3026,14 @@ fn never_exhaustiveness() -> TestResult {
 #[test]
 fn optional_tuple_elements() -> TestResult {
     verify_node_parity("optional_tuple_elements")
+}
+
+/// A position of a tuple that takes any value (`[key?: unknown | string]`) may
+/// be missing: `args[0]` of a call without arguments is `undefined`. Where the
+/// tuple is a list because its length is read, the read threw a `TypeError`.
+#[test]
+fn missing_erased_tuple_elements() -> TestResult {
+    verify_node_parity("missing_erased_tuple_elements")
 }
 
 /// `Promise.any` fulfils with the first entry that fulfils and rejects with

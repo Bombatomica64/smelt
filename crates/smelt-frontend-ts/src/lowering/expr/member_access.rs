@@ -994,6 +994,13 @@ impl ModuleBuilder<'_> {
         }
         if self.element_count_member(access_receiver_ty, member.property.name.as_str()) {
             let ty = self.ctx.krate.types.intern(Type::Float);
+            if let Some(&ExprKind::Local(local)) = body.expr_at(receiver).map(|expr| &expr.kind)
+                && self.scope.is_supplied_tuple(local)
+                && let Some(Type::Tuple(elements)) = self.ctx.krate.types.get(access_receiver_ty)
+            {
+                let count = elements.len();
+                return self.usize_float_literal(count, span, body);
+            }
             let operand = if optional_access {
                 body.push_expr(Expr {
                     kind: ExprKind::TypeAssert { value: receiver },

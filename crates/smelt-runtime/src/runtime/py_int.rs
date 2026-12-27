@@ -955,6 +955,12 @@ impl SmeltPropertyKey for SmeltPyInt {
     fn smelt_key_fingerprint(&self) -> u32 {
         smelt_field_fingerprint(&self.key_bytes())
     }
+    // @smelt:if py_wide
+    #[inline]
+    fn smelt_py_key(&self) -> Option<SmeltPyValue> {
+        Some(self.clone().into_py_value())
+    }
+    // @smelt:end
     #[inline]
     fn smelt_is_internal_key(&self) -> bool {
         false

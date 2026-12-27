@@ -1,0 +1,15 @@
+made
+3
+made
+5
+made
+6
+made
+5
+at the call later() takes from 1 to 2 positional arguments but 3 were given
+at the call main.<locals>.inner() takes from 1 to 2 positional arguments but 3 were given
+made
+[0, 1, 2]
+made
+[0, 2, 4]
+at the call steps() takes from 1 to 2 positional arguments but 3 were given

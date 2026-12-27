@@ -1,0 +1,30 @@
+true false false false
+a1 1
+false true false false
+bn n
+true false true false
+a2 2
+false true false true
+br r
+false false false false
+Order { id: 1 } Order { name: 'n' } Rush { id: 2, fast: true } Rush { name: 'r', extra: 1 }
+Order { name: 'p' } [ Order { name: 'p' } ] { plain: Order { name: 'p' } } <Order p> {"name":"p"}
+Order Rush Order Order Rush
+false true
+true false
+false true true
+Order Order Rush
+2 B A
+true false bagain
+true false false false
+1 a 1
+Bad Bad: a 1 Bad
+false true false false
+w b w
+Bad Bad: b w Bad
+false false false true
+Error Error: p Plain
+true,false false,true
+false true Private { size: 2 } Private { text: 'q' }
+true,false,false false,true,false
+Item,Item,Item Item { id: 3 }

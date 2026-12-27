@@ -497,6 +497,20 @@ impl FunctionEmitter<'_> {
         ))
     }
 
+    /// The conversion decided for the two types `decided`, written for the two
+    /// types `ends`, for the unit tests: only a contradiction makes them differ.
+    #[cfg(test)]
+    pub(crate) fn decision_written_for(
+        &self,
+        decided: (TypeId, TypeId),
+        ends: (TypeId, TypeId),
+    ) -> Result<String, EmitError> {
+        let scope = self.render_scope();
+        let conversion = self.convert(decided.0, decided.1, &scope)?;
+        self.write_conversion(conversion, &RustExpr::path("smelt_given"), ends, &scope)
+            .map(RustExpr::into_string)
+    }
+
     /// The conversion between a Python `int` and a machine number.
     fn py_int_step(&self, source: TypeId, target: TypeId) -> Option<PyIntStep> {
         let types = &self.mir.types;

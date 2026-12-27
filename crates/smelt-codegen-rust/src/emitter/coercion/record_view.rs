@@ -126,6 +126,26 @@ impl FunctionEmitter<'_> {
         Ok(view)
     }
 
+    /// What [`Self::dict_view`] converts: every entry that is read or written, to
+    /// and from the type the record stores.
+    pub(in crate::emitter) fn dict_view_moves(
+        &self,
+        source: TypeId,
+        target: TypeId,
+    ) -> Option<Vec<(TypeId, TypeId)>> {
+        let (held, seen) = self.record_view_values(source, target)?;
+        let storage = self.record_storage(held, seen);
+        Some(
+            [held, seen]
+                .into_iter()
+                .filter(|end| *end != storage)
+                .flat_map(|end| [(end, storage), (storage, end)])
+                .map(|(from, to)| self.entry_read(from, to))
+                .map(|read| (read.from, read.to))
+                .collect(),
+        )
+    }
+
     /// The value type of the storage of a record read at `held` and at `seen`:
     /// the one all types of the record share, or the wider of the two where they
     /// name a type parameter and share none.

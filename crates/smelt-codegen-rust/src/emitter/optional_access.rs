@@ -713,7 +713,7 @@ impl FunctionEmitter<'_> {
                         absent.delimited()
                     )));
                 }
-                if self.has_dynamic_shape(fallback_ty) {
+                if self.has_dynamic_shape(fallback_ty) && !self.is_lifted_type_param(fallback_ty) {
                     let optional_text = self.present_optional_expr(optional, *inner)?;
                     let fallback_text = self.value_at_type(fallback, fallback_ty)?;
                     let mapped_value = self.rendered_at_type(
@@ -883,13 +883,18 @@ impl FunctionEmitter<'_> {
         Ok(text.postfix(".filter(|smelt_value| !smelt_value.smelt_is_nullish())"))
     }
 
-    /// Whether a value of `ty` is stored erased, as `unknown` or as a type
-    /// parameter this scope does not declare.
+    /// Whether a value of `ty` is stored erased: as `unknown`, as a type
+    /// parameter this scope does not declare, or as a type with no Rust type of
+    /// its own (`NonNullable<T>`).
     fn holds_erased(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(Type::Unknown) => true,
             Some(Type::TypeParam { .. }) => !self.is_lifted_type_param(ty),
-            _ => false,
+            _ => {
+                let names = self.current_function_type_params();
+                self.erased_at(ty, &TypeSubstitution::lexical(&names))
+                    .is_ok_and(|erased| erased.is_some())
+            }
         }
     }
 

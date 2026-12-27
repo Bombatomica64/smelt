@@ -1,0 +1,8 @@
+['none', 'square 2', 'tilted 3', 'round']
+[False, True, True, False] False
+['rest', 'square or int', 'square or int', 'rest'] square or int rest
+True False True
+40 0 5 square 9 no no
+False True False True [False, True]
+False
+True

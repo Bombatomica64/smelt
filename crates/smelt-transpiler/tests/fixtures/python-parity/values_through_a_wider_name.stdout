@@ -1,0 +1,32 @@
+[1, 2, 's'] 3 False False
+[1, 2, 's']
+each 1
+each 2
+each s
+1
+2
+refused
+2 refused refused
+2 3 refused refused
+[7, 2, 's', 3]
+[7, 2, 5, 3] 17 17 17
+[7, None, 5, 3]
+[7, 2, 5, 3] 17
+[7, 2, 5, 3, 'a', 2.5] 6
+['head', 7, 2, 5, 3, 'a', 2.5, [1], (2, 'x')]
+False True True
+True True
+{'a': 1, 'b': 'text'} 2 1 True False
+a
+b
+a 1
+{'a': 1, 'b': 'text', 5: 6}
+{'a': 10, 'b': 'text', 5: 6, 'c': 3}
+refused
+missing 'zz'
+{'a': 10, 'b': 2, 5: 6, 'c': 3}
+{'a': 10, 'b': 2, 'c': 3} 15 ['a', 'b', 'c']
+{'a': 10, 'b': 2, 'c': 3, 'q': None, 'r': [1]} ['a', 'b', 'c', 'q', 'r']
+3 True False False ['1', '2', 'x']
+3 True False
+[2, 3] 5

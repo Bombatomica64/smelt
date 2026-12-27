@@ -9,6 +9,8 @@ mod literals;
 /// Structural child-expression remapping over `ExprKind`.
 mod map;
 mod ops;
+/// The checks of a Python call bound at run time.
+mod py_call_binding;
 mod py_collection_ops;
 mod types;
 
@@ -34,5 +36,6 @@ pub use ops::{
     StringSliceKind, StringTrimSide, TextCodeKind, TextDecoderOp, TextEncoderOp, UnboundRead,
     UriTranscodeOp, UrlField, UrlOp, UrlSearchParamsOp, regex_replace_args_text,
 };
+pub use py_call_binding::{PyCallShape, PyCallStep};
 pub use py_collection_ops::{PyCollectionCtor, PyCollectionMethod};
 pub use types::{BinOp, UnaryOp, bin_op_text};

@@ -203,6 +203,7 @@ fn smelt_test_snapshot_text(value: &SmeltUnknown, indent: usize) -> String {
             keys.sort();
             let items: Vec<String> = keys.iter().map(|key| format!("{inner}\"{key}\": {},\n", smelt_test_snapshot_text(&object.get(key.as_str()).unwrap_or(SmeltUnknown::Undefined), indent + 1))).collect();
             let prefix = match object.get("__smelt_class") { Some(SmeltUnknown::String(name)) => format!("{} ", name.to_string_lossy()), _ => String::new() };
+            /*@if shared_class_names*/let prefix = if prefix.is_empty() { prefix } else { format!("{} ", smelt_class_display_name(prefix.trim_end())) };/*@end*/
             if items.is_empty() { format!("{prefix}{{}}") } else { format!("{prefix}{{\n{}{outer}}}", items.concat()) }
         }
         SmeltUnknown::Function(_) | SmeltUnknown::Object(_) => "[Function anonymous]".to_owned(),

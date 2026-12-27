@@ -766,8 +766,8 @@ impl FunctionEmitter<'_> {
     /// Answer `value instanceof C` for an ERASED operand and a source class `C`.
     ///
     /// A class instance that crosses an erasure seam keeps its provenance in
-    /// the hidden `__smelt_class` marker (stamped with the class's source name
-    /// by the struct erasure), so the check is a runtime probe of that marker
+    /// the hidden `__smelt_class` marker (stamped with the class's tag by
+    /// the struct erasure), so the check is a runtime probe of that marker
     /// against every generated class that is `C` or extends it. Folding it to
     /// `false` instead silently deleted the branch: a caught
     /// `class UnsupportedPathError extends Error {}` value — a `catch` binding is
@@ -801,7 +801,7 @@ impl FunctionEmitter<'_> {
         let mut names = Vec::new();
         for item in &self.mir.classes {
             if self.class_extends_or_equals(item.name, class) {
-                let name = format!("{:?}", self.symbol_source_name(item.name)?);
+                let name = crate::class_identity::identity_literal(self.mir, item.name);
                 if !names.contains(&name) {
                     names.push(name);
                 }

@@ -163,10 +163,11 @@ fn smelt_asymmetric_constructor_name(value: &SmeltUnknown) -> Option<String> { m
 
 /// `expect.any(Ctor)`: whether a value is of the constructor's runtime kind.
 //~
-//~ The primitive wrappers name a tag; every other constructor is matched by
+//~ A class of the program is itself: its instances are what `instanceof`
+//~ accepts. The primitive wrappers name a tag; every other constructor is matched by
 //~ the value's own class identity, through the same view
 //~ `Object.prototype.toString` reports.
-fn smelt_asymmetric_any(actual: &SmeltUnknown, constructor: Option<&SmeltUnknown>) -> bool { let Some(name) = constructor.and_then(smelt_asymmetric_constructor_name) else { return false; }; match name.as_str() { "Number" => matches!(actual, SmeltUnknown::Number(_)), "String" => matches!(actual, SmeltUnknown::String(_)), "Boolean" => matches!(actual, SmeltUnknown::Bool(_)), "Symbol" => matches!(actual, SmeltUnknown::Symbol(_)), "Function" => matches!(actual, SmeltUnknown::Function(_)), "Array" => matches!(actual, SmeltUnknown::Array(_)), "Object" => matches!(actual, SmeltUnknown::Object(_) | SmeltUnknown::Array(_)), "Promise" => matches!(actual, SmeltUnknown::Promise(_)), other => smelt_object_to_string_tag(actual) == format!("[object {other}]") || matches!(actual, SmeltUnknown::Object(map) if matches!(map.get("__smelt_class"), Some(SmeltUnknown::String(class)) if class.eq_str(other)) || matches!(map.get("__smelt_error"), Some(SmeltUnknown::String(class)) if class.eq_str(other))) } }
+fn smelt_asymmetric_any(actual: &SmeltUnknown, constructor: Option<&SmeltUnknown>) -> bool { /*@if class_value*/if let Some(class @ SmeltUnknown::Object(map)) = constructor && map.contains_key("__smelt_class_value") { return smelt_instance_of_value(actual, class); }/*@end*/ let Some(name) = constructor.and_then(smelt_asymmetric_constructor_name) else { return false; }; match name.as_str() { "Number" => matches!(actual, SmeltUnknown::Number(_)), "String" => matches!(actual, SmeltUnknown::String(_)), "Boolean" => matches!(actual, SmeltUnknown::Bool(_)), "Symbol" => matches!(actual, SmeltUnknown::Symbol(_)), "Function" => matches!(actual, SmeltUnknown::Function(_)), "Array" => matches!(actual, SmeltUnknown::Array(_)), "Object" => matches!(actual, SmeltUnknown::Object(_) | SmeltUnknown::Array(_)), "Promise" => matches!(actual, SmeltUnknown::Promise(_)), other => smelt_object_to_string_tag(actual) == format!("[object {other}]") || matches!(actual, SmeltUnknown::Object(map) if matches!(map.get("__smelt_class"), Some(SmeltUnknown::String(class)) if class.eq_str(other)) || matches!(map.get("__smelt_error"), Some(SmeltUnknown::String(class)) if class.eq_str(other))) } }
 
 
 //~ `toMatchObject`: the expected value's properties are a RECURSIVE SUBSET
