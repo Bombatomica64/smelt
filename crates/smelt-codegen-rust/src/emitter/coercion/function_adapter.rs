@@ -1048,7 +1048,7 @@ impl FunctionEmitter<'_> {
     /// Erasing `class X extends Host {}` to a callable value drops the one thing
     /// `instanceof` needs: which class the callable constructs. The instances
     /// record their own class (`__smelt_class`), so the callable records the
-    /// class names whose instances belong to it — the class itself plus every
+    /// tags of the classes whose instances belong to it — the class itself plus every
     /// subclass declared in this crate, resolved here where the hierarchy is
     /// known rather than by a runtime class-graph walk.
     ///
@@ -1063,16 +1063,11 @@ impl FunctionEmitter<'_> {
         if crate::stdlib::host_override_slot_names(self.mir).is_empty() {
             return RustExpr::opaque("");
         }
-        let Ok(class_name) = self.symbol_source_name(*name) else {
-            return RustExpr::opaque("");
-        };
-        let mut classes = vec![format!("{class_name:?}")];
+        let tag = |class| crate::class_identity::identity_literal(self.mir, class);
+        let mut classes = vec![tag(*name)];
         for class in &self.mir.classes {
-            if class.name != *name
-                && self.class_extends_or_equals(class.name, *name)
-                && let Ok(subclass_name) = self.symbol_source_name(class.name)
-            {
-                classes.push(format!("{subclass_name:?}"));
+            if class.name != *name && self.class_extends_or_equals(class.name, *name) {
+                classes.push(tag(class.name));
             }
         }
         RustExpr::loose(format!(

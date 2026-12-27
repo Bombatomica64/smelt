@@ -205,11 +205,7 @@ pub(crate) fn python_exception_impl_text(
             if !seen.insert(symbol) {
                 break;
             }
-            let name = mir
-                .symbols
-                .get(symbol)
-                .ok_or_else(|| EmitError::new("a Python exception class has no name"))?;
-            names.push(format!("{name:?}"));
+            names.push(crate::class_identity::identity_literal(mir, symbol));
             current = crate::classes::find_class(mir, symbol).and_then(|found| found.base);
         }
         names.extend(builtin_chain.iter().map(|name| format!("{name:?}")));

@@ -81,7 +81,11 @@ impl ManifestSeed {
             }),
             project_sources_outside_crate: outside_crate,
             type_renames: manifest_type_renames(sources, &declared),
-            top_level_type_names: declared.into_iter().flatten().collect(),
+            top_level_type_names: declared
+                .into_iter()
+                .flat_map(|module| module.declared)
+                .map(|name| name.path)
+                .collect(),
             module_identities: manifest_module_identities(sources, module_names),
         }
     }

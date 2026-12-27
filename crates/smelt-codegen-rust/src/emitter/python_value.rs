@@ -510,7 +510,7 @@ impl FunctionEmitter<'_> {
                 PyInstanceTarget::Class(_) => "",
             };
             let (method, argument) = if let PyInstanceTarget::Class(class) = target {
-                ("is_instance", self.py_class_names_literal(&[*class])?)
+                ("is_instance", self.py_class_tags_literal(&[*class]))
             } else {
                 ("is_builtin", format!("SmeltPyBuiltin::{builtin}"))
             };
@@ -755,10 +755,7 @@ pub(crate) fn python_typed_class_impl_text(
         function,
         class.type_params.iter().map(|param| param.name).collect(),
     )?;
-    let source_name = mir
-        .symbols
-        .get(class.name)
-        .map_or(class_name, |name| name.rsplit('.').next().unwrap_or(name));
+    let source_name = crate::class_identity::class_name(mir, class.name);
     let own_type = format!("{class_name}{type_args}");
     let (mut upward, mut downward) = (String::new(), String::new());
     if context.is_polymorphic_class(class.name) {
@@ -844,7 +841,7 @@ pub(crate) fn python_typed_class_impl_text(
     };
     let mut fields = format!(
         ", classes: {}",
-        emitter.py_class_names_literal(&class_and_bases(mir, class))?
+        emitter.py_class_tags_literal(&class_and_bases(mir, class))
     );
     let typed_operators = if context.demand().has(Need::PyValueOps) {
         fields.push_str(&format!(", add: {}", class_add_text(mir, context, class)?));
@@ -861,7 +858,7 @@ pub(crate) fn python_typed_class_impl_text(
     let class_names = if context.is_polymorphic_class(class.name) {
         "SmeltPyTyped::class_names(&self.clone().into_py_value())".to_owned()
     } else {
-        emitter.py_class_names_literal(&class_and_bases(mir, class))?
+        emitter.py_class_tags_literal(&class_and_bases(mir, class))
     };
     if context.demand().has(Need::PyIntEnum) {
         let number = crate::int_enums::number_text(mir, context, class, "smelt_value").map_or_else(

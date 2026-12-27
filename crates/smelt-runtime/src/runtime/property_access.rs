@@ -373,7 +373,7 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     //~ value answers `prototype` with its prototype: `C.prototype.constructor
     //~ === C` (docs/design/class-prototypes.md).
     if field == "constructor" && !map.contains_key("constructor") && let Some(tag) = smelt_class_prototype_tag(map) { return smelt_class_value_of(&tag.to_string_lossy()); }
-    if field == "prototype" && !map.contains_key("prototype") && map.contains_key("__smelt_class_value") && let Some(SmeltUnknown::String(tag)) = map.get("name") { return smelt_class_prototype(&tag.to_string_lossy()); }
+    if field == "prototype" && !map.contains_key("prototype") && let Some(SmeltUnknown::String(covered)) = map.get("__smelt_class_value") { return smelt_class_prototype(covered.to_string_lossy().split(',').next().unwrap_or_default()); }
     //~ Byte-backed host objects (`ArrayBuffer`, `Buffer`, `DataView`, ...) hold
     //~ their storage in a `bytes` list, so an indexed read (`buffer[1]`, and the
     //~ `a[i]` walk es-toolkit's `isEqualWith` runs over a typed-array-tagged

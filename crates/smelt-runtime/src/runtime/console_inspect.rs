@@ -974,6 +974,7 @@ impl SmeltInspect for SmeltUnknown {
                 //~ own properties. Any other internal marker (a host object, a
                 //~ hidden field) or an own function keeps the opaque rendering.
                 let constructor = match object.get("__smelt_class") { Some(Self::String(tag)) => tag.to_string(), _ => String::new() };
+                /*@if shared_class_names*/let constructor = smelt_class_display_name(&constructor).to_owned();/*@end*/
                 let pairs = object.iter().filter(|(key, _)| !key.eq_str("__smelt_call") && !(!constructor.is_empty() && (key.eq_str("__smelt_class") || key.eq_str_prefix("__smelt_method:") || key.eq_str_prefix("__smelt_proto:")))).collect::<Vec<_>>();
                 /*@if class_tags*/let tag = smelt_class_tag(object);/*@end*/
                 /*@if function_names*/let constructor = match object.get("__smelt_call") { Some(Self::Function(call)) => smelt_function_text(&*call), _ => constructor };/*@end*/

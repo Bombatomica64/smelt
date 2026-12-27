@@ -688,7 +688,8 @@ impl ModuleBuilder<'_> {
                 self.statement_span(statement),
                 match &import.module_reference {
                     oxc::ast::ast::TSModuleReference::ExternalModuleReference(_) => format!(
-                        "`import {} = require(..)` is not lowered yet: use an `import` declaration",
+                        "`import {} = require(..)` after code that runs is not lowered yet: move it \
+                         before that code",
                         self.spelled(import.id.span.start, import.id.span.end, &import.id.name)
                     ),
                     _ => format!(

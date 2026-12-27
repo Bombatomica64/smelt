@@ -216,8 +216,8 @@ impl FunctionEmitter<'_> {
         let mut arms = String::new();
         for (subclass, declaring) in others {
             arms.push_str(&format!(
-                "{:?} => {:?}, ",
-                self.symbol_source_name(subclass)?,
+                "{} => {:?}, ",
+                crate::class_identity::identity_literal(self.mir, subclass),
                 self.symbol_source_name(declaring)?
             ));
         }

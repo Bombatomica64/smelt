@@ -43,6 +43,7 @@
 //!   lowers to).
 
 use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
 
@@ -53,7 +54,7 @@ use oxc::ast::ast::{
 };
 use oxc::parser::Parser;
 use oxc::span::{GetSpan, SourceType};
-use smelt_hir::{ErasureReason, Item, Type, TypeId};
+use smelt_hir::{ErasureReason, Type, TypeId};
 use smelt_ts_model::model::{
     TsDeferredKind, TsObjectType, TsProperty, TsSignature, TsSymbolRef, TsTupleElement,
     TsTupleElementKind, TsType,
@@ -63,7 +64,8 @@ use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind, TupleRead};
 use super::body_arena::BodyArena;
 use super::js_text::js_str_text;
 use super::{ModuleBuilder, SHARED_TUPLE, TypeOrigin};
-use crate::context::{ModuleKey, ObjectUse};
+use crate::context::{ModuleKey, ObjectUse, QualifiedExport};
+use crate::declared_types::{is_lib_file, same_file};
 
 pub(in crate::lowering) mod iterator_shape;
 use super::literal_record_uses::{ArgumentUse, Disqualifier, LiteralDecision, SlotFile, SlotUse};
@@ -71,12 +73,9 @@ use super::literal_record_uses::{ArgumentUse, Disqualifier, LiteralDecision, Slo
 /// Nesting depth beyond which a re-spelling gives up.
 const MAX_DEPTH: usize = 12;
 
-/// TypeScript's apparent-type root interfaces; see [`Respeller::named`].
+/// TypeScript's apparent-type root interfaces; see [`Respeller::spelled_name`].
 const APPARENT_TYPE_ROOTS: [&str; 4] =
     ["Object", "Function", "CallableFunction", "NewableFunction"];
-
-/// Virtual root the checker bridge places program files under (`smelt-ts-types`).
-const PROGRAM_ROOT: &str = "/smelt/";
 
 /// The member an access names: `receiver.name`, or `receiver[key]`.
 pub(in crate::lowering) struct MemberRead<'name> {
@@ -149,12 +148,8 @@ impl ModuleBuilder<'_> {
     /// The checker's type for the value binding at `start..end` (an
     /// unannotated, contextually typed parameter), lowered.
     ///
-    /// A class or interface declared in another crate module resolves by
-    /// DECLARATION, not by spelling: a test file's `(c) => c.text('x')`
-    /// handler never imports `Context`, yet TypeScript knows `c` is one. The
-    /// type takes the class's declared default type arguments, which is what
-    /// a bare `(c: Context) => ..` annotation lowers to. Everything else goes
-    /// through the same in-scope re-spelling as annotations.
+    /// A test file's `(c) => c.text('x')` handler never imports `Context`, yet
+    /// TypeScript knows `c` is one ([`Respeller::spelled_name`]).
     pub(in crate::lowering) fn checker_binding_type(
         &mut self,
         start: u32,
@@ -162,11 +157,6 @@ impl ModuleBuilder<'_> {
     ) -> Option<TypeId> {
         let facts = self.ts_facts?;
         let id = facts.type_id_at(&self.path, start, end)?;
-        if let Some(TsTypeKind::Named { symbol, .. }) = facts.types.get(id).map(|ty| &ty.kind)
-            && let Some(declared) = self.checker_declared_class_type(symbol)
-        {
-            return Some(declared);
-        }
         self.respell_and_lower(facts, id, start, end)
     }
 
@@ -644,14 +634,9 @@ impl ModuleBuilder<'_> {
         else {
             return None;
         };
-        let text = Respeller {
-            builder: self,
-            facts,
-            annotation: (span.start, span.end),
-            records: false,
-        }
-        .tuple(elements, *readonly, false, 0)?;
-        self.lower_respelled_annotation(&text, span.start, span.end)
+        self.lower_spelled(facts, (span.start, span.end), false, |respeller| {
+            respeller.tuple(elements, *readonly, false, 0)
+        })
     }
 
     /// `value` converted to `ty`.
@@ -1804,10 +1789,7 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let records_before = self.ctx.krate.erasures.len();
-        let lowered = match self.unnamed_interface(facts, id) {
-            Some(symbol) => self.interface_of_another_module(facts, &symbol, start, end),
-            None => self.respell_and_lower_spelling(facts, id, start, end, false),
-        };
+        let lowered = self.respell_and_lower_spelling(facts, id, start, end, false);
         if self.ctx.krate.erasures.len() != records_before {
             self.ctx.krate.erasures.truncate(records_before);
             return None;
@@ -1828,65 +1810,6 @@ impl ModuleBuilder<'_> {
             }
             _ => None,
         }
-    }
-
-    /// The class or interface checker type `id` names, when the program
-    /// declares it and this module has no name for it.
-    fn unnamed_interface(&self, facts: &TsTypeFacts, id: TsTypeId) -> Option<TsSymbolRef> {
-        let TsTypeKind::Named { symbol, .. } = &facts.types.get(id)?.kind else {
-            return None;
-        };
-        let declaration = symbol.declaration.as_ref()?;
-        (!is_lib_file(&declaration.file) && !self.type_name_visible(symbol)).then(|| symbol.clone())
-    }
-
-    /// The record type of the interface `symbol`, declared by another module
-    /// and imported here under no name: its own struct when its module has
-    /// lowered, else the struct of its properties, which a value converted to
-    /// the interface shares with (`smelt-codegen-rust/src/structural_views.rs`).
-    /// `None` when neither is known, or the properties lower to a dictionary,
-    /// which the interface is not.
-    fn interface_of_another_module(
-        &mut self,
-        facts: &TsTypeFacts,
-        symbol: &TsSymbolRef,
-        start: u32,
-        end: u32,
-    ) -> Option<TypeId> {
-        if let Some(declared) = self.checker_declared_class_type(symbol) {
-            return Some(declared);
-        }
-        let file = &symbol.declaration.as_ref()?.file;
-        let (path, properties) = self
-            .ctx
-            .exported_literals
-            .plain_interface(&symbol.name, |module| same_file(file, module))?;
-        let members = {
-            let respeller = Respeller {
-                builder: &*self,
-                facts,
-                annotation: (start, end),
-                records: true,
-            };
-            properties
-                .iter()
-                .map(|property| {
-                    let ty = facts.type_node_id_at(path, property.ty.0, property.ty.1)?;
-                    let ty = respeller.respell(ty, 1)?;
-                    let key = if is_identifier(&property.name) {
-                        property.name.clone()
-                    } else {
-                        string_literal(&property.name)
-                    };
-                    let can_be_absent =
-                        property.optional || facts.member_may_be_missing(path, property.key);
-                    let optional = if can_be_absent { "?" } else { "" };
-                    Some(format!("{key}{optional}: {ty};"))
-                })
-                .collect::<Option<Vec<_>>>()?
-        };
-        self.lower_respelled_annotation(&format!("{{ {} }}", members.join(" ")), start, end)
-            .filter(|ty| matches!(self.ctx.krate.types.get(*ty), Some(Type::Class { .. })))
     }
 
     /// The type a literal binding whose own record is `own` is declared at:
@@ -2276,19 +2199,14 @@ impl ModuleBuilder<'_> {
                 _ => None,
             })
             .collect::<Option<Vec<_>>>()?;
-        let text = Respeller {
-            builder: self,
-            facts,
-            annotation: (start, end),
-            records: true,
-        }
-        .merged_record(own_object, &objects, 0)?;
         let records_before = self.ctx.krate.erasures.len();
         let previous_empty = std::mem::replace(
             &mut self.empty_literal_lowering,
             super::EmptyLiteralLowering::NoFieldRecord,
         );
-        let lowered = self.lower_respelled_annotation(&text, start, end);
+        let lowered = self.lower_spelled(facts, (start, end), true, |respeller| {
+            respeller.merged_record(own_object, &objects, 0)
+        });
         self.empty_literal_lowering = previous_empty;
         let lowered = lowered.filter(|ty| {
             self.ctx.krate.erasures.len() == records_before
@@ -2756,7 +2674,8 @@ impl ModuleBuilder<'_> {
             return Some(self.ctx.krate.types.intern(Type::UNDEFINED));
         }
         let records = self.ctx.krate.erasures.len();
-        let lowered = self.respell_and_lower_spelling(facts, id, 0, 0, true);
+        // No place of the source, so no declaration holds it.
+        let lowered = self.respell_and_lower_spelling(facts, id, u32::MAX, u32::MAX, true);
         self.ctx.krate.erasures.truncate(records);
         lowered
     }
@@ -2796,56 +2715,33 @@ impl ModuleBuilder<'_> {
         {
             return None;
         }
-        let text = Respeller {
-            builder: self,
-            facts,
-            annotation: (start, end),
-            records,
-        }
-        .respell(id, 0)?;
-        self.lower_respelled_annotation(&text, start, end)
+        self.lower_spelled(facts, (start, end), records, |respeller| {
+            respeller.respell(id, 0)
+        })
     }
 
-    /// The HIR type of the class or interface `symbol` declares in another
-    /// crate module, at its default type arguments.
-    ///
-    /// Declines for a lib type (those resolve by name), a declaration whose
-    /// module or item is not lowered yet, and a type parameter without a
-    /// default (no argument would be faithful without mapping the checker's).
-    fn checker_declared_class_type(&mut self, symbol: &TsSymbolRef) -> Option<TypeId> {
-        let declaration = symbol.declaration.as_ref()?;
-        if is_lib_file(&declaration.file) {
-            return None;
-        }
-        let target = program_relative(&declaration.file);
-        let items = self
-            .ctx
-            .lowered_module(|module| module_program_relative(module) == target)?
-            .items
-            .clone();
-        let (name, type_params) = items.iter().find_map(|item| {
-            let found = self.ctx.krate.items.get(usize::try_from(item.0).ok()?)?;
-            let (name, type_params) = match found {
-                Item::Class(class) => (class.name, &class.type_params),
-                Item::Interface(interface) => (interface.name, &interface.type_params),
-                Item::Function(_)
-                | Item::TypeAlias(_)
-                | Item::Const(_)
-                | Item::MutableGlobal(_) => return None,
-            };
-            let original = self
-                .ctx
-                .krate
-                .names
-                .get(name)
-                .or_else(|| self.ctx.krate.symbols.source(name));
-            (original == Some(symbol.name.as_str())).then(|| (name, type_params.clone()))
-        })?;
-        let args = type_params
-            .iter()
-            .map(|param| param.default)
-            .collect::<Option<Vec<_>>>()?;
-        Some(self.ctx.krate.types.intern(Type::Class { name, args }))
+    /// The type `spell` spells for the annotation at `annotation`, lowered;
+    /// `records` as [`Respeller::records`].
+    fn lower_spelled(
+        &mut self,
+        facts: &TsTypeFacts,
+        annotation: (u32, u32),
+        records: bool,
+        spell: impl FnOnce(&Respeller<'_, '_>) -> Option<String>,
+    ) -> Option<TypeId> {
+        let respeller = Respeller {
+            builder: self,
+            facts,
+            annotation,
+            records: Cell::new(records),
+            declared: RefCell::default(),
+        };
+        let text = spell(&respeller)?;
+        let declared = respeller.declared.into_inner();
+        let enclosing = std::mem::replace(&mut self.spelled_declarations, declared);
+        let lowered = self.lower_respelled_annotation(&text, annotation.0, annotation.1);
+        self.spelled_declarations = enclosing;
+        lowered
     }
 
     /// Parses `text` as a type annotation and lowers it in this module's scope.
@@ -2876,30 +2772,41 @@ impl ModuleBuilder<'_> {
         lowered.filter(|ty| !matches!(self.ctx.krate.types.get(*ty), Some(Type::Unknown)))
     }
 
-    /// Whether `symbol` can be spelled by its own name in this module and
-    /// mean the declaration the checker resolved.
-    fn type_name_visible(&self, symbol: &TsSymbolRef) -> bool {
-        let name = symbol.name.as_str();
-        if !is_identifier(name) {
-            return false;
-        }
-        let Some(declaration) = &symbol.declaration else {
-            return false;
-        };
-        if is_lib_file(&declaration.file) {
-            return !self.types.module_declares_type_name(name)
-                && self.imports.import_source(name).is_none();
-        }
-        if same_file(&declaration.file, &self.module_key) {
-            return self.types.module_declares_type_name(name) || self.source_declares_type(name);
-        }
-        let Some(specifier) = self.imports.import_source(name) else {
-            return false;
-        };
-        self.imports
-            .imported_name(name)
-            .is_none_or(|imported| imported == name)
-            && specifier_resolves_to(&self.module_key, specifier, &declaration.file)
+    /// The interface or class that values of the type `declared` are stored as,
+    /// once it is lowered: the declaration itself, or what an alias of one names.
+    fn declared_record(&self, declared: &QualifiedExport) -> bool {
+        self.declared_type_symbol(declared).is_some_and(|symbol| {
+            self.find_interface(symbol).is_some()
+                || self.find_type_alias(symbol).is_some_and(|alias| {
+                    matches!(self.ctx.krate.types.get(alias.ty), Some(Type::Class { .. }))
+                })
+        })
+    }
+}
+
+/// The types of the crate a text spelling a checker type names, each by the name
+/// the text gives it.
+#[derive(Debug, Default)]
+pub(in crate::lowering) struct SpelledDeclarations(Vec<QualifiedExport>);
+
+impl SpelledDeclarations {
+    /// What the name of each starts with; its place in the list follows.
+    const PREFIX: &str = "__SmeltDeclared";
+
+    /// The name of `declared`: the one it has, or a new one.
+    fn name(&mut self, declared: QualifiedExport) -> String {
+        let place = self.0.iter().position(|known| *known == declared);
+        let place = place.unwrap_or_else(|| {
+            self.0.push(declared);
+            self.0.len().saturating_sub(1)
+        });
+        format!("{}{place}", Self::PREFIX)
+    }
+
+    /// The declaration `name` stands for, if it is one of these names.
+    pub(in crate::lowering) fn declaration(&self, name: &str) -> Option<&QualifiedExport> {
+        let place = name.strip_prefix(Self::PREFIX)?.parse::<usize>().ok()?;
+        self.0.get(place)
     }
 }
 
@@ -2916,8 +2823,15 @@ struct Respeller<'builder, 'ctx> {
     /// ([`ModuleBuilder::checker_literal_binding_type`]): there the object
     /// type IS the literal's shape, while an object type the checker computes
     /// for an annotation (`ReturnType<..>` of a branded function) is the
-    /// result of type-level operations Smelt's other lowering owns.
-    records: bool,
+    /// result of type-level operations Smelt's other lowering owns. A type
+    /// argument of a type the program declares is spelled so as well, as it does
+    /// not change that type's layout. Those of a type of the lib
+    /// (`new Set([{ a: 1 }, { b: 2 }])`) are the elements of a value, whose own
+    /// lowering says what holds them.
+    records: Cell<bool>,
+    /// The types of the crate named so far, each by the name the text gives it
+    /// ([`Respeller::spelled_name`]).
+    declared: RefCell<SpelledDeclarations>,
 }
 
 impl Respeller<'_, '_> {
@@ -2937,22 +2851,24 @@ impl Respeller<'_, '_> {
         // (`IteratorYieldResult<T> | IteratorReturnResult<R>`) whose own
         // spelling Smelt lowers to the step type; its expanded union does not
         // lower (`ty/annotations/type_references.rs`).
-        if let Some(alias) = ty.alias.as_ref().filter(|alias| {
-            alias.symbol.name == "IteratorResult" && self.builder.type_name_visible(&alias.symbol)
-        }) {
+        if let Some(alias) = ty
+            .alias
+            .as_ref()
+            .filter(|alias| alias.symbol.name == "IteratorResult" && is_of_lib(&alias.symbol))
+        {
             let arguments =
                 lib_iterator_arguments(&alias.symbol, &alias.type_arguments, self.facts);
-            if let Some(text) = self.named(&alias.symbol.name, arguments, next) {
+            if let Some(text) = self.named(&alias.symbol, arguments, next) {
                 return Some(text);
             }
         }
         // A recursive alias has no finite structure to spell: its name is the
         // reference back to it.
-        if let Some(alias) = ty.alias.as_ref().filter(|alias| {
-            self.is_recursive(&alias.symbol)
-                && self.builder.type_name_visible(&alias.symbol)
-                && !self.declares(&alias.symbol)
-        }) && let Some(text) = self.named(&alias.symbol.name, &alias.type_arguments, next)
+        if let Some(alias) = ty
+            .alias
+            .as_ref()
+            .filter(|alias| self.is_recursive(&alias.symbol) && !self.declares(&alias.symbol))
+            && let Some(text) = self.named(&alias.symbol, &alias.type_arguments, next)
         {
             return Some(text);
         }
@@ -2962,11 +2878,40 @@ impl Respeller<'_, '_> {
             .or_else(|| self.structure(&ty.kind, next))
             .or_else(|| {
                 let alias = ty.alias.as_ref()?;
-                if !self.builder.type_name_visible(&alias.symbol) || self.declares(&alias.symbol) {
+                if self.declares(&alias.symbol) {
                     return None;
                 }
-                self.named(&alias.symbol.name, &alias.type_arguments, next)
+                self.named(&alias.symbol, &alias.type_arguments, next)
             })
+    }
+
+    /// The name this module's text gives the type `symbol`, meaning the
+    /// declaration the checker resolved.
+    ///
+    /// A type the crate declares goes by a name of its own, bound to its
+    /// declaration while the text is lowered as an import would bind it
+    /// ([`ModuleBuilder::imported_declaration`]): whether the module imports it,
+    /// under which name and through which files changes nothing. One declared in
+    /// a function goes by its name, which its scope knows, and so does one of
+    /// the lib that no declaration of the module hides.
+    fn spelled_name(&self, symbol: &TsSymbolRef) -> Option<String> {
+        let place = symbol.declaration.as_ref()?;
+        let name = symbol.name.as_str();
+        let builder = self.builder;
+        if is_lib_file(&place.file) {
+            return (is_identifier(name)
+                && !APPARENT_TYPE_ROOTS.contains(&name)
+                && !builder.types.module_declares_type_name(name)
+                && builder.imports.import_source(name).is_none())
+            .then(|| name.to_owned());
+        }
+        if let Some(declared) = builder.ctx.module_graph.declared_type(place) {
+            return Some(self.declared.borrow_mut().name(declared));
+        }
+        (is_identifier(name)
+            && same_file(&place.file, &builder.module_key)
+            && builder.source_declares_type(name))
+        .then(|| name.to_owned())
     }
 
     /// Whether `symbol` is an alias that refers to itself
@@ -2986,16 +2931,22 @@ impl Respeller<'_, '_> {
     /// properties it would be a second struct of the same shape.
     fn declared_object(&self, ty: &TsType, depth: usize) -> Option<String> {
         let alias = ty.alias.as_ref()?;
-        let name = alias.symbol.name.as_str();
-        (self.records
-            && matches!(ty.kind, TsTypeKind::Object(_))
-            && self.builder.type_name_visible(&alias.symbol)
-            && !self.declares(&alias.symbol)
-            && self
-                .builder
-                .interfaces
-                .contains(&self.builder.types.qualify(name)))
-        .then(|| self.named(name, &alias.type_arguments, depth))?
+        if !self.records.get()
+            || !matches!(ty.kind, TsTypeKind::Object(_))
+            || self.declares(&alias.symbol)
+        {
+            return None;
+        }
+        let place = alias.symbol.declaration.as_ref()?;
+        let declared = self.builder.ctx.module_graph.declared_type(place);
+        let is_record = declared.map_or_else(
+            || {
+                let name = self.builder.types.qualify(&alias.symbol.name);
+                self.builder.interfaces.contains(&name)
+            },
+            |found| self.builder.declared_record(&found),
+        );
+        is_record.then(|| self.named(&alias.symbol, &alias.type_arguments, depth))?
     }
 
     /// Whether `symbol`'s declaration encloses the annotation being re-spelled.
@@ -3023,15 +2974,18 @@ impl Respeller<'_, '_> {
             | TsTypeKind::Union {
                 enum_symbol: Some(enum_symbol),
                 ..
-            } => self
-                .builder
-                .type_name_visible(enum_symbol)
-                .then(|| enum_symbol.name.clone()),
+            } => self.spelled_name(enum_symbol),
             TsTypeKind::Union {
                 members,
                 enum_symbol: None,
             } => self.union(members, depth),
-            TsTypeKind::Intersection(members) => self.joined(members, " & ", depth),
+            TsTypeKind::Intersection(members) => self
+                .builder
+                .checker_brand_class(self.facts, members)
+                .map_or_else(
+                    || self.joined(members, " & ", depth),
+                    |class| self.respell(class, depth),
+                ),
             TsTypeKind::TypeParameter { name, is_this, .. } => self.type_parameter(name, *is_this),
             TsTypeKind::Array { element, readonly } => {
                 let element = self.respell(*element, depth)?;
@@ -3053,21 +3007,20 @@ impl Respeller<'_, '_> {
                 if is_node_timer_handle(symbol) {
                     return Some("number".to_owned());
                 }
-                if self.builder.type_name_visible(symbol) {
-                    let arguments = lib_iterator_arguments(symbol, type_arguments, self.facts);
-                    self.named(&symbol.name, arguments, depth)
-                } else {
-                    None
-                }
+                let arguments = lib_iterator_arguments(symbol, type_arguments, self.facts);
+                self.named(symbol, arguments, depth)
             }
             // The literal binding itself is an empty object literal (`const
             // seen = {}`): its own, empty, record. `respell` hands its
             // structure `depth + 1`, so the binding's own type arrives at 1.
-            TsTypeKind::Object(object) if self.records && depth == 1 && is_empty_object(object) => {
+            TsTypeKind::Object(object)
+                if self.records.get() && depth == 1 && is_empty_object(object) =>
+            {
                 Some("{}".to_owned())
             }
             TsTypeKind::Object(object) => self.callable(object, depth).or_else(|| {
                 self.records
+                    .get()
                     .then(|| self.plain_record(object, depth))
                     .flatten()
             }),
@@ -3103,7 +3056,7 @@ impl Respeller<'_, '_> {
             .iter()
             .map(|&member| {
                 self.plain_object(member)
-                    .filter(|_| self.records)
+                    .filter(|_| self.records.get())
                     .and_then(|object| self.widened_record(object, depth))
             })
             .collect::<Vec<_>>();
@@ -3199,25 +3152,27 @@ impl Respeller<'_, '_> {
         Some(parts.join(separator))
     }
 
-    /// `Name` or `Name<A, B>`.
+    /// `Name` or `Name<A, B>`, for the type `symbol`.
     ///
-    /// TypeScript's apparent-type roots are declined: `Object`, `Function`,
+    /// TypeScript's apparent-type roots are declined
+    /// ([`Self::spelled_name`]): `Object`, `Function`,
     /// `CallableFunction` and `NewableFunction` are the lib interfaces every
     /// object or function is assignable to, so they promise no layout at all
     /// (the open-layout boundary Smelt erases), and naming one would turn
     /// "any object" into a nominal class nothing constructs.
-    fn named(&self, name: &str, arguments: &[TsTypeId], depth: usize) -> Option<String> {
-        if APPARENT_TYPE_ROOTS.contains(&name) {
-            return None;
-        }
+    fn named(&self, symbol: &TsSymbolRef, arguments: &[TsTypeId], depth: usize) -> Option<String> {
+        let name = self.spelled_name(symbol)?;
         if arguments.is_empty() {
-            return Some(name.to_owned());
+            return Some(name);
         }
+        let enclosing = self.records.get();
+        self.records.set(enclosing || !is_of_lib(symbol));
         let parts = arguments
             .iter()
             .map(|&argument| self.respell(argument, depth))
-            .collect::<Option<Vec<_>>>()?;
-        Some(format!("{name}<{}>", parts.join(", ")))
+            .collect::<Option<Vec<_>>>();
+        self.records.set(enclosing);
+        Some(format!("{name}<{}>", parts?.join(", ")))
     }
 
     /// A type parameter in scope.
@@ -4120,6 +4075,14 @@ fn is_node_timer_handle(symbol: &TsSymbolRef) -> bool {
             .is_some_and(|declaration| declaration.file.contains("/node_modules/@types/node/"))
 }
 
+/// Whether `symbol` is a type of the TypeScript lib.
+fn is_of_lib(symbol: &TsSymbolRef) -> bool {
+    symbol
+        .declaration
+        .as_ref()
+        .is_some_and(|declaration| is_lib_file(&declaration.file))
+}
+
 /// The type arguments a re-spelling of the lib iterator type `symbol` states:
 /// `type_arguments` without the trailing `any`s.
 ///
@@ -4137,10 +4100,7 @@ fn lib_iterator_arguments<'a>(
     let lib_iterator = matches!(
         symbol.name.as_str(),
         "Iterator" | "IterableIterator" | "IteratorObject" | "IteratorResult"
-    ) && symbol
-        .declaration
-        .as_ref()
-        .is_some_and(|declaration| is_lib_file(&declaration.file));
+    ) && is_of_lib(symbol);
     if !lib_iterator {
         return type_arguments;
     }
@@ -4157,78 +4117,6 @@ fn lib_iterator_arguments<'a>(
         kept -= 1;
     }
     type_arguments.get(..kept).unwrap_or(type_arguments)
-}
-
-/// Whether `file` is one of the TypeScript lib declaration files.
-pub(in crate::lowering) fn is_lib_file(file: &str) -> bool {
-    file.rsplit('/')
-        .next()
-        .is_some_and(|base| base.starts_with("lib.") && base.ends_with(".d.ts"))
-        && !file.starts_with(PROGRAM_ROOT)
-}
-
-/// `path` as the checker bridge places it: relative to its program root.
-fn program_relative(path: &str) -> String {
-    normalize(
-        &path
-            .strip_prefix(PROGRAM_ROOT)
-            .unwrap_or(path)
-            .replace('\\', "/"),
-    )
-}
-
-/// `module` as the bridge places it: canonical (the transpiler locates program
-/// files at the canonical path of their source, so a file reached through a
-/// symlink is the one file it names), normalized. A path that does not exist
-/// (an in-memory source) is made absolute instead, as the bridge does.
-fn module_program_relative(module: &ModuleKey) -> String {
-    let path = module.as_str();
-    let located = std::path::absolute(path)
-        .map_or_else(|_| path.to_owned(), |path| path.display().to_string());
-    program_relative(&located)
-}
-
-/// Whether the checker's program `file` is `module`.
-pub(in crate::lowering) fn same_file(file: &str, module: &ModuleKey) -> bool {
-    program_relative(file) == module_program_relative(module)
-}
-
-/// Whether the relative import `specifier`, written in `module`, names `file`.
-fn specifier_resolves_to(module: &ModuleKey, specifier: &str, file: &str) -> bool {
-    if !specifier.starts_with('.') {
-        return false;
-    }
-    let importer = module_program_relative(module);
-    let directory = importer
-        .rsplit_once('/')
-        .map_or("", |(directory, _)| directory);
-    let joined = normalize(&format!("{directory}/{specifier}"));
-    let target = program_relative(file);
-    let base = joined.strip_suffix(".js").unwrap_or(&joined);
-    [
-        joined.clone(),
-        format!("{base}.ts"),
-        format!("{base}.tsx"),
-        format!("{base}.d.ts"),
-        format!("{base}/index.ts"),
-        format!("{base}/index.d.ts"),
-    ]
-    .contains(&target)
-}
-
-/// Resolves `.` and `..` segments of a `/`-separated relative path.
-fn normalize(path: &str) -> String {
-    let mut segments: Vec<&str> = Vec::new();
-    for segment in path.split('/') {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                segments.pop();
-            }
-            other => segments.push(other),
-        }
-    }
-    segments.join("/")
 }
 
 /// A TypeScript string literal type spelling `text`.

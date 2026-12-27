@@ -23,13 +23,6 @@
 //! does one whose importers observe its key set: a kept dictionary is shared
 //! with records through its own module only ([`LiteralRecordUses::kept_map_slots`]).
 //!
-//! # The interface of a slot
-//!
-//! The parameter an importer hands the literal to is often an interface the
-//! importer declares, which has no item yet when the literal's module lowers.
-//! Its properties are read off its declaration ([`InterfaceProperty`]): the
-//! literal's record then declares the same ones and shares with it.
-//!
 //! # Requirements
 //!
 //! - **Behavior**: an exported literal that takes a record is the same object
@@ -44,9 +37,7 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use oxc::ast::AstKind;
-use oxc::ast::ast::{
-    Argument, Expression, Program, PropertyKey, Statement, TSInterfaceDeclaration, TSSignature,
-};
+use oxc::ast::ast::{Argument, Expression, Program, Statement};
 use oxc::semantic::{Semantic, SemanticBuilder};
 use oxc::span::GetSpan;
 
@@ -73,22 +64,6 @@ pub(crate) struct ExportedLiterals {
     /// The imported uses of each module's exported literals, by the start of
     /// the binding identifier.
     uses: HashMap<ModuleKey, HashMap<u32, ImportedUses>>,
-    /// The properties of each top-level interface that declares nothing else,
-    /// by its module's place in `files` and its name.
-    interfaces: HashMap<(usize, String), Vec<InterfaceProperty>>,
-}
-
-/// One property of a plain interface.
-#[derive(Debug, Clone)]
-pub(in crate::lowering) struct InterfaceProperty {
-    /// Its name.
-    pub(in crate::lowering) name: String,
-    /// Whether it is declared `name?`.
-    pub(in crate::lowering) optional: bool,
-    /// Where its name starts in its module's source.
-    pub(in crate::lowering) key: u32,
-    /// The span of its type in its module's source.
-    pub(in crate::lowering) ty: (u32, u32),
 }
 
 impl ExportedLiterals {
@@ -115,20 +90,7 @@ impl ExportedLiterals {
                 .map(|module| (module.key.clone(), module.path.clone()))
                 .collect(),
             uses,
-            interfaces: plain_interfaces(modules),
         }
-    }
-
-    /// The path of the module `is_module` picks and the properties of the plain
-    /// interface `name` it declares.
-    pub(in crate::lowering) fn plain_interface(
-        &self,
-        name: &str,
-        is_module: impl Fn(&ModuleKey) -> bool,
-    ) -> Option<(&str, &[InterfaceProperty])> {
-        let place = self.files.iter().position(|(key, _)| is_module(key))?;
-        let properties = self.interfaces.get(&(place, name.to_owned()))?;
-        Some((self.path(place)?, properties))
     }
 
     /// The imported uses of the literals the module `key` exports.
@@ -161,90 +123,6 @@ fn declares_literal(program: &Program<'_>) -> bool {
             })
         })
     })
-}
-
-/// The properties of each interface of `modules` that is a property bag: no
-/// type parameter, no `extends`, and only named properties of declared types.
-/// One declared twice, or added to by a `declare module` block, has more
-/// than its declaration says.
-fn plain_interfaces(
-    modules: &[ProgramModule<'_>],
-) -> HashMap<(usize, String), Vec<InterfaceProperty>> {
-    let mut found = HashMap::new();
-    let mut extended = HashSet::new();
-    for (place, module) in modules.iter().enumerate() {
-        let mut declared = DeclaredInterfaces::default();
-        oxc::ast_visit::Visit::visit_program(&mut declared, module.program);
-        extended.extend(declared.nested);
-        for (name, properties) in declared.top_level {
-            if let Some(properties) = properties {
-                found.insert((place, name), properties);
-            }
-        }
-    }
-    found.retain(|(_, name), _| !extended.contains(name));
-    found
-}
-
-/// The interfaces a module declares.
-#[derive(Default)]
-struct DeclaredInterfaces {
-    /// Those at its top level, with their properties when they are plain.
-    top_level: BTreeMap<String, Option<Vec<InterfaceProperty>>>,
-    /// The names of those a namespace or a `declare module` block declares.
-    nested: Vec<String>,
-    /// How many such blocks enclose the node visited.
-    depth: usize,
-}
-
-impl<'ast> oxc::ast_visit::Visit<'ast> for DeclaredInterfaces {
-    fn visit_ts_module_block(&mut self, block: &oxc::ast::ast::TSModuleBlock<'ast>) {
-        self.depth = self.depth.saturating_add(1);
-        oxc::ast_visit::walk::walk_ts_module_block(self, block);
-        self.depth = self.depth.saturating_sub(1);
-    }
-
-    fn visit_ts_interface_declaration(&mut self, interface: &TSInterfaceDeclaration<'ast>) {
-        let name = interface.id.name.to_string();
-        if self.depth > 0 {
-            self.nested.push(name);
-            return;
-        }
-        let properties = interface_properties(interface);
-        self.top_level
-            .entry(name)
-            .and_modify(|declared| *declared = None)
-            .or_insert(properties);
-    }
-}
-
-/// The properties of `interface` when it is a property bag.
-fn interface_properties(interface: &TSInterfaceDeclaration<'_>) -> Option<Vec<InterfaceProperty>> {
-    if interface.type_parameters.is_some() || !interface.extends.is_empty() {
-        return None;
-    }
-    interface
-        .body
-        .body
-        .iter()
-        .map(|member| {
-            let TSSignature::TSPropertySignature(property) = member else {
-                return None;
-            };
-            let name = match &property.key {
-                PropertyKey::StaticIdentifier(name) => name.name.to_string(),
-                PropertyKey::StringLiteral(name) => js_str_text(name.value).into_owned(),
-                _ => return None,
-            };
-            let ty = property.type_annotation.as_ref()?.type_annotation.span();
-            Some(InterfaceProperty {
-                name,
-                optional: property.optional,
-                key: property.key.span().start,
-                ty: (ty.start, ty.end),
-            })
-        })
-        .collect()
 }
 
 /// One name a module reads a binding or a namespace object by.

@@ -1394,6 +1394,10 @@ impl RuntimeDemand {
         {
             demand.add(Need::LiveDicts);
         }
+        // `expect.any(C)` accepts what `instanceof C` does.
+        if demand.has(Need::ClassValue) && demand.has(Need::VitestMock) {
+            demand.add(Need::InstanceOfValue);
+        }
         // A record value at a `Record<K, V>` slot crosses through its erasure
         // (`FunctionEmitter::rendered_at_type`: the dictionary is read off
         // the record's erased object, or is a view of it), so the conversion

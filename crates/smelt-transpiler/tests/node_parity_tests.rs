@@ -116,20 +116,29 @@ fn build_fixture(name: &str, modules: &[&str]) -> TestResult<(FixtureFiles, Temp
     for (file, text) in &files {
         fs::write(root.join("src").join(file), text)?;
     }
+    // No import names a file of ambient declarations.
+    let ambient = modules
+        .iter()
+        .filter(|module| module.ends_with(".d.ts"))
+        .map(|module| format!(", \"src/{module}\""))
+        .collect::<Vec<_>>()
+        .concat();
     fs::write(
         root.join("Smelt.toml"),
-        r#"[project]
+        format!(
+            r#"[project]
 name = "node-parity"
 version = "0.1.0"
 
 [sources]
-entries = ["src/main.ts"]
+entries = ["src/main.ts"{ambient}]
 
 [output]
 target = "./dist"
 crate-name = "node_parity"
 build = false
-"#,
+"#
+        ),
     )?;
     smelt_in(root, &["build"])?;
     Ok((files, project))
