@@ -2219,12 +2219,12 @@ console.log(dog.age, puppy.age, tag(new Puppy(2, 0), 'p'), tag(new Animal(3, 9),
     ensure_emitted_signature(
         &generated,
         "loud",
-        "pub(crate) fn loud<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A) -> A {",
+        "pub(crate) fn loud<A: AnimalLike + Clone + Default + 'static>(a: A) -> A {",
     )?;
     ensure_emitted_signature(
         &generated,
         "tag",
-        "pub(crate) fn tag<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A, prefix: JsString) -> JsString {",
+        "pub(crate) fn tag<A: AnimalLike + Clone + Default + 'static>(a: A, prefix: JsString) -> JsString {",
     )?;
     for implementor in ["Animal", "Dog", "Puppy"] {
         ensure(
@@ -2281,12 +2281,12 @@ console.log(longest(new Rope(3), new Rope(9)).label())
     ensure_emitted_signature(
         &generated,
         "longest",
-        "pub(crate) fn longest<L: HasLenLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: L, b: L) -> L {",
+        "pub(crate) fn longest<L: HasLenLike + Clone + Default + 'static>(a: L, b: L) -> L {",
     )?;
     ensure_emitted_signature(
         &generated,
         "label_of",
-        "pub(crate) fn label_of<L: HasLenLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(item: L) -> JsString {",
+        "pub(crate) fn label_of<L: HasLenLike + Clone + Default + 'static>(item: L) -> JsString {",
     )?;
     ensure(
         generated.contains("impl HasLenLike for HasLen {")
@@ -2336,7 +2336,7 @@ console.log(winner.legs, winner.speak(), older(new Animal(1, 2), new Animal(2, 1
     ensure_emitted_signature(
         &generated,
         "older",
-        "pub(crate) fn older<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A, b: A) -> A {",
+        "pub(crate) fn older<A: AnimalLike + Clone + Default + 'static>(a: A, b: A) -> A {",
     )?;
     let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
     ensure_eq(&stdout, &"3 woof 1\n".to_owned(), "unexpected stdout")?;
@@ -2347,8 +2347,8 @@ console.log(winner.legs, winner.speak(), older(new Animal(1, 2), new Animal(2, 1
 fn build_lifts_a_bounded_generic_that_forwards_its_parameter_to_another() -> TestResult {
     // `twice<A extends Animal>` passes its own `A` to `loud<A extends Animal>`.
     // Both lift together: the forwarded argument is a real generic carrying the
-    // same trait, which `EmitContext::populate_generic_functions` verifies after
-    // the body trials (a caller that erased would demote the callee too). Node
+    // same trait, which `EmitContext::decide_generics` verifies
+    // (a caller that erased would demote the callee too). Node
     // prints `yip 4` twice, `... 2` twice, then `yip+yip ...+...`.
     let files: &[(&str, &str)] = &[(
         "src/main.ts",
@@ -2381,12 +2381,12 @@ console.log(twice(new Puppy(4)), twice(new Animal(2)))
     ensure_emitted_signature(
         &generated,
         "loud",
-        "pub(crate) fn loud<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A) -> A {",
+        "pub(crate) fn loud<A: AnimalLike + Clone + Default + 'static>(a: A) -> A {",
     )?;
     ensure_emitted_signature(
         &generated,
         "twice",
-        "pub(crate) fn twice<A: AnimalLike + Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(a: A) -> JsString {",
+        "pub(crate) fn twice<A: AnimalLike + Clone + Default + 'static>(a: A) -> JsString {",
     )?;
     let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;
     ensure_eq(
@@ -2706,7 +2706,7 @@ console.log(iterate(2, handler, 0));
     smelt(&["--manifest-path", &manifest, "build"])?;
     let generated = generated_rust_text(project.path())?;
     ensure(
-        generated.contains("move |smelt_arg0: &SmeltUnknown, smelt_arg1: f64"),
+        generated.contains("iterate(2, &*handler, SmeltUnknown::Number(0.0"),
         "the site instantiates at the unknown TypeScript infers",
     )?;
     let stdout = cargo_run_manifest(&project.path().join("dist/Cargo.toml"))?;

@@ -1,0 +1,8 @@
+[ 1, 5, 3 ] 5
+1 5
+item 1
+item 5
+item 3
+2 [ 'b', 'c' ]
+{ value: [ 1, 2 ], done: false } { value: [ 5 ], done: false } { value: 'end', done: true } { value: undefined, done: true }
+{ value: 'early', done: true } 2

@@ -1,0 +1,27 @@
+2 true true false 2 true 1
+Peer {
+  links: Set(0) {},
+  ranks: Map(0) {},
+  words: Set(1) { 'w' },
+  name: 'b'
+} true true
+<ref *1> Graph(2) [Map] {
+  'self' => [Circular *1],
+  'other' => Graph(0) [Map] { label: 'g' },
+  label: 'g'
+}
+<ref *1> Bag(2) [Set] { [Circular *1], Bag(0) [Set] {} } true 2
+Links(1) [Set] {
+  Peer {
+    links: Set(0) {},
+    ranks: Map(0) {},
+    words: Set(1) { 'w' },
+    name: 'b'
+  },
+  note: 'l'
+} [object Set]
+Tagged(1) [T] { 'a' => 1 } [object T] [object T]
+a 1
+aa 2
+aaaa 3
+[ 'aa', 2 ] [ 'aa', 'aaaa' ]

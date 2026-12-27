@@ -13,9 +13,9 @@ impl ProgramClasses {
     /// the instance itself. Related classes agree, because a base's constructor
     /// is lowered before the subclass that decides.
     ///
-    /// A dataclass, a generic class and an exception class have constructors of
-    /// their own kind, so the classes related to one keep theirs, several bases
-    /// aside: those are checked where they are lowered.
+    /// A class with a `__new__`, a metaclass or a decorator that rebuilds it has
+    /// a constructor of its own kind, so the classes related to one keep theirs,
+    /// several bases aside: those are checked where they are lowered.
     fn method_init_classes(&self) -> &HashSet<String> {
         self.method_init.get_or_init(|| {
             let mut classes = HashSet::new();
@@ -47,9 +47,7 @@ impl ProgramClasses {
 
     /// Whether the constructor of `class` is not the usual one.
     fn has_own_constructor_kind(&self, class: &str) -> bool {
-        self.sketches.get(class).is_some_and(|sketch| {
-            sketch.is_altered || sketch.has_function("__new__") || sketch.bases.iter().any(|base| base == "Generic" || builtin_exception_chain(base).is_some())
-        })
+        self.sketches.get(class).is_some_and(|sketch| sketch.is_rebuilt || sketch.has_function("__new__"))
     }
 
     /// `class` and every class connected to it by base edges.
@@ -81,7 +79,7 @@ impl ModuleBuilder<'_> {
     /// The lowered class item named by `class_sym`.
     fn class_item_named(&self, class_sym: Symbol) -> Option<&Class> {
         self.ctx.krate.items.iter().find_map(|item| match item {
-            Item::Class(class) if class.name == class_sym => Some(class),
+            Item::Class(class) if class.name == class_sym => Some(class.as_ref()),
             _ => None,
         })
     }
@@ -226,7 +224,13 @@ impl ModuleBuilder<'_> {
             let mut params = Vec::new();
             let mut args = Vec::new();
             // The method's first parameter is its receiver.
-            for inherited in init_fn.params.iter().skip(1) {
+            for declared in init_fn.params.iter().skip(1) {
+                // What the class says of the type parameters of the writer.
+                let ty = match init_fn.owner {
+                    FunctionOwner::ClassMethod { class, .. } => this.member_type(class_ty, class, declared.ty),
+                    _ => declared.ty,
+                };
+                let inherited = &Param { ty, ..declared.clone() };
                 let local = body.push_local(LocalDecl {
                     name: Some(inherited.name),
                     ty: inherited.ty,

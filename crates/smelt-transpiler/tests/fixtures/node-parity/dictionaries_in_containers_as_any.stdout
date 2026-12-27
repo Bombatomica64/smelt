@@ -1,0 +1,11 @@
+[ 'a', 6 ] { rows: [ [ 'a', 6 ] ] } true
+[ 'k', 3 ] { x: [ 'k', 3 ] } true
+[ 2 ] [ [ 2 ] ] true
+{ a: 2, b: [ 1 ] } [ { a: 2, b: [ 1 ] } ] true
+{ y: 2, z: 3 } { x: { y: 2, z: 3 } } true
+{ a: 2, b: [ 1 ], c: 'typed' } [ { a: 2, b: [ 1 ], c: 'typed' } ] [ { a: 2, b: [ 1 ], c: 'typed' } ] true
+{ extra: [ 5, 6 ] } [ 2 ] [ { extra: [ 5, 6 ] } ] true false
+{ y: 2, z: 3 } { x: { y: 2, z: 3 } } true
+{ n: 2, m: 2, k: 4 } Map(2) { 'a' => { n: 2, m: 2, k: 4 }, 'b' => { n: 2, m: 2, k: 4 } } true true
+2 1
+{ a: 2, b: 1, c: 9, d: 7 } [ { a: 2, b: 1, c: 9, d: 7 }, { a: 2, b: 1, c: 9, d: 7 } ] true true

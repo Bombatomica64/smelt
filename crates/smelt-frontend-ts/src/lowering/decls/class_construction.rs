@@ -329,8 +329,10 @@ impl ModuleBuilder<'_> {
         let mut params = self.constructor_params(base, hidden);
         let substitutions = self
             .class_by_symbol(base)
+            .map(|class| &class.type_params)
+            .or_else(|| self.ctx.class_type_params.get(&base))
             .into_iter()
-            .flat_map(|class| class.type_params.iter().enumerate())
+            .flat_map(|type_params| type_params.iter().enumerate())
             .filter_map(|(index, param)| {
                 let argument = base_args.get(index).copied().or(param.default)?;
                 Some((param.name, argument))

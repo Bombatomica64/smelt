@@ -914,6 +914,26 @@ mod generator_family {
         assert!(generator.try_resume(SmeltGeneratorCommand::Next(None)).is_err(), "the throw is returned");
         assert!(matches!(generator.try_resume(SmeltGeneratorCommand::Next(None)), Ok(SmeltGeneratorResult::Complete(_))), "a generator that threw is done");
     }
+
+    /// A step says whose value it completed with: a default the body returned
+    /// is its own, not the one handed to `return(v)`.
+    #[test]
+    fn a_completed_step_says_whose_value_it_holds() {
+        let own = ::std::rc::Rc::new(::std::cell::Cell::new(SmeltCompletion::Own));
+        let body = own.clone();
+        let generator: SmeltGenerator<f64, f64, f64> = SmeltGenerator::new(move |command| Ok(match command {
+            SmeltGeneratorCommand::Return(_) => { body.set(SmeltCompletion::Own); SmeltGeneratorResult::Complete(0.0) }
+            _ => SmeltGeneratorResult::Yielded(1.0),
+        })).completing(own);
+        generator.resume(SmeltGeneratorCommand::Next(None));
+        generator.resume(SmeltGeneratorCommand::Return(Some(5.0)));
+        assert_eq!(generator.completion.get(), SmeltCompletion::Own, "the body returned its own 0");
+        generator.resume(SmeltGeneratorCommand::Return(Some(5.0)));
+        assert_eq!(generator.completion.get(), SmeltCompletion::Finished, "it had finished before");
+        let fresh: SmeltGenerator<f64, f64, f64> = SmeltGenerator::new(|_| Ok(SmeltGeneratorResult::Yielded(1.0)));
+        fresh.resume(SmeltGeneratorCommand::Return(Some(5.0)));
+        assert_eq!(fresh.completion.get(), SmeltCompletion::Returned, "one not entered yet ends with the value");
+    }
 }
 
 mod vitest_family {
@@ -2795,7 +2815,7 @@ mod list_link_family {
         let (typed, erased) = linked(vec![1.0]);
         let again = typed.clone().into_linked_unknown_list("number", SmeltUnknown::Number);
         assert!(::std::rc::Rc::ptr_eq(&erased.values, &again.values), "one array has one erased view");
-        let back = smelt_narrow_linked_list(erased, |_| f64::NAN);
+        let back = smelt_typed_array_list(erased, |_, _| f64::NAN, SmeltUnknown::Number);
         assert!(::std::rc::Rc::ptr_eq(&back.values, &typed.values), "narrowing back is the typed list");
         back.push_item(2.0);
         assert_eq!(numbers(&again), vec![1.0, 2.0]);

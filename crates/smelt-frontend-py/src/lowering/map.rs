@@ -103,6 +103,42 @@ impl ModuleBuilder<'_> {
         )
     }
 
+    /// `len(operand)`, of the member it holds where that is a union.
+    fn len_of(&mut self, measured: smelt_hir::ExprId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let operand = self.at_value_bound(measured, body);
+        if let Some(count) = self.measured_by_argument(smelt_hir::PyValueMeasure::Len, operand, span, body) {
+            return Ok(count);
+        }
+        if let Some(count) = self.named_tuple_len(operand, span, body) {
+            return Ok(count);
+        }
+        if let Some(value) = self.py_collection_len(operand, span, body) {
+            let ty = self.intern_type(Type::PyInt);
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value }, ty, span }));
+        }
+        let operand_ty = Self::expr_ty(body, operand);
+        if matches!(self.ctx.krate.types.get(operand_ty), Some(Type::Union(_))) {
+            return self.union_member_dispatch(operand, span, body, |this, member, inner| this.len_of(member, span, inner));
+        }
+        if self.is_python_value(operand_ty) {
+            // What it holds when it runs answers, by a method the program may
+            // write, or raises Python's `TypeError`.
+            self.program_code_ran();
+            let ty = self.intern_type(Type::PyInt);
+            return Ok(body.push_expr(HirExpr { kind: ExprKind::PyValueMeasured { measure: smelt_hir::PyValueMeasure::Len, value: operand }, ty, span }));
+        }
+        if self.class_method_dispatch(operand_ty, "__len__").is_some() {
+            return self.protocol_method_expr(ProtocolMethodCall { receiver: operand, method: "__len__".to_owned(), args: Vec::new() }, body);
+        }
+        if !self.supports_stdlib_len(operand_ty) {
+            return Err(SmeltError::unsupported(
+                span,
+                "len() is only supported for list, dict, set, tuple, and str values",
+            ));
+        }
+        Ok(self.machine_int_as_py_int(ExprKind::Len { operand }, span, body))
+    }
+
     /// Lower supported `asyncio.*` calls into shared async runtime operations.
     fn asyncio_call_expression(
         &mut self,
@@ -304,6 +340,9 @@ impl ModuleBuilder<'_> {
         }
 
         if let Some(&item_id) = self.items.get(name) {
+            if let Some(expr) = self.narrowed_global_read(name, span, body) {
+                return Ok(expr);
+            }
             if let Some(expr) = self.const_item_expression(item_id, body, span)? {
                 return Ok(expr);
             }
@@ -330,39 +369,27 @@ impl ModuleBuilder<'_> {
         ))
     }
 
+    /// The `__name__` of this module.
+    fn module_name(&self) -> String {
+        if self.is_entry {
+            return "__main__".to_owned();
+        }
+        self.program_module_name().unwrap_or_else(|| module_name_from_path(&self.path))
+    }
+
+    /// The name by which the program imports this module; `None` for a file
+    /// lowered by itself.
+    fn program_module_name(&self) -> Option<String> {
+        self.ctx.program_classes.module_names.get(&self.path).cloned()
+    }
+
     /// Return the source-level value for supported module dunder variables.
     fn module_dunder_value(&self, name: &str) -> Option<String> {
         match name {
             "__file__" => Some(self.path.clone()),
-            "__name__" if self.is_entry => Some("__main__".to_owned()),
-            "__name__" => Some(module_name_from_path(&self.path)),
+            "__name__" => Some(self.module_name()),
             _ => None,
         }
-    }
-
-    /// Lower `EnumClass.MEMBER` and `module.EnumClass.MEMBER` for targeted `IntEnum`s.
-    fn enum_member_expression(
-        &mut self,
-        attr: &ruff_python_ast::ExprAttribute,
-        body: &mut Body,
-    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let Some((class_name, member_name)) = self.enum_member_path(attr) else {
-            return Ok(None);
-        };
-        let Some(value) = self
-            .enum_members
-            .get(class_name)
-            .and_then(|members| members.get(member_name))
-            .copied()
-        else {
-            return Ok(None);
-        };
-        let ty = self.intern_type(Type::PyInt);
-        Ok(Some(body.push_expr(HirExpr {
-            kind: ExprKind::Literal(Literal::Int(value)),
-            ty,
-            span: self.span(attr.range),
-        })))
     }
 
     /// `await asyncio.gather(..)` answers a `list` of the results; when every

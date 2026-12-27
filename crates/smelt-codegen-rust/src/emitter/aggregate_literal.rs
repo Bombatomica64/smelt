@@ -346,6 +346,12 @@ impl FunctionEmitter<'_> {
         items: &[Operand],
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(&Type::Optional(present, _)) = self.mir.types.get(dest_ty)
+            && matches!(self.mir.types.get(present), Some(Type::Set(_)))
+        {
+            let literal = self.set_literal_expr(items, present)?;
+            return Ok(RustExpr::chain(format!("Some({})", literal.delimited())));
+        }
         let item_ty = match self.mir.types.get(dest_ty) {
             Some(Type::Set(item_ty)) => Some(*item_ty),
             _ => None,
@@ -389,6 +395,15 @@ impl FunctionEmitter<'_> {
         entries: &[(Operand, Operand)],
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        if let Some(&Type::Optional(present, _)) = self.mir.types.get(dest_ty)
+            && matches!(
+                self.mir.types.get(present),
+                Some(Type::Dict(..) | Type::JsMap(..))
+            )
+        {
+            let literal = self.dict_literal_expr(entries, present)?;
+            return Ok(RustExpr::chain(format!("Some({})", literal.delimited())));
+        }
         if let Some(record_text) = self.record_literal_expr_for_dest(entries, dest_ty)? {
             return Ok(record_text);
         }
@@ -508,6 +523,9 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         if let Some(Type::Tuple(target_items)) = self.mir.types.get(dest_ty) {
+            if target_items.is_empty() {
+                return Ok(RustExpr::atom(crate::stdlib::empty_tuple(self.mir)));
+            }
             let offset = items.len().saturating_sub(target_items.len());
             let items_text = RustExpr::from(
                 target_items
@@ -615,13 +633,19 @@ impl FunctionEmitter<'_> {
                 // A default callback is spelled at the substituted field type;
                 // a slot a nested base level stores keeps that level's
                 // declared ABI (`record_slot_abi`).
-                let default = self
-                    .absent_member_value(
-                        field.name,
-                        field.ty,
-                        &TypeSubstitution::lexical(&scoped_type_params),
-                    )?
-                    .into_string();
+                let default =
+                    if matches!(self.mir.types.get(field.ty), Some(Type::Generator { .. })) {
+                        // The constructor stores the generator; until then the slot
+                        // holds one that is done, as its type's `Default` says.
+                        "Default::default()".to_owned()
+                    } else {
+                        self.absent_member_value(
+                            field.name,
+                            field.ty,
+                            &TypeSubstitution::lexical(&scoped_type_params),
+                        )?
+                        .into_string()
+                    };
                 let at_slot_abi = self.record_field_value_at_slot_abi(default, dest_ty, &field)?;
                 let stored = self.field_value_at_storage(at_slot_abi, dest_ty, &field)?;
                 let value = self.constructed_field(class, &field, stored);

@@ -786,8 +786,8 @@ impl ModuleBuilder<'_> {
     /// record is `Option` when the body tests the parameter for presence (`presence_tested_locals`): such a function
     /// accepts an absent value whatever its annotation says (`if (!obj) return
     /// {}`), and a record has no way to hold one. So is one an `any` value
-    /// reaches (`TsTypeFacts::unchecked_absences`), and a union with a record
-    /// among its arms there, with an option for each absent value that can
+    /// reaches (`TsTypeFacts::unchecked_absences`), and a union of typed arms
+    /// there, with an option for each absent value that can
     /// arrive: where both can, they are held apart, because the error a use
     /// throws names the one found. A use of the parameter as an object where no
     /// test covers it throws on an absent one.
@@ -826,15 +826,17 @@ impl ModuleBuilder<'_> {
         // A union keeps to the absences that arrive: a test of its presence
         // says less than one of a record, since `A | string` is falsy at `""`.
         if self.is_record_parameter(param, ty)
-            || !unchecked.is_empty() && self.is_record_union_parameter(param, ty)
+            || !unchecked.is_empty() && self.is_typed_union_parameter(param, ty)
         {
             let declaration = self.span(declaration.start, declaration.end);
             self.note_absent_local(declaration);
+            let types = &mut self.ctx.krate.types;
+            let (present, undefined, null) = smelt_hir::type_normalize::peel_optional(types, ty);
             smelt_hir::type_normalize::rebuild_optional(
-                &mut self.ctx.krate.types,
-                ty,
-                unchecked.undefined || unchecked.is_empty(),
-                unchecked.null,
+                types,
+                present,
+                undefined || unchecked.undefined || unchecked.is_empty(),
+                null || unchecked.null,
             )
         } else {
             ty
@@ -864,18 +866,19 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Whether `param`, annotated `ty`, takes a union with a record among its
-    /// arms (`A | B`, `A | string`), every arm of it typed.
+    /// Whether `param`, annotated `ty`, takes a union whose every arm is typed
+    /// (`A | B`, `string | number[]`), with or without an absence of its own.
     ///
     /// DYNAMIC BOUNDARY: a union with an arm that is not (`unknown`, a type
     /// parameter, a callback over one) is stored erased, and an erased value
     /// holds `null` and `undefined` as they are: it needs no option.
-    fn is_record_union_parameter(
+    fn is_typed_union_parameter(
         &self,
         param: &oxc::ast::ast::FormalParameter<'_>,
         ty: smelt_hir::TypeId,
     ) -> bool {
-        let Some(Type::Union(arms)) = self.ctx.krate.types.get(ty) else {
+        let (present, ..) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
+        let Some(Type::Union(arms)) = self.ctx.krate.types.get(present) else {
             return false;
         };
         let is_record = |arm: smelt_hir::TypeId| match self.ctx.krate.types.get(arm) {
@@ -885,8 +888,7 @@ impl ModuleBuilder<'_> {
             Some(Type::Dict(..)) => true,
             _ => false,
         };
-        arms.iter().any(|arm| is_record(*arm))
-            && arms.iter().all(|arm| self.is_typed_arm(*arm, &is_record))
+        arms.iter().all(|arm| self.is_typed_arm(*arm, &is_record))
     }
 
     /// Whether a value of type `ty`, an arm of a union or a part of one, is

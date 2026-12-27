@@ -1,0 +1,7 @@
+['in TypeError', 'not in TypeError', 'read TypeError', 'get TypeError', 'get default TypeError', 'empty', 'empty', 'deleted', 'setdefault TypeError']
+['False', 'True', 'read KeyError', 'None', '7', 'empty', 'empty', 'deleted', 'set']
+['in TypeError', 'not in TypeError', 'read TypeError', 'get TypeError', 'get default TypeError', 'pop default TypeError', 'pop TypeError', 'del TypeError', 'setdefault TypeError']
+['True', 'False', '0', '0', '0', '0', 'empty', 'deleted', 'set']
+['in TypeError', 'not in TypeError', 'read TypeError', 'get TypeError', 'get default TypeError', 'pop default TypeError', 'pop TypeError', 'del TypeError', 'setdefault TypeError']
+['True', 'False', '0', '0', '0', '0', 'pop KeyError', 'del KeyError', 'set']
+negative negative True 1

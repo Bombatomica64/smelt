@@ -150,7 +150,7 @@ pub(crate) fn mentions_type_param(mir: &Mir, ty: TypeId, depth: u8) -> bool {
 }
 
 /// Whether the comparison walks into a dictionary keyed by `key`: a string- or
-/// property-keyed one (`binary_ops::structural_leaf_equality_expr`).
+/// property-keyed one (`operators::contents`).
 fn walks_dict_keyed_by(mir: &Mir, key: TypeId) -> bool {
     mir.types
         .get(key)
@@ -254,7 +254,7 @@ impl DeepEquality {
                     continue;
                 };
                 // Only two operands of ONE type compare at that type
-                // (`binary_ops::nested_float_equality_expr`).
+                // (`operators::contents`).
                 if let (Some(left), Some(right)) = (ty_of(lhs), ty_of(rhs))
                     && left == right
                 {
@@ -379,7 +379,7 @@ impl DeepEquality {
     }
 
     /// Whether a record field of type `ty` can be compared at that type by
-    /// the expression `binary_ops::structural_leaf_equality_expr` writes for
+    /// the expression `operators::contents` writes for
     /// it inside the record's impl.
     fn field_compares(
         &self,

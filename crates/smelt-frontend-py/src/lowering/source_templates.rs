@@ -69,7 +69,7 @@ impl ModuleBuilder<'_> {
     fn register_template_callable(&mut self, name: &str, ty: TypeId) {
         if let Some(Type::Function(function)) = self.ctx.krate.types.get(ty) {
             let defaults = vec![None; function.params.len()];
-            self.scope.local_callbacks.insert(name.to_owned(), LocalCallback { defaults, vararg: None, kwarg: None });
+            self.scope.local_callbacks.insert(name.to_owned(), LocalCallback { names: Vec::new(), defaults, vararg: None, kwarg: None });
         }
     }
 

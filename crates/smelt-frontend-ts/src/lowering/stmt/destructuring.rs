@@ -269,14 +269,22 @@ impl ModuleBuilder<'_> {
                     let extracted =
                         self.pattern_item(receiver, index, element.span(), may_miss, body)?;
                     // A tuple stored as a list types all its positions as one.
-                    let extracted = self.checker_tuple_pattern_element(
-                        span,
-                        index,
-                        matches!(element.shape(), PatternShape::Default { .. }),
-                        element.span().end,
-                        extracted,
-                        body,
+                    let stored_as_tuple = matches!(
+                        self.ctx.krate.types.get(Self::expr_ty(body, receiver)),
+                        Some(Type::Tuple(_))
                     );
+                    let extracted = if stored_as_tuple {
+                        extracted
+                    } else {
+                        self.checker_tuple_pattern_element(
+                            span,
+                            index,
+                            matches!(element.shape(), PatternShape::Default { .. }),
+                            element.span().end,
+                            extracted,
+                            body,
+                        )
+                    };
                     let item_ty = Self::expr_ty(body, extracted);
                     self.destructure(
                         element,

@@ -1,0 +1,9 @@
+None 22 46
+['first', '1', '1', 'first', '2', '6']
+6 bad None YES NO
+{'a': [1], 'b': [2, 3]} {'a': [0, 1], 'b': [2, 3]}
+qf sa ab
+[0] [7, 1] [7, 1] [0]
+None 1 [5, 6] [1, 6]
+AT 4 stopped none None
+None none 5 106 0 None

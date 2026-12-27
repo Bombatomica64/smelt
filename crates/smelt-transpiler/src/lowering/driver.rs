@@ -32,7 +32,7 @@ use super::{
     scan_written_host_globals,
 };
 use crate::manifest::ManifestSource;
-use crate::python::{PyEnumMembers, PyModuleNamespaces, PyProgramClasses};
+use crate::python::{PyEnumClasses, PyModuleNamespaces, PyProgramClasses};
 
 /// Crate-wide facts computed once, before predeclaration, from every source.
 pub(super) struct ManifestSeed {
@@ -92,8 +92,8 @@ impl ManifestSeed {
 struct PyLoweringState {
     /// Python module/package namespaces visible through `import package`.
     module_namespaces: PyModuleNamespaces,
-    /// Python `IntEnum` member values visible to later manifest entries.
-    enum_members: PyEnumMembers,
+    /// The Python `Enum` classes visible to later manifest entries.
+    enum_classes: PyEnumClasses,
     /// The classes of every Python module, read before any is lowered.
     program_classes: PyProgramClasses,
 }
@@ -152,10 +152,10 @@ impl SeededLowering {
             .collect();
         self.ts.decide_own_method_fields(&typescript, ts_facts);
         // So is whether a Python class attribute has one value.
-        let python: Vec<&str> = sources
+        let python: Vec<&ManifestSource> = sources
             .iter()
+            .copied()
             .filter(|source| source.lang == SourceLang::Python)
-            .map(|source| source.source.as_str())
             .collect();
         // What every module imports, exports and names statically, for EVERY
         // source first: a surface below may name a declaration of another
@@ -352,8 +352,20 @@ impl PredeclaredLowering {
         &mut self.ts.krate
     }
 
+    /// The diagnostics of what every module is needed to tell: a Python
+    /// function that only runs for the types it is called with, and that no
+    /// module calls.
+    pub(super) fn whole_program_diagnostics(
+        &self,
+        sources: &[&ManifestSource],
+        file_ids: &[FileId],
+    ) -> Vec<ManifestDiagnostic> {
+        crate::python::uncalled_definitions(&self.py.program_classes, sources, file_ids)
+    }
+
     /// Finish lowering and hand back the crate.
-    pub(super) fn into_crate(self) -> smelt_hir::Crate {
+    pub(super) fn into_crate(mut self) -> smelt_hir::Crate {
+        crate::python::finish_attribute_accessors(&mut self.ts.krate);
         self.ts.krate
     }
 
@@ -389,11 +401,11 @@ impl PredeclaredLowering {
             SourceLang::Python | SourceLang::PythonDeclaration => {
                 // The Python frontend threads the crate by value; it is moved
                 // out of the TypeScript context and put back afterwards.
-                let (krate, module_namespaces, enum_members, outcome) =
+                let (krate, module_namespaces, enum_classes, outcome) =
                     crate::python::lower_manifest_source(
                         std::mem::take(&mut self.ts.krate),
                         std::mem::take(&mut self.py.module_namespaces),
-                        std::mem::take(&mut self.py.enum_members),
+                        std::mem::take(&mut self.py.enum_classes),
                         &self.py.program_classes,
                         &source.source,
                         file_id,
@@ -403,7 +415,7 @@ impl PredeclaredLowering {
                     );
                 self.ts.krate = krate;
                 self.py.module_namespaces = module_namespaces;
-                self.py.enum_members = enum_members;
+                self.py.enum_classes = enum_classes;
                 if let Ok(module) = &outcome {
                     self.publish_python_module(*module, &file_string);
                 }

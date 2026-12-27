@@ -54,14 +54,25 @@ fn erased_generic_list_arguments_and_returns_do_not_copy_elements() {
 
 /// An erased generic `T[]` leaving the erased-generic ABI into an `unknown[]`
 /// slot takes the named list alias helper: same buffer, no per-element copy.
+/// One whose items nothing inspects stays a Rust generic, and links its list.
 #[test]
 fn erased_generic_list_into_unknown_list_takes_the_alias_helper() {
     let source = source_for(
         r"
 export function forward<T>(data: T[]): unknown[] {
+  if (data.join() === 'nothing') return [];
+  return data
+}
+export function handOver<T>(data: T[]): unknown[] {
   return data
 }
 ",
+    );
+    let linked = emitted_function_body(&source, "fn hand_over");
+    assert!(
+        linked.starts_with("fn hand_over<T: ")
+            && linked.contains("into_linked_unknown_list(<T as SmeltFromUnknown>::LIST_ITEM_KIND"),
+        "a list of a Rust generic is linked to the `unknown[]` it is: {linked}"
     );
     let body = emitted_function_body(&source, "fn forward");
     assert!(
@@ -409,10 +420,10 @@ export function makeCurried(): CurriedFunction1<number, string> {
 }
 
 #[test]
-fn generic_mut_list_forwarded_to_erased_callee_uses_convert_in_place_adapter() {
-    // A generic function forwarding its `&mut T[]` into an erased helper needs a convert-in-place
-    // adapter, because `&mut` is invariant: build an erased temporary, pass it, write the mutated
-    // elements back. The caller stays generic.
+fn generic_mut_list_forwarded_to_erased_callee_is_linked() {
+    // A generic function forwarding its `&mut T[]` into an erased helper hands it the erased list
+    // linked to its own, because `&mut` is invariant: what the helper writes is in both. The
+    // caller stays generic.
     let source = source_for(
         r#"
 function eraseInto(target: unknown[], value: unknown): void {
@@ -440,9 +451,8 @@ export function useStrs(): string[] {
     let body = rust_fn(&source, "push_typed");
     assert!(
         body.contains("smelt_mut_arg_0")
-            && body.contains("into_smelt_unknown")
-            && body.contains("smelt_from_unknown"),
-        "the forwarded &mut list must be adapted in place through erase/un-erase: {body}"
+            && body.contains("into_linked_unknown_list(<T as SmeltFromUnknown>::LIST_ITEM_KIND"),
+        "the forwarded &mut list must be linked to the erased one: {body}"
     );
     assert!(
         rust_fn(&source, "use_nums").contains("push_typed(&mut xs, 4.0)"),
@@ -633,8 +643,8 @@ const v = pickFirst(nums, (n) => ({ tag: n > 1 ? 'big' : 'small' }), 0);
 /// `F0: Fn() -> R<T>` bound whatever the return's shape: `() => T[]` always
 /// did, and `() => Generator<T>` must too.
 ///
-/// Old requirement: the trial's signature check read only the parameter text
-/// (`mk: &F0`), so a body the trial judged through MIR (a `for...of` over the
+/// Old requirement: the signature check read only the parameter text
+/// (`mk: &F0`), so a body judged through MIR (a `for...of` over the
 /// generator) was demoted to `&dyn Fn() -> SmeltGenerator<SmeltUnknown, ..>`
 /// for lack of a spelled `T`. New requirement: the `F{n}` bound spells the type
 /// parameters its callback carries, the same as a value parameter does, since
@@ -684,7 +694,7 @@ fn first_k<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F
 /// Old requirement: the whole function erased, `K extends PropertyKey` included
 /// (`fn scan(arr: SmeltList<SmeltUnknown>, key: &dyn Fn(&SmeltUnknown) -> SmeltUnknown)`).
 /// New requirement: `K`, a key space, lifts with `SmeltToPropKey`, and a lift with such a
-/// parameter is judged per parameter by MIR opacity (`lift_judged_by_mir_opacity`), so the
+/// parameter is judged per parameter (`crate::type_param_uses`), so the
 /// compared `T` still erases alone, which is what this test pins.
 #[test]
 fn type_param_inspected_inside_a_closure_does_not_lift() {
@@ -708,8 +718,12 @@ const r = scan(['a', 'b'], (s) => 'k');
 }
 
 /// A scalar inspection of a bare `T` value keeps `T` generic (`crate::generic_inspection`):
-/// absence, `typeof` (directly and as a guard inside a closure) and truthiness. A member read
-/// and a comparison of two `T` values are not scalar inspections and keep the function erased.
+/// absence, `typeof` (directly and as a guard inside a closure) and truthiness. Copies of two
+/// values say whether they are equal (`asks_of_copies`). The text of a list of `T` reads its
+/// items, and keeps the function erased.
+///
+/// Corrected expectation: `same` used to be the erased one; a copy of an object is a handle on
+/// it, so the copies are identical where the values are.
 ///
 /// Planted defect: with `is_scalar_inspection` answering `false`, `is_nil`, `kind`, `truthy`
 /// and `strings` lose their generics and this test fails.
@@ -726,7 +740,8 @@ export function strings<T>(items: T[]): T[] {
   return out;
 }
 export function same<T>(left: T, right: T): boolean { return left === right; }
-console.log(isNil(1), kind(2), truthy(0, 3), strings(['a']).length, same(1, 2));
+export function text<T>(items: T[]): string { return items.join(); }
+console.log(isNil(1), kind(2), truthy(0, 3), strings(['a']).length, same(1, 2), text([1]));
 ",
     );
 
@@ -738,7 +753,8 @@ console.log(isNil(1), kind(2), truthy(0, 3), strings(['a']).length, same(1, 2));
                 "sig kind",
                 "sig truthy",
                 "sig strings",
-                "sig same"
+                "sig same",
+                "sig text"
             ]
         ),
         r"fn is_nil<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T) -> bool
@@ -749,7 +765,9 @@ fn truthy<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(va
 
 fn strings<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>) -> SmeltList<T>
 
-fn same(left: SmeltUnknown, right: SmeltUnknown) -> bool"
+fn same<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(left: T, right: T) -> bool
+
+fn text(items: SmeltList<SmeltUnknown>) -> JsString"
     );
     // The absent side of the test is never recovered as a `T`.
     assert!(
@@ -820,14 +838,19 @@ console.log(given(["a"], (items) => items[0]), beside(["a"], 1), looped(["a"]), 
     );
 
     for name in [
-        "read", "call", "refilled", "keyed", "pushed", "recorded", "gap", "given", "beside",
-        "forced",
+        "read", "call", "refilled", "keyed", "pushed", "recorded", "gap", "given", "forced",
     ] {
         assert!(
             !source.contains(&format!("fn {name}<")),
             "`{name}` is generic:\n{source}"
         );
     }
+    // The text of `beside` is that of its `key`; the list keeps its element type.
+    assert!(
+        source.contains("fn beside<T: ")
+            && source.contains("(items: SmeltList<T>, key: SmeltUnknown) -> JsString"),
+        "`beside` asks the text of its `K`:\n{source}"
+    );
     for name in ["looped", "own", "honest", "handed", "present"] {
         assert!(
             source.contains(&format!("fn {name}<T: ")),
@@ -952,8 +975,7 @@ export function hold<T>(trunk: Trunk<T>): Trunk<T> {
 
 #[test]
 /// A self-recursive generic free function keeps its type parameter: its own
-/// recursive call pins `T` to itself, and its body trial assumes the function
-/// generic for that call.
+/// recursive call pins `T` to itself, which starts out generic like the function.
 fn self_recursive_generic_function_keeps_its_type_parameter() {
     let source = source_for(
         r"
@@ -1035,12 +1057,12 @@ fn member<K: SmeltToPropKey + Clone + Default + IntoSmeltUnknown + SmeltFromUnkn
 }
 
 /// A whole `T` erased through its `IntoSmeltUnknown` bound by the rendered
-/// erasure (`erase_value`) does not count against the generic trial, as it
+/// erasure (`erase_value`) does not keep `T` erased, as it
 /// does not through the operand erasure (`erase`): `flatMapAll` erases the
 /// `U` elements of a fresh list handed once to a reading callee, which no
-/// caller can observe, so `T` and `U` stay generic. A list the body also
-/// keeps (`mapAndKeep` hands `out` to a callee that stores it, then returns
-/// it) would be copied by that erasure, so that function stays erased.
+/// caller can observe, so `T` and `U` stay generic. So they do where the body
+/// also keeps the list (`mapAndKeep` hands `out` to a callee that stores it,
+/// then returns it): the stored list is linked to the returned one.
 #[test]
 fn bound_erasure_of_a_whole_type_parameter_keeps_generics() {
     let source = source_for(
@@ -1070,8 +1092,11 @@ export function mapAndKeep<T, U>(arr: readonly T[], f: (item: T) => U): U[] {
         "a body that only erases whole type-parameter values keeps its generics: {flat}"
     );
     let kept = emitted_function_body(&source, "fn map_and_keep");
+    let signature = kept.lines().next().unwrap_or_default();
     assert!(
-        kept.starts_with("fn map_and_keep("),
-        "erasing the elements of a list the body keeps would copy it: {kept}"
+        signature.starts_with("fn map_and_keep<T: ")
+            && signature.contains("(arr: SmeltList<T>, f: &F0) -> SmeltList<U>")
+            && kept.contains("into_linked_unknown_list(<U as SmeltFromUnknown>::LIST_ITEM_KIND"),
+        "a list the body keeps is linked where it is stored erased: {kept}"
     );
 }

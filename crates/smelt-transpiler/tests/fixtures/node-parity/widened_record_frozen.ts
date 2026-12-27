@@ -1,0 +1,27 @@
+// A record frozen, sealed or closed to new keys by its narrow name after it was widened.
+type Wide = Record<string, string | number>;
+const attempt = (label: string, run: () => void): void => { try { run(); console.log(label, "done"); } catch (error) { console.log(label, error instanceof TypeError); } };
+const own: Record<string, string> = { a: "1" };
+const wide: Wide = own;
+wide["n"] = 1;
+Object.freeze(own);
+attempt("narrow write", () => { own["a"] = "2"; });
+attempt("narrow add", () => { own["b"] = "2"; });
+attempt("narrow delete", () => { delete own["a"]; });
+attempt("wide write", () => { wide["a"] = 2; });
+attempt("wide add", () => { wide["c"] = 2; });
+attempt("wide delete", () => { delete wide["n"]; });
+console.log(JSON.stringify(own), JSON.stringify(wide), Object.isFrozen(own), Object.isFrozen(wide));
+const sealed: Record<string, string> = { a: "1" };
+const sealedWide: Wide = sealed;
+Object.seal(sealed);
+attempt("sealed write", () => { sealed["a"] = "2"; });
+attempt("sealed delete", () => { delete sealed["a"]; });
+console.log(JSON.stringify(sealed), Object.isSealed(sealedWide));
+const closed: Record<string, string> = { a: "1" };
+const closedWide: Wide = closed;
+Object.preventExtensions(closedWide);
+attempt("closed write", () => { closed["a"] = "2"; });
+attempt("closed delete", () => { delete closed["a"]; });
+console.log(JSON.stringify(closedWide), Object.isExtensible(closed));
+export {};

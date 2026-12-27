@@ -59,7 +59,7 @@ _smelt_tmp_5 = items.len();
 _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
 if !(_smelt_tmp_6) { break; }
 item = items.borrow()[_smelt_tmp_4].clone();
-_smelt_tmp_7 = match ((item.clone()).smelt_into_shared_unknown()) { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
+_smelt_tmp_7 = match (item.clone()).smelt_into_shared_unknown() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
 if _smelt_tmp_7 {
 _smelt_tmp_8 = { let smelt_push_item = item; out.push(smelt_push_item); out.len() as f64 };
 } else {

@@ -997,7 +997,9 @@ impl ModuleBuilder<'_> {
             binary.operator,
             BinaryOperator::StrictEquality | BinaryOperator::StrictInequality
         );
-        let value = self.expression(value_expr, body)?;
+        let compared = self.expression(value_expr, body)?;
+        // The test asks what the place holds now, whatever a test found there.
+        let value = body.unnarrowed(compared);
         let Some(value_expression) = body.expr_at(value) else {
             return Ok(None);
         };

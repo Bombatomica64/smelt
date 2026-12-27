@@ -77,11 +77,14 @@ impl ModuleBuilder<'_> {
     }
 
     /// `iter` as the list a builtin that materializes its iterable reads
-    /// (`zip`, `enumerate`): [`Self::for_iterable`], and a `str` as the list
-    /// of its code points, one-character strings in order, as iterating a
-    /// `str` yields them.
+    /// (`zip`, `enumerate`): [`Self::for_iterable`], a tuple of one item type as
+    /// the list of its items, and a `str` as the list of its code points,
+    /// one-character strings in order, as iterating a `str` yields them.
     pub(super) fn iterable_as_list(&mut self, iter: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
         let iter_ty = Self::expr_ty(body, iter);
+        if let Some(listed) = self.tuple_as_list(iter, body) {
+            return listed;
+        }
         if !matches!(self.ctx.krate.types.get(iter_ty), Some(Type::PyStr)) {
             return self.for_iterable(iter, body);
         }
@@ -91,6 +94,45 @@ impl ModuleBuilder<'_> {
             .map_or_else(|| Span::new(self.file_id, 0, 0), |expr| expr.span);
         let ty = self.intern_type(Type::List(iter_ty));
         body.push_expr(HirExpr { kind: ExprKind::StringChars { haystack: iter }, ty, span })
+    }
+
+    /// Every item of the iterable `value`, a generator's included, as a list.
+    fn drained_as_list(&mut self, value: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+        self.generator_as_list(value, body).unwrap_or_else(|| self.iterable_as_list(value, body))
+    }
+
+    /// The items of `value`, a tuple, as a list: of a union where they have
+    /// several types.
+    fn tuple_as_list(&mut self, value: smelt_hir::ExprId, body: &mut Body) -> Option<smelt_hir::ExprId> {
+        let span = Self::expr_span(body, value);
+        let Some(Type::Tuple(items)) = self.ctx.krate.types.get(Self::expr_ty(body, value)) else {
+            return None;
+        };
+        let Ok(item) = Self::homogeneous_tuple_item_ty(items, span) else {
+            let every = (0..items.len()).collect::<Vec<_>>();
+            let range = TextRange::new(span.start.into(), span.end.into());
+            if every.is_empty() {
+                // It has no item of any type.
+                let nothing = self.intern_type(Type::UNDEFINED);
+                let empty = self.intern_type(Type::List(nothing));
+                return Some(body.push_expr(HirExpr { kind: ExprKind::ListLit(Vec::new()), ty: empty, span }));
+            }
+            return self.tuple_reads(value, every, |elts| Self::list_display(elts, range), body).ok();
+        };
+        let ty = self.intern_type(Type::List(item));
+        Some(body.push_expr(HirExpr { kind: ExprKind::TupleToList { tuple: value }, ty, span }))
+    }
+
+    /// The items of `value`, where a tuple of one item type is read as a list
+    /// is; any other value is itself.
+    fn listed_tuple(&mut self, value: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
+        self.tuple_as_list(value, body).unwrap_or(value)
+    }
+
+    /// The value `receiver[index]` reads: a tuple is a list of its items where
+    /// `index` is known only when the program runs.
+    fn indexed_receiver(&mut self, receiver: smelt_hir::ExprId, index: &Expr, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        if Self::static_int_literal(index)?.is_some() { Ok(receiver) } else { Ok(self.listed_tuple(receiver, body)) }
     }
 
     /// `match subject: case …` — only literal / wildcard patterns.
@@ -341,8 +383,8 @@ impl ModuleBuilder<'_> {
             Some(Item::Class(class)) => class.name,
             _ => return Err(SmeltError::unsupported(span, format!("class pattern `{class_name}` does not name a class of the program"))),
         };
-        let class_ty = self.intern_type(Type::Class { name: class_sym, args: Vec::new() });
         let read = Self::pattern_subject_read(subject, span, body);
+        let class_ty = self.leaf_type(Self::expr_ty(body, read), class_sym, span);
         let mut tests = Vec::new();
         match self.instance_test(read, &[PyInstanceTarget::Class(class_sym)], span, body)? {
             InstanceTest::Always => {}
@@ -456,7 +498,7 @@ impl ModuleBuilder<'_> {
                     body.push_expr(HirExpr { kind: ExprKind::UnknownCast { value: read, target }, ty: target, span })
                 }
                 SubjectStep::DynamicRead(target) => {
-                    body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value: read, target }, ty: target, span })
+                    body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value: read, target, can_fail: true }, ty: target, span })
                 }
                 SubjectStep::OnlyItem(ty) => body.push_expr(HirExpr { kind: ExprKind::TupleIndex { tuple: read, index: 0 }, ty, span }),
                 SubjectStep::Field(field, ty) => {

@@ -1,0 +1,9 @@
+rex! bo al!
+[1, 2, 0, 1, 7, 8] 2 Q 9
+3! 4
+twice made
+try 0
+try 0
+3 6 x- y+ 7 <1.5>
+try 0
+5 z* ['call', 'call', 'call', 'call']

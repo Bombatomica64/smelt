@@ -44,3 +44,22 @@ fn a_subclass_keeps_its_name_in_a_base_slot() -> TestResult {
     verified_program("subclass_name_in_a_base_slot")?;
     Ok(())
 }
+
+/// Behaviour, against `CPython`: subclasses of a generic class, one at fixed
+/// arguments (`Ints(Stack[int])`), one with a parameter more, and one with a
+/// bound, print their own text in a slot of the class above and in an `object`
+/// slot.
+///
+/// Rule: a method of the base asks for each subclass at the arguments the
+/// base's own ones give it; a parameter that they leave open is not asked for
+/// by type.
+///
+/// A method called at the base runs the override of such a subclass, too: of
+/// one that bounds a parameter by more than the base (it did not compile), and
+/// of one with a parameter that the base does not tell (`class
+/// Held[T](Plain)`), which ran the method of the base.
+#[test]
+fn generic_subclasses_in_a_base_slot() -> TestResult {
+    verified_program("generic_subclasses_in_a_base_slot")?;
+    Ok(())
+}

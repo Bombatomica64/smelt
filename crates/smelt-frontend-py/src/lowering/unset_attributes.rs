@@ -12,8 +12,8 @@
 // A type with a None of its own is kept in a one-item tuple, so that None is a
 // value like any other; so is a one-item tuple, which keeps the two apart.
 //
-// Classes whose constructor is not in the source (a dataclass, a NamedTuple, a
-// class with `__new__` or a metaclass) keep plain fields.
+// Classes whose constructor is not in the source (a NamedTuple, a class with
+// `__new__` or a metaclass) keep plain fields; a dataclass's is known.
 
 /// The classes above and below one class of the program.
 #[derive(Debug, Default)]
@@ -134,6 +134,11 @@ impl ProgramClasses {
         self.sketches_above(class).any(|sketch| sketch.has_attribute(name))
     }
 
+    /// Whether a class above `class` gives its instances the attribute `name`.
+    fn is_inherited_attribute(&self, class: &str, name: &str) -> bool {
+        self.hierarchy().mro(class).iter().filter(|above| *above != class).filter_map(|above| self.sketches.get(above)).any(|sketch| sketch.has_attribute(name))
+    }
+
     /// Whether `class` has a function `name`, a property's among them. An
     /// instance then always finds something under that name, and what a property
     /// returns is no field of it.
@@ -141,10 +146,20 @@ impl ProgramClasses {
         self.sketches_above(class).any(|sketch| sketch.has_function(name))
     }
 
+    /// Whether `name` is a property of the instances of `class`.
+    fn has_property(&self, class: &str, name: &str) -> bool {
+        self.sketches_above(class).flat_map(|sketch| &sketch.functions).any(|function| function.name.as_str() == name && is_decorated_with(&function.decorator_list, "property"))
+    }
+
     /// Whether building an instance of exactly `class` can leave it without the
     /// attribute `name`, or look for it too early.
     fn leaves_unset(&self, class: &str, name: &str) -> bool {
         let is_complete = self.hierarchy().relatives.get(class).is_some_and(|relatives| relatives.is_complete);
+        // What an instance has of an attribute its class answers for is only
+        // what is stored on it.
+        if self.is_live(class, name) {
+            return !is_complete || self.sketches.get(class).is_some_and(|sketch| sketch.is_rebuilt) || self.construction_use(class, name) != AttributeUse::Stored;
+        }
         let sketches = self.sketches_above(class).collect::<Vec<_>>();
         if !is_complete
             || sketches.iter().any(|sketch| sketch.valued.contains(name))
@@ -190,8 +205,8 @@ impl ProgramClasses {
             return known;
         }
         let sharing = self.sharing_attribute(class, name);
-        let is_altered = sharing.iter().filter_map(|owner| self.sketches.get(*owner)).any(|sketch| sketch.is_altered);
-        let answer = !self.has_function(class, name) && !is_altered && sharing.iter().any(|owner| self.leaves_unset(owner, name));
+        let is_rebuilt = sharing.iter().filter_map(|owner| self.sketches.get(*owner)).any(|sketch| sketch.is_rebuilt);
+        let answer = !self.has_function(class, name) && (!is_rebuilt || self.is_live(class, name)) && sharing.iter().any(|owner| self.leaves_unset(owner, name));
         self.unset.borrow_mut().insert(asked, answer);
         answer
     }
@@ -284,6 +299,17 @@ impl ModuleBuilder<'_> {
         let bool_ty = self.intern_type(Type::Bool);
         let none_ty = self.intern_type(Type::UNDEFINED);
         let tested = body.push_expr(HirExpr { kind: ExprKind::Local(given), ty: storage, span });
+        // While the instance has none, its class may answer.
+        let owner_name = match self.ctx.krate.types.get(class_ty) {
+            Some(&Type::Class { name, .. }) => Some(name),
+            _ => None,
+        };
+        if owner_name.is_some_and(|class| self.is_live_attribute(class, field))
+            && let Some(of_class) = self.looked_up_in_class(owner_read, field, span, body)
+        {
+            let value = self.present_or(tested, of_class, body);
+            return Self::block_result(Some(block), value, body);
+        }
         let none = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span });
         let is_absent = body.push_expr(HirExpr { kind: ExprKind::BinOp { op: BinOp::Eq, lhs: tested, rhs: none }, ty: bool_ty, span });
         let raise = body.push_block(span);
@@ -309,8 +335,14 @@ impl ModuleBuilder<'_> {
 
     /// `CPython`'s error for reading the attribute `field` that `owner` has not.
     fn missing_attribute_error(&mut self, owner: smelt_hir::LocalId, field: Symbol, span: Span, body: &mut Body) -> smelt_hir::ExprId {
-        let str_ty = self.intern_type(Type::PyStr);
         let attribute = self.ctx.krate.symbols.source(field).unwrap_or_default().to_owned();
+        self.attribute_error(owner, ("'", &format!("' object has no attribute '{attribute}'")), span, body)
+    }
+
+    /// An `AttributeError` that names the class of the instance `owner` between
+    /// the two parts of its message.
+    fn attribute_error(&mut self, owner: smelt_hir::LocalId, (before, after): (&str, &str), span: Span, body: &mut Body) -> smelt_hir::ExprId {
+        let str_ty = self.intern_type(Type::PyStr);
         let class_name = match self.ctx.krate.types.get(Self::local_ty(body, owner)) {
             Some(&Type::Class { name, .. }) => self.ctx.krate.symbols.get(name).unwrap_or_default().to_owned(),
             _ => String::new(),
@@ -318,19 +350,19 @@ impl ModuleBuilder<'_> {
         let error = "AttributeError";
         if self.program_classes.hierarchy().below(&class_name).is_empty() {
             let shown = bare_class_name(&class_name);
-            return self.builtin_exception_with_message(error, &format!("'{shown}' object has no attribute '{attribute}'"), span, body);
+            return self.builtin_exception_with_message(error, &format!("{before}{shown}{after}"), span, body);
         }
         let class = self.runtime_class_name(owner, &class_name, span, body);
         let mut push = |kind: ExprKind| body.push_expr(HirExpr { kind, ty: str_ty, span });
-        let quote = push(ExprKind::Literal(Literal::String("'".to_owned())));
-        let rest = push(ExprKind::Literal(Literal::String(format!("' object has no attribute '{attribute}'"))));
-        let opened = push(ExprKind::BinOp { op: BinOp::Add, lhs: quote, rhs: class });
+        let opening = push(ExprKind::Literal(Literal::String(before.to_owned())));
+        let rest = push(ExprKind::Literal(Literal::String(after.to_owned())));
+        let opened = push(ExprKind::BinOp { op: BinOp::Add, lhs: opening, rhs: class });
         let message = push(ExprKind::BinOp { op: BinOp::Add, lhs: opened, rhs: rest });
         self.builtin_exception_with_args(error, vec![message], span, body)
     }
 
     /// The field of `receiver` that keeps its attribute `field`.
-    fn attribute_place(&self, receiver: smelt_hir::ExprId, field: Symbol, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+    fn attribute_place(&mut self, receiver: smelt_hir::ExprId, field: Symbol, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let ty = self.field_storage_type(Self::expr_ty(body, receiver), field)?;
         Ok(body.push_expr(HirExpr { kind: ExprKind::Field { receiver, field }, ty, span }))
     }
@@ -374,6 +406,18 @@ impl ModuleBuilder<'_> {
         match self.ctx.krate.types.get(Self::expr_ty(body, place)) {
             Some(&Type::Optional(present, _)) => self.beside_absence_value(value, present, body),
             _ => value,
+        }
+    }
+
+    /// The value that the assignment of `stored` to `place` was given, without
+    /// the tuple [`Self::stored_in`] may keep it in.
+    fn given_value(&self, stored: smelt_hir::ExprId, place: smelt_hir::ExprId, body: &Body) -> smelt_hir::ExprId {
+        let Some(value_type) = self.unset_place_value(place, body) else {
+            return stored;
+        };
+        match Self::expr_kind(body, stored) {
+            Some(ExprKind::TupleLit(items)) if Self::expr_ty(body, stored) != value_type => items.first().copied().unwrap_or(stored),
+            _ => stored,
         }
     }
 }

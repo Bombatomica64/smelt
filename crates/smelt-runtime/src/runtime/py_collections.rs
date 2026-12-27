@@ -56,7 +56,7 @@ fn smelt_py_collection_position(index: i64, len: usize) -> Option<usize> {
 }
 
 #[allow(dead_code)]
-impl<T: Clone + PartialEq> SmeltPyDeque<T> {
+impl<T: Clone> SmeltPyDeque<T> {
     //~ `deque(iterable, maxlen)`: the iterable's items appended in order, so a
     //~ bound keeps only the last `maxlen` of them. A negative bound is
     //~ `CPython`'s `ValueError`.
@@ -131,6 +131,23 @@ impl<T: Clone + PartialEq> SmeltPyDeque<T> {
         store.items[at] = item;
         Ok(())
     }
+    //~ `d.reverse()`, in place.
+    fn reverse(&self) { self.store.borrow_mut().items.make_contiguous().reverse(); }
+    //~ `d.copy()`: a new deque with the same items and bound.
+    fn copy(&self) -> Self {
+        let store = self.store.borrow();
+        Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPyDequeStore { items: store.items.clone(), maxlen: store.maxlen })) }
+    }
+    //~ `d.maxlen`: the bound, or `None`.
+    fn maxlen(&self) -> Option<SmeltPyInt> { self.store.borrow().maxlen.map(SmeltPyInt::from) }
+    //~ The items left to right, as the list a `for` loop walks. A snapshot, so
+    //~ a body that mutates the deque cannot invalidate the walk.
+    fn items(&self) -> SmeltList<T> { SmeltList::new(self.store.borrow().items.iter().cloned().collect()) }
+}
+
+//~ What compares the items.
+#[allow(dead_code)]
+impl<T: PartialEq> SmeltPyDeque<T> {
     //~ `x in d`.
     fn contains(&self, item: &T) -> bool { self.store.borrow().items.contains(item) }
     //~ `d.count(x)`.
@@ -146,21 +163,32 @@ impl<T: Clone + PartialEq> SmeltPyDeque<T> {
         store.items.remove(at);
         Ok(())
     }
-    //~ `d.reverse()`, in place.
-    fn reverse(&self) { self.store.borrow_mut().items.make_contiguous().reverse(); }
-    //~ `d.copy()`: a new deque with the same items and bound.
-    fn copy(&self) -> Self {
-        let store = self.store.borrow();
-        Self { store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltPyDequeStore { items: store.items.clone(), maxlen: store.maxlen })) }
-    }
-    //~ `d.maxlen`: the bound, or `None`.
-    fn maxlen(&self) -> Option<SmeltPyInt> { self.store.borrow().maxlen.map(SmeltPyInt::from) }
-    //~ The items left to right, as the list a `for` loop walks. A snapshot, so
-    //~ a body that mutates the deque cannot invalidate the walk.
-    fn items(&self) -> SmeltList<T> { SmeltList::new(self.store.borrow().items.iter().cloned().collect()) }
     //~ `d1 == d2`: same items in the same order (the bound is not compared).
     fn equals(&self, other: &Self) -> bool { self.store.borrow().items == other.store.borrow().items }
 }
+
+// @smelt:if py_typed_params
+//~ The same, where the items are values of a type parameter: its type argument
+//~ compares them.
+#[allow(dead_code)]
+impl<T: SmeltPyTyped> SmeltPyDeque<T> {
+    fn typed_position(&self, item: &T) -> Option<usize> { self.store.borrow().items.iter().position(|candidate| candidate.smelt_is_or_eq(item)) }
+    fn typed_contains(&self, item: &T) -> bool { self.typed_position(item).is_some() }
+    fn typed_count(&self, item: &T) -> SmeltPyInt { SmeltPyInt::from(self.store.borrow().items.iter().filter(|candidate| candidate.smelt_is_or_eq(item)).count()) }
+    fn typed_index(&self, item: &T) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> {
+        self.typed_position(item).map(SmeltPyInt::from).ok_or_else(|| smelt_py_value_error("deque.index(x): x not in deque"))
+    }
+    fn typed_remove(&self, item: &T) -> Result<(), Box<dyn ::std::error::Error>> {
+        let at = self.typed_position(item).ok_or_else(|| smelt_py_value_error("deque.remove(x): x not in deque"))?;
+        self.store.borrow_mut().items.remove(at);
+        Ok(())
+    }
+    fn typed_equals(&self, other: &Self) -> bool {
+        let (left, right) = (self.store.borrow(), other.store.borrow());
+        left.items.len() == right.items.len() && left.items.iter().zip(&right.items).all(|(left, right)| left.smelt_is_or_eq(right))
+    }
+}
+// @smelt:end
 
 impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPyDeque<T> {
     fn py_repr(&self) -> String {
@@ -328,6 +356,15 @@ impl<K: Clone + Eq + ::std::hash::Hash> SmeltPyCounter<K> {
     }
 }
 
+// @smelt:if py_typed_params
+//~ The same for keys or values of a type parameter: its type argument writes
+//~ the key a `KeyError` names, and compares the values.
+#[allow(dead_code)]
+impl<K: SmeltPyTyped + Eq + ::std::hash::Hash> SmeltPyCounter<K> {
+    fn typed_pop(&self, key: &K) -> Result<SmeltPyInt, Box<dyn ::std::error::Error>> { self.store.borrow_mut().shift_remove(key).ok_or_else(|| smelt_py_key_error(&key.smelt_exception_arg())) }
+}
+// @smelt:end
+
 impl<K: SmeltPyRepr + Clone + Eq + ::std::hash::Hash> SmeltPyRepr for SmeltPyCounter<K> {
     fn py_repr(&self) -> String {
         let ranked = self.ranked();
@@ -418,6 +455,23 @@ impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyDefaultDict<K, V> {
     }
 }
 
+// @smelt:if py_typed_params
+//~ The same for keys or values of a type parameter: its type argument writes
+//~ the key a `KeyError` names, and compares the values.
+#[allow(dead_code)]
+impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: Clone> SmeltPyDefaultDict<K, V> {
+    fn typed_pop(&self, key: &K) -> Result<V, Box<dyn ::std::error::Error>> { self.store.borrow_mut().shift_remove(key).ok_or_else(|| smelt_py_key_error(&key.smelt_exception_arg())) }
+    fn typed_delete(&self, key: &K) -> Result<(), Box<dyn ::std::error::Error>> { self.typed_pop(key).map(|_removed| ()) }
+}
+#[allow(dead_code)]
+impl<K: Clone + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyDefaultDict<K, V> {
+    fn typed_equals(&self, other: &Self) -> bool {
+        let (left, right) = (self.store.borrow(), other.store.borrow());
+        left.len() == right.len() && left.iter().all(|(key, value)| right.get(key).is_some_and(|found| found.smelt_is_or_eq(value)))
+    }
+}
+// @smelt:end
+
 impl<K: SmeltPyRepr, V: SmeltPyRepr> SmeltPyRepr for SmeltPyDefaultDict<K, V> {
     fn py_repr(&self) -> String {
         let entries = self.store.borrow().iter().map(|(key, value)| format!("{}: {}", key.py_repr(), value.py_repr())).collect::<Vec<_>>().join(", ");
@@ -473,11 +527,15 @@ impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyOrderedDict<K, V> {
     //~ `od.move_to_end(k, last)`: move `k` to the end (or, for `last=False`,
     //~ the front); `KeyError` when missing.
     fn move_to_end(&self, key: &K, last: bool) -> Result<(), Box<dyn ::std::error::Error>> where K: SmeltPyRepr {
+        if self.move_present(key, last) { Ok(()) } else { Err(smelt_py_key_error(key)) }
+    }
+    //~ The move, or `false` for a missing key.
+    fn move_present(&self, key: &K, last: bool) -> bool {
         let mut store = self.store.borrow_mut();
-        let from = store.get_index_of(key).ok_or_else(|| smelt_py_key_error(key))?;
+        let Some(from) = store.get_index_of(key) else { return false; };
         let to = if last { store.len() - 1 } else { 0 };
         store.move_index(from, to);
-        Ok(())
+        true
     }
     //~ `od.setdefault(k, v)`.
     fn setdefault(&self, key: K, value: V) -> V { self.store.borrow_mut().entry(key).or_insert(value).clone() }
@@ -502,6 +560,27 @@ impl<K: Clone + Eq + ::std::hash::Hash, V: Clone> SmeltPyOrderedDict<K, V> {
         left.len() == right.len() && left.iter().zip(right.iter()).all(|(left, right)| left == right)
     }
 }
+
+// @smelt:if py_typed_params
+//~ The same for keys or values of a type parameter: its type argument writes
+//~ the key a `KeyError` names, and compares the values.
+#[allow(dead_code)]
+impl<K: SmeltPyTyped + Eq + ::std::hash::Hash, V: Clone> SmeltPyOrderedDict<K, V> {
+    fn typed_get_item(&self, key: &K) -> Result<V, Box<dyn ::std::error::Error>> { self.store.borrow().get(key).cloned().ok_or_else(|| smelt_py_key_error(&key.smelt_exception_arg())) }
+    fn typed_pop(&self, key: &K) -> Result<V, Box<dyn ::std::error::Error>> { self.store.borrow_mut().shift_remove(key).ok_or_else(|| smelt_py_key_error(&key.smelt_exception_arg())) }
+    fn typed_delete(&self, key: &K) -> Result<(), Box<dyn ::std::error::Error>> { self.typed_pop(key).map(|_removed| ()) }
+    fn typed_move_to_end(&self, key: &K, last: bool) -> Result<(), Box<dyn ::std::error::Error>> {
+        if self.move_present(key, last) { Ok(()) } else { Err(smelt_py_key_error(&key.smelt_exception_arg())) }
+    }
+}
+#[allow(dead_code)]
+impl<K: Clone + Eq + ::std::hash::Hash, V: SmeltPyTyped> SmeltPyOrderedDict<K, V> {
+    fn typed_equals(&self, other: &Self) -> bool {
+        let (left, right) = (self.store.borrow(), other.store.borrow());
+        left.len() == right.len() && left.iter().zip(right.iter()).all(|(left, right)| left.0 == right.0 && left.1.smelt_is_or_eq(right.1))
+    }
+}
+// @smelt:end
 
 impl<K: SmeltPyRepr, V: SmeltPyRepr> SmeltPyRepr for SmeltPyOrderedDict<K, V> {
     fn py_repr(&self) -> String {

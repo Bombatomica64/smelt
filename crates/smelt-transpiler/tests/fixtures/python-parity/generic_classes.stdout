@@ -1,0 +1,15 @@
+4 A other int 5 str Q
+N Box(Box([1])) [Box('a')] Box(None)
+5 A X 3 ['x', 'y', 'z']
+box 1 n4 ints 8
+box k ints
+4 5 W
+['n1', 'n2', 'n3'] 6 2
+A [2.5, 2.5] 4
+2 B
+2 1 None
+s
+2 9 {'a': 1}
+4 S 3.0 s
+Item(value=3, n=0) Item(value='a', n=2) 2 Pair(left='x', right=1)
+True 5

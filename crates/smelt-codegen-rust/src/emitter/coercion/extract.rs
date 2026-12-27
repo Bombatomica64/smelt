@@ -31,15 +31,19 @@ impl FunctionEmitter<'_> {
         };
         let conversion_entry =
             helper_reservation::push_entry(&self.conversions.record_conversion_stack, target);
-        let adapter_result = self.string_dict_record_adapter(
-            &RustExpr::path("smelt_record_map"),
-            string_ty,
-            unknown_ty,
-            target,
-            scope,
-        );
+        let adapted = self
+            .can_extract_unknown_object_record(target)
+            .then(|| {
+                self.record_of_entries(
+                    &RustExpr::path("smelt_record_map"),
+                    (string_ty, unknown_ty),
+                    target,
+                    scope,
+                )
+            })
+            .transpose();
         drop(conversion_entry);
-        if let Some(adapter) = adapter_result? {
+        if let Some(adapter) = adapted? {
             // The adapter reads the erased object's fields through a record
             // view that SHARES its store: each field is one keyed read of
             // the object, as JavaScript reads it (a getter's `this` is the
@@ -386,6 +390,7 @@ impl FunctionEmitter<'_> {
         value: &RustExpr,
         source: TypeId,
         target: TypeId,
+        scope: &RenderScope,
     ) -> Result<Option<RustExpr>, EmitError> {
         let peel = |ty| smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
         let (union, source_undefined, source_null) = peel(source);
@@ -402,7 +407,7 @@ impl FunctionEmitter<'_> {
         } else {
             value.clone()
         };
-        let Some(arm_value) = self.project_union_value(&held, union, arm)? else {
+        let Some(arm_value) = self.project_union_value(&held, union, arm, scope)? else {
             return Ok(None);
         };
         let projected = arm_value.delimited();
@@ -438,6 +443,56 @@ impl FunctionEmitter<'_> {
             .then(|| value.cloned_value().postfix(".flatten()"))
     }
 
+    /// `value`, of a polymorphic class or absent, as its descendant `target` or
+    /// absent: the same object, whose class is checked. `None` for any other pair
+    /// of types.
+    fn checked_downcast_expr(
+        &self,
+        value: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let peel = |ty| smelt_hir::type_normalize::peel_optional(&self.mir.types, ty);
+        let (held, source_undefined, source_null) = peel(source);
+        let (asked, undefined, null) = peel(target);
+        let absences = (undefined, null);
+        if (source_undefined, source_null) != absences || absences == (true, true) {
+            return Ok(None);
+        }
+        let Some(classes) = self.downcast(held, asked) else {
+            return Ok(None);
+        };
+        let downcast = self.write_downcast(&classes, asked)?;
+        let checked = format!(
+            "match {downcast} {{ Some(smelt_downcast) => smelt_downcast, None => panic!(\"a narrowed value is not an instance of its narrowed class\") }}"
+        );
+        Ok(Some(if undefined || null {
+            value
+                .cloned_value()
+                .postfix(format!(".map(|smelt_struct_value| {checked})"))
+        } else {
+            RustExpr::atom(format!(
+                "{{ let smelt_struct_value = {value_text}; {checked} }}",
+                value_text = value.cloned_value().tight()
+            ))
+        }))
+    }
+
+    /// Whether `source` is a class above the class `target` and instances of both
+    /// are plain values: one held as the base has every field there is.
+    fn is_value_of_a_base(&self, source: TypeId, target: TypeId) -> bool {
+        match (self.mir.types.get(source), self.mir.types.get(target)) {
+            (Some(Type::Class { name: base, .. }), Some(Type::Class { name, .. })) => {
+                base != name
+                    && self.mir.has_class(*base)
+                    && !self.is_reference_class_type(source)
+                    && !self.is_reference_class_type(target)
+                    && crate::classes::class_chain_contains(self.mir, *name, *base)
+            }
+            _ => false,
+        }
+    }
+
     /// An asserted cast of an erased value to `target`, then to the destination.
     pub(in crate::emitter) fn unknown_cast_expr(
         &self,
@@ -450,10 +505,14 @@ impl FunctionEmitter<'_> {
         if let Some(collected) = self.generator_items_expr(&value_text, source, target)? {
             return self.rendered_at_type(&collected, target, dest_ty, &self.render_scope());
         }
-        if let Some(projected) = self.project_union_value(&value_text, source, target)? {
+        if let Some(projected) =
+            self.project_union_value(&value_text, source, target, &self.render_scope())?
+        {
             return self.rendered_at_type(&projected, target, dest_ty, &self.render_scope());
         }
-        if let Some(projected) = self.optional_union_cast_expr(&value_text, source, target)? {
+        if let Some(projected) =
+            self.optional_union_cast_expr(&value_text, source, target, &self.render_scope())?
+        {
             return self.rendered_at_type(&projected, target, dest_ty, &self.render_scope());
         }
         if let Some(present) = self.single_absence_cast(&value_text, source, target) {
@@ -471,12 +530,15 @@ impl FunctionEmitter<'_> {
         // A value of a polymorphic class cast to one of its descendants (a
         // Python read narrowed by `isinstance`) is the checked downcast of the
         // same object, never an extraction from an erased value.
-        if let Some(downcast) = self.polymorphic_downcast_expr(source, target)? {
-            let checked = RustExpr::atom(format!(
-                "{{ let smelt_struct_value = {value_text}; match {downcast} {{ Some(smelt_downcast) => smelt_downcast, None => panic!(\"a narrowed value is not an instance of its narrowed class\") }} }}",
-                value_text = value_text.cloned_value().tight()
-            ));
+        if let Some(checked) = self.checked_downcast_expr(&value_text, source, target)? {
             return self.rendered_at_type(&checked, target, dest_ty, &self.render_scope());
+        }
+        if self.is_value_of_a_base(source, target)
+            && let Some(step) = self.record_step(source, target, &self.render_scope())?
+        {
+            let ends = (source, target);
+            let rebuilt = self.write_record_step(step, &value_text, ends, &self.render_scope())?;
+            return self.rendered_at_type(&rebuilt, target, dest_ty, &self.render_scope());
         }
         let cast_text = if self.renders_erased(target)? {
             self.erase(unknown_value)?
@@ -606,10 +668,14 @@ pub(in crate::emitter) enum ContainerAdoption {
 /// callback invocation) turned an O(n) operation into O(n^2).
 ///
 /// When `item_text` is `Some(..)` the elements genuinely have to be converted,
-/// so that arm still rebuilds — but it keeps `values.id`, exactly as before.
+/// so the typed list has a buffer of its own, linked to the array's
+/// (`crate::list_links`): a write through either is one write. Only an element
+/// no link carries is copied, keeping `values.id`.
 /// Every non-array arm builds a list that did not exist in the source program,
 /// so it mints a fresh identity through `SmeltList::new`.
 ///
+/// `link` is how an erased array becomes the typed list's other view
+/// (`FunctionEmitter::erased_array_link`); without one it is copied.
 /// `adoption` says what the array becomes while the untyped container it is, or
 /// is in, is converted as the argument of a method. `placed` converts, for a
 /// list that stores a tuple, the element at `smelt_index` of an array
@@ -618,10 +684,36 @@ pub(super) fn erased_to_list_expr(
     text: &RustExpr,
     item_text: Option<&str>,
     char_text: &RustExpr,
+    link: Option<&ErasedArrayLink>,
     adoption: ContainerAdoption,
     placed: Option<&str>,
 ) -> RustExpr {
-    erased_to_bounded_list_expr(text, item_text, char_text, None, (adoption, placed))
+    erased_to_bounded_list_expr(text, item_text, char_text, None, link, (adoption, placed))
+}
+
+/// What linking an erased array to a typed list takes beside the item
+/// conversion (`smelt_typed_array_list`).
+pub(in crate::emitter) struct ErasedArrayLink {
+    /// The erasure of one element, an expression of `smelt_value`.
+    pub(in crate::emitter) erase: RustExpr,
+}
+
+impl ErasedArrayLink {
+    /// The erased array `array` (an array, or a list of erased elements) at the
+    /// typed element, each item converted by `item`, an expression of
+    /// `smelt_value`, or by `placed`, one of `smelt_index` too.
+    pub(in crate::emitter) fn list_expr(
+        &self,
+        array: &str,
+        item: &str,
+        placed: Option<&str>,
+    ) -> String {
+        let (index, converted) = placed.map_or(("_", item), |at_index| ("smelt_index", at_index));
+        format!(
+            "smelt_typed_array_list({array}, move |{index}, smelt_value| {{ {converted} }}, |smelt_value| {erase})",
+            erase = self.erase.delimited()
+        )
+    }
 }
 
 /// [`erased_to_list_expr`] reading at most `limit` items of an iterator.
@@ -636,6 +728,7 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
     item_text: Option<&str>,
     char_text: &RustExpr,
     limit: Option<usize>,
+    link: Option<&ErasedArrayLink>,
     (adoption, placed): (ContainerAdoption, Option<&str>),
 ) -> RustExpr {
     // `text` is usually already an owned temporary (an operand render clones the local
@@ -650,11 +743,13 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
             "SmeltList::new({elements}.into_iter().map(|smelt_value| {item}).collect::<Vec<_>>())"
         ),
     };
-    let byte_buffer_elements = smelt_stdlib::runtime_symbols::byte_buffer::ELEMENTS;
-    let arguments_elements = smelt_stdlib::runtime_symbols::host::ARGUMENTS_ELEMENTS;
     let array_arm = match item_text {
         // The aliasing re-wrap: same identity, same buffer, no copy.
         None => "SmeltList::with_storage(smelt_values.id(), smelt_values.storage())".to_owned(),
+        // The same array at another element type: the two are linked.
+        Some(item) if let Some(array_link) = link => {
+            array_link.list_expr("smelt_values", item, placed)
+        }
         // A live view of a typed list of this element type is that list
         // itself (`SmeltLiveList`); anything else is converted element-wise.
         Some(item) => {
@@ -678,33 +773,18 @@ pub(in crate::emitter) fn erased_to_bounded_list_expr(
         "SmeltList::new(smelt_value.code_point_strings().into_iter().map(|smelt_ch| {char_text}).collect::<Vec<_>>())",
         char_text = char_text.delimited()
     );
-    let bytes_arm = convert("smelt_bytes");
-    let arguments_arm = convert("smelt_args");
-    let map_arm = convert("pairs.into_vec()");
-    let set_arm = convert("members.into_vec()");
-    let iterator_arm = match limit {
-        None => {
-            convert("smelt_unknown_iterator_items(iterator(vec![]).unwrap_or(SmeltUnknown::Null))")
-        }
-        Some(count) => convert(&format!(
-            "smelt_unknown_iterator_take(iterator(vec![]).unwrap_or(SmeltUnknown::Null), {count})"
-        )),
-    };
+    let object_arm = convert(&limit.map_or_else(
+        || "smelt_object_items(&smelt_value, usize::MAX)".to_owned(),
+        |count| format!("smelt_object_items(&smelt_value, {count})"),
+    ));
     RustExpr::atom(format!(
         "{{ let smelt_src = {smelt_owned_text}.into_smelt_unknown(); \
          match smelt_src {{ \
          SmeltUnknown::Null | SmeltUnknown::Undefined => SmeltList::new(Vec::new()), \
          SmeltUnknown::Array(smelt_values) => {array_arm}, \
          SmeltUnknown::String(smelt_value) => {string_arm}, \
-         SmeltUnknown::Object(smelt_value) => \
-         if let Some(smelt_bytes) = {byte_buffer_elements}(&SmeltUnknown::Object(smelt_value.clone())) {{ {bytes_arm} }} \
-         else if let Some(smelt_args) = {arguments_elements}(&smelt_value) {{ {arguments_arm} }} \
-         else if let Some(SmeltUnknown::Array(pairs)) = smelt_value.get(\"{SMELT_MAP}\") {{ {map_arm} }} \
-         else if let Some(SmeltUnknown::Array(members)) = smelt_value.get(\"{SMELT_SET}\") {{ {set_arm} }} \
-         else {{ match smelt_value.get(\"{SMELT_SYMBOL_ITERATOR}\") {{ \
-         Some(SmeltUnknown::Function(iterator)) => {iterator_arm}, \
-         _ => panic!(\"unknown is not iterable\") }} }}, \
-         _ => panic!(\"unknown is not iterable\") }} }}",
+         SmeltUnknown::Object(smelt_value) => {object_arm}, \
+         _ => smelt_throw_not_iterable(\"value\") }} }}",
         smelt_owned_text = smelt_owned_text.tight()
     ))
 }
@@ -729,7 +809,7 @@ impl FunctionEmitter<'_> {
             let base_text =
                 self.extract_rendered(&RustExpr::path("smelt_optional_source"), base, scope)?;
             return Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "{{ let smelt_optional_source = {text}; match smelt_optional_source {{ SmeltUnknown::Undefined => None, SmeltUnknown::Null => Some(None), smelt_optional_source => Some(Some({base_text})) }} }}",
+                "match smelt_unknown_absences({text}) {{ None => None, Some(None) => Some(None), Some(Some(smelt_optional_source)) => Some(Some({base_text})) }}",
                 text = text.delimited(),
                 base_text = base_text.delimited()
             ))));
@@ -938,14 +1018,14 @@ impl FunctionEmitter<'_> {
             // async function), and awaiting the adapter must resolve —
             // or reject as `Err` — through that inner promise instead of
             // stringifying/extracting the promise value itself.
-            // `smelt_await_flatten` is an identity pass-through for every
-            // non-promise value, so already-settled plain results are
-            // unchanged; the flattened value is then extracted to the
-            // declared promise item type as before.
+            // `SmeltFuture::from_erased` answers that same promise seen at the
+            // declared item type, so its reactions run in the turn the
+            // callable's own promise gives them, and a promise already
+            // fulfilled with any other value.
             let converted_item =
                 self.extract_rendered(&RustExpr::path("smelt_flattened"), *item, scope)?;
             self.carrier_format(self.carrier()?, format_args!(
-                "SmeltFuture::from_future(Box::pin(async move {{ let smelt_flattened = smelt_await_flatten((smelt_result).into_smelt_unknown()).await?; Ok::<_, {ERROR_BOX}>({converted_item}) }}))", converted_item = converted_item.delimited()
+                "SmeltFuture::from_erased((smelt_result).into_smelt_unknown(), move |smelt_flattened| Ok::<_, {ERROR_BOX}>({converted_item}))", converted_item = converted_item.delimited()
             ))
         } else if rendered_return.shape() == RustShape::Erased {
             "smelt_result".to_owned()
@@ -1020,10 +1100,10 @@ impl FunctionEmitter<'_> {
             })
             .collect::<Result<Vec<_>, _>>()?
             .join(", ");
-        let tuple_text = if items.len() == 1 {
-            format!("({items_text},)")
-        } else {
-            format!("({items_text})")
+        let tuple_text = match items.len() {
+            0 => crate::stdlib::empty_tuple(self.mir).to_owned(),
+            1 => format!("({items_text},)"),
+            _ => format!("({items_text})"),
         };
         Ok(RustExpr::loose(self.carrier_format(self.carrier()?, format_args!(
             "if let SmeltUnknown::Array(smelt_tuple_values) = {smelt_owned_text} {{ {tuple_text} }} else {{ panic!(\"unknown is not tuple\") }}", smelt_owned_text = smelt_owned_text.delimited()

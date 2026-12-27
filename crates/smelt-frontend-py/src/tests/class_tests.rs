@@ -200,21 +200,26 @@ empty: tuple[()] = pair[:0]
     )
 }
 
+/// Corrected expectation. Old: an index that is only known when it runs was
+/// refused. New: the item is the union of the tuple's types. Evidence: Python
+/// parity fixture `type_var_tuple_functions`.
 #[test]
-fn unsupported_dynamic_tuple_index_rejects() -> TestResult {
+fn dynamic_tuple_index_reads_the_union_of_its_items() -> TestResult {
     let mut ctx = HirCtx::new();
-    let errors = lower_errors(
+    let module_id = lower_module(
         py!(r#"
 pair: tuple[str, int] = ("Ada", 1)
 i: int = 0
-bad: str = pair[i]
+value: str | int = pair[i]
 "#),
         &mut ctx,
     )?;
-    let error = first_error(&errors)?;
+    let module = module(&ctx, module_id)?;
+    let code = module_code(&ctx, module)?;
     ensure(
-        error.message.contains("static integer index"),
-        "expected dynamic tuple index diagnostic",
+        code.exprs()
+            .any(|expr| matches!(ctx.krate.types.get(expr.ty), Some(Type::Union(arms)) if arms.len() == 2)),
+        "the item read at `i` is a `str` or an `int`",
     )
 }
 
@@ -385,7 +390,7 @@ class Point:
         ensure(
             matches!(
                 c.kind,
-                smelt_hir::ClassKind::DataclassLike { frozen: false }
+                smelt_hir::ClassKind::DataclassLike { frozen: false, .. }
             ),
             "expected dataclass-like class",
         )?;
@@ -417,7 +422,10 @@ class Immutable:
         .ok_or_else(|| "expected class item".to_owned())?;
     if let Item::Class(c) = item(&ctx, class_item_id)? {
         ensure(
-            matches!(c.kind, smelt_hir::ClassKind::DataclassLike { frozen: true }),
+            matches!(
+                c.kind,
+                smelt_hir::ClassKind::DataclassLike { frozen: true, .. }
+            ),
             "expected frozen dataclass-like class",
         )?;
     } else {
@@ -545,9 +553,13 @@ also_ok: int = codes.ALSO_OK
             _ => None,
         })
         .ok_or("expected codes class")?;
-    let base = class.base.ok_or("expected IntEnum base metadata")?;
-    ensure_eq(&symbol(&ctx, base)?, &"IntEnum", "base class")?;
-    Ok(())
+    ensure(
+        class
+            .protocols
+            .iter()
+            .any(|protocol| matches!(protocol, ClassProtocol::PyEnum { is_int: true })),
+        "expected the members to be numbers",
+    )
 }
 
 #[test]
@@ -617,13 +629,17 @@ class codes(IntEnum):
             _ => None,
         })
         .ok_or("expected codes class")?;
-    ensure_eq(&codes.fields.len(), &2, "__new__-assigned field count")?;
+    ensure_eq(
+        &codes.fields.len(),
+        &3,
+        "the name and the __new__-assigned fields",
+    )?;
     ensure(
         codes.fields.iter().any(|field| {
-            symbol(&ctx, field.name).ok() == Some("_value_")
+            symbol(&ctx, field.name).ok() == Some("value")
                 && matches!(ctx.krate.types.get(field.ty), Some(Type::PyInt))
         }),
-        "expected _value_ to retain the int parameter type",
+        "expected the value to retain the int parameter type",
     )?;
     ensure(
         codes.fields.iter().any(|field| {
@@ -978,8 +994,11 @@ def combine(left: Vector, right: Vector) -> Vector:
         })
         .ok_or("expected Vector class")?;
     ensure(
-        matches!(vector.protocols.as_slice(), [ClassProtocol::Add { .. }]),
-        "expected one typed Add protocol",
+        matches!(
+            vector.protocols.as_slice(),
+            [ClassProtocol::Add { .. }, ClassProtocol::ObjectRepr { .. }]
+        ),
+        "expected one typed Add protocol, and the text `object` gives the class",
     )?;
     Ok(())
 }
@@ -1654,7 +1673,9 @@ fn class_item<'a>(ctx: &'a HirCtx, name: &str) -> Result<&'a smelt_hir::Class, S
         .items
         .iter()
         .find_map(|candidate| match candidate {
-            Item::Class(class) if ctx.krate.symbols.get(class.name) == Some(name) => Some(class),
+            Item::Class(class) if ctx.krate.symbols.get(class.name) == Some(name) => {
+                Some(class.as_ref())
+            }
             _ => None,
         })
         .ok_or_else(|| format!("expected class item '{name}'"))

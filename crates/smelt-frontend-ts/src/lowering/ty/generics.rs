@@ -831,7 +831,7 @@ impl ModuleBuilder<'_> {
     /// call's ARGUMENTS only (`decide_call_monomorphization` in
     /// `smelt-codegen-rust`). A parameter no argument binds is therefore
     /// erased at every such call site — either the definition erases it
-    /// outright (`liftable_type_params` finds no inference source, e.g. a
+    /// outright (`signature_type_params` finds no inference source, e.g. a
     /// return-only `T` or one reachable only through `T | ((i) => T)`), or the
     /// site demotes because the binding is not concrete. Typing the result
     /// from the default instead (`range<T = number>(..): Generator<T>` as

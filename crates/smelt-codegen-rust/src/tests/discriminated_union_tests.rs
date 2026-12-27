@@ -78,7 +78,7 @@ fn record_values_join_the_union_through_discriminants() {
     let source = source_for(&format!(
         "{LAZY}\nconst SKIP_ITEM = {{ done: false, hasNext: false }} as const;\nexport function skip<T>(): LazyResult<T> {{ return SKIP_ITEM; }}\nexport function either(flag: boolean, value: number): LazyResult<number> {{\n  return flag ? {{ done: false, hasNext: true, next: value }} : SKIP_ITEM;\n}}\n"
     ));
-    let skip = emitted_function_body(&source, "fn skip(");
+    let skip = emitted_function_body(&source, "fn skip<T: ");
     assert!(skip.contains("::from_smelt_unknown("), "{skip}");
     let either = emitted_function_body(&source, "fn either(");
     assert!(

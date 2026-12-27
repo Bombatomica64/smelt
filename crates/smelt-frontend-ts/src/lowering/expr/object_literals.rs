@@ -76,6 +76,14 @@ impl ModuleBuilder<'_> {
             !matches!(self.ctx.krate.types.get(*hint), Some(Type::List(_)))
                 || !self.declares_well_known_symbol_member(object)
         });
+        // An array-like in such a slot is the list of its elements.
+        let slot = type_hint
+            .map(|hint| smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, hint).0);
+        if let Some(&Type::List(item)) = slot.and_then(|ty| self.ctx.krate.types.get(ty))
+            && Self::writes_a_length(object)
+        {
+            return self.array_like_literal(object, Some(item), body);
+        }
         // A member keyed by a well-known symbol (`[Symbol.iterator]() {..}`)
         // is no entry of a string-keyed map: a `Dict` would store it under a
         // string, and a `for...of` would iterate the map's entries instead of
@@ -639,6 +647,9 @@ impl ModuleBuilder<'_> {
         // that then need re-typing.
         let hinted = record_ty.is_some();
         let mut heterogeneous = false;
+        // Whether a source's values are of no known type (`{ z: 1, ...given }`
+        // of an `any`): the literal holds them as they are.
+        let mut holds_untyped = false;
         let mut chunks: Vec<smelt_hir::ExprId> = Vec::new();
         let mut sources = Vec::new();
         // Which of `sources` are the literal's own properties.
@@ -758,6 +769,7 @@ impl ModuleBuilder<'_> {
                     {
                         record_ty = Some(final_source_ty);
                     } else if self.object_spread_source_needs_unknown_record(final_source_ty) {
+                        holds_untyped |= !hinted && self.is_untyped_object(final_source_ty);
                         erased_spread_requires_unknown_record = true;
                         source = self.inspected_value(body, source);
                     }
@@ -797,11 +809,16 @@ impl ModuleBuilder<'_> {
             });
         }
         let key_ty = self.ctx.krate.types.intern(Type::String);
-        if heterogeneous {
-            let fallback_value_ty = self.erase_with(
-                ErasureReason::DynamicOperator,
-                "heterogeneous object spread",
-            );
+        if heterogeneous || holds_untyped {
+            let fallback_value_ty = if heterogeneous {
+                self.erase_with(
+                    ErasureReason::DynamicOperator,
+                    "heterogeneous object spread",
+                )
+            } else {
+                // not a new erasure: the spread source is already erased
+                self.unknown_type(NotNewErasure::ErasedUpstream)
+            };
             let erased = self
                 .ctx
                 .krate
@@ -1080,7 +1097,7 @@ impl ModuleBuilder<'_> {
     /// Whether `object` declares a member under a well-known symbol key
     /// (`[Symbol.iterator]`), a constant of the language naming one fixed
     /// member (`ty::computed_key_symbols`).
-    fn declares_well_known_symbol_member(
+    pub(in crate::lowering) fn declares_well_known_symbol_member(
         &self,
         object: &oxc::ast::ast::ObjectExpression<'_>,
     ) -> bool {
@@ -1296,6 +1313,16 @@ impl ModuleBuilder<'_> {
             self.ctx.krate.types.get(source_ty),
             Some(Type::Bool | Type::Int | Type::Float | Type::String | Type::None(_))
         )
+    }
+
+    /// Whether the properties of an object of type `ty` are of no known type:
+    /// an erased value or a type parameter's, optional or not.
+    fn is_untyped_object(&self, ty: smelt_hir::TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)) => true,
+            Some(Type::Optional(inner, _)) => self.is_untyped_object(*inner),
+            _ => false,
+        }
     }
 
     /// Return whether a spread source must keep later literal chunks erased.

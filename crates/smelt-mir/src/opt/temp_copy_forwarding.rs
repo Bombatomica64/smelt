@@ -533,6 +533,7 @@ mod tests {
         function.blocks[0].statements = statements;
         function.blocks[0].terminator = Some(Terminator::Return(copy(USER)));
         Mir {
+            container_classes: Vec::new(),
             functions: vec![function],
             classes: Vec::new(),
             interfaces: Vec::new(),
@@ -596,6 +597,7 @@ mod tests {
             is_generator: false,
             is_async: false,
             length: None,
+            kind: crate::FunctionKind::Plain,
             function_item_key: None,
             name: None,
             this_binding: smelt_hir::ClosureThis::Own,

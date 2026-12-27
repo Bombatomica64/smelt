@@ -391,14 +391,10 @@ function resolve(path: string | (() => string)): string {
 }
 
 #[test]
-fn erases_concrete_union_operand_before_truthiness_extraction() {
+fn a_concrete_union_is_tested_at_its_arms() {
     // A destructuring default over a `boolean | number` field lowers `flag` to a
-    // concrete `SmeltUnion…` enum. Using it in a boolean position must first
-    // project the tagged enum back to its erased value (`into_smelt_unknown()`)
-    // because the truthiness `match` operates over `SmeltUnknown` discriminants.
-    // Regression for the concrete-union boundary: without the erase the emitted
-    // `match flag.clone() { SmeltUnknown::… }` would not type-check against the
-    // `SmeltUnion…` storage.
+    // concrete `SmeltUnion…` enum. Its truthiness is that of the arm it holds,
+    // each by its own type, so nothing is erased for the test.
     let source = source_for(
         r"
 function pick(opts: { flag?: boolean | number }): boolean {
@@ -414,8 +410,10 @@ function pick(opts: { flag?: boolean | number }): boolean {
         "flag should keep its concrete-union storage: {source}"
     );
     assert!(
-        source.contains("match flag.into_smelt_unknown()"),
-        "a concrete-union operand must be erased before the truthiness match: {source}"
+        rust_fn(&source, "pick").contains("match &flag { ")
+            && rust_fn(&source, "pick")
+                .contains("(smelt_arm) => *smelt_arm != 0.0 && !smelt_arm.is_nan()"),
+        "each arm has its own test: {source}"
     );
 }
 

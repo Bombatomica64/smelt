@@ -28,7 +28,8 @@ struct HostMember {
 }
 
 /// How one host member's value is produced from a rendered receiver.
-enum HostMemberRead {
+#[derive(Debug, Clone, Copy)]
+pub(super) enum HostMemberRead {
     /// A `Response` member operation, emitted by `response_op_on_expr`.
     Response(ResponseOp),
 }
@@ -64,45 +65,49 @@ const RESPONSE_MEMBERS: &[HostMember] = &[
 ];
 
 impl FunctionEmitter<'_> {
-    /// Read `member` off a modeled host value, from its rendered text.
+    /// How `member` is read off a modeled host value of type `base_ty`, and the
+    /// member's own type.
     ///
-    /// Answers the read's Rust text and the member's own type, so the caller
-    /// can convert from it with the ordinary coercion seam. `None` when
-    /// `base_ty` is not a modeled host class with a member table, when it
-    /// declares no such member, or when the member's type is not interned in
-    /// this crate's type table — a crate that never mentions `Headers` has no
-    /// `Type::Class { name: Headers }` to name, and declining is then the right
-    /// answer because the conversion could not have been well typed anyway.
-    pub(super) fn host_class_member_read(
+    /// `None` when `base_ty` is not a modeled host class with a member table,
+    /// when it declares no such member, or when the member's type is not
+    /// interned in this crate's type table — a crate that never mentions
+    /// `Headers` has no `Type::Class { name: Headers }` to name, and declining
+    /// is then the right answer because the conversion could not have been well
+    /// typed anyway.
+    pub(super) fn host_class_member(
         &self,
-        base_text: &RustExpr,
         base_ty: TypeId,
         member: &str,
-    ) -> Result<Option<(RustExpr, TypeId)>, EmitError> {
+    ) -> Result<Option<(HostMemberRead, TypeId)>, EmitError> {
         let Some(members) = self.host_class_members(base_ty)? else {
             return Ok(None);
         };
         let Some(entry) = members.iter().find(|entry| entry.name == member) else {
             return Ok(None);
         };
-        match entry.read {
-            HostMemberRead::Response(op) => {
-                let Some(member_ty) = self.response_op_result_ty(op) else {
-                    return Ok(None);
-                };
-                let host_read = self.response_op_on_expr(op, base_text)?;
-                // The host answers text as UTF-8; the member is a JavaScript string.
-                let read = if op == ResponseOp::StatusText {
-                    RustExpr::chain(format!(
-                        "JsString::from({host_read})",
-                        host_read = host_read.delimited()
-                    ))
-                } else {
-                    host_read
-                };
-                Ok(Some((read, member_ty)))
-            }
-        }
+        let HostMemberRead::Response(op) = entry.read;
+        Ok(self
+            .response_op_result_ty(op)
+            .map(|member_ty| (entry.read, member_ty)))
+    }
+
+    /// The read `read` ([`Self::host_class_member`]) of the host value `base`.
+    pub(super) fn write_host_member(
+        &self,
+        read: HostMemberRead,
+        base: &RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        let HostMemberRead::Response(op) = read;
+        let host_read = self.response_op_on_expr(op, base)?;
+        // The host answers text as UTF-8; the member is a JavaScript string.
+        Ok(if op == ResponseOp::StatusText {
+            RustExpr::chain(format!(
+                "JsString::from({host_read})",
+                host_read = host_read.delimited()
+            ))
+        } else {
+            host_read
+        })
     }
 
     /// Whether this type is a modeled host class with a member table.

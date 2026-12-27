@@ -278,6 +278,18 @@ pub fn normalize_type(types: &mut TypeInterner, ty: TypeId, options: NormalizeOp
     }
 }
 
+/// Whether the union `ty` has a bare `null` arm that needs a layer of its own.
+///
+/// An erased arm makes the whole union the erased value, which holds `null`
+/// itself.
+fn union_holds_bare_null(types: &TypeInterner, ty: TypeId) -> bool {
+    let Some(Type::Union(arms)) = types.get(ty) else {
+        return false;
+    };
+    let has = |wanted: &Type| arms.iter().any(|arm| types.get(*arm) == Some(wanted));
+    has(&Type::NULL) && !has(&Type::Unknown)
+}
+
 /// Normalize an optional wrapper while preserving one operational `Option`.
 fn normalize_optional_type(
     types: &mut TypeInterner,
@@ -309,7 +321,12 @@ fn normalize_optional_type(
         let Some(non_nullish) = non_nullish_type(types, union_ty) else {
             return types.intern(Type::Optional(normalized_inner, absence));
         };
-        return optional_with(types, non_nullish, absence);
+        let holds_null = union_holds_bare_null(types, normalized_inner);
+        let optional = optional_with(types, non_nullish, absence);
+        if holds_null {
+            return optional_with(types, optional, Absence::Null);
+        }
+        return optional;
     }
     types.intern(Type::Optional(normalized_inner, absence))
 }

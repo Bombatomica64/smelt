@@ -13,7 +13,7 @@ pub enum Item {
     /// A function item.
     Function(Function),
     /// A class item.
-    Class(Class),
+    Class(Box<Class>),
     /// An interface item.
     Interface(Interface),
     /// A type alias item.
@@ -81,6 +81,9 @@ pub enum ClassKind {
     DataclassLike {
         /// Whether the dataclass is frozen.
         frozen: bool,
+        /// The fields its generated `__eq__` compares, in order: those with no
+        /// `compare=False`. `None` when it generates none (`eq=False`).
+        compared: Option<Vec<Symbol>>,
     },
 }
 
@@ -262,6 +265,35 @@ pub enum ClassProtocol {
     Repr {
         /// Method implementing the protocol.
         method: ItemId,
+    },
+    /// Python `==` of two instances, where it runs an `__eq__` or reads an
+    /// attribute an instance may be without: `in`, `index`, `count`, `remove`
+    /// and the `==` of a container ask it of two items that are not one object.
+    Eq {
+        /// The method that compares `self` to another instance, taken at the
+        /// class the method is of.
+        method: ItemId,
+        /// The class's `__eq__` for an operand of any type, when it has one.
+        written: Option<ItemId>,
+    },
+    /// Python `hash()` of an instance used as a key, where it is not by the
+    /// fields a dataclass compares or by which object it is.
+    Hash {
+        /// The class's `__hash__`; `None` for one that cannot be hashed.
+        method: Option<ItemId>,
+    },
+    /// A Python class that leaves its `__repr__` to `object`: an instance is
+    /// shown as `<app.Engine object at 0x7f3c5a1b2d90>`.
+    ObjectRepr {
+        /// The class's qualified name after its module's (`app.Outer.Inner`).
+        name: Symbol,
+    },
+    /// A Python `Enum`: every instance is one of the class's constants, and no
+    /// two of them are equal.
+    PyEnum {
+        /// Whether each constant is also the `int` in its field `value`
+        /// (`enum.IntEnum`).
+        is_int: bool,
     },
     /// A Python exception class: an instance can be raised, caught by an
     /// `except` naming the class or any base, and recovered from the caught

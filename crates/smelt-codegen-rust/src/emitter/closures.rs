@@ -289,62 +289,33 @@ impl FunctionEmitter<'_> {
                     }
                     params.extend(function.params.iter().skip(params.len()).copied());
                 }
-                let source_function = FunctionType {
+                // The closure answers what the destination declares, or the
+                // absent value it always answers itself: a `void` one answers
+                // `undefined`, whatever it returns.
+                let is_absent =
+                    |ty: &TypeId| self.mir.types.get(*ty).is_some_and(Type::is_bare_absent);
+                let answered = [source_closure.return_ty, function.return_ty]
+                    .into_iter()
+                    .find(is_absent)
+                    .unwrap_or(function.return_ty);
+                let written = FunctionType {
                     params,
                     rest,
                     required_params: source_closure.required_params,
                     mutable_params: Vec::new(),
-                    return_ty: source_closure.return_ty,
+                    return_ty: answered,
                     is_async: false,
                     may_throw: source_closure.can_throw,
                 };
-                // `source_function` describes the closure's own parameter list,
-                // not a declared callback type the closure was rendered against
-                // — `adjusted_closure` above was rendered for `dest_ty`, an
-                // erased-rest callable, so its parameters are owned.
-                let args = self.function_args_from_smelt_args_text(
-                    &source_function,
-                    ErasedCallTargetAbi::ByValueClosure,
-                )?;
-                let call = if source_closure.can_throw {
-                    RustExpr::atom(format!(
-                        "(smelt_callback)({args}).unwrap_or_else(|smelt_error| smelt_panic_throw(smelt_error))"
-                    ))
-                } else {
-                    RustExpr::atom(format!("(smelt_callback)({args})"))
+                let wrapped = coercion::Wrapped {
+                    abi: &written,
+                    params: &written.params,
+                    held: coercion::Held::Written,
                 };
-                let unknown_ty = self.type_id(Type::Unknown)?;
-                // The closure was rendered to return the destination's own
-                // return type (`target_return_ty` above), so that is the type
-                // the adapter erases: a body returning `any` behind a declared
-                // `(...args: U[]) => V` yields a real `V` when `V` is lifted.
-                // The closure's own bare absent answer, else the declared
-                // one (a `void` slot answers `undefined` whatever it returns).
-                let returned_absence = [source_closure.return_ty, function.return_ty]
-                    .iter()
-                    .find_map(|ty| self.mir.types.get(*ty).and_then(Type::bare_absence));
-                let return_text = if let Some(absence) = returned_absence {
-                    // A closure answering a bare absent value erased to a
-                    // callable value yields its tag: `undefined` for a `void`
-                    // closure, not `null`, so `!== undefined` guards on the
-                    // callback result behave as in JS.
-                    self.carrier_format(
-                        self.carrier()?,
-                        format_args!(
-                            "{{ {call}; {tag} }}",
-                            call = call.delimited(),
-                            tag = Self::absent_tag(absence)
-                        ),
-                    )
-                } else {
-                    self.rendered_at_type(
-                        &call,
-                        function.return_ty,
-                        unknown_ty,
-                        &self.render_scope(),
-                    )?
-                    .into_string()
-                };
+                let callee = RustExpr::path("smelt_callback");
+                let return_text = self
+                    .erased_callable_body(wrapped, &callee, false)?
+                    .into_string();
                 let length = self.created_length_expr(source_closure)?.into_string();
                 let source_closure_is_bound = BoundTarget::of(source_closure).is_some();
                 // A closure on a possible cycle is registered with the cycle
@@ -396,11 +367,7 @@ impl FunctionEmitter<'_> {
                 // Only a closure stored as a shared `Rc<dyn Fn(..)>` handle can
                 // be held by a heap value; one passed as a generic `F` is not
                 // an `Rc` at all.
-                if self
-                    .rendered_type(dest_ty)?
-                    .to_string()
-                    .starts_with("::std::rc::Rc<dyn Fn")
-                {
+                if self.is_callable_handle(dest_ty)? {
                     return Ok(RustExpr::atom(cycle_capture::registered_closure(
                         &cycle_edges,
                         callback_text.as_str(),
@@ -419,9 +386,9 @@ impl FunctionEmitter<'_> {
     /// can make that name unusable, and BOTH are ordinary consequences of
     /// nesting rather than anything library-specific:
     ///
-    /// * the name is one this closure's own parameters take (`closure_arg_{i}`,
-    ///   the name every closure parameter is emitted under), so the capture
-    ///   would be shadowed by the parameter; and
+    /// * the name is one this closure's own parameters or temporaries take
+    ///   (`closure_arg_{i}`, `_smelt_tmp_{n}`), so the capture would be
+    ///   shadowed; and
     /// * two DIFFERENT captured locals render under the same name. Closure
     ///   parameters are all named by position, so a closure nested three deep
     ///   captures its parent's `closure_arg_0` *and* its grandparent's
@@ -439,7 +406,7 @@ impl FunctionEmitter<'_> {
     fn capture_aliases(
         &self,
         closure: &MirClosure,
-        closure_param_names: &HashSet<String>,
+        own_names: &HashSet<String>,
     ) -> Result<HashMap<LocalId, String>, EmitError> {
         // Every captured local's name is spoken for before any alias is chosen:
         // the capture prelude binds the aliases IN ORDER in the enclosing
@@ -458,7 +425,7 @@ impl FunctionEmitter<'_> {
             );
             sources.push((capture.source_local, name));
         }
-        let mut claimed = closure_param_names.clone();
+        let mut claimed = own_names.clone();
         let mut shared_source_names = HashSet::new();
         for (_, source_name) in &sources {
             if !claimed.insert(source_name.clone()) {
@@ -467,9 +434,7 @@ impl FunctionEmitter<'_> {
         }
         let mut aliases = HashMap::new();
         for (source_local, source_name) in sources {
-            if !closure_param_names.contains(&source_name)
-                && !shared_source_names.contains(&source_name)
-            {
+            if !own_names.contains(&source_name) && !shared_source_names.contains(&source_name) {
                 continue;
             }
             let mut alias = format!("smelt_captured_{source_name}");
@@ -583,7 +548,15 @@ impl FunctionEmitter<'_> {
         let closure_return_ty = mir
             .types
             .stored(return_override.unwrap_or(closure.return_ty));
-        let closure_is_async = matches!(mir.types.get(closure.return_ty), Some(Type::Future(_)))
+        // The body of an `async function*` settles a `Result` at every step, so it
+        // can always fail, whatever its own statements do.
+        let async_generator = closure.is_generator
+            && matches!(
+                mir.types.get(closure.return_ty),
+                Some(Type::Generator { is_async: true, .. })
+            );
+        let closure_is_async = async_generator
+            || matches!(mir.types.get(closure.return_ty), Some(Type::Future(_)))
             || closure.blocks.iter().any(|block| {
                 matches!(block.terminator, Some(Terminator::Await { .. }))
                     || block.statements.iter().any(|statement| {
@@ -607,7 +580,7 @@ impl FunctionEmitter<'_> {
             is_async: closure_is_async,
             is_generator: closure.is_generator,
             is_test: false,
-            can_throw: closure.can_throw,
+            can_throw: closure.can_throw || async_generator,
             is_module_body: false,
             params: closure.params.clone(),
             rest: closure.rest,
@@ -658,13 +631,32 @@ impl FunctionEmitter<'_> {
             .enumerate()
             .map(|(index, _)| format!("closure_arg_{index}"))
             .collect::<HashSet<_>>();
-        let capture_aliases = self.capture_aliases(closure, &closure_param_names)?;
+        // The body's own temporaries are numbered as the enclosing function's
+        // are, and one shadows a capture of the same number.
+        let targets = closure
+            .captures
+            .iter()
+            .filter_map(|capture| capture.target_local)
+            .collect::<HashSet<_>>();
+        let own_temps = (0_u32..)
+            .map(LocalId)
+            .zip(&closure.locals)
+            .filter(|(temp, local)| {
+                matches!(local.kind, LocalKind::Temp) && !targets.contains(temp)
+            })
+            .map(|(temp, _)| format!("_smelt_tmp_{}", temp.0));
+        let own_names = closure_param_names
+            .iter()
+            .cloned()
+            .chain(own_temps)
+            .collect();
+        let capture_aliases = self.capture_aliases(closure, &own_names)?;
         let body = {
             let function = Self::closure_function(self.mir, closure, return_override)?;
             // The closure is emitted inline inside the enclosing function, so
             // the enclosing function's in-scope type parameters (and an
-            // inherited copy's substitution, a base initializer's receiver, a
-            // generic trial) carry into its body: see `child_for_closure`.
+            // inherited copy's substitution, a base initializer's receiver)
+            // carry into its body: see `child_for_closure`.
             let mut emitter = self.child_for_closure(&function, &closure.captures)?;
             emitter.list_body = Some(smelt_mir::BodyKey::Closure(id));
             for (index, param) in closure.params.iter().enumerate() {
@@ -675,12 +667,12 @@ impl FunctionEmitter<'_> {
             for capture in &closure.captures {
                 if let Some(target) = capture.target_local {
                     // Only a callback the enclosing function BORROWS is one
-                    // here (`is_function_parameter_place`). An enclosing
+                    // here (`binds_borrowed_callback`). An enclosing
                     // closure's own parameter is an owned handle
                     // (`closure_arg_N`, a `SmeltErasedFunction` for the
                     // erased-rest shape), and marking its capture borrowed made
                     // `f.length` and calls read it as a `&dyn Fn` (E0308).
-                    if self.is_function_parameter_place(&Place::Local(capture.source_local))? {
+                    if self.binds_borrowed_callback(capture.source_local)? {
                         emitter.borrowed_callback_locals.insert(target);
                     }
                     let capture_binding =
@@ -945,8 +937,9 @@ impl FunctionEmitter<'_> {
                     )
                 } else {
                     let resume = FunctionEmitter::sync_generator_resume_closure(closure.can_throw);
+                    let [completion, body_completion, completing] = emitter.completion_cell();
                     format!(
-                        "|{params_text}| {{ {owned_param_prelude}{capture_lines} let smelt_generator_input = ::std::rc::Rc::new(::std::cell::RefCell::new(None)); let smelt_generator_producer_input = smelt_generator_input.clone(); let mut smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| {{ let smelt_generator_input = smelt_generator_producer_input; async move {{\n{body_text}    }} }}); SmeltGenerator{generator_turbofish}::new({resume}){erase_suffix} }}"
+                        "|{params_text}| {{ {owned_param_prelude}{capture_lines} let smelt_generator_input = ::std::rc::Rc::new(::std::cell::RefCell::new(None)); let smelt_generator_producer_input = smelt_generator_input.clone(); {completion}let mut smelt_generator = genawaiter::rc::Gen::new(move |smelt_co| {{ let smelt_generator_input = smelt_generator_producer_input; {body_completion}async move {{\n{body_text}    }} }}); SmeltGenerator{generator_turbofish}::new({resume}){completing}{erase_suffix} }}"
                     )
                 }
             } else if is_async_block {
@@ -1347,11 +1340,12 @@ impl FunctionEmitter<'_> {
             _ => self.function.return_ty,
         };
         // A predicate may return any value (`rows.filter((row) => row.ok)`): its
-        // caller tests what it returned, so an absent value is a `false`.
+        // caller tests what it returned, so an absent value is a `false`, and a
+        // union is tested at the arm it holds.
         if matches!(self.mir.types.get(declared), Some(Type::Bool))
             && matches!(
                 self.mir.types.get(self.operand_ty(operand)?),
-                Some(Type::Optional(..))
+                Some(Type::Optional(..) | Type::Union(_))
             )
         {
             return Ok((self.truthy_operand_expr(operand)?, declared));

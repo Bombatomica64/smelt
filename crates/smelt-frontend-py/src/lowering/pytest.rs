@@ -129,7 +129,9 @@ impl ModuleBuilder<'_> {
         // its signature and body lower, and the item declares them.
         let type_param_names = self.function_type_param_names(func);
         let enclosing = std::mem::replace(&mut self.function_type_params, type_param_names.clone());
+        let enclosing_bounds = self.enter_bounds(&type_param_names, func.type_params.as_deref(), ParamBounds::new());
         let lowered = self.function_def_inner(func, &type_param_names);
+        self.param_bounds = enclosing_bounds;
         self.function_type_params = enclosing;
         lowered
     }
@@ -138,6 +140,21 @@ impl ModuleBuilder<'_> {
     fn declared_type_param_names(params: Option<&ruff_python_ast::TypeParams>) -> Vec<String> {
         params
             .map_or_default(|list| list.iter().map(|param| param.name().as_str().to_owned()).collect())
+    }
+
+    /// The declarations of the type parameters called `names`, at `span`.
+    fn type_param_defs(&mut self, names: &[String], span: Span) -> Vec<TypeParamDef> {
+        names
+            .iter()
+            .map(|name| TypeParamDef {
+                name: self.intern_name(name),
+                constraint: self.declared_constraint(name),
+                default: None,
+                span,
+                implicit_param: None,
+                callable_view: None,
+            })
+            .collect()
     }
 
     /// The type parameters of `func`: its PEP 695 list, then every module
@@ -292,6 +309,7 @@ impl ModuleBuilder<'_> {
                 });
                 fn_body.params.push(local);
                 this.scope.locals.insert(param_name_str.to_owned(), local);
+                this.bind_described_callback(param_name_str, p.annotation.as_deref(), &mut fn_body);
                 params.push(Param {
                     name: param_name,
                     local,
@@ -338,7 +356,7 @@ impl ModuleBuilder<'_> {
                     ty: list_ty,
                     span: this.span(vararg.range),
                 });
-                variadics.vararg = Some(VarArgParam { index, item_ty });
+                variadics.vararg = Some(VarArgParam { index, after: positional_parameters(&func.parameters), item_ty });
             }
             if let Some(kwarg) = &func.parameters.kwarg {
                 let param_name_str = kwarg.name.as_str();
@@ -377,7 +395,7 @@ impl ModuleBuilder<'_> {
             // the module (`lowering/deferred_bodies.rs`).
             let param_names = func.parameters.iter().map(|param| param.name().as_str()).collect::<Vec<_>>();
             this.scope.single_binding = Self::single_binding_names(&param_names, &func.body);
-            this.scope.assigned_attributes = Self::assigned_attribute_paths(&func.body);
+            this.scope.own_names = Self::own_names(&param_names, &func.body);
             let deferred = this.lower_or_defer_statements(func, &mut fn_body)?;
             Ok((fn_body, params, variadics, deferred))
         })?;
@@ -392,17 +410,7 @@ impl ModuleBuilder<'_> {
             .parameters
             .iter_non_variadic_params()
             .position(|param| param.default.is_some());
-        let type_params = type_param_names
-            .iter()
-            .map(|param| TypeParamDef {
-                name: self.intern_name(param),
-                constraint: None,
-                default: None,
-                span: func_span,
-                implicit_param: None,
-                callable_view: None,
-            })
-            .collect();
+        let type_params = self.type_param_defs(type_param_names, func_span);
         let item = Item::Function(Function {
             name,
             span: func_span,

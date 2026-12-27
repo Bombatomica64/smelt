@@ -82,6 +82,8 @@ impl<'mir> FunctionEmitter<'mir> {
                 .then_some(smelt_mir::BodyKey::Function(function.id)),
             statement: std::cell::Cell::default(),
             element_views: ::std::cell::OnceCell::new(),
+            compared_lists: ::std::cell::OnceCell::new(),
+            copies_elements: std::cell::Cell::new(false),
             union_projections: ::std::cell::OnceCell::new(),
             enumeration: ::std::cell::OnceCell::new(),
             folded_throw_payloads: HashSet::new(),
@@ -110,6 +112,7 @@ impl<'mir> FunctionEmitter<'mir> {
             },
             method_name: None,
             declared_slot_abi: std::cell::Cell::new(false),
+            recovers_type_params: std::cell::Cell::new(false),
             hoisted_module_item: std::cell::Cell::new(false),
             inherited_bound_suspended: std::cell::Cell::new(false),
             flow: flow_state::ControlFlowState::default(),
@@ -142,7 +145,7 @@ impl<'mir> FunctionEmitter<'mir> {
     /// pairs each enclosing local with the closure local receiving it. The child
     /// inherits, as one [`emit_role::ClosureScope`]: the type parameters in
     /// scope here (already gated by this emitter's erasure decision and
-    /// hoisting state), the free function on generic trial, the inherited-copy
+    /// hoisting state), the inherited-copy
     /// substitution meant for closures, and the base-initializer receiver
     /// mapped through `captures`. Nothing else of this emitter's role carries
     /// over: the closure's own function declares no type parameters, so an own
@@ -170,7 +173,7 @@ impl<'mir> FunctionEmitter<'mir> {
             enclosing_type_params: self.current_function_type_params(),
             absence_params: self.absence_params(),
             absent_params: self.absent_params(),
-            trial_function: self.trial_generic_function(),
+            stated_bounds: self.stated_bounds(),
             inherited_type_args: self.role.closure_inherited_type_args().clone(),
             base_initializer,
             copied_receiver: self.captured_copied_receiver(captures),
@@ -204,7 +207,7 @@ impl<'mir> FunctionEmitter<'mir> {
             enclosing_type_params: type_params,
             absence_params: HashSet::new(),
             absent_params: HashSet::new(),
-            trial_function: None,
+            stated_bounds: HashMap::new(),
             inherited_type_args: HashMap::new(),
             base_initializer: None,
             copied_receiver: None,

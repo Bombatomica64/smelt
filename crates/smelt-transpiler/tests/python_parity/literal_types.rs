@@ -37,3 +37,18 @@ fn literal_types() -> TestResult {
         format!("a `Literal` value is erased:\n{caller}"),
     )
 }
+
+/// Type preservation: a text the checker calls a `LiteralString` (a method of a
+/// literal answers one), or that the source declares so, is a `str`.
+#[test]
+fn a_text_of_literals_is_a_str() -> TestResult {
+    let program = verified_program("text_of_literals")?;
+    for function in ["after", "plain", "table"] {
+        let text = generated_fn(&program, function)?;
+        ensure(
+            text.contains("-> String") && !text.contains("nknown"),
+            format!("`{function}` does not answer a `String`:\n{text}"),
+        )?;
+    }
+    Ok(())
+}

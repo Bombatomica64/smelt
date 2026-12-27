@@ -398,6 +398,12 @@ impl ModuleBuilder<'_> {
                 optional,
                 span,
             };
+            // The annotation of a field says more than the materialized class
+            // does, which knows a class by its name alone: `Box[int]` is a
+            // `Box` there, and a type parameter is an unknown class.
+            if fields.iter().any(|existing| existing.name == name && self.names_type_arguments(existing.ty)) {
+                continue;
+            }
             let lowered = self.kept_field(class_name, &declared);
             if let Some(existing) = fields.iter_mut().find(|existing| existing.name == name) {
                 *existing = lowered.clone();

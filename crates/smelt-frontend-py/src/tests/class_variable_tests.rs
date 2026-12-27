@@ -13,13 +13,6 @@ fn has_storage(ctx: &HirCtx, class_name: &str, name: &str) -> Result<bool, Strin
     Ok(field.storage.is_some())
 }
 
-/// The first diagnostic lowering `source` produces.
-fn refusal(source: &str) -> Result<String, String> {
-    let mut ctx = HirCtx::new();
-    let errors = lower_errors(source, &mut ctx)?;
-    Ok(first_error(&errors)?.message.clone())
-}
-
 /// The fields the constructor of `class_name` stores, in order, and its
 /// parameters.
 fn stored_by_constructor(
@@ -125,27 +118,39 @@ class Counter:
     )
 }
 
+/// The subclass gets a value of its own, which starts absent.
 #[test]
-fn store_through_a_subclass_is_refused() -> TestResult {
-    let message = refusal(py!(r"
+fn a_store_through_a_subclass_gives_it_storage() -> TestResult {
+    let source = py!(r"
 class Base:
     count = 0
 
 class Child(Base):
     pass
 
+class Other(Base):
+    pass
+
 def main() -> None:
     Child.count = 3
-"))?;
+");
+    let mut ctx = HirCtx::new();
+    lower_module(source, &mut ctx)?;
     ensure(
-        message.contains("storing `count` through `Child`"),
-        format!("expected the per-subclass diagnostic, got {message}"),
+        has_storage(&ctx, "Child", "count")? && !has_storage(&ctx, "Base", "count")?,
+        "the class of the store has storage, the one whose value never changes has none",
+    )?;
+    ensure(
+        !has_storage(&ctx, "Other", "count").unwrap_or(false),
+        "a class that is given no value has none",
     )
 }
 
+/// `cls` is the class the method is called on: a subclass the program calls it
+/// on has its own copy, which stores its own value.
 #[test]
-fn store_through_cls_of_a_subclassed_class_is_refused() -> TestResult {
-    let message = refusal(py!(r"
+fn a_store_through_cls_is_of_the_class_called_on() -> TestResult {
+    let source = py!(r"
 class Base:
     count = 0
 
@@ -155,10 +160,22 @@ class Base:
 
 class Child(Base):
     pass
-"))?;
+
+class Other(Base):
+    pass
+
+def main() -> None:
+    Child.bump()
+");
+    let mut ctx = HirCtx::new();
+    lower_module(source, &mut ctx)?;
     ensure(
-        message.contains("`Base` has subclasses"),
-        format!("expected the subclassed-cls diagnostic, got {message}"),
+        has_storage(&ctx, "Base", "count")? && has_storage(&ctx, "Child", "count")?,
+        "a class the method stores through has no storage",
+    )?;
+    ensure(
+        !has_storage(&ctx, "Other", "count").unwrap_or(false),
+        "a class the method is never called on has storage",
     )
 }
 
@@ -245,10 +262,11 @@ class Same(Shape):
     ensure_constructor(source, "Shape", &["side", "area"], &[])
 }
 
-/// One live value cannot also be an instance's or a subclass's own.
+/// A value a subclass gives anew is its own: a store through the class above
+/// does not reach it.
 #[test]
-fn a_value_stored_through_the_class_and_given_anew_below_is_refused() -> TestResult {
-    let message = refusal(py!(r"
+fn a_store_through_the_class_does_not_reach_a_value_given_anew_below() -> TestResult {
+    let source = py!(r"
 class Config:
     debug: bool = False
 
@@ -256,10 +274,12 @@ class Sub(Config):
     debug: bool = True
 
 Config.debug = True
-"))?;
+");
+    let mut ctx = HirCtx::new();
+    lower_module(source, &mut ctx)?;
     ensure(
-        message.contains("`Config.debug` is stored through the class"),
-        format!("got: {message}"),
+        has_storage(&ctx, "Config", "debug")? && !has_storage(&ctx, "Sub", "debug")?,
+        "the class of the store has storage, the one whose value never changes has none",
     )
 }
 

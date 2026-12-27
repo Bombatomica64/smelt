@@ -606,6 +606,7 @@ impl ModuleBuilder<'_> {
             let slot = Self::asserted_slot(&argument, fixed.unwrap_or_default(), index);
             supplied.push(self.lower_call_arg(argument, slot, body)?);
         }
+        self.iterable_arguments_at_slots(&mut supplied, &function.params, function.rest, body)?;
         let mut args = Vec::with_capacity(function.params.len());
         for index in 0..fixed_param_count {
             if let Some(argument) = supplied.get(index).copied() {

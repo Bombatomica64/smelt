@@ -50,8 +50,8 @@ fn asserted_module_views() -> TestResult {
 fn asserted_member_looked_at() -> TestResult {
     let program = verified_program("asserted_member_looked_at", &[])?;
     for typed in [
-        "Option<Option<f64>> = { let smelt_optional_source",
-        "Option<Option<SmeltList<f64>>> = { let smelt_optional_source",
+        "Option<Option<f64>> = match smelt_unknown_absences",
+        "Option<Option<SmeltList<f64>>> = match smelt_unknown_absences",
     ] {
         ensure(
             program.contains(typed),

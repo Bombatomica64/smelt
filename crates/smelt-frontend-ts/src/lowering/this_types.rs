@@ -394,7 +394,9 @@ impl ModuleBuilder<'_> {
         let Expression::Identifier(base) = &heritage.expression else {
             return;
         };
-        let base = self.resolve_type_reference_symbol(base.name.as_str());
+        let base = self
+            .container_base(&base.name)
+            .unwrap_or_else(|| self.resolve_type_reference_symbol(base.name.as_str()));
         let args = heritage
             .type_arguments
             .iter()

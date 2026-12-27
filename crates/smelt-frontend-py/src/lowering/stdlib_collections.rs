@@ -14,7 +14,8 @@ impl ModuleBuilder<'_> {
         if attr.attr.as_str() != "count" {
             return Ok(None);
         }
-        let list = self.expression(&attr.value, body)?;
+        let receiver = self.expression(&attr.value, body)?;
+        let list = self.listed_tuple(receiver, body);
         let list_ty = Self::expr_ty(body, list);
         let Some(Type::List(list_element_ty)) = self.ctx.krate.types.get(list_ty) else {
             return Ok(None);
@@ -300,7 +301,7 @@ impl ModuleBuilder<'_> {
         }
         let key_ty = *dict_key_ty;
         let value_ty = *dict_value_ty;
-        let key = self.expression_with_hint(&call.arguments.args[0], body, Some(key_ty))?;
+        let key = self.compared_item(&call.arguments.args[0], key_ty, body)?;
         if Self::expr_ty(body, key) != key_ty {
             return Err(SmeltError::unsupported(
                 self.span(call.arguments.args[0].range()),

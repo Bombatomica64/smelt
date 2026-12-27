@@ -71,6 +71,17 @@ fn mentions_args_attribute(stmt: &Stmt) -> bool {
     finder.0
 }
 
+/// The lowered `except` clauses of a `try`.
+#[derive(Debug, Default)]
+struct Handlers {
+    /// The local that holds the caught exception.
+    catch_binding: Option<smelt_hir::LocalId>,
+    /// The block that runs the clause of its class.
+    catch_body: Option<smelt_hir::BlockId>,
+    /// What holds at the end of each clause that goes on, if one does.
+    end: Option<Facts>,
+}
+
 impl ModuleBuilder<'_> {
     /// Record every top-level class of `module` that derives from an exception
     /// class, builtin or one recorded before it, with its chain, and how each
@@ -432,7 +443,7 @@ impl ModuleBuilder<'_> {
         }
         Err(SmeltError::unsupported(
             self.span(range),
-            "an exception keeps this argument in `args`, so it must be a str, int, float, bool, None, an exception, a class with `__repr__`, or a list or tuple of those",
+            "an exception keeps this argument in `args`, so it must be a str, int, float, bool, None, an instance of a class, or a list or tuple of those",
         ))
     }
 
@@ -462,7 +473,7 @@ impl ModuleBuilder<'_> {
             return Err(SmeltError::unsupported(span, format!("abstract class '{class_name}' cannot be constructed")));
         }
         let class_sym = class.name;
-        let init = MemberCallee { item: class.constructor, label: &format!("class '{class_name}'"), is_bound: true };
+        let init = MemberCallee { item: class.constructor, label: &format!("class '{class_name}'"), is_bound: true, receiver: None };
         let class_ty = self.intern_type(Type::Class { name: class_sym, args: vec![] });
         let constructor = self
             .exception_constructors
@@ -584,19 +595,18 @@ impl ModuleBuilder<'_> {
                         !matches!(self.ctx.krate.types.get(*member), Some(Type::Union(_))) && self.has_python_text(*member)
                     })
             }
-            // The runtime writes a tuple's `repr` for one to six elements.
+            // The runtime writes the `repr` of a tuple of up to six elements.
             Some(Type::Tuple(items)) => {
-                (1..=6).contains(&items.len()) && items.iter().all(|item| self.has_python_text(*item))
+                items.len() <= 6 && items.iter().all(|item| self.has_python_text(*item))
             }
             Some(Type::Dict(key, value)) => self.has_python_text(*key) && self.has_python_text(*value),
-            // A class instance shows its `__repr__` inside a container; a
-            // class with only `__str__` has `CPython`'s address-bearing repr,
-            // which no port can reproduce.
+            // A class instance shows its `__repr__` inside a container, or
+            // what `object` writes: its class and its address.
             Some(Type::Class { args, .. }) if self.py_collection_item_type(ty).is_some() => {
                 let items = args.clone();
                 items.iter().all(|arg| self.has_python_text(*arg))
             }
-            Some(Type::Class { .. }) if self.class_text_method(ty, true).is_some() => true,
+            Some(Type::Class { .. }) if self.class_text_method(ty, true).is_some() || self.has_object_text(ty) => true,
             Some(Type::Class { name, .. }) => matches!(
                 self.ctx.krate.symbols.get(*name),
                 Some(
@@ -614,8 +624,23 @@ impl ModuleBuilder<'_> {
     /// `collections`, and a value that is, or holds, one of a type parameter.
     fn prints_through_text(&self, ty: TypeId) -> bool {
         self.class_text_method(ty, false).is_some()
+            || self.has_object_text(ty)
             || self.py_collection_item_type(ty).is_some()
             || self.holds_type_param(ty) && self.has_python_text(ty)
+    }
+
+    /// Whether `ty` is a class of the program that leaves its `repr` to
+    /// `object`. An exception class does not, nor does a dataclass, which has
+    /// none only when Smelt cannot write one of its fields.
+    fn has_object_text(&self, ty: TypeId) -> bool {
+        let Some(&Type::Class { name, .. }) = self.ctx.krate.types.get(ty) else {
+            return false;
+        };
+        let is_exception = self.ctx.krate.symbols.get(name).is_some_and(|class| self.exception_classes.contains_key(class));
+        let has_generated_text = || {
+            self.class_mro(name).into_iter().filter_map(|owner| self.class_item_named(owner)).any(|class| matches!(class.kind, ClassKind::DataclassLike { .. }))
+        };
+        self.class_item_named(name).is_some() && !is_exception && self.class_text_method(ty, true).is_none() && !has_generated_text()
     }
 
     /// Whether a value of type `ty` is, or holds, one of a type parameter.
@@ -655,16 +680,18 @@ impl ModuleBuilder<'_> {
     /// a primitive `str()` stays the `ToString` cast every other path uses.
     fn python_text_expr(
         &mut self,
-        value: smelt_hir::ExprId,
+        given: smelt_hir::ExprId,
         repr: bool,
         span: Span,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let value = self.held(given, body);
         let value_ty = Self::expr_ty(body, value);
         let str_ty = self.intern_type(Type::PyStr);
         if !repr && value_ty == str_ty {
             return Ok(value);
         }
+        self.special_methods_ran(&[value], TEXT_METHODS, body);
         // A class instance's text is its own `__str__`/`__repr__`.
         if let Some(method) = self.class_text_method(value_ty, repr) {
             return self.protocol_method_expr(
@@ -879,8 +906,9 @@ impl ModuleBuilder<'_> {
             Some(self.block_from_stmts(&try_stmt.finalbody, body)?)
         };
         if try_stmt.orelse.is_empty() {
-            let try_block = self.block_from_stmts(&try_stmt.body, body)?;
-            let (catch_binding, catch_body) = self.except_handlers(&try_stmt.handlers, span, body)?;
+            let (try_block, completed) = self.branch(&[], &try_stmt.body, body)?;
+            let Handlers { catch_binding, catch_body, end } = self.except_handlers(&try_stmt.handlers, span, body)?;
+            self.after_try(try_stmt, completed, end);
             body.push_stmt_to_block(
                 block,
                 HirStmt::TryCatch { body: try_block, catch_binding, catch_body, finally_body },
@@ -894,16 +922,20 @@ impl ModuleBuilder<'_> {
         let completed_pat = body.push_pattern(HirPattern::Binding(completed));
         let false_expr = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(false)), ty: bool_ty, span });
         body.push_stmt_to_block(outer, HirStmt::Let { pat: completed_pat, ty: bool_ty, value: Some(false_expr) });
-        let try_block = self.block_from_stmts(&try_stmt.body, body)?;
+        let (try_block, body_end) = self.branch(&[], &try_stmt.body, body)?;
         let completed_target = body.push_expr(HirExpr { kind: ExprKind::Local(completed), ty: bool_ty, span });
         let true_expr = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Bool(true)), ty: bool_ty, span });
         body.push_stmt_to_block(try_block, HirStmt::Assign { target: completed_target, value: true_expr });
-        let (catch_binding, catch_body) = self.except_handlers(&try_stmt.handlers, span, body)?;
+        let Handlers { catch_binding, catch_body, end } = self.except_handlers(&try_stmt.handlers, span, body)?;
         body.push_stmt_to_block(
             outer,
             HirStmt::TryCatch { body: try_block, catch_binding, catch_body, finally_body: None },
         );
-        let else_block = self.block_from_stmts(&try_stmt.orelse, body)?;
+        let enclosing = std::mem::replace(&mut self.scope.narrowed, body_end.unwrap_or_default());
+        let completed_branch = self.branch(&[], &try_stmt.orelse, body);
+        self.scope.narrowed = enclosing;
+        let (else_block, else_end) = completed_branch?;
+        self.after_try(try_stmt, else_end, end);
         let completed_read = body.push_expr(HirExpr { kind: ExprKind::Local(completed), ty: bool_ty, span });
         body.push_stmt_to_block(
             outer,
@@ -918,6 +950,16 @@ impl ModuleBuilder<'_> {
         Ok(())
     }
 
+    /// Set the facts that hold after `guarded`: those at the end of what it
+    /// guards and of every handler that goes on, but for what its `finally`
+    /// stores.
+    fn after_try(&mut self, guarded: &StmtTry, completed: Option<Facts>, handled: Option<Facts>) {
+        if let Some(after) = Self::join_branches(completed, handled) {
+            self.scope.narrowed = after;
+        }
+        self.forget_stored(&guarded.finalbody);
+    }
+
     /// The catch binding and catch block of a `try` statement's `except`
     /// clauses, or neither when it has none.
     fn except_handlers(
@@ -925,10 +967,11 @@ impl ModuleBuilder<'_> {
         handlers: &[ExceptHandler],
         span: Span,
         body: &mut Body,
-    ) -> Result<(Option<smelt_hir::LocalId>, Option<smelt_hir::BlockId>), SmeltError> {
+    ) -> Result<Handlers, SmeltError> {
         if handlers.is_empty() {
-            return Ok((None, None));
+            return Ok(Handlers::default());
         }
+        let mut end = None;
         let exception_ty = self.py_exception_type();
         let caught = body.push_local(self.synthetic_local("__smelt_exception", exception_ty, false, span));
         let catch_block = body.push_block(span);
@@ -973,13 +1016,19 @@ impl ModuleBuilder<'_> {
                     body.push_stmt_to_block(handler_block, HirStmt::Let { pat, ty: binding_ty, value: Some(value) });
                 }
                 this.handled_exceptions.push(caught);
-                let lowered = handler
-                    .body
-                    .iter()
-                    .try_for_each(|stmt| this.statement_in_block(stmt, body, handler_block));
+                let lowered = this.with_narrowings(&[], |handling| {
+                    handler
+                        .body
+                        .iter()
+                        .try_for_each(|stmt| handling.statement_in_block(stmt, body, handler_block))
+                });
                 this.handled_exceptions.pop();
                 lowered
             })?;
+            let handled = std::mem::take(&mut self.scope.block_end);
+            if !Self::always_leaves(&handler.body) {
+                end = Self::join_branches(end, Some(handled));
+            }
             let Some(cond) = test else {
                 exhaustive = true;
                 break;
@@ -995,7 +1044,7 @@ impl ModuleBuilder<'_> {
             let rethrown = body.push_expr(HirExpr { kind: ExprKind::Local(caught), ty: exception_ty, span });
             body.push_stmt_to_block(current, HirStmt::Throw(rethrown));
         }
-        Ok((Some(caught), Some(catch_block)))
+        Ok(Handlers { catch_binding: Some(caught), catch_body: Some(catch_block), end })
     }
 
     /// The class an `except` clause naming `type_expr` binds its caught

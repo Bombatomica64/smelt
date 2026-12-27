@@ -12,14 +12,12 @@ struct ClassBodyLowering {
     /// Static (class-level) fields declared by bare/annotated class-body
     /// assignments with a concrete literal initializer.
     static_fields_out: Vec<smelt_hir::StaticField>,
-    /// Whether the class derives from `IntEnum`.
-    is_int_enum: bool,
-    /// Collected `IntEnum` member name → integer value pairs.
-    enum_members: HashMap<String, i64>,
     /// Abstract-method signatures collected from `@abstractmethod` members.
     abstract_methods: Vec<MethodSig>,
     /// Read-only descriptors declared by source `@property` getters.
     property_descriptors: Vec<smelt_hir::Descriptor>,
+    /// The type arguments given to the first program base.
+    base_args: Vec<TypeId>,
     /// The program bases after the first (multiple inheritance).
     extra_bases: Vec<Symbol>,
 }
@@ -29,7 +27,7 @@ struct ClassBodyLowering {
 enum EnumBase {
     /// `enum.Enum`: members are singleton instances (`lowering/enums.rs`).
     Enum,
-    /// `enum.IntEnum`: members are integer constants.
+    /// `enum.IntEnum`: the members are also `int`s (`lowering/int_enums.rs`).
     IntEnum,
 }
 
@@ -39,17 +37,41 @@ struct ClassBases {
     is_abstract: bool,
     /// The `enum` base the class derives from, if any.
     enum_base: Option<EnumBase>,
-    /// Type parameters declared by a `typing.Generic[...]` marker base.
-    type_params: Vec<TypeParamDef>,
     /// The first non-marker base class, if any.
     base: Option<Symbol>,
+    /// The type arguments the class gives that base (`Box[int]`).
+    base_args: Vec<TypeId>,
     /// The non-marker base classes after the first (multiple inheritance).
     extra_bases: Vec<Symbol>,
     /// Whether a `typing.Protocol` base makes the class a structural
     /// interface; see [`ModuleBuilder::protocol_def`].
     is_protocol: bool,
     /// For a protocol, the protocols it extends (its other bases).
-    protocol_parents: Vec<Symbol>,
+    protocol_parents: Vec<smelt_hir::InterfaceHeritage>,
+}
+
+/// The program classes a class extends.
+struct ProgramBases {
+    /// The first one, whose fields the class carries.
+    base: Option<Symbol>,
+    /// The type arguments given to it.
+    base_args: Vec<TypeId>,
+    /// The others (multiple inheritance).
+    extra_bases: Vec<Symbol>,
+}
+
+/// The methods and the plain attributes a protocol requires, each with the
+/// protocol that writes it.
+type ProtocolMembers = (Vec<(Symbol, MethodSig)>, Vec<(Symbol, Field)>);
+
+/// A method as a protocol compares it: its receiver left out.
+struct MemberSignature {
+    /// Its name.
+    name: Symbol,
+    /// The types it takes.
+    params: Vec<TypeId>,
+    /// The type it gives.
+    return_ty: TypeId,
 }
 
 /// What a `typing.Protocol` class's bases declare.
@@ -57,7 +79,7 @@ struct ProtocolBases {
     /// Type parameters of a generic protocol (`Protocol[T]`).
     type_params: Vec<TypeParamDef>,
     /// The protocols it extends.
-    parents: Vec<Symbol>,
+    parents: Vec<smelt_hir::InterfaceHeritage>,
 }
 
 impl ModuleBuilder<'_> {
@@ -86,7 +108,14 @@ impl ModuleBuilder<'_> {
         hir_module: &mut Module,
     ) -> Result<(), SmeltError> {
         let before = self.class_fields.get(class_name_str).cloned();
+        // The class's own parameters are type parameters in its fields and
+        // methods.
+        let params = self.class_type_param_names(class);
+        let enclosing = std::mem::replace(&mut self.function_type_params, params.clone());
+        let enclosing_bounds = self.enter_bounds(&params, class.type_params.as_deref(), ParamBounds::new());
         let result = self.lower_class_def(class, class_name_str, module, hir_module);
+        self.param_bounds = enclosing_bounds;
+        self.function_type_params = enclosing;
         if result.is_err() {
             match before {
                 Some(fields) => {
@@ -126,10 +155,7 @@ impl ModuleBuilder<'_> {
         }
         let span = self.span(class.range);
         let class_sym = self.intern_name(class_name_str);
-        let class_ty = self.intern_type(Type::Class {
-            name: class_sym,
-            args: vec![],
-        });
+        let class_ty = self.own_class_type(class_sym);
         let materialized = self.materialized_class_definition(class_name_str).cloned();
 
         // --- Decorator check: only `dataclasses.dataclass` is allowed ---
@@ -140,12 +166,14 @@ impl ModuleBuilder<'_> {
         let ClassBases {
             is_abstract: is_abstract_class,
             enum_base,
-            type_params,
             base: declared_base,
+            base_args,
             extra_bases,
             is_protocol,
             protocol_parents,
         } = self.resolve_class_bases(class, materialized.as_ref(), span, class_name_str)?;
+        let param_names = self.function_type_params.clone();
+        let type_params = self.type_param_defs(&param_names, span);
         // An exception root's base is a builtin exception class, which is no
         // program class: what it contributes is synthesized on the root
         // (`exception_root_members`).
@@ -168,7 +196,7 @@ impl ModuleBuilder<'_> {
         // `__repr__` and `__eq__` are a frozen dataclass's (`Point(x=1,
         // y=2)`), plus the tuple behaviour `named_tuple.rs` lowers.
         if self.named_tuple_fields.contains_key(class_name_str) {
-            kind = ClassKind::DataclassLike { frozen: true };
+            kind = ClassKind::DataclassLike { frozen: true, compared: None };
         }
 
         // --- Fields and methods ---
@@ -178,30 +206,39 @@ impl ModuleBuilder<'_> {
             ty: class_ty,
             span,
         };
-        let (mut lowered, class_item_id) = self.lower_class_body(
+        let enclosing = self.type_aliases.get("Self").cloned();
+        let body = self.lower_class_body(
             class,
             materialized.as_ref(),
             &target,
-            base,
-            extra_bases,
+            ProgramBases { base, base_args, extra_bases },
             &type_params,
             enum_base,
             &mut kind,
             hir_module,
-        )?;
+        );
+        let finished = body.and_then(|(mut lowered, class_item_id)| {
+            self.finalize_class_definition(
+                class,
+                materialized.as_ref(),
+                &target,
+                module,
+                base,
+                type_params,
+                kind,
+                &mut lowered,
+                class_item_id,
+                hir_module,
+            )
+        });
+        self.set_own_type(enclosing);
+        finished
+    }
 
-        self.finalize_class_definition(
-            class,
-            materialized.as_ref(),
-            &target,
-            module,
-            base,
-            type_params,
-            kind,
-            &mut lowered,
-            class_item_id,
-            hir_module,
-        )
+    /// Make `Self` stand for `own_type`, or for nothing outside a class.
+    fn set_own_type(&mut self, own_type: Option<TypeAliasDef>) {
+        self.type_aliases.remove("Self");
+        self.type_aliases.extend(own_type.map(|class| ("Self".to_owned(), class)));
     }
 
     /// Determine the class kind from its decorators, validating that only
@@ -223,7 +260,7 @@ impl ModuleBuilder<'_> {
                 .iter()
                 .any(|metadata| metadata.key == "python.dataclass_fields")
         }) {
-            ClassKind::DataclassLike { frozen: false }
+            ClassKind::DataclassLike { frozen: false, compared: None }
         } else {
             ClassKind::Plain
         };
@@ -239,6 +276,7 @@ impl ModuleBuilder<'_> {
             if self.denoted_stdlib_name(callee, scope, &owner)? == Some(StdlibName::Dataclass) {
                 kind = ClassKind::DataclassLike {
                     frozen: decorator_frozen_kwarg(dec),
+                    compared: None,
                 };
                 continue;
             }
@@ -285,8 +323,8 @@ impl ModuleBuilder<'_> {
         let mut bases = ClassBases {
             is_abstract: false,
             enum_base: None,
-            type_params: Vec::new(),
             base: None,
+            base_args: Vec::new(),
             extra_bases: Vec::new(),
             is_protocol: false,
             protocol_parents: Vec::new(),
@@ -318,15 +356,13 @@ impl ModuleBuilder<'_> {
             match denoted {
                 // A named tuple's behaviour is synthesized on the class
                 // itself (`named_tuple.rs`); the marker adds no base.
-                Some(StdlibName::Object | StdlibName::NamedTuple) => {}
+                // `Generic[..]` lists the parameters
+                // (`class_type_param_names`).
+                Some(StdlibName::Object | StdlibName::NamedTuple | StdlibName::Generic) => {}
                 Some(StdlibName::Protocol) => {
                     bases.is_protocol = true;
-                    bases.type_params = self.generic_marker_type_params(base_expr);
                 }
                 Some(StdlibName::Abc) => bases.is_abstract = true,
-                Some(StdlibName::Generic) => {
-                    bases.type_params = self.generic_marker_type_params(base_expr);
-                }
                 _ => positional.push((base_expr, denoted)),
             }
         }
@@ -350,14 +386,25 @@ impl ModuleBuilder<'_> {
                             ),
                         )
                     })?;
-                bases.protocol_parents.push(self.intern_name(&parent));
+                let given = match base_expr {
+                    Expr::Subscript(base) => self.type_arguments(&base.slice)?,
+                    _ => Vec::new(),
+                };
+                bases.protocol_parents.push(smelt_hir::InterfaceHeritage { parent: self.intern_name(&parent), args: given });
             }
             return Ok(bases);
+        }
+        if let Some((Expr::Subscript(base), None)) = positional.first() {
+            bases.base_args = self.type_arguments(&base.slice)?;
         }
         bases.base = match positional.as_slice() {
             [] => None,
             [(_, Some(StdlibName::Enum))] => {
                 bases.enum_base = Some(EnumBase::Enum);
+                None
+            }
+            [(_, Some(StdlibName::IntEnum))] => {
+                bases.enum_base = Some(EnumBase::IntEnum);
                 None
             }
             [(base_expr, denoted)] => {
@@ -376,9 +423,6 @@ impl ModuleBuilder<'_> {
                             framework,
                         ));
                     }
-                }
-                if *denoted == Some(StdlibName::IntEnum) {
-                    bases.enum_base = Some(EnumBase::IntEnum);
                 }
                 // A modeled standard-library base is recorded under its own
                 // name whatever its spelling; any other base keeps the bare
@@ -538,18 +582,17 @@ impl ModuleBuilder<'_> {
     )]
     fn lower_class_body(
         &mut self,
-        class: &StmtClassDef,
+        written: &StmtClassDef,
         materialized: Option<&smelt_specialize::ClassDefinition>,
         target: &MaterializedClassTarget<'_>,
-        base: Option<Symbol>,
-        extra_bases: Vec<Symbol>,
+        bases: ProgramBases,
         type_params: &[TypeParamDef],
         enum_base: Option<EnumBase>,
         kind: &mut ClassKind,
         hir_module: &mut Module,
     ) -> Result<(ClassBodyLowering, ItemId), SmeltError> {
-        let is_int_enum = enum_base == Some(EnumBase::IntEnum);
-        let is_enum = enum_base == Some(EnumBase::Enum);
+        let ProgramBases { base, base_args, extra_bases } = bases;
+        let is_enum = enum_base.is_some();
         let class_name_str = target.name;
         let class_sym = target.symbol;
         let class_ty = target.ty;
@@ -558,13 +601,13 @@ impl ModuleBuilder<'_> {
         let mut constructor_id: Option<ItemId> = None;
         let mut method_ids: Vec<ItemId> = Vec::new();
         let mut static_methods: Vec<ItemId> = Vec::new();
-        let class_item_id = self.ctx.krate.push_item(Item::Class(Class {
+        let class_item_id = self.ctx.krate.push_item(Item::Class(Box::new(Class {
             name: class_sym,
             span,
             kind: kind.clone(),
             type_params: type_params.to_vec(),
             base,
-            base_args: Vec::new(),
+            base_args: base_args.clone(),
             fields: Vec::new(),
             static_fields: Vec::new(),
             descriptors: Vec::new(),
@@ -577,21 +620,24 @@ impl ModuleBuilder<'_> {
             extra_bases: extra_bases.clone(),
             statics_of: None,
             own_methods: Vec::new(),
-        }));
+        })));
         self.items.insert(class_name_str.to_owned(), class_item_id);
+        self.type_aliases.insert("Self".to_owned(), TypeAliasDef { params: Vec::new(), ty: class_ty });
+        let built = if enum_base == Some(EnumBase::IntEnum) { self.with_member_constructor(written)? } else { None };
+        let constructed = built.as_ref().unwrap_or(written);
+        let copied = self.with_class_method_copies(constructed, class_name_str, class_ty);
+        let compared = self.with_equality_methods(copied.as_ref().unwrap_or(constructed), class_name_str, class_ty)?;
+        let equal = compared.or(copied);
+        let ordered = self.with_order_methods(equal.as_ref().unwrap_or(constructed), class_name_str, class_ty)?;
+        let extended = ordered.or(equal);
+        let hashed = self.with_hash_method(extended.as_ref().unwrap_or(constructed), class_name_str)?;
+        let class = hashed.as_ref().or(extended.as_ref()).or(built.as_ref()).unwrap_or(written);
         let method_init = self.has_method_init(class_name_str);
-        if method_init && matches!(kind, ClassKind::DataclassLike { .. }) {
-            return Err(SmeltError::unsupported(
-                span,
-                format!(
-                    "class '{class_name_str}': a dataclass in a multiple-inheritance hierarchy is not supported"
-                ),
-            ));
-        }
         // Pre-register every method's `ItemId` so a body can call siblings
         // declared later in the class (`self.helper()`, `cls.helper()`).
         let method_slots =
             self.reserve_class_method_slots(class, class_name_str, class_sym, materialized.is_some())?;
+        let foreign = self.reserve_foreign_copies(class_name_str, class_sym);
         if base.is_some() {
             let aliases = self.reserve_super_method_aliases(class_name_str, class_sym)?;
             hir_module.items.extend(aliases.iter().copied());
@@ -600,14 +646,14 @@ impl ModuleBuilder<'_> {
         let definer_aliases = self.reserve_super_call_aliases(class_name_str, class_sym, class_ty, span);
         hir_module.items.extend(definer_aliases.iter().copied());
         method_ids.extend(definer_aliases);
-        let mut enum_members = HashMap::new();
         let mut abstract_methods = Vec::new();
         let mut property_descriptors = Vec::new();
 
-        // Instance fields Python declares by assignment in `__init__` rather
-        // than by a class-level annotation. Seeded before the body walk so that
+        // Instance fields Python declares by assignment in a method rather
+        // than by a class-level annotation (`lowering/stored_attributes.rs`). Seeded before the body walk so that
         // every method lowered below sees them.
-        for declared in self.implicit_constructor_fields(class)? {
+        let initial = self.implicit_constructor_fields(class, class_name_str)?;
+        for declared in self.attributes_of_stores(class, class_name_str, initial) {
             let field = self.kept_field(class_name_str, &declared);
             self.class_fields
                 .entry(class_name_str.to_owned())
@@ -624,22 +670,28 @@ impl ModuleBuilder<'_> {
 
         // Class variables are registered on the class item before any method
         // body is lowered, so `Class.NAME` / `self.NAME` in a method resolve.
-        if !is_int_enum && !is_enum {
+        if !is_enum {
             let descriptors = materialized.map_or_default(|definition| definition.descriptors.iter().map(|descriptor| descriptor.name.clone()).collect::<HashSet<_>>());
             fields.extend(self.class_variables(class, class_item_id, &descriptors, hir_module)?);
         }
+        let lookups = self.class_lookup_methods(class, (class_sym, class_ty), class_item_id, span)?;
+        hir_module.items.extend(lookups.iter().copied());
+        method_ids.extend(lookups);
+        let class_calls = self.reserve_class_calls((class_name_str, class_sym), class_item_id, span);
+        hir_module.items.extend(class_calls.iter().map(|(item, _)| *item));
+        method_ids.extend(class_calls.iter().map(|(item, _)| *item));
         let mut static_fields_out = match self.item_ref(class_item_id) {
             Item::Class(item) => item.static_fields.clone(),
             _ => Vec::new(),
         };
         // An `Enum`'s members, fields, constructor and text methods
         // (`lowering/enums.rs`).
-        if is_enum {
-            let parts = self.lower_enum_parts(class, target)?;
+        if let Some(kind_of_enum) = enum_base {
+            let parts = self.lower_enum_parts(class, target, kind_of_enum)?;
             fields.extend(parts.fields);
             static_fields_out.extend(parts.static_fields);
-            constructor_id = Some(parts.constructor);
-            hir_module.items.push(parts.constructor);
+            constructor_id = parts.constructor;
+            hir_module.items.extend(parts.constructor);
             hir_module.items.extend(parts.methods.iter().copied());
             method_ids.extend(parts.methods);
         }
@@ -654,11 +706,20 @@ impl ModuleBuilder<'_> {
                             "class field target must be a simple name",
                         ));
                     };
+                    // A value for the constructor alone, or a mark: no attribute.
+                    if matches!(kind, ClassKind::DataclassLike { .. })
+                        && (self.init_only_type(&ann.annotation).is_some() || self.names_dataclasses(&ann.annotation, "KW_ONLY"))
+                    {
+                        continue;
+                    }
                     let field_name_str = target_name.id.as_str();
                     let field_sym = self.intern_name(field_name_str);
                     let class_variable = static_fields_out.iter().find(|variable| variable.name == field_sym);
-                    // One the program stores through the class is no field.
-                    if class_variable.is_some_and(|variable| variable.mutable) {
+                    // One the program stores through a class alone is no field.
+                    if class_variable.is_some()
+                        && self.program_classes.is_live(class_name_str, field_name_str)
+                        && !self.program_classes.is_stored_on_an_instance(class_name_str, field_name_str)
+                    {
                         continue;
                     }
                     let field_ty = match class_variable {
@@ -694,9 +755,6 @@ impl ModuleBuilder<'_> {
                 }
                 // Already lowered as the members (`lower_enum_parts`).
                 Stmt::Assign(_) if is_enum => {}
-                Stmt::Assign(assign) if is_int_enum => {
-                    self.int_enum_member_assign(class_name_str, assign, &mut enum_members)?;
-                }
                 // Class-body dunder metadata (`__slots__`, `__match_args__`)
                 // configures `CPython`'s attribute storage and structural-pattern
                 // machinery. It declares no class variable: Smelt derives both
@@ -728,7 +786,7 @@ impl ModuleBuilder<'_> {
                 }
                 // A bare `NAME = <literal>` in a non-enum class body declares a
                 // class variable, already lowered by `class_variables` above.
-                Stmt::Assign(_) if !is_int_enum => {}
+                Stmt::Assign(_) => {}
                 Stmt::FunctionDef(source_func) => {
                     if materialized.is_some()
                         && matches!(source_func.name.as_str(), "__init_subclass__" | "__set_name__")
@@ -774,14 +832,6 @@ impl ModuleBuilder<'_> {
                     // calls it, so `super()` chains reach it along the
                     // instance's MRO.
                     if method_name == "__init__" && !method_init {
-                        if matches!(kind, ClassKind::DataclassLike { .. }) {
-                            return Err(SmeltError::unsupported(
-                                self.span(func.range),
-                                format!(
-                                    "class '{class_name_str}': @dataclass must not define __init__ manually"
-                                ),
-                            ));
-                        }
                         let mid = self.class_method(class_name_str, class_sym, class_ty, func)?;
                         if self
                             .exception_constructors
@@ -857,7 +907,6 @@ impl ModuleBuilder<'_> {
                 Stmt::Return(_)
                 | Stmt::Delete(_)
                 | Stmt::TypeAlias(_)
-                | Stmt::Assign(_)
                 | Stmt::AugAssign(_)
                 | Stmt::For(_)
                 | Stmt::While(_)
@@ -884,6 +933,10 @@ impl ModuleBuilder<'_> {
                 }
             }
         }
+        let foreign_methods = self.lower_foreign_copies(foreign, target)?;
+        hir_module.items.extend(foreign_methods.iter().copied());
+        static_methods.extend(foreign_methods);
+        self.finish_class_calls(&class_calls, class_ty, span);
 
         Ok((
             ClassBodyLowering {
@@ -892,10 +945,9 @@ impl ModuleBuilder<'_> {
                 method_ids,
                 static_methods,
                 static_fields_out,
-                is_int_enum,
-                enum_members,
                 abstract_methods,
                 property_descriptors,
+                base_args,
                 extra_bases,
             },
             class_item_id,
@@ -916,7 +968,7 @@ impl ModuleBuilder<'_> {
         module: &ModModule,
         base: Option<Symbol>,
         type_params: Vec<TypeParamDef>,
-        kind: ClassKind,
+        mut kind: ClassKind,
         lowered: &mut ClassBodyLowering,
         class_item_id: ItemId,
         hir_module: &mut Module,
@@ -968,34 +1020,29 @@ impl ModuleBuilder<'_> {
             method_ids.extend(generated);
         }
 
-        // @dataclass: synthesize __init__ from fields
-        if matches!(kind, ClassKind::DataclassLike { .. }) {
-            if fields.is_empty() {
-                return Err(SmeltError::unsupported(
-                    span,
-                    format!(
-                        "class '{class_name_str}': @dataclass requires at least one annotated field"
-                    ),
-                ));
-            }
-            let class_only = lowered.static_fields_out.iter().map(|variable| variable.name).collect::<HashSet<_>>();
-            let own_fields = fields.iter().filter(|field| !class_only.contains(&field.name)).cloned().collect::<Vec<_>>();
-            let init_id = self.synthesize_dataclass_init(class, class_sym, class_ty, &own_fields, span)?;
+        let overrides = self.property_overrides((class_sym, class_ty), (&descriptors, &*fields), span)?;
+        method_ids.extend(&overrides);
+        hir_module.items.extend(overrides);
+
+        // `@dataclass` generates `__init__` and `__repr__` unless the class has
+        // its own.
+        let members = match kind {
+            ClassKind::DataclassLike { .. } => Some(self.dataclass_members(class, class_sym, fields)?),
+            _ => None,
+        };
+        if let Some(taken) = members.as_ref().filter(|_| !writes_init(class)) {
+            let generated = self.synthesize_dataclass_init((class_sym, class_ty), taken, span)?;
+            hir_module.items.push(generated);
+            let init_id = if self.has_method_init(class_name_str) {
+                method_ids.push(generated);
+                self.class_methods.entry(class_name_str.to_owned()).or_default().insert("__init__".to_owned(), generated);
+                let constructor = self.synthesize_method_init_constructor(class_sym, class_ty, generated, span)?;
+                hir_module.items.push(constructor);
+                constructor
+            } else {
+                generated
+            };
             constructor_id = Some(init_id);
-            hir_module.items.push(init_id);
-            // The decorator also generates `__repr__` unless the class has one.
-            let has_repr = self
-                .class_methods
-                .get(class_name_str)
-                .is_some_and(|methods| methods.contains_key("__repr__"));
-            if !has_repr && let Some(repr_id) = self.synthesize_dataclass_repr(class_sym, class_ty, &own_fields, span)? {
-                method_ids.push(repr_id);
-                hir_module.items.push(repr_id);
-                self.class_methods
-                    .entry(class_name_str.to_owned())
-                    .or_default()
-                    .insert("__repr__".to_owned(), repr_id);
-            }
         } else if self.has_method_init(class_name_str) {
             // `__init__` is a method here: the constructor runs the one the
             // class's MRO resolves (`object.__init__` when none does).
@@ -1013,7 +1060,14 @@ impl ModuleBuilder<'_> {
                         .find_map(|ancestor| self.own_method_named(ancestor, "__init__"))
                 });
             let init_id = match init {
-                Some(resolved_init) => self.synthesize_method_init_constructor(class_sym, class_ty, resolved_init, span)?,
+                Some(resolved_init) => {
+                    let constructor = self.synthesize_method_init_constructor(class_sym, class_ty, resolved_init, span)?;
+                    if self.exception_constructors.get(class_name_str).is_some_and(|found| found.keeps_args) {
+                        self.add_exception_args_param(constructor, class_ty, span)?;
+                    }
+                    constructor
+                }
+                None if self.exception_classes.contains_key(class_name_str) => self.synthesize_exception_root_init(class_sym, class_ty, span)?,
                 None => self.synthesize_default_init(class_sym, class_ty, span)?,
             };
             constructor_id = Some(init_id);
@@ -1026,8 +1080,8 @@ impl ModuleBuilder<'_> {
                 self.synthesize_exception_root_init(class_sym, class_ty, span)?
             } else if let Some(base_sym) = base.filter(|symbol| {
                 self.ctx.krate.items.iter().any(|item| {
-                    matches!(item, Item::Class(class) if class.name == *symbol
-                        && class.constructor.is_some_and(|ctor| !self.constructor_does_nothing(ctor)))
+                    matches!(item, Item::Class(found) if found.name == *symbol
+                        && found.constructor.is_some_and(|ctor| !self.constructor_does_nothing(ctor)))
                 })
             }) {
                 self.synthesize_inherited_init(class_sym, class_ty, base_sym, span)?
@@ -1037,23 +1091,39 @@ impl ModuleBuilder<'_> {
             constructor_id = Some(init_id);
             hir_module.items.push(init_id);
         }
-        if lowered.is_int_enum {
-            self.ctx
-                .enum_members
-                .insert(class_name_str.to_owned(), lowered.enum_members.clone());
-            self.enum_members
-                .insert(class_name_str.to_owned(), std::mem::take(&mut lowered.enum_members));
+        if let Some(shown) = members {
+            if let ClassKind::DataclassLike { compared, .. } = &mut kind {
+                *compared = generates_equality(class).then(|| compared_members(&shown));
+            }
+            let has_repr = self
+                .class_methods
+                .get(class_name_str)
+                .is_some_and(|methods| methods.contains_key("__repr__"));
+            if !has_repr && let Some(repr_id) = self.synthesize_dataclass_repr((class_sym, class_ty), &shown, span)? {
+                method_ids.push(repr_id);
+                hir_module.items.push(repr_id);
+                self.class_methods
+                    .entry(class_name_str.to_owned())
+                    .or_default()
+                    .insert("__repr__".to_owned(), repr_id);
+            }
         }
-
         let mut protocols = self.python_class_protocols(method_ids)?;
+        if self.has_object_text(class_ty) {
+            let name = format!("{}.{class_name_str}", self.module_name());
+            protocols.push(ClassProtocol::ObjectRepr { name: self.intern_synthesized_name(&name) });
+        }
+        protocols.extend(self.equality_protocol(class_name_str, class_ty));
+        protocols.extend(self.hash_protocol(class_name_str, class_ty));
         protocols.extend(self.exception_class_protocol(class_name_str, span)?);
-        let class_item = Item::Class(Class {
+        protocols.extend(self.ctx.enum_classes.get(class_name_str).map(|found| ClassProtocol::PyEnum { is_int: found.numbers.is_some() }));
+        let class_item = Item::Class(Box::new(Class {
             name: class_sym,
             span,
             kind,
             type_params,
             base,
-            base_args: Vec::new(),
+            base_args: std::mem::take(&mut lowered.base_args),
             fields: std::mem::take(fields),
             static_fields: std::mem::take(&mut lowered.static_fields_out),
             descriptors,
@@ -1066,7 +1136,7 @@ impl ModuleBuilder<'_> {
             extra_bases: std::mem::take(&mut lowered.extra_bases),
             statics_of: None,
             own_methods: Vec::new(),
-        });
+        }));
         let class_index = usize::try_from(class_item_id.0).map_err(|err| {
             SmeltError::unsupported(
                 span,
@@ -1129,6 +1199,7 @@ impl ModuleBuilder<'_> {
     fn implicit_constructor_fields(
         &mut self,
         class: &StmtClassDef,
+        class_name: &str,
     ) -> Result<Vec<Field>, SmeltError> {
         let initializers = class.body.iter().filter_map(|statement| match statement {
             Stmt::FunctionDef(function)
@@ -1232,7 +1303,8 @@ impl ModuleBuilder<'_> {
                 else {
                     continue;
                 };
-                if annotated.contains(field_name.as_str()) {
+                // One a property stores is no field.
+                if annotated.contains(field_name.as_str()) || self.program_classes.has_property(class_name, &field_name) {
                     continue;
                 }
                 let field_sym = self.intern_name(&field_name);
@@ -1324,7 +1396,7 @@ impl ModuleBuilder<'_> {
                     _ => None,
                 };
                 Ok(self
-                    .constructor_value_type(assign.value.as_ref(), param_types)
+                    .given_value_type(assign.value.as_ref(), target.range(), param_types)
                     .or(class_variable_value)
                     .or_else(|| class_variable_types.get(field_name).copied())
                     .map(|field_ty| (field_name.to_owned(), field_ty)))
@@ -1364,20 +1436,7 @@ impl ModuleBuilder<'_> {
             Expr::NoneLiteral(_) => Some(self.intern_type(Type::UNDEFINED)),
             // `self.<name> = Klass(..)` — a constructor call for a class this
             // module already registered.
-            Expr::Call(call) => {
-                let Expr::Name(callee) = call.func.as_ref() else {
-                    return None;
-                };
-                let item_id = *self.items.get(callee.id.as_str())?;
-                let Item::Class(class) = self.item_ref(item_id) else {
-                    return None;
-                };
-                let class_sym = class.name;
-                Some(self.intern_type(Type::Class {
-                    name: class_sym,
-                    args: vec![],
-                }))
-            }
+            Expr::Call(call) => self.unlowered_construction_type(call, param_types),
             _ => None,
         }
     }
@@ -1420,124 +1479,6 @@ impl ModuleBuilder<'_> {
             Stmt::AnnAssign(assign) => is_target(&assign.target),
             Stmt::AugAssign(assign) => is_target(&assign.target),
             _ => false,
-        }
-    }
-
-    /// Lower one targeted `IntEnum` member assignment from a class body.
-    ///
-    /// This intentionally handles only the HTTPX-style enum forms needed by
-    /// the object-model slice: `NAME = 200`, `NAME = 200, "OK"`, and member
-    /// aliases that refer to another integer member on the same class.
-    fn int_enum_member_assign(
-        &mut self,
-        class_name: &str,
-        assign: &StmtAssign,
-        enum_members: &mut HashMap<String, i64>,
-    ) -> Result<(), SmeltError> {
-        if assign.targets.len() != 1 {
-            return Err(SmeltError::unsupported(
-                self.span(assign.range),
-                format!("class '{class_name}': IntEnum members require one assignment target"),
-            ));
-        }
-        let [target] = assign.targets.as_slice() else {
-            return Err(SmeltError::unsupported(
-                self.span(assign.range),
-                format!("class '{class_name}': IntEnum members require one assignment target"),
-            ));
-        };
-        let Expr::Name(name) = target else {
-            return Err(SmeltError::unsupported(
-                self.span(target.range()),
-                format!("class '{class_name}': IntEnum member target must be a simple name"),
-            ));
-        };
-        let value = self.int_enum_member_value(class_name, &assign.value, enum_members)?;
-        enum_members.insert(name.id.as_str().to_owned(), value);
-        self.enum_members
-            .entry(class_name.to_owned())
-            .or_default()
-            .insert(name.id.as_str().to_owned(), value);
-        self.ctx
-            .enum_members
-            .entry(class_name.to_owned())
-            .or_default()
-            .insert(name.id.as_str().to_owned(), value);
-        Ok(())
-    }
-
-    /// Extract the integer value from a supported `IntEnum` member expression.
-    ///
-    /// Tuple-valued enum declarations keep their first element as the member's
-    /// integer value, matching `IntEnum.__new__` patterns without modelling the
-    /// full Python enum metaclass.
-    fn int_enum_member_value(
-        &mut self,
-        class_name: &str,
-        expr: &Expr,
-        enum_members: &HashMap<String, i64>,
-    ) -> Result<i64, SmeltError> {
-        match expr {
-            Expr::NumberLiteral(number) => match &number.value {
-                Number::Int(value) => value.as_i64().ok_or_else(|| {
-                    SmeltError::unsupported(
-                        self.span(number.range),
-                        "IntEnum integer literal out of i64 range",
-                    )
-                }),
-                Number::Float(_) | Number::Complex { .. } => Err(SmeltError::unsupported(
-                    self.span(number.range),
-                    "IntEnum members must use integer values",
-                )),
-            },
-            Expr::Tuple(tuple) => {
-                let Some(first) = tuple.elts.first() else {
-                    return Err(SmeltError::unsupported(
-                        self.span(tuple.range),
-                        "IntEnum tuple member declarations require an integer first element",
-                    ));
-                };
-                self.int_enum_member_value(class_name, first, enum_members)
-            }
-            Expr::Attribute(attr) => {
-                let Expr::Name(receiver) = attr.value.as_ref() else {
-                    return Err(SmeltError::unsupported(
-                        self.span(attr.range),
-                        "IntEnum member aliases must refer to the enum class directly",
-                    ));
-                };
-                if receiver.id.as_str() != class_name {
-                    return Err(SmeltError::unsupported(
-                        self.span(attr.range),
-                        "IntEnum member aliases must refer to the enum class directly",
-                    ));
-                }
-                enum_members
-                    .get(attr.attr.as_str())
-                    .copied()
-                    .ok_or_else(|| {
-                        SmeltError::unsupported(
-                            self.span(attr.range),
-                            format!(
-                                "class '{class_name}': unknown IntEnum member '{}'",
-                                attr.attr
-                            ),
-                        )
-                    })
-            }
-            Expr::Call(call) if Self::is_class_dunder_new_call(class_name, call) => {
-                let Some(value_expr) = call.arguments.args.first() else {
-                    return Err(SmeltError::unsupported(
-                        self.span(call.range()),
-                        "IntEnum __new__ member calls require a value argument",
-                    ));
-                };
-                self.int_enum_member_value(class_name, value_expr, enum_members)
-            }
-            _ => Err(SmeltError::unsupported(
-                self.span(expr.range()),
-                format!("class '{class_name}': unsupported IntEnum member value"),
-            )),
         }
     }
 
@@ -1646,7 +1587,7 @@ impl ModuleBuilder<'_> {
     fn abstract_method_sig(&mut self, func: &StmtFunctionDef) -> Result<MethodSig, SmeltError> {
         let span = self.span(func.range);
         let mut params = Vec::new();
-        for param in func.parameters.args.iter().skip(1) {
+        for param in func.parameters.posonlyargs.iter().chain(&func.parameters.args).skip(1) {
             let annotation = param.parameter.annotation.as_deref().ok_or_else(|| {
                 SmeltError::unsupported(
                     span,
@@ -1718,8 +1659,11 @@ impl ModuleBuilder<'_> {
         let mut methods = Vec::new();
         for body_stmt in &class.body {
             match body_stmt {
+                Stmt::FunctionDef(func) if is_property_accessor(func, false) || is_property_accessor(func, true) => {
+                    self.protocol_property(func, (&mut fields, &mut methods))?;
+                }
                 Stmt::FunctionDef(func) => {
-                    if !func.decorator_list.is_empty() {
+                    if func.decorator_list.iter().any(|decorator| !is_decorated_with(std::slice::from_ref(decorator), "abstractmethod")) {
                         return Err(SmeltError::unsupported(
                             self.span(func.range),
                             format!(
@@ -1741,8 +1685,9 @@ impl ModuleBuilder<'_> {
                     sig.is_async = func.is_async;
                     sig.required_params = Some(
                         func.parameters
-                            .args
+                            .posonlyargs
                             .iter()
+                            .chain(&func.parameters.args)
                             .skip(1)
                             .filter(|param| param.default.is_none())
                             .count(),
@@ -1750,7 +1695,7 @@ impl ModuleBuilder<'_> {
                     // A defaulted parameter is an optional, as the methods of
                     // the classes that conform declare it: a call that leaves
                     // it out passes `None`, and the method reads its default.
-                    let defaulted = func.parameters.args.iter().skip(1).map(|param| param.default.is_some()).collect::<Vec<_>>();
+                    let defaulted = func.parameters.posonlyargs.iter().chain(&func.parameters.args).skip(1).map(|param| param.default.is_some()).collect::<Vec<_>>();
                     for (param, has_default) in sig.params.iter_mut().zip(defaulted) {
                         if has_default && !self.type_admits_none(param.ty) {
                             param.ty = self.intern_type(Type::Optional(param.ty, smelt_hir::Absence::Undefined));
@@ -1811,19 +1756,33 @@ impl ModuleBuilder<'_> {
             name,
             span,
             type_params,
-            extends: parents
-                .into_iter()
-                .map(|parent| smelt_hir::InterfaceHeritage {
-                    parent,
-                    args: Vec::new(),
-                })
-                .collect(),
+            extends: parents,
             fields,
             methods,
             decode_facts: Vec::new(),
         }));
         self.items.insert(class_name_str.to_owned(), item);
         hir_module.items.push(item);
+        Ok(())
+    }
+
+    /// Add the property that `function`, a getter or a setter in a protocol,
+    /// declares to its `fields`, and the method it asks for to its `methods`.
+    fn protocol_property(&mut self, function: &StmtFunctionDef, (fields, methods): (&mut Vec<Field>, &mut Vec<MethodSig>)) -> Result<(), SmeltError> {
+        let span = self.span(function.range);
+        if !is_stub_body(&function.body) {
+            return Err(SmeltError::unsupported(span, format!("protocol property '{}' has a default implementation, which is not supported", function.name)));
+        }
+        let mut signature = self.abstract_method_sig(function)?;
+        let accessors = crate::protocol_accessors::protocol_accessors(&mut self.ctx.krate, signature.name);
+        if is_property_accessor(function, false) {
+            fields.push(Field { name: signature.name, ty: signature.return_ty, visibility: Visibility::Public, optional: false, span });
+            signature.name = accessors.read;
+        } else {
+            signature.name = accessors.store;
+        }
+        signature.required_params = Some(signature.params.len());
+        methods.push(signature);
         Ok(())
     }
 
@@ -1838,55 +1797,61 @@ impl ModuleBuilder<'_> {
     /// type. The value keeps its own type in HIR; codegen builds the
     /// interface's method record where it enters the protocol type, as it does
     /// for a TypeScript class passed where an interface is expected.
-    fn structurally_conforms(&self, expected: TypeId, supplied: TypeId) -> bool {
+    fn structurally_conforms(&mut self, expected: TypeId, supplied: TypeId) -> bool {
         let types = &self.ctx.krate.types;
-        let (Some(Type::Class { name: protocol, .. }), Some(Type::Class { name: value, .. })) =
+        let (Some(&Type::Class { name: protocol, .. }), Some(&Type::Class { name: value, .. })) =
             (types.get(expected), types.get(supplied))
         else {
             return false;
         };
-        let Some((methods, attributes)) = self.protocol_members(*protocol) else {
+        let Some((methods, attributes)) = self.protocol_members(protocol) else {
             return false;
         };
-        let value_methods = self.member_signatures(*value);
-        let methods_conform = methods.iter().all(|sig| {
-            value_methods.iter().any(|(name, params, return_ty)| {
-                *name == sig.name
-                    && params.len() == sig.params.len()
-                    && params.iter().zip(&sig.params).all(|(param, wanted)| {
-                        *param == wanted.ty || self.type_assignable_to(wanted.ty, *param)
+        let value_methods = self.member_signatures(value);
+        let methods_conform = methods.iter().all(|(owner, wanted)| {
+            value_methods.iter().any(|(value_owner, signature)| {
+                signature.name == wanted.name
+                    && signature.params.len() == wanted.params.len()
+                    && signature.params.iter().zip(&wanted.params).all(|(param, wanted_param)| {
+                        let accepted = self.member_type(supplied, *value_owner, *param);
+                        let passed = self.member_type(expected, *owner, wanted_param.ty);
+                        accepted == passed || self.type_assignable_to(passed, accepted) || self.is_value_of(passed, accepted)
                     })
-                    && (*return_ty == sig.return_ty
-                        || self.type_assignable_to(*return_ty, sig.return_ty))
+                    && {
+                        let returned = self.member_type(supplied, *value_owner, signature.return_ty);
+                        let read = self.member_type(expected, *owner, wanted.return_ty);
+                        returned == read || self.type_assignable_to(returned, read) || self.is_value_of(returned, read)
+                    }
             })
         });
+        // What a method answers is compared with the methods.
+        let mut plain = attributes;
+        plain.retain(|(_, field)| {
+            let accessors = crate::protocol_accessors::protocol_accessors(&mut self.ctx.krate, field.name);
+            !methods.iter().any(|(_, method)| method.name == accessors.read)
+        });
         methods_conform
-            && attributes.iter().all(|field| {
-                self.field_type_on_class(*value, field.name)
-                    .or_else(|| {
-                        self.protocol_members(*value).and_then(|(_, fields)| {
-                            fields.iter().find(|own| own.name == field.name).map(|own| own.ty)
-                        })
-                    })
-                    .is_some_and(|ty| ty == field.ty)
+            && plain.iter().all(|(owner, field)| {
+                let read = self.member_type(expected, *owner, field.ty);
+                self.field_type(supplied, field.name).is_ok_and(|ty| ty == read)
             })
     }
 
     /// The methods and plain attributes a protocol interface requires,
-    /// including those of the protocols it extends; `None` when `name` is not
-    /// an interface.
-    fn protocol_members(&self, name: Symbol) -> Option<(Vec<MethodSig>, Vec<Field>)> {
+    /// including those of the protocols it extends, each with the protocol
+    /// that writes it; `None` when `name` is not an interface.
+    fn protocol_members(&self, name: Symbol) -> Option<ProtocolMembers> {
         let interface = self.ctx.krate.items.iter().find_map(|item| match item {
             Item::Interface(interface) if interface.name == name => Some(interface),
             _ => None,
         })?;
-        let mut methods = interface.methods.clone();
-        let mut attributes: Vec<Field> = interface
+        let mut methods = interface.methods.iter().map(|method| (name, method.clone())).collect::<Vec<_>>();
+        let mut attributes = interface
             .fields
             .iter()
-            .filter(|field| !methods.iter().any(|method| method.name == field.name))
-            .cloned()
-            .collect();
+            .filter(|field| !methods.iter().any(|(_, method)| method.name == field.name))
+            .map(|field| (name, field.clone()))
+            .collect::<Vec<_>>();
         for parent in &interface.extends {
             if let Some((parent_methods, parent_fields)) = self.protocol_members(parent.parent) {
                 methods.extend(parent_methods);
@@ -1896,56 +1861,32 @@ impl ModuleBuilder<'_> {
         Some((methods, attributes))
     }
 
-    /// `(name, parameter types without the receiver, return type)` of every
-    /// instance method a class has (inherited ones included), or of every
-    /// method a protocol requires.
-    fn member_signatures(&self, name: Symbol) -> Vec<(Symbol, Vec<TypeId>, TypeId)> {
+    /// Every instance method a class has (inherited ones included), or every
+    /// method a protocol requires, with the class that writes it.
+    fn member_signatures(&self, name: Symbol) -> Vec<(Symbol, MemberSignature)> {
         if let Some((methods, _)) = self.protocol_members(name) {
             return methods
                 .into_iter()
-                .map(|sig| {
-                    (sig.name, sig.params.iter().map(|param| param.ty).collect(), sig.return_ty)
+                .map(|(owner, sig)| {
+                    let params = sig.params.iter().map(|param| param.ty).collect();
+                    (owner, MemberSignature { name: sig.name, params, return_ty: sig.return_ty })
                 })
                 .collect();
         }
         self.effective_hir_class_methods(name)
             .into_iter()
             .filter_map(|method| match self.item_ref(method) {
-                Item::Function(function) => Some((
-                    function.name,
-                    function.params.iter().skip(1).map(|param| param.ty).collect(),
-                    function.return_ty,
-                )),
+                Item::Function(function) => {
+                    let owner = match function.owner {
+                        FunctionOwner::ClassMethod { class, .. } => class,
+                        _ => name,
+                    };
+                    let params = function.params.iter().skip(1).map(|param| param.ty).collect();
+                    Some((owner, MemberSignature { name: function.name, params, return_ty: function.return_ty }))
+                }
                 _ => None,
             })
             .collect()
-    }
-
-    /// Extract type parameters from a `Generic[T, U]` marker base.
-    fn generic_marker_type_params(&mut self, base_expr: &Expr) -> Vec<TypeParamDef> {
-        let Expr::Subscript(subscript) = base_expr else {
-            return Vec::new();
-        };
-        let items = if let Expr::Tuple(tuple) = subscript.slice.as_ref() {
-            tuple.elts.iter().collect::<Vec<_>>()
-        } else {
-            vec![subscript.slice.as_ref()]
-        };
-        let mut params = Vec::new();
-        for item in items {
-            if let Expr::Name(name) = item {
-                let symbol = self.intern_name(name.id.as_str());
-                params.push(TypeParamDef {
-                    name: symbol,
-                    constraint: None,
-                    default: None,
-                    span: self.span(item.range()),
-                    implicit_param: None,
-                    callable_view: None,
-                });
-            }
-        }
-        params
     }
 
     /// Reserve an [`ItemId`] for every ordinary/class/static method in `class`
@@ -2088,7 +2029,7 @@ impl ModuleBuilder<'_> {
             else {
                 continue;
             };
-            if method_name.starts_with("__smelt$super$") {
+            if method_name.starts_with("__smelt$super$") || method_name.starts_with(CLASS_LOOKUP) || method_name.starts_with(CLASS_CALL) || [TYPED_EQ, COVERS].contains(&method_name.as_str()) || method_name.starts_with(EQUALS) || ORDERS.iter().any(|order| order.chosen == method_name) {
                 continue;
             }
             // `$` is not legal in a Python identifier, giving this synthetic
@@ -2356,6 +2297,40 @@ impl ModuleBuilder<'_> {
         is_static: bool,
         slot: Option<ItemId>,
     ) -> Result<ItemId, SmeltError> {
+        // A method's own type parameters are the ones its signature names and
+        // its class does not declare. A static or class method has no instance
+        // that says the class's, so each call solves those as its own.
+        let class_params = self.function_type_params.clone();
+        let mut own_params = self.function_type_param_names(func);
+        if is_static || self.is_classmethod(func)? {
+            let annotations = func.parameters.iter().filter_map(|param| param.annotation()).chain(func.returns.as_deref()).collect::<Vec<_>>();
+            let named = class_params.iter().filter(|name| annotations.iter().any(|annotation| mentions_one_of(annotation, [name.as_str()])));
+            let missing = named.filter(|name| !own_params.contains(name)).cloned().collect::<Vec<_>>();
+            own_params.extend(missing);
+        } else {
+            own_params.retain(|name| !class_params.contains(name));
+        }
+        self.function_type_params.extend(own_params.iter().cloned());
+        let class_bounds = self.enter_bounds(&own_params, func.type_params.as_deref(), self.param_bounds.clone());
+        let lowered = self.class_method_in_scope(class_name_str, class_sym, class_ty, func, is_static, slot, &own_params);
+        self.param_bounds = class_bounds;
+        self.function_type_params = class_params;
+        lowered
+    }
+
+    /// [`Self::class_method_with_receiver`] with the method's own type
+    /// parameters, `own_params`, in scope.
+    #[expect(clippy::too_many_arguments, reason = "the arguments of the method it completes, and its type parameters")]
+    fn class_method_in_scope(
+        &mut self,
+        class_name_str: &str,
+        class_sym: Symbol,
+        class_ty: TypeId,
+        func: &StmtFunctionDef,
+        is_static: bool,
+        slot: Option<ItemId>,
+        own_params: &[String],
+    ) -> Result<ItemId, SmeltError> {
         let span = self.span(func.range);
         let method_name_str = func.name.as_str();
         let method_sym = self.intern_name(method_name_str);
@@ -2476,6 +2451,7 @@ impl ModuleBuilder<'_> {
                 });
                 fn_body.params.push(local);
                 this.scope.locals.insert(param_name_str.to_owned(), local);
+                this.bind_described_callback(param_name_str, p.annotation.as_deref(), &mut fn_body);
                 params.push(Param {
                     name: param_sym,
                     local,
@@ -2498,7 +2474,7 @@ impl ModuleBuilder<'_> {
             }
             let param_names = func.parameters.iter().map(|param| param.name().as_str()).collect::<Vec<_>>();
             this.scope.single_binding = Self::single_binding_names(&param_names, &func.body);
-            this.scope.assigned_attributes = Self::assigned_attribute_paths(&func.body);
+            this.scope.own_names = Self::own_names(&param_names, &func.body);
             let deferred = this.lower_or_defer_statements(func, &mut fn_body)?;
             Ok((fn_body, params, deferred))
         })?;
@@ -2533,7 +2509,7 @@ impl ModuleBuilder<'_> {
             name: method_sym,
             span,
             // Methods take generics from the owning class.
-            type_params: Vec::new(),
+            type_params: self.type_param_defs(own_params, span),
             params,
             rest: None,
             required_params: None,

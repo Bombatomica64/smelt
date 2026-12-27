@@ -25,3 +25,6 @@ function pass<A>(box: Shelf<A>, rows: A[], item: A): A[] { box.fill(rows); box.m
 console.log(pass(shelf, nulls, null) === nulls, nulls, pass(new Shelf<string>("q", "z"), words, "i") === words, words);
 console.log(Shelf.put(words, "u") === words, Shelf.mark(words, "k"), Shelf.put(nulls, 5) === nulls); Shelf.both(words);
 console.log(words.slice(-3), nulls.slice(-2));
+// The list a method hands back inside a generic function is the caller's too.
+function kept<A>(box: Shelf<A>, rows: A[], item: A): boolean { const same = box.fill(rows); same.push(item); return same === rows && same.length === rows.length; }
+console.log(kept(shelf, nulls, 8), nulls.slice(-2), kept(new Shelf<string>("k", "y"), words, "last"), words.slice(-2));

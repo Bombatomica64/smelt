@@ -38,6 +38,9 @@ use crate::ts_facts::TsCheck;
 use crate::type_gate::{CheckReport, Checked};
 
 mod driver;
+mod intake;
+
+pub(crate) use intake::{CheckerTypes, TakenSource};
 
 use driver::{
     ManifestSeed, ModuleInputs, PredeclaredLowering, RecoverableLowering, SeededLowering,
@@ -104,6 +107,11 @@ impl LoweredSources {
             texts: texts.into_iter().collect(),
             tests: HashSet::new(),
         }
+    }
+
+    /// The text every file was lowered from.
+    pub(crate) const fn texts(&self) -> &HashMap<FileId, String> {
+        &self.texts
     }
 
     /// The text the file `file` was lowered from.
@@ -248,7 +256,28 @@ impl ManifestLowering {
     ///
     /// Only the target module is reported as lowered, so printed HIR stays on the
     /// requested file, while the crate carries every dependency it references.
+    /// No code runs: a definition only the host could make is reported as
+    /// `specialization-required`.
     pub(crate) fn for_file(file: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::resolve_file(file, |_| Ok(PreparedSpecialization::none()))
+    }
+
+    /// [`Self::for_file`], with definition-time code run as a build runs it, so
+    /// the crate is the one `smelt build` emits.
+    pub(crate) fn for_program(file: &str) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::resolve_file(file, |sources| {
+            crate::specialization::prepare_file(Path::new(file), sources)
+        })
+    }
+
+    /// Resolves `file` and its local imports, with `specialize` deciding what
+    /// definition-time code materializes to.
+    fn resolve_file(
+        file: &str,
+        specialize: impl FnOnce(
+            &[&ManifestSource],
+        ) -> Result<PreparedSpecialization, Box<dyn std::error::Error>>,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let target = PathBuf::from(file);
         let root = read_manifest_source(target.clone())?;
         let mut closure = dependency_closure(vec![root], &[], Path::new("."), &[], None)?;
@@ -256,6 +285,7 @@ impl ManifestLowering {
         let sources = in_dependency_order(closure);
         let focus = sources.iter().position(|source| source.path == target);
         let ordered = sources.iter().collect::<Vec<_>>();
+        let specialization = specialize(&ordered)?;
         let module_names = manifest_module_names(&ordered, |source| {
             if source.path == target {
                 ENTRY_MODULE_NAME.to_owned()
@@ -270,7 +300,7 @@ impl ManifestLowering {
             sources,
             file_ids,
             module_names,
-            specialization: PreparedSpecialization::none(),
+            specialization,
             outside_crate: HashSet::new(),
             project_dir: PathBuf::from("."),
             focus,
@@ -442,6 +472,14 @@ fn lower_run(
             }
             modules.push((source.path.display().to_string(), module));
         }
+        let unfinished = lowering.whole_program_diagnostics(&ordered, &run.file_ids);
+        if let Some(source) = ordered.iter().find(|source| {
+            unfinished
+                .iter()
+                .any(|diagnostic| diagnostic.file == source.path.display().to_string())
+        }) {
+            return Err(manifest_source_error(source, &unfinished).into());
+        }
         let focused = match run.focus {
             Some(index) => modules.into_iter().skip(index).take(1).collect(),
             None => modules,
@@ -515,6 +553,12 @@ impl ReadyLowering {
                     break;
                 }
             }
+        }
+        // What a module that failed would have called is not known.
+        if let RecoverableLowering::Lowering(whole) = &lowering
+            && diagnostics.is_empty()
+        {
+            diagnostics.extend(whole.whole_program_diagnostics(&ordered, &self.run.file_ids));
         }
         // A poisoned crate has no erasure records worth reading.
         if let (Some(settings), Some(krate)) = (erasure, lowering.krate()) {

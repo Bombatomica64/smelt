@@ -22,7 +22,7 @@ fn make_adder(base: SmeltPyInt) -> ::std::rc::Rc<dyn Fn(SmeltPyInt) -> SmeltPyIn
 fn run() -> () {
     let adder: ::std::rc::Rc<dyn Fn(SmeltPyInt) -> SmeltPyInt>;
     let result: SmeltPyInt;
-    let _smelt_tmp_2 = make_adder(SmeltPyInt::Small(5)).clone();
+    let _smelt_tmp_2 = make_adder(SmeltPyInt::Small(5));
     adder = _smelt_tmp_2.clone();
     result = (adder)(SmeltPyInt::Small(6));
     return;

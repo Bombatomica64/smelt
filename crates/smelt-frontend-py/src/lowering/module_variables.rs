@@ -24,6 +24,10 @@ struct ModuleVariable {
     item: ItemId,
     /// Whether the module body has reached the binding's first assignment.
     reached: bool,
+    /// Whether a loop, a branch or another block binds the name before the
+    /// top-level statement that declares it does. No one statement computes
+    /// its first value then, so every assignment stores.
+    bound_in_a_block: bool,
 }
 
 /// The names a module's top-level code binds, functions and classes aside.
@@ -112,6 +116,7 @@ impl ModuleBuilder<'_> {
         for stmt in &module.body {
             ruff_python_ast::visitor::Visitor::visit_stmt(&mut stores, stmt);
         }
+        self.module_rebound = Self::rebound_names(&stores, &module.body);
         // Candidates in source order: the first plain binding of each name.
         let mut candidates: Vec<(&str, TypeId, &Expr, Option<Literal>, TextRange)> = Vec::new();
         for stmt in &module.body {
@@ -133,11 +138,12 @@ impl ModuleBuilder<'_> {
             }
             let ty = match annotation {
                 Some(annotation_expr) => match self.annotation_to_hir(annotation_expr) {
+                    Ok(ty) if self.module_single_binding.contains(name) => self.literal_value_type(value).map_or(ty, |given| self.open_variable_type(annotation_expr, ty, given)),
                     Ok(ty) => ty,
                     Err(_) => continue,
                 },
-                None => match self.literal_value_type(value).or_else(|| self.resolved_binding_type(stmt)) {
-                    Some(ty) => ty,
+                None => match self.literal_value_type(value).or_else(|| self.resolved_binding_type(stmt)).or_else(|| self.rebound_instance_type(stmt, &classes)) {
+                    Some(ty) => self.with_none_bound_later(ty, stores.plain.get(name)),
                     None => continue,
                 },
             };
@@ -160,9 +166,15 @@ impl ModuleBuilder<'_> {
         // A global's value lowers in its own initializer, which sees globals,
         // items and builtins but not the module body's locals. So a
         // candidate whose value reads a module-level name that stays a local
-        // stays a local itself, until no candidate changes.
+        // stays a local itself, until no candidate changes. An instance made
+        // once (`app = App()`) is an item.
+        let assigned = module.body.iter().filter_map(|stmt| match stmt {
+            Stmt::Assign(assign) if self.is_class_constant(assign, &classes) => Some(Self::constructed_constant_shape(assign)?.0),
+            _ => None,
+        });
+        let constants = assigned.collect::<HashSet<_>>();
         loop {
-            let globals = candidates.iter().map(|(name, ..)| *name).collect::<HashSet<_>>();
+            let globals = candidates.iter().map(|(name, ..)| *name).chain(constants.iter().copied()).collect::<HashSet<_>>();
             let before = candidates.len();
             candidates.retain(|(_, _, value, literal, _)| {
                 literal.is_some() || {
@@ -179,7 +191,8 @@ impl ModuleBuilder<'_> {
             }
         }
         for (name, ty, _, literal, range) in candidates {
-            let init = literal.map_or(smelt_hir::MutableGlobalInit::Pending, smelt_hir::MutableGlobalInit::Literal);
+            let bound_in_a_block = stores.plain.get(name).and_then(|bindings| bindings.first()).is_some_and(|first| first.range() != range);
+            let init = literal.filter(|_| !bound_in_a_block).map_or(smelt_hir::MutableGlobalInit::Pending, smelt_hir::MutableGlobalInit::Literal);
             let span = self.span(range);
             let name_sym = self.intern_name(name);
             let item = self.ctx.krate.push_item(Item::MutableGlobal(smelt_hir::MutableGlobalItem {
@@ -192,7 +205,7 @@ impl ModuleBuilder<'_> {
             self.items.insert(name.to_owned(), item);
             self.exports.insert(name.to_owned(), item);
             hir_module.items.push(item);
-            self.module_variables.insert(name.to_owned(), ModuleVariable { item, reached: false });
+            self.module_variables.insert(name.to_owned(), ModuleVariable { item, reached: false, bound_in_a_block });
         }
     }
 
@@ -201,14 +214,51 @@ impl ModuleBuilder<'_> {
     /// (`constructed_constant_assign`), so pass 0 leaves it alone. Any other
     /// call (`x = float(text)`, `n = helper()`) is an ordinary module variable.
     fn is_class_constant(&self, assign: &StmtAssign, classes: &HashSet<&str>) -> bool {
-        let Some((_, call)) = Self::constructed_constant_shape(assign) else {
+        let Some((name, call)) = Self::constructed_constant_shape(assign) else {
             return false;
         };
+        !self.module_rebound.contains(name) && self.constructs_a_class(call, classes)
+    }
+
+    /// Whether `call` constructs a class of this module, one of `classes`, or
+    /// an imported one.
+    fn constructs_a_class(&self, call: &ruff_python_ast::ExprCall, classes: &HashSet<&str>) -> bool {
         let Some(constructor) = stdlib_dispatch::constructed_constant_constructor(call) else {
             return false;
         };
         classes.contains(constructor)
             || self.items.get(constructor).is_some_and(|&item| matches!(self.item_ref(item), Item::Class(_)))
+    }
+
+    /// The names the module's body binds more than once, and those a function
+    /// declares `global` and may bind at any call.
+    fn rebound_names(stores: &ModuleStores<'_>, body: &[Stmt]) -> HashSet<String> {
+        let (_, declared) = Self::name_stores(body);
+        let bound_again = stores.plain.iter().filter(|(name, bindings)| bindings.len() > 1 || stores.other.contains(*name)).map(|(name, _)| *name);
+        bound_again.chain(declared).map(str::to_owned).collect()
+    }
+
+    /// The type of a variable whose first value is a `ty`, given its `bindings`:
+    /// an instance that a later one replaces with None may be absent.
+    fn with_none_bound_later(&mut self, ty: TypeId, bindings: Option<&Vec<&Stmt>>) -> TypeId {
+        let is_none = |stmt: &&Stmt| matches!(stmt, Stmt::Assign(assign) if assign.value.is_none_literal_expr());
+        let is_instance = matches!(self.ctx.krate.types.get(ty), Some(Type::Class { .. }));
+        if is_instance && bindings.is_some_and(|found| found.iter().any(is_none)) {
+            self.intern_type(Type::Optional(ty, smelt_hir::Absence::Undefined))
+        } else {
+            ty
+        }
+    }
+
+    /// The type of `NAME = Class(...)` whose arguments do not say what the
+    /// class is of (`stack = Stack()`), for a name bound again later.
+    fn rebound_instance_type(&mut self, stmt: &Stmt, classes: &HashSet<&str>) -> Option<TypeId> {
+        let Stmt::Assign(assign) = stmt else {
+            return None;
+        };
+        let (_, call) = Self::constructed_constant_shape(assign)?;
+        let is_instance = self.constructs_a_class(call, classes);
+        is_instance.then(|| self.annotation_to_hir(&call.func).ok()).flatten()
     }
 
     /// The type `ty` infers for the value of an unannotated top-level
@@ -226,7 +276,7 @@ impl ModuleBuilder<'_> {
             return None;
         }
         let spelling = self.resolved_types.module_binding_type_at(stmt.start())?.to_owned();
-        self.resolved_spelling_to_hir(&spelling)
+        self.resolved_spelling_to_hir(&with_callables_written(&spelling).unwrap_or(spelling))
     }
 
     /// The `(name, annotation, value)` of a top-level `NAME = value` or
@@ -348,15 +398,25 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether a later module-level binding of an unannotated name provably
-    /// leaves it the type `ty` its first value gave it: a value of that
-    /// literal type, or an augmented assignment that stays in it (`+=`, `-=`,
+    /// leaves it the type `ty` its first value gave it: a value of that type,
+    /// an instance of a class below it, or an augmented assignment that stays in it (`+=`, `-=`,
     /// `*=`, `//=`, `%=` by an `int` literal on an `int`; by a number literal
     /// on a `float`; `+=` of a string or `*=` by an `int` on a `str`). Any
     /// other rebinding may change the type.
     fn rebind_keeps_type(&mut self, binding: &Stmt, ty: TypeId) -> bool {
         let ty_kind = self.ctx.krate.types.get(ty).cloned();
         match binding {
-            Stmt::Assign(assign) => self.literal_value_type(&assign.value) == Some(ty),
+            Stmt::Assign(assign) => {
+                let given = self.literal_value_type(&assign.value).or_else(|| self.resolved_binding_type(binding));
+                let (held, may_be_none) = match ty_kind {
+                    Some(Type::Optional(present, _)) => (present, true),
+                    _ => (ty, false),
+                };
+                let is_instance = matches!(self.ctx.krate.types.get(held), Some(Type::Class { .. }));
+                given == Some(ty)
+                    || may_be_none && assign.value.is_none_literal_expr()
+                    || given.is_some_and(|class| is_instance && self.takes_store(held, class))
+            }
             Stmt::AugAssign(aug) => {
                 let operand = match aug.value.as_ref() {
                     Expr::NumberLiteral(number) => match number.value {
@@ -417,7 +477,9 @@ impl ModuleBuilder<'_> {
     ///
     /// The module body's first assignment of a global with a pending
     /// initializer becomes that initializer, touched here so it runs in source
-    /// order; every other write stores with `GlobalSet`.
+    /// order; every other write stores with `GlobalSet`. The first one in a
+    /// block (`for n in ns: made = Made(n)`) may run again or not at all, so
+    /// it stores too, and the initializer is what reading the name unbound does.
     #[expect(clippy::too_many_arguments, reason = "the binding, its value and where the write goes")]
     fn module_variable_assign(
         &mut self,
@@ -438,11 +500,16 @@ impl ModuleBuilder<'_> {
             if let Some(variable) = self.module_variables.get_mut(name) {
                 variable.reached = true;
             }
-            if !pending {
+            if self.module_variables.get(name).is_some_and(|variable| variable.bound_in_a_block) {
+                if let Err(error) = self.unbound_initializer(name, item, ty, stmt_range) {
+                    return Some(Err(error));
+                }
+            } else if !pending {
                 // The literal initializer already is the value.
                 return Some(Ok(()));
+            } else {
+                return Some(self.module_variable_initializer(name, item, ty, value, span, body, block));
             }
-            return Some(self.module_variable_initializer(name, item, ty, value, span, body, block));
         }
         let stored = match self.expression_with_hint(value, body, Some(ty)) {
             Ok(stored) => stored,
@@ -469,6 +536,30 @@ impl ModuleBuilder<'_> {
         let mut init_body = Body::new(None, span);
         let lowered = self.with_fn_scope(FnKind::Sync, |this| this.expression_with_hint(value, &mut init_body, Some(ty)))?;
         init_body.push_stmt(HirStmt::Return(Some(lowered)));
+        self.set_initializer(name, item, ty, init_body);
+        let unit = self.intern_type(Type::UNDEFINED);
+        let touch = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty: unit, span });
+        body.push_stmt_to_block(block, HirStmt::Expr(touch));
+        Ok(())
+    }
+
+    /// Give a global no statement initializes the initializer that raises
+    /// `NameError`: it runs when the name is read before any store.
+    fn unbound_initializer(&mut self, name: &str, item: ItemId, ty: TypeId, range: TextRange) -> Result<(), SmeltError> {
+        let mut init_body = Body::new(None, self.span(range));
+        let raise = synthesized_statements(&format!("raise NameError(\"name '{name}' is not defined\")"), range);
+        self.with_fn_scope(FnKind::Sync, |this| raise.iter().try_for_each(|stmt| this.statement(stmt, &mut init_body)))?;
+        self.set_initializer(name, item, ty, init_body);
+        Ok(())
+    }
+
+    /// Make `init_body`, which returns a `ty`, the lazy initializer of the
+    /// global `item`.
+    fn set_initializer(&mut self, name: &str, item: ItemId, ty: TypeId, init_body: Body) {
+        let span = match self.item_ref(item) {
+            Item::MutableGlobal(global) => global.span,
+            _ => return,
+        };
         let body_id = self.ctx.krate.push_body(init_body);
         let init_name = self.intern_synthesized_name(&format!("smelt_global_init${name}${}", item.0));
         let init_item = self.ctx.krate.push_item(Item::Function(Function {
@@ -491,10 +582,6 @@ impl ModuleBuilder<'_> {
             global.init = smelt_hir::MutableGlobalInit::Initializer(init_item);
         }
         self.pending_module_items.push(init_item);
-        let unit = self.intern_type(Type::UNDEFINED);
-        let touch = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty: unit, span });
-        body.push_stmt_to_block(block, HirStmt::Expr(touch));
-        Ok(())
     }
 
     /// Lower `NAME op= value` on a module global written from here, or `None`.
@@ -529,15 +616,36 @@ impl ModuleBuilder<'_> {
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
         let span = self.span(aug.range);
-        let current = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty, span });
+        let held = body.push_expr(HirExpr { kind: ExprKind::GlobalGet { item }, ty, span });
+        // One proved present is changed as what it holds.
+        let key = NarrowKey::Global(item);
+        let current = self.scope.narrowed.get(key).map_or(held, |present| self.present_read(held, (key, present), span, body));
+        if let Some(value) = self.augmented_value((current, what), aug, body, block)? {
+            let set = body.push_expr(HirExpr { kind: ExprKind::GlobalSet { item, value }, ty, span });
+            body.push_stmt_to_block(block, HirStmt::Expr(set));
+        }
+        Ok(())
+    }
+
+    /// The value `aug` gives a module global or a class variable (`what`) that
+    /// holds `current`, or `None` when it updates that in place, in `block`.
+    fn augmented_value(
+        &mut self,
+        (current, what): (smelt_hir::ExprId, &str),
+        aug: &StmtAugAssign,
+        body: &mut Body,
+        block: smelt_hir::BlockId,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let span = self.span(aug.range);
+        let ty = Self::expr_ty(body, current);
         self.note_operand(&aug.value);
         let rhs = self.expression(&aug.value, body)?;
         if let Some(update) = self.set_in_place_update(aug.op, current, rhs, span, body)? {
             body.push_stmt_to_block(block, HirStmt::Expr(update));
-            return Ok(());
+            return Ok(None);
         }
         if self.list_in_place_update(aug.op, current, rhs, span, body, block)? {
-            return Ok(());
+            return Ok(None);
         }
         let op = Self::python_arithmetic_op(aug.op).ok_or_else(|| {
             SmeltError::unsupported(span, format!("augmented assignment operator '{:?}' is not supported", aug.op))
@@ -552,9 +660,7 @@ impl ModuleBuilder<'_> {
                 format!("this augmented assignment changes the type of a {what}; declare its wider type"),
             ));
         }
-        let set = body.push_expr(HirExpr { kind: ExprKind::GlobalSet { item, value: compound }, ty, span });
-        body.push_stmt_to_block(block, HirStmt::Expr(set));
-        Ok(())
+        Ok(Some(compound))
     }
 
     /// `global NAME, …` in a function: later writes of those names store the

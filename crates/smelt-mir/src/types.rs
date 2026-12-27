@@ -118,6 +118,9 @@ pub struct Mir {
     /// [`smelt_hir::Crate::accessor_fields`].
     #[serde(default)]
     pub accessor_fields: Vec<(Symbol, Symbol)>,
+    /// [`smelt_hir::Crate::container_classes`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub container_classes: Vec<(Symbol, String)>,
     /// The names of the getters a record of the program can store.
     #[serde(default)]
     pub stored_getters: crate::GetterNames,
@@ -223,6 +226,7 @@ impl Mir {
             symbols,
             names,
             accessor_fields: Vec::new(),
+            container_classes: Vec::new(),
             stored_getters: crate::GetterNames::default(),
             declared_getters: crate::GetterNames::default(),
             keyed_record_reads: Vec::new(),
@@ -236,6 +240,16 @@ impl Mir {
             argument_lists_settled: false,
             index: crate::index::MirIndex::default(),
         }
+    }
+
+    /// The class that stands for the built-in container `name` as a base
+    /// class, when the program extends that built-in.
+    #[must_use]
+    pub fn container_class(&self, name: &str) -> Option<Symbol> {
+        self.container_classes
+            .iter()
+            .find(|(_, builtin)| builtin == name)
+            .map(|(class, _)| *class)
     }
 
     /// Adds a function to the MIR and returns its ID.
@@ -344,6 +358,10 @@ pub struct MirClosure {
     /// closure that is not, and returns a promise it got, returns that same
     /// promise rather than a new one.
     pub is_async: bool,
+    /// Which kind of JavaScript function the value is: the closure's own, or its
+    /// function item's for an item wrapper, which only forwards the call.
+    #[serde(default)]
+    pub kind: FunctionKind,
     /// Stable per-function-item key when this closure is a bare
     /// function-item-as-value wrapper, else `None`.
     ///
@@ -373,6 +391,44 @@ pub struct MirClosure {
     /// See `MirFunction::language`. A closure body is emitted through its own
     /// synthesized `MirFunction`, so the language has to travel with it.
     pub language: Language,
+}
+
+/// The kinds of JavaScript function `console.log` tells apart.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FunctionKind {
+    /// A plain function, method or arrow function.
+    #[default]
+    Plain,
+    /// An `async` one.
+    Async,
+    /// A `function*`.
+    Generator,
+    /// An `async function*`.
+    AsyncGenerator,
+}
+
+impl FunctionKind {
+    /// The kind of a function that is `is_async` and `is_generator`.
+    #[must_use]
+    pub const fn of(is_async: bool, is_generator: bool) -> Self {
+        match (is_async, is_generator) {
+            (false, false) => Self::Plain,
+            (true, false) => Self::Async,
+            (false, true) => Self::Generator,
+            (true, true) => Self::AsyncGenerator,
+        }
+    }
+
+    /// The name of its constructor in JavaScript.
+    #[must_use]
+    pub const fn constructor_name(self) -> &'static str {
+        match self {
+            Self::Plain => "Function",
+            Self::Async => "AsyncFunction",
+            Self::Generator => "GeneratorFunction",
+            Self::AsyncGenerator => "AsyncGeneratorFunction",
+        }
+    }
 }
 
 /// One explicit MIR closure capture.
@@ -453,6 +509,29 @@ pub enum MirClassProtocol {
     Repr {
         /// MIR function implementing the protocol.
         method: FuncId,
+    },
+    /// Python `==` of two instances (`smelt_hir::ClassProtocol::Eq`).
+    Eq {
+        /// MIR function implementing the protocol.
+        method: FuncId,
+        /// The class's `__eq__` for an operand of any type, when it has one.
+        written: Option<FuncId>,
+    },
+    /// Python `hash()` of an instance (`smelt_hir::ClassProtocol::Hash`).
+    Hash {
+        /// MIR function implementing the protocol; `None` for a class whose
+        /// instances cannot be hashed.
+        method: Option<FuncId>,
+    },
+    /// `object`'s `__repr__` (`smelt_hir::ClassProtocol::ObjectRepr`).
+    ObjectRepr {
+        /// The class's qualified name after its module's.
+        name: Symbol,
+    },
+    /// A Python `Enum` (`smelt_hir::ClassProtocol::PyEnum`).
+    PyEnum {
+        /// Whether each constant is also the `int` in its field `value`.
+        is_int: bool,
     },
     /// A Python exception class (`smelt_hir::ClassProtocol::PyException`).
     PyException {

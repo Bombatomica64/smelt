@@ -166,7 +166,6 @@ impl FunctionEmitter<'_> {
         let callee_text = &callee_text.cloned_value();
         let name = not_callable.unwrap_or("value");
         self.carrier()?;
-        self.context.note_carrier_use();
         Ok(RustExpr::chain(format!(
             "smelt_call_erased({callee_text}, Into::into({args_expr}), {name:?})",
             callee_text = callee_text.delimited(),

@@ -1,0 +1,5 @@
+True False False False
+False False False True True
+True False False
+['a', 'b'] [1, 2] [(1, 'a'), (2, 'b')] True
+[3] [(1, 2)] [((1, 2), 3)] [1] 3

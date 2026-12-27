@@ -231,26 +231,29 @@ impl ModuleBuilder<'_> {
             &[],
             span,
         )?;
-        let item = self.ctx.krate.push_item(Item::Class(smelt_hir::Class {
-            name: cell_class,
-            span,
-            kind: smelt_hir::ClassKind::Plain,
-            type_params: Vec::new(),
-            base: None,
-            base_args: Vec::new(),
-            fields,
-            static_fields: Vec::new(),
-            descriptors: Vec::new(),
-            constructor: Some(constructor),
-            methods: Vec::new(),
-            static_methods: Vec::new(),
-            abstract_methods: Vec::new(),
-            implements: Vec::new(),
-            protocols: Vec::new(),
-            extra_bases: Vec::new(),
-            statics_of: None,
-            own_methods: Vec::new(),
-        }));
+        let item = self
+            .ctx
+            .krate
+            .push_item(Item::Class(Box::new(smelt_hir::Class {
+                name: cell_class,
+                span,
+                kind: smelt_hir::ClassKind::Plain,
+                type_params: Vec::new(),
+                base: None,
+                base_args: Vec::new(),
+                fields,
+                static_fields: Vec::new(),
+                descriptors: Vec::new(),
+                constructor: Some(constructor),
+                methods: Vec::new(),
+                static_methods: Vec::new(),
+                abstract_methods: Vec::new(),
+                implements: Vec::new(),
+                protocols: Vec::new(),
+                extra_bases: Vec::new(),
+                statics_of: None,
+                own_methods: Vec::new(),
+            })));
         self.classes.register(cell_text, item);
         Ok((cell_class, cell))
     }

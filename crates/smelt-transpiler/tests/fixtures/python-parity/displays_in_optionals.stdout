@@ -1,0 +1,4 @@
+{'z': 1, 'y': 2} {4, 5}
+{'a': 1} {1.5: 'x'} {3} set() (1, 'b') [1, None]
+None None None None None None
+{'k': 2} {'k': 2}

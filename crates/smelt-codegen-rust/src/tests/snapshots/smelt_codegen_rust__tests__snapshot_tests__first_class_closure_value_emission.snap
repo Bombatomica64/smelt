@@ -22,7 +22,7 @@ fn make_adder(base: f64) -> ::std::rc::Rc<dyn Fn(f64) -> f64> {
 fn main() {
     let adder: ::std::rc::Rc<dyn Fn(f64) -> f64>;
     let result: f64;
-    let _smelt_tmp_2 = make_adder(2.0).clone();
+    let _smelt_tmp_2 = make_adder(2.0);
     adder = _smelt_tmp_2.clone();
     result = (adder)(3.0);
     return;

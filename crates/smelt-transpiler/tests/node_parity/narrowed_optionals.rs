@@ -161,3 +161,10 @@ fn narrowed_optional_unions() -> TestResult {
     }
     Ok(())
 }
+
+/// A `Set`, a `Map` and a list that `instanceof` proves in an optional union are changed in
+/// place.
+#[test]
+fn narrowed_optional_collections() -> TestResult {
+    verified_program("narrowed_optional_collections", &[]).map(drop)
+}

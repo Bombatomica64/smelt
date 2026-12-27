@@ -72,7 +72,7 @@ pub(crate) struct CallAttributionOptions<'a> {
 /// Whose code a file is; see the module docs.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "kebab-case")]
-enum Origin {
+pub(crate) enum Origin {
     /// The program's own code, when it also takes in packages.
     Application,
     /// A package's code, or the measured library's.
@@ -83,7 +83,7 @@ enum Origin {
 
 impl Origin {
     /// The origin's name in a report.
-    const fn label(self) -> &'static str {
+    pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::Application => "application",
             Self::Library => "library",
@@ -142,8 +142,6 @@ struct InputSummary {
     counted: KindCounts,
     /// The calls it does not count.
     not_counted: usize,
-    /// Whether the crate-wide generic decision reached a fixed point.
-    generic_decision_converged: bool,
 }
 
 /// How typed what a call enters is.
@@ -338,14 +336,17 @@ fn attribute(
         summary: InputSummary {
             counted,
             not_counted,
-            generic_decision_converged: attributions.generic_decision_converged,
         },
         calls,
     })
 }
 
 /// The line and column of an offset of a lowered source.
-fn line_column(sources: &LoweredSources, file: FileId, offset: u32) -> Option<(u32, u32)> {
+pub(crate) fn line_column(
+    sources: &LoweredSources,
+    file: FileId,
+    offset: u32,
+) -> Option<(u32, u32)> {
     smelt_hir::line_col(sources.text(file)?, offset)
 }
 
@@ -389,21 +390,23 @@ fn reconcile(
 }
 
 /// The names and origins of a crate's files, by the path MIR records.
-struct Files(BTreeMap<String, (String, Origin)>);
+pub(crate) struct Files(BTreeMap<String, (String, Origin)>);
+
+/// The name of a file of one of `packages`: its package's and its path inside
+/// it. A package may live outside the manifest's directory, where a relative
+/// path would name this machine's folders.
+pub(crate) fn package_path(path: &Path, packages: &[ResolvedPackage]) -> Option<String> {
+    let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    packages.iter().find_map(|package| {
+        let inside = canonical.strip_prefix(&package.root).ok()?;
+        Some(format!("{}/{}", package.name, display_relative(inside)))
+    })
+}
 
 impl Files {
     /// Every file `lowered` was lowered from.
-    fn of(lowered: &LoweredCrate, base: &Path, packages: &[ResolvedPackage]) -> Self {
-        // A package may live outside the manifest's directory, where a relative
-        // path would name this machine's folders: its files are named by the
-        // package.
-        let name_inside = |path: &Path| {
-            let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-            packages.iter().find_map(|package| {
-                let inside = canonical.strip_prefix(&package.root).ok()?;
-                Some(format!("{}/{}", package.name, display_relative(inside)))
-            })
-        };
+    pub(crate) fn of(lowered: &LoweredCrate, base: &Path, packages: &[ResolvedPackage]) -> Self {
+        let name_inside = |path: &Path| package_path(path, packages);
         let modules = lowered
             .krate
             .modules
@@ -438,14 +441,14 @@ impl Files {
     }
 
     /// The name `file` is shown under.
-    fn shown(&self, file: &str) -> String {
+    pub(crate) fn shown(&self, file: &str) -> String {
         self.0
             .get(file)
             .map_or_else(|| file.to_owned(), |(shown, _)| shown.clone())
     }
 
     /// Whose code `file` is.
-    fn origin(&self, file: &str) -> Origin {
+    pub(crate) fn origin(&self, file: &str) -> Origin {
         self.0
             .get(file)
             .map_or(Origin::Library, |(_, origin)| *origin)
@@ -538,11 +541,6 @@ fn render_markdown(report: &CallAttributionReport, functions: &[String]) -> Stri
                 summary.not_counted
             ),
         );
-        if !summary.generic_decision_converged {
-            out.push_str(
-                "  - the generic trials did not settle: the first round's answer is used\n",
-            );
-        }
     }
     for aggregate in &report.aggregate_only {
         push_fmt(

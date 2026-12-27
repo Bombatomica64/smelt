@@ -14,12 +14,13 @@ use std::collections::HashMap;
 use smelt_hir::{Crate, FileId, ItemId, ModuleId};
 
 use crate::lowering::ManifestDiagnostic;
-use crate::manifest::ManifestImport;
+use crate::manifest::{ManifestImport, ManifestSource};
 
 /// Cross-file Python module/package namespaces threaded between manifest entries.
 pub(crate) type PyModuleNamespaces = HashMap<String, HashMap<String, ItemId>>;
-/// Cross-file Python `IntEnum` member values threaded between manifest entries.
-pub(crate) type PyEnumMembers = HashMap<String, HashMap<String, i64>>;
+/// The `Enum` classes of the Python modules threaded between manifest entries.
+#[cfg(feature = "python")]
+pub(crate) type PyEnumClasses = HashMap<String, smelt_frontend_py::EnumClass>;
 
 /// Diagnostic code emitted when a Python source reaches a build without the frontend.
 #[cfg(not(feature = "python"))]
@@ -56,12 +57,59 @@ pub(crate) fn dump_ast(file: &str) -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(feature = "python")]
 pub(crate) type PyProgramClasses = std::rc::Rc<smelt_frontend_py::ProgramClasses>;
 
+#[cfg(feature = "python")]
+pub(crate) use smelt_frontend_py::ProgramDecorators;
+
+/// The name each Python module of `sources` is imported by, by its path.
+#[cfg(feature = "python")]
+pub(crate) fn module_names(
+    sources: &[&ManifestSource],
+) -> std::collections::BTreeMap<String, String> {
+    // Python looks for the modules it imports beside the entry.
+    let roots = sources
+        .iter()
+        .filter(|source| source.is_entry)
+        .filter_map(|source| source.canonical.parent())
+        .collect::<Vec<_>>();
+    let named = sources.iter().filter_map(|source| {
+        let name = roots
+            .iter()
+            .find_map(|root| smelt_frontend_py::imported_module_name(root, &source.canonical))?;
+        Some((source.path.display().to_string(), name))
+    });
+    named.collect()
+}
+
 /// Reads the classes of the Python modules `sources`, before any is lowered.
 #[cfg(feature = "python")]
-pub(crate) fn read_program_classes(sources: &[&str]) -> PyProgramClasses {
-    std::rc::Rc::new(smelt_frontend_py::ProgramClasses::read(
-        sources.iter().copied(),
-    ))
+pub(crate) fn read_program_classes(sources: &[&ManifestSource]) -> PyProgramClasses {
+    std::rc::Rc::new(
+        smelt_frontend_py::ProgramClasses::read(
+            sources.iter().map(|source| source.source.as_str()),
+        )
+        .with_module_names(module_names(sources))
+        .with_decorators(program_decorators(sources))
+        .with_types_of(
+            sources
+                .iter()
+                .map(|source| (source.path.display().to_string(), source.source.clone()))
+                .collect(),
+        ),
+    )
+}
+
+/// Reads what the decorators of the Python modules `sources` may name.
+#[cfg(feature = "python")]
+pub(crate) fn program_decorators(sources: &[&ManifestSource]) -> ProgramDecorators {
+    let names = module_names(sources);
+    ProgramDecorators::read(sources.iter().filter_map(|source| {
+        let is_package = source
+            .canonical
+            .file_stem()
+            .is_some_and(|stem| stem == "__init__");
+        let name = names.get(&source.path.display().to_string())?;
+        Some((name.clone(), is_package, source.source.as_str()))
+    }))
 }
 
 /// Lowers one Python manifest entry, threading cross-file Python state through.
@@ -73,7 +121,7 @@ pub(crate) fn read_program_classes(sources: &[&str]) -> PyProgramClasses {
 pub(crate) fn lower_manifest_source(
     krate: Crate,
     module_namespaces: PyModuleNamespaces,
-    enum_members: PyEnumMembers,
+    enum_classes: PyEnumClasses,
     program_classes: &PyProgramClasses,
     source: &str,
     file_id: FileId,
@@ -83,13 +131,13 @@ pub(crate) fn lower_manifest_source(
 ) -> (
     Crate,
     PyModuleNamespaces,
-    PyEnumMembers,
+    PyEnumClasses,
     Result<ModuleId, Vec<ManifestDiagnostic>>,
 ) {
     let mut ctx = smelt_frontend_py::HirCtx {
         krate,
         module_namespaces,
-        enum_members,
+        enum_classes,
         program_classes: std::rc::Rc::clone(program_classes),
     };
     let outcome = smelt_frontend_py::to_hir_with_options(
@@ -116,8 +164,59 @@ pub(crate) fn lower_manifest_source(
             }),
         )
     });
-    (ctx.krate, ctx.module_namespaces, ctx.enum_members, outcome)
+    (ctx.krate, ctx.module_namespaces, ctx.enum_classes, outcome)
 }
+
+/// The diagnostics of the Python functions of `sources` that only run for the
+/// types they are called with and that nothing calls.
+#[cfg(feature = "python")]
+pub(crate) fn uncalled_definitions(
+    program: &PyProgramClasses,
+    sources: &[&ManifestSource],
+    file_ids: &[FileId],
+) -> Vec<ManifestDiagnostic> {
+    let errors = program.uncalled_definitions();
+    sources
+        .iter()
+        .zip(file_ids)
+        .flat_map(|(source, file_id)| {
+            let own = errors.iter().filter(|error| error.span.file == *file_id);
+            crate::lowering::manifest_diagnostics(
+                &source.path.display().to_string(),
+                &source.source,
+                own.map(|error| {
+                    (
+                        error.category,
+                        error.code,
+                        error.message.clone(),
+                        Some(error.span.start),
+                    )
+                }),
+            )
+        })
+        .collect()
+}
+
+/// Without the Python frontend there is no Python function.
+#[cfg(not(feature = "python"))]
+pub(crate) const fn uncalled_definitions(
+    _program: &PyProgramClasses,
+    _sources: &[&ManifestSource],
+    _file_ids: &[FileId],
+) -> Vec<ManifestDiagnostic> {
+    Vec::new()
+}
+
+/// Finishes the classes of `krate` once every source is lowered; see
+/// `smelt_frontend_py::finish_attribute_accessors`.
+#[cfg(feature = "python")]
+pub(crate) fn finish_attribute_accessors(krate: &mut Crate) {
+    smelt_frontend_py::finish_attribute_accessors(krate);
+}
+
+/// Without the Python frontend no class has a Python property.
+#[cfg(not(feature = "python"))]
+pub(crate) const fn finish_attribute_accessors(_krate: &mut Crate) {}
 
 /// Whether an absolute Python import of `module` can never name a project
 /// file; see `smelt_frontend_py::is_unshadowable_module`.
@@ -205,7 +304,7 @@ pub(crate) fn scan_imports(source: &str) -> Result<Vec<ManifestImport>, String> 
 /// could not run (ty failed to open the program) vouches for nothing.
 #[cfg(feature = "ty")]
 pub(crate) fn check_sources(
-    sources: &[&crate::manifest::ManifestSource],
+    sources: &[&ManifestSource],
     project_dir: &std::path::Path,
     stubs: &crate::check_program::CrossLanguageStubs,
 ) -> crate::type_gate::LanguageCheck {
@@ -265,7 +364,7 @@ pub(crate) fn check_sources(
 /// Without ty there is no Python checker: Python sources are unverified.
 #[cfg(not(feature = "ty"))]
 pub(crate) fn check_sources(
-    sources: &[&crate::manifest::ManifestSource],
+    sources: &[&ManifestSource],
     _project_dir: &std::path::Path,
     _stubs: &crate::check_program::CrossLanguageStubs,
 ) -> crate::type_gate::LanguageCheck {
@@ -306,11 +405,41 @@ pub(crate) fn dump_ast(_file: &str) -> Result<(), Box<dyn std::error::Error>> {
 
 /// Without the Python frontend no Python class is read.
 #[cfg(not(feature = "python"))]
-pub(crate) type PyProgramClasses = ();
+pub(crate) type PyEnumClasses = ();
 
 /// Without the Python frontend no Python class is read.
 #[cfg(not(feature = "python"))]
-pub(crate) const fn read_program_classes(_sources: &[&str]) -> PyProgramClasses {}
+pub(crate) type PyProgramClasses = ();
+
+/// Without the Python frontend no Python module has a name.
+#[cfg(not(feature = "python"))]
+pub(crate) const fn module_names(
+    _sources: &[&ManifestSource],
+) -> std::collections::BTreeMap<String, String> {
+    std::collections::BTreeMap::new()
+}
+
+/// Without the Python frontend no decorator lowers as ordinary code.
+#[cfg(not(feature = "python"))]
+pub(crate) struct ProgramDecorators;
+
+#[cfg(not(feature = "python"))]
+impl ProgramDecorators {
+    /// `source` as it is.
+    pub(crate) fn without_typed(&self, _name: Option<&str>, source: &str) -> String {
+        source.to_owned()
+    }
+}
+
+/// Without the Python frontend no decorator is read.
+#[cfg(not(feature = "python"))]
+pub(crate) const fn program_decorators(_sources: &[&ManifestSource]) -> ProgramDecorators {
+    ProgramDecorators
+}
+
+/// Without the Python frontend no Python class is read.
+#[cfg(not(feature = "python"))]
+pub(crate) const fn read_program_classes(_sources: &[&ManifestSource]) -> PyProgramClasses {}
 
 /// Returns the Python state unchanged with a "not compiled in" diagnostic.
 #[cfg(not(feature = "python"))]
@@ -321,7 +450,7 @@ pub(crate) const fn read_program_classes(_sources: &[&str]) -> PyProgramClasses 
 pub(crate) fn lower_manifest_source(
     krate: Crate,
     module_namespaces: PyModuleNamespaces,
-    enum_members: PyEnumMembers,
+    enum_classes: PyEnumClasses,
     _program_classes: &PyProgramClasses,
     _source: &str,
     _file_id: FileId,
@@ -331,7 +460,7 @@ pub(crate) fn lower_manifest_source(
 ) -> (
     Crate,
     PyModuleNamespaces,
-    PyEnumMembers,
+    PyEnumClasses,
     Result<ModuleId, Vec<ManifestDiagnostic>>,
 ) {
     let diagnostics = vec![ManifestDiagnostic {
@@ -343,7 +472,7 @@ pub(crate) fn lower_manifest_source(
         column: None,
         severity: None,
     }];
-    (krate, module_namespaces, enum_members, Err(diagnostics))
+    (krate, module_namespaces, enum_classes, Err(diagnostics))
 }
 
 /// Without the Python frontend no Python import is resolved at all.

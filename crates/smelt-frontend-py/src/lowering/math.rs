@@ -37,8 +37,12 @@ impl ModuleBuilder<'_> {
                 "abs() requires exactly one argument",
             ));
         };
-        let operand = self.expression(operand_expr, body)?;
-        self.numeric_abs(operand, span, body)
+        let operand = self.number_operand(operand_expr, body)?;
+        let number = self.at_value_bound(operand, body);
+        if let Some(size) = self.measured_by_argument(smelt_hir::PyValueMeasure::Abs, number, span, body) {
+            return Ok(size);
+        }
+        self.numeric_abs(number, span, body)
     }
 
     /// `abs(operand)` of a lowered `int` or `float`, or of a union of them
@@ -363,12 +367,13 @@ impl ModuleBuilder<'_> {
         // comparison (`drained_iterable`), unless a `key=` callback runs per
         // item: `CPython` interleaves those calls with the pulls.
         let keyed = call.arguments.keywords.iter().any(|keyword| keyword.arg.as_ref().is_some_and(|arg| arg.as_str() == "key"));
-        let args = call
+        let given = call
             .arguments
             .args
             .iter()
             .map(|arg| if keyed || call.arguments.args.len() != 1 { self.expression(arg, body) } else { self.drained_iterable(arg, body) })
             .collect::<Result<Vec<_>, _>>()?;
+        let args = self.extrema_operands(given, span, body);
         // `min(iterable)` / `max(iterable)`: one positional iterable argument
         // compares its items (raising `ValueError` when it is empty), or with
         // `key=` the keys the callback maps them to.
@@ -382,7 +387,8 @@ impl ModuleBuilder<'_> {
                     .cloned()
                     .partition(|keyword| keyword.arg.as_ref().map(ruff_python_ast::Identifier::as_str) == Some("default"));
                 let key = self.extrema_key_argument(&key_keywords, item_ty, body)?;
-                if key.is_none() && !self.is_python_orderable(item_ty) {
+                let compared = key.map_or(item_ty, |found| self.key_answer(found, body));
+                if key.is_none() && !self.is_python_orderable(item_ty) && !self.orders_itself(item_ty) {
                     return Err(SmeltError::unsupported(
                         span,
                         "Python min() and max() of an iterable require bool, int, float or str items",
@@ -391,11 +397,8 @@ impl ModuleBuilder<'_> {
                 if let Some(default) = default_keywords.first() {
                     return self.extrema_with_default(op, list, item_ty, key, &default.value, span, body);
                 }
-                return Ok(body.push_expr(HirExpr {
-                    kind: ExprKind::PythonListExtrema { op, list, key },
-                    ty: item_ty,
-                    span,
-                }));
+                let kind = self.extremum_kind(op, list, key, compared);
+                return Ok(body.push_expr(HirExpr { kind, ty: item_ty, span }));
             }
         }
         if let Some(keyword) = call.arguments.keywords.first() {
@@ -431,6 +434,43 @@ impl ModuleBuilder<'_> {
             ty,
             span,
         }))
+    }
+
+    /// What the `key=` callback `key` answers for one item.
+    fn key_answer(&self, key: smelt_hir::ExprId, body: &Body) -> TypeId {
+        let ty = Self::expr_ty(body, key);
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Function(function)) => function.return_ty,
+            _ => ty,
+        }
+    }
+
+    /// The extremum `op` of `list` by `key`, which compares values of type `compared`.
+    fn extremum_kind(&mut self, op: NumericExtremaOp, list: smelt_hir::ExprId, key: Option<smelt_hir::ExprId>, compared: TypeId) -> ExprKind {
+        if self.orders_itself(compared) {
+            // The comparison may be one the program writes.
+            self.program_code_ran();
+            ExprKind::PyExtremum { op, list, key }
+        } else {
+            ExprKind::PythonListExtrema { op, list, key }
+        }
+    }
+
+    /// The arguments of `min` or `max`: several values of one type that are no
+    /// numbers as the list of them, and a member of an `IntEnum` next to another
+    /// type as its number.
+    fn extrema_operands(&mut self, args: Vec<smelt_hir::ExprId>, span: Span, body: &mut Body) -> Vec<smelt_hir::ExprId> {
+        let [first, _, ..] = args.as_slice() else {
+            return args;
+        };
+        let ty = Self::expr_ty(body, *first);
+        let is_number = matches!(self.ctx.krate.types.get(ty), Some(Type::PyInt | Type::Float));
+        let is_ordered = self.is_python_orderable(ty) || self.orders_itself(ty);
+        if !is_number && is_ordered && args.iter().all(|arg| Self::expr_ty(body, *arg) == ty) {
+            let list_ty = self.intern_type(Type::List(ty));
+            return vec![body.push_expr(HirExpr { kind: ExprKind::ListLit(args), ty: list_ty, span })];
+        }
+        args.into_iter().map(|arg| self.member_number(arg, body)).collect()
     }
 
     /// `min(iterable, default=d)` / `max(..)`: `d` when the iterable is
@@ -471,7 +511,9 @@ impl ModuleBuilder<'_> {
         let tested_items = body.push_expr(HirExpr { kind: ExprKind::Local(list_local), ty: list_ty, span });
         let nonempty = self.nonempty_test(tested_items, span, body);
         let compared_items = body.push_expr(HirExpr { kind: ExprKind::Local(list_local), ty: list_ty, span });
-        let extremum = body.push_expr(HirExpr { kind: ExprKind::PythonListExtrema { op, list: compared_items, key }, ty: item_ty, span });
+        let compared = key.map_or(item_ty, |found| self.key_answer(found, body));
+        let kind = self.extremum_kind(op, compared_items, key, compared);
+        let extremum = body.push_expr(HirExpr { kind, ty: item_ty, span });
         let fallback = body.push_expr(HirExpr { kind: ExprKind::Local(default_local), ty: default_ty, span });
         let chosen = body.push_expr(HirExpr {
             kind: ExprKind::Conditional { cond: nonempty, then_expr: extremum, else_expr: fallback },
@@ -510,7 +552,7 @@ impl ModuleBuilder<'_> {
                 continue;
             }
             let callback = self.python_callback_argument(&keyword.value, &[item_ty], body)?;
-            if !self.is_python_orderable(callback.return_ty) {
+            if !self.is_python_orderable(callback.return_ty) && !self.orders_itself(callback.return_ty) {
                 return Err(SmeltError::unsupported(
                     self.span(keyword.range),
                     "a min() or max() key must return bool, int, float, str or a tuple of them",
@@ -575,7 +617,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         span: Span,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        if !matches!(name, "round" | "divmod" | "pow" | "chr" | "ord" | "hex" | "bin" | "oct" | "format") {
+        if !matches!(name, "round" | "divmod" | "pow" | "chr" | "ord" | "hex" | "bin" | "oct" | "format" | "hash") {
             return Ok(None);
         }
         if let Some(formatted) = self.radix_and_format_call(name, call, body, span)? {
@@ -588,12 +630,14 @@ impl ModuleBuilder<'_> {
             .arguments
             .args
             .iter()
-            .map(|arg| if matches!(arg, Expr::NoneLiteral(_)) { Ok(None) } else { self.expression(arg, body).map(Some) })
+            .map(|arg| if matches!(arg, Expr::NoneLiteral(_)) { Ok(None) } else { self.number_operand(arg, body).map(Some) })
             .collect::<Result<Vec<_>, _>>()?;
         let kind = |this: &Self, value: smelt_hir::ExprId, within: &Body| this.ctx.krate.types.get(Self::expr_ty(within, value)).cloned();
         let wrong = || SmeltError::unsupported(span, format!("{name}() is not supported for these argument types"));
         match (name, args.as_slice()) {
             ("round", [Some(value)] | [Some(value), None]) => self.round_to_int(*value, span, body).map(Some),
+            ("hash", [None]) => Ok(Some(self.none_hash(span, body))),
+            ("hash", [Some(value)]) => self.python_hash(*value, span, body).map(Some),
             ("round", [Some(value), Some(ndigits)]) => {
                 if kind(self, *ndigits, body) != Some(Type::PyInt) {
                     return Err(wrong());
@@ -673,7 +717,7 @@ impl ModuleBuilder<'_> {
             (_, [value]) => (value, radix.to_owned()),
             _ => return Err(SmeltError::unsupported(span, format!("{name}() takes exactly one argument"))),
         };
-        let value = self.expression(value_arg, body)?;
+        let value = if radix.is_empty() && spec.is_empty() { self.expression(value_arg, body)? } else { self.number_operand(value_arg, body)? };
         if radix.is_empty() && spec.is_empty() {
             // `format(x)` is `str(x)` for the types a spec formats.
             let ty = self.intern_type(Type::PyStr);
@@ -684,6 +728,7 @@ impl ModuleBuilder<'_> {
                     ty,
                     span,
                 }))),
+                Some(Type::Class { .. }) if self.int_enum_of(Self::expr_ty(body, value)).is_some() => self.python_text_expr(value, false, span, body).map(Some),
                 _ => Err(SmeltError::unsupported(span, "format() is supported for int, float, bool and str values")),
             };
         }

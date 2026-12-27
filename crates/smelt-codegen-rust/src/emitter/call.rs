@@ -1,6 +1,7 @@
 //! Rendering a call: the callee shape decides the call form and its arguments.
 
 use super::call_generics::CallMonomorphization;
+use super::render_scope::UnionReturn;
 use super::static_call_args::ArgumentLayout;
 use super::*;
 use crate::rust::RustExpr;
@@ -507,13 +508,17 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         let source_ty = self.call_emitted_source_ty(callee, args, dest_ty)?;
+        let answered = if matches!(callee, Callee::Static(..) | Callee::Indirect(_)) {
+            call_text.clone().answered()
+        } else {
+            call_text.clone()
+        };
         let bridged =
-            self.returned_callable_bridge(call_text, callee, args, (source_ty, dest_ty))?;
+            self.returned_callable_bridge(&answered, callee, args, (source_ty, dest_ty))?;
         let held = self.union_return(callee, args, (source_ty, dest_ty))?;
-        let previous = self.context.union_return.replace(held);
-        let converted = self.rendered_at_type(&bridged, source_ty, dest_ty, &self.render_scope());
-        self.context.union_return.replace(previous);
-        converted
+        let _elements = self.converts_for(dest_ty);
+        let scope = self.render_scope().of_call(held);
+        self.rendered_at_type(&bridged, source_ty, dest_ty, &scope)
     }
 
     /// The declared return and bindings of a call whose callee returns its own
@@ -614,7 +619,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         };
         let function = call.function;
-        if !self.callee_emits_generics(function.id) {
+        if !self.context.is_generic_function(function.id) {
             return Ok(None);
         }
         let Some(pinned) = self.call_monomorphization(call)? else {
@@ -660,7 +665,10 @@ impl FunctionEmitter<'_> {
             // derived instance the destination holds.
             Callee::BaseInit(_) => dest_ty,
             Callee::Static(..) => match self.static_call_of(callee, args, Some(dest_ty))? {
-                Some(call) => self.static_call_result_ty(call, dest_ty)?,
+                Some(call) => match self.initialized_instance_answered(call.function, args)? {
+                    Some(owner_ty) => owner_ty,
+                    None => self.static_call_result_ty(call, dest_ty)?,
+                },
                 None => dest_ty,
             },
             Callee::Indirect(_) | Callee::Builtin(_) | Callee::Op(..) => {
@@ -1077,6 +1085,7 @@ impl FunctionEmitter<'_> {
             let target_ty = self.omitted_argument_type(call, pinned.as_ref(), declared_ty)?;
             rendered_args.push(self.default_value(target_ty)?);
         }
+        self.widen_copied_call_arguments(function, args, &mut rendered_args)?;
         // An argument read through a reference class's cell
         // (`this.0.borrow()._path.clone()`) holds its `Ref` guard to
         // the end of the statement, so a method on a reference
@@ -1168,13 +1177,8 @@ impl FunctionEmitter<'_> {
         Ok(RenderedCall::propagating_if(
             RustExpr::atom(format!(
                 "{class_name}::{method_name}{turbofish}({arg_values})",
-                turbofish = self.absence_turbofish(
-                    function,
-                    &CallMonomorphization::given(
-                        self.call_monomorphization(call)?.as_ref(),
-                        function,
-                    ),
-                )?
+                turbofish =
+                    self.call_turbofish(call, self.call_monomorphization(call)?.as_ref())?
             )),
             self.call_is_throwing(function),
         ))
@@ -1234,7 +1238,7 @@ impl FunctionEmitter<'_> {
             }
         }
         let arg_values = rendered_args.join(", ");
-        let turbofish = self.call_turbofish(function, monomorphization.as_ref())?;
+        let turbofish = self.call_turbofish(call, monomorphization.as_ref())?;
         Ok(RenderedCall::propagating_if(
             RustExpr::chain(format!("{rust_function_name}{turbofish}({arg_values})")),
             self.call_is_throwing(function),

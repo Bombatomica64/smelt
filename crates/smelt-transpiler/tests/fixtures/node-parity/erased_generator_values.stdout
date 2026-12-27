@@ -1,0 +1,50 @@
+{"value":0,"done":true}
+{"value":5,"done":true} {"done":true}
+{"value":"","done":true}
+7
+8
+3
+{"value":0,"done":true}
+{"value":0,"done":true}
+{"value":4,"done":true} {"value":6,"done":true} {"done":true}
+{"value":5,"done":true} {"done":true}
+{ value: 2, done: true } { value: undefined, done: true } { value: 3, done: true }
+{"value":"","done":true}
+7
+8
+3
+4
+bare done
+{ value: 5, done: true } { value: undefined, done: true }
+{ value: undefined, done: true }
+{ value: 2, done: false } { value: 5, done: true } { value: undefined, done: true }
+{ value: 2, done: false } { value: 0, done: true } { value: undefined, done: true }
+{ value: 0, done: true }
+{ value: 5, done: true } { value: undefined, done: true }
+{ value: 2, done: false } { value: 0, done: true }
+got undefined
+{ value: { n: 0 }, done: true } { value: undefined, done: true }
+{ value: { n: 40 }, done: true } true
+got abc
+{ value: { n: 3 }, done: true }
+inner
+{ value: 9, done: true }
+{ value: 8, done: true } { value: 0, done: true }
+[ 1, 2 ]
+{ value: false, done: true }
+{ value: { n: 2 }, done: false } { value: { n: 3 }, done: true }
+{ value: 't', done: false } { value: 'u', done: true }
+fin
+{ value: 'given', done: true }
+4
+fin
+{ value: 'own', done: true }
+{ value: 2, done: false } { value: -1, done: false } { value: undefined, done: true }
+sent
+{ value: undefined, done: true }
+closed
+{ value: 1, done: false } { value: 'bye', done: true } { value: 'again', done: true }
+{ value: 1, done: false }
+1 5
+{ value: 2, done: false }
+{ value: 'end0', done: true }

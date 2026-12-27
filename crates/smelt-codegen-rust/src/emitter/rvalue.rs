@@ -157,29 +157,11 @@ impl FunctionEmitter<'_> {
             // request in Hono's router), and a `move` — the optional's last
             // use (`MoveOnLastUse`) — unwraps the place itself with no copy.
             //
-            // An optional PARAMETER asserted at a type parameter the function
-            // carries as a real `T` is where the lifted render and the erased
-            // one part: the caller may omit the argument, and the erased
-            // carrier hands that absence on as `undefined` (above), which no
-            // `T` can hold (`defaultValue as TDefault`), so the function stays
-            // erased whatever else its render touched. A read a presence test
-            // proves (`v === null ? other : v`) never sees the absence.
             // An optional LOCAL is the function's own state, filled before
             // the source asserts it (`let result: R | undefined` of a
-            // memoizing wrapper), and unwraps as a hand port would.
-            if matches!(self.mir.types.get(dest_ty), Some(Type::TypeParam { .. }))
-                && let Operand::Copy(Place::Local(local)) | Operand::Move(Place::Local(local)) =
-                    operand
-                && matches!(self.local_decl(*local)?.kind, LocalKind::Param { .. })
-                && (self.function.id == FuncId::SYNTHETIC
-                    || self.context.asserts_optional(
-                        self.mir,
-                        BodyOwner::Function(self.function.id),
-                        *local,
-                    ))
-            {
-                self.context.request_trial_demotion();
-            }
+            // memoizing wrapper), and unwraps as a hand port would. One that
+            // may be absent where a lifted `T` is asserted keeps the `T`
+            // erased (`super::type_param_seams`).
             return Ok(self
                 .operand_expr(operand)?
                 .postfix(absent_value::PRESENT_AFTER_NARROWING));
@@ -200,7 +182,10 @@ impl FunctionEmitter<'_> {
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
         match value {
-            Rvalue::Use(operand) | Rvalue::StoreBack(operand) => self.use_expr(operand, dest_ty),
+            Rvalue::Use(operand) | Rvalue::StoreBack(operand) => {
+                let _elements = self.converts_for(dest_ty);
+                self.use_expr(operand, dest_ty)
+            }
             // `this` is dynamically scoped: the receiver is whatever the
             // innermost active call installed, so the read is a runtime channel
             // read rather than a local. See `Rvalue::BindThis` for the install.
@@ -300,11 +285,22 @@ impl FunctionEmitter<'_> {
                 args,
                 ..
             } => self.bound_method_expr(receiver, *bound, *method, args, dest_ty),
+            Rvalue::PyValueRead {
+                value: read,
+                target,
+                can_fail: false,
+            } => {
+                let known = self.python_bound_read_text(read, *target)?;
+                self.rendered_at_type(&known, *target, dest_ty, &self.render_scope())
+            }
             Rvalue::BoundField {
                 receiver,
                 bound,
                 field,
             } => self.bound_field_expr(receiver, *bound, *field, dest_ty),
+            Rvalue::BoundValue { value: held, bound } => {
+                self.bound_value_expr(held, *bound, dest_ty)
+            }
             Rvalue::AbortSignalOp { op, args } => self.abort_signal_op_expr(*op, args, dest_ty),
             Rvalue::CryptoOp { op, args } => self.crypto_op_expr(*op, args, dest_ty),
             Rvalue::HostModuleCall { op, args } => self.host_module_rvalue_expr(*op, args),
@@ -400,6 +396,9 @@ impl FunctionEmitter<'_> {
             | Rvalue::PythonDictRead { .. }
             | Rvalue::PyValueRead { .. }
             | Rvalue::PyValueCall { .. }
+            | Rvalue::PyValueMeasured { .. }
+            | Rvalue::PySorted { .. }
+            | Rvalue::PyExtremum { .. }
             | Rvalue::BindingCheck { .. }
             | Rvalue::ListCheck { .. }
             | Rvalue::PropertyWriteCheck { .. }
@@ -615,7 +614,10 @@ impl FunctionEmitter<'_> {
             Rvalue::UnknownCast {
                 value: unknown_value,
                 target,
-            } => self.unknown_cast_expr(unknown_value, *target, dest_ty),
+            } => {
+                let _elements = self.converts_for(dest_ty);
+                self.unknown_cast_expr(unknown_value, *target, dest_ty)
+            }
             Rvalue::Struct { class, fields } => self.struct_literal_expr(*class, fields, dest_ty),
             Rvalue::ExternalClassInstance { class, args } => {
                 self.external_class_instance_at_dest_expr(*class, args, dest_ty)
@@ -623,6 +625,9 @@ impl FunctionEmitter<'_> {
             Rvalue::Len { operand } => self.len_expr(operand, dest_ty),
             Rvalue::IsEmpty { operand, negated } => self.is_empty_expr(operand, *negated),
             Rvalue::FunctionName { operand } => self.function_name_expr(operand, dest_ty),
+            Rvalue::FunctionNamedAs { function, source } => {
+                self.function_named_as_expr(function, source, dest_ty)
+            }
             Rvalue::NumericAbs { operand } => self.numeric_abs_expr(operand),
             Rvalue::NumericRound { op, operand } => self.numeric_round_expr(*op, operand, dest_ty),
             Rvalue::NumericExtrema { op, args, spread } => {
@@ -713,7 +718,7 @@ impl FunctionEmitter<'_> {
                 operand,
                 typed: false,
                 ..
-            } => self.erased_structured_clone_expr(operand),
+            } => self.erased_structured_clone_expr(operand, dest_ty),
             Rvalue::StructuredClone {
                 operand, can_throw, ..
             } => self.typed_structured_clone_expr(operand, *can_throw),
@@ -963,6 +968,7 @@ impl FunctionEmitter<'_> {
                         &RustExpr::atom("SmeltUnknown::String(smelt_ch)"),
                     ),
                     *count,
+                    None,
                     (coercion::ContainerAdoption::None, None),
                 );
                 // Taken in place into an erased local, the items are an erased
@@ -974,6 +980,15 @@ impl FunctionEmitter<'_> {
                     )));
                 }
                 Ok(list)
+            }
+            Rvalue::ErasedArrayLike { value: source } => {
+                let items = RustExpr::atom(self.carrier_format(
+                    self.carrier()?,
+                    format_args!("smelt_array_from({})", self.erase(source)?.delimited()),
+                ));
+                let unknown_ty = self.type_id(Type::Unknown)?;
+                let list_ty = self.type_id(Type::List(unknown_ty))?;
+                self.rendered_at_type(&items, list_ty, dest_ty, &self.render_scope())
             }
             Rvalue::ListToTuple { list } => self.list_to_tuple_expr(list, dest_ty),
             Rvalue::TupleToSet { tuple } => self.tuple_to_set_expr(tuple, dest_ty),
