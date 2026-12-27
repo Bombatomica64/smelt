@@ -527,6 +527,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_collections" => Need::PyCollections,
         "py_call_binding" => Need::PyCallBinding,
         "py_held_call" => Need::PyHeldCall,
+        "counted_calls" => Need::CountedCalls,
         "list_order" => Need::ListOrder,
         "py_tuple" => Need::PyTuple,
         "py_memo" => Need::PyMemo,

@@ -77,6 +77,8 @@ impl SharedTuples {
             Kind::ObjectLiteralExpression if tsrs_ast::is_assignment_target(node) => {
                 self.count_elements(converter, node);
             }
+            // What it does with the elements is asked of what it spreads.
+            Kind::SpreadElement => {}
             _ if is_expression_node(node) => {
                 if node.kind() == Kind::CallExpression {
                     self.collect_flattened(converter, node);
@@ -101,10 +103,6 @@ impl SharedTuples {
         reason = "a use that is not listed may count"
     )]
     fn use_of(&mut self, converter: &mut Converter<'_>, node: P<Node>) -> Use {
-        // What a spread does with its elements is asked of what it spreads.
-        if node.kind() == Kind::SpreadElement {
-            return Use::Blind;
-        }
         let Some(parent) = node.parent().filter(|parent| !cannot_count(parent.kind())) else {
             return Use::Blind;
         };

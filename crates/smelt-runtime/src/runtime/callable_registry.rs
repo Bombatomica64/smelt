@@ -487,6 +487,7 @@ fn smelt_lookup_callable_object<F: ?Sized>(function: &::std::rc::Rc<F>) -> Optio
     smelt_read_callable(function, |meta| meta.callable_object.clone())
 }
 
+// @smelt:if counted_calls
 /// The function that the typed callable at `address` holds only a part of.
 //~
 //~ `f()` through an adapter `Fn(Option<f64>)` cannot say that it passes no
@@ -497,6 +498,7 @@ fn smelt_lookup_callable_object<F: ?Sized>(function: &::std::rc::Rc<F>) -> Optio
 fn smelt_whole_function_at(address: usize) -> Option<::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>>> {
     SMELT_CALLABLES.with(|table| table.borrow().get(address).and_then(|meta| match &meta.callable_object { Some(SmeltUnknown::Function(whole)) => Some(whole.clone()), _ => None }))
 }
+// @smelt:end
 
 // @smelt:end
 /// Whether two callables denote the same JavaScript function value.
