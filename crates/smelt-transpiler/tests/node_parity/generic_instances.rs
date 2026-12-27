@@ -328,3 +328,27 @@ fn an_overload_is_typed_where_the_arguments_leave_it_open() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: a generic method or function given a dictionary of
+/// lists of callbacks works on the caller's dictionary: what it pushes to a list
+/// and the property it writes are read by the caller.
+///
+/// Type preservation: the type parameter is a Rust generic, as where the list is
+/// the parameter itself, and no callback is wrapped.
+///
+/// Planted defect (2026-12-27, restored after): what a dictionary holds not
+/// looked at.
+#[test]
+fn a_dictionary_of_callbacks_is_the_callers() -> TestResult {
+    let program = verified_program("callback_dictionaries", &[])?;
+    for lifted in ["fn each<T", "fn first<T"] {
+        ensure(
+            program.contains(lifted),
+            format!("no `{lifted}` in:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("smelt_adapted"),
+        format!("a callback is wrapped in:\n{program}"),
+    )
+}

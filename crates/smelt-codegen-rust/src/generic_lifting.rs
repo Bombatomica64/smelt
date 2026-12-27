@@ -1296,11 +1296,11 @@ fn callback_occurrences_are_liftable(
         // A callback that is one arm of a union parameter (`test: ((item: T)
         // => boolean) | T`) is stored as that arm of the generic enum,
         // `SmeltUnionN<T>::Mk(Rc<dyn Fn(&T) -> bool>)`, never as an `&F{n}`
-        // bound, and so it is in a list of such unions or an optional one. One
-        // that may be left out (`toKey?: (item: T) => K`) is an
-        // `Option<Rc<dyn Fn(&T) -> K>>`, and a list holds each as its `Rc`. A
-        // call site builds the value at the type it gives `T`, and names the
-        // type only an omitted callback would have told it.
+        // bound, and so it is in a list or a dictionary of such unions or an
+        // optional one. One that may be left out (`toKey?: (item: T) => K`) is
+        // an `Option<Rc<dyn Fn(&T) -> K>>`, and a list or a dictionary holds
+        // each as its `Rc`. A call site builds the value at the type it gives
+        // `T`, and names the type only an omitted callback would have told it.
         let held = held_type(mir, local.ty);
         let stored = match mir.types.get(held) {
             Some(Type::Union(arms)) => Some(arms.as_slice()),
@@ -1350,10 +1350,12 @@ fn callback_occurrences_are_liftable(
 }
 
 /// What a parameter of type `ty` holds one or more of, or nothing: the element
-/// of its lists, past any absence.
+/// of its lists and the value of its dictionaries, past any absence.
 pub(crate) fn held_type(mir: &Mir, ty: TypeId) -> TypeId {
     match mir.types.get(ty) {
-        Some(Type::Optional(inner, _) | Type::List(inner)) => held_type(mir, *inner),
+        Some(Type::Optional(inner, _) | Type::List(inner) | Type::Dict(_, inner)) => {
+            held_type(mir, *inner)
+        }
         _ => ty,
     }
 }
