@@ -71,7 +71,7 @@ impl ModuleBuilder<'_> {
     /// `typeof` string `kind`.
     ///
     /// A union can when any member can. `null` answers `"object"`, `undefined`
-    /// itself, and an optional either. Every other type answers through the shared
+    /// itself, and an optional what its value or an absence of it does. Every other type answers through the shared
     /// concrete-type map, [`Type::runtime_kind`], so a `Map` or a generator is
     /// an `"object"` here exactly as it is in `typeof_type_name` and in codegen.
     pub(in crate::lowering) fn type_matches_typeof(
@@ -85,9 +85,10 @@ impl ModuleBuilder<'_> {
                 .iter()
                 .copied()
                 .any(|item| self.type_matches_typeof(item, kind)),
-            Some(Type::None(smelt_hir::Absence::Undefined)) => kind == "undefined",
-            Some(Type::None(smelt_hir::Absence::Null)) => kind == "object",
-            Some(Type::Optional(..)) => matches!(kind, "undefined" | "object"),
+            Some(Type::None(absence)) => kind == absence.typeof_name(),
+            Some(Type::Optional(inner, absence)) => {
+                kind == absence.typeof_name() || self.type_matches_typeof(*inner, kind)
+            }
             Some(concrete) => {
                 concrete
                     .runtime_kind()
@@ -106,12 +107,15 @@ impl ModuleBuilder<'_> {
     /// answers `"object"` or `"function"`.
     fn type_always_answers_typeof(&self, ty: smelt_hir::TypeId, kind: &str) -> bool {
         let resolved_ty = self.type_param_constraint_or_self(ty);
-        if let Some(Type::Union(items)) = self.ctx.krate.types.get(resolved_ty) {
-            return items
+        match self.ctx.krate.types.get(resolved_ty) {
+            Some(Type::Union(items)) => items
                 .iter()
-                .all(|item| self.type_always_answers_typeof(*item, kind));
+                .all(|item| self.type_always_answers_typeof(*item, kind)),
+            Some(Type::Optional(inner, absence)) => {
+                kind == absence.typeof_name() && self.type_always_answers_typeof(*inner, kind)
+            }
+            _ => self.type_matches_typeof(resolved_ty, kind) && !self.may_be_a_class(resolved_ty),
         }
-        self.type_matches_typeof(resolved_ty, kind) && !self.may_be_a_class(resolved_ty)
     }
 
     /// Whether a value of `ty` can be a class: `ty` is an interface, and a class of the
@@ -128,6 +132,7 @@ impl ModuleBuilder<'_> {
         let resolved_ty = self.type_param_constraint_or_self(ty);
         match self.ctx.krate.types.get(resolved_ty) {
             Some(Type::Union(items)) => items.iter().any(|item| self.arm_may_be_a_class(*item)),
+            Some(Type::Optional(inner, _)) => self.arm_may_be_a_class(*inner),
             _ => self.may_be_a_class(resolved_ty),
         }
     }
