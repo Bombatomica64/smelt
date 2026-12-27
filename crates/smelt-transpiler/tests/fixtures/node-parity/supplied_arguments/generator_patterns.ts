@@ -10,7 +10,8 @@ async function* ag(a: number, d = log("d")) { log("body"); yield a; yield d.leng
 function log(s: string): string { console.log(s); return s; }
 async function run() {
   const x = ag(4); console.log("made");
-  const [p, q, r] = await Promise.all([x.next(), x.next(), x.next()]);
+  const [first, second, third] = [x.next(), x.next(), x.next()];
+  const p = await first; const q = await second; const r = await third;
   console.log(p.value, q.value, r.done);
   const z = ag(1, "zz"); console.log((await z.return(undefined)).done, (await z.next()).done);
 }
