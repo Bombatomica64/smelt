@@ -9,7 +9,7 @@ fn label_of (FuncId(0)) -> String
     %3 temp: String
     %4 temp: String
   bb0:
-    %1 = copy %0.field7
+    %1 = copy %0.field2
     %2 = copy %1 == undefined
     switch move %2 ? bb1 : bb2
   bb1:
@@ -31,7 +31,7 @@ fn count_plus_one (FuncId(1)) -> Float
     %5 temp: Float
     %6 temp: Float
   bb0:
-    %1 = copy %0.field8
+    %1 = copy %0.field3
     %2 = copy %1 == undefined
     switch move %2 ? bb1 : bb2
   bb1:
@@ -53,7 +53,7 @@ fn inner_count (FuncId(2)) -> Float
     %4 temp: Float
     %5 temp: Float
   bb0:
-    %1 = copy %0.field9
+    %1 = copy %0.field4
     %2 = copy %1 == undefined
     switch move %2 ? bb1 : bb2
   bb1:

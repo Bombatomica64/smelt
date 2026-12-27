@@ -1865,6 +1865,7 @@ fn smelt_lookup_callable_object<F: ?Sized>(function: &::std::rc::Rc<F>) -> Optio
     smelt_read_callable(function, |meta| meta.callable_object.clone())
 }
 
+
 /// Whether two callables denote the same JavaScript function value.
 fn smelt_same_function_identity<L: ?Sized, R: ?Sized>(left: &::std::rc::Rc<L>, right: &::std::rc::Rc<R>) -> bool { let left_key = smelt_callable_object_key(left); let right_key = smelt_callable_object_key(right); left_key == right_key || smelt_function_identity_of(left_key) == smelt_function_identity_of(right_key) }
 
@@ -3005,13 +3006,13 @@ fn smelt_class_builder(tag: &str) -> Option<SmeltUnknown> { SMELT_CLASS_BUILDERS
 const SMELT_CLASS_PROTO_KEY: &str = "__smelt_method:__smelt_class_proto";
 
 /// The program class tagged `tag`, as its base's tag (`""` for a root
-/// class); `None` when no class, or more than one, carries the tag.
+/// class); `None` when no class carries the tag.
 fn smelt_program_class(tag: &str) -> Option<&'static str> { SMELT_PROGRAM_CLASSES.iter().find(|(name, _, _)| *name == tag).map(|(_, base, _)| *base) }
 
 /// The methods the prototype of the program class tagged `tag` carries.
 type SmeltPrototypeMethods = fn() -> Vec<(String, SmeltUnknown)>;
 
-/// Every uniquely tagged program class: its tag, its base's tag (`""` for a
+/// Every program class: its tag, its base's tag (`""` for a
 /// root) and the generated builder of its prototype's methods, if it has any.
 const SMELT_PROGRAM_CLASSES: &[(&str, &str, Option<SmeltPrototypeMethods>)] = &[
 ];
@@ -3746,7 +3747,7 @@ fn smelt_function_method(receiver: SmeltUnknown, method: &str) -> SmeltUnknown {
             SmeltUnknown::Function(::std::rc::Rc::new(move |args: Vec<SmeltUnknown>| {
                 let receiver_method = smelt_is_receiver_method(&function);
                 let this_arg = args.first().map_or(SmeltUnknown::Undefined, Clone::clone);
-                let forwarded: Vec<SmeltUnknown> = if method == "apply" { let mut forwarded = if receiver_method { ::std::vec![this_arg.clone()] } else { Vec::new() }; if let Some(SmeltUnknown::Array(values)) = args.get(1) { forwarded.extend(values.clone().into_vec()); } forwarded } else if receiver_method { args.into_iter().collect() } else { args.into_iter().skip(1).collect() };
+                let forwarded: Vec<SmeltUnknown> = if method == "apply" { let mut forwarded = if receiver_method { ::std::vec![this_arg.clone()] } else { Vec::new() }; match args.get(1) { Some(SmeltUnknown::Array(values)) => forwarded.extend(values.clone().into_vec()), Some(values @ SmeltUnknown::Object(_)) => forwarded.extend(smelt_array_from(values.clone()).into_vec()), _ => {} } forwarded } else if receiver_method { args.into_iter().collect() } else { args.into_iter().skip(1).collect() };
                 let _ = this_arg;
                 function(forwarded)
             }))
@@ -4160,7 +4161,7 @@ fn smelt_get_object_field(map: &SmeltObject, field: &(impl SmeltHostText + ?Size
     if field == "name" && !map.contains_key("name") { if let Some(SmeltUnknown::String(class_name)) = map.get("__smelt_error") { return SmeltUnknown::String(class_name); } }
     if field == "constructor" && !map.contains_key("constructor") { if let Some(SmeltUnknown::String(class_name)) = map.get("__smelt_class") { smelt_note_class_builder(map, &class_name); return smelt_class_value_of(&class_name.to_string_lossy()); } }
     if field == "constructor" && !map.contains_key("constructor") && let Some(tag) = smelt_class_prototype_tag(map) { return smelt_class_value_of(&tag.to_string_lossy()); }
-    if field == "prototype" && !map.contains_key("prototype") && map.contains_key("__smelt_class_value") && let Some(SmeltUnknown::String(tag)) = map.get("name") { return smelt_class_prototype(&tag.to_string_lossy()); }
+    if field == "prototype" && !map.contains_key("prototype") && let Some(SmeltUnknown::String(covered)) = map.get("__smelt_class_value") { return smelt_class_prototype(covered.to_string_lossy().split(',').next().unwrap_or_default()); }
     if let Some(element) = smelt_host_buffer_element(map, field) { return element; }
     if field == "constructor" && !map.contains_key("constructor") { if let Some(class) = smelt_marker_constructor_class(map) { return smelt_builtin_namespace(class); } }
     if map.contains_key("__smelt_global_object") && !map.contains_key(field) && smelt_builtin_construct_kind(field).is_some() { return smelt_builtin_namespace(field); }
@@ -7133,7 +7134,7 @@ struct Order {
     id: f64,
     note: Option<JsString>,
     priority: JsString,
-    shapes: SmeltList<SmeltUnion2>,
+    shapes: SmeltList<SmeltUnion4>,
     totals: SmeltRecord<JsString, f64>,
     range: (f64, f64),
     tree: Tree,
@@ -7210,11 +7211,11 @@ impl SmeltFromUnknown for Order {
 }
 
 #[derive(Clone)]
-pub enum SmeltUnion2 {
+pub enum SmeltUnion4 {
     M0(Circle),
     M1(Square),
 }
-impl IntoSmeltUnknown for SmeltUnion2 {
+impl IntoSmeltUnknown for SmeltUnion4 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         match self {
             Self::M0(value) => { let smelt_object_value = value; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("kind".to_owned(), SmeltUnknown::String(smelt_object_value.kind.into()))); smelt_object_entries.push(("radius".to_owned(), SmeltUnknown::Number(smelt_object_value.radius as f64))); SmeltUnknown::Object({ let smelt_object = SmeltObject::new(smelt_object_entries); for (smelt_key, smelt_value) in smelt_struct_value._smelt_json_extras.clone().into_entries() { smelt_object.insert(smelt_key, smelt_value); } smelt_object }) },
@@ -7222,31 +7223,31 @@ impl IntoSmeltUnknown for SmeltUnion2 {
         }
     }
 }
-impl SmeltUnion2 {
+impl SmeltUnion4 {
     fn from_smelt_unknown(value: SmeltUnknown) -> Self {
         if matches!(value, SmeltUnknown::Object(_)) && (matches!(&value, SmeltUnknown::Object(smelt_map) if matches!(smelt_map.get("kind"), Some(SmeltUnknown::String(smelt_text)) if smelt_text.to_string() == "circle")) && matches!(&value, SmeltUnknown::Object(smelt_map) if smelt_map.contains_key("radius"))) { return Self::M0(__smelt_from_unknown_record_0((value).into_smelt_unknown())); }
         Self::M1(__smelt_from_unknown_record_1((value).into_smelt_unknown()))
     }
 }
-impl PartialEq for SmeltUnion2 {
+impl PartialEq for SmeltUnion4 {
     fn eq(&self, other: &Self) -> bool {
         self.clone().into_smelt_unknown() == other.clone().into_smelt_unknown()
     }
 }
-impl SmeltFromUnknown for SmeltUnion2 {
+impl SmeltFromUnknown for SmeltUnion4 {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self { Self::from_smelt_unknown(value) }
 }
-impl SmeltJsKeyEq for SmeltUnion2 {
+impl SmeltJsKeyEq for SmeltUnion4 {
     fn same_js_key(&self, other: &Self) -> bool { self.clone().into_smelt_unknown().same_js_key(&other.clone().into_smelt_unknown()) }
     fn js_key_hash(&self) -> Option<u64> { self.clone().into_smelt_unknown().js_key_hash() }
 }
-impl ::std::fmt::Debug for SmeltUnion2 {
+impl ::std::fmt::Debug for SmeltUnion4 {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         ::std::fmt::Debug::fmt(&self.clone().into_smelt_unknown(), formatter)
     }
 }
-impl Default for SmeltUnion2 {
+impl Default for SmeltUnion4 {
     fn default() -> Self {
         Self::M0(Default::default())
     }
@@ -7363,50 +7364,50 @@ fn smelt_decode_throw(issue: SmeltDecodeIssue) -> Box<dyn ::std::error::Error> {
     smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)]))))
 }
 
-/// `JSON.parse` into `Circle`: parse, then decode strictly, throwing a catchable `TypeError` on a mismatch.
-fn smelt_json_decode_0(text: &(impl SmeltHostText + ?Sized)) -> Result<Circle, Box<dyn ::std::error::Error>> {
-    let value = smelt_json_parse(text)?;
-    let path = &mut String::new();
-    smelt_decode_0(&value, path).map_err(smelt_decode_throw)
-}
-
-/// `JSON.parse` into `Square`: parse, then decode strictly, throwing a catchable `TypeError` on a mismatch.
-fn smelt_json_decode_1(text: &(impl SmeltHostText + ?Sized)) -> Result<Square, Box<dyn ::std::error::Error>> {
-    let value = smelt_json_parse(text)?;
-    let path = &mut String::new();
-    smelt_decode_1(&value, path).map_err(smelt_decode_throw)
-}
-
-/// `JSON.parse` into `Order`: parse, then decode strictly, throwing a catchable `TypeError` on a mismatch.
-fn smelt_json_decode_4(text: &(impl SmeltHostText + ?Sized)) -> Result<Order, Box<dyn ::std::error::Error>> {
-    let value = smelt_json_parse(text)?;
-    let path = &mut String::new();
-    smelt_decode_4(&value, path).map_err(smelt_decode_throw)
-}
-
-/// `JSON.parse` into `[string, boolean]`: parse, then decode strictly, throwing a catchable `TypeError` on a mismatch.
-fn smelt_json_decode_6(text: &(impl SmeltHostText + ?Sized)) -> Result<(JsString, bool), Box<dyn ::std::error::Error>> {
-    let value = smelt_json_parse(text)?;
-    let path = &mut String::new();
-    smelt_decode_6(&value, path).map_err(smelt_decode_throw)
-}
-
 /// `JSON.parse` into `number`: parse, then decode strictly, throwing a catchable `TypeError` on a mismatch.
-fn smelt_json_decode_7(text: &(impl SmeltHostText + ?Sized)) -> Result<f64, Box<dyn ::std::error::Error>> {
+fn smelt_json_decode_1(text: &(impl SmeltHostText + ?Sized)) -> Result<f64, Box<dyn ::std::error::Error>> {
     let value = smelt_json_parse(text)?;
     let path = &mut String::new();
     smelt_decode_number(&value, path).map_err(smelt_decode_throw)
 }
 
-/// `JSON.parse` into `number[]`: parse, then decode strictly, throwing a catchable `TypeError` on a mismatch.
-fn smelt_json_decode_8(text: &(impl SmeltHostText + ?Sized)) -> Result<SmeltList<f64>, Box<dyn ::std::error::Error>> {
+/// `JSON.parse` into `Circle`: parse, then decode strictly, throwing a catchable `TypeError` on a mismatch.
+fn smelt_json_decode_2(text: &(impl SmeltHostText + ?Sized)) -> Result<Circle, Box<dyn ::std::error::Error>> {
     let value = smelt_json_parse(text)?;
     let path = &mut String::new();
-    smelt_decode_8(&value, path).map_err(smelt_decode_throw)
+    smelt_decode_2(&value, path).map_err(smelt_decode_throw)
+}
+
+/// `JSON.parse` into `Square`: parse, then decode strictly, throwing a catchable `TypeError` on a mismatch.
+fn smelt_json_decode_3(text: &(impl SmeltHostText + ?Sized)) -> Result<Square, Box<dyn ::std::error::Error>> {
+    let value = smelt_json_parse(text)?;
+    let path = &mut String::new();
+    smelt_decode_3(&value, path).map_err(smelt_decode_throw)
+}
+
+/// `JSON.parse` into `Order`: parse, then decode strictly, throwing a catchable `TypeError` on a mismatch.
+fn smelt_json_decode_11(text: &(impl SmeltHostText + ?Sized)) -> Result<Order, Box<dyn ::std::error::Error>> {
+    let value = smelt_json_parse(text)?;
+    let path = &mut String::new();
+    smelt_decode_11(&value, path).map_err(smelt_decode_throw)
+}
+
+/// `JSON.parse` into `[string, boolean]`: parse, then decode strictly, throwing a catchable `TypeError` on a mismatch.
+fn smelt_json_decode_13(text: &(impl SmeltHostText + ?Sized)) -> Result<(JsString, bool), Box<dyn ::std::error::Error>> {
+    let value = smelt_json_parse(text)?;
+    let path = &mut String::new();
+    smelt_decode_13(&value, path).map_err(smelt_decode_throw)
+}
+
+/// `JSON.parse` into `number[]`: parse, then decode strictly, throwing a catchable `TypeError` on a mismatch.
+fn smelt_json_decode_14(text: &(impl SmeltHostText + ?Sized)) -> Result<SmeltList<f64>, Box<dyn ::std::error::Error>> {
+    let value = smelt_json_parse(text)?;
+    let path = &mut String::new();
+    smelt_decode_14(&value, path).map_err(smelt_decode_throw)
 }
 
 /// Strict JSON decoder for `Circle`.
-fn smelt_decode_0(value: &SmeltUnknown, path: &mut String) -> Result<Circle, SmeltDecodeIssue> {
+fn smelt_decode_2(value: &SmeltUnknown, path: &mut String) -> Result<Circle, SmeltDecodeIssue> {
     let SmeltUnknown::Object(object) = value else { return smelt_decode_fail(path, "Circle", value); };
     let mark = smelt_decode_enter_key(path, "kind");
     let at = path.len();
@@ -7420,7 +7421,7 @@ fn smelt_decode_0(value: &SmeltUnknown, path: &mut String) -> Result<Circle, Sme
 }
 
 /// Strict JSON decoder for `Square`.
-fn smelt_decode_1(value: &SmeltUnknown, path: &mut String) -> Result<Square, SmeltDecodeIssue> {
+fn smelt_decode_3(value: &SmeltUnknown, path: &mut String) -> Result<Square, SmeltDecodeIssue> {
     let SmeltUnknown::Object(object) = value else { return smelt_decode_fail(path, "Square", value); };
     let mark = smelt_decode_enter_key(path, "kind");
     let at = path.len();
@@ -7434,7 +7435,7 @@ fn smelt_decode_1(value: &SmeltUnknown, path: &mut String) -> Result<Square, Sme
 }
 
 /// Strict JSON decoder for `Order`.
-fn smelt_decode_4(value: &SmeltUnknown, path: &mut String) -> Result<Order, SmeltDecodeIssue> {
+fn smelt_decode_11(value: &SmeltUnknown, path: &mut String) -> Result<Order, SmeltDecodeIssue> {
     let SmeltUnknown::Object(object) = value else { return smelt_decode_fail(path, "Order", value); };
     let mark = smelt_decode_enter_key(path, "id");
     let at = path.len();
@@ -7450,25 +7451,25 @@ fn smelt_decode_4(value: &SmeltUnknown, path: &mut String) -> Result<Order, Smel
     path.truncate(mark);
     let mark = smelt_decode_enter_key(path, "shapes");
     let at = path.len();
-    let field_3 = match object.get("shapes") { Some(field) => { smelt_decode_21(&field, path)? }, None => return smelt_decode_fail(path, "(Circle | Square)[]", &SmeltUnknown::Undefined) };
+    let field_3 = match object.get("shapes") { Some(field) => { smelt_decode_8(&field, path)? }, None => return smelt_decode_fail(path, "(Circle | Square)[]", &SmeltUnknown::Undefined) };
     path.truncate(mark);
     let mark = smelt_decode_enter_key(path, "totals");
     let at = path.len();
-    let field_4 = match object.get("totals") { Some(field) => { smelt_decode_22(&field, path)? }, None => return smelt_decode_fail(path, "Record<string, number>", &SmeltUnknown::Undefined) };
+    let field_4 = match object.get("totals") { Some(field) => { smelt_decode_9(&field, path)? }, None => return smelt_decode_fail(path, "Record<string, number>", &SmeltUnknown::Undefined) };
     path.truncate(mark);
     let mark = smelt_decode_enter_key(path, "range");
     let at = path.len();
-    let field_5 = match object.get("range") { Some(field) => { smelt_decode_23(&field, path)? }, None => return smelt_decode_fail(path, "[number, number]", &SmeltUnknown::Undefined) };
+    let field_5 = match object.get("range") { Some(field) => { smelt_decode_10(&field, path)? }, None => return smelt_decode_fail(path, "[number, number]", &SmeltUnknown::Undefined) };
     path.truncate(mark);
     let mark = smelt_decode_enter_key(path, "tree");
     let at = path.len();
-    let field_6 = match object.get("tree") { Some(field) => { smelt_decode_12(&field, path)? }, None => return smelt_decode_fail(path, "Tree", &SmeltUnknown::Undefined) };
+    let field_6 = match object.get("tree") { Some(field) => { smelt_decode_5(&field, path)? }, None => return smelt_decode_fail(path, "Tree", &SmeltUnknown::Undefined) };
     path.truncate(mark);
     Ok(Order { id: field_0, note: field_1, priority: field_2, shapes: field_3, totals: field_4, range: field_5, tree: field_6, _smelt_json_extras: SmeltJsonExtras::undeclared(object, &["id", "note", "priority", "shapes", "totals", "range", "tree"]) })
 }
 
 /// Strict JSON decoder for `[string, boolean]`.
-fn smelt_decode_6(value: &SmeltUnknown, path: &mut String) -> Result<(JsString, bool), SmeltDecodeIssue> {
+fn smelt_decode_13(value: &SmeltUnknown, path: &mut String) -> Result<(JsString, bool), SmeltDecodeIssue> {
     let SmeltUnknown::Array(items) = value else { return smelt_decode_fail(path, "[string, boolean]", value); };
     if items.len() != 2 { return smelt_decode_arity_fail(path, "[string, boolean]", items.len()); }
     let item_0 = items.get(0).unwrap_or(SmeltUnknown::Undefined);
@@ -7479,7 +7480,7 @@ fn smelt_decode_6(value: &SmeltUnknown, path: &mut String) -> Result<(JsString, 
 }
 
 /// Strict JSON decoder for `number[]`.
-fn smelt_decode_8(value: &SmeltUnknown, path: &mut String) -> Result<SmeltList<f64>, SmeltDecodeIssue> {
+fn smelt_decode_14(value: &SmeltUnknown, path: &mut String) -> Result<SmeltList<f64>, SmeltDecodeIssue> {
     let SmeltUnknown::Array(items) = value else { return smelt_decode_fail(path, "number[]", value); };
     let mut decoded = Vec::with_capacity(items.len());
     for (index, item) in items.iter().enumerate() { let mark = smelt_decode_enter_index(path, index); decoded.push(smelt_decode_number(&item, path)?); path.truncate(mark); }
@@ -7487,15 +7488,15 @@ fn smelt_decode_8(value: &SmeltUnknown, path: &mut String) -> Result<SmeltList<f
 }
 
 /// Strict JSON decoder for `(Circle | Square)[]`.
-fn smelt_decode_21(value: &SmeltUnknown, path: &mut String) -> Result<SmeltList<SmeltUnion2>, SmeltDecodeIssue> {
+fn smelt_decode_8(value: &SmeltUnknown, path: &mut String) -> Result<SmeltList<SmeltUnion4>, SmeltDecodeIssue> {
     let SmeltUnknown::Array(items) = value else { return smelt_decode_fail(path, "(Circle | Square)[]", value); };
     let mut decoded = Vec::with_capacity(items.len());
-    for (index, item) in items.iter().enumerate() { let mark = smelt_decode_enter_index(path, index); decoded.push(smelt_decode_2(&item, path)?); path.truncate(mark); }
+    for (index, item) in items.iter().enumerate() { let mark = smelt_decode_enter_index(path, index); decoded.push(smelt_decode_4(&item, path)?); path.truncate(mark); }
     Ok(SmeltList::new(decoded))
 }
 
 /// Strict JSON decoder for `Record<string, number>`.
-fn smelt_decode_22(value: &SmeltUnknown, path: &mut String) -> Result<SmeltRecord<JsString, f64>, SmeltDecodeIssue> {
+fn smelt_decode_9(value: &SmeltUnknown, path: &mut String) -> Result<SmeltRecord<JsString, f64>, SmeltDecodeIssue> {
     let SmeltUnknown::Object(object) = value else { return smelt_decode_fail(path, "Record<string, number>", value); };
     let mut entries = Vec::with_capacity(object.len());
     for (key, item) in object.iter() { let mark = smelt_decode_enter_key(path, &key.to_string_lossy()); let decoded = smelt_decode_number(&item, path)?; path.truncate(mark); entries.push((key, decoded)); }
@@ -7503,7 +7504,7 @@ fn smelt_decode_22(value: &SmeltUnknown, path: &mut String) -> Result<SmeltRecor
 }
 
 /// Strict JSON decoder for `[number, number]`.
-fn smelt_decode_23(value: &SmeltUnknown, path: &mut String) -> Result<(f64, f64), SmeltDecodeIssue> {
+fn smelt_decode_10(value: &SmeltUnknown, path: &mut String) -> Result<(f64, f64), SmeltDecodeIssue> {
     let SmeltUnknown::Array(items) = value else { return smelt_decode_fail(path, "[number, number]", value); };
     if items.len() != 2 { return smelt_decode_arity_fail(path, "[number, number]", items.len()); }
     let item_0 = items.get(0).unwrap_or(SmeltUnknown::Undefined);
@@ -7514,7 +7515,7 @@ fn smelt_decode_23(value: &SmeltUnknown, path: &mut String) -> Result<(f64, f64)
 }
 
 /// Strict JSON decoder for `Tree`.
-fn smelt_decode_12(value: &SmeltUnknown, path: &mut String) -> Result<Tree, SmeltDecodeIssue> {
+fn smelt_decode_5(value: &SmeltUnknown, path: &mut String) -> Result<Tree, SmeltDecodeIssue> {
     let SmeltUnknown::Object(object) = value else { return smelt_decode_fail(path, "Tree", value); };
     let mark = smelt_decode_enter_key(path, "label");
     let at = path.len();
@@ -7522,25 +7523,25 @@ fn smelt_decode_12(value: &SmeltUnknown, path: &mut String) -> Result<Tree, Smel
     path.truncate(mark);
     let mark = smelt_decode_enter_key(path, "children");
     let at = path.len();
-    let field_1 = match object.get("children") { Some(field) => { smelt_decode_19(&field, path)? }, None => return smelt_decode_fail(path, "Tree[]", &SmeltUnknown::Undefined) };
+    let field_1 = match object.get("children") { Some(field) => { smelt_decode_6(&field, path)? }, None => return smelt_decode_fail(path, "Tree[]", &SmeltUnknown::Undefined) };
     path.truncate(mark);
     Ok(Tree { label: field_0, children: field_1, _smelt_json_extras: SmeltJsonExtras::undeclared(object, &["label", "children"]) })
 }
 
 /// Strict JSON decoder for `Circle | Square`.
-fn smelt_decode_2(value: &SmeltUnknown, path: &mut String) -> Result<SmeltUnion2, SmeltDecodeIssue> {
+fn smelt_decode_4(value: &SmeltUnknown, path: &mut String) -> Result<SmeltUnion4, SmeltDecodeIssue> {
     let mark = path.len();
     let mut issues = Vec::new();
-    match smelt_decode_0(value, path) { Ok(decoded) => return Ok(SmeltUnion2::M0(decoded)), Err(issue) => { path.truncate(mark); issues.push(issue); } }
-    match smelt_decode_1(value, path) { Ok(decoded) => return Ok(SmeltUnion2::M1(decoded)), Err(issue) => { path.truncate(mark); issues.push(issue); } }
+    match smelt_decode_2(value, path) { Ok(decoded) => return Ok(SmeltUnion4::M0(decoded)), Err(issue) => { path.truncate(mark); issues.push(issue); } }
+    match smelt_decode_3(value, path) { Ok(decoded) => return Ok(SmeltUnion4::M1(decoded)), Err(issue) => { path.truncate(mark); issues.push(issue); } }
     smelt_decode_union_fail(path, "Circle | Square", value, issues)
 }
 
 /// Strict JSON decoder for `Tree[]`.
-fn smelt_decode_19(value: &SmeltUnknown, path: &mut String) -> Result<SmeltList<Tree>, SmeltDecodeIssue> {
+fn smelt_decode_6(value: &SmeltUnknown, path: &mut String) -> Result<SmeltList<Tree>, SmeltDecodeIssue> {
     let SmeltUnknown::Array(items) = value else { return smelt_decode_fail(path, "Tree[]", value); };
     let mut decoded = Vec::with_capacity(items.len());
-    for (index, item) in items.iter().enumerate() { let mark = smelt_decode_enter_index(path, index); decoded.push(smelt_decode_12(&item, path)?); path.truncate(mark); }
+    for (index, item) in items.iter().enumerate() { let mark = smelt_decode_enter_index(path, index); decoded.push(smelt_decode_5(&item, path)?); path.truncate(mark); }
     Ok(SmeltList::new(decoded))
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -7552,7 +7553,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let pair: (JsString, bool);
     let counts: SmeltList<f64>;
     let _smelt_tmp_9: bool;
-    let _smelt_tmp_11: ::std::rc::Rc<dyn Fn(Option<Option<SmeltUnion2>>) -> f64>;
+    let _smelt_tmp_11: ::std::rc::Rc<dyn Fn(Option<Option<SmeltUnion4>>) -> f64>;
     let _smelt_tmp_12: SmeltList<f64>;
     let _smelt_tmp_13: JsString;
     let _smelt_tmp_15: SmeltList<JsString>;
@@ -7578,8 +7579,8 @@ smelt_local.block_on(&smelt_runtime, async move {
     order = _smelt_tmp_8;
     _smelt_tmp_9 = order.note.is_none();
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(order.id), order.priority.clone(), _smelt_tmp_9)); };
-    _smelt_tmp_11 = __smelt_fn_typed_8_0();
-    _smelt_tmp_12 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: Option<Option<SmeltUnion2>>| {
+    _smelt_tmp_11 = __smelt_fn_typed_12_0();
+    _smelt_tmp_12 = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: Option<Option<SmeltUnion4>>| {
     let _smelt_tmp_1: f64 = area(closure_arg_0);
     _smelt_tmp_1
     }); let smelt_array = order.shapes.clone(); let smelt_value = smelt_array.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot { Some(smelt_item) => { let smelt_item = &smelt_item; (smelt_callback)(Some(Some(smelt_item.clone()))) }, None => smelt_missing() }).collect::<Vec<_>>(); smelt_value });
@@ -7599,18 +7600,18 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _smelt_tmp_26: f64 = count_nodes(order.tree.clone());
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_25), smelt_console_number(_smelt_tmp_26))); };
     _smelt_tmp_28 = text.replace_first(&JsString::from("\"id\":42"), &JsString::from("\"id\":7,\"note\":\"rush\""));
-    let _smelt_tmp_29: Order = smelt_json_decode_4(&_smelt_tmp_28)?;
+    let _smelt_tmp_29: Order = smelt_json_decode_11(&_smelt_tmp_28)?;
     noted = _smelt_tmp_29;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(noted.id), match &noted.note.clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
-    let _smelt_tmp_31: f64 = smelt_json_decode_7(&JsString::from("21"))?;
+    let _smelt_tmp_31: f64 = smelt_json_decode_1(&JsString::from("21"))?;
     let _smelt_tmp_32: f64 = double(_smelt_tmp_31);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_32))); };
-    let _smelt_tmp_34: (JsString, bool) = smelt_json_decode_6(&JsString::from("[\"left\",true]"))?;
+    let _smelt_tmp_34: (JsString, bool) = smelt_json_decode_13(&JsString::from("[\"left\",true]"))?;
     pair = _smelt_tmp_34;
     _smelt_tmp_35 = pair.0.clone();
     _smelt_tmp_36 = pair.1.clone();
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_35), SmeltFormatArg::Bool(_smelt_tmp_36)]); };
-    let _smelt_tmp_38: SmeltList<f64> = smelt_json_decode_8(&JsString::from("[3,1,2]"))?;
+    let _smelt_tmp_38: SmeltList<f64> = smelt_json_decode_14(&JsString::from("[3,1,2]"))?;
     counts = _smelt_tmp_38;
     _smelt_tmp_39 = counts.len() as f64;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_39), smelt_console_number(counts.borrow().get(0).cloned().unwrap_or_else(|| smelt_number_hole())))); };
@@ -7622,18 +7623,18 @@ smelt_local.block_on(&smelt_runtime, async move {
 })
 }
 
-fn __smelt_fn_identity_8() -> SmeltFunctionIdentity {
+fn __smelt_fn_identity_12() -> SmeltFunctionIdentity {
     thread_local! { static SMELT_FN_IDENTITY: SmeltFunctionIdentity = SmeltFunctionIdentity::constructor().named("area"); }
     SMELT_FN_IDENTITY.with(Clone::clone)
 }
 
-type SmeltFnTyped8_0 = ::std::rc::Rc<dyn Fn(Option<Option<SmeltUnion2>>) -> f64>;
-fn __smelt_fn_typed_8_0() -> SmeltFnTyped8_0 {
-    thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped8_0> = ::std::cell::OnceCell::new(); }
-    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped8_0 = ::std::rc::Rc::new(|closure_arg_0: Option<Option<SmeltUnion2>>| {
+type SmeltFnTyped12_0 = ::std::rc::Rc<dyn Fn(Option<Option<SmeltUnion4>>) -> f64>;
+fn __smelt_fn_typed_12_0() -> SmeltFnTyped12_0 {
+    thread_local! { static SMELT_FN_TYPED: ::std::cell::OnceCell<SmeltFnTyped12_0> = ::std::cell::OnceCell::new(); }
+    SMELT_FN_TYPED.with(|smelt_cell| smelt_cell.get_or_init(|| { let smelt_function: SmeltFnTyped12_0 = ::std::rc::Rc::new(|closure_arg_0: Option<Option<SmeltUnion4>>| {
     let _smelt_tmp_1: f64 = area(closure_arg_0);
     _smelt_tmp_1
-    }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_8()); smelt_function }).clone())
+    }); smelt_join_function_identity(&smelt_function, &__smelt_fn_identity_12()); smelt_function }).clone())
 }
 
 fn __smelt_from_unknown_record_0(smelt_value: SmeltUnknown) -> Circle {
@@ -7651,13 +7652,13 @@ fn __smelt_from_unknown_record_1(smelt_value: SmeltUnknown) -> Square {
 
 use super::*;
 
-pub(crate) fn area(shape: Option<Option<SmeltUnion2>>) -> f64 {
+pub(crate) fn area(shape: Option<Option<SmeltUnion4>>) -> f64 {
     let _smelt_tmp_4: f64;
     let _smelt_tmp_6: f64;
     let _smelt_tmp_7: f64;
     let _smelt_tmp_10: f64;
-    let _smelt_tmp_1: SmeltUnion2 = shape.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'kind')")).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of null (reading 'kind')"));
-    let _smelt_tmp_2: bool = match &_smelt_tmp_1 { SmeltUnion2::M0(smelt_union_arm) => smelt_union_arm.kind.clone(), SmeltUnion2::M1(smelt_union_arm) => smelt_union_arm.kind.clone() } == "circle";
+    let _smelt_tmp_1: SmeltUnion4 = shape.unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'kind')")).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of null (reading 'kind')"));
+    let _smelt_tmp_2: bool = match &_smelt_tmp_1 { SmeltUnion4::M0(smelt_union_arm) => smelt_union_arm.kind.clone(), SmeltUnion4::M1(smelt_union_arm) => smelt_union_arm.kind.clone() } == "circle";
     if _smelt_tmp_2 {
     _smelt_tmp_4 = 3.141592653589793 * smelt_unknown_to_number(&smelt_get_unknown_field(&_smelt_tmp_1.clone().into_smelt_unknown(), "radius"));
     _smelt_tmp_6 = _smelt_tmp_4 * smelt_unknown_to_number(&smelt_get_unknown_field(&_smelt_tmp_1.clone().into_smelt_unknown(), "radius"));
@@ -7689,7 +7690,7 @@ pub(crate) fn count_nodes(tree: Tree) -> f64 {
 }
 
 pub(crate) fn load_order(text: JsString) -> Result<Order, Box<dyn std::error::Error>> {
-    let _smelt_tmp_1: Order = smelt_json_decode_4(&text)?;
+    let _smelt_tmp_1: Order = smelt_json_decode_11(&text)?;
     return Ok(_smelt_tmp_1);
 }
 
@@ -7702,13 +7703,13 @@ pub(crate) async fn read_bodies() -> Result<(), Box<dyn std::error::Error>> {
     let request: SmeltRequest;
     let from_request: Square;
     let _smelt_tmp_3: SmeltResponse = SmeltResponse::from_parts(200.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("{\"kind\":\"circle\",\"radius\":1}")));
-    let _smelt_tmp_4: SmeltFuture<Circle> = { let smelt_body_owner = _smelt_tmp_3; SmeltFuture::from_future(Box::pin(async move { let smelt_text = smelt_body_owner.take_text()?; smelt_json_decode_0(&smelt_text) })) };
+    let _smelt_tmp_4: SmeltFuture<Circle> = { let smelt_body_owner = _smelt_tmp_3; SmeltFuture::from_future(Box::pin(async move { let smelt_text = smelt_body_owner.take_text()?; smelt_json_decode_2(&smelt_text) })) };
     let from_response: Circle = _smelt_tmp_4.await?;
     let _ = { smelt_console_log(format_args!("{} {}", from_response.kind.clone(), smelt_console_number(from_response.radius))); };
     request = SmeltRequest::from_parts_with_init(&JsString::from("http://example.test/"), (JsString::from("POST")).to_string(), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("{\"kind\":\"square\",\"side\":4}")), { let mut smelt_request_init = SmeltRequestInit::default(); smelt_request_init.referrer = "about:client".to_owned(); smelt_request_init.referrer_policy = String::new(); smelt_request_init });
-    let _smelt_tmp_8: SmeltFuture<Square> = { let smelt_body_owner = request; SmeltFuture::from_future(Box::pin(async move { let smelt_text = smelt_body_owner.take_text()?; smelt_json_decode_1(&smelt_text) })) };
+    let _smelt_tmp_8: SmeltFuture<Square> = { let smelt_body_owner = request; SmeltFuture::from_future(Box::pin(async move { let smelt_text = smelt_body_owner.take_text()?; smelt_json_decode_3(&smelt_text) })) };
     from_request = _smelt_tmp_8.await?;
-    let _smelt_tmp_10: f64 = area(Some(Some(SmeltUnion2::M1(from_request))));
+    let _smelt_tmp_10: f64 = area(Some(Some(SmeltUnion4::M1(from_request))));
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_10))); };
     return Ok(());
 }

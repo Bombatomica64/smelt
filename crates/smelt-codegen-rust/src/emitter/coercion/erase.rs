@@ -1300,9 +1300,9 @@ impl FunctionEmitter<'_> {
                 field = crate::class_identity::CLASS_IDENTITY_FIELD
             ))
             } else {
-                let class_name = self.symbol_source_name(name)?;
+                let class_tag = crate::class_identity::class_tag(self.mir, name);
                 self.carrier_format(self.carrier()?, format_args!(
-                "smelt_object_entries.push((\"{SMELT_CLASS}\".to_owned(), SmeltUnknown::String({class_name:?}.into()))); "
+                "smelt_object_entries.push((\"{SMELT_CLASS}\".to_owned(), SmeltUnknown::String({class_tag:?}.into()))); "
             ))
             },
         )

@@ -50,7 +50,8 @@ Where it comes from:
 ## 1. Representation
 
 A class's prototype is an erased object, `SmeltUnknown::Object`, interned once per class in a thread-local table
-keyed by the class's tag (the `__smelt_class` name):
+keyed by the class's tag (what `__smelt_class` holds: the class's name, and more when two classes share one, see
+`class_identity.rs` in the emitter):
 
 ```text
 SMELT_CLASS_PROTOTYPES: tag -> SmeltUnknown::Object {
@@ -93,10 +94,10 @@ than once, which carry a `__smelt_class_frame` statics marker. Each evaluation i
 JavaScript, so a tag-keyed table would merge them; they are not interned. They are recorded as a known gap, not
 silently merged.
 
-Two classes that share a source name in different modules already share a `__smelt_class` tag at the base
-(`erase.rs`, `unknown_object_with_markers`). This design inherits that limit and does not widen it. The
-generated `smelt_program_class` skips any tag that more than one class claims: such a tag is neither interned
-(at the base each read is a fresh value) nor linked to a base.
+Two classes that share a source name (in two modules, in two blocks of a namespace, one of them local to a
+function) have two tags: the name, a NUL and the name the crate declares the class by. Every table above
+therefore holds one row per class, and only what prints a name cuts the tag (`smelt_class_display_name`). A
+program without such a pair has the bare names as tags.
 
 ### Typed where the class is known
 

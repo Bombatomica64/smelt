@@ -189,6 +189,7 @@ impl LoweringCtx<'_> {
             element_absences: self.element_absences,
             loop_index_ty: self.loop_index_ty,
             loop_usize_ty: self.loop_usize_ty,
+            loop_range_ty: self.loop_range_ty,
             loop_bool_ty: self.loop_bool_ty,
             thrown_ty: self.thrown_ty,
             py_thrown_ty: self.py_thrown_ty,

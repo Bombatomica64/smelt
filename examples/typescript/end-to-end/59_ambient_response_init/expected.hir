@@ -39,94 +39,92 @@ module examples/typescript/end-to-end/59_ambient_response_init/input.ts (ModuleI
     #27: None = @4(console_log)
     #28: None = call #27(#26)
     #29: fn(Optional<String>, Optional<globalThis.ResponseInit>) -> Response = %0
-    #30: Optional<String> = undefined
-    #31: Optional<globalThis.ResponseInit> = undefined
-    #32: Response = closure_call #29(#30, #31)
-    #33: Response = %2
-    #34: Float = response_status #33
-    #35: None = @5(console_log)
-    #36: None = call #35(#34)
-    #37: Response = %2
-    #38: Headers = response_headers #37
-    #39: String = "x-a"
-    #40: Nullable<String> = headers_get #38, #39
-    #41: String = "none"
-    #42: String = #40 ?? #41
-    #43: None = @6(console_log)
-    #44: None = call #43(#42)
-    #45: String = "status"
-    #46: Float = 202.0
-    #47: String = "headers"
-    #48: String = "content-type"
-    #49: String = "text/plain"
-    #50: Dict<String, String> = {#48: #49}
-    #51: globalThis.ResponseInit = {#45: #46, #47: #50}
-    #52: fn(globalThis.ResponseInit) -> String = @1(status_of)
-    #53: String = call #52(#51)
-    #54: None = @7(console_log)
-    #55: None = call #54(#53)
-    #56: String = "content-type"
-    #57: String = "text/html"
-    #58: (String, String) = (#56, #57)
-    #59: List<(String, String)> = [#58]
-    #60: String = "status"
-    #61: Float = 203.0
-    #62: String = "headers"
-    #63: List<(String, String)> = %3
-    #64: globalThis.ResponseInit = {#60: #61, #62: #63}
-    #65: fn(globalThis.ResponseInit) -> String = @1(status_of)
-    #66: String = call #65(#64)
-    #67: None = @8(console_log)
-    #68: None = call #67(#66)
-    #69: String = "status"
-    #70: Float = 206.0
-    #71: String = "headers"
-    #72: String = "content-type"
-    #73: String = "application/json"
-    #74: List<String> = [#72, #73]
-    #75: List<List<String>> = [#74]
-    #76: Headers = headers_new #75
-    #77: globalThis.ResponseInit = {#69: #70, #71: #76}
-    #78: fn(globalThis.ResponseInit) -> String = @1(status_of)
-    #79: String = call #78(#77)
-    #80: None = @9(console_log)
-    #81: None = call #80(#79)
-    #82: String = "http://example.test/x"
-    #83: String = "POST"
-    #84: String = "x-b"
-    #85: String = "2"
-    #86: Dict<String, String> = {#84: #85}
-    #87: String = "payload"
-    #88: Request = request_new input=#82 method=#83 headers=#86 body=#87
-    #89: Request = %4
-    #90: String = request_method #89
-    #91: None = @10(console_log)
-    #92: None = call #91(#90)
-    #93: Request = %4
-    #94: Request = %4
-    #95: Headers = request_headers #94
-    #96: String = "x-b"
-    #97: Nullable<String> = headers_get #95, #96
-    #98: String = "none"
-    #99: String = #97 ?? #98
-    #100: None = @11(console_log)
-    #101: None = call #100(#99)
+    #30: Response = closure_call #29()
+    #31: Response = %2
+    #32: Float = response_status #31
+    #33: None = @5(console_log)
+    #34: None = call #33(#32)
+    #35: Response = %2
+    #36: Headers = response_headers #35
+    #37: String = "x-a"
+    #38: Nullable<String> = headers_get #36, #37
+    #39: String = "none"
+    #40: String = #38 ?? #39
+    #41: None = @6(console_log)
+    #42: None = call #41(#40)
+    #43: String = "status"
+    #44: Float = 202.0
+    #45: String = "headers"
+    #46: String = "content-type"
+    #47: String = "text/plain"
+    #48: Dict<String, String> = {#46: #47}
+    #49: globalThis.ResponseInit = {#43: #44, #45: #48}
+    #50: fn(globalThis.ResponseInit) -> String = @1(status_of)
+    #51: String = call #50(#49)
+    #52: None = @7(console_log)
+    #53: None = call #52(#51)
+    #54: String = "content-type"
+    #55: String = "text/html"
+    #56: (String, String) = (#54, #55)
+    #57: List<(String, String)> = [#56]
+    #58: String = "status"
+    #59: Float = 203.0
+    #60: String = "headers"
+    #61: List<(String, String)> = %3
+    #62: globalThis.ResponseInit = {#58: #59, #60: #61}
+    #63: fn(globalThis.ResponseInit) -> String = @1(status_of)
+    #64: String = call #63(#62)
+    #65: None = @8(console_log)
+    #66: None = call #65(#64)
+    #67: String = "status"
+    #68: Float = 206.0
+    #69: String = "headers"
+    #70: String = "content-type"
+    #71: String = "application/json"
+    #72: List<String> = [#70, #71]
+    #73: List<List<String>> = [#72]
+    #74: Headers = headers_new #73
+    #75: globalThis.ResponseInit = {#67: #68, #69: #74}
+    #76: fn(globalThis.ResponseInit) -> String = @1(status_of)
+    #77: String = call #76(#75)
+    #78: None = @9(console_log)
+    #79: None = call #78(#77)
+    #80: String = "http://example.test/x"
+    #81: String = "POST"
+    #82: String = "x-b"
+    #83: String = "2"
+    #84: Dict<String, String> = {#82: #83}
+    #85: String = "payload"
+    #86: Request = request_new input=#80 method=#81 headers=#84 body=#85
+    #87: Request = %4
+    #88: String = request_method #87
+    #89: None = @10(console_log)
+    #90: None = call #89(#88)
+    #91: Request = %4
+    #92: Request = %4
+    #93: Headers = request_headers #92
+    #94: String = "x-b"
+    #95: Nullable<String> = headers_get #93, #94
+    #96: String = "none"
+    #97: String = #95 ?? #96
+    #98: None = @11(console_log)
+    #99: None = call #98(#97)
   stmts
     s0: let %0: fn(Optional<String>, Optional<globalThis.ResponseInit>) -> Response = #0
     s1: let %1: Response = #12
     s2: #16
     s3: #20
     s4: #28
-    s5: let %2: Response = #32
-    s6: #36
-    s7: #44
-    s8: #55
-    s9: let %3: List<(String, String)> = #59
-    s10: #68
-    s11: #81
-    s12: let %4: Request = #88
-    s13: #92
-    s14: #101
+    s5: let %2: Response = #30
+    s6: #34
+    s7: #42
+    s8: #53
+    s9: let %3: List<(String, String)> = #57
+    s10: #66
+    s11: #79
+    s12: let %4: Request = #86
+    s13: #90
+    s14: #99
 
 interned types
   t0 = String

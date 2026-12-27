@@ -1086,7 +1086,14 @@ impl FunctionEmitter<'_> {
                         )
                 })
             }
-            Callee::Builtin(_) | Callee::Op(..) | Callee::BaseInit(_) => false,
+            // An operation with the unwind edge of a `try`.
+            Callee::Op(value, _) => {
+                self.rvalue_mutates_local(value, target)
+                    || self.rvalue_borrows_local_mutably(value, target)
+                    || self
+                        .closure_rvalue_forwards_local_to_mutable_callback(closure, value, target)
+            }
+            Callee::Builtin(_) | Callee::BaseInit(_) => false,
         }
     }
 

@@ -70,7 +70,9 @@ impl FunctionEmitter<'_> {
             }
             // Python's tuples order lexicographically, as Rust's do: `Ord`
             // when no item is a float, `PartialOrd` otherwise.
-            Some(Type::Tuple(_)) if self.tuple_is_totally_ordered(element_ty) => {
+            Some(Type::Tuple(_) | Type::Class { .. })
+                if self.tuple_is_totally_ordered(element_ty) =>
+            {
                 Ok(RustExpr::atom(format!(
                     "{{ let mut smelt_sorted = {list_text}; smelt_sorted.sort(); smelt_sorted }}",
                     list_text = list_text.cloned_value().tight()
@@ -90,6 +92,9 @@ impl FunctionEmitter<'_> {
             Some(Type::Tuple(items)) => items
                 .iter()
                 .all(|item| self.tuple_is_totally_ordered(*item)),
+            Some(Type::Class { .. }) => self
+                .py_tuple_item(ty)
+                .is_some_and(|item| self.tuple_is_totally_ordered(item)),
             _ => false,
         }
     }
@@ -175,10 +180,14 @@ impl FunctionEmitter<'_> {
                 Type::Bool | Type::Int | Type::PyInt | Type::Float | Type::String | Type::PyStr,
             ) => true,
             Some(Type::Tuple(items)) => items.iter().all(|item| self.py_orders_natively(*item)),
-            Some(Type::Class { name, .. }) => self
-                .mir
-                .class_named(*name)
-                .is_some_and(crate::int_enums::is_int_enum),
+            Some(Type::Class { name, .. }) => {
+                self.mir
+                    .class_named(*name)
+                    .is_some_and(crate::int_enums::is_int_enum)
+                    || self
+                        .py_tuple_item(ty)
+                        .is_some_and(|item| self.py_orders_natively(item))
+            }
             _ => false,
         }
     }
@@ -190,7 +199,7 @@ impl FunctionEmitter<'_> {
     pub(super) fn list_sort_by_reversed(&self, element_ty: TypeId) -> Result<String, EmitError> {
         let totally_ordered = match self.mir.types.get(element_ty) {
             Some(Type::Bool | Type::Int | Type::PyInt | Type::String | Type::PyStr) => true,
-            Some(Type::Tuple(_)) => self.tuple_is_totally_ordered(element_ty),
+            Some(Type::Tuple(_) | Type::Class { .. }) => self.tuple_is_totally_ordered(element_ty),
             _ => false,
         };
         if !totally_ordered {

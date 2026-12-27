@@ -15,7 +15,7 @@
 /// or the instance of the user exception class that was raised.
 //~ The default is a placeholder an unassigned binding starts as: no class and
 //~ no arguments.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 #[allow(dead_code)]
 struct SmeltPyException {
     //~ The class's own name first, then each base up to `BaseException`. Empty
@@ -70,15 +70,23 @@ trait SmeltPyExceptionObject: ::std::fmt::Debug {
     //~ `BaseException.__repr__`: the runtime class's name and the arguments'
     //~ `repr`s.
     fn py_default_repr(&self) -> String {
-        let name = self.py_classes().first().copied().unwrap_or("Exception");
+        let name = smelt_py_exception_name(self.py_classes());
         format!("{name}({})", self.py_args().0.iter().map(|arg| arg.repr.as_str()).collect::<Vec<_>>().join(", "))
     }
+}
+
+/// The name Python prints for the class of an exception whose chain is
+/// `classes`: that of its own class.
+fn smelt_py_exception_name(classes: &'static [&'static str]) -> &'static str {
+    let name = classes.first().copied().unwrap_or("Exception");
+    /*@if shared_class_names*/let name = smelt_class_display_name(name);/*@end*/
+    name
 }
 
 /// The two texts a constructor argument of an exception is ever shown as.
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
-struct SmeltPyExceptionArg {
+pub struct SmeltPyExceptionArg {
     //~ `str(arg)`.
     text: String,
     //~ `repr(arg)`.
@@ -97,13 +105,16 @@ impl SmeltPyException {
         Self { classes: instance.py_classes(), args: ::std::rc::Rc::from(Vec::new()), instance: Some(instance) }
     }
 
+    //~ The instance `downcast` finds, when it is one.
+    fn instance_if<T>(&self, downcast: impl FnOnce(::std::rc::Rc<dyn ::std::any::Any>) -> Option<T>) -> Option<T> {
+        self.instance.as_ref().and_then(|instance| downcast(instance.smelt_any()))
+    }
+
     //~ The instance an `except C as e` clause binds, recovered by `downcast`
     //~ (one attempt per concrete class of `C`). The clause's class test matched
     //~ first, so the instance is one of them.
     fn instance_as<T>(&self, downcast: impl FnOnce(::std::rc::Rc<dyn ::std::any::Any>) -> Option<T>) -> T {
-        self.instance
-            .as_ref()
-            .and_then(|instance| downcast(instance.smelt_any()))
+        self.instance_if(downcast)
             .unwrap_or_else(|| panic!("an `except` clause bound an exception of another class: {self}"))
     }
 
@@ -162,6 +173,15 @@ impl SmeltPyException {
         classes.iter().any(|class| self.classes.contains(class))
     }
 
+    //~ The object it is, whatever name holds it.
+    fn object_id(&self) -> usize {
+        self.instance.as_ref().map_or_else(|| ::std::rc::Rc::as_ptr(&self.args).cast::<u8>().addr(), |instance| ::std::rc::Rc::as_ptr(&instance.smelt_any()).cast::<u8>().addr())
+    }
+
+    //~ As a member of a union: an exception equals itself only.
+    fn smelt_same_member(&self, other: &Self) -> bool { self.object_id() == other.object_id() }
+    fn smelt_member_hash_key(&self) -> Option<u64> { u64::try_from(self.object_id()).ok() }
+
     //~ This exception as the error a `raise` propagates.
     fn into_error(self) -> Box<dyn ::std::error::Error> {
         Box::new(self)
@@ -169,7 +189,7 @@ impl SmeltPyException {
 
     //~ `type(e).__name__`.
     fn type_name(&self) -> &'static str {
-        self.instance.as_ref().map_or(self.classes, |instance| instance.py_classes()).first().copied().unwrap_or("Exception")
+        smelt_py_exception_name(self.instance.as_ref().map_or(self.classes, |instance| instance.py_classes()))
     }
 
     //~ `e.args`.
@@ -327,6 +347,15 @@ impl ::std::fmt::Display for SmeltPyException {
     }
 }
 
+/// The line that ends a traceback, which an exception nothing catches prints.
+impl ::std::fmt::Debug for SmeltPyException {
+    fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        let text = self.to_string();
+        formatter.write_str(self.type_name())?;
+        if text.is_empty() { Ok(()) } else { write!(formatter, ": {text}") }
+    }
+}
+
 impl ::std::error::Error for SmeltPyException {}
 
 impl SmeltPyRepr for SmeltPyException {
@@ -334,7 +363,7 @@ impl SmeltPyRepr for SmeltPyException {
         if let Some(instance) = &self.instance {
             return instance.py_text_repr();
         }
-        let name = self.classes.first().copied().unwrap_or("Exception");
+        let name = smelt_py_exception_name(self.classes);
         format!("{name}({})", self.args.iter().map(|arg| arg.repr.as_str()).collect::<Vec<_>>().join(", "))
     }
     fn py_str(&self) -> String { self.to_string() }

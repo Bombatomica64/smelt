@@ -3,7 +3,7 @@
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
 use crate::lowering::js_text::js_str_literal;
-use oxc::ast::ast::Argument;
+use oxc::ast::ast::{Argument, Expression};
 use oxc::span::GetSpan;
 use smelt_hir::{Body, ErasureReason, Expr, ExprKind, Literal, Type};
 
@@ -139,6 +139,9 @@ impl ModuleBuilder<'_> {
             Argument::ObjectExpression(object) => {
                 let record = self.inline_literal_record(object.span.start);
                 self.object_expression(object, body, record)
+            }
+            Argument::ParenthesizedExpression(parenthesized) => {
+                self.parenthesized_argument(&parenthesized.expression, body, None)
             }
             Argument::CallExpression(call) => self.call_expression(call, body),
             Argument::ChainExpression(chain) => self.chain_expression(chain, body),
@@ -305,6 +308,24 @@ impl ModuleBuilder<'_> {
         Ok(())
     }
 
+    /// `f(({ k: 1 }))`: the argument in parentheses is the one without them, so
+    /// a literal takes its type from the parameter all the same.
+    fn parenthesized_argument(
+        &mut self,
+        parenthesized: &Expression<'_>,
+        body: &mut Body,
+        type_hint: Option<smelt_hir::TypeId>,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let inner = parenthesized.without_parentheses();
+        let record = match inner {
+            Expression::ObjectExpression(_) | Expression::ArrayExpression(_) => {
+                self.inline_literal_record(inner.span().start)
+            }
+            _ => None,
+        };
+        self.expression_with_hint(inner, body, record.or(type_hint))
+    }
+
     /// [`Self::argument_with_hint`] before an absent static read is converted
     /// for its parameter (`Self::absent_static_at_slot`).
     fn argument_with_hint_unadjusted(
@@ -321,6 +342,9 @@ impl ModuleBuilder<'_> {
             Argument::ObjectExpression(object) => {
                 let record = self.inline_literal_record(object.span.start);
                 self.object_expression(object, body, record.or(type_hint))
+            }
+            Argument::ParenthesizedExpression(parenthesized) => {
+                self.parenthesized_argument(&parenthesized.expression, body, type_hint)
             }
             Argument::ArrowFunctionExpression(arrow) => {
                 self.arrow_function_expression_with_hint(arrow, body, type_hint)

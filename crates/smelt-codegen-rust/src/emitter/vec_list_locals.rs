@@ -80,15 +80,21 @@ use smelt_mir::{
 /// `owned` is the MIR verdict ([`super::EmitContext::frame_owned_lists`]);
 /// the result is its subset whose every definition and read the emitter can
 /// spell against a `Vec`.
+///
+/// In a Python program that can put a value of another type in a list
+/// (`has_strays`), a list made of another one's items may hold it, which only
+/// a `SmeltList` can.
 pub(super) fn vec_list_locals(
     mir: &Mir,
     function: &MirFunction,
     owned: &HashSet<LocalId>,
+    has_strays: bool,
 ) -> HashSet<LocalId> {
     let mut candidates: HashSet<LocalId> = owned
         .iter()
         .copied()
         .filter(|local| is_plain_list_local(mir, function, *local))
+        .filter(|local| !(has_strays && may_hold_a_stray(function, *local)))
         .collect();
     if candidates.is_empty() {
         return candidates;
@@ -126,6 +132,7 @@ pub(super) fn vec_list_locals(
 /// the emitter reads; functions with none are left out.
 pub(crate) fn by_function(mir: &Mir) -> HashMap<FuncId, HashSet<LocalId>> {
     let context_free = smelt_mir::analyze_list_escapes(mir);
+    let has_strays = smelt_mir::wide_stores::stores_through_a_wider_name(mir);
     context_free
         .into_iter()
         .filter_map(|body| {
@@ -139,10 +146,20 @@ pub(crate) fn by_function(mir: &Mir) -> HashMap<FuncId, HashSet<LocalId>> {
                 .filter(|fact| fact.class.is_frame_owned())
                 .map(|fact| fact.local)
                 .collect::<HashSet<_>>();
-            let lowered = vec_list_locals(mir, function, &owned);
+            let lowered = vec_list_locals(mir, function, &owned, has_strays);
             (!lowered.is_empty()).then_some((id, lowered))
         })
         .collect()
+}
+
+/// Whether `local` is given the items of another list, or a list that a call
+/// answers.
+fn may_hold_a_stray(function: &MirFunction, local: LocalId) -> bool {
+    function.blocks.iter().any(|block| {
+        block.statements.iter().any(|statement| {
+            matches!(statement, Statement::Assign { dest, value } | Statement::AssignPlace { place: Place::Local(dest), value } if *dest == local && super::wide_operation::copies_items(value))
+        }) || matches!(&block.terminator, Some(Terminator::Call { dest, .. }) if *dest == local)
+    })
 }
 
 /// Whether `local` is an ordinary definitely-assigned, non-parameter local of

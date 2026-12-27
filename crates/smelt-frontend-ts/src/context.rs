@@ -143,6 +143,15 @@ pub struct OverloadSignature {
     pub bindings: Vec<(smelt_hir::Symbol, TypeId)>,
 }
 
+impl OverloadSignature {
+    /// Whether a call at this signature supplies every parameter, as the call a
+    /// body was instantiated for does.
+    pub(crate) fn supplies_every_param(&self) -> bool {
+        self.required_params
+            .is_none_or(|required| required >= self.params.len())
+    }
+}
+
 /// One source module's identity as a key of the crate-wide export tables.
 ///
 /// The canonical path when the module exists on disk, so `./a.ts`, `a.ts` and
@@ -671,6 +680,10 @@ pub struct HirCtx {
     /// type instead of failing as an unknown class field. Declared named fields
     /// still take precedence; the index value is only the fallback shape.
     pub class_index_values: Published<HashMap<smelt_hir::Symbol, TypeId>>,
+    /// What the `declare module` blocks of the crate add to each interface, by
+    /// the block's module and where the addition stands.
+    pub(crate) interface_additions:
+        HashMap<smelt_hir::Symbol, BTreeMap<(ModuleKey, u32), crate::lowering::InterfaceAddition>>,
     /// Interface call signatures visible to later modules.
     pub interface_call_signatures: Published<HashMap<smelt_hir::Symbol, Vec<FunctionType>>>,
     /// Interface construct signatures (`new (): T`) visible to later modules.
@@ -962,6 +975,7 @@ impl HirCtx {
             interface_extends: Published::default(),
             interface_index_values: Published::default(),
             class_index_values: Published::default(),
+            interface_additions: HashMap::new(),
             interface_call_signatures: Published::default(),
             interface_construct_signatures: Published::default(),
             callable_fields: Published::default(),
@@ -987,18 +1001,6 @@ impl HirCtx {
     /// compile.
     pub fn module_key(&mut self, path: &str) -> ModuleKey {
         self.module_keys.of_path(path).clone()
-    }
-
-    /// The first lowered module whose key `matches` accepts.
-    pub(crate) fn lowered_module(
-        &mut self,
-        matches: impl Fn(&ModuleKey) -> bool,
-    ) -> Option<&smelt_hir::Module> {
-        let keys = &mut self.module_keys;
-        self.krate
-            .modules
-            .iter()
-            .find(|module| matches(keys.of_path(&module.source.path)))
     }
 
     /// The item of the declaration `declared`, once its module published it.

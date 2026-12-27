@@ -377,7 +377,15 @@ impl ModuleBuilder<'_> {
             let span = self.span(call.span.start, call.span.end);
             self.thread_dropped_arguments(&mut callee, &mut args, dropped, span, body)?;
         }
-        for index in supplied_arg_count..fixed_param_count {
+        // Without a rest list after them, the omitted parameters are the call's
+        // trailing ones: the emitter pads each with the `undefined` its type
+        // holds, and knows how many were passed.
+        let padded = if rest.is_some() {
+            supplied_arg_count..fixed_param_count
+        } else {
+            0..0
+        };
+        for index in padded {
             // An omitted optional parameter receives `undefined`.
             let Some(param_ty) = function
                 .params
@@ -385,12 +393,6 @@ impl ModuleBuilder<'_> {
                 .copied()
                 .filter(|_| omittable(self, index))
             else {
-                // Without a rest list after them, the omitted parameters are
-                // the call's trailing ones: the emitter pads each with the
-                // `undefined` its type holds.
-                if rest.is_none() {
-                    break;
-                }
                 return Err(SmeltError::unsupported(
                     self.span(call.span.start, call.span.end),
                     "closure call argument count does not match closure parameters",
@@ -578,9 +580,11 @@ impl ModuleBuilder<'_> {
     /// call is still statically typed: rather than erasing the callee, this
     /// synthesizes a `None` literal for each missing fixed parameter (typed with
     /// that parameter's declared `Optional<T>`) and an empty `List` for an
-    /// unfilled rest slot. Supplied arguments beyond the fixed parameters are
-    /// packed into the rest list, or evaluated and dropped when no rest slot
-    /// exists, matching JavaScript's excess-argument semantics.
+    /// unfilled rest slot. Without a rest slot the missing ones are the call's
+    /// last, and the emitter pads them: it knows how many were passed. Supplied
+    /// arguments beyond the fixed parameters are packed into the rest list, or
+    /// evaluated and dropped when no rest slot exists, matching JavaScript's
+    /// excess-argument semantics.
     pub(in crate::lowering) fn typed_under_applied_closure_arguments(
         &mut self,
         callee: &mut smelt_hir::ExprId,
@@ -611,7 +615,7 @@ impl ModuleBuilder<'_> {
         for index in 0..fixed_param_count {
             if let Some(argument) = supplied.get(index).copied() {
                 args.push(argument);
-            } else {
+            } else if function.rest.is_some() {
                 // Missing optional parameter: synthesize a typed `undefined`
                 // carrying the parameter's declared type so the closure call
                 // stays typed (`undefined`, not `null`: an omitted argument is

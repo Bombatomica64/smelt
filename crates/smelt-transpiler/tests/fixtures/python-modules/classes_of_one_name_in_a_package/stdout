@@ -1,0 +1,7 @@
+Order(ref='one!', parts=[]) Order(ref='one!', parts=[Order(ref='one!', parts=[])], size=5) 6 4
+Order(ref='none', parts=[]) one!x! one!
+Pair(left=1, right=2) Pair(left='l', right='r') Mode.FAST Mode.SLOW
+True
+['one!', 'two!'] Order(ref='in', parts=[]) b c star!limit
+Order(ref='limit', parts=[]) True True
+4 abab 5

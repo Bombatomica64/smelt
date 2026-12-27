@@ -53,8 +53,9 @@ use super::ModuleBuilder;
 use crate::SmeltError;
 use crate::lowering::decls::types_iface::StructuralMembers;
 
-/// One value export of a namespace: its export name and its item.
-type NamespaceMember = (String, smelt_hir::ItemId);
+/// One property of a namespace: its name and the item it exports, or `None` for
+/// `__esModule`, which `require` adds.
+type NamespaceMember = (String, Option<smelt_hir::ItemId>);
 
 impl ModuleBuilder<'_> {
     /// The value exports of the namespace bound to `namespace`, sorted by
@@ -82,9 +83,9 @@ impl ModuleBuilder<'_> {
             match self.item_ref(*item) {
                 Item::Interface(_) | Item::TypeAlias(_) => {}
                 Item::Function(function) if function.type_params.is_empty() => {
-                    members.push((name.to_owned(), *item));
+                    members.push((name.to_owned(), Some(*item)));
                 }
-                Item::Const(_) => members.push((name.to_owned(), *item)),
+                Item::Const(_) => members.push((name.to_owned(), Some(*item))),
                 Item::MutableGlobal(_) if self.ctx.reassignable_globals.contains(item) => {
                     return Err(SmeltError::unsupported(
                         span,
@@ -97,12 +98,19 @@ impl ModuleBuilder<'_> {
                         ),
                     ));
                 }
-                Item::MutableGlobal(_) => members.push((name.to_owned(), *item)),
+                Item::MutableGlobal(_) => members.push((name.to_owned(), Some(*item))),
                 Item::Function(_) | Item::Class(_) => return Ok(None),
             }
         }
         if members.is_empty() {
             return Ok(None);
+        }
+        if self
+            .ctx
+            .module_graph
+            .has_es_module_mark(&self.module_key, namespace)
+        {
+            members.push(("__esModule".to_owned(), None));
         }
         members.sort_by(|(left, _), (right, _)| left.cmp(right));
         Ok(Some(members))
@@ -124,10 +132,11 @@ impl ModuleBuilder<'_> {
         };
         let mut fields = Vec::with_capacity(members.len());
         for (name, item) in &members {
-            let ty = match self.item_ref(*item) {
-                Item::Const(constant) => constant.ty,
-                Item::MutableGlobal(global) => global.ty,
-                _ => self.item_expr_type(*item, span)?,
+            let ty = match item.map(|item| (item, self.item_ref(item))) {
+                None => self.ctx.krate.types.intern(Type::Bool),
+                Some((_, Item::Const(constant))) => constant.ty,
+                Some((_, Item::MutableGlobal(global))) => global.ty,
+                Some((item, _)) => self.item_expr_type(item, span)?,
             };
             if matches!(self.ctx.krate.types.get(ty), Some(Type::Unknown)) {
                 return Ok(None);
@@ -256,17 +265,24 @@ impl ModuleBuilder<'_> {
         let string_ty = self.ctx.krate.types.intern(Type::String);
         let mut entries = Vec::with_capacity(members.len());
         for (name, item) in members {
-            let value = match self.item_ref(item).clone() {
-                Item::Function(_) => {
+            let value = match item.map(|item| (item, self.item_ref(item).clone())) {
+                None => body.push_expr(Expr {
+                    kind: ExprKind::Literal(Literal::Bool(true)),
+                    ty: self.ctx.krate.types.intern(Type::Bool),
+                    span,
+                }),
+                Some((item, Item::Function(_))) => {
                     self.item_function_closure_expression(item, start, end, body)?
                 }
-                Item::Const(constant) => self.const_item_expression(&constant, start, end, body)?,
-                Item::MutableGlobal(global) => body.push_expr(Expr {
+                Some((_, Item::Const(constant))) => {
+                    self.const_item_expression(&constant, start, end, body)?
+                }
+                Some((item, Item::MutableGlobal(global))) => body.push_expr(Expr {
                     kind: ExprKind::GlobalGet { item },
                     ty: global.ty,
                     span,
                 }),
-                _ => return Ok(None),
+                Some(_) => return Ok(None),
             };
             let key = body.push_expr(Expr {
                 kind: ExprKind::Literal(Literal::String(name)),

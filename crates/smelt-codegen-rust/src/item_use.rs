@@ -160,6 +160,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::IsEmpty { operand, .. }
             | Rvalue::FunctionName { operand } => moves(operand),
             Rvalue::WalkGoesOn { position } => moves(position),
+            Rvalue::RemovalCount { object } => moves(object),
             // Whether a variable is assigned yet.
             Rvalue::BindingCheck { .. } => Self::new(Answer::Moves),
             Rvalue::CollectionNext { collection, .. }
@@ -216,6 +217,7 @@ impl<'mir> ItemUse<'mir> {
             // One of its items.
             | Rvalue::ListRandomChoice { list }
             | Rvalue::PythonListRead { list, .. }
+            | Rvalue::PythonUnpack { items: list, .. }
             | Rvalue::PythonSequenceRead { sequence: list, .. }
             | Rvalue::PythonStepSlice { sequence: list, .. } => moves(list),
             // Whether an erased view left it with a value of another type.
@@ -230,7 +232,8 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::DictPopItem { dict }
             | Rvalue::DictCopy { dict }
             | Rvalue::DictProjection { dict, .. } => moves(dict),
-            Rvalue::DictContainsKey { dict, key, .. }
+            Rvalue::EnumeratedKeyKept { object: dict, key, .. }
+            | Rvalue::DictContainsKey { dict, key, .. }
             | Rvalue::DictRemoveKey { dict, key }
             | Rvalue::DictGet { dict, key, .. }
             | Rvalue::DictPop { dict, key, .. }
@@ -336,6 +339,10 @@ impl<'mir> ItemUse<'mir> {
             // An operator of Python's, or a value at the type it was found to be.
             | Rvalue::PyValueCall { .. }
             | Rvalue::PyValueMeasured { .. }
+            | Rvalue::PyValueMethod { .. }
+            | Rvalue::PyValueContains { .. }
+            | Rvalue::PyValueIterate { .. }
+            | Rvalue::PyValueUnpack { .. }
             | Rvalue::PyValueRead { .. } => Self::new(Answer::Asks),
 
             // Text, numbers, dates, the host: the value itself.
@@ -516,6 +523,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::JsonParse { .. }
             | Rvalue::PyFormat { .. }
             | Rvalue::PyFormatDynamic { .. }
+            | Rvalue::PyCallBinding { .. }
             | Rvalue::GlobalTextPush { .. } => Self::new(Answer::Reads),
         }
     }
@@ -577,6 +585,9 @@ impl<'mir> ItemUse<'mir> {
             | PyCollectionMethod::PopItem
             | PyCollectionMethod::MostCommon
             | PyCollectionMethod::Elements
+            | PyCollectionMethod::RangeHasNext
+            | PyCollectionMethod::RangeNext
+            | PyCollectionMethod::Reversed
             | PyCollectionMethod::Total => Self::new(Answer::Moves),
             PyCollectionMethod::Set | PyCollectionMethod::SetDefault => keyed().stores(args.get(1)),
             PyCollectionMethod::Update => keyed().merges(args),

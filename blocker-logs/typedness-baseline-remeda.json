@@ -2,9 +2,9 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 14974,
+      "concrete": 15060,
       "generic": 613,
-      "erased": 6198
+      "erased": 6192
     },
     "reads": {
       "concrete": 339,
@@ -12,9 +12,9 @@
       "erased": 756
     },
     "calls": {
-      "concrete": 2861,
+      "concrete": 2888,
       "generic": 75,
-      "erased": 1656
+      "erased": 1655
     }
   },
   "test_files": [
@@ -1660,7 +1660,7 @@
       "values": {
         "concrete": 93,
         "generic": 3,
-        "erased": 101
+        "erased": 99
       },
       "reads": {
         "concrete": 3,
@@ -1692,7 +1692,7 @@
     },
     "packages/remeda/src/funnel.test.ts": {
       "values": {
-        "concrete": 1196,
+        "concrete": 1128,
         "generic": 0,
         "erased": 238
       },
@@ -1896,7 +1896,7 @@
     },
     "packages/remeda/src/identity.test.ts": {
       "values": {
-        "concrete": 17,
+        "concrete": 18,
         "generic": 0,
         "erased": 28
       },
@@ -2102,7 +2102,7 @@
       "values": {
         "concrete": 1,
         "generic": 0,
-        "erased": 11
+        "erased": 12
       },
       "reads": {
         "concrete": 0,
@@ -2119,7 +2119,7 @@
       "values": {
         "concrete": 26,
         "generic": 0,
-        "erased": 81
+        "erased": 77
       },
       "reads": {
         "concrete": 1,
@@ -4769,9 +4769,9 @@
     },
     "packages/remeda/src/pipe.test.ts": {
       "values": {
-        "concrete": 118,
+        "concrete": 119,
         "generic": 0,
-        "erased": 50
+        "erased": 49
       },
       "reads": {
         "concrete": 0,
@@ -4779,9 +4779,9 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 28,
+        "concrete": 29,
         "generic": 0,
-        "erased": 9
+        "erased": 8
       }
     },
     "packages/remeda/src/pipe.ts": {
@@ -5398,7 +5398,7 @@
     },
     "packages/remeda/src/sliceString.ts": {
       "values": {
-        "concrete": 12,
+        "concrete": 28,
         "generic": 0,
         "erased": 1
       },
@@ -5704,7 +5704,7 @@
     },
     "packages/remeda/src/split.ts": {
       "values": {
-        "concrete": 14,
+        "concrete": 28,
         "generic": 0,
         "erased": 1
       },
@@ -6282,7 +6282,7 @@
     },
     "packages/remeda/src/toCamelCase.ts": {
       "values": {
-        "concrete": 30,
+        "concrete": 63,
         "generic": 0,
         "erased": 12
       },
@@ -6292,7 +6292,7 @@
         "erased": 4
       },
       "calls": {
-        "concrete": 2,
+        "concrete": 9,
         "generic": 0,
         "erased": 3
       }
@@ -6418,7 +6418,7 @@
     },
     "packages/remeda/src/toTitleCase.ts": {
       "values": {
-        "concrete": 28,
+        "concrete": 61,
         "generic": 0,
         "erased": 10
       },
@@ -6428,7 +6428,7 @@
         "erased": 2
       },
       "calls": {
-        "concrete": 2,
+        "concrete": 9,
         "generic": 0,
         "erased": 2
       }
@@ -6486,7 +6486,7 @@
     },
     "packages/remeda/src/truncate.ts": {
       "values": {
-        "concrete": 55,
+        "concrete": 111,
         "generic": 0,
         "erased": 2
       },
@@ -6496,7 +6496,7 @@
         "erased": 0
       },
       "calls": {
-        "concrete": 4,
+        "concrete": 16,
         "generic": 0,
         "erased": 0
       }

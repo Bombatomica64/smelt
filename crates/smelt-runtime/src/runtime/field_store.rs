@@ -242,6 +242,10 @@ pub struct SmeltFieldStore<K, V> {
     //~ Whether two keys ever shared one hash since the index was built: it
     //~ remembers one of them, so a removal then rebuilds it.
     collided: bool,
+// @smelt:if removals
+    //~ How many keys were removed, up to `u16::MAX`. It fits in the padding.
+    removals: u16,
+// @smelt:end
     //~ How many keys live in the runtime's internal `__smelt` namespace.
     internal: u32,
     //~ One bit per internal key's fingerprint (`smelt_fingerprint_bit`): a
@@ -270,7 +274,7 @@ impl<K, V> SmeltFieldStore<K, V> {
     fn smelt_liveness(&mut self) -> ::std::rc::Weak<()> { ::std::rc::Rc::downgrade(self.liveness.get_or_insert_with(|| ::std::rc::Rc::new(()))) }
 // @smelt:end
     //~ Build an empty store sized for `capacity` entries.
-    fn with_capacity(capacity: usize) -> Self { Self { entries: SmeltSlots::with_capacity(capacity), index: None, collided: false, internal: 0, internal_prints: 0/*@if reference_origins*/, origin: None/*@end*//*@if unknown*/, liveness: None/*@end*/ } }
+    fn with_capacity(capacity: usize) -> Self { Self { entries: SmeltSlots::with_capacity(capacity), index: None, collided: false/*@if removals*/, removals: 0/*@end*/, internal: 0, internal_prints: 0/*@if reference_origins*/, origin: None/*@end*//*@if unknown*/, liveness: None/*@end*/ } }
     #[inline]
     fn len(&self) -> usize { self.entries.len() }
     //~ The key/value pairs in JavaScript own-key order.
@@ -292,7 +296,7 @@ impl<K, V> SmeltFieldStore<K, V> {
 }
 
 impl<K, V> Default for SmeltFieldStore<K, V> {
-    fn default() -> Self { Self { entries: SmeltSlots::new(), index: None, collided: false, internal: 0, internal_prints: 0/*@if reference_origins*/, origin: None/*@end*//*@if unknown*/, liveness: None/*@end*/ } }
+    fn default() -> Self { Self { entries: SmeltSlots::new(), index: None, collided: false/*@if removals*/, removals: 0/*@end*/, internal: 0, internal_prints: 0/*@if reference_origins*/, origin: None/*@end*//*@if unknown*/, liveness: None/*@end*/ } }
 }
 
 impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
@@ -357,7 +361,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
     //~ index: it forgets the one slot, and follows the others when they move.
     fn remove<Q>(&mut self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
         let slot = self.position(key)?;
-        let (entry, moves) = self.entries.take(slot);
+        let (entry, moves) = self.entries.take(slot);/*@if removals*/ self.removals = self.removals.saturating_add(1);/*@end*/
         if entry.key.smelt_is_internal_key() { self.internal -= 1; if self.internal == 0 { self.internal_prints = 0; } }
         if let Some(index) = self.index.as_mut() {
             if self.collided || self.entries.slot_count() <= SMELT_FIELD_SCAN_LIMIT { self.reindex(); return Some(entry.value); }
@@ -455,7 +459,11 @@ impl<V> SmeltLiveRead<V> {
 //~ `RefCell` ones after materializing; `origin`/`origin_mut` skip it and reach
 //~ nothing but the `origin` slot.
 pub struct SmeltStoreCell<K, V> {
-    cell: ::std::cell::RefCell<SmeltFieldStore<K, V>>,
+// @smelt:if py_wide
+    cell: SmeltPyCell<SmeltFieldStore<K, V>>,
+// @smelt:else
+//=     cell: ::std::cell::RefCell<SmeltFieldStore<K, V>>,
+// @smelt:end
     pending: ::std::cell::Cell<Option<SmeltPendingFill<K, V>>>,
 // @smelt:if live_views
     //~ The typed record this store is a live view of, if any (see `live_view.rs`).
@@ -472,10 +480,18 @@ pub struct SmeltStoreCell<K, V> {
 impl<K, V> SmeltStoreCell<K, V> {
     //~ A cell over an already-populated store.
     #[inline]
-    fn new(store: SmeltFieldStore<K, V>) -> Self { Self { cell: ::std::cell::RefCell::new(store), pending: ::std::cell::Cell::new(None)/*@if live_views*/, live: ::std::cell::RefCell::new(None)/*@end*//*@if record_views*/, seen: ::std::cell::OnceCell::new()/*@end*/ } }
+// @smelt:if py_wide
+    fn new(store: SmeltFieldStore<K, V>) -> Self { Self { cell: SmeltPyCell::new(store), pending: ::std::cell::Cell::new(None)/*@if live_views*/, live: ::std::cell::RefCell::new(None)/*@end*//*@if record_views*/, seen: ::std::cell::OnceCell::new()/*@end*/ } }
+// @smelt:else
+//=     fn new(store: SmeltFieldStore<K, V>) -> Self { Self { cell: ::std::cell::RefCell::new(store), pending: ::std::cell::Cell::new(None)/*@if live_views*/, live: ::std::cell::RefCell::new(None)/*@end*//*@if record_views*/, seen: ::std::cell::OnceCell::new()/*@end*/ } }
+// @smelt:end
     //~ A cell whose entries `build` produces on the first read or write.
     fn lazy(store: SmeltFieldStore<K, V>, build: Box<dyn FnOnce() -> Vec<(K, V)>>, insert: fn(&mut SmeltFieldStore<K, V>, Vec<(K, V)>)) -> Self {
-        Self { cell: ::std::cell::RefCell::new(store), pending: ::std::cell::Cell::new(Some(SmeltPendingFill { build, insert }))/*@if live_views*/, live: ::std::cell::RefCell::new(None)/*@end*//*@if record_views*/, seen: ::std::cell::OnceCell::new()/*@end*/ }
+// @smelt:if py_wide
+        Self { cell: SmeltPyCell::new(store), pending: ::std::cell::Cell::new(Some(SmeltPendingFill { build, insert }))/*@if live_views*/, live: ::std::cell::RefCell::new(None)/*@end*//*@if record_views*/, seen: ::std::cell::OnceCell::new()/*@end*/ }
+// @smelt:else
+//=         Self { cell: ::std::cell::RefCell::new(store), pending: ::std::cell::Cell::new(Some(SmeltPendingFill { build, insert }))/*@if live_views*/, live: ::std::cell::RefCell::new(None)/*@end*//*@if record_views*/, seen: ::std::cell::OnceCell::new()/*@end*/ }
+// @smelt:end
     }
     //~ Build the pending snapshot, if any, into the store.
     #[inline]
@@ -520,7 +536,7 @@ impl<K, V> SmeltStoreCell<K, V> {
     #[inline]
     fn sync(&self) {
 // @smelt:if record_views
-        if let Some(seen) = self.seen.get() { return seen.seen_refresh(&self.cell); }
+        if let Some(seen) = self.seen.get() { return seen.seen_refresh(&self.cell/*@if py_wide*/.store/*@end*/); }
 // @smelt:end
 // @smelt:if live_views
         if self.live.borrow().is_some() { self.sync_live(); }
@@ -637,7 +653,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltStoreCell<K, V> {
     //~ Refresh the one entry `key`, which is about to be updated in place.
     fn sync_entry(&self, key: &K) where K: Clone {
 // @smelt:if record_views
-        if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { return seen.seen_refresh_at(name, &self.cell); }
+        if let (Some(seen), Some(name)) = (self.seen.get(), key.smelt_live_key()) { return seen.seen_refresh_at(name, &self.cell/*@if py_wide*/.store/*@end*/); }
 // @smelt:end
 // @smelt:if accessor_dicts
         if self.runs_getters() { return self.sync_at(key); }

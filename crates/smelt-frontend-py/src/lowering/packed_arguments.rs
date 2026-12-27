@@ -38,6 +38,75 @@ impl ModuleBuilder<'_> {
         Some(spread)
     }
 
+    /// `call`, a `print`, with its arguments held in the block that comes with
+    /// it, when it computes its `sep` or `end`: one runs once, after the
+    /// arguments, however many places of the text it takes.
+    fn held_print(&mut self, call: &ruff_python_ast::ExprCall, body: &mut Body) -> Result<Option<(ruff_python_ast::ExprCall, smelt_hir::BlockId)>, SmeltError> {
+        let is_computed = |keyword: &ruff_python_ast::Keyword| {
+            let is_text = keyword.arg.as_ref().is_some_and(|name| matches!(name.as_str(), "sep" | "end"));
+            is_text && !keyword.value.is_literal_expr() && !keyword.value.is_name_expr()
+        };
+        if !call.arguments.keywords.iter().any(is_computed) {
+            return Ok(None);
+        }
+        let mut held = call.clone();
+        let block = body.push_block(self.span(call.range()));
+        let mut names = Vec::new();
+        for arg in &mut held.arguments.args {
+            self.hold_in_place(arg, (&mut names, block), None, body)?;
+        }
+        for keyword in held.arguments.keywords.iter_mut().filter(|keyword| is_computed(keyword)) {
+            self.hold_in_place(&mut keyword.value, (&mut names, block), None, body)?;
+        }
+        Ok(Some((held, block)))
+    }
+
+    /// `print(a, *xs, sep=s)` as `print(s.join([str(a), *[str(x) for x in xs]]))`,
+    /// when the call has a `*xs`.
+    fn spread_print(&mut self, call: &ruff_python_ast::ExprCall, body: &Body) -> Option<ruff_python_ast::ExprCall> {
+        const PART: &str = "__smelt_part";
+        let mut spread = self.spread_tuples(call, body)?;
+        let range = call.range();
+        if !spread.arguments.args.iter().any(Expr::is_starred_expr) {
+            return Some(spread);
+        }
+        let mut separator = synthesized_expression("' '", range)?;
+        let mut others = Vec::new();
+        for keyword in &spread.arguments.keywords {
+            match (keyword.arg.as_ref().map(ruff_python_ast::Identifier::as_str), &keyword.value) {
+                (Some("sep"), Expr::NoneLiteral(_)) => {}
+                (Some("sep"), _) => separator = keyword.value.clone(),
+                _ => others.push(keyword.clone()),
+            }
+        }
+        let mut texts = Vec::with_capacity(spread.arguments.args.len());
+        for arg in &spread.arguments.args {
+            let at = arg.range();
+            texts.push(if let Expr::Starred(starred) = arg {
+                let mut each = synthesized_expression(&format!("[*[str({PART}) for {PART} in {PART}]]"), at)?;
+                let Expr::List(outer) = &mut each else { return None };
+                let mut part = outer.elts.pop()?;
+                let Expr::Starred(inner) = &mut part else { return None };
+                let Expr::ListComp(copy) = inner.value.as_mut() else { return None };
+                copy.generators.first_mut()?.iter = starred.value.as_ref().clone();
+                part
+            } else {
+                let mut text = synthesized_expression(&format!("str({PART})"), at)?;
+                let Expr::Call(shown) = &mut text else { return None };
+                *shown.arguments.args.first_mut()? = arg.clone();
+                text
+            });
+        }
+        let mut joined = synthesized_expression(&format!("{PART}.join({PART})"), range)?;
+        let Expr::Call(join) = &mut joined else { return None };
+        let Expr::Attribute(method) = join.func.as_mut() else { return None };
+        *method.value = separator;
+        *join.arguments.args.first_mut()? = Self::list_display(texts, range);
+        spread.arguments.args = vec![joined].into();
+        spread.arguments.keywords = others.into();
+        Some(spread)
+    }
+
     /// The items of a tuple display, or of a name holding a tuple, as
     /// expressions.
     fn tuple_items(&mut self, value: &Expr, body: &Body) -> Option<Vec<Expr>> {
@@ -52,6 +121,68 @@ impl ModuleBuilder<'_> {
             }
             _ => None,
         }
+    }
+
+    /// The type of each value that `packed`, a `*args` or a `**kwargs`,
+    /// receives: `Any` where it has no annotation.
+    fn packed_annotation(&mut self, packed: &ruff_python_ast::Parameter) -> Result<TypeId, SmeltError> {
+        match packed.annotation.as_deref() {
+            Some(annotation) => self.annotation_to_hir(annotation),
+            None => Ok(self.intern_type(Type::PyValue)),
+        }
+    }
+
+    /// Declare the `*args` and the `**kwargs` of `parameters` as the last
+    /// parameters of `fn_body`. `unlisted` of the parameters before them are a
+    /// receiver that `params` does not list.
+    fn declare_packed(&mut self, parameters: &ruff_python_ast::Parameters, unlisted: usize, params: &mut Vec<Param>, fn_body: &mut Body) -> Result<FunctionVariadics, SmeltError> {
+        let mut variadics = FunctionVariadics::default();
+        if let Some(vararg) = &parameters.vararg {
+            let text = vararg.name.as_str();
+            let item_ty = self.packed_annotation(vararg)?;
+            let tuple_ty = self.any_length_tuple(item_ty);
+            let param_name = self.intern_name(text);
+            let local = fn_body.push_local(LocalDecl {
+                name: Some(param_name),
+                ty: tuple_ty,
+                mutable: false,
+                span: self.span(vararg.range),
+            });
+            fn_body.params.push(local);
+            self.scope.locals.insert(text.to_owned(), local);
+            let index = params.len();
+            params.push(Param {
+                name: param_name,
+                local,
+                ty: tuple_ty,
+                span: self.span(vararg.range),
+            });
+            variadics.vararg = Some(VarArgParam { index, after: positional_parameters(parameters).saturating_sub(unlisted), item_ty });
+        }
+        if let Some(kwarg) = &parameters.kwarg {
+            let text = kwarg.name.as_str();
+            let value_ty = self.packed_annotation(kwarg)?;
+            let string_ty = self.intern_type(Type::PyStr);
+            let dict_ty = self.intern_type(Type::Dict(string_ty, value_ty));
+            let param_name = self.intern_name(text);
+            let local = fn_body.push_local(LocalDecl {
+                name: Some(param_name),
+                ty: dict_ty,
+                mutable: false,
+                span: self.span(kwarg.range),
+            });
+            fn_body.params.push(local);
+            self.scope.locals.insert(text.to_owned(), local);
+            let index = params.len();
+            params.push(Param {
+                name: param_name,
+                local,
+                ty: dict_ty,
+                span: self.span(kwarg.range),
+            });
+            variadics.kwarg = Some(KwArgParam { index, value_ty });
+        }
+        Ok(variadics)
     }
 
     /// Lower the arguments `given` to a `*args` parameter.
@@ -79,22 +210,27 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// The list a `*args` parameter of items of type `item` receives.
-    fn packed_list(&mut self, packed: PackedArguments, item: TypeId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+    /// The tuple a `*args` parameter of items of type `item` receives.
+    fn packed_tuple(&mut self, packed: PackedArguments, item: TypeId, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let ty = self.intern_type(Type::List(item));
         match packed {
             PackedArguments::Items(items) => {
                 let held = items
                     .into_iter()
                     .map(|arg| {
-                        let given = self.at_class_bound(arg, item, body);
+                        let whole = self.tuple_at_slot(arg, item, body)?;
+                        let given = self.at_class_bound(whole, item, body);
                         self.numbers_at_slot(given, item, body)
                     })
                     .collect::<Result<Vec<_>, _>>()?;
-                Ok(body.push_expr(HirExpr { kind: ExprKind::ListLit(held), ty, span }))
+                let list = body.push_expr(HirExpr { kind: ExprKind::ListLit(held), ty, span });
+                Ok(self.tuple_of_items(list, body))
             }
-            PackedArguments::Spread(list, _) if Self::expr_ty(body, list) == ty => Ok(list),
-            PackedArguments::Spread(_, display) => self.expression_with_hint(&display, body, Some(ty)),
+            PackedArguments::Spread(list, _) if Self::expr_ty(body, list) == ty => Ok(self.tuple_of_items(list, body)),
+            PackedArguments::Spread(_, display) => {
+                let list = self.expression_with_hint(&display, body, Some(ty))?;
+                Ok(self.tuple_of_items(list, body))
+            }
         }
     }
 
@@ -128,6 +264,10 @@ impl ModuleBuilder<'_> {
             if !plain.is_empty() {
                 parts.push(Self::list_display(std::mem::take(&mut plain), list.range));
             }
+            if self.is_list_at(&starred.value, type_hint, body) {
+                parts.push(Self::whole_slice(&starred.value));
+                continue;
+            }
             let Some(Expr::ListComp(mut copy)) = synthesized_expression(&format!("[{PART} for {PART} in {PART}]"), starred.range) else {
                 continue;
             };
@@ -150,6 +290,25 @@ impl ModuleBuilder<'_> {
         });
         let whole = joined.unwrap_or_else(|| Self::list_display(Vec::new(), list.range));
         self.expression_with_hint(&whole, body, type_hint)
+    }
+
+    /// Whether `value` is a list whose items a display at `type_hint` can hold
+    /// as they are.
+    fn is_list_at(&mut self, value: &Expr, type_hint: Option<TypeId>, body: &Body) -> bool {
+        self.static_receiver_type(value, body).is_some_and(|held| type_hint.is_none_or(|hint| hint == held) && matches!(self.ctx.krate.types.get(held), Some(Type::List(_))))
+    }
+
+    /// `value[:]`, the copy of a list.
+    fn whole_slice(value: &Expr) -> Expr {
+        let node_index = ruff_python_ast::AtomicNodeIndex::default;
+        let slice = Expr::Slice(ruff_python_ast::ExprSlice { node_index: node_index(), range: value.range(), lower: None, upper: None, step: None });
+        Expr::Subscript(ruff_python_ast::ExprSubscript {
+            node_index: node_index(),
+            range: value.range(),
+            value: Box::new(value.clone()),
+            slice: Box::new(slice),
+            ctx: ruff_python_ast::ExprContext::Load,
+        })
     }
 
     /// The display `[elts]` at `range`.

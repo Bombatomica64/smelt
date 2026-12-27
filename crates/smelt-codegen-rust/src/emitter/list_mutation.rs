@@ -532,6 +532,8 @@ impl FunctionEmitter<'_> {
         }
         if let Some(Type::Dict(key_ty, _)) = self.mir.types.get(collection_ty)
             && self.dict_uses_smelt_record(*key_ty)
+            // An entry of another type has no typed value to hand back.
+            && !self.context.demand().has(Need::PyWide)
         {
             return Ok(RustExpr::atom(format!(
                 "{{ let smelt_keys: Vec<_> = {collection_text}.keys().collect(); for smelt_key in smelt_keys {{ {collection_text}.remove(&smelt_key); }} () }}",

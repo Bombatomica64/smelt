@@ -131,6 +131,28 @@ impl FunctionEmitter<'_> {
             && crate::class_getter_slots::instance_getter(self.mir, *class, field).is_some()
     }
 
+    /// The values that cross when the getter of an instance of `source`, and
+    /// its setter if it has one, answer the property `field` of a record; `None`
+    /// when the instance has no getter for it.
+    pub(super) fn getter_slot_moves(
+        &self,
+        source: TypeId,
+        field: &MirField,
+    ) -> Option<Vec<(TypeId, TypeId)>> {
+        let Some(Type::Class { name: class, .. }) = self.mir.types.get(source) else {
+            return None;
+        };
+        let descriptor = crate::class_getter_slots::instance_getter(self.mir, *class, field.name)?;
+        let getter = self.function_by_id(descriptor.getter?)?;
+        let answered = self.source_method_substituted_ty(source, getter, getter.return_ty);
+        let written = descriptor.setter.and(descriptor.write_ty);
+        Some(
+            std::iter::once((answered, field.ty))
+                .chain(written.map(|taken| (field.ty, taken)))
+                .collect(),
+        )
+    }
+
     /// The accessor of the field `target_field` of an interface record built from the class instance `smelt_struct_value` of type `source`: a
     /// getter closure over the instance that runs its `get` accessor on every
     /// read, the answer converted to the field's declared type, and a setter
@@ -216,8 +238,8 @@ impl FunctionEmitter<'_> {
         let mut arms = String::new();
         for (subclass, declaring) in others {
             arms.push_str(&format!(
-                "{:?} => {:?}, ",
-                self.symbol_source_name(subclass)?,
+                "{} => {:?}, ",
+                crate::class_identity::identity_literal(self.mir, subclass),
                 self.symbol_source_name(declaring)?
             ));
         }

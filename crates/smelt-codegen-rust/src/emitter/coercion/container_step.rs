@@ -675,7 +675,7 @@ impl FunctionEmitter<'_> {
 }
 
 /// `parts` as a tuple.
-fn tuple_of(parts: &[RustExpr]) -> RustExpr {
+pub(in crate::emitter) fn tuple_of(parts: &[RustExpr]) -> RustExpr {
     let items = parts.join(", ");
     RustExpr::atom(if parts.len() == 1 {
         format!("({items},)")

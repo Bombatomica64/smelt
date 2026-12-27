@@ -52,9 +52,9 @@ pub(in crate::emitter) enum Cast {
     ParsedPrefix,
     /// The value erased, for a cast to a type that takes any.
     Erased,
-    /// The default of the type asked for: the frontends give no such cast a
-    /// value of this type.
-    Default,
+    /// No rule reads a value of this type as the one asked for: a `TypeError`
+    /// that names both, where the cast is.
+    Unconvertible,
 }
 
 /// How a value becomes an `f64`.
@@ -172,7 +172,56 @@ impl PythonText {
     }
 }
 
+impl NumberOf {
+    /// Whether the value is read at its own type, not from an erased copy of it.
+    fn is_typed(&self) -> bool {
+        match self {
+            Self::Itself
+            | Self::Integer
+            | Self::FixedInteger
+            | Self::Flag
+            | Self::BigInteger
+            | Self::Text
+            | Self::ParsedText
+            | Self::Time
+            | Self::Absent(_) => true,
+            Self::ObjectText | Self::Tag { .. } | Self::Asked => false,
+            Self::Optional(_, _, present) => present.is_typed(),
+            Self::Arms { arms, .. } => arms.iter().all(|(_, arm)| arm.is_typed()),
+        }
+    }
+}
+
 impl FunctionEmitter<'_> {
+    /// Whether the cast `op` of `operand` to `dest_ty` reads the value at its own
+    /// type, not from an erased copy of it.
+    ///
+    /// # Errors
+    /// When a type is not in the program.
+    pub(in crate::emitter) fn cast_is_typed(
+        &self,
+        op: PrimitiveCastOp,
+        operand: &Operand,
+        dest_ty: TypeId,
+    ) -> Result<bool, EmitError> {
+        Ok(match self.cast(op, operand, dest_ty)? {
+            Cast::Truth => self.truth(self.operand_ty(operand)?)?.is_typed(),
+            Cast::Number(rule) => rule.is_typed(),
+            Cast::Integer(_) | Cast::Text(TextOf::Date) => true,
+            Cast::Itself
+            | Cast::Primitive { .. }
+            | Cast::PythonInteger(_)
+            | Cast::LowBits(_)
+            | Cast::OptionalLowBits
+            | Cast::OptionalFloat
+            | Cast::Text(TextOf::Any | TextOf::Symbol | TextOf::Python { .. })
+            | Cast::Codes { .. }
+            | Cast::ParsedPrefix
+            | Cast::Erased
+            | Cast::Unconvertible => false,
+        })
+    }
+
     /// How the cast `op` of `operand` to `dest_ty` is made.
     ///
     /// # Errors
@@ -237,7 +286,7 @@ impl FunctionEmitter<'_> {
             if matches!(dest, Type::Unknown | Type::Union(_) | Type::Never) {
                 Cast::Erased
             } else {
-                Cast::Default
+                Cast::Unconvertible
             },
         ))
     }
@@ -297,7 +346,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether `ty` is a `Date` here, or a type parameter that is one.
-    pub(super) fn is_date(&self, ty: TypeId) -> bool {
+    pub(in crate::emitter) fn is_date(&self, ty: TypeId) -> bool {
         self.date_handle_expr(&RustExpr::path("smelt_date"), ty)
             .is_some()
     }
@@ -486,7 +535,17 @@ impl FunctionEmitter<'_> {
                 self.operand_expr(operand)?.tight()
             )),
             Cast::Erased => self.erase(operand)?,
-            Cast::Default => self.default_value(dest_ty)?,
+            Cast::Unconvertible => {
+                self.context.note_emitted_need(Need::PanicRaise);
+                let message = format!(
+                    "Smelt cast: expected {}, got {}",
+                    self.js_type_name(dest_ty),
+                    self.js_type_name(self.operand_ty(operand)?)
+                );
+                RustExpr::chain(format!(
+                    "smelt_panic_raise(SmeltPanic {{ class: \"TypeError\".to_owned(), message: {message:?}.to_owned() }})"
+                ))
+            }
         })
     }
 

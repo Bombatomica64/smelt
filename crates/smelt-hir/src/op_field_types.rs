@@ -105,6 +105,7 @@ holds_no_types!(
     Vec<crate::PyInstanceTarget>,
     crate::StaticMember,
     crate::HeadersOp,
+    crate::PyCallStep,
     crate::PyCollectionCtor,
     crate::PyCollectionMethod,
     crate::HostModuleOp,

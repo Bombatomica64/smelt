@@ -30,6 +30,20 @@
 // specialization) stays eager, because its body reads aliases that only exist
 // while it is declared.
 
+// A body can also name a class of a module that is lowered later: two modules
+// that import each other, one of them for its annotations only or inside a
+// function.
+//
+//     if TYPE_CHECKING:
+//         from owner import Owner       # `owner` imports this module
+//
+//     def attach(owner: Owner, report: Report) -> None:
+//         owner.report = report
+//
+// The bodies of such a module wait (`queue_waiting_bodies`) until every module
+// it imports has declared its classes, and are then lowered with what names mean
+// in the module that writes them (`ModuleBuilder::in_module`).
+
 /// When a function or method declared now lowers its statements.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BodyLowering {
@@ -64,7 +78,113 @@ struct DeferredBody {
     definition: String,
 }
 
+/// The bodies of one module that wait for the modules it imports.
+#[derive(Debug)]
+struct WaitingBodies {
+    /// The place of the module among the program's.
+    slot: usize,
+    /// The modules it imports that were not lowered yet, by name.
+    awaited: Vec<String>,
+    /// Its imports, wherever they are written.
+    imports: Vec<Stmt>,
+    /// The bodies.
+    bodies: Vec<DeferredBody>,
+}
+
+/// Every import statement of `module`, those inside functions included.
+fn all_imports(module: &ModModule) -> Vec<Stmt> {
+    /// Collects the import statements.
+    struct Imports(Vec<Stmt>);
+    impl<'a> ruff_python_ast::visitor::Visitor<'a> for Imports {
+        fn visit_stmt(&mut self, stmt: &'a Stmt) {
+            if matches!(stmt, Stmt::Import(_) | Stmt::ImportFrom(_)) {
+                self.0.push(stmt.clone());
+            }
+            ruff_python_ast::visitor::walk_stmt(self, stmt);
+        }
+    }
+    let mut imports = Imports(Vec::new());
+    ruff_python_ast::visitor::Visitor::visit_body(&mut imports, &module.body);
+    imports.0
+}
+
 impl ModuleBuilder<'_> {
+    /// The modules of the program that `imports` name and that are not lowered
+    /// yet.
+    fn unlowered_modules(&self, imports: &[Stmt]) -> Vec<String> {
+        let named = imports.iter().flat_map(|stmt| match stmt {
+            Stmt::Import(import) => import.names.iter().map(|alias| alias.name.to_string()).collect::<Vec<_>>(),
+            Stmt::ImportFrom(import) => {
+                let source = self.resolve_import_from_module(import.module.as_ref().map_or("", |name| name.as_str()), import.level);
+                let members = import.names.iter().map(|alias| format!("{source}.{}", alias.name)).collect::<Vec<_>>();
+                members.into_iter().chain([source]).collect()
+            }
+            _ => Vec::new(),
+        });
+        let own = self.program_module_name();
+        let mut modules = named.filter(|name| own.as_ref() != Some(name) && self.program_classes.is_unlowered(name)).collect::<Vec<_>>();
+        modules.sort_unstable();
+        modules.dedup();
+        modules
+    }
+
+    /// Let the queued bodies of this module, `module` as it is written, wait for
+    /// the modules it imports that are not lowered yet. A function that is
+    /// lowered for its calls does not: a call asks what it is.
+    fn queue_waiting_bodies(&mut self, module: &ModModule) {
+        let imports = all_imports(module);
+        let awaited = self.unlowered_modules(&imports);
+        if awaited.is_empty() {
+            return;
+        }
+        let queued = std::mem::take(&mut self.deferred_bodies);
+        let (open, bodies) = queued.into_iter().partition(|job| self.may_be_copied(&self.instance_key(&job.definition, job.func.name.as_str())));
+        self.deferred_bodies = open;
+        self.program_classes.waiting.borrow_mut().push(WaitingBodies { slot: self.module_slot, awaited, imports, bodies });
+    }
+
+    /// Lower the bodies of earlier modules that waited for this one last.
+    fn lower_waiting_bodies(&mut self) {
+        let program = std::rc::Rc::clone(&self.program_classes);
+        let own = self.program_module_name();
+        let ready = {
+            let mut waiting = program.waiting.borrow_mut();
+            let is_awaited = |name: &String| own.as_ref() != Some(name) && program.is_unlowered(name);
+            waiting.extract_if(.., |module| !module.awaited.iter().any(is_awaited)).collect::<Vec<_>>()
+        };
+        for module in ready {
+            let failed = std::mem::take(&mut self.failed_definitions);
+            self.in_module(module.slot, |this| {
+                this.alias_imported_classes(&module.imports.iter().collect::<Vec<_>>());
+                for job in module.bodies {
+                    this.lower_deferred_body(job);
+                }
+            });
+            self.failed_definitions = failed;
+            program.waiting_errors.borrow_mut().append(&mut self.body_errors);
+        }
+    }
+
+    /// Give the names that `imports` bind the classes they stand for, of the
+    /// modules lowered so far.
+    fn alias_imported_classes(&mut self, imports: &[&Stmt]) {
+        for stmt in imports {
+            let Stmt::ImportFrom(import) = stmt else {
+                continue;
+            };
+            let source = self.resolve_import_from_module(import.module.as_ref().map_or("", |name| name.as_str()), import.level);
+            for alias in &import.names {
+                let imported = alias.name.as_str();
+                let member = self.ctx.module_namespaces.get(&source).and_then(|members| members.get(imported)).copied();
+                if let Some(item) = member
+                    && matches!(self.item_ref(item), Item::Class(_))
+                {
+                    self.items.insert(alias.asname.as_ref().map_or(imported, |name| name.as_str()).to_owned(), item);
+                }
+            }
+        }
+    }
+
     /// Lower the statements of `func` into `fn_body`, the shared tail of an
     /// eager and a deferred function body.
     fn lower_function_statements(

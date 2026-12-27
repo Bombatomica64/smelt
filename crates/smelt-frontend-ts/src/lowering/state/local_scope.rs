@@ -157,9 +157,15 @@ impl LocalBindings {
     }
 }
 
-/// `Date`-identity local facts saved while a nested body is lowered.
+/// Facts about what a local holds, saved while a nested body is lowered.
 #[derive(Debug, Default)]
-pub(in crate::lowering) struct DateValueLocals(HashSet<LocalId>);
+pub(in crate::lowering) struct HeldValueFacts {
+    /// The locals that hold a value with JavaScript `Date` identity.
+    dates: HashSet<LocalId>,
+    /// The locals that hold a tuple with every element supplied
+    /// ([`LocalScope::mark_supplied_tuple`]).
+    supplied_tuples: HashSet<LocalId>,
+}
 
 /// The locals declared with an explicit `any` annotation, saved while a nested
 /// body is lowered.
@@ -185,7 +191,7 @@ impl ScopeGroups {
     /// The name-to-local bindings.
     pub(in crate::lowering) const BINDINGS: Self = Self(1);
     /// The `Date`-identity local facts.
-    pub(in crate::lowering) const DATE_VALUES: Self = Self(1 << 1);
+    pub(in crate::lowering) const HELD_FACTS: Self = Self(1 << 1);
     /// The collected callable-local property writes.
     pub(in crate::lowering) const CALLABLE_PROPS: Self = Self(1 << 2);
     /// The erased-local facts: explicit `any` and assertion views.
@@ -225,7 +231,7 @@ pub(in crate::lowering) struct BodyScopeFrame {
     /// The enclosing bindings, when they were taken.
     bindings: Option<LocalBindings>,
     /// The enclosing `Date`-identity facts, when they were taken.
-    date_values: Option<DateValueLocals>,
+    held_facts: Option<HeldValueFacts>,
     /// The enclosing callable-local writes, when they were taken.
     callable_props: Option<CallableLocalPropWrites>,
     /// The enclosing explicit-`any` facts, when they were taken.
@@ -252,7 +258,7 @@ pub(in crate::lowering) struct LocalScope {
     /// Local variable bindings in the current scope.
     bindings: LocalBindings,
     /// Local values statically known to retain JavaScript `Date` identity.
-    date_values: DateValueLocals,
+    held_facts: HeldValueFacts,
     /// Locals declared with an explicit `any` annotation. Their storage type is
     /// the erased `Unknown` boundary by source spelling, so a later concrete
     /// assignment must not flow-narrow them to that value's type; the source
@@ -276,9 +282,9 @@ impl LocalScope {
             bindings: groups
                 .has(ScopeGroups::BINDINGS)
                 .then(|| self.take_bindings()),
-            date_values: groups
-                .has(ScopeGroups::DATE_VALUES)
-                .then(|| self.take_date_values()),
+            held_facts: groups
+                .has(ScopeGroups::HELD_FACTS)
+                .then(|| self.take_held_facts()),
             callable_props: groups
                 .has(ScopeGroups::CALLABLE_PROPS)
                 .then(|| self.take_callable_prop_writes()),
@@ -296,8 +302,8 @@ impl LocalScope {
         if let Some(saved) = frame.bindings {
             self.restore_bindings(saved);
         }
-        if let Some(saved) = frame.date_values {
-            self.restore_date_values(saved);
+        if let Some(saved) = frame.held_facts {
+            self.restore_held_facts(saved);
         }
         if let Some(saved) = frame.callable_props {
             self.restore_callable_prop_writes(saved);
@@ -401,22 +407,33 @@ impl LocalScope {
 
     /// Record that a local holds a value with JavaScript `Date` identity.
     pub(in crate::lowering) fn mark_date_value(&mut self, local: LocalId) {
-        self.date_values.0.insert(local);
+        self.held_facts.dates.insert(local);
     }
 
     /// Return whether a local is known to hold a `Date` value.
     pub(in crate::lowering) fn is_date_value(&self, local: LocalId) -> bool {
-        self.date_values.0.contains(&local)
+        self.held_facts.dates.contains(&local)
     }
 
-    /// Take the `Date`-identity facts, leaving an empty set for a nested body.
-    pub(in crate::lowering) fn take_date_values(&mut self) -> DateValueLocals {
-        std::mem::take(&mut self.date_values)
+    /// Record that a local holds a tuple with every element supplied: an
+    /// `undefined` in it is one the caller wrote, and counts.
+    pub(in crate::lowering) fn mark_supplied_tuple(&mut self, local: LocalId) {
+        self.held_facts.supplied_tuples.insert(local);
     }
 
-    /// Restore facts captured by [`Self::take_date_values`].
-    pub(in crate::lowering) fn restore_date_values(&mut self, saved: DateValueLocals) {
-        self.date_values = saved;
+    /// Whether a local holds a tuple with every element supplied.
+    pub(in crate::lowering) fn is_supplied_tuple(&self, local: LocalId) -> bool {
+        self.held_facts.supplied_tuples.contains(&local)
+    }
+
+    /// Take the facts about held values, leaving an empty set for a nested body.
+    pub(in crate::lowering) fn take_held_facts(&mut self) -> HeldValueFacts {
+        std::mem::take(&mut self.held_facts)
+    }
+
+    /// Restore facts captured by [`Self::take_held_facts`].
+    pub(in crate::lowering) fn restore_held_facts(&mut self, saved: HeldValueFacts) {
+        self.held_facts = saved;
     }
 
     /// Record that a local was declared with an explicit `any` annotation.

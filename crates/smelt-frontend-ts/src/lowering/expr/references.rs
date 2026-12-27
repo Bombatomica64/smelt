@@ -1,6 +1,7 @@
 //! Identifier, constant-expression, and source-location lowering helpers.
 
 use crate::context::{IdentitySlotKey, MutableGlobalRef};
+use crate::lowering::arguments_forwarding::ARGUMENTS_NAME;
 use crate::lowering::body_arena::BodyArena;
 use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::peel::{Wrappers, peel};
@@ -124,7 +125,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Lower a bare name nothing in the source binds to the host global it
-    /// names (`Infinity`, `NaN`, `undefined`, `arguments`, `Date`, a typed
+    /// names (`Infinity`, `NaN`, `undefined`, `Date`, a typed
     /// array constructor, `RegExp`), or `None` for any other name.
     ///
     /// Only reached for a name [`Self::resolve_value`] answered
@@ -161,9 +162,6 @@ impl ModuleBuilder<'_> {
                 ty,
                 span: self.span(start, end),
             })));
-        }
-        if name == "arguments" {
-            return self.arguments_object_expression(start, end, body).map(Some);
         }
         // `Date` and the typed-array constructors read as VALUES are the
         // interned constructor objects (`builtin_namespace_value_expression`),
@@ -236,6 +234,10 @@ impl ModuleBuilder<'_> {
             && let Some(declared) = self.pending_self_import_target(name)
         {
             return self.identifier_expression(&declared, start, end, body);
+        }
+        // The local of that name is the list the object holds.
+        if name == ARGUMENTS_NAME {
+            return self.arguments_object_expression(start, end, body);
         }
         // One resolver decides what the name is, lexical scope first: a local
         // `const Item = xs[0]` beside a module `class Item`, or a local named
@@ -743,6 +745,7 @@ impl ModuleBuilder<'_> {
         receiver: smelt_hir::ExprId,
         body: &mut Body,
     ) -> smelt_hir::ExprId {
+        let receiver = Self::arguments_elements(receiver, body);
         let Some((local, ty, span)) = body.expr_at(receiver).and_then(|expr| match expr.kind {
             ExprKind::Local(local) => Some((local, expr.ty, expr.span)),
             _ => None,
@@ -914,95 +917,52 @@ impl ModuleBuilder<'_> {
     /// Lower JavaScript `arguments` to the array-like exotic object, carrying the
     /// enclosing function's actual argument *values*.
     ///
-    /// The enclosing function's parameters are the arguments: `body.params` holds
-    /// the positional parameter locals followed by the rest parameter's local when
-    /// one is declared, and the top of the argument-arity stack is the count of
-    /// positional parameters. Reading them recovers the call's argument vector, so
-    /// `Object.keys(arguments)` enumerates the real index keys — which is what
+    /// The function that owns it binds the name to the list of its arguments
+    /// (`lowering::arguments_forwarding`), and an arrow captures that binding,
+    /// so `Object.keys(arguments)` enumerates the real index keys: what
     /// `isEqual(toArgs([1, 2, 3]), { 0: 1, 1: 2, 2: 3 })` compares.
-    ///
-    /// When the body being lowered is *not* the function that owns this
-    /// `arguments` — an arrow function nested inside it inherits the binding but
-    /// has its own parameter list — the parameter shape does not match the arity
-    /// on the stack and there is nothing local to read. Those references keep the
-    /// length-only record rather than reporting a nested closure's parameters as
-    /// the outer call's arguments. (An arrow inherits the enclosing function's
-    /// arity through `FnCtx::nested`.)
     pub(in crate::lowering) fn arguments_object_expression(
         &mut self,
         start: u32,
         end: u32,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let Some(argument_count) = self.fn_ctx.arguments_arity else {
+        let span = self.span(start, end);
+        let Some(list) = self.scope.lookup(ARGUMENTS_NAME) else {
             return Err(SmeltError::unsupported(
-                self.span(start, end),
+                span,
                 "`arguments` is only available inside function bodies",
             ));
         };
-        let span = self.span(start, end);
-        let unknown_ty = self.erase_with(ErasureReason::ByName, "arguments");
-        // `body.params` is the positional parameters, optionally followed by the
-        // rest parameter, so exactly one of these two lengths belongs to the
-        // function that owns this `arguments`.
-        if matches!(body.params.len().checked_sub(argument_count), Some(0 | 1)) {
-            let has_rest = body.params.len() > argument_count;
-            let param_locals = body.params.clone();
-            let mut fixed = Vec::with_capacity(argument_count);
-            for local in param_locals.iter().take(argument_count) {
-                let ty = Self::local_ty(body, *local);
-                fixed.push(body.push_expr(Expr {
-                    kind: ExprKind::Local(*local),
-                    ty,
-                    span,
-                }));
-            }
-            let rest = has_rest.then(|| {
-                let local = param_locals[argument_count];
-                let ty = Self::local_ty(body, local);
-                body.push_expr(Expr {
-                    kind: ExprKind::Local(local),
-                    ty,
-                    span,
-                })
-            });
-            return Ok(body.push_expr(Expr {
-                kind: ExprKind::ArgumentsObject { fixed, rest },
-                ty: unknown_ty,
-                span,
-            }));
-        }
-        let argument_count = u32::try_from(argument_count).map_err(|_error| {
-            SmeltError::unsupported(
-                self.span(start, end),
-                "`arguments.length` exceeds the supported numeric range",
-            )
-        })?;
-        let key_ty = self.ctx.krate.types.intern(Type::String);
-        let dict_ty = self.ctx.krate.types.intern(Type::Dict(key_ty, unknown_ty));
-        let key = body.push_expr(Expr {
-            kind: ExprKind::Literal(Literal::String("length".to_owned())),
-            ty: key_ty,
+        let ty = Self::local_ty(body, list);
+        let rest = body.push_expr(Expr {
+            kind: ExprKind::Local(list),
+            ty,
             span,
         });
-        let value = body.push_expr(Expr {
-            kind: ExprKind::Literal(Literal::Float(f64::from(argument_count))),
-            ty: self.ctx.krate.types.intern(Type::Float),
-            span,
-        });
-        let object = body.push_expr(Expr {
-            kind: ExprKind::DictLit(vec![(key, value)]),
-            ty: dict_ty,
-            span,
-        });
+        let unknown_ty = self.erase_with(ErasureReason::ByName, ARGUMENTS_NAME);
         Ok(body.push_expr(Expr {
-            kind: ExprKind::UnknownCast {
-                value: object,
-                target: unknown_ty,
+            kind: ExprKind::ArgumentsObject {
+                fixed: Vec::new(),
+                rest: Some(rest),
             },
             ty: unknown_ty,
             span,
         }))
+    }
+
+    /// The list the `arguments` object `value` holds, for a use that only asks
+    /// for its elements: `arguments.length`, `arguments[i]`, `f(...arguments)`.
+    pub(in crate::lowering) fn arguments_elements(
+        value: smelt_hir::ExprId,
+        body: &Body,
+    ) -> smelt_hir::ExprId {
+        match body.expr_at(value).map(|expr| &expr.kind) {
+            Some(&ExprKind::ArgumentsObject {
+                rest: Some(list), ..
+            }) => list,
+            _ => value,
+        }
     }
 
     /// Lower a bare reference to a recognized global builtin *function* (used as

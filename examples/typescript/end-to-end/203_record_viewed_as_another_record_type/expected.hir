@@ -29,10 +29,10 @@ module examples/typescript/end-to-end/203_record_viewed_as_another_record_type/i
     %0 const draft: Draft
     %1 const annotated: Annotated
   exprs
-    #0: None = global_get @6(kept_named)
-    #1: None = global_get @7(kept_spot)
-    #2: None = global_get @8(roster)
-    #3: fn() -> None = @19(main)
+    #0: None = global_get @9(kept_named)
+    #1: None = global_get @10(kept_spot)
+    #2: None = global_get @11(roster)
+    #3: fn() -> None = @22(main)
     #4: None = call #3()
     #5: String = "x"
     #6: Float = 1.0
@@ -42,7 +42,7 @@ module examples/typescript/end-to-end/203_record_viewed_as_another_record_type/i
     #10: String = "hi"
     #11: Draft = {#5: #6, #7: #8, #9: #10}
     #12: Draft = %0
-    #13: fn(Annotated) -> Bool = @20(drop_note)
+    #13: fn(Annotated) -> Bool = @23(drop_note)
     #14: Bool = call #13(#12)
     #15: Draft = %0
     #16: Optional<String> = #15.note

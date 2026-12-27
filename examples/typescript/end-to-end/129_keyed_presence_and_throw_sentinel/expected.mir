@@ -73,20 +73,23 @@ fn insert (FuncId(2)) -> None throws
     %8 temp: Bool
     %9 temp: Optional<TrieNode>
     %10 temp: Bool
-    %11 temp: List<String>
+    %11 temp: Dict<String, TrieNode>
     %12 temp: usize
-    %13 temp: usize
-    %14 temp: Bool
-    %15 temp: String
-    %16 temp: String
+    %13 temp: List<String>
+    %14 temp: usize
+    %15 temp: usize
+    %16 temp: Bool
     %17 temp: Bool
     %18 temp: String
     %19 temp: String
     %20 temp: Bool
-    %21 temp: Bool
-    %22 temp: Dict<String, TrieNode>
-    %23 temp: TrieNode
-    %24 temp: TrieNode
+    %21 temp: String
+    %22 temp: String
+    %23 temp: Bool
+    %24 temp: Bool
+    %25 temp: Dict<String, TrieNode>
+    %26 temp: TrieNode
+    %27 temp: TrieNode
   bb0:
     %2 = move %0
     %6 = 0
@@ -104,43 +107,45 @@ fn insert (FuncId(2)) -> None throws
     %6 = copy %6 + 1
     goto bb1
   bb4:
-    switch copy %2.field4 ? bb14 : bb15
+    switch copy %2.field4 ? bb15 : bb16
   bb5:
-    %11 = dict_for_in_keys copy %2.field3
-    %12 = 0
+    %13 = dict_for_in_keys copy %2.field3
+    %14 = 0
     goto bb7
   bb6:
     %2 = present move %4 else "next is undefined where a value is required"
     goto bb3
   bb7:
-    %13 = len copy %11
-    %14 = copy %12 < move %13
-    switch move %14 ? bb8 : bb10
+    %15 = len copy %13
+    %16 = copy %14 < move %15
+    switch move %16 ? bb8 : bb10
   bb8:
-    %5 = copy %11[copy %12]!inb
-    %16 = ":"
-    %17 = string_starts_with move %5, move %16
-    %19 = ":"
-    %20 = string_starts_with copy %3, move %19
-    %21 = move %17 != move %20
-    switch move %21 ? bb11 : bb12
+    %5 = copy %13[copy %14]!inb
+    goto bb11
   bb9:
-    %12 = copy %12 + 1
+    %14 = copy %14 + 1
     goto bb7
   bb10:
-    %22 = copy %2.field3
-    %23 = call fn3() -> bb13
+    %25 = copy %2.field3
+    %26 = call fn3() -> bb14
   bb11:
-    throw symbol("Symbol()@237")
+    %19 = ":"
+    %20 = string_starts_with move %5, move %19
+    %22 = ":"
+    %23 = string_starts_with copy %3, move %22
+    %24 = move %20 != move %23
+    switch move %24 ? bb12 : bb13
   bb12:
-    goto bb9
-  bb13:
-    %22[move %3] = copy %23
-    %4 = move %23
-    goto bb6
-  bb14:
     throw symbol("Symbol()@237")
+  bb13:
+    goto bb9
+  bb14:
+    %25[move %3] = copy %26
+    %4 = move %26
+    goto bb6
   bb15:
+    throw symbol("Symbol()@237")
+  bb16:
     %2.field4 = true
     return undefined
 
@@ -225,38 +230,40 @@ fn add (FuncId(6)) -> None throws
     %11 temp: Optional<Dict<String, List<String>>>
     %12 temp: Dict<String, List<String>>
     %13 temp: Dict<String, List<String>>
-    %14 temp: List<String>
-    %15 temp: usize
+    %14 temp: usize
+    %15 temp: List<String>
     %16 temp: usize
-    %17 temp: Bool
-    %18 temp: Optional<Dict<String, List<String>>>
-    %19 temp: Optional<Dict<String, List<String>>>
-    %20 temp: Dict<String, Dict<String, List<String>>>
-    %21 temp: Dict<String, List<String>>
-    %22 temp: List<String>
-    %23 temp: List<String>
+    %17 temp: usize
+    %18 temp: Bool
+    %19 temp: Bool
+    %20 temp: Optional<Dict<String, List<String>>>
+    %21 temp: Optional<Dict<String, List<String>>>
+    %22 temp: Dict<String, Dict<String, List<String>>>
+    %23 temp: Dict<String, List<String>>
     %24 temp: List<String>
-    %25 temp: Dict<String, List<String>>
-    %26 temp: None
-    %27 temp: RegExp
-    %28 temp: Bool
-    %29 temp: UnsupportedPathError
-    %30 temp: Dict<String, Dict<String, List<String>>>
-    %31 temp: Dict<String, List<String>>
-    %32 temp: Bool
-    %33 temp: Bool
-    %34 temp: None
-    %35 temp: Dict<String, Dict<String, List<String>>>
-    %36 temp: Dict<String, List<String>>
-    %37 temp: List<String>
-    %38 temp: Dict<String, Dict<String, List<String>>>
-    %39 temp: Dict<String, List<String>>
-    %40 temp: List<String>
-    %41 temp: Float
+    %25 temp: List<String>
+    %26 temp: List<String>
+    %27 temp: Dict<String, List<String>>
+    %28 temp: None
+    %29 temp: RegExp
+    %30 temp: Bool
+    %31 temp: UnsupportedPathError
+    %32 temp: Dict<String, Dict<String, List<String>>>
+    %33 temp: Dict<String, List<String>>
+    %34 temp: Bool
+    %35 temp: Bool
+    %36 temp: None
+    %37 temp: Dict<String, Dict<String, List<String>>>
+    %38 temp: Dict<String, List<String>>
+    %39 temp: List<String>
+    %40 temp: Dict<String, Dict<String, List<String>>>
+    %41 temp: Dict<String, List<String>>
     %42 temp: List<String>
-    %43 temp: String
-    %44 temp: String
-    %45 temp: Float
+    %43 temp: Float
+    %44 temp: List<String>
+    %45 temp: String
+    %46 temp: String
+    %47 temp: Float
   bb0:
     %5 = dict_contains_key copy %0.field9, copy %1, own
     %6 = !move %5
@@ -265,9 +272,9 @@ fn add (FuncId(6)) -> None throws
     %7 = copy %0.field8
     %8 = call fn3() -> bb3
   bb2:
-    %27 = global_get #0
-    %28 = regex_search move %27, copy %2
-    switch move %28 ? bb9 : bb10
+    %29 = global_get #0
+    %30 = regex_search move %29, copy %2
+    switch move %30 ? bb10 : bb11
   bb3:
     %7[copy %1] = move %8
     %9 = copy %0.field9
@@ -276,58 +283,60 @@ fn add (FuncId(6)) -> None throws
     %11 = copy %0.field9?.["ALL"]
     %12 = {}
     %13 = move %11 ?? move %12
-    %14 = dict_for_in_keys move %13
-    %15 = 0
+    %15 = dict_for_in_keys move %13
+    %16 = 0
     goto bb4
   bb4:
-    %16 = len copy %14
-    %17 = copy %15 < move %16
-    switch move %17 ? bb5 : bb7
+    %17 = len copy %15
+    %18 = copy %16 < move %17
+    switch move %18 ? bb5 : bb7
   bb5:
-    %4 = copy %14[copy %15]!inb
-    %19 = copy %0.field9?.[copy %1]
-    %20 = copy %0.field9
-    %21 = present copy %20["ALL"] else "Cannot read properties of undefined"
-    %22 = present copy %21[copy %4] else "undefined is not iterable"
-    %23 = []
-    %24 = list_concat move %22, move %23
-    %25 = present move %19 else "Cannot set properties of undefined"
-    %25[copy %4] = move %24
-    %26 = call fn4(copy %0, copy %1, move %4) -> bb8
+    %4 = copy %15[copy %16]!inb
+    goto bb8
   bb6:
-    %15 = copy %15 + 1
+    %16 = copy %16 + 1
     goto bb4
   bb7:
     goto bb2
   bb8:
-    goto bb6
+    %21 = copy %0.field9?.[copy %1]
+    %22 = copy %0.field9
+    %23 = present copy %22["ALL"] else "Cannot read properties of undefined"
+    %24 = present copy %23[copy %4] else "undefined is not iterable"
+    %25 = []
+    %26 = list_concat move %24, move %25
+    %27 = present move %21 else "Cannot set properties of undefined"
+    %27[copy %4] = move %26
+    %28 = call fn4(copy %0, copy %1, move %4) -> bb9
   bb9:
-    %29 = call fn1(move %2) -> bb11
+    goto bb6
   bb10:
-    %30 = copy %0.field9
-    %31 = present copy %30[copy %1] else "Cannot read properties of undefined"
-    %32 = dict_contains_key move %31, copy %2, own
-    %33 = !move %32
-    switch move %33 ? bb12 : bb13
+    %31 = call fn1(move %2) -> bb12
   bb11:
-    throw move %29
+    %32 = copy %0.field9
+    %33 = present copy %32[copy %1] else "Cannot read properties of undefined"
+    %34 = dict_contains_key move %33, copy %2, own
+    %35 = !move %34
+    switch move %35 ? bb13 : bb14
   bb12:
-    %34 = call fn4(copy %0, copy %1, copy %2) -> bb14
+    throw move %31
   bb13:
-    %38 = copy %0.field9
-    %39 = present copy %38[copy %1] else "Cannot read properties of undefined"
-    %41 = dict_entry_push copy %39[copy %2], move %3 else "Cannot read properties of undefined (reading 'push')"
-    %42 = copy %0.field10
-    %43 = move %1 + " "
-    %44 = move %43 + move %2
-    %45 = list_push move %42, move %44
-    return undefined
+    %36 = call fn4(copy %0, copy %1, copy %2) -> bb15
   bb14:
-    %35 = copy %0.field9
-    %36 = present copy %35[copy %1] else "Cannot set properties of undefined"
-    %37 = []
-    %36[copy %2] = move %37
-    goto bb13
+    %40 = copy %0.field9
+    %41 = present copy %40[copy %1] else "Cannot read properties of undefined"
+    %43 = dict_entry_push copy %41[copy %2], move %3 else "Cannot read properties of undefined (reading 'push')"
+    %44 = copy %0.field10
+    %45 = move %1 + " "
+    %46 = move %45 + move %2
+    %47 = list_push move %44, move %46
+    return undefined
+  bb15:
+    %37 = copy %0.field9
+    %38 = present copy %37[copy %1] else "Cannot set properties of undefined"
+    %39 = []
+    %38[copy %2] = move %39
+    goto bb14
 
 fn new (FuncId(7)) -> Router
   locals

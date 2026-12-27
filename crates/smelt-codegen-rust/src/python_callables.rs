@@ -24,6 +24,10 @@ use crate::rust::RustExpr;
 use crate::structural_views::params_of;
 use crate::type_substitution::TypeSubstitution;
 
+/// How many parameters the functions the runtime serves have at most
+/// (`smelt_py_typed_function!`).
+const RUNTIME_ARITY: usize = 4;
+
 /// How a function takes its parameters, and whether a call of it may throw.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct CallingForm {
@@ -34,7 +38,8 @@ struct CallingForm {
 }
 
 /// `impl SmeltPyTyped` for the program's functions that take a parameter by
-/// reference, one for each calling form.
+/// reference, or more of them than the runtime serves, one for each calling
+/// form.
 pub(crate) fn typed_callable_impls_text(
     mir: &Mir,
     context: &EmitContext,
@@ -55,9 +60,10 @@ pub(crate) fn typed_callable_impls_text(
         let scope = TypeSubstitution::lexical(&params);
         if let Some(slot) = CallableSlot::of(mir, context, ty, &scope, &|_| true)? {
             let passings: Vec<SlotPassing> = slot.passings().collect();
-            if passings
-                .iter()
-                .any(|passing| *passing != SlotPassing::Value)
+            if passings.len() > RUNTIME_ARITY
+                || passings
+                    .iter()
+                    .any(|passing| *passing != SlotPassing::Value)
             {
                 forms.insert(CallingForm {
                     passings,
@@ -114,7 +120,7 @@ impl CallingForm {
             )
         };
         format!(
-            "impl<{generics}> SmeltPyTyped for ::std::rc::Rc<dyn Fn({types}) -> {answer}> {{\n    fn py_type_name() -> &'static str {{ \"function\" }}\n    fn into_py_value(self) -> SmeltPyValue {{\n        let smelt_function = self.clone();\n        smelt_py_callable(self, {count}, move |smelt_items| {{ let mut smelt_items = smelt_items.iter(); {read}Ok(SmeltPyTyped::into_py_value(smelt_function({given}){called})) }})\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{\n        let SmeltPyValue::Callable(smelt_function) = value else {{ return None; }};\n        Some(smelt_function.typed.downcast_ref::<Self>().cloned().unwrap_or_else(|| {{ let smelt_call = smelt_function.call.clone(); ::std::rc::Rc::new(move |{declared}| -> {answer} {{ smelt_call(vec![{erased}]).and_then(|smelt_result| smelt_py_value_read(&smelt_result)){answered} }}) }}))\n    }}\n}}\n",
+            "impl<{generics}> SmeltPyTyped for ::std::rc::Rc<dyn Fn({types}) -> {answer}> {{\n    fn py_type_name() -> &'static str {{ \"function\" }}\n    fn into_py_value(self) -> SmeltPyValue {{\n        let smelt_function = self.clone();\n        smelt_py_callable(self, {count}, move |smelt_items| {{ let mut smelt_items = smelt_items.iter(); {read}Ok(SmeltPyTyped::into_py_value(smelt_function({given}){called})) }})\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{\n        let SmeltPyValue::Callable(smelt_function) = value else {{ return None; }};\n        Some(smelt_function.typed.downcast_ref::<Self>().cloned().unwrap_or_else(|| {{ let smelt_call = smelt_function.call.clone(); let smelt_read: Self = ::std::rc::Rc::new(move |{declared}| -> {answer} {{ smelt_call(vec![{erased}]).and_then(|smelt_result| smelt_py_value_read(&smelt_result)){answered} }}); smelt_py_read_callable(smelt_function, &smelt_read); smelt_read }}))\n    }}\n}}\n",
             generics = generics.join(", "),
             types = types.join(", "),
             given = given.join(", "),
