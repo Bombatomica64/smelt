@@ -144,9 +144,9 @@ impl FunctionEmitter<'_> {
         index: &[Operand],
     ) -> Result<(RenderedCall, TypeId), EmitError> {
         let object_ty = self.operand_ty(object)?;
-        let index = index.first();
-        let key_text = match index {
-            Some(index) => self.changed_key_text(index)?,
+        let computed = index.first();
+        let key_text = match computed {
+            Some(key_value) => self.changed_key_text(key_value)?,
             None => format!("{key:?}"),
         };
         let guard = if self.mir.types.get(object_ty) == Some(&Type::Unknown) {
@@ -161,7 +161,7 @@ impl FunctionEmitter<'_> {
             format!(
                 "smelt_integrity_guard({id}, {change}, {key_text}, {holder})",
                 id = self.integrity_id_text(&held, object_ty)?.delimited(),
-                change = self.property_change_text((&held, object_ty), op, key, index)?,
+                change = self.property_change_text((&held, object_ty), op, key, computed)?,
                 holder = self.integrity_holder_text(&held, object_ty)?
             )
         };
@@ -187,15 +187,15 @@ impl FunctionEmitter<'_> {
     /// dictionary has nothing to delete or a class's setter takes the value.
     fn property_change_text(
         &self,
-        (held, ty): (&RustExpr, TypeId),
+        (object, ty): (&RustExpr, TypeId),
         op: IntegrityOp,
         key: &str,
-        index: Option<&Operand>,
+        computed: Option<&Operand>,
     ) -> Result<String, EmitError> {
         let code = op.code();
         let lacking = if op == IntegrityOp::Delete { 3_u8 } else { 1 };
-        let held = held.tight();
-        Ok(match (self.mir.types.get(ty), index) {
+        let held = object.tight();
+        Ok(match (self.mir.types.get(ty), computed) {
             (Some(Type::List(_)), Some(index)) => format!(
                 "if ({index}) as f64 >= {held}.len() as f64 {{ {lacking} }} else {{ {code} }}",
                 index = self.operand_expr(index)?.delimited()
@@ -204,7 +204,7 @@ impl FunctionEmitter<'_> {
                 if self.map_op_uses_smelt_record(ty, *key_ty)
                     && self.mir.types.get(*key_ty) == Some(&Type::String) =>
             {
-                let key = match index {
+                let key_value = match computed {
                     Some(index) => self
                         .property_key_to_string_expr(
                             &self.operand_expr(index)?,
@@ -214,7 +214,7 @@ impl FunctionEmitter<'_> {
                         .into_owned(),
                     None => format!("JsString::from({key:?})"),
                 };
-                format!("if {held}.contains_key(&{key}) {{ {code} }} else {{ {lacking} }}")
+                format!("if {held}.contains_key(&{key_value}) {{ {code} }} else {{ {lacking} }}")
             }
             (Some(Type::Class { name, .. }), None)
                 if op == IntegrityOp::Write
