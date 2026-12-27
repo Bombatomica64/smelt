@@ -622,6 +622,9 @@ impl FunctionEmitter<'_> {
         op: &Rvalue,
         dest_ty: Option<TypeId>,
     ) -> Result<FallibleOpCall, EmitError> {
+        if let Some(read) = self.dynamic_read_call(op, dest_ty)? {
+            return self.fallible_op_call(&read, None);
+        }
         let mut args = Vec::new();
         op.reads(|operand| args.push(operand.clone()));
         let (text, source_ty) = match op {
@@ -700,6 +703,31 @@ impl FunctionEmitter<'_> {
                     smelt_hir::PyValueMeasure::Abs => Type::PyValue,
                 })?,
             ),
+            Rvalue::PyValueMethod {
+                receiver,
+                method,
+                names,
+                args: method_args,
+            } => (
+                self.python_method_call(receiver, method, names, method_args)?,
+                self.type_id(Type::PyValue)?,
+            ),
+            Rvalue::PyValueContains { value, item } => (
+                RenderedCall::propagating(RustExpr::chain(format!(
+                    "smelt_py_contains(&{}, &{})",
+                    self.python_operand(value)?.tight(),
+                    self.python_operand(item)?.tight()
+                ))),
+                self.type_id(Type::Bool)?,
+            ),
+            Rvalue::PyValueUnpack { value, count } => self.python_value_unpack(value, *count)?,
+            Rvalue::PyValueIterate { value } => {
+                let call = format!("smelt_py_iterate(&{})", self.python_operand(value)?.tight());
+                (
+                    RenderedCall::propagating(RustExpr::chain(call)),
+                    dest_ty.map_or_else(|| self.type_id(Type::PyValue), Ok)?,
+                )
+            }
             Rvalue::BindingCheck { binding, unbound } => {
                 self.binding_check_call(binding, *unbound)?
             }
@@ -724,6 +752,11 @@ impl FunctionEmitter<'_> {
                 ))),
                 self.none_ty,
             ),
+            Rvalue::PythonUnpack {
+                items,
+                count,
+                counted,
+            } => self.python_unpack(items, *count, *counted)?,
             Rvalue::PythonListRead { list, index } => {
                 let list_ty = self.operand_ty(list)?;
                 let Some(Type::List(item_ty)) = self.mir.types.get(list_ty) else {
@@ -1023,7 +1056,7 @@ impl FunctionEmitter<'_> {
             text
         };
         Ok(FallibleOpCall {
-            text: answered,
+            text: self.answer_strayed_call(op, answered, source_ty)?,
             source_ty,
         })
     }

@@ -347,6 +347,14 @@ const MODULES: &[RuntimeModule] = &[
         source: include_str!("runtime/py_value_ops.rs"),
     },
     RuntimeModule {
+        name: "py_value_methods",
+        source: include_str!("runtime/py_value_methods.rs"),
+    },
+    RuntimeModule {
+        name: "py_wide",
+        source: include_str!("runtime/py_wide.rs"),
+    },
+    RuntimeModule {
         name: "py_sort",
         source: include_str!("runtime/py_sort.rs"),
     },

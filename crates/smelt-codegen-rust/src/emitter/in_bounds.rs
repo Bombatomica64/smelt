@@ -19,6 +19,7 @@
 //! receiver) keeps its own total read, so the mark is ignored there.
 
 use super::*;
+use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
 use smelt_mir::IndexBounds;
 
@@ -43,6 +44,10 @@ impl FunctionEmitter<'_> {
             Some(Type::Bool | Type::Int | Type::Float | Type::FixedInt(_))
         );
         let base_text = self.local_value(base)?;
+        // One element of a list that holds a value of another type is read alone.
+        if self.context.demand().has(Need::PyWide) && !base_text.is_plain_vec() {
+            return Ok(None);
+        }
         let element_text = list_read_expr(&base_text).postfix(format!("[{slot}]"));
         Ok(Some(if copied {
             element_text

@@ -83,7 +83,17 @@ impl<T> SmeltList<T> {
     fn id(&self) -> usize { self.id }
     //~ Borrow the backing storage for reading. The guard lives to the end of the
     //~ enclosing statement; never pair it with `borrow_mut` in one expression.
-    fn borrow(&self) -> ::std::cell::Ref<'_, Vec<T>> { /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow() }
+    fn borrow(&self) -> ::std::cell::Ref<'_, Vec<T>> { /*@if py_wide*/if !self.is_linked() { return self.values.borrow(); } /*@end*//*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow() }
+// @smelt:if py_wide
+    //~ Whether the list has another view to keep in step with: a read of one
+    //~ without looks no further.
+    #[inline]
+    fn is_linked(&self) -> bool { ::std::rc::Rc::weak_count(&self.values) != 0 }
+    //~ `len` of a list that has one, or while a buffer waits for its last list
+    //~ to go (`smelt_list_sync`): the reads of a loop leave that to it.
+    #[cold]
+    fn linked_len(&self) -> usize { if !self.is_linked() { smelt_list_sync(&self.values, false); } smelt_py_ahead(&self.values).map_or_else(|| self.borrow().len(), |wide| wide.borrow().len()) }
+// @smelt:end
     //~ Borrow the backing storage for writing, through the shared cell — so this
     //~ takes `&self`, and every other handle on the array observes the write.
     fn borrow_mut(&self) -> ::std::cell::RefMut<'_, Vec<T>> { /*@if linked_lists*/smelt_list_sync(&self.values, true);/*@end*/self.values.borrow_mut() }
@@ -92,9 +102,19 @@ impl<T> SmeltList<T> {
     //~ copying read `borrow().get(index).cloned()` keeps it borrowed.
     fn element_ref(&self, index: usize, missing: impl FnOnce() -> T) -> SmeltElementRef<'_, T> { ::std::cell::Ref::filter_map(self.borrow(), |values| values.get(index)).map_or_else(|_| SmeltElementRef::Missing(missing()), SmeltElementRef::Slot) }
     //~ Element count, taking its own short-lived borrow.
-    fn len(&self) -> usize { /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().len() }
+// @smelt:if py_wide
+    #[inline]
+    fn len(&self) -> usize { if self.is_linked() || SMELT_LIST_HELD_COUNT.with(::std::cell::Cell::get) != 0 { self.linked_len() } else { self.values.borrow().len() } }
+// @smelt:else
+//=     fn len(&self) -> usize { /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().len() }
+// @smelt:end
     //~ Whether the array holds no elements.
-    fn is_empty(&self) -> bool { /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().is_empty() }
+// @smelt:if py_wide
+    #[inline]
+    fn is_empty(&self) -> bool { self.len() == 0 }
+// @smelt:else
+//=     fn is_empty(&self) -> bool { /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().is_empty() }
+// @smelt:end
     // @smelt:if list_walks
     //~ Store the elements a JavaScript sort took out and ordered: they go back
     //~ to the first positions, and what the comparator appended stays after them.
@@ -130,14 +150,26 @@ impl<T: Clone> SmeltList<T> {
     //~ Snapshot the elements without consuming the handle.
     fn to_vec(&self) -> Vec<T> { /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().clone() }
     //~ Read one element by index, cloned out of the shared buffer (JS `arr[i]`).
-    fn get_index(&self, index: usize) -> Option<T> { /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().get(index).cloned() }
+// @smelt:if py_wide
+    #[inline]
+    fn get_index(&self, index: usize) -> Option<T> {
+        //~ Moved out of what the call answered: a result written straight to the
+        //~ caller's slot keeps the typed read's item in memory too.
+        if self.is_linked() { let item = self.linked_item(index)?; return Some(item); }
+        self.values.borrow().get(index).cloned()
+    }
+    #[cold]
+    fn linked_item(&self, index: usize) -> Option<T> { smelt_py_stray_item(&self.values, index).unwrap_or_else(|| self.borrow().get(index).cloned()) }
+// @smelt:else
+//=     fn get_index(&self, index: usize) -> Option<T> { /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().get(index).cloned() }
+// @smelt:end
     //~ Set the element at a numeric index, as JS `arr[i] = v`: overwrite, append at
     //~ the end, or extend with holes built by `fill`, which runs only in that case.
-    fn set_index(&self, index: usize, value: T, fill: impl FnMut() -> T) { /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize_with(index, fill); } values.push(value); } /*@if linked_lists*/drop(values); smelt_list_mirror(&self.values, index);/*@end*/}
+    fn set_index(&self, index: usize, value: T, fill: impl FnMut() -> T) { /*@if py_wide*/let Some(value) = smelt_py_stray_put(&self.values, index, value) else { return }; /*@end*//*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/let mut values = self.values.borrow_mut(); if index < values.len() { values[index] = value; } else { if index > values.len() { values.resize_with(index, fill); } values.push(value); } /*@if linked_lists*/drop(values); smelt_list_mirror(&self.values, index);/*@end*/}
     // @smelt:if linked_lists
     //~ Append one element (JS `arr.push(v)`), keeping a linked
     //~ view in step by that one element (`smelt_list_sync`).
-    fn push_item(&self, value: T) { smelt_list_sync(&self.values, false); self.values.borrow_mut().push(value); smelt_list_mirror(&self.values, usize::MAX); }
+    fn push_item(&self, value: T) { /*@if py_wide*/let Some(value) = smelt_py_stray_put(&self.values, usize::MAX, value) else { return }; /*@end*/smelt_list_sync(&self.values, false); self.values.borrow_mut().push(value); smelt_list_mirror(&self.values, usize::MAX); }
     // @smelt:end
     // @smelt:if list_walks
     //~ Each index below the length the walk starts with and the element there
@@ -159,7 +191,7 @@ impl<T> From<Vec<T>> for SmeltList<T> { fn from(values: Vec<T>) -> Self { Self::
 impl<T> ::std::iter::FromIterator<T> for SmeltList<T> { fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self { Self::new(iter.into_iter().collect()) } }
 impl<T: Clone> IntoIterator for SmeltList<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { self.into_vec().into_iter() } }
 impl<T: Clone> IntoIterator for &SmeltList<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().clone().into_iter() } }
-impl<T: PartialEq> PartialEq for SmeltList<T> { fn eq(&self, other: &Self) -> bool { /*@if linked_lists*/smelt_list_sync(&self.values, false); smelt_list_sync(&other.values, false);/*@end*/*self.values.borrow() == *other.values.borrow() } }
+impl<T: PartialEq> PartialEq for SmeltList<T> { fn eq(&self, other: &Self) -> bool { /*@if py_wide*/if let Some(equal) = smelt_py_stray_eq(&self.values, &other.values) { return equal; } /*@end*//*@if linked_lists*/smelt_list_sync(&self.values, false); smelt_list_sync(&other.values, false);/*@end*/*self.values.borrow() == *other.values.borrow() } }
 impl<T: PartialEq> Eq for SmeltList<T> {}
 impl<T: ::std::hash::Hash> ::std::hash::Hash for SmeltList<T> { fn hash<H: ::std::hash::Hasher>(&self, state: &mut H) { /*@if linked_lists*/smelt_list_sync(&self.values, false);/*@end*/self.values.borrow().hash(state); } }
 impl<T> Default for SmeltList<T> { fn default() -> Self { Self::new(Vec::new()) } }

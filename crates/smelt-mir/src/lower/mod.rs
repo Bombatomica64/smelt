@@ -1126,6 +1126,10 @@ fn run_finalization_passes(mir: &mut Mir, facts: &mut LoweringFacts) -> Result<(
     // uses all accept its declared type has that type, and checks nothing. It
     // appends to blocks only, so the positions `facts` recorded still hold.
     passes::wide_reads::keep_declared_types(mir, facts);
+    // Requires: every body lowered. Establishes: a variable that only shows items
+    // of a Python container that may hold one of another type is a dynamic value.
+    // It changes types and statements in place, so the positions still hold.
+    passes::shown_values::keep_strays(mir);
     // Requires: every body lowered, with the statement positions `facts`
     // recorded. Establishes: every default value of a record ends, a constructor's
     // settled fields are in its struct literal, a read of a field that may be unset

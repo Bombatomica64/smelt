@@ -220,6 +220,7 @@ mod py_memo;
 mod py_str;
 pub(crate) mod py_text_protocol;
 mod python_equality;
+mod python_methods;
 pub(crate) mod python_operators;
 mod python_ordering;
 pub(crate) mod python_value;
@@ -268,6 +269,7 @@ pub(crate) mod view_write_through;
 mod virtual_slots;
 mod vitest_mock;
 pub(crate) mod weak_receiver;
+mod wide_operation;
 mod widened_view;
 
 pub(crate) use callback_handle::is_erased_unknown_rest_function_in;

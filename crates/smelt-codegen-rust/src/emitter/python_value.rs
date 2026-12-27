@@ -596,6 +596,92 @@ impl FunctionEmitter<'_> {
         Ok(RenderedCall::propagating(RustExpr::chain(call)))
     }
 
+    /// Renders Python's `a, b = items` of a list or a generator
+    /// (`Rvalue::PythonUnpack`).
+    pub(in crate::emitter) fn python_unpack(
+        &self,
+        items: &Operand,
+        count: usize,
+        counted: bool,
+    ) -> Result<(RenderedCall, TypeId), EmitError> {
+        let held = self.operand_borrow_expr(items)?;
+        let (call, item) = match self.mir.types.get(self.operand_ty(items)?) {
+            Some(Type::List(item)) => (
+                format!(
+                    "smelt_py_unpack(&{}, {counted})",
+                    held.postfix(".borrow()").tight()
+                ),
+                *item,
+            ),
+            Some(Type::Generator { yield_ty, .. }) => (
+                format!("smelt_py_unpack_steps(&{})", held.tight()),
+                *yield_ty,
+            ),
+            _ => return Err(EmitError::new("only a list or a generator is unpacked")),
+        };
+        self.unpacked(&call, item, count)
+    }
+
+    /// Renders Python's `a, b = value` of a value of no static type
+    /// (`Rvalue::PyValueUnpack`).
+    pub(in crate::emitter) fn python_value_unpack(
+        &self,
+        value: &Operand,
+        count: usize,
+    ) -> Result<(RenderedCall, TypeId), EmitError> {
+        let call = format!(
+            "smelt_py_unpack_value(&{})",
+            self.python_operand(value)?.tight()
+        );
+        self.unpacked(&call, self.type_id(Type::PyValue)?, count)
+    }
+
+    /// The tuple of the `count` items that `call` answers as an array.
+    fn unpacked(
+        &self,
+        call: &str,
+        item: TypeId,
+        count: usize,
+    ) -> Result<(RenderedCall, TypeId), EmitError> {
+        let ty = self.type_id(Type::Tuple(vec![item; count]))?;
+        let names = (0..count)
+            .map(|index| format!("smelt_item{index}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let one = if count == 1 { "," } else { "" };
+        let array = format!("{call}.map(|[{names}]| ({names}{one}))");
+        Ok((RenderedCall::propagating(RustExpr::chain(array)), ty))
+    }
+
+    /// Renders a method call on a value of no static type
+    /// (`Rvalue::PyValueMethod`).
+    pub(in crate::emitter) fn python_method_call(
+        &self,
+        receiver: &Operand,
+        method: &str,
+        names: &[String],
+        args: &[Operand],
+    ) -> Result<RenderedCall, EmitError> {
+        let values = args
+            .iter()
+            .map(|arg| {
+                Ok(self
+                    .value_at_type(arg, self.type_id(Type::PyValue)?)?
+                    .into_string())
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?;
+        let given = names
+            .iter()
+            .map(|name| format!("{name:?}"))
+            .collect::<Vec<_>>();
+        Ok(RenderedCall::propagating(RustExpr::chain(format!(
+            "smelt_py_call_method(&{}, {method:?}, &[{}], &[{}])",
+            self.python_operand(receiver)?.tight(),
+            values.join(", "),
+            given.join(", ")
+        ))))
+    }
+
     /// A typed value stored as a Python value of no static type.
     fn into_python_value(value_text: &RustExpr) -> RustExpr {
         Self::owned_python_value(&value_text.cloned_value())
@@ -856,6 +942,12 @@ pub(crate) fn python_typed_class_impl_text(
     };
     if context.demand().has(Need::Unknown) {
         fields.push_str(", js: |value| value.clone().into_smelt_unknown()");
+    }
+    if context.demand().has(Need::PyValueMethods) {
+        fields.push_str(&format!(
+            ", methods: {}",
+            super::python_methods::dynamic_methods(mir, context, class, source_name)?
+        ));
     }
     // An instance of a class with subclasses answers with its own class.
     let class_names = if context.is_polymorphic_class(class.name) {

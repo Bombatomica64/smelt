@@ -1414,7 +1414,7 @@ impl FunctionEmitter<'_> {
         }
         // Read by borrow: every use below is an `.iter()` receiver, reading the
         // list's shared backing buffer.
-        let list_text = list_read_expr(&self.operand_borrow_expr(list)?);
+        let list_text = self.compared_items_expr(&self.operand_borrow_expr(list)?);
         let item_text = self.operand_expr(item)?;
         if let Some((needle, matches)) = own_search {
             return Ok(RustExpr::atom(format!(

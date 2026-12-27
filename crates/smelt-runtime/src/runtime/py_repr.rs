@@ -54,6 +54,9 @@ impl<T: SmeltPyRepr> SmeltPyRepr for Vec<T> { fn py_repr(&self) -> String { form
 // @smelt:if record
 impl<K: SmeltPyRepr + Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V: SmeltPyRepr + Clone> SmeltPyRepr for SmeltRecord<K, V> {
     fn py_repr(&self) -> String {
+        // @smelt:if py_wide
+        if let Some(wide) = self.wide_dict() { return wide.entries.py_repr(); }
+        // @smelt:end
         format!("{{{}}}", self.iter().map(|(key, value)| format!("{}: {}", key.py_repr(), value.py_repr())).collect::<Vec<_>>().join(", "))
     }
 }
@@ -89,11 +92,14 @@ smelt_py_repr_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e);
 smelt_py_repr_tuple!(A smelt_a, B smelt_b, C smelt_c, D smelt_d, E smelt_e, F smelt_f);
 
 // @smelt:if smelt_list
-impl<T: SmeltPyRepr> SmeltPyRepr for SmeltList<T> { fn py_repr(&self) -> String { format!("[{}]", smelt_py_repr_items(self.borrow().iter())) } }
+impl<T: SmeltPyRepr> SmeltPyRepr for SmeltList<T> { fn py_repr(&self) -> String { /*@if py_wide*/if let Some(wide) = smelt_py_ahead(&self.values) { return SmeltPyRepr::py_repr(&wide); } /*@end*/format!("[{}]", smelt_py_repr_items(self.borrow().iter())) } }
 // @smelt:end
 // @smelt:if prim_set
 impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPrimSet<T> {
     fn py_repr(&self) -> String {
+        // @smelt:if py_wide
+        if let Some(wide) = self.wide_set() { return wide.members.py_repr(); }
+        // @smelt:end
         let items = smelt_py_repr_items(self.store.borrow().entries.iter());
         if items.is_empty() { "set()".to_owned() } else { format!("{{{items}}}") }
     }
@@ -103,12 +109,18 @@ impl<T: SmeltPyRepr> SmeltPyRepr for SmeltPrimSet<T> {
 //~ A set or a dict whose items have no hash of their own: a float, a tuple.
 impl<T: SmeltPyRepr> SmeltPyRepr for SmeltJsSet<T> {
     fn py_repr(&self) -> String {
+        // @smelt:if py_wide
+        if let Some(wide) = self.wide_set() { return wide.members.py_repr(); }
+        // @smelt:end
         let items = smelt_py_repr_items(self.store.borrow().entries.iter());
         if items.is_empty() { "set()".to_owned() } else { format!("{{{items}}}") }
     }
 }
 impl<K: SmeltPyRepr, V: SmeltPyRepr> SmeltPyRepr for SmeltJsMap<K, V> {
     fn py_repr(&self) -> String {
+        // @smelt:if py_wide
+        if let Some(wide) = self.wide_dict() { return wide.entries.py_repr(); }
+        // @smelt:end
         format!("{{{}}}", self.store.borrow().entries.iter().map(|(key, value)| format!("{}: {}", key.py_repr(), value.py_repr())).collect::<Vec<_>>().join(", "))
     }
 }

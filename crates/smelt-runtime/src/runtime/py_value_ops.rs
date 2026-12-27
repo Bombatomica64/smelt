@@ -285,6 +285,12 @@ fn smelt_py_tuple_value(items: Vec<SmeltPyValue>) -> SmeltPyValue {
         shown: None,
         identity: |_| None,
         change: None,
+        // @smelt:if py_value_methods
+        methods: None,
+        // @smelt:if py_wide
+        wide: None,
+        // @smelt:end
+        // @smelt:end
     })
 }
 

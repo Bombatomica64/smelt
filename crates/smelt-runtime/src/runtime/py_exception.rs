@@ -78,7 +78,7 @@ trait SmeltPyExceptionObject: ::std::fmt::Debug {
 /// The two texts a constructor argument of an exception is ever shown as.
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
-struct SmeltPyExceptionArg {
+pub struct SmeltPyExceptionArg {
     //~ `str(arg)`.
     text: String,
     //~ `repr(arg)`.
