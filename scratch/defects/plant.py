@@ -251,9 +251,9 @@ DEFECTS = {
  # a second typed view prints through its own type
  'oc-shown': (LR, 'object.smelt_field_names().is_empty().then(|| SmeltUnknown::Object(SmeltObject::smelt_live_view_of(self.id, object)))', 'None'),
  # static methods are not among the names a class owns
- 'on-methods': (R + 'class_proto.rs', '} if owner == class.name => add(&mut own, member(method)),', '} if owner == class.name && false => add(&mut own, member(method)),'),
+ 'on-methods': (R + 'class_proto.rs', '} if owner == class.name && !reaches_inherited(function.id) => {', '} if owner == class.name && !reaches_inherited(function.id) && method.0 == u32::MAX => {'),
  # inherited statics are its own
- 'on-inherited': (R + 'class_proto.rs', 'if field.inherited.is_none() && !matches!', 'if !matches!'),
+ 'on-inherited': (R + 'class_proto.rs', '&& !reaches_inherited(function.id) => {', '&& (true || !reaches_inherited(function.id)) => {'),
  # hasOwn does not ask the list
  'on-has': ('crates/smelt-runtime/src/runtime/property_access.rs', 'SmeltUnknown::Object(map) if smelt_class_own_names(map).is_some() =>', 'SmeltUnknown::Object(map) if false && smelt_class_own_names(map).is_some() =>'),
  # the need is not seen
@@ -273,4 +273,4 @@ text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
 # untyped sides 3
-# run 11
+# run 12
