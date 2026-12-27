@@ -52,12 +52,11 @@ module examples/typescript/end-to-end/64_error_subclass_optional_message/input.t
 
 interned types
   t0 = Float
-  t1 = HTTPExceptionOptions
-  t2 = Optional<HTTPExceptionOptions>
-  t3 = String
-  t4 = Unknown
-  t5 = Dict<String, String>
-  t6 = HTTPException
-  t7 = GatewayError
-  t8 = Optional<String>
-  t9 = None
+  t1 = String
+  t2 = Optional<String>
+  t3 = HTTPExceptionOptions
+  t4 = Optional<HTTPExceptionOptions>
+  t5 = HTTPException
+  t6 = GatewayError
+  t7 = Unknown
+  t8 = None

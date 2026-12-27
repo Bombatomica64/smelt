@@ -332,11 +332,11 @@ fn main (FuncId(16)) -> None
     %41 = call @console_log(move %39, move %40) -> bb31
   bb31:
     %42 = ["a", "b"]
-    %43 = call fn10<#24 = type 0>(move %42) -> bb32
+    %43 = call fn10<#25 = type 0>(move %42) -> bb32
   bb32:
     %7 = move %43
     %44 = json_stringify copy %7
-    %45 = call @console_log(copy %7.field65, copy %7.field66, move %44) -> bb33
+    %45 = call @console_log(copy %7.field66, copy %7.field67, move %44) -> bb33
   bb33:
     %46 = call fn0<#3 = type 0>("lit") -> bb34
   bb34:
@@ -347,18 +347,18 @@ fn main (FuncId(16)) -> None
     %49 = move %48 + 1.0
     %50 = call @console_log(move %47, move %49) -> bb36
   bb36:
-    %51 = call fn11<#26 = type 0>("hi") -> bb37
+    %51 = call fn11<#27 = type 0>("hi") -> bb37
   bb37:
-    %52 = call fn12<#28 = type 1>(21.0) -> bb38
+    %52 = call fn12<#29 = type 1>(21.0) -> bb38
   bb38:
-    %53 = call fn13<#30 = type 4>(true) -> bb39
+    %53 = call fn13<#31 = type 4>(true) -> bb39
   bb39:
-    %54 = call fn14<#32 = type 31>(41n) -> bb40
+    %54 = call fn14<#33 = type 31>(41n) -> bb40
   bb40:
     %55 = call @console_log(move %51, move %52, move %53, move %54) -> bb41
   bb41:
     %56 = [1.0, 2.0]
-    %57 = call fn15<#34 = type 1, #35 = type 0>(move %56, "n") -> bb42
+    %57 = call fn15<#35 = type 1, #36 = type 0>(move %56, "n") -> bb42
   bb42:
     %58 = string_join move %57, ","
     %59 = call @console_log(move %58) -> bb43

@@ -1160,20 +1160,6 @@ struct Parsed<T> {
     _smelt_phantom: ::std::marker::PhantomData<(T)>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Options {
-    origin: JsString,
-    credentials: SmeltPresence<bool>,
-    max_age: SmeltPresence<f64>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-struct PartialOptions {
-    origin: Option<JsString>,
-    credentials: SmeltPresence<bool>,
-    max_age: SmeltPresence<f64>,
-}
-
 #[derive(Clone)]
 #[allow(dead_code)]
 struct Pair<T> {
@@ -1196,6 +1182,20 @@ impl<T: Clone + Default + 'static> ::std::fmt::Debug for Pair<T> {
     fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
         formatter.debug_struct("Pair").finish_non_exhaustive()
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Options {
+    origin: JsString,
+    credentials: SmeltPresence<bool>,
+    max_age: SmeltPresence<f64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct PartialOptions {
+    origin: Option<JsString>,
+    credentials: SmeltPresence<bool>,
+    max_age: SmeltPresence<f64>,
 }
 
 #[allow(dead_code)]

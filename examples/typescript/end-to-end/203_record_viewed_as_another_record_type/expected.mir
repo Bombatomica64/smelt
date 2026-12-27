@@ -1,11 +1,11 @@
 interface Point
+interface Named
 interface Spot
 interface Marker
+interface Titled
 interface Reading
 interface Sample
 interface Draft
-interface Named
-interface Titled
 interface Annotated
 
 fn rename (FuncId(0)) -> Named
@@ -121,15 +121,15 @@ fn calibrate (FuncId(7)) -> Sample
     %0 param sample: Sample
     %1 temp: Float
   bb0:
-    %1 = copy %0.field7 + 0.5
-    %0.field7 = move %1
+    %1 = copy %0.field9 + 0.5
+    %0.field9 = move %1
     return move %0
 
 fn relabel (FuncId(8)) -> None
   locals
     %0 param reading: Reading
   bb0:
-    %0.field8 = "K"
+    %0.field10 = "K"
     return undefined
 
 fn describe (FuncId(9)) -> String
@@ -338,7 +338,7 @@ fn main_ (FuncId(10)) -> None
   bb27:
     %79 = copy %8
     %80 = move %79 == copy %7
-    %81 = call @console_log(copy %7.field7, copy %7.field8, move %80) -> bb28
+    %81 = call @console_log(copy %7.field9, copy %7.field10, move %80) -> bb28
   bb28:
     %82 = json_stringify move %8
     %83 = call @console_log(move %82) -> bb29
@@ -361,21 +361,21 @@ fn drop_note (FuncId(11)) -> Bool
     %1 = dict_remove_key move %0, "note"
     return move %1
 
-fn smelt_global_init__kept_named__6 (FuncId(12)) -> Named
+fn smelt_global_init__kept_named__9 (FuncId(12)) -> Named
   locals
     %0 temp: Named
   bb0:
     %0 = {"label": "nobody"}
     return move %0
 
-fn smelt_global_init__kept_spot__7 (FuncId(13)) -> Spot
+fn smelt_global_init__kept_spot__10 (FuncId(13)) -> Spot
   locals
     %0 temp: Spot
   bb0:
     %0 = {"x": 0.0, "label": "nowhere"}
     return move %0
 
-fn smelt_global_init__roster__8 (FuncId(14)) -> List<Named>
+fn smelt_global_init__roster__11 (FuncId(14)) -> List<Named>
   locals
     %0 temp: List<Named>
   bb0:
@@ -407,15 +407,15 @@ fn main (FuncId(15)) -> None
     %0 = {"x": 1.0, "label": "d", "note": "hi"}
     %7 = call fn11(copy %0) -> bb2
   bb2:
-    %8 = copy %0.field11 == undefined
+    %8 = copy %0.field13 == undefined
     %9 = json_stringify copy %0
     %10 = call @console_log(move %7, move %8, move %9) -> bb3
   bb3:
     %1 = copy %0
-    %1.field11 = "again"
+    %1.field13 = "again"
     %11 = move %1 == copy %0
     %12 = json_stringify copy %0
-    %13 = call @console_log_format(copy %0.field11, move %11, move %12) -> bb4
+    %13 = call @console_log_format(copy %0.field13, move %11, move %12) -> bb4
   bb4:
     return undefined
 

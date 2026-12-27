@@ -11,7 +11,7 @@ module examples/typescript/end-to-end/171_module_const_with_async_callback/input
     #2: String = "run"
     #3: async fn(String) -> Future<String> = closure BodyId(1) captures 0 -> Future<String>
     #4: Job = {#0: #1, #2: #3}
-    #5: fn(Job) -> Job = @0(make_job)
+    #5: fn(Job) -> Job = @1(make_job)
     #6: Job = call #5(#4)
     #7: Job = %0
     #8: String = #7.label
@@ -35,11 +35,11 @@ module examples/typescript/end-to-end/171_module_const_with_async_callback/input
     suspend #18 on #17 -> state19
 
 interned types
-  t0 = Job
-  t1 = fn(Job) -> Job
-  t2 = String
-  t3 = Future<String>
-  t4 = fn(String) -> Future<String>
+  t0 = String
+  t1 = Future<String>
+  t2 = fn(String) -> Future<String>
+  t3 = Job
+  t4 = fn(Job) -> Job
   t5 = Float
   t6 = async fn(String) -> Future<String>
   t7 = fn(Job) -> Job

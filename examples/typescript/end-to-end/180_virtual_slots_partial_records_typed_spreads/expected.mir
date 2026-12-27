@@ -8,9 +8,9 @@ class YearParser fields [Public validate: fn(Float) -> Bool] constructor Some(Fu
 class StrictYear fields [] constructor Some(FuncId(23)) methods [FuncId(22)]
 class Lists fields [Public items: List<List<String>>] constructor Some(FuncId(25)) methods [FuncId(24)]
 interface Parsed
+interface Pair
 interface Options
 interface PartialOptions
-interface Pair
 
 fn make_pair (FuncId(0)) -> Pair<T>
   locals
@@ -44,8 +44,8 @@ fn merge (FuncId(2)) -> Options
   bb0:
     %1 = global_get #0
     %2 = copy %0
-    %4 = copy %2.field28 ?? copy %1.field28
-    %5 = record_spread {Symbol(28): move %4} copies [Symbol(29): copy %1, Symbol(29): copy %0, Symbol(30): copy %1, Symbol(30): copy %0] sources [copy %1, copy %0]
+    %4 = copy %2.field33 ?? copy %1.field33
+    %5 = record_spread {Symbol(33): move %4} copies [Symbol(34): copy %1, Symbol(34): copy %0, Symbol(35): copy %1, Symbol(35): copy %0] sources [copy %1, copy %0]
     return move %5
 
 fn describe (FuncId(3)) -> String
@@ -405,11 +405,11 @@ fn main (FuncId(27)) -> None throws
   bb22:
     %32 = call @console_log(move %30, move %31) -> bb23
   bb23:
-    %33 = call fn0<#34 = type 1>(1.0, 2.0) -> bb24
+    %33 = call fn0<#36 = type 1>(1.0, 2.0) -> bb24
   bb24:
-    %2 = closure_call copy %33.field33()
-    %35 = closure_call copy %2.field33()
-    %36 = call @console_log(copy %2.field39, copy %2.field40, copy %35.field39) -> bb25
+    %2 = closure_call copy %33.field31()
+    %35 = closure_call copy %2.field31()
+    %36 = call @console_log(copy %2.field29, copy %2.field30, copy %35.field29) -> bb25
   bb25:
     %37 = closure ClosureId(2) []
     %38 = call fn1(move %37) -> bb26
@@ -427,17 +427,17 @@ fn main (FuncId(27)) -> None throws
     %46 = call fn2(move %45) -> bb30
   bb30:
     %4 = move %46
-    %47 = call @console_log_format(copy %4.field28, copy %4.field29, copy %4.field30) -> bb31
+    %47 = call @console_log_format(copy %4.field33, copy %4.field34, copy %4.field35) -> bb31
   bb31:
     %48 = {"origin": "a", "maxAge": 9.0}
     %49 = call fn2(move %48) -> bb32
   bb32:
     %5 = move %49
-    %50 = call @console_log_format(copy %5.field28, copy %5.field29, copy %5.field30) -> bb33
+    %50 = call @console_log_format(copy %5.field33, copy %5.field34, copy %5.field35) -> bb33
   bb33:
     %7 = "b"
-    %8 = record_spread {Symbol(28): move %7} copies [Symbol(29): copy %3, Symbol(30): copy %3] sources [copy %3]
-    %52 = call @console_log_format(copy %8.field28, copy %8.field30, copy %8.field29) -> bb34
+    %8 = record_spread {Symbol(33): move %7} copies [Symbol(34): copy %3, Symbol(35): copy %3] sources [copy %3]
+    %52 = call @console_log_format(copy %8.field33, copy %8.field35, copy %8.field34) -> bb34
   bb34:
     return undefined
 
@@ -447,7 +447,7 @@ closure ClosureId(0) -> Pair<T>
     %1 user right: T
     %2 temp: Pair<T>
   bb0:
-    %2 = call fn0<#34 = type 30>(copy %1, copy %0) -> bb1
+    %2 = call fn0<#36 = type 32>(copy %1, copy %0) -> bb1
   bb1:
     return move %2
 
