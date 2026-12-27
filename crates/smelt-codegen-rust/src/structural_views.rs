@@ -790,7 +790,7 @@ pub(crate) fn static_side_shares(mir: &Mir, class: Symbol, target: Symbol) -> bo
     let closed = record_type_params(mir, target).is_empty();
     !properties.is_empty()
         && properties.iter().all(|(field, held)| match held {
-            SideHolds::Static(held) => seen_in_place(&mir.types, [(Some(*held), field.ty)]),
+            SideHolds::Static(stored) => seen_in_place(&mir.types, [(Some(*stored), field.ty)]),
             SideHolds::ClassValue | SideHolds::Accessor => closed,
             SideHolds::Nowhere => {
                 closed
@@ -890,8 +890,8 @@ impl ClassMember {
     }
 
     /// Whether a property of type `wanted` can hold it.
-    fn fits(self, mir: &Mir, wanted: TypeId) -> bool {
-        let wanted = smelt_hir::type_normalize::peel_optional(&mir.types, wanted).0;
+    fn fits(self, mir: &Mir, slot: TypeId) -> bool {
+        let wanted = smelt_hir::type_normalize::peel_optional(&mir.types, slot).0;
         match mir.types.get(wanted) {
             Some(Type::Unknown) => return true,
             Some(Type::Union(arms)) => return arms.iter().any(|arm| self.fits(mir, *arm)),
@@ -916,7 +916,11 @@ fn other_side_property(mir: &Mir, class: Symbol, field: &MirField) -> SideHolds 
     match ClassMember::of(mir, class, field.name) {
         Some(member) if member.fits(mir, field.ty) => match member {
             ClassMember::Accessor(_) => SideHolds::Accessor,
-            _ => SideHolds::ClassValue,
+            ClassMember::Of(_)
+            | ClassMember::Name
+            | ClassMember::Length
+            | ClassMember::Method
+            | ClassMember::Prototype => SideHolds::ClassValue,
         },
         None if !of_functions => SideHolds::Nowhere,
         _ => SideHolds::OutOfReach,
@@ -1411,7 +1415,7 @@ impl StructuralViews {
         }
         let mut computed_fields: HashMap<(Symbol, Symbol), bool> = static_sides
             .iter()
-            .flat_map(|(class, targets)| targets.iter().map(move |target| (*class, *target)))
+            .flat_map(|(class, seen)| seen.iter().map(move |target| (*class, *target)))
             .flat_map(|(class, target)| {
                 static_side_properties(mir, class, target)
                     .into_iter()

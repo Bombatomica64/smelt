@@ -400,7 +400,7 @@ impl StrayPlan {
                         SideHolds::Static(own) if assigned && own != field.ty => {
                             self.sides.insert(key, Side::Refused);
                         }
-                        _ => {}
+                        SideHolds::Static(_) | SideHolds::Nowhere | SideHolds::OutOfReach => {}
                     }
                 }
             }

@@ -23,9 +23,14 @@ interface Sized { length: number }
 class Pair { constructor(public a: number, public b: number) {} }
 const sized: Sized[] = [Pair, { length: 7 }];
 for (const one of sized) console.log(one.length, typeof one, one instanceof Function);
-class Remade { static make(): number { return 1; } static again(): Maker { return this; } }
-const again = Remade.again();
-console.log(again.make(), typeof again);
+class Remade { static make(): number { return 1; } }
+const again: Maker = Remade;
 again.make = () => 9;
-console.log(again.make(), Remade.again().make());
+const same: Maker = Remade;
+console.log(again.make(), same.make(), typeof again);
+function maybe(m?: Maker): string { return typeof m; }
+const held: Named | string = Pet;
+const list: (Named | string)[] = [Pet, "x"];
+const kept2: { it: Named | null } = { it: Pet };
+console.log(maybe(Factory), maybe(), typeof held, typeof list[0], typeof list[1], typeof kept2.it);
 export {};
