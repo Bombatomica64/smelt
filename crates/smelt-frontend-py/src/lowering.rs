@@ -1070,6 +1070,8 @@ include!("lowering/named_tuple.rs");
 include!("lowering/member.rs");
 
 include!("lowering/item_methods.rs");
+// What a program does with a value of no static type.
+include!("lowering/any_operations.rs");
 // What may be evaluated before what.
 include!("lowering/evaluation_order.rs");
 // Type inference, built-in item, and interning helpers.

@@ -76,15 +76,13 @@ impl ModuleBuilder<'_> {
                 if Self::is_starred_unpacking(target_expr) {
                     return self.starred_unpacking_assign(target_expr, &s.value, s.range, body, block);
                 }
-                if Self::is_destructuring_target(target_expr) && self.destructuring_stores(target_expr) {
-                    let written = self.expression(&s.value, body)?;
-                    let value = self.named_tuple_as_tuple(written, body)?.unwrap_or(written);
-                    return self.destructuring_assign(target_expr, value, body, block);
-                }
                 if Self::is_destructuring_target(target_expr) {
                     let written = self.expression(&s.value, body)?;
                     let value = self.named_tuple_as_tuple(written, body)?.unwrap_or(written);
                     let value_ty = Self::expr_ty(body, value);
+                    if self.destructuring_stores(target_expr) || !self.unpacks_by_pattern(target_expr, value_ty) {
+                        return self.destructuring_assign(target_expr, value, body, block);
+                    }
                     let pat =
                         self.binding_pattern_from_target(target_expr, body, Some(value_ty))?;
                     body.push_stmt_to_block(

@@ -169,6 +169,9 @@ impl ModuleBuilder<'_> {
         };
         let iterable = self.drained_iterable(&call.arguments.args[0], body)?;
         let items = self.order_free_iterable_as_list(iterable, self.span(call.arguments.args[0].range()), body);
+        if let Some(total) = self.dynamic_sum(items, start_ast, body)? {
+            return Ok(Some(total));
+        }
         let mut list = self.numbers_of_members(items, call.arguments.args[0].range(), body)?;
         if let Some(start_expr) = start_ast {
             let list_ty = Self::expr_ty(body, list);
@@ -239,7 +242,8 @@ impl ModuleBuilder<'_> {
                 .with_block_scope(|this| this.short_circuit_fold(op, generator, clause, body))
                 .map(Some);
         }
-        let iterable = self.expression(&call.arguments.args[0], body)?;
+        let folded = self.expression(&call.arguments.args[0], body)?;
+        let iterable = self.stepped(folded, body);
         // A generator object is resumed until a value decides; draining it
         // first would run the rest (`lowering/lazy_iteration.rs`).
         if matches!(self.ctx.krate.types.get(Self::expr_ty(body, iterable)), Some(Type::Generator { is_async: false, .. })) {
@@ -294,7 +298,7 @@ impl ModuleBuilder<'_> {
                 "a generator expression can only iterate over a list, set, dict, or string",
             ));
         };
-        let pat = self.binding_pattern_from_target(&clause.target, body, Some(item_ty))?;
+        let (pat, taken) = self.taken_target(&clause.target, item_ty, body)?;
         let outer = body.push_block(span);
         let seed = op == BoolFoldOp::All;
         let result = body.push_local(self.synthetic_local("__smelt_fold", bool_ty, true, span));
@@ -302,6 +306,9 @@ impl ModuleBuilder<'_> {
         let seed_expr = body.push_expr(HirExpr { kind: ExprKind::Literal(smelt_hir::Literal::Bool(seed)), ty: bool_ty, span });
         body.push_stmt_to_block(outer, smelt_hir::Stmt::Let { pat: result_pat, ty: bool_ty, value: Some(seed_expr) });
         let loop_block = body.push_block(span);
+        if let Some((parts, items)) = taken {
+            body.push_stmt_to_block(loop_block, HirStmt::Let { pat: parts, ty: Self::expr_ty(body, items), value: Some(items) });
+        }
         let mut current = loop_block;
         for condition in &clause.ifs {
             let test = self.python_condition(condition, body)?;
@@ -513,7 +520,8 @@ impl ModuleBuilder<'_> {
                 ));
             }
         };
-        let raw_iter = self.expression(&call.arguments.args[0], body)?;
+        let counted = self.expression(&call.arguments.args[0], body)?;
+        let raw_iter = self.stepped(counted, body);
         if matches!(self.ctx.krate.types.get(Self::expr_ty(body, raw_iter)), Some(Type::Generator { is_async: false, .. })) {
             // A lazy generator of the pairs (`lowering/lazy_iteration.rs`).
             let span = self.span(call.range());
@@ -571,8 +579,8 @@ impl ModuleBuilder<'_> {
         if call.arguments.args.len() != 2 {
             return self.zip_n_call_expression(call, body).map(Some);
         }
-        let raw_left = self.expression(&call.arguments.args[0], body)?;
-        let raw_right = self.expression(&call.arguments.args[1], body)?;
+        let (one, other) = (self.expression(&call.arguments.args[0], body)?, self.expression(&call.arguments.args[1], body)?);
+        let (raw_left, raw_right) = (self.stepped(one, body), self.stepped(other, body));
         let is_generator = |this: &Self, value: smelt_hir::ExprId| {
             matches!(this.ctx.krate.types.get(Self::expr_ty(body, value)), Some(Type::Generator { is_async: false, .. }))
         };

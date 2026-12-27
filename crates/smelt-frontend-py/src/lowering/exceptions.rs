@@ -699,14 +699,6 @@ impl ModuleBuilder<'_> {
                 body,
             );
         }
-        // `repr(n)` of an `int` is `str(n)`, its decimal digits.
-        if matches!(self.ctx.krate.types.get(value_ty), Some(Type::PyInt)) {
-            return Ok(body.push_expr(HirExpr {
-                kind: ExprKind::PrimitiveCast { op: PrimitiveCastOp::ToString, operand: value },
-                ty: str_ty,
-                span,
-            }));
-        }
         if !repr && matches!(self.ctx.krate.types.get(value_ty), Some(Type::Bool | Type::PyInt | Type::Float)) {
             return Ok(body.push_expr(HirExpr {
                 kind: ExprKind::PrimitiveCast { op: PrimitiveCastOp::ToString, operand: value },

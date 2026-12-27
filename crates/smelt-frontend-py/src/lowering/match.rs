@@ -30,6 +30,10 @@ impl ModuleBuilder<'_> {
                 })
             }
             Some(Type::Class { .. }) => self.py_collection_iteration_list(iter, iter_span, body).unwrap_or(iter),
+            Some(Type::PyValue) => {
+                let steps = self.stepped(iter, body);
+                self.generator_as_list(steps, body).unwrap_or(iter)
+            }
             _ => iter,
         }
     }

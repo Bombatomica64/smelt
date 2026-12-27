@@ -34,6 +34,9 @@ struct ComprehensionLevel<'a> {
     pat: smelt_hir::PatternId,
     /// Normalized iterable expression for this generator.
     iter: smelt_hir::ExprId,
+    /// The targets and the items they take, where `pat` is one item that a
+    /// pattern does not take apart ([`ModuleBuilder::unpacked_as`]).
+    taken: Option<(smelt_hir::PatternId, smelt_hir::ExprId)>,
     /// `if` guard expressions for this generator, in source order.
     ifs: &'a [Expr],
     /// Whether `iter` is a generator object: the level resumes it once per
@@ -565,7 +568,8 @@ impl ModuleBuilder<'_> {
             let source = ComprehensionSource::List(&comp.elt);
             return self.comprehension(ComprehensionShape { generators: &comp.generators, source, type_hint: None }, span, body);
         }
-        self.expression(arg, body)
+        let value = self.expression(arg, body)?;
+        Ok(self.stepped(value, body))
     }
 
     /// Lower any comprehension form to an imperative accumulator loop wrapped in
@@ -728,7 +732,8 @@ impl ModuleBuilder<'_> {
         let iter = if let Some(iter) = lowered_iter {
             iter
         } else {
-            let raw_iter = self.expression(&generator.iter, body)?;
+            let written = self.expression(&generator.iter, body)?;
+            let raw_iter = self.stepped(written, body);
             self.walked_iterable(&generator.iter, raw_iter, body)
         };
         let iter_ty = Self::expr_ty(body, iter);
@@ -738,11 +743,11 @@ impl ModuleBuilder<'_> {
                 "comprehensions can only iterate over a list, set, dict, or string",
             ));
         };
-        let pat = self.binding_pattern_from_target(&generator.target, body, Some(item_ty))?;
+        let (pat, taken) = self.taken_target(&generator.target, item_ty, body)?;
         // A walk over a `dict` or `set` is a `for` loop, not an object to resume.
         let is_walk = usize::try_from(iter.0).ok().and_then(|index| body.exprs.get(index)).is_some_and(|expr| matches!(expr.kind, ExprKind::CollectionIterator { .. }));
         let is_generator = !is_walk && matches!(self.ctx.krate.types.get(iter_ty), Some(Type::Generator { is_async: false, .. }));
-        Ok(ComprehensionLevel { pat, iter, ifs: &generator.ifs, generator: is_generator })
+        Ok(ComprehensionLevel { pat, taken, iter, ifs: &generator.ifs, generator: is_generator })
     }
 
     /// Emit the nested `for` loop for the first remaining generator level into
@@ -778,6 +783,10 @@ impl ModuleBuilder<'_> {
         } else {
             false
         };
+        if let Some((pat, items)) = level.taken {
+            let ty = Self::expr_ty(body, items);
+            body.push_stmt_to_block(loop_body, HirStmt::Let { pat, ty, value: Some(items) });
+        }
         let mut innermost = loop_body;
         let mut proven = Vec::new();
         for condition in level.ifs {
@@ -1153,6 +1162,10 @@ impl ModuleBuilder<'_> {
         let source_ty = Self::expr_ty(body, source);
         match self.ctx.krate.types.get(source_ty) {
             Some(Type::Tuple(_)) => Ok(Some(source)),
+            // As long as the value is when the program runs.
+            Some(&Type::List(item_ty)) if self.is_python_value(item_ty) && !type_hint.is_some_and(|hint| matches!(self.ctx.krate.types.get(hint), Some(Type::Tuple(_)))) => {
+                Ok(Some(body.push_expr(HirExpr { kind: ExprKind::PyValueTuple { items: source }, ty: item_ty, span })))
+            }
             Some(Type::List(item_ty)) => {
                 let Some(tuple_ty) = type_hint else {
                     return Err(SmeltError::unsupported(

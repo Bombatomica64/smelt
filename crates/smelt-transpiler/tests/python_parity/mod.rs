@@ -59,4 +59,5 @@ mod type_var_tuples;
 mod union_type_arguments;
 mod unset_attributes;
 mod value_positions;
+mod wider_names;
 mod written_equality;

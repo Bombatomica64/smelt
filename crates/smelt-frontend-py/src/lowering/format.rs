@@ -316,6 +316,16 @@ impl ModuleBuilder<'_> {
         let drained = self.drained_iterable(items_expr, body)?;
         let items = self.drained_as_list(drained, body);
         let string_ty = self.intern_type(Type::PyStr);
+        if Self::expr_ty(body, separator) == string_ty
+            && let Some(&Type::List(item)) = self.ctx.krate.types.get(Self::expr_ty(body, items))
+            && self.is_python_value(item)
+        {
+            // Each item is asked whether it is a `str`.
+            let receiver = body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: separator }, ty: item, span });
+            let kind = ExprKind::PyValueMethod { receiver, method: "join".to_owned(), names: Vec::new(), args: vec![items] };
+            let value = body.push_expr(HirExpr { kind, ty: item, span });
+            return Ok(Some(body.push_expr(HirExpr { kind: ExprKind::PyValueRead { value, target: string_ty, can_fail: false }, ty: string_ty, span })));
+        }
         if self.ctx.krate.types.get(Self::expr_ty(body, separator)) != Some(&Type::PyStr)
             || self.ctx.krate.types.get(Self::expr_ty(body, items)) != Some(&Type::List(string_ty))
         {

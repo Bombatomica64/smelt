@@ -128,6 +128,10 @@ impl ModuleBuilder<'_> {
             if !plain.is_empty() {
                 parts.push(Self::list_display(std::mem::take(&mut plain), list.range));
             }
+            if self.is_list_at(&starred.value, type_hint, body) {
+                parts.push(Self::whole_slice(&starred.value));
+                continue;
+            }
             let Some(Expr::ListComp(mut copy)) = synthesized_expression(&format!("[{PART} for {PART} in {PART}]"), starred.range) else {
                 continue;
             };
@@ -150,6 +154,25 @@ impl ModuleBuilder<'_> {
         });
         let whole = joined.unwrap_or_else(|| Self::list_display(Vec::new(), list.range));
         self.expression_with_hint(&whole, body, type_hint)
+    }
+
+    /// Whether `value` is a list whose items a display at `type_hint` can hold
+    /// as they are.
+    fn is_list_at(&mut self, value: &Expr, type_hint: Option<TypeId>, body: &Body) -> bool {
+        self.static_receiver_type(value, body).is_some_and(|held| type_hint.is_none_or(|hint| hint == held) && matches!(self.ctx.krate.types.get(held), Some(Type::List(_))))
+    }
+
+    /// `value[:]`, the copy of a list.
+    fn whole_slice(value: &Expr) -> Expr {
+        let node_index = ruff_python_ast::AtomicNodeIndex::default;
+        let slice = Expr::Slice(ruff_python_ast::ExprSlice { node_index: node_index(), range: value.range(), lower: None, upper: None, step: None });
+        Expr::Subscript(ruff_python_ast::ExprSubscript {
+            node_index: node_index(),
+            range: value.range(),
+            value: Box::new(value.clone()),
+            slice: Box::new(slice),
+            ctx: ruff_python_ast::ExprContext::Load,
+        })
     }
 
     /// The display `[elts]` at `range`.
