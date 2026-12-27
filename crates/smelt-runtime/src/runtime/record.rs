@@ -7,7 +7,11 @@ pub struct SmeltRecord<K, V> {
 // @smelt:if reference_origins
     store: ::std::rc::Rc<SmeltStoreCell<K, V>>,
 // @smelt:else
+// @smelt:if py_wide
+//=     store: ::std::rc::Rc<SmeltPyCell<SmeltFieldStore<K, V>>>,
+// @smelt:else
 //=     store: ::std::rc::Rc<::std::cell::RefCell<SmeltFieldStore<K, V>>>,
+// @smelt:end
 // @smelt:end
 }
 
@@ -116,6 +120,11 @@ pub trait SmeltPropertyKey {
     fn smelt_marker_print(&self) -> u32 { self.smelt_key_fingerprint() }
     //~ Whether this key is in the runtime's internal `__smelt` namespace.
     fn smelt_is_internal_key(&self) -> bool;
+// @smelt:if py_wide
+    //~ This key as a dynamic value, when it can be made of a borrowed one.
+    #[inline]
+    fn smelt_py_key(&self) -> Option<SmeltPyValue> { None }
+// @smelt:end
 // @smelt:if linked_stores
     //~ The JavaScript property name this key spells, for a store that is a
     //~ live view of a typed record (`live_view.rs`). Only a JavaScript string
@@ -125,8 +134,8 @@ pub trait SmeltPropertyKey {
 // @smelt:end
 }
 
-impl SmeltPropertyKey for str { fn smelt_array_index(&self) -> Option<u32> { smelt_canonical_array_index(self) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_bytes(self.as_bytes()) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint(self.as_bytes()) } #[inline] fn smelt_is_internal_key(&self) -> bool { self.starts_with("__smelt") } }
-impl SmeltPropertyKey for String { fn smelt_array_index(&self) -> Option<u32> { smelt_canonical_array_index(self) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_bytes(self.as_bytes()) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint(self.as_bytes()) } #[inline] fn smelt_is_internal_key(&self) -> bool { self.starts_with("__smelt") } }
+impl SmeltPropertyKey for str {/*@if py_wide*/ #[inline] fn smelt_py_key(&self) -> Option<SmeltPyValue> { Some(SmeltPyValue::Str(self.to_owned())) }/*@end*/ fn smelt_array_index(&self) -> Option<u32> { smelt_canonical_array_index(self) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_bytes(self.as_bytes()) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint(self.as_bytes()) } #[inline] fn smelt_is_internal_key(&self) -> bool { self.starts_with("__smelt") } }
+impl SmeltPropertyKey for String {/*@if py_wide*/ #[inline] fn smelt_py_key(&self) -> Option<SmeltPyValue> { Some(SmeltPyValue::Str(self.clone())) }/*@end*/ fn smelt_array_index(&self) -> Option<u32> { smelt_canonical_array_index(self) } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_bytes(self.as_bytes()) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint(self.as_bytes()) } #[inline] fn smelt_is_internal_key(&self) -> bool { self.starts_with("__smelt") } }
 // @smelt:if js_string
 //~ A JavaScript string key hashes its code units. `[u16]` is the form a
 //~ `JsString` key borrows as (`Borrow<[u16]>`), so a lookup by a `JsStr`
@@ -138,8 +147,8 @@ impl SmeltPropertyKey for JsString { fn smelt_array_index(&self) -> Option<u32> 
 // @smelt:else
 //~ A Python dict keyed by `int` or `bool` is a record too. Neither spells a
 //~ JavaScript array index, and both hash their bytes the way a string key does.
-//= impl SmeltPropertyKey for i64 { fn smelt_array_index(&self) -> Option<u32> { None } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_bytes(&self.to_le_bytes()) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint(&self.to_le_bytes()) } #[inline] fn smelt_is_internal_key(&self) -> bool { false } }
-//= impl SmeltPropertyKey for bool { fn smelt_array_index(&self) -> Option<u32> { None } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_bytes(&[u8::from(*self)]) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint(&[u8::from(*self)]) } #[inline] fn smelt_is_internal_key(&self) -> bool { false } }
+//= impl SmeltPropertyKey for i64 {/*@if py_wide*/ #[inline] fn smelt_py_key(&self) -> Option<SmeltPyValue> { Some(self.into_py_value()) }/*@end*/ fn smelt_array_index(&self) -> Option<u32> { None } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_bytes(&self.to_le_bytes()) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint(&self.to_le_bytes()) } #[inline] fn smelt_is_internal_key(&self) -> bool { false } }
+//= impl SmeltPropertyKey for bool {/*@if py_wide*/ #[inline] fn smelt_py_key(&self) -> Option<SmeltPyValue> { Some(SmeltPyValue::Bool(*self)) }/*@end*/ fn smelt_array_index(&self) -> Option<u32> { None } #[inline] fn smelt_key_hash(&self) -> u64 { smelt_field_hash_bytes(&[u8::from(*self)]) } #[inline] fn smelt_key_fingerprint(&self) -> u32 { smelt_field_fingerprint(&[u8::from(*self)]) } #[inline] fn smelt_is_internal_key(&self) -> bool { false } }
 //~ A Python dict keyed by a tuple of record keys (`dict[tuple[str, int], V]`)
 //~ is a record too: tuples compare and hash by value in Python, so the key
 //~ hashes the hashes of its members in order, and its fingerprint folds theirs.
@@ -157,43 +166,51 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
     //~ skipped), read live (see `SmeltJsMap::smelt_next_position`).
     #[allow(dead_code)]
     #[inline]
-    fn smelt_next_position(&self, from: usize) -> usize { let store = self.store.borrow(); let mut position = store.entries.next_position(from); while store.entries.at(position).is_some_and(|entry| entry.key.smelt_is_internal_key()) { position = store.entries.next_position(position + 1); } position }
+    fn smelt_next_position(&self, from: usize) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.smelt_next_position(from); } /*@end*/let store = self.store.borrow(); let mut position = store.entries.next_position(from); while store.entries.at(position).is_some_and(|entry| entry.key.smelt_is_internal_key()) { position = store.entries.next_position(position + 1); } position }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_entry_at(&self, position: usize) -> Option<(K, V)> where V: Clone { self.store.borrow().entries.at(position).map(|entry| (entry.key.clone(), entry.value.clone())) }
+    fn smelt_entry_at(&self, position: usize) -> Option<(K, V)> where V: Clone { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.smelt_entry_at(position).map(|entry| wide.entry(&entry)); } /*@end*/self.store.borrow().entries.at(position).map(|entry| (entry.key.clone(), entry.value.clone())) }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_key_at(&self, position: usize) -> Option<K> { self.store.borrow().entries.at(position).map(|entry| entry.key.clone()) }
+    fn smelt_key_at(&self, position: usize) -> Option<K> { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.smelt_key_at(position).map(|key| wide.key.read(&key)); } /*@end*/self.store.borrow().entries.at(position).map(|entry| entry.key.clone()) }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_value_at(&self, position: usize) -> Option<V> where V: Clone { self.store.borrow().entries.at(position).map(|entry| entry.value.clone()) }
+    fn smelt_value_at(&self, position: usize) -> Option<V> where V: Clone { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.smelt_value_at(position).map(|value| wide.value.read(&value)); } /*@end*/self.store.borrow().entries.at(position).map(|entry| entry.value.clone()) }
     // @smelt:if slot_walk
     //~ The same by slot, for a loop that does not write it (`SmeltSlots::next_slot`).
     #[allow(dead_code)]
     #[inline]
-    fn smelt_next_slot(&self, from: usize) -> usize { let store = self.store.borrow(); let mut slot = store.entries.next_slot(from); while store.entries.get(slot).is_some_and(|entry| entry.key.smelt_is_internal_key()) { slot = store.entries.next_slot(slot + 1); } slot }
+    fn smelt_next_slot(&self, from: usize) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.smelt_next_slot(from); } /*@end*/let store = self.store.borrow(); let mut slot = store.entries.next_slot(from); while store.entries.get(slot).is_some_and(|entry| entry.key.smelt_is_internal_key()) { slot = store.entries.next_slot(slot + 1); } slot }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_entry_in(&self, slot: usize) -> Option<(K, V)> where V: Clone { self.store.borrow().entries.get(slot).map(|entry| (entry.key.clone(), entry.value.clone())) }
+    fn smelt_entry_in(&self, slot: usize) -> Option<(K, V)> where V: Clone { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.smelt_entry_in(slot).map(|entry| wide.entry(&entry)); } /*@end*/self.store.borrow().entries.get(slot).map(|entry| (entry.key.clone(), entry.value.clone())) }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_key_in(&self, slot: usize) -> Option<K> { self.store.borrow().entries.get(slot).map(|entry| entry.key.clone()) }
+    fn smelt_key_in(&self, slot: usize) -> Option<K> { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.smelt_key_in(slot).map(|key| wide.key.read(&key)); } /*@end*/self.store.borrow().entries.get(slot).map(|entry| entry.key.clone()) }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_value_in(&self, slot: usize) -> Option<V> where V: Clone { self.store.borrow().entries.get(slot).map(|entry| entry.value.clone()) }
+    fn smelt_value_in(&self, slot: usize) -> Option<V> where V: Clone { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.smelt_value_in(slot).map(|value| wide.value.read(&value)); } /*@end*/self.store.borrow().entries.get(slot).map(|entry| entry.value.clone()) }
     // @smelt:end
 // @smelt:if reference_origins
     fn new() -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) } }
 // @smelt:else
+// @smelt:if py_wide
+//=     fn new() -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(SmeltPyCell::new(SmeltFieldStore::default())) } }
+// @smelt:else
 //=     fn new() -> Self { Self { id: smelt_next_object_id(), store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltFieldStore::default())) } }
+// @smelt:end
 // @smelt:end
 // @smelt:if reference_origins
     fn with_id_from_entries<I: IntoIterator<Item = (K, V)>>(id: usize, iter: I) -> Self { let record = Self { id, store: ::std::rc::Rc::new(SmeltStoreCell::new(SmeltFieldStore::default())) }; record.extend(iter); /*@if unknown*/smelt_object_prototype_adopt(id, || record.store.borrow_mut().smelt_liveness()); /*@end*/record }
 // @smelt:else
+// @smelt:if py_wide
+//=     fn with_id_from_entries<I: IntoIterator<Item = (K, V)>>(id: usize, iter: I) -> Self { let record = Self { id, store: ::std::rc::Rc::new(SmeltPyCell::new(SmeltFieldStore::default())) }; record.extend(iter); /*@if unknown*/smelt_object_prototype_adopt(id, || record.store.borrow_mut().smelt_liveness()); /*@end*/record }
+// @smelt:else
 //=     fn with_id_from_entries<I: IntoIterator<Item = (K, V)>>(id: usize, iter: I) -> Self { let record = Self { id, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltFieldStore::default())) }; record.extend(iter); /*@if unknown*/smelt_object_prototype_adopt(id, || record.store.borrow_mut().smelt_liveness()); /*@end*/record }
 // @smelt:end
-    fn len(&self) -> usize { /*@if linked_stores*/if let Some(keys) = self.store.live_keys() { return keys.len(); } /*@end*/self.store.borrow().len() }
-    fn contains_key<Q>(&self, key: &Q) -> bool where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized { /*@if linked_stores*/if let Some(found) = self.store.live_has(key) { return found; } /*@end*/self.store.borrow().contains_key(key) }
+// @smelt:end
+    fn len(&self) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.len(); } /*@end*//*@if linked_stores*/if let Some(keys) = self.store.live_keys() { return keys.len(); } /*@end*/self.store.borrow().len() }
+    fn contains_key<Q>(&self, key: &Q) -> bool where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.held(key).is_some(); } /*@end*//*@if linked_stores*/if let Some(found) = self.store.live_has(key) { return found; } /*@end*/self.store.borrow().contains_key(key) }
     //~ A value a live view's record took and the view does not keep
     //~ (`live_set`: anything but an erased array, object or function) is the
     //~ record's alone: the view's cached entry is not written, since every
@@ -202,14 +219,14 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
     //~ own. There is no previous value to answer with (the cache never was
     //~ one). A reference value is still stored: it replaces the handle the
     //~ view hands out for that key.
-    fn insert(&self, key: K, value: V) -> Option<V> { /*@if linked_stores*/if self.store.live_set(&key, &value) == Some(false) { return None; } /*@end*/self.store.borrow_mut().insert(key, value) }
-    fn remove<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized { /*@if accessor_dicts*/if self.store.runs_getters() { self.store.live_remove(key); return self.store.borrow_mut().remove(key); } /*@end*//*@if record_views*/if self.store.seen.get().is_some() && self.store.live_remove(key) { return self.store.borrow_mut().remove(key); } /*@end*//*@if linked_stores*/self.store.sync(); /*@end*//*@if linked_stores*/self.store.live_remove(key); /*@end*/self.store.borrow_mut().remove(key) }
-    fn get<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized, V: Clone { /*@if linked_stores*/self.store.live_get(key).or_store(|| /*@end*/self.store.borrow().get(key).cloned()/*@if linked_stores*/)/*@end*/ }
+    fn insert(&self, key: K, value: V) -> Option<V> { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return { wide.insert(key, value); None }; } /*@end*//*@if linked_stores*/if self.store.live_set(&key, &value) == Some(false) { return None; } /*@end*/self.store.borrow_mut().insert(key, value) }
+    fn remove<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.remove(key); } /*@end*//*@if accessor_dicts*/if self.store.runs_getters() { self.store.live_remove(key); return self.store.borrow_mut().remove(key); } /*@end*//*@if record_views*/if self.store.seen.get().is_some() && self.store.live_remove(key) { return self.store.borrow_mut().remove(key); } /*@end*//*@if linked_stores*/self.store.sync(); /*@end*//*@if linked_stores*/self.store.live_remove(key); /*@end*/self.store.borrow_mut().remove(key) }
+    fn get<Q>(&self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + ::std::hash::Hash + SmeltPropertyKey + ?Sized, V: Clone { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.get(key); } /*@end*//*@if linked_stores*/self.store.live_get(key).or_store(|| /*@end*/self.store.borrow().get(key).cloned()/*@if linked_stores*/)/*@end*/ }
     fn iter(&self) -> ::std::vec::IntoIter<(K, V)> where V: Clone { /*@if strays*/self.store.check_kept(); /*@end*//*@if linked_stores*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| (entry.key.clone(), entry.value.clone())).into_iter() }
-    fn keys(&self) -> ::std::vec::IntoIter<K> { /*@if linked_stores*/if let Some(keys) = self.store.live_keys() { return keys.into_iter(); } /*@end*/self.store.borrow().entries.collect_with(|entry| entry.key.clone()).into_iter() }
+    fn keys(&self) -> ::std::vec::IntoIter<K> { /*@if py_wide*/if let Some(wide) = self.wide_dict() { return wide.entries.keys().map(|key| wide.key.read(&key)).collect::<Vec<_>>().into_iter(); } /*@end*//*@if linked_stores*/if let Some(keys) = self.store.live_keys() { return keys.into_iter(); } /*@end*/self.store.borrow().entries.collect_with(|entry| entry.key.clone()).into_iter() }
     fn values(&self) -> ::std::vec::IntoIter<V> where V: Clone { /*@if strays*/self.store.check_kept(); /*@end*//*@if linked_stores*/self.store.sync(); /*@end*/self.store.borrow().entries.collect_with(|entry| entry.value.clone()).into_iter() }
     fn extend<I: IntoIterator<Item = (K, V)>>(&self, iter: I) { for (key, value) in iter { self.insert(key, value); } }
-    fn clear(&self) { /*@if linked_stores*/if self.store.is_live() { for key in self.keys() { self.remove(&key); } return; } /*@end*//*@if removals*/let removals = self.store.borrow().removals.saturating_add(1); /*@end*/*self.store.borrow_mut() = SmeltFieldStore::default();/*@if removals*/ self.store.borrow_mut().removals = removals;/*@end*/ }
+    fn clear(&self) { /*@if py_wide*/if let Some(wide) = self.wide_dict() { let mut held = wide.entries; return held.clear(); } /*@end*//*@if linked_stores*/if self.store.is_live() { for key in self.keys() { self.remove(&key); } return; } /*@end*//*@if removals*/let removals = self.store.borrow().removals.saturating_add(1); /*@end*/*self.store.borrow_mut() = SmeltFieldStore::default();/*@if removals*/ self.store.borrow_mut().removals = removals;/*@end*/ }
 // @smelt:if removals
     //~ How many keys this record has lost, for `kept_every_key`; `usize::MAX`
     //~ when it does not know: past the count's range, or a live view, whose
@@ -242,6 +259,9 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
     //~ The guard also hands the value back to the record a live view stands
     //~ for once the caller is done with it (`SmeltEntryMut`).
     fn entry_or_insert(&self, key: K, default: impl FnOnce() -> V) -> SmeltEntryMut<'_, K, V> {
+// @smelt:if py_wide
+        if let Some(wide) = self.wide_dict() { return SmeltEntryMut { slot: Some(wide.update(&key, default)), store: &self.store, key }; }
+// @smelt:end
 // @smelt:if strays
         self.store.check_kept_key(&key);
 // @smelt:end
@@ -250,10 +270,18 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
         //~ A view stores the value in what it is a view of.
         if missing { self.insert(key.clone(), default()); if self.store.is_live() { self.store.sync_entry(&key); } }
         let slot = ::std::cell::RefMut::map(self.store.borrow_mut(), { let key = key.clone(); move |store| store.get_mut(&key).expect("record entry just inserted") });
-        SmeltEntryMut { slot: Some(slot), store: &self.store, key }
+        SmeltEntryMut { slot: Some(/*@if py_wide*/SmeltPyEntry::Own(/*@end*/slot/*@if py_wide*/)/*@end*/), store: &self.store, key }
     }
 // @smelt:else
+// @smelt:if py_wide
+//=     fn entry_or_insert(&self, key: K, default: impl FnOnce() -> V) -> SmeltPyEntry<'_, V> {
+//=         if let Some(wide) = self.wide_dict() { return wide.update(&key, default); }
+//=         SmeltPyEntry::Own(self.own_entry(key, default))
+//=     }
+//=     fn own_entry(&self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
+// @smelt:else
 //=     fn entry_or_insert(&self, key: K, default: impl FnOnce() -> V) -> ::std::cell::RefMut<'_, V> {
+// @smelt:end
 //=         let missing = !self.store.borrow().contains_key(&key);
 //=         if missing { self.insert(key.clone(), default()); }
 //=         ::std::cell::RefMut::map(self.store.borrow_mut(), move |store| store.get_mut(&key).expect("record entry just inserted"))
@@ -269,7 +297,11 @@ impl<K: Eq + ::std::hash::Hash + Clone + SmeltPropertyKey, V> SmeltRecord<K, V> 
 //~ slot's value into that record, so `view[key] = f(view[key])` fused into one
 //~ probe still reaches the object the view stands for.
 pub struct SmeltEntryMut<'a, K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> {
-    slot: Option<::std::cell::RefMut<'a, V>>,
+// @smelt:if py_wide
+    slot: Option<SmeltPyEntry<'a, V>>,
+// @smelt:else
+//=     slot: Option<::std::cell::RefMut<'a, V>>,
+// @smelt:end
     store: &'a SmeltStoreCell<K, V>,
     key: K,
 }
@@ -310,7 +342,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V: PartialEq> PartialEq for S
     //~ Compared entry-by-entry and order-INSENSITIVELY, matching the `HashMap`
     //~ equality this replaces: JavaScript own-key order is observable through
     //~ enumeration, not through deep equality.
-    fn eq(&self, other: &Self) -> bool { /*@if strays*/if let Some(equal) = self.smelt_kept_eq(other) { return equal; } /*@end*//*@if linked_stores*/self.store.sync(); other.store.sync(); /*@end*/let left = self.store.borrow(); let right = other.store.borrow(); left.len() == right.len() && left.entries().all(|entry| right.get(&entry.key).is_some_and(|found| *found == entry.value)) }
+    fn eq(&self, other: &Self) -> bool { /*@if py_wide*/if let Some(crossing) = smelt_py_dict_crossing(self.wide_dict(), other.wide_dict()) { return self.wide_entries(crossing) == other.wide_entries(crossing); } /*@end*//*@if strays*/if let Some(equal) = self.smelt_kept_eq(other) { return equal; } /*@end*//*@if linked_stores*/self.store.sync(); other.store.sync(); /*@end*/let left = self.store.borrow(); let right = other.store.borrow(); left.len() == right.len() && left.entries().all(|entry| right.get(&entry.key).is_some_and(|found| *found == entry.value)) }
 }
 
 impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V: Eq> Eq for SmeltRecord<K, V> {}

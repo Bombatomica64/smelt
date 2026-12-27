@@ -475,6 +475,14 @@ impl<'mir> FunctionEmitter<'mir> {
             return Ok(());
         };
         let own_params = own_type_params(entered);
+        let collected = entered
+            .rest
+            .filter(|_| function.rest.is_none())
+            .and_then(|rest| rest.checked_sub(1));
+        if collected.is_some() {
+            // What the call gives, without the defaults of what it omits.
+            rendered.truncate(args.len().saturating_sub(1));
+        }
         for (index, param) in entered.params.iter().skip(1).enumerate() {
             let taken = crate::classes::copied_member_type(
                 self.mir,
@@ -482,6 +490,12 @@ impl<'mir> FunctionEmitter<'mir> {
                 class,
                 self.function_local_decl(entered, *param)?.ty,
             );
+            if collected == Some(index) {
+                let tail = rendered.split_off(index.min(rendered.len()));
+                let list = self.collected_tail(function, class, (index, tail), taken)?;
+                rendered.push(list);
+                break;
+            }
             let Some(argument) = rendered.get_mut(index) else {
                 rendered.push(self.missing_argument_value(taken)?);
                 continue;
@@ -503,6 +517,37 @@ impl<'mir> FunctionEmitter<'mir> {
             }
         }
         Ok(())
+    }
+
+    /// `tail`, the arguments of a call of `function` from the one at `first` on,
+    /// as the list of type `list` that a method of `class` collects them in.
+    fn collected_tail(
+        &self,
+        function: &MirFunction,
+        class: Symbol,
+        (first, tail): (usize, Vec<RustExpr>),
+        list: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        let item = crate::record_identity::element_type(self.mir, list)
+            .ok_or_else(|| EmitError::new("a rest parameter is not a list"))?;
+        let scope = self.render_scope();
+        let mut items = Vec::new();
+        for (argument, declared) in tail
+            .iter()
+            .zip(function.params.iter().skip(first.saturating_add(1)))
+        {
+            let given = crate::classes::copied_member_type(
+                self.mir,
+                function,
+                class,
+                self.function_local_decl(function, *declared)?.ty,
+            );
+            items.push(self.rendered_at_type(argument, given, item, &scope)?);
+        }
+        Ok(RustExpr::atom(format!(
+            "SmeltList::from(vec![{}])",
+            items.join(", ")
+        )))
     }
 
     /// The method a call of `function` on `args` enters in a body copied into a

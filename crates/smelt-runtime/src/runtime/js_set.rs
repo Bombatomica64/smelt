@@ -80,7 +80,11 @@ pub struct SmeltJsSet<T> {
     //~ Whether this is a `WeakSet` (see `SmeltJsMap::weak`): an instance of
     //~ `WeakSet`, never of `Set`, erased under `__smelt_weakset`.
     weak: bool,
-    store: ::std::rc::Rc<::std::cell::RefCell<SmeltJsSetStore<T>>>,
+// @smelt:if py_wide
+    store: ::std::rc::Rc<SmeltPyCell<SmeltJsSetStore<T>>>,
+// @smelt:else
+//=     store: ::std::rc::Rc<::std::cell::RefCell<SmeltJsSetStore<T>>>,
+// @smelt:end
 }
 
 //~ A hash index over the slots of an insertion-ordered container.
@@ -293,10 +297,10 @@ impl<T> SmeltJsSet<T> {
     //~ The positions of the members, read live (see `SmeltJsMap::smelt_next_position`).
     #[allow(dead_code)]
     #[inline]
-    fn smelt_next_position(&self, from: usize) -> usize { self.store.borrow().entries.next_position(from) }
+    fn smelt_next_position(&self, from: usize) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_next_position(from); } /*@end*/self.store.borrow().entries.next_position(from) }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_member_at(&self, position: usize) -> Option<T> where T: Clone { self.store.borrow().entries.at(position).cloned() }
+    fn smelt_member_at(&self, position: usize) -> Option<T> where T: Clone { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_member_at(position).map(|member| wide.member.read(&member)); } /*@end*/self.store.borrow().entries.at(position).cloned() }
     #[allow(dead_code)]
     #[inline]
     fn smelt_entry_at(&self, position: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_at(position).map(|member| (member.clone(), member)) }
@@ -304,17 +308,21 @@ impl<T> SmeltJsSet<T> {
     //~ The same by slot, for a loop that does not write it (`SmeltSlots::next_slot`).
     #[allow(dead_code)]
     #[inline]
-    fn smelt_next_slot(&self, from: usize) -> usize { self.store.borrow().entries.next_slot(from) }
+    fn smelt_next_slot(&self, from: usize) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_next_slot(from); } /*@end*/self.store.borrow().entries.next_slot(from) }
     #[allow(dead_code)]
     #[inline]
-    fn smelt_member_in(&self, slot: usize) -> Option<T> where T: Clone { self.store.borrow().entries.get(slot).cloned() }
+    fn smelt_member_in(&self, slot: usize) -> Option<T> where T: Clone { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.smelt_member_in(slot).map(|member| wide.member.read(&member)); } /*@end*/self.store.borrow().entries.get(slot).cloned() }
     #[allow(dead_code)]
     #[inline]
     fn smelt_entry_in(&self, slot: usize) -> Option<(T, T)> where T: Clone { self.smelt_member_in(slot).map(|member| (member.clone(), member)) }
     // @smelt:end
     fn new() -> Self { Self::with_id(smelt_next_object_id()) }
     //~ Build an empty set that keeps a caller-supplied JavaScript object identity.
-    fn with_id(id: usize) -> Self { Self { id, weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsSetStore::new())) } }
+// @smelt:if py_wide
+    fn with_id(id: usize) -> Self { Self { id, weak: false, store: ::std::rc::Rc::new(SmeltPyCell::new(SmeltJsSetStore::new())) } }
+// @smelt:else
+//=     fn with_id(id: usize) -> Self { Self { id, weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(SmeltJsSetStore::new())) } }
+// @smelt:end
     //~ This set as a `WeakSet` (`new WeakSet()`), set once at construction.
     #[allow(dead_code)]
     const fn into_weak(mut self) -> Self { self.weak = true; self }
@@ -323,9 +331,9 @@ impl<T> SmeltJsSet<T> {
     const fn is_weak(&self) -> bool { self.weak }
     //~ Drop every member, in the shared store: every handle sees the set empty.
     //~ Needs no `T: Clone` and never copies the members it is about to drop.
-    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn clear(&mut self) { let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
-    fn len(&self) -> usize { self.store.borrow().entries.len() }
-    fn is_empty(&self) -> bool { self.store.borrow().entries.is_empty() }
+    #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; `&mut` keeps the signature saying it writes, as SmeltJsMap does")] fn clear(&mut self) { /*@if py_wide*/if let Some(wide) = self.wide_set() { let mut held = wide.members; return held.clear(); } /*@end*/let mut store = self.store.borrow_mut(); store.entries.clear(); store.index = SmeltSetIndex::General(SmeltJsSlotIndex::new()); }
+    fn len(&self) -> usize { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.len(); } /*@end*/self.store.borrow().entries.len() }
+    fn is_empty(&self) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.members.is_empty(); } /*@end*/self.store.borrow().entries.is_empty() }
 }
 
 impl<T: SmeltJsMember> SmeltJsSet<T> {
@@ -333,17 +341,28 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
     fn member_key(value: &T) -> Option<u64> { value.js_member_hash_key() }
     //~ A NEW set with the same members in the same order: its own id and its
     //~ own store, so later writes to either set leave the other unchanged.
-    fn fresh_copy(&self) -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
+// @smelt:if py_wide
+    fn fresh_copy(&self) -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(SmeltPyCell::new(self.store.borrow().clone())) } }
+// @smelt:else
+//=     fn fresh_copy(&self) -> Self { Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(self.store.borrow().clone())) } }
+// @smelt:end
     //~ Borrow a list once. A sparse, mixed or non-integer list keeps
     //~ the ordinary SameValueZero path, including function identity.
     #[allow(dead_code)]
     fn from_slice(items: &[T]) -> Self {
         let Some(store) = SmeltJsSetStore::dense(items) else { return items.iter().cloned().collect() };
-        Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(store)) }
+// @smelt:if py_wide
+        Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(SmeltPyCell::new(store)) }
+// @smelt:else
+//=         Self { id: smelt_next_object_id(), weak: false, store: ::std::rc::Rc::new(::std::cell::RefCell::new(store)) }
+// @smelt:end
     }
-    fn contains(&self, value: &T) -> bool { self.store.borrow().contains(value, || Self::member_key(value)) }
+    fn contains(&self, value: &T) -> bool { /*@if py_wide*/if let Some(wide) = self.wide_set() { return wide.contains(value); } /*@end*/self.store.borrow().contains(value, || Self::member_key(value)) }
     #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
     fn insert(&mut self, value: T) -> bool {
+        // @smelt:if py_wide
+        if let Some(wide) = self.wide_set() { return wide.insert(&value); }
+        // @smelt:end
         let mut key = None;
         if self.store.borrow().contains(&value, || *key.insert(Self::member_key(&value))) { return false; }
         let mut store = self.store.borrow_mut();
@@ -356,6 +375,9 @@ impl<T: SmeltJsMember> SmeltJsSet<T> {
     }
     #[expect(clippy::needless_pass_by_ref_mut, reason = "the write goes through the shared cell; &mut marks a write")]
     fn remove(&mut self, value: &T) -> bool {
+        // @smelt:if py_wide
+        if let Some(wide) = self.wide_set() { return wide.remove(value); }
+        // @smelt:end
         let key = Self::member_key(value);
         let Some(slot) = self.store.borrow().position(value, key) else { return false };
         let mut store = self.store.borrow_mut();
@@ -384,10 +406,14 @@ impl<T: SmeltJsMember> ::std::iter::FromIterator<T> for SmeltJsSet<T> { fn from_
 //~ the price of the shared store (every generated element type is `Clone`).
 impl<T: Clone> IntoIterator for SmeltJsSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { smelt_js_set_into_members(self.store).into_iter() } }
 impl<T: Clone> IntoIterator for &SmeltJsSet<T> { type Item = T; type IntoIter = ::std::vec::IntoIter<T>; fn into_iter(self) -> Self::IntoIter { self.store.borrow().entries.to_vec().into_iter() } }
-impl<T: SmeltJsMember> PartialEq for SmeltJsSet<T> { fn eq(&self, other: &Self) -> bool { self.len() == other.len() && self.iter().all(|value| other.contains(&value)) } }
+impl<T: SmeltJsMember> PartialEq for SmeltJsSet<T> { fn eq(&self, other: &Self) -> bool { /*@if py_wide*/if let Some(crossing) = self.wide_set().or_else(|| other.wide_set()).map(|wide| wide.member) { return self.wide_members(crossing) == other.wide_members(crossing); } /*@end*/self.len() == other.len() && self.iter().all(|value| other.contains(&value)) } }
 
 /// Take the members out of a set store, reusing them when this is the last handle.
-fn smelt_js_set_into_members<T: Clone>(store: ::std::rc::Rc<::std::cell::RefCell<SmeltJsSetStore<T>>>) -> Vec<T> { match ::std::rc::Rc::try_unwrap(store) { Ok(store) => store.into_inner().entries.into_vec(), Err(shared) => shared.borrow().entries.to_vec() } }
+// @smelt:if py_wide
+fn smelt_js_set_into_members<T: Clone>(store: ::std::rc::Rc<SmeltPyCell<SmeltJsSetStore<T>>>) -> Vec<T> { match ::std::rc::Rc::try_unwrap(store) { Ok(store) => store.into_inner().entries.into_vec(), Err(shared) => shared.borrow().entries.to_vec() } }
+// @smelt:else
+//= fn smelt_js_set_into_members<T: Clone>(store: ::std::rc::Rc<::std::cell::RefCell<SmeltJsSetStore<T>>>) -> Vec<T> { match ::std::rc::Rc::try_unwrap(store) { Ok(store) => store.into_inner().entries.into_vec(), Err(shared) => shared.borrow().entries.to_vec() } }
+// @smelt:end
 // @smelt:if unknown
 //~ Erase a `Set` to a marker-bearing object: `{ __smelt_set: [members...] }`
 //~ stamped with the set's stable `id`. This is the dynamic boundary adapter

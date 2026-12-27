@@ -1,5 +1,6 @@
 //! Operations on Python's `collections` containers (`deque`, `Counter`,
-//! `defaultdict`, `OrderedDict`) and on the `range` a loop walks.
+//! `defaultdict`, `OrderedDict`), on the `range` a loop walks and on a tuple
+//! of any length.
 //!
 //! Each container is a concrete generic runtime type (`smelt-runtime`'s
 //! `py_collections.rs`, `py_range.rs`), so an operation on one is selected
@@ -32,6 +33,8 @@ pub enum PyCollectionCtor {
     /// `range(start, stop, step)` with any step: three `int`s; a zero step
     /// raises `ValueError`.
     RangeChecked,
+    /// A tuple of any length: `[items: list[T]]`, a list nothing else holds.
+    Tuple,
 }
 
 impl PyCollectionCtor {
@@ -39,9 +42,12 @@ impl PyCollectionCtor {
     #[must_use]
     pub const fn rust_name(self) -> &'static str {
         match self {
-            Self::Deque | Self::Counter | Self::DefaultDict | Self::OrderedDict | Self::Range => {
-                "new"
-            }
+            Self::Deque
+            | Self::Counter
+            | Self::DefaultDict
+            | Self::OrderedDict
+            | Self::Range
+            | Self::Tuple => "new",
             Self::RangeChecked => "checked",
             Self::CounterFromCounts => "from_counts",
         }
@@ -65,6 +71,7 @@ impl PyCollectionCtor {
             Self::OrderedDict => "ordered_dict",
             Self::Range => "range",
             Self::RangeChecked => "range_checked",
+            Self::Tuple => "tuple",
         }
     }
 }
@@ -119,6 +126,7 @@ pub enum PyCollectionMethod {
     /// `d.maxlen`: `[]`, an optional `int`.
     MaxLen,
     /// A deque's elements, or a mapping's `items()` pairs: `[]`, a new list.
+    /// A tuple's items: the list that holds them, which nothing writes to.
     Items,
     /// A mapping's or counter's keys in order: `[]`, a new list.
     Keys,

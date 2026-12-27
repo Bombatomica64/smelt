@@ -197,12 +197,8 @@ impl ModuleBuilder<'_> {
                 "json.loads() currently supports exactly one text argument",
             ));
         }
-        let Some(ty) = type_hint else {
-            return Err(SmeltError::unsupported(
-                self.span(call.range()),
-                "json.loads() requires an annotated destination type",
-            ));
-        };
+        // Python declares that it answers `Any`.
+        let ty = type_hint.unwrap_or_else(|| self.intern_type(Type::PyValue));
         if !self.is_json_serializable_type(ty) || self.holds_write_only_json(ty) {
             return Err(SmeltError::unsupported(
                 self.span(call.range()),

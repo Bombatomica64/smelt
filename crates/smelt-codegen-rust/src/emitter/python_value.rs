@@ -27,12 +27,10 @@ use super::render_scope::RenderScope;
 use super::representation::Erased;
 use super::{EmitContext, EmitError, FunctionEmitter, Need};
 use crate::class_polymorphism::{DescendantHandle, descendant_handles};
-use crate::classes::effective_class_fields;
 use crate::contract::{
     PYTHON_TESTED_READ_FN, PYTHON_VALUE_FROM_ERASED_FN, PYTHON_VALUE_INTO_ERASED_FN,
     PYTHON_VALUE_INTO_JS_FN, PYTHON_VALUE_READ_FN, PYTHON_VALUE_STORE_FN,
 };
-use crate::derive_impls::type_supports_partial_eq;
 use crate::runtime_demand::RuntimeDemand;
 use crate::rust::RustExpr;
 
@@ -172,7 +170,11 @@ impl FunctionEmitter<'_> {
     }
 
     /// The first answer `ask` gives for `ty` or a type inside it.
-    fn find_component<T>(&self, ty: TypeId, ask: impl Fn(&Type) -> Option<T>) -> Option<T> {
+    pub(in crate::emitter) fn find_component<T>(
+        &self,
+        ty: TypeId,
+        ask: impl Fn(&Type) -> Option<T>,
+    ) -> Option<T> {
         let mut pending = vec![ty];
         let mut seen = HashSet::new();
         while let Some(current) = pending.pop() {
@@ -510,7 +512,7 @@ impl FunctionEmitter<'_> {
                 PyInstanceTarget::Class(_) => "",
             };
             let (method, argument) = if let PyInstanceTarget::Class(class) = target {
-                ("is_instance", self.py_class_names_literal(&[*class])?)
+                ("is_instance", self.py_class_tags_literal(&[*class]))
             } else {
                 ("is_builtin", format!("SmeltPyBuiltin::{builtin}"))
             };
@@ -594,6 +596,92 @@ impl FunctionEmitter<'_> {
             format!("{function}(&{})", self.python_operand(value)?.tight())
         };
         Ok(RenderedCall::propagating(RustExpr::chain(call)))
+    }
+
+    /// Renders Python's `a, b = items` of a list or a generator
+    /// (`Rvalue::PythonUnpack`).
+    pub(in crate::emitter) fn python_unpack(
+        &self,
+        items: &Operand,
+        count: usize,
+        counted: bool,
+    ) -> Result<(RenderedCall, TypeId), EmitError> {
+        let held = self.operand_borrow_expr(items)?;
+        let (call, item) = match self.mir.types.get(self.operand_ty(items)?) {
+            Some(Type::List(item)) => (
+                format!(
+                    "smelt_py_unpack(&{}, {counted})",
+                    held.postfix(".borrow()").tight()
+                ),
+                *item,
+            ),
+            Some(Type::Generator { yield_ty, .. }) => (
+                format!("smelt_py_unpack_steps(&{})", held.tight()),
+                *yield_ty,
+            ),
+            _ => return Err(EmitError::new("only a list or a generator is unpacked")),
+        };
+        self.unpacked(&call, item, count)
+    }
+
+    /// Renders Python's `a, b = value` of a value of no static type
+    /// (`Rvalue::PyValueUnpack`).
+    pub(in crate::emitter) fn python_value_unpack(
+        &self,
+        value: &Operand,
+        count: usize,
+    ) -> Result<(RenderedCall, TypeId), EmitError> {
+        let call = format!(
+            "smelt_py_unpack_value(&{})",
+            self.python_operand(value)?.tight()
+        );
+        self.unpacked(&call, self.type_id(Type::PyValue)?, count)
+    }
+
+    /// The tuple of the `count` items that `call` answers as an array.
+    fn unpacked(
+        &self,
+        call: &str,
+        item: TypeId,
+        count: usize,
+    ) -> Result<(RenderedCall, TypeId), EmitError> {
+        let ty = self.type_id(Type::Tuple(vec![item; count]))?;
+        let names = (0..count)
+            .map(|index| format!("smelt_item{index}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let one = if count == 1 { "," } else { "" };
+        let array = format!("{call}.map(|[{names}]| ({names}{one}))");
+        Ok((RenderedCall::propagating(RustExpr::chain(array)), ty))
+    }
+
+    /// Renders a method call on a value of no static type
+    /// (`Rvalue::PyValueMethod`).
+    pub(in crate::emitter) fn python_method_call(
+        &self,
+        receiver: &Operand,
+        method: &str,
+        names: &[String],
+        args: &[Operand],
+    ) -> Result<RenderedCall, EmitError> {
+        let values = args
+            .iter()
+            .map(|arg| {
+                Ok(self
+                    .value_at_type(arg, self.type_id(Type::PyValue)?)?
+                    .into_string())
+            })
+            .collect::<Result<Vec<_>, EmitError>>()?;
+        let given = names
+            .iter()
+            .map(|name| format!("{name:?}"))
+            .collect::<Vec<_>>();
+        Ok(RenderedCall::propagating(RustExpr::chain(format!(
+            "smelt_py_call_method(&{}, {method:?}, &[{}], &[{}])",
+            self.python_operand(receiver)?.tight(),
+            values.join(", "),
+            given.join(", ")
+        ))))
     }
 
     /// A typed value stored as a Python value of no static type.
@@ -755,10 +843,7 @@ pub(crate) fn python_typed_class_impl_text(
         function,
         class.type_params.iter().map(|param| param.name).collect(),
     )?;
-    let source_name = mir
-        .symbols
-        .get(class.name)
-        .map_or(class_name, |name| name.rsplit('.').next().unwrap_or(name));
+    let source_name = crate::class_identity::python_class_name(mir, class.name);
     let own_type = format!("{class_name}{type_args}");
     let (mut upward, mut downward) = (String::new(), String::new());
     if context.is_polymorphic_class(class.name) {
@@ -812,6 +897,12 @@ pub(crate) fn python_typed_class_impl_text(
             ));
         }
     }
+    if exception_base(class).is_some() {
+        downward.push_str(&format!(
+            ".or_else(|| value.stored_as::<SmeltPyException>()?.instance_if({}))",
+            emitter.py_exception_downcast(class.name)?
+        ));
+    }
     let default_repr = format!("|_| \"<__main__.{source_name} object>\".to_owned()");
     let has_repr = super::py_text_protocol::class_has_python_repr(mir, context, class.name);
     let str_method = class.protocols.iter().find_map(|protocol| match protocol {
@@ -842,10 +933,7 @@ pub(crate) fn python_typed_class_impl_text(
     } else {
         "|_| None"
     };
-    let mut fields = format!(
-        ", classes: {}",
-        emitter.py_class_names_literal(&class_and_bases(mir, class))?
-    );
+    let mut fields = format!(", classes: {}", class_names_text(&emitter, mir, class));
     let typed_operators = if context.demand().has(Need::PyValueOps) {
         fields.push_str(&format!(", add: {}", class_add_text(mir, context, class)?));
         let operators = super::python_operators::ClassOperators::of(mir, context, class)?;
@@ -857,11 +945,17 @@ pub(crate) fn python_typed_class_impl_text(
     if context.demand().has(Need::Unknown) {
         fields.push_str(", js: |value| value.clone().into_smelt_unknown()");
     }
+    if context.demand().has(Need::PyValueMethods) {
+        fields.push_str(&format!(
+            ", methods: {}",
+            super::python_methods::dynamic_methods(mir, context, class, source_name)?
+        ));
+    }
     // An instance of a class with subclasses answers with its own class.
     let class_names = if context.is_polymorphic_class(class.name) {
         "SmeltPyTyped::class_names(&self.clone().into_py_value())".to_owned()
     } else {
-        emitter.py_class_names_literal(&class_and_bases(mir, class))?
+        class_names_text(&emitter, mir, class)
     };
     if context.demand().has(Need::PyIntEnum) {
         let number = crate::int_enums::number_text(mir, context, class, "smelt_value").map_or_else(
@@ -893,12 +987,10 @@ pub(crate) fn python_typed_class_impl_text(
             }
         ));
     }
-    let same = if !equality.is_empty() {
-        "SmeltPyTyped::smelt_eq"
-    } else if has_no_equality(mir, context, class) {
-        "|left, right| ::std::ptr::eq(left, right)"
+    let same = if equality.is_empty() {
+        crate::dataclass_equality::same_value(mir, context, class)
     } else {
-        "|left, right| left == right"
+        "SmeltPyTyped::smelt_eq".to_owned()
     };
     Ok(format!(
         "\nimpl{impl_generics} SmeltPyTyped for {own_type} {{\n    fn py_type_name() -> &'static str {{ {source_name:?} }}\n    fn class_names(&self) -> &'static [&'static str] {{ {class_names} }}\n    fn into_py_value(self) -> SmeltPyValue {{\n{upward}        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance {{ value: self, name: {source_name:?}, repr: {repr}, text: {text}, same: {same}, identity: {identity}{fields} }}))\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ value.stored_as::<Self>(){downward} }}\n{equality}{typed_operators}}}\n"
@@ -981,6 +1073,40 @@ fn class_and_bases(mir: &Mir, class: &smelt_mir::MirClass) -> Vec<Symbol> {
         }
     }
     names
+}
+
+/// The names of `class` and every class above it, the builtin ones of an
+/// exception among them.
+fn class_names_text(
+    emitter: &FunctionEmitter<'_>,
+    mir: &Mir,
+    class: &smelt_mir::MirClass,
+) -> String {
+    let own = emitter.py_class_tags_literal(&class_and_bases(mir, class));
+    let chain = exception_base(class)
+        .and_then(|builtin| mir.symbols.get(builtin))
+        .and_then(smelt_stdlib::py_exceptions::builtin_exception_chain)
+        .unwrap_or_default();
+    let names = chain.iter().map(|name| format!(", {name:?}"));
+    format!(
+        "{}{}]",
+        own.trim_end_matches(']'),
+        names.collect::<String>()
+    )
+}
+
+/// The builtin class above `class`, an exception of the program.
+fn exception_base(class: &smelt_mir::MirClass) -> Option<Symbol> {
+    class.protocols.iter().find_map(|protocol| match protocol {
+        MirClassProtocol::PyException { builtin_base, .. } => Some(*builtin_base),
+        MirClassProtocol::Add { .. }
+        | MirClassProtocol::Str { .. }
+        | MirClassProtocol::Repr { .. }
+        | MirClassProtocol::Eq { .. }
+        | MirClassProtocol::Hash { .. }
+        | MirClassProtocol::ObjectRepr { .. }
+        | MirClassProtocol::PyEnum { .. } => None,
+    })
 }
 
 /// A class's own `__add__` for an operand of no static type: `None` for an
@@ -1157,15 +1283,4 @@ pub(crate) fn instantiates_one_class_twice(mir: &Mir, left: TypeId, right: TypeI
             (Some(Type::Class { name, args }), Some(Type::Class { name: other, .. }))
                 if name == other && !args.is_empty() && mir.has_class(*name)
         )
-}
-
-/// Whether two values of `class` have no `==`: one stored by value with a
-/// function in it, which is itself alone.
-fn has_no_equality(mir: &Mir, context: &EmitContext, class: &smelt_mir::MirClass) -> bool {
-    let compares = |ty| type_supports_partial_eq(mir, context, ty, &mut Vec::new());
-    !context.is_reference_class(class.name)
-        && crate::dataclass_equality::compared_fields(mir, class.name).is_none()
-        && !effective_class_fields(mir, class)
-            .iter()
-            .all(|field| compares(field.ty))
 }

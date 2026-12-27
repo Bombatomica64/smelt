@@ -1,0 +1,15 @@
+a-b
+aba
+1+2
+x y
+12
+qr
+IndexError Replacement index 2 out of range for positional args tuple
+KeyError 'c'
+TypeError str.format() got multiple values for keyword argument 'a'
+   7|'a'|002.5
+qr1
+21
+noisy 1
+noisy 5
+5 1

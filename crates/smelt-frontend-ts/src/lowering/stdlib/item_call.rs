@@ -663,6 +663,8 @@ impl ModuleBuilder<'_> {
                 .collect::<Result<Vec<_>, _>>()?;
             let rest_ty = self.ctx.krate.types.intern(Type::List(rest.item_ty));
             let span = self.span(call.span.start, call.span.end);
+            // Omitted optional parameters before the rest list are `undefined`.
+            Self::fill_omitted_arguments(&mut args, params.get(..rest.index), span, body);
             args.push(self.rest_argument_list(rest_args, rest_ty, span, body));
         }
         Ok((args, dropped))

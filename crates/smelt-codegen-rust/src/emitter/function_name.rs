@@ -19,7 +19,7 @@
 //! answers the empty string.
 
 use super::operators::FunctionKeyForm;
-use super::slot_function_names::{FunctionSlot, SlotFunctions};
+use super::slot_function_names::{CalledBody, FunctionSlot, HeldFunction, OwnBody, SlotFunctions};
 use super::*;
 use crate::rust::RustExpr;
 use smelt_hir::FunctionLength;
@@ -41,6 +41,8 @@ enum StaticFunction<'m> {
     /// A closure definition (a function expression, an adapter, an item
     /// wrapper).
     Closure(&'m MirClosure),
+    /// What a module global holds.
+    Global(u32),
     /// A field read off a class instance (`k.m`): a method value, or a data
     /// field holding a function.
     Method {
@@ -177,6 +179,12 @@ impl FunctionEmitter<'_> {
     ) -> Result<Option<String>, EmitError> {
         Ok(match self.static_function_value(operand)? {
             Some(StaticFunction::Closure(closure)) => self.static_name_of(closure)?,
+            Some(StaticFunction::Global(global)) => {
+                match self.slot_closure(FunctionSlot::Global(global)) {
+                    Some(closure) => self.static_name_of(closure)?,
+                    None => None,
+                }
+            }
             Some(StaticFunction::Method { base, field }) => {
                 match self.method_value_name(base, field)? {
                     Some(name) => Some(name),
@@ -198,6 +206,12 @@ impl FunctionEmitter<'_> {
     ) -> Result<Option<usize>, EmitError> {
         Ok(match self.static_function_value(operand)? {
             Some(StaticFunction::Closure(closure)) => self.static_length_of(closure)?,
+            Some(StaticFunction::Global(global)) => {
+                match self.slot_closure(FunctionSlot::Global(global)) {
+                    Some(closure) => self.static_length_of(closure)?,
+                    None => None,
+                }
+            }
             Some(StaticFunction::Method { base, field }) => {
                 match self.field_slot_closure(base, field)? {
                     Some(closure) => self.static_length_of(closure)?,
@@ -251,9 +265,7 @@ impl FunctionEmitter<'_> {
                     place = source.clone();
                 }
                 Some(Rvalue::GlobalGet { global }) => {
-                    return Ok(self
-                        .slot_closure(FunctionSlot::Global(*global))
-                        .map(StaticFunction::Closure));
+                    return Ok(Some(StaticFunction::Global(*global)));
                 }
                 _ => return Ok(None),
             }
@@ -261,14 +273,33 @@ impl FunctionEmitter<'_> {
         Ok(None)
     }
 
+    /// Whether `operand` can only hold functions that `accepts` takes
+    /// ([`SlotFunctions::only_holds`]).
+    pub(super) fn only_holds(
+        &self,
+        operand: &Operand,
+        accepts: impl Fn(CalledBody<'_>) -> bool,
+    ) -> bool {
+        let own = OwnBody::with(&self.function.blocks, |local| {
+            self.is_changed_elsewhere(local)
+        });
+        let Some(held) = HeldFunction::of(self.mir, &own, &self.function.locals, operand) else {
+            return false;
+        };
+        self.slot_functions().only_holds(self.mir, &held, accepts)
+    }
+
+    /// What the program stores into its slots.
+    fn slot_functions(&self) -> &SlotFunctions {
+        self.context
+            .slot_functions
+            .get_or_init(|| SlotFunctions::of(self.mir))
+    }
+
     /// The closure every store into `slot` creates, when they agree on one
     /// ([`super::slot_function_names`]).
     fn slot_closure(&self, slot: FunctionSlot) -> Option<&MirClosure> {
-        let id = self
-            .context
-            .slot_functions
-            .get_or_init(|| SlotFunctions::of(self.mir))
-            .closure(slot)?;
+        let id = self.slot_functions().closure(slot)?;
         self.mir.closures.get(usize::try_from(id.0).ok()?)
     }
 
@@ -284,18 +315,22 @@ impl FunctionEmitter<'_> {
         base: LocalId,
         field: Symbol,
     ) -> Result<Option<&MirClosure>, EmitError> {
+        Ok(self
+            .is_class_data_field(base, field)?
+            .then(|| self.slot_closure(FunctionSlot::Field(field)))
+            .flatten())
+    }
+
+    /// Whether `field` of the local `base` is a data field a class declares.
+    fn is_class_data_field(&self, base: LocalId, field: Symbol) -> Result<bool, EmitError> {
         let base_ty = self.local_decl(base)?.ty;
         let Some(Type::Class { name, .. }) = self.mir.types.get(base_ty) else {
-            return Ok(None);
+            return Ok(false);
         };
-        if !self.mir.has_class(*name)
-            || self.is_interface_record_type(base_ty)
-            || self.is_erased_class_type(base_ty)
-            || !self.class_has_named_field(base_ty, field)
-        {
-            return Ok(None);
-        }
-        Ok(self.slot_closure(FunctionSlot::Field(field)))
+        Ok(self.mir.has_class(*name)
+            && !self.is_interface_record_type(base_ty)
+            && !self.is_erased_class_type(base_ty)
+            && self.class_has_named_field(base_ty, field))
     }
 
     /// A closure's `Function.prototype.name` (`""` when anonymous).
@@ -324,13 +359,31 @@ impl FunctionEmitter<'_> {
         Ok(Some(self.symbol_source_name(field)?.to_owned()))
     }
 
+    /// Whether a statement of another body can write `local`: a closure created
+    /// here does, or it is captured in a cell others write.
+    fn is_changed_elsewhere(&self, local: LocalId) -> bool {
+        self.local_binding(local)
+            .map_or(true, |binding| binding.shared_cell().is_some())
+            || self
+                .context
+                .shared_locals
+                .get_or_init(|| smelt_mir::opt::shared_locals::SharedLocals::of(self.mir))
+                .is_written_by_closures(self.mir, &self.function.blocks, local)
+    }
+
     /// The value of the one assignment writing a function local.
     ///
     /// `let f: F;` writes an `undefined` placeholder first; TypeScript's
     /// definite-assignment check rejects a read before the real assignment, so
     /// that write is never observed and does not count. Any other second write
     /// (`f = g` later) answers `None`, as does a write through a dict entry.
+    ///
+    /// A local some closure writes, or one captured in a cell others write, can
+    /// hold another value by now.
     pub(super) fn single_assigned_value(&self, local: LocalId) -> Option<&Rvalue> {
+        if self.is_changed_elsewhere(local) {
+            return None;
+        }
         let writes: Vec<&Rvalue> = self
             .function
             .blocks

@@ -16,8 +16,6 @@ struct WrittenModule {
     module: String,
     /// The classes it defines, by their last names.
     classes: Vec<String>,
-    /// The methods they define.
-    methods: HashSet<String>,
     /// Its classes with type parameters.
     generic_classes: HashSet<String>,
     /// Whether it is lowered.
@@ -50,8 +48,6 @@ struct WrittenNames {
     module_namespaces: HashMap<String, HashMap<String, ItemId>>,
     /// What it imports each name from.
     import_aliases: HashMap<String, String>,
-    /// How its functions pack their arguments.
-    function_variadics: HashMap<String, FunctionVariadics>,
     /// Its shared default values.
     shared_defaults: Vec<(TextRange, ItemId)>,
     /// The types `ty` found in it.
@@ -138,7 +134,6 @@ impl ModuleBuilder<'_> {
         std::mem::swap(&mut self.type_param_names, &mut names.type_param_names);
         std::mem::swap(&mut self.module_namespaces, &mut names.module_namespaces);
         std::mem::swap(&mut self.import_aliases, &mut names.import_aliases);
-        std::mem::swap(&mut self.function_variadics, &mut names.function_variadics);
         std::mem::swap(&mut self.shared_defaults, &mut names.shared_defaults);
         std::mem::swap(&mut self.resolved_types, &mut names.resolved_types);
         std::mem::swap(&mut self.bindings, &mut names.bindings);
@@ -186,13 +181,11 @@ impl ModuleBuilder<'_> {
     /// lowered after it.
     fn leave_names(&mut self) {
         let classes = self.module_class_bases.iter().map(|(name, _)| name.clone()).collect();
-        let functions = self.module_classes.values().flat_map(|class| &class.body);
-        let methods = functions.filter_map(|stmt| if let Stmt::FunctionDef(function) = stmt { Some(function.name.to_string()) } else { None }).collect();
         let generic_classes = self.module_classes.values().filter(|class| !self.class_type_param_names(class).is_empty()).map(|class| class.name.to_string()).collect();
         let mut names = WrittenNames::default();
         self.exchange_names(&mut names);
         if let Some(module) = self.program_classes.modules.borrow_mut().get_mut(self.module_slot) {
-            *module = WrittenModule { module: std::mem::take(&mut module.module), classes, methods, generic_classes, is_left: true, names };
+            *module = WrittenModule { module: std::mem::take(&mut module.module), classes, generic_classes, is_left: true, names };
         }
     }
 

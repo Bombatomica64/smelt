@@ -52,3 +52,11 @@ fn keys_with_no_hash_raise() -> TestResult {
 fn dict_keys_beside_a_generator() -> TestResult {
     verified_program("dict_keys_beside_a_generator").map(|_| ())
 }
+
+/// Behaviour, against `CPython`: `d[key] = value` on a `dict[Any, V]` inside a
+/// `try`, in a function, a method, a loop, a closure and at module level, and
+/// after a narrowing. The store was left out where the key had a type of its own.
+#[test]
+fn stores_inside_a_try() -> TestResult {
+    verified_program("stores_inside_a_try").map(|_| ())
+}

@@ -2180,6 +2180,20 @@ impl FunctionEmitter<'_> {
                 let index_text =
                     self.normalized_read_index_expr(&base_text.postfix(".len()"), index, negative)?;
                 let missing = self.missing_element(bounds, *item_ty)?;
+                // One element of a Python list that holds a value of another
+                // type is read alone: `borrow()` asks for all of them.
+                if self.context.demand().has(Need::PyWide) && !base_text.is_plain_vec() {
+                    if let Some(at) = crate::missing_elements::whole_local(index)
+                        && self.flow.is_walked_item(base, at)
+                    {
+                        return Ok(RustExpr::path("smelt_item"));
+                    }
+                    return Ok(base_text.postfix(format!(
+                        ".get_index({}).unwrap_or_else(|| {})",
+                        index_text.delimited(),
+                        missing.delimited()
+                    )));
+                }
                 let read_expr = list_read_expr(&base_text);
                 // `unwrap_or` takes its argument BY VALUE, so the
                 // out-of-range value is constructed on every read and then

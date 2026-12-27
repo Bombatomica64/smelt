@@ -413,6 +413,11 @@ impl CallableSlot {
         self.params.iter().map(|param| param.passing)
     }
 
+    /// The function's Rust type.
+    pub(crate) fn spelled(&self) -> &str {
+        &self.ty_text
+    }
+
     /// Whether a call may throw.
     pub(crate) const fn is_fallible(&self) -> bool {
         self.fallible
@@ -644,6 +649,8 @@ fn slot_signature(ty_text: &str) -> Option<(Vec<String>, String)> {
     for (index, ch) in inner.char_indices() {
         match ch {
             '<' | '(' | '[' => depth = depth.checked_add(1)?,
+            // The arrow of a function among the parameters closes nothing.
+            '>' if current.ends_with('-') => {}
             '>' | ']' => depth = depth.checked_sub(1)?,
             ')' if depth == 0 => {
                 tail = Some(inner.get(index.checked_add(1)?..)?);

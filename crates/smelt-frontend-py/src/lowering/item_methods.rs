@@ -30,10 +30,14 @@ fn method_call_expr(receiver: &Expr, method: &str, arguments: Vec<Expr>, range: 
 }
 
 impl ModuleBuilder<'_> {
-    /// Whether `receiver` is an instance of a class that writes `method`.
+    /// Whether `receiver` is an instance of a class that writes `method`, or a
+    /// value of no static type, which answers it when the program runs.
     fn answers_item_method(&mut self, receiver: &Expr, method: &str, body: &mut Body) -> bool {
-        let is_written = self.module_classes.values().any(|class| class.body.iter().any(|stmt| matches!(stmt, Stmt::FunctionDef(function) if function.name.as_str() == method)));
-        if !is_written && !self.program_classes.writes_method(method) {
+        // `in` asks a value of no static type otherwise.
+        if method != "__contains__" && self.is_dynamic(receiver, body) {
+            return true;
+        }
+        if !self.program_classes.writes_method(method) {
             return false;
         }
         let read = GivenArgument { name: String::new(), annotation: receiver.clone(), declared: None, value: receiver.clone(), is_rest: false };

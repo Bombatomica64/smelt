@@ -459,8 +459,12 @@ impl ModuleBuilder<'_> {
     /// The arguments of `min` or `max`: several values of one type that are no
     /// numbers as the list of them, and a member of an `IntEnum` next to another
     /// type as its number.
-    fn extrema_operands(&mut self, args: Vec<smelt_hir::ExprId>, span: Span, body: &mut Body) -> Vec<smelt_hir::ExprId> {
-        let [first, _, ..] = args.as_slice() else {
+    fn extrema_operands(&mut self, given: Vec<smelt_hir::ExprId>, span: Span, body: &mut Body) -> Vec<smelt_hir::ExprId> {
+        if given.len() < 2 {
+            return given;
+        }
+        let args: Vec<_> = given.into_iter().map(|arg| self.whole_tuple(arg, body)).collect();
+        let Some(first) = args.first() else {
             return args;
         };
         let ty = Self::expr_ty(body, *first);
@@ -494,7 +498,8 @@ impl ModuleBuilder<'_> {
         let list_local = body.push_local(self.synthetic_local("__smelt_extrema_items", list_ty, false, span));
         let list_pat = body.push_pattern(HirPattern::Binding(list_local));
         body.push_stmt_to_block(outer, HirStmt::Let { pat: list_pat, ty: list_ty, value: Some(list) });
-        let default_value = self.expression(default, body)?;
+        let given = self.expression(default, body)?;
+        let default_value = self.whole_tuple(given, body);
         let default_ty = Self::expr_ty(body, default_value);
         let default_local = body.push_local(self.synthetic_local("__smelt_extrema_default", default_ty, false, span));
         let default_pat = body.push_pattern(HirPattern::Binding(default_local));

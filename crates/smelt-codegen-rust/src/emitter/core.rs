@@ -44,7 +44,10 @@ impl<'mir> FunctionEmitter<'mir> {
             code_unit_locals: code_unit_locals::code_unit_locals(mir, function),
             vec_list_locals: context
                 .frame_owned_lists(mir, function.id)
-                .map_or_default(|owned| vec_list_locals::vec_list_locals(mir, function, owned)),
+                .map_or_default(|owned| {
+                    let has_strays = context.demand().has(Need::PyWide);
+                    vec_list_locals::vec_list_locals(mir, function, owned, has_strays)
+                }),
             folded_throw_payloads,
             ..Self::bare(mir, context, function, none_ty, unknown_ty)
         })

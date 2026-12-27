@@ -158,11 +158,10 @@ console.log(outer(3));
 
 #[test]
 fn method_does_not_read_the_enclosing_functions_arguments() -> Result<(), String> {
-    // A method has its own `arguments` object, which Smelt does not model, so
-    // reading it is rejected instead of reinterpreting the method's own
-    // parameters through the enclosing function's arity.
+    // A method has its own `arguments` object: it takes the list of what it was
+    // called with, and the enclosing function keeps its own parameter.
     let mut ctx = HirCtx::new();
-    let errors = lowering_errors(
+    lower_ok(
         ts!(r"
 function outer(n: number): number {
   class K {
@@ -174,12 +173,16 @@ console.log(outer(1));
 "),
         &mut ctx,
     )?;
-    ensure!(
-        errors
-            .iter()
-            .any(|error| format!("{error:?}").contains("`arguments` is only available")),
-        "unexpected diagnostics: {errors:?}"
-    );
+    let takes_list = |name: &str| {
+        ctx.krate.items.iter().find_map(|item| match item {
+            Item::Function(function) if symbol_is(&ctx, function.name, name) => {
+                Some(function.rest.is_some())
+            }
+            _ => None,
+        })
+    };
+    ensure_eq!(takes_list("m"), Some(true));
+    ensure_eq!(takes_list("outer"), Some(false));
     Ok(())
 }
 

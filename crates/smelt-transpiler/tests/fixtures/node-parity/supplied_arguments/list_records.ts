@@ -1,0 +1,15 @@
+const l = [4, 5];
+const o = { ...l };
+console.log(Object.keys(o).join(), o[1], JSON.stringify(o));
+const t: [number, string?] = [1];
+const p = { ...t };
+console.log(Object.keys(p).join(), p[0], p[1], JSON.stringify(p));
+const q = { a: 1, ...l };
+console.log(Object.keys(q).join(), q.a, JSON.stringify(q));
+const u: [number, string] = [1, "z"];
+const r = { ...u, b: true };
+console.log(Object.keys(r).join(), r[1], r.b, JSON.stringify(r));
+const nested = [[1], [2, 3]];
+const { ...rest } = nested;
+console.log(Object.keys(rest).join());
+export {};

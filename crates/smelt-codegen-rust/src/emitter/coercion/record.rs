@@ -214,8 +214,7 @@ pub(crate) fn emit_record_into_smelt_unknown_impl(
                     let tag = if context.carries_class_identity(class.name) {
                         format!("self.{}", crate::class_identity::CLASS_IDENTITY_FIELD)
                     } else {
-                        let source = mir.names.get(class.name).or_else(|| mir.symbols.get(class.name));
-                        format!("{:?}", source.unwrap_or(name))
+                        crate::class_identity::identity_literal(mir, class.name)
                     };
                     fn_writer.line(format!(
                         "(\"{}\".to_owned(), SmeltUnknown::String({tag}.into())),",
@@ -1013,8 +1012,7 @@ pub(crate) fn emit_function_field(
         assign.block("if !smelt_unknown_is_nullish(&smelt_field)", |held| {
             if let Some(flag) = whole {
                 held.line(format!(
-                    "if !(matches!(smelt_field, SmeltUnknown::Function(_)) || matches!(&smelt_field, SmeltUnknown::Object(smelt_object) if smelt_object.contains_key({:?}))) {{ {flag} = false; }}",
-                    smelt_stdlib::runtime_symbols::markers::SMELT_CALL
+                    "if !(matches!(smelt_field, SmeltUnknown::Function(_)) || matches!(&smelt_field, SmeltUnknown::Object(smelt_object) if smelt_object.contains_key({SMELT_CALL:?}))) {{ {flag} = false; }}"
                 ));
             }
             held.line(format!("{place} = {filled};"));

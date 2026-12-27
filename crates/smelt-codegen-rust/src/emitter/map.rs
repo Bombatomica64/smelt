@@ -12,7 +12,20 @@
 use super::early_argument::{EarlyArgument, in_block};
 use super::*;
 use crate::rust::RustExpr;
-use smelt_hir::RecordMerge;
+use smelt_hir::{Absence, RecordMerge};
+
+/// A kind of scalar no value of another kind is equal to as a key.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScalarKind {
+    /// A string.
+    Text,
+    /// A number.
+    Number,
+    /// A boolean.
+    Bool,
+    /// `None`, `null` or `undefined`.
+    Absent(Absence),
+}
 
 impl FunctionEmitter<'_> {
     /// The test that an entry `(smelt_key, _)` of `dict` is one JavaScript lists:
@@ -179,37 +192,9 @@ impl FunctionEmitter<'_> {
         // as `set`/`get` do via `dict_key_operand_expr`. Comparing the concrete
         // key type against the erased `key_ty` for exact equality would fold this
         // to the literal `false`, silently corrupting the lookup for object keys.
-        if let Some(property) = self.number_property_key(key, dict_ty, *key_ty)? {
-            let receiver = self.operand_borrow_expr(dict)?;
-            return Ok(receiver.postfix(format!(".contains_key(&{})", property.tight())));
-        }
-        if !self.dict_key_operand_is_compatible(key, *key_ty)? {
-            // An erased key probing a string-keyed record goes through
-            // `ToPropertyKey` first, as JavaScript's `in` does: remeda's
-            // `maybeDirection in COMPARATORS` (an `unknown` narrowed by a
-            // `typeof` guard the erased local does not re-type) answered
-            // `false` for `"desc"` once `COMPARATORS` was a record value.
-            let key_ty_of_operand = self.operand_ty(key)?;
-            if matches!(self.mir.types.get(*key_ty), Some(Type::String))
-                && matches!(
-                    self.mir.types.get(key_ty_of_operand),
-                    Some(
-                        Type::Unknown
-                            | Type::Union(_)
-                            | Type::TypeParam { .. }
-                            | Type::Optional(..)
-                    )
-                )
-            {
-                let key_text =
-                    self.property_key_to_string_expr(&self.operand_expr(key)?, key_ty_of_operand)?;
-                let key_rust = self.rendered_type(*key_ty)?;
-                let receiver = self.operand_borrow_expr(dict)?;
-                return Ok(receiver.postfix(format!(
-                    ".contains_key(&{key_rust}::from({key_text}))",
-                    key_text = key_text.delimited()
-                )));
-            }
+        // An erased key probing a string-keyed record goes through
+        // `ToPropertyKey` there, as JavaScript's `in` does.
+        if !self.may_be_key(key, dict_ty, *key_ty)? {
             return Ok(RustExpr::path("false"));
         }
         // `contains_key` takes `&self`, so read the receiver by borrow. Cloning it
@@ -270,30 +255,6 @@ impl FunctionEmitter<'_> {
             ),
             None => found,
         }))
-    }
-
-    /// The property a number names in a JavaScript record, `r[7]` being
-    /// `r["7"]`; `None` for any other key, and for a `Map`, whose `7` and `"7"`
-    /// are two keys.
-    fn number_property_key(
-        &self,
-        key: &Operand,
-        dict_ty: TypeId,
-        key_ty: TypeId,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        let record = matches!(self.mir.types.get(dict_ty), Some(Type::Dict(..)))
-            && matches!(self.mir.types.get(key_ty), Some(Type::String));
-        let source_key = self.operand_ty(key)?;
-        if !record
-            || !matches!(
-                self.mir.types.get(source_key),
-                Some(Type::Int | Type::Float)
-            )
-        {
-            return Ok(None);
-        }
-        self.property_key_to_string_expr(&self.operand_expr(key)?, source_key)
-            .map(Some)
     }
 
     /// The declared data field of interface/shape `ty` whose JavaScript key is
@@ -385,7 +346,7 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("dict get receiver must be a dict"));
         };
-        if !self.dict_key_operand_is_compatible(key, *key_ty)? {
+        if !self.may_be_key(key, dict_ty, *key_ty)? {
             return Err(EmitError::new("dict key does not fit the receiver"));
         }
         // Every `get` below hands the key to a `&K` parameter and keeps nothing,
@@ -577,9 +538,7 @@ impl FunctionEmitter<'_> {
         value: &Operand,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
-        let Some((insert, receiver)) = self.dict_insert(dict, key, value, dest_ty)? else {
-            return self.operand_expr(dict);
-        };
+        let (insert, receiver) = self.dict_insert(dict, key, value, dest_ty)?;
         Ok(RustExpr::atom(format!(
             "{{ {}; {} }}",
             insert.delimited(),
@@ -602,25 +561,22 @@ impl FunctionEmitter<'_> {
 
     /// The mutation and its receiver. A statement needs just the mutation,
     /// while an expression like `m.set(k, v).set(j, w)` also returns the map.
+    ///
+    /// The key and the value are converted to the types of the entry, as the
+    /// store `d[k] = v` converts them: a store is never left out.
     pub(super) fn dict_insert(
         &self,
         dict: &Operand,
         key: &Operand,
         value: &Operand,
         dest_ty: TypeId,
-    ) -> Result<Option<(RustExpr, RustExpr)>, EmitError> {
+    ) -> Result<(RustExpr, RustExpr), EmitError> {
         let dict_ty = self.operand_ty(dict)?;
         let Some(Type::Dict(key_ty, value_ty) | Type::JsMap(key_ty, value_ty)) =
             self.mir.types.get(dict_ty)
         else {
             return Err(EmitError::new("dict merge receiver must be a dict"));
         };
-        if !self.dict_key_operand_is_compatible(key, *key_ty)? {
-            return Ok(None);
-        }
-        if !self.dict_value_operand_is_compatible(value, *value_ty)? {
-            return Ok(None);
-        }
         if dest_ty != dict_ty {
             return Err(EmitError::new(
                 "dict set destination must match the receiver dict type",
@@ -654,106 +610,52 @@ impl FunctionEmitter<'_> {
                 early_value.text.delimited()
             )),
         );
-        Ok(Some((insert, dict_text)))
+        Ok((insert, dict_text))
     }
 
-    /// Return whether a key operand can be used for a dictionary operation.
-    fn dict_key_operand_is_compatible(
+    /// Whether a key of the type of `key` may be in the dictionary of type
+    /// `dict_ty`, whose keys have type `key_ty`. A lookup or a removal of any
+    /// other finds nothing: no value has both types.
+    fn may_be_key(
         &self,
         key: &Operand,
+        dict_ty: TypeId,
         key_ty: TypeId,
     ) -> Result<bool, EmitError> {
-        let operand_ty = self.operand_ty(key)?;
-        if operand_ty == key_ty {
-            return Ok(true);
-        }
-        // A property-key record takes any key: `dict_key_operand_expr` applies
-        // `ToPropertyKey` through the coercion seam.
-        if self.mir.types.get(key_ty) == Some(&Type::PropKey) {
-            return Ok(true);
-        }
-        // A `SmeltUnknown`-keyed Map (`Map<object, _>`, `Map<unknown, _>`) accepts
-        // any concrete key: the key is erased to its runtime `SmeltUnknown` form
-        // at the operation site by `dict_key_operand_expr`, the same erasure the
-        // correctly-lowered `Map<unknown, _>` path already relies on. Without
-        // this, a concrete object key (`const a = { v: 1 }` used as a Map key)
-        // reads as incompatible and the whole operation is folded to a constant
-        // default — dropping inserts and returning `false`/`None` at runtime.
-        if self.key_ty_is_erased(key_ty) {
-            return Ok(true);
-        }
-        // A key that may be absent (`Map<Row | undefined, string>`) takes an
-        // absence and a present key, which `value_at_type` puts in the `Option`.
-        if self.is_optional_item_value(key_ty, operand_ty) {
-            return Ok(true);
-        }
-        // A function key of another function type (a throwing closure at a
-        // non-throwing key type) is adapted by `value_at_type`, and the
-        // adapter keeps the function's identity.
-        if matches!(self.mir.types.get(key_ty), Some(Type::Function(_)))
-            && matches!(self.mir.types.get(operand_ty), Some(Type::Function(_)))
-        {
-            return Ok(true);
-        }
-        Ok(matches!(
-            self.mir.types.get(operand_ty),
-            Some(Type::Unknown | Type::TypeParam { .. })
-        ) || matches!(self.mir.types.get(operand_ty), Some(Type::Optional(inner, _)) if *inner == key_ty))
+        // A property is found by the text of whatever names it.
+        let names_property = matches!(self.mir.types.get(dict_ty), Some(Type::Dict(..)))
+            && self.mir.types.get(key_ty) == Some(&Type::String);
+        let mut kinds = (Vec::new(), Vec::new());
+        self.push_scalar_kinds(self.operand_ty(key)?, &mut kinds.0);
+        self.push_scalar_kinds(key_ty, &mut kinds.1);
+        Ok(names_property
+            || kinds.0.iter().any(|kind| {
+                kinds
+                    .1
+                    .iter()
+                    .any(|own| kind.is_none() || own.is_none() || kind == own)
+            }))
     }
 
-    /// Return whether a value operand can be stored into a dict/Map value slot.
-    ///
-    /// Mirrors [`Self::dict_key_operand_is_compatible`] for the value position.
-    /// Crucially, this must not silently reject a storable value: a rejection
-    /// here folds the whole `map.set(k, v)` to a plain read of the receiver
-    /// (`dict_set_expr`'s bail arm), which drops the insert — an observable
-    /// side effect — from the generated code even though `map.set` was written
-    /// in statement position. An erased value slot (`Map<_, any>`,
-    /// `Map<_, unknown>`, erased union/class) accepts any concrete value because
-    /// [`Self::value_at_type`] erases it into `SmeltUnknown` at the store site;
-    /// without this a `Map<any, any>` insert of a concrete number/string is
-    /// dropped and both maps compare empty at runtime (es-toolkit `isEqualWith`
-    /// map comparisons). Coercible operand shapes (`Unknown`/`TypeParam`
-    /// sources, an optional wrapping the exact slot type, a concrete-membered
-    /// union target) are likewise accepted since `value_at_type` materializes
-    /// them. A genuinely irreconcilable concrete-to-concrete mismatch still
-    /// bails to keep the generated Rust well-typed.
-    fn dict_value_operand_is_compatible(
-        &self,
-        value: &Operand,
-        value_ty: TypeId,
-    ) -> Result<bool, EmitError> {
-        let operand_ty = self.operand_ty(value)?;
-        if operand_ty == value_ty {
-            return Ok(true);
+    /// The kinds of scalar a value of type `ty` may be, `None` for one that is
+    /// no scalar or that only running tells.
+    fn push_scalar_kinds(&self, ty: TypeId, kinds: &mut Vec<Option<ScalarKind>>) {
+        match self.mir.types.get(ty) {
+            Some(Type::Union(members)) => {
+                for member in members {
+                    self.push_scalar_kinds(*member, kinds);
+                }
+            }
+            Some(Type::Optional(inner, absence)) => {
+                self.push_scalar_kinds(*inner, kinds);
+                kinds.push(Some(ScalarKind::Absent(*absence)));
+            }
+            Some(Type::None(absence)) => kinds.push(Some(ScalarKind::Absent(*absence))),
+            Some(Type::String | Type::PyStr) => kinds.push(Some(ScalarKind::Text)),
+            Some(Type::Bool) => kinds.push(Some(ScalarKind::Bool)),
+            Some(Type::Int | Type::Float) => kinds.push(Some(ScalarKind::Number)),
+            _ => kinds.push(None),
         }
-        if self.key_ty_is_erased(value_ty) {
-            return Ok(true);
-        }
-        if self.concrete_union_members(value_ty).is_some() {
-            return Ok(true);
-        }
-        Ok(matches!(
-            self.mir.types.get(operand_ty),
-            Some(Type::Unknown | Type::TypeParam { .. })
-        ) || matches!(self.mir.types.get(operand_ty), Some(Type::Optional(inner, _)) if *inner == value_ty))
-    }
-
-    /// Return whether a dict/Map key type is erased to `SmeltUnknown` at runtime.
-    ///
-    /// When it is, a concrete key operand must be erased into it (via
-    /// [`Self::dict_key_operand_expr`]) rather than matched by exact type. This
-    /// mirrors the erased-target test in [`Self::value_at_type`]: bare `unknown`,
-    /// a non-concrete union, an out-of-scope type parameter, or an erased class
-    /// (ambient interface) all lower to `SmeltUnknown`. A union with fully
-    /// concrete members is deliberately excluded so its keys keep exact typing.
-    fn key_ty_is_erased(&self, key_ty: TypeId) -> bool {
-        (matches!(
-            self.mir.types.get(key_ty),
-            Some(Type::Unknown | Type::Union(_))
-        ) && self.concrete_union_members(key_ty).is_none())
-            || matches!(self.mir.types.get(key_ty), Some(Type::TypeParam { name }) if !self.current_function_has_type_param(*name))
-            || self.is_erased_class_type(key_ty)
     }
 
     /// Render a dictionary key, unwrapping optional keys after frontend narrowing.
@@ -856,7 +758,7 @@ impl FunctionEmitter<'_> {
         if self.context.strays().leaves(*name, field) {
             let accessors = self.view_accessors(*name, field)?;
             return Ok(format!(
-                "let smelt_deleted = &{record_text}; smelt_deleted.0.{}(::std::rc::Rc::clone(&smelt_deleted.0).smelt_any(), None)",
+                "let smelt_deleted = &{record_text}; smelt_deleted.0.{}(smelt_deleted.0.clone().smelt_any(), None)",
                 crate::stray_storage::store_method(&accessors.get_mut)
             ));
         }
@@ -896,7 +798,7 @@ impl FunctionEmitter<'_> {
             if self.symbol_source_name(field.name)? == key
                 && matches!(
                     self.mir.types.get(field.ty),
-                    Some(Type::Optional(_, smelt_hir::Absence::Undefined))
+                    Some(Type::Optional(_, Absence::Undefined))
                 )
             {
                 return Ok(Some(field.name));
@@ -979,8 +881,7 @@ impl FunctionEmitter<'_> {
         // key type instead of dropping the removal — mirrors `dict_set_expr`.
         // `delete out[key]` lowers here with `key` erased even though `out` is
         // keyed by `String` (omit) or a union (intersection's `Map.delete`).
-        let property = self.number_property_key(key, dict_ty, *key_ty)?;
-        if property.is_none() && !self.dict_key_operand_is_compatible(key, *key_ty)? {
+        if !self.may_be_key(key, dict_ty, *key_ty)? {
             return Ok(RustExpr::path("false"));
         }
         if !matches!(self.mir.types.get(dest_ty), Some(Type::Bool)) {
@@ -996,9 +897,7 @@ impl FunctionEmitter<'_> {
         };
         Ok({
             let receiver = self.assignment_place_expr(dict_place)?;
-            let (binding, key_text) = if let Some(property) = property {
-                EarlyArgument::bound("smelt_key", &property).by_reference()
-            } else if Self::is_read_early(dict_place, key) {
+            let (binding, key_text) = if Self::is_read_early(dict_place, key) {
                 let owned = self.dict_key_operand_expr(key, *key_ty)?;
                 EarlyArgument::bound("smelt_key", &owned).by_reference()
             } else {
@@ -1258,6 +1157,8 @@ impl FunctionEmitter<'_> {
                 // `{ weight: number }` spread into an erased merge) is still
                 // copied, each value converted to the target value type.
                 converted
+            } else if let Some(items) = self.list_spread_expr(source, target_ty)? {
+                items
             } else {
                 // No record, or two records whose keys do not convert into each
                 // other's (a number-keyed source into a string-keyed target):
@@ -1330,6 +1231,36 @@ impl FunctionEmitter<'_> {
         Ok(Some(receiver.postfix(format!(
             ".iter().map(|(smelt_key, smelt_value)| ({key_text}, {value_text}))",
             key_text = key_text.delimited(),
+            value_text = value_text.delimited()
+        ))))
+    }
+
+    /// The own properties of a list, as `(index, item)` pairs of the record type
+    /// `target_ty`, or `None` for another source or a record not keyed by text.
+    fn list_spread_expr(
+        &self,
+        source: &Operand,
+        target_ty: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let (Some(Type::List(item)), Some(Type::Dict(key, value))) = (
+            self.mir.types.get(self.operand_ty(source)?),
+            self.mir.types.get(target_ty),
+        ) else {
+            return Ok(None);
+        };
+        if !self.mir.types.get(*key).is_some_and(Type::is_text) {
+            return Ok(None);
+        }
+        let value_text = self.rendered_at_type(
+            &RustExpr::path("smelt_value"),
+            *item,
+            *value,
+            &self.render_scope(),
+        )?;
+        let items = list_read_expr(&self.operand_expr(source)?);
+        Ok(Some(items.postfix(format!(
+            ".iter().cloned().enumerate().map(|(smelt_index, smelt_value)| ({key_text}, {value_text}))",
+            key_text = self.text_from_string("smelt_index.to_string()"),
             value_text = value_text.delimited()
         ))))
     }
@@ -1722,11 +1653,7 @@ impl FunctionEmitter<'_> {
         index: &Operand,
         unwritten: bool,
     ) -> Result<RustExpr, EmitError> {
-        let accessor = if unwritten {
-            slot_accessor(op, set)
-        } else {
-            collection_accessor(op, set)
-        };
+        let accessor = accessor_of(op, set, unwritten);
         let collection_text = self.operand_borrow_expr(collection)?;
         let index_text = self.operand_expr(index)?;
         Ok(RustExpr::chain(format!(
@@ -2087,18 +2014,16 @@ impl FunctionEmitter<'_> {
                         );
                         // A byte-backed view's values are its decoded elements, not
                         // its internal storage fields; see the `Keys` arm above.
-                        if self.dict_holds_erased_values(self.operand_ty(dict)?) {
+                        // A `Map` is no such view.
+                        if self.dict_holds_erased_values(self.operand_ty(dict)?)
+                            && self.map_op_uses_smelt_record(self.operand_ty(dict)?, *key_ty)
+                        {
                             // A value is read as a property read reads it: a
                             // stored accessor (an object literal's `get`) runs.
-                            let value =
-                                if self.map_op_uses_smelt_record(self.operand_ty(dict)?, *key_ty) {
-                                    format!(
-                                        "smelt_record_own_value(&{dict_text}, smelt_value)",
-                                        dict_text = dict_text.tight()
-                                    )
-                                } else {
-                                    "smelt_value".to_owned()
-                                };
+                            let value = format!(
+                                "smelt_record_own_value(&{dict_text}, smelt_value)",
+                                dict_text = dict_text.tight()
+                            );
                             return Ok(RustExpr::chain(format!(
                                 "{helper}(&{dict_text}).unwrap_or_else(|| {dict_text}.iter().filter(|(smelt_key, _)| {own}).map(|(_, smelt_value)| {value}).collect::<Vec<_>>())",
                                 helper =
@@ -2182,18 +2107,15 @@ impl FunctionEmitter<'_> {
                         );
                         // A byte-backed view's entries pair its element indices with
                         // its decoded elements; see the `Keys` arm above.
-                        if self.dict_holds_erased_values(self.operand_ty(dict)?) {
+                        // A `Map` is no such view.
+                        if self.dict_holds_erased_values(self.operand_ty(dict)?)
+                            && self.map_op_uses_smelt_record(self.operand_ty(dict)?, *key_ty)
+                        {
                             // As `Values`: a stored accessor runs.
-                            let resolve = if self
-                                .map_op_uses_smelt_record(self.operand_ty(dict)?, *key_ty)
-                            {
-                                format!(
-                                    ".into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_record_own_value(&{dict_text}, smelt_value)))",
-                                    dict_text = dict_text.tight()
-                                )
-                            } else {
-                                String::new()
-                            };
+                            let resolve = format!(
+                                ".into_iter().map(|(smelt_key, smelt_value)| (smelt_key, smelt_record_own_value(&{dict_text}, smelt_value)))",
+                                dict_text = dict_text.tight()
+                            );
                             return Ok(RustExpr::chain(format!(
                                 "{helper}(&{dict_text}).map_or_else(|| {dict_text}.iter().filter(|(smelt_key, _)| {own}){resolve}.collect::<Vec<_>>(), |smelt_values| smelt_values.into_iter().enumerate().map(|(smelt_index, smelt_value)| (JsString::from(smelt_index.to_string()), smelt_value)).collect::<Vec<_>>())",
                                 helper =
@@ -2384,7 +2306,7 @@ impl FunctionEmitter<'_> {
             // The absent value of a `T | null` has a text, `null`.
             let always_has_text = matches!(
                 self.mir.types.get(value_ty),
-                Some(Type::Optional(_, smelt_hir::Absence::Null))
+                Some(Type::Optional(_, Absence::Null))
             );
             if optional_text && !always_has_text {
                 let text = self.text_from_string("smelt_text");
@@ -2448,6 +2370,20 @@ fn collection_accessor(op: smelt_hir::DictProjectionOp, set: bool) -> &'static s
         (true, _) => "smelt_member_at",
         (false, smelt_hir::DictProjectionOp::Values) => "smelt_value_at",
         (false, _) => "smelt_key_at",
+    }
+}
+
+/// The runtime method that reads the part `op` of an entry where a walk is; of
+/// one `unwritten` while it runs, by slot.
+pub(super) fn accessor_of(
+    op: smelt_hir::DictProjectionOp,
+    set: bool,
+    unwritten: bool,
+) -> &'static str {
+    if unwritten {
+        slot_accessor(op, set)
+    } else {
+        collection_accessor(op, set)
     }
 }
 

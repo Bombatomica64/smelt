@@ -63,7 +63,7 @@ impl FunctionEmitter<'_> {
         };
         // Every use below is a `Vec` receiver (`.iter().any(..)`, `.contains(..)`),
         // so the elements are read out of the list's shared buffer.
-        let list_text = list_read_expr(&receiver_text);
+        let list_text = self.compared_items_expr(&receiver_text);
         let needle_ty = self.operand_ty(item)?;
         if let Some((needle, matches)) =
             self.member_search(&RustExpr::path("smelt_item"), item_ty, item)?
@@ -264,6 +264,15 @@ impl FunctionEmitter<'_> {
     /// Whether `union` is a union type with `member` among its members.
     pub(super) fn union_has_member(&self, union: TypeId, member: TypeId) -> bool {
         matches!(self.mir.types.get(union), Some(Type::Union(members)) if members.contains(&member))
+    }
+
+    /// The items of `list` as a search compares them: a value of another type a
+    /// Python list was given equals none, and is no reason to raise.
+    pub(super) fn compared_items_expr(&self, list: &RustExpr) -> RustExpr {
+        if self.context.demand().has(Need::PyWide) && !list.is_plain_vec() {
+            return list.postfix(".comparable()");
+        }
+        list_read_expr(list)
     }
 
     /// Resolve a containment receiver to `Vec`-backed Rust text plus its element

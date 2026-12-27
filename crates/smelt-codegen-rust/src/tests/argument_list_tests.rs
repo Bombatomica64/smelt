@@ -38,7 +38,7 @@ export function ignoring<A extends unknown[], R>(f: (...args: A) => R): (...args
 export function relay<B extends unknown[], R>(g: (...args: B) => R): (...args: B) => R {
   return ignoring(g);
 }
-const erased: any = (x: number) => x;
+declare const erased: any;
 const add = (a: number, b: number): number => a + b;
 export const viaErased = ignoring(erased);
 export const viaRelay = relay(add);
@@ -127,7 +127,7 @@ export function dropper<F extends (...args: any[]) => any>(func: F): (...args: P
 export function relay<B extends unknown[], R>(g: (...args: B) => R): (...args: B) => unknown {
   return dropper(g);
 }
-const erased: any = (x: number) => x;
+declare const erased: any;
 const isEven = (n: number): boolean => n % 2 === 0;
 const add = (a: number, b: number): number => a + b;
 export const odd = keep(isEven);

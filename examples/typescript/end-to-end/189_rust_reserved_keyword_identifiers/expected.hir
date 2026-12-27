@@ -11,17 +11,17 @@ module examples/typescript/end-to-end/189_rust_reserved_keyword_identifiers/inpu
     %0 const machine: Machine
   exprs
     #0: Float = 4.0
-    #1: fn(Float) -> Float = @0(gen)
+    #1: fn(Float) -> Float = @1(gen)
     #2: Float = call #1(#0)
     #3: Machine = new Machine(#2)
     #4: Float = 1.0
-    #5: fn(Float) -> Float = @0(gen)
+    #5: fn(Float) -> Float = @1(gen)
     #6: Float = call #5(#4)
     #7: None = @9(console_log)
     #8: None = call #7(#6)
     #9: Float = 2.0
     #10: Float = 3.0
-    #11: fn(Float, Float) -> Float = @1(become)
+    #11: fn(Float, Float) -> Float = @2(become)
     #12: Float = call #11(#9, #10)
     #13: None = @10(console_log)
     #14: None = call #13(#12)
@@ -45,11 +45,11 @@ module examples/typescript/end-to-end/189_rust_reserved_keyword_identifiers/inpu
     #32: String = "priv"
     #33: Bool = true
     #34: Fields = {#28: #29, #30: #31, #32: #33}
-    #35: fn(Fields) -> String = @2(read_fields)
+    #35: fn(Fields) -> String = @3(read_fields)
     #36: String = call #35(#34)
     #37: None = @13(console_log)
     #38: None = call #37(#36)
-    #39: fn() -> Float = @3(shadowed)
+    #39: fn() -> Float = @4(shadowed)
     #40: Float = call #39()
     #41: None = @14(console_log)
     #42: None = call #41(#40)
@@ -67,12 +67,12 @@ interned types
   t1 = String
   t2 = fn(Float) -> Float
   t3 = fn() -> String
-  t4 = Machine
-  t5 = fn(Float, Float) -> Float
-  t6 = Fields
-  t7 = fn(Fields) -> String
-  t8 = fn() -> Float
-  t9 = Bool
+  t4 = Bool
+  t5 = Machine
+  t6 = fn(Float, Float) -> Float
+  t7 = Fields
+  t8 = fn(Fields) -> String
+  t9 = fn() -> Float
   t10 = None
   t11 = fn(Float) -> Float
   t12 = fn(Float, Float) -> Float

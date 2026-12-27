@@ -1,5 +1,6 @@
 //! Emission of Python's `collections` containers (`deque`, `Counter`,
-//! `defaultdict`, `OrderedDict`) and of the `range` a loop walks.
+//! `defaultdict`, `OrderedDict`), of the `range` a loop walks, and of a tuple of
+//! any length, which renders as `SmeltPyTuple<T>` (`py_tuple.rs`).
 //!
 //! Each container is a concrete generic runtime type (`smelt-runtime`'s
 //! `py_collections.rs`): `deque[T]` renders as `SmeltPyDeque<T>`, `Counter[K]`
@@ -19,7 +20,7 @@ use super::{EmitError, FunctionEmitter, RustExpr};
 
 impl FunctionEmitter<'_> {
     /// The runtime type a `collections` class symbol renders as, if `name` is
-    /// one of the containers.
+    /// one of the four containers, a `range` or a tuple of any length.
     pub(super) fn py_collection_rust_name(
         &self,
         name: Symbol,
@@ -30,8 +31,17 @@ impl FunctionEmitter<'_> {
             Some(StdlibClass::PyDefaultDict) => Some("SmeltPyDefaultDict"),
             Some(StdlibClass::PyOrderedDict) => Some("SmeltPyOrderedDict"),
             Some(StdlibClass::PyRange) => Some("SmeltPyRange"),
+            Some(StdlibClass::PyTuple) => Some("SmeltPyTuple"),
             _ => None,
         })
+    }
+
+    /// The item type of `ty`, when it is a Python tuple of any length.
+    pub(super) fn py_tuple_item(&self, ty: TypeId) -> Option<TypeId> {
+        match self.py_collection_class(ty) {
+            Ok((StdlibClass::PyTuple, args)) => args.first().copied(),
+            _ => None,
+        }
     }
 
     /// The class and type arguments of a `collections` container type.
@@ -45,12 +55,13 @@ impl FunctionEmitter<'_> {
                     | StdlibClass::PyDefaultDict
                     | StdlibClass::PyOrderedDict
                     | StdlibClass::PyRange
+                    | StdlibClass::PyTuple
             )
         {
             return Ok((class, args.clone()));
         }
         Err(EmitError::new(
-            "internal: a Python collection operation needs a deque, Counter, defaultdict, OrderedDict or range receiver",
+            "internal: a Python collection operation needs a deque, Counter, defaultdict, OrderedDict, range or tuple receiver",
         ))
     }
 
@@ -140,7 +151,7 @@ impl FunctionEmitter<'_> {
             });
         }
         // A value of a type parameter compares by its type argument.
-        let compared = if class == StdlibClass::PyDeque {
+        let compared = if matches!(class, StdlibClass::PyDeque | StdlibClass::PyTuple) {
             items.first()
         } else if method == PyCollectionMethod::Equals && class != StdlibClass::PyCounter {
             items.get(1)
@@ -236,7 +247,9 @@ impl FunctionEmitter<'_> {
             PyCollectionMethod::MaxLen => {
                 self.type_id(Type::Optional(py_int, smelt_hir::Absence::Undefined))?
             }
-            PyCollectionMethod::Items if class == StdlibClass::PyDeque => {
+            PyCollectionMethod::Items
+                if matches!(class, StdlibClass::PyDeque | StdlibClass::PyTuple) =>
+            {
                 self.type_id(Type::List(first))?
             }
             PyCollectionMethod::Items | PyCollectionMethod::MostCommon => {

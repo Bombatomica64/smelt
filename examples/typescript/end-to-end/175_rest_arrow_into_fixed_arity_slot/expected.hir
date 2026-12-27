@@ -71,10 +71,10 @@ interned types
   t4 = Respond
   t5 = fn(String, String | Float) -> String
   t6 = fn(String, Optional<String>) -> String
-  t7 = Ctx
-  t8 = List<String>
-  t9 = Unknown
-  t10 = fn(String, String | Float) -> String
+  t7 = Unknown
+  t8 = fn(String, String | Float) -> String
+  t9 = Ctx
+  t10 = List<String>
   t11 = Bool
   t12 = (String, String | Float)
   t13 = List<Unknown>
