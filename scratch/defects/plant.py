@@ -10,6 +10,9 @@ FD = 'crates/smelt-frontend-ts/src/lowering/decls/field_definitions.rs'
 CC = 'crates/smelt-frontend-ts/src/lowering/decls/class_construction.rs'
 GD = 'crates/smelt-frontend-ts/src/lowering/global_destructuring.rs'
 OB = 'crates/smelt-frontend-ts/src/lowering/stdlib/objects.rs'
+LV = R + 'emitter/live_view.rs'
+LR = 'crates/smelt-runtime/src/runtime/live_view.rs'
+EM = 'crates/smelt-runtime/src/runtime/erased_method.rs'
 SV = 'crates/smelt-frontend-ts/src/lowering/stdlib/builtin_static_values.rs'
 DEFECTS = {
  # every view stays a trait object
@@ -218,6 +221,22 @@ DEFECTS = {
  'ug-class': ('crates/smelt-frontend-ts/src/lowering/resolve.rs', 'Some(ClassState::Lowered(_) | ClassState::Declared)', 'Some(ClassState::Lowered(_))'),
  # assign as a value takes the sources as one
  'ug-assign': (SV, 'sources: vec![source],\n                merge', 'sources: { let _ = source; vec![sources] },\n                merge'),
+ # an untyped object read as a dictionary is copied
+ 'dv-copy': (LV, 'if shared.is_empty() {\n        return false;', 'if true {\n        return false;'),
+ # a conversion that throws leaves what it linked
+ 'dv-undo': (EM, 'if ::std::thread::panicking() { links', 'if false { links'),
+ # the value of another type is kept beside the dictionary
+ 'dv-keep': (LR, '::std::rc::Rc::strong_count(&self.record.store) > 1, |source|', 'false, |source|'),
+ # and refused where no typed code has the object
+ 'dv-alone': (LR, '::std::rc::Rc::strong_count(&self.record.store) > 1, |source|', 'true, |source|'),
+ # a try right around the write does not see it
+ 'dv-try': (R + 'emitter/control_flow/assign.rs', 'match value.filter(|_| shares)', 'match value.filter(|_| shares && false)'),
+ # nor through an untyped record
+ 'dv-record': ('crates/smelt-mir/src/lower/passes/erased_reads.rs', '        self.typed_dictionaries\n            && self.locals', '        false && self.typed_dictionaries\n            && self.locals'),
+ # what untyped code added is not there for typed code
+ 'dv-mixed': (LR, 'if !mixed || object', 'if true || !mixed || object'),
+ # an object with a value of another type is the dictionary all the same
+ 'dv-other': (EM, 'held.iter().any(|linked| *linked != Some(true))) {', 'false) {'),
 }
 path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
