@@ -9,8 +9,9 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 
-use super::{Analysis, tests::lowered};
+use super::Analysis;
 use crate::BodyKey;
+use crate::test_programs::lowered;
 
 /// The cases, as `AnTT` reads them.
 const CASES: &str = include_str!(concat!(

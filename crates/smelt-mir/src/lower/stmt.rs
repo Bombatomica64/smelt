@@ -1422,7 +1422,7 @@ impl LoweringCtx<'_> {
             self.bind_tuple_pattern(pat, target.local, tuple_ty, true)?;
         }
         if let Some(object) = enumerated {
-            self.skip_deleted_key(iter, object, target.local, update_block)?;
+            self.skip_deleted_key(iter, &object, target.local, update_block)?;
         }
         self.finish_for(body_hir, counters, targets, header)
     }
@@ -1440,7 +1440,7 @@ impl LoweringCtx<'_> {
         body: smelt_hir::BlockId,
     ) -> Result<Option<EnumeratedObject>, LowerError> {
         let ExprKind::DictProjection {
-            op: smelt_hir::DictProjectionOp::ForInKeys,
+            op: DictProjectionOp::ForInKeys,
             dict,
         } = self.hir_expr(iter)?.kind
         else {
@@ -1489,7 +1489,7 @@ impl LoweringCtx<'_> {
     fn skip_deleted_key(
         &mut self,
         iter: ExprId,
-        object: EnumeratedObject,
+        object: &EnumeratedObject,
         key: LocalId,
         next: BlockId,
     ) -> Result<(), LowerError> {

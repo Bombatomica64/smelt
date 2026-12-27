@@ -553,10 +553,8 @@ impl ModuleBuilder<'_> {
         }
         let returned = if let Some(annotation) = declared {
             Some(self.ts_type_to_hir(&annotation.type_annotation)?)
-        } else if self.checker_function_returns_tuple(span.start, span.end) {
-            self.checker_function_return_type(span.start, span.end)
         } else {
-            None
+            self.checker_function_tuple_return(span.start, span.end)
         };
         Ok(match returned {
             Some(returned) if is_async => self.promise_of(returned),

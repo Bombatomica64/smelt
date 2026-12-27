@@ -108,6 +108,8 @@ pub use types::*;
 pub use validate::{ValidationError, validate};
 
 #[cfg(test)]
+mod test_programs;
+#[cfg(test)]
 mod tests {
     use super::*;
     use smelt_frontend_ts::{HirCtx, to_hir};

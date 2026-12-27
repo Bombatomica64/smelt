@@ -361,8 +361,7 @@ impl<K: Eq + ::std::hash::Hash + SmeltPropertyKey, V> SmeltFieldStore<K, V> {
     //~ index: it forgets the one slot, and follows the others when they move.
     fn remove<Q>(&mut self, key: &Q) -> Option<V> where K: ::std::borrow::Borrow<Q>, Q: Eq + SmeltPropertyKey + ?Sized {
         let slot = self.position(key)?;
-        let (entry, moves) = self.entries.take(slot);
-        /*@if removals*/self.removals = self.removals.saturating_add(1);/*@end*/
+        let (entry, moves) = self.entries.take(slot);/*@if removals*/ self.removals = self.removals.saturating_add(1);/*@end*/
         if entry.key.smelt_is_internal_key() { self.internal -= 1; if self.internal == 0 { self.internal_prints = 0; } }
         if let Some(index) = self.index.as_mut() {
             if self.collided || self.entries.slot_count() <= SMELT_FIELD_SCAN_LIMIT { self.reindex(); return Some(entry.value); }

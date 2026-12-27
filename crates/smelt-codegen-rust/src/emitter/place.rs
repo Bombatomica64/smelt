@@ -628,14 +628,14 @@ impl<'mir> FunctionEmitter<'mir> {
                         } else {
                             list_write_expr(&base_mut)
                         };
+                        let element = held.postfix(format!("[{}]", index_text.delimited()));
                         self.place_target_through(
                             *base,
-                            format!(
-                                "{held}[{index_text}]{handle}",
-                                held = held.tight(),
-                                index_text = index_text.delimited(),
-                                handle = if held_shared { ".clone()" } else { "" }
-                            ),
+                            if held_shared {
+                                element.cloned_value()
+                            } else {
+                                element
+                            },
                         )
                     }
                     Some(Type::Dict(key_ty, _)) => {

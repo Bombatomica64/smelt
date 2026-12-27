@@ -19,33 +19,37 @@ fn longest (FuncId(1)) -> Float
     %0 param record: Dict<String, String>
     %1 user best: Float
     %2 user key: String
-    %3 temp: List<String>
-    %4 temp: usize
+    %3 temp: usize
+    %4 temp: List<String>
     %5 temp: usize
-    %6 temp: Bool
-    %7 temp: String
-    %8 temp: Float
-    %9 temp: Float
+    %6 temp: usize
+    %7 temp: Bool
+    %8 temp: Bool
+    %9 temp: String
+    %10 temp: Float
+    %11 temp: Float
   bb0:
     %1 = 0.0
-    %3 = dict_for_in_keys copy %0
-    %4 = 0
+    %4 = dict_for_in_keys copy %0
+    %5 = 0
     goto bb1
   bb1:
-    %5 = len copy %3
-    %6 = copy %4 < move %5
-    switch move %6 ? bb2 : bb4
+    %6 = len copy %4
+    %7 = copy %5 < move %6
+    switch move %7 ? bb2 : bb4
   bb2:
-    %2 = copy %3[copy %4]!inb
-    %7 = present copy %0[move %2] else "Cannot read properties of undefined (reading 'length')"
-    %8 = len move %7
-    %1 = numeric_max move %1, move %8
-    goto bb3
+    %2 = copy %4[copy %5]!inb
+    goto bb5
   bb3:
-    %4 = copy %4 + 1
+    %5 = copy %5 + 1
     goto bb1
   bb4:
     return move %1
+  bb5:
+    %9 = present copy %0[move %2] else "Cannot read properties of undefined (reading 'length')"
+    %10 = len move %9
+    %1 = numeric_max move %1, move %10
+    goto bb3
 
 fn main (FuncId(2)) -> None
   locals

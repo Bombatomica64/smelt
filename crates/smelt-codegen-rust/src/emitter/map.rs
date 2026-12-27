@@ -253,7 +253,7 @@ impl FunctionEmitter<'_> {
                     receiver.tight()
                 )
             } else {
-                own.as_binary_operand().to_string()
+                own.as_binary_operand()
             }
         } else {
             format!(

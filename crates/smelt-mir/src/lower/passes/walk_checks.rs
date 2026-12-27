@@ -69,7 +69,7 @@ pub(in crate::lower) fn settle_unwritten_walks(mir: &mut Mir) {
 /// Drops the test of whether a key is still there from every `for...in` whose
 /// loop cannot delete a property of the object (see the module docs).
 pub(in crate::lower) fn settle_enumerations(mir: &mut Mir) {
-    let tests: Vec<(CollectionStep, usize, KeyTest)> = mir
+    let tests: Vec<(CollectionStep, KeyTest)> = mir
         .bodies()
         .flat_map(|body| {
             let key = body_key(body.owner);
@@ -77,22 +77,22 @@ pub(in crate::lower) fn settle_enumerations(mir: &mut Mir) {
                 .iter()
                 .enumerate()
                 .filter_map(move |(at, block)| {
-                    let test = key_test(block)?;
+                    let test = key_test(at, block)?;
                     let around = CollectionStep {
                         body: key,
                         collection: test.object,
                         blocks: loop_around(body.blocks, at)?,
                     };
-                    Some((around, at, test))
+                    Some((around, test))
                 })
         })
         .collect();
     if tests.is_empty() {
         return;
     }
-    let loops: Vec<&CollectionStep> = tests.iter().map(|(around, ..)| around).collect();
+    let loops: Vec<&CollectionStep> = tests.iter().map(|(around, _)| around).collect();
     let deletes = enumerations_that_delete(mir, &loops);
-    for ((around, at, test), deleted) in tests.iter().zip(deletes) {
+    for ((around, test), deleted) in tests.iter().zip(deletes) {
         if deleted {
             continue;
         }
@@ -106,7 +106,7 @@ pub(in crate::lower) fn settle_enumerations(mir: &mut Mir) {
                     .retain(|statement| statement.defs() != Some(count));
             }
         }
-        if let Some(block) = blocks.get_mut(*at)
+        if let Some(block) = blocks.get_mut(test.block)
             && let Some(Terminator::Switch { then_block, .. }) = block.terminator
         {
             block.statements.retain(|statement| {
@@ -122,6 +122,8 @@ pub(in crate::lower) fn settle_enumerations(mir: &mut Mir) {
 
 /// The test of whether a `for...in`'s key is still there.
 struct KeyTest {
+    /// The block that makes it, by index.
+    block: usize,
     /// The object the loop lists the keys of.
     object: LocalId,
     /// The conversions of the object, made for the test alone.
@@ -130,9 +132,9 @@ struct KeyTest {
     since: Option<LocalId>,
 }
 
-/// The key test `block` makes, if it makes one of an object that conversions
+/// The key test `block`, the one at index `at`, makes, if it makes one of an object that conversions
 /// lead back to.
-fn key_test(block: &BasicBlock) -> Option<KeyTest> {
+fn key_test(at: usize, block: &BasicBlock) -> Option<KeyTest> {
     let mut object = block.statements.iter().find_map(enumerated_object)?;
     let mut views = Vec::new();
     while let Some(made) = block
@@ -155,6 +157,7 @@ fn key_test(block: &BasicBlock) -> Option<KeyTest> {
         since.as_ref()?.local()
     });
     Some(KeyTest {
+        block: at,
         object,
         views,
         since,

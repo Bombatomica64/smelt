@@ -6242,22 +6242,22 @@ pub(crate) fn join_values(record: SmeltRecord<JsString, JsString>) -> JsString {
 
 pub(crate) fn longest(record: SmeltRecord<JsString, JsString>) -> f64 {
     let mut key: JsString;
-    let mut _smelt_tmp_5: usize;
-    let mut _smelt_tmp_6: bool;
-    let mut _smelt_tmp_7: JsString;
-    let mut _smelt_tmp_8: f64;
+    let mut _smelt_tmp_6: usize;
+    let mut _smelt_tmp_7: bool;
+    let mut _smelt_tmp_9: JsString;
+    let mut _smelt_tmp_10: f64;
     let mut best: f64 = 0.0;
-    let _smelt_tmp_3: Vec<JsString> = Into::<Vec<_>>::into(smelt_for_in_record_keys(&record.clone()));
-    let mut _smelt_tmp_4: usize = 0;
+    let _smelt_tmp_4: Vec<JsString> = Into::<Vec<_>>::into(smelt_for_in_record_keys(&record.clone()));
+    let mut _smelt_tmp_5: usize = 0;
     loop {
-    _smelt_tmp_5 = _smelt_tmp_3.len();
-    _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
-    if !(_smelt_tmp_6) { break; }
-    key = _smelt_tmp_3[_smelt_tmp_4].clone();
-    _smelt_tmp_7 = record.get(&key).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'length')"));
-    _smelt_tmp_8 = _smelt_tmp_7.len() as f64;
-    best = smelt_math_max(best, _smelt_tmp_8);
-    _smelt_tmp_4 = _smelt_tmp_4 + 1;
+    _smelt_tmp_6 = _smelt_tmp_4.len();
+    _smelt_tmp_7 = _smelt_tmp_5 < _smelt_tmp_6;
+    if !(_smelt_tmp_7) { break; }
+    key = _smelt_tmp_4[_smelt_tmp_5].clone();
+    _smelt_tmp_9 = record.get(&key).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'length')"));
+    _smelt_tmp_10 = _smelt_tmp_9.len() as f64;
+    best = smelt_math_max(best, _smelt_tmp_10);
+    _smelt_tmp_5 = _smelt_tmp_5 + 1;
     }
     return best;
 }

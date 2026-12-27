@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::FieldNames;
-use crate::list_borrow::tests::mir_of;
+use crate::test_programs::mir_of;
 
 /// The classes every program below uses.
 const CLASSES: &str = "class Inner { n: number = 1; items: number[] = []; }\n\
