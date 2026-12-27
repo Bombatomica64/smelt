@@ -1096,7 +1096,11 @@ fn getter_of<'mir>(mir: &'mir Mir, class: &MirClass, property: &str) -> Option<&
 }
 
 /// The setter of `property` an instance of `class` has.
-fn setter_of<'mir>(mir: &'mir Mir, class: &MirClass, property: &str) -> Option<&'mir MirFunction> {
+pub(crate) fn setter_of<'mir>(
+    mir: &'mir Mir,
+    class: &MirClass,
+    property: &str,
+) -> Option<&'mir MirFunction> {
     accessor_of(mir, class, SETTER_PREFIX, property)
 }
 
@@ -1129,6 +1133,18 @@ fn setter_adapter(
     method_adapter(mir, context, class, function, &rust_method)
 }
 
+/// The entry of a getter-only accessor that names `owner`, the class declaring it, which
+/// JavaScript names when it refuses a write; `None` when that is `class` itself, which
+/// the instance names.
+fn declaring_class_entry(mir: &Mir, class: &MirClass, owner: smelt_hir::Symbol) -> Option<String> {
+    (owner != class.name).then(|| {
+        format!(
+            "(\"__smelt_declared_by\".to_owned(), SmeltUnknown::String({:?}.into()))",
+            class_source_name(mir, owner)
+        )
+    })
+}
+
 /// Emit the `__smelt_proto_entries` inherent method for a class.
 ///
 /// Returns `None` when the class exposes no eligible method, so a class that
@@ -1143,7 +1159,12 @@ pub(crate) fn class_proto_entries_method(
         let Some(function) = function_by_id(mir, method) else {
             continue;
         };
-        let HirOrigin::ClassMethod { method: name, .. } = function.origin else {
+        let HirOrigin::ClassMethod {
+            class: owner,
+            method: name,
+            ..
+        } = function.origin
+        else {
             continue;
         };
         let source_name = mir
@@ -1192,7 +1213,8 @@ pub(crate) fn class_proto_entries_method(
                     ", (\"__smelt_setter\".to_owned(), {})",
                     setter_adapter(mir, context, class.name, written)?.delimited()
                 ),
-                None => String::new(),
+                None => declaring_class_entry(mir, class, owner)
+                    .map_or_else(String::new, |entry| format!(", {entry}")),
             };
             format!(
                 "SmeltUnknown::Object(SmeltObject::new(Vec::from([(\"__smelt_get\".to_owned(), {adapter}){setter_entry}])))",

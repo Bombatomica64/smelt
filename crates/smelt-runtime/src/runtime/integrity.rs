@@ -66,18 +66,42 @@ fn smelt_integrity_test(id: Option<usize>, test: u8, has_properties: bool, has_w
 /// `change` 0 writes an existing property, 1 adds one, 2 deletes one.
 /// A frozen object refuses every change, a sealed one adding and deleting,
 /// a non-extensible one adding; the refusal is the `TypeError` strict code
-/// throws, with Node's message.
+/// throws, with Node's message, which calls the object `holder` (`#<Cat>`,
+/// `[object Array]`). Any other `change` changes no property of the object.
 #[allow(dead_code)]
-fn smelt_integrity_guard(id: Option<usize>, change: u8, key: &str) -> Result<(), Box<dyn ::std::error::Error>> {
+fn smelt_integrity_guard(id: Option<usize>, change: u8, key: &str, holder: &str) -> Result<(), Box<dyn ::std::error::Error>> {
     let Some(id) = id else { return Ok(()) };
     let level = smelt_integrity_level(Some(id));
     let message = match change {
-        0 if level >= 3 => format!("Cannot assign to read only property '{key}' of object"),
+        0 if level >= 3 => format!("Cannot assign to read only property '{key}' of object '{holder}'"),
         1 if level >= 1 => format!("Cannot add property {key}, object is not extensible"),
-        2 if level >= 2 => format!("Cannot delete property '{key}' of object"),
+        2 if level >= 2 => format!("Cannot delete property '{key}' of {holder}"),
         _ => return Ok(()),
     };
     Err(smelt_throw(SmeltUnknown::Object(SmeltObject::new(Vec::from([("__smelt_error".to_owned(), SmeltUnknown::String("TypeError".into())), ("message".to_owned(), SmeltUnknown::String(message.into())), ("stack".to_owned(), SmeltUnknown::Undefined), ("cause".to_owned(), SmeltUnknown::Undefined)])))))
+}
+
+/// [`smelt_integrity_guard`] for an erased value, which says itself whether it has
+/// the property: a write of one it lacks adds it, and deleting one it lacks changes
+/// nothing. An accessor's write stores nothing in the object.
+#[allow(dead_code)]
+fn smelt_unknown_integrity_guard(target: &SmeltUnknown, change: u8, key: &str) -> Result<(), Box<dyn ::std::error::Error>> {
+    let id = smelt_unknown_integrity_id(target);
+    if smelt_integrity_level(id) == 0 { return Ok(()); }
+    let (change, holder) = match target {
+        SmeltUnknown::Object(object) => {
+            if change == 0 && smelt_written_accessor(object, &key.into()).is_some() { return Ok(()); }
+            let class = match object.get("__smelt_class") { Some(SmeltUnknown::String(name)) => name.to_string_lossy(), _ => "Object".to_owned() };
+            (match change { 0 if !object.contains_key(key) => 1, 2 if !object.contains_key(key) => 3, change => change }, format!("#<{class}>"))
+        }
+        // A method that rewrites an array names its first element, which an empty one lacks.
+        SmeltUnknown::Array(array) => {
+            let adds = change == 0 && key != "length" && !array.is_empty() && !key.parse::<usize>().is_ok_and(|index| index < array.len());
+            (if adds { 1 } else { change }, "[object Array]".to_owned())
+        }
+        _ => return Ok(()),
+    };
+    smelt_integrity_guard(id, change, key, &holder)
 }
 
 /// The identity of an erased value, for the integrity table: an object's or

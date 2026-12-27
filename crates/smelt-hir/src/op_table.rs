@@ -2590,10 +2590,11 @@ macro_rules! op_group_transcribed {
                 object: one,
                 /// The change.
                 op: [$crate::IntegrityOp],
-                /// The changed property key, for the error message.
+                /// The changed property's key, which the error names; empty for a
+                /// computed key, which `index` holds.
                 key: [String],
-                /// For a write at an index (`xs[i] = v`), the index: at or past
-                /// the length it adds an element instead.
+                /// A computed key (`xs[i] = v`): at or past a list's length it adds
+                /// an element instead.
                 index: many,
             }
                 fallible(true)

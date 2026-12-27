@@ -8,10 +8,13 @@
 //! ```
 //!
 //! `typeof` of an interface value is `"object"` for every record and every instance.
-//! In a program where no class has a static property, no class is seen through an
-//! interface with properties, and the type decides `typeof`. In any other the
-//! question stays in the program, and the emitter, which knows the objects behind
-//! each interface, answers it.
+//! A class seen through an interface keeps its own answer only where the emitter
+//! gives it a view of its static properties, so in a program where no class has one
+//! the type decides `typeof`. In any other the question stays in the program, and the
+//! emitter, which knows the objects behind each interface, answers it.
+//!
+//! A class seen through an interface that asks for a static method, or for the `name`
+//! or `length` every class has, is still a copy, whose `typeof` is `"object"`.
 
 use oxc::allocator::Allocator;
 use oxc::ast::ast::{ClassElement, MethodDefinitionKind};
@@ -23,7 +26,7 @@ use oxc::span::SourceType;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ClassObjects {
-    /// No class has a static property, which an interface could ask for.
+    /// No class has a static property, so no view of a class exists.
     #[default]
     Unseen,
     /// A class has one.

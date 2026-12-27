@@ -11,6 +11,7 @@
 //! reference class (`classify::collect_integrity_triggers`), so it has one.
 
 use crate::rust::RustExpr;
+use crate::structural_views::instance_of::class_name_text;
 use smelt_hir::{IntegrityOp, Type, TypeId};
 use smelt_mir::Operand;
 
@@ -133,8 +134,8 @@ impl FunctionEmitter<'_> {
     }
 
     /// The guard a property change of `object` takes: `?` propagates the
-    /// `TypeError` its integrity level raises. A write at an `index` at or
-    /// past a list's length adds an element.
+    /// `TypeError` its integrity level raises. An erased object is asked at run time
+    /// what the change is and what the error calls it.
     pub(super) fn integrity_guard_call(
         &self,
         object: &Operand,
@@ -142,45 +143,110 @@ impl FunctionEmitter<'_> {
         key: &str,
         index: &[Operand],
     ) -> Result<(RenderedCall, TypeId), EmitError> {
-        let id = self.integrity_id_expr(object)?;
         let object_ty = self.operand_ty(object)?;
-        let (code, key_text) = match (index.first(), self.mir.types.get(object_ty)) {
-            (Some(written), Some(Type::List(_))) => {
-                let index_text = self.operand_expr(written)?;
-                let list = self.operand_expr(object)?;
-                (
-                    format!(
-                        "if ({index_text}) as f64 >= {list}.len() as f64 {{ 1 }} else {{ {code} }}",
-                        index_text = index_text.delimited(),
-                        list = list.tight(),
-                        code = op.code()
-                    ),
-                    format!(
-                        "&smelt_number_to_string(({index_text}) as f64)",
-                        index_text = index_text.delimited()
-                    ),
-                )
-            }
-            // A write through an erased object adds the property when the
-            // object does not have it yet.
-            (None, Some(Type::Unknown)) if op == IntegrityOp::Write => {
-                let object_text = self.operand_expr(object)?;
-                (
-                    format!(
-                        "match &{object_text} {{ SmeltUnknown::Object(smelt_object) if !smelt_object.contains_key({key:?}) => 1, _ => 0 }}",
-                        object_text = object_text.tight()
-                    ),
-                    format!("{key:?}"),
-                )
-            }
-            _ => (op.code().to_string(), format!("{key:?}")),
+        let index = index.first();
+        let key_text = match index {
+            Some(index) => self.changed_key_text(index)?,
+            None => format!("{key:?}"),
+        };
+        let guard = if self.mir.types.get(object_ty) == Some(&Type::Unknown) {
+            let target = self.operand_borrow_expr(object)?;
+            format!(
+                "smelt_unknown_integrity_guard({}, {}, {key_text})",
+                target.delimited(),
+                op.code()
+            )
+        } else {
+            let held = self.operand_expr(object)?;
+            format!(
+                "smelt_integrity_guard({id}, {change}, {key_text}, {holder})",
+                id = self.integrity_id_text(&held, object_ty)?.delimited(),
+                change = self.property_change_text((&held, object_ty), op, key, index)?,
+                holder = self.integrity_holder_text(&held, object_ty)?
+            )
         };
         Ok((
-            RenderedCall::propagating(RustExpr::atom(format!(
-                "smelt_integrity_guard({id}, {code}, {key_text})",
-                id = id.delimited()
-            ))),
+            RenderedCall::propagating(RustExpr::atom(guard)),
             self.type_id(Type::UNDEFINED)?,
         ))
+    }
+
+    /// The `&str` of a computed key.
+    fn changed_key_text(&self, index: &Operand) -> Result<String, EmitError> {
+        let index_ty = self.operand_ty(index)?;
+        let key = self.property_key_to_string_expr(&self.operand_expr(index)?, index_ty)?;
+        Ok(if self.indexes_utf16() {
+            format!("&{}.to_string_lossy()", key.tight())
+        } else {
+            format!("&{}", key.tight())
+        })
+    }
+
+    /// The code of the change `op` makes to a typed object: adding instead of writing
+    /// where a list or a dictionary has no such element yet, and none (3) where a
+    /// dictionary has nothing to delete or a class's setter takes the value.
+    fn property_change_text(
+        &self,
+        (held, ty): (&RustExpr, TypeId),
+        op: IntegrityOp,
+        key: &str,
+        index: Option<&Operand>,
+    ) -> Result<String, EmitError> {
+        let code = op.code();
+        let lacking = if op == IntegrityOp::Delete { 3_u8 } else { 1 };
+        let held = held.tight();
+        Ok(match (self.mir.types.get(ty), index) {
+            (Some(Type::List(_)), Some(index)) => format!(
+                "if ({index}) as f64 >= {held}.len() as f64 {{ {lacking} }} else {{ {code} }}",
+                index = self.operand_expr(index)?.delimited()
+            ),
+            (Some(Type::Dict(key_ty, _)), _)
+                if self.map_op_uses_smelt_record(ty, *key_ty)
+                    && self.mir.types.get(*key_ty) == Some(&Type::String) =>
+            {
+                let key = match index {
+                    Some(index) => self
+                        .property_key_to_string_expr(
+                            &self.operand_expr(index)?,
+                            self.operand_ty(index)?,
+                        )?
+                        .tight()
+                        .into_owned(),
+                    None => format!("JsString::from({key:?})"),
+                };
+                format!("if {held}.contains_key(&{key}) {{ {code} }} else {{ {lacking} }}")
+            }
+            (Some(Type::Class { name, .. }), None)
+                if op == IntegrityOp::Write
+                    && crate::classes::find_class(self.mir, *name).is_some_and(|class| {
+                        crate::class_proto::setter_of(self.mir, class, key).is_some()
+                    }) =>
+            {
+                "3".to_owned()
+            }
+            _ => code.to_string(),
+        })
+    }
+
+    /// The `&str` JavaScript's error calls an object of type `ty` by.
+    fn integrity_holder_text(&self, held: &RustExpr, ty: TypeId) -> Result<String, EmitError> {
+        let text = held.tight();
+        Ok(match self.mir.types.get(ty) {
+            Some(Type::List(_)) => "\"[object Array]\"".to_owned(),
+            Some(&Type::Class { name, .. }) if self.context.is_polymorphic_class(name) => format!(
+                "&format!(\"#<{{}}>\", {})",
+                Self::polymorphic_class_name_expr(&text)
+            ),
+            Some(&Type::Class { name, .. }) if self.mir.has_class(name) => {
+                format!("{:?}", format!("#<{}>", self.symbol_source_name(name)?))
+            }
+            Some(&Type::Class { name, .. }) => {
+                class_name_text(self.mir, self.context, (&text, name))?.map_or_else(
+                    || "\"#<Object>\"".to_owned(),
+                    |class| format!("&format!(\"#<{{}}>\", {class})"),
+                )
+            }
+            _ => "\"#<Object>\"".to_owned(),
+        })
     }
 }

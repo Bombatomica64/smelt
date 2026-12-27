@@ -38,7 +38,8 @@ pub(crate) enum Tested<'test> {
     Function,
 }
 
-/// The views that a value some `instanceof` or `typeof` of the program tests may be.
+/// The views that a value some `instanceof` or `typeof` of the program tests may be, or
+/// whose class the error of a refused change names.
 pub(super) fn tested_types(mir: &Mir) -> HashSet<Symbol> {
     let mut found = HashSet::new();
     let bodies = mir
@@ -59,7 +60,8 @@ pub(super) fn tested_types(mir: &Mir) -> HashSet<Symbol> {
                     | Rvalue::UnknownIs {
                         value,
                         kind: UnknownKind::Function | UnknownKind::Object,
-                    },
+                    }
+                    | Rvalue::ObjectIntegrityGuard { object: value, .. },
                 ..
             } = statement
                 && let Some(ty) = crate::place_types::operand_ty(mir, locals, value)
@@ -149,4 +151,40 @@ pub(crate) fn test_text(
         format!("{value}.0.{CLASS_METHOD_NAME}()")
     };
     Ok(Some(format!("matches!({held}, {})", patterns.join(" | "))))
+}
+
+/// The source name of the class of the object behind the handle `value` of the view
+/// `target`, `Object` for a record; `None` when every object behind it is a record.
+pub(crate) fn class_name_text(
+    mir: &Mir,
+    context: &EmitContext,
+    (value, target): (&str, Symbol),
+) -> Result<Option<String>, EmitError> {
+    let views = context.structural_views();
+    if !views.is_target(target) {
+        return Ok(None);
+    }
+    let seen = context.names().type_name(target)?.as_str().to_owned();
+    let mut arms = String::new();
+    for class in views.implementors(target) {
+        if !mir.has_class(*class) {
+            continue;
+        }
+        let name = crate::class_identity::identity_literal(mir, *class);
+        let pattern = if views.is_closed(target) {
+            super::cases::case_text(&seen, context.names().type_name(*class)?.as_str(), "_")
+        } else {
+            name.clone()
+        };
+        arms.push_str(&format!("{pattern} => {name}, "));
+    }
+    if arms.is_empty() {
+        return Ok(None);
+    }
+    let held = if views.is_closed(target) {
+        format!("{value}.0")
+    } else {
+        format!("{value}.0.{CLASS_METHOD_NAME}()")
+    };
+    Ok(Some(format!("match {held} {{ {arms}_ => \"Object\" }}")))
 }
