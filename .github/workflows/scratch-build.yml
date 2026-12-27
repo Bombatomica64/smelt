@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ref: scratch/own-names, name: bin-ow6 }
+          - { ref: scratch/dict-views, name: bin-dv13 }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/own-names
+          ref: scratch/dict-views
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -54,7 +54,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/own-names
+          ref: scratch/dict-views
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -63,4 +63,4 @@ jobs:
         with:
           node-version: 24
       - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests
-# build 74
+# build 75
