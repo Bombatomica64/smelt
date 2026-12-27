@@ -386,7 +386,14 @@ impl ModuleBuilder<'_> {
             Expr::If(if_expr) => self.if_expression(if_expr, body, type_hint),
 
             Expr::Call(call) => {
+                let outer = self.scope.check_before_call.take();
                 let lowered = self.call_expression_with_hint(call, body, type_hint);
+                let check = std::mem::replace(&mut self.scope.check_before_call, outer);
+                if let Some(block) = check
+                    && let Ok(called) = &lowered
+                {
+                    self.check_before(*called, block, body);
+                }
                 if self.may_run_program_code(call) {
                     self.program_code_ran();
                 }

@@ -358,6 +358,9 @@ struct FnScope {
     /// The `__qualname__` of the function being lowered; none for the module
     /// body.
     qualname: Option<String>,
+    /// The block that checks the arguments of the call being lowered, when it
+    /// passes none that the block could come with.
+    check_before_call: Option<smelt_hir::BlockId>,
 }
 
 /// What the `break`s of a loop being lowered tell the code after it.

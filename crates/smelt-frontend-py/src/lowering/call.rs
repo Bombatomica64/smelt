@@ -1550,8 +1550,11 @@ impl ModuleBuilder<'_> {
             let value_ty = self.instantiate(meta.value_ty, &instantiation);
             args.push(self.kwargs_argument(&extra_keywords, value_ty, span, body)?);
         }
-        if let (Some(bound), Some(first)) = (&at_run_time, args.first_mut()) {
-            *first = Self::block_result(Some(bound.block), *first, body)?;
+        if let Some(bound) = &at_run_time {
+            match args.first_mut() {
+                Some(first) => *first = Self::block_result(Some(bound.block), *first, body)?,
+                None => self.scope.check_before_call = Some(bound.block),
+            }
         }
         // Each argument is checked against its parameter as this call
         // instantiates it.

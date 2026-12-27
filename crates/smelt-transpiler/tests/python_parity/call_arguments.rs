@@ -60,6 +60,20 @@ fn a_call_is_bound_when_it_runs() -> TestResult {
     )
 }
 
+/// Behaviour, against `CPython`: a function, method or class with no parameters
+/// refuses the arguments a call gives it at run time.
+#[test]
+fn a_call_of_nothing_with_arguments_raises() -> TestResult {
+    verified_program("calls_bound_without_parameters").map(drop)
+}
+
+/// Behaviour, against `CPython`: the receiver is evaluated before the arguments
+/// of a method that has no parameter for them.
+#[test]
+fn a_receiver_comes_before_arguments_nothing_takes() -> TestResult {
+    verified_program("calls_bound_after_the_receiver").map(drop)
+}
+
 /// Behaviour, against `CPython`: keywords in any order, after `*args`, spread
 /// from a dictionary, passed twice, or named as a positional-only parameter.
 #[test]

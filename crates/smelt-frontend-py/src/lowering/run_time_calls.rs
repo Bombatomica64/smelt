@@ -262,6 +262,50 @@ impl ModuleBuilder<'_> {
         Ok(Some(RunTimeArguments { block, fixed: bound, items, keywords: extra }))
     }
 
+    /// Run the block `check` in the expression `called`, a call, after its callee
+    /// and its receiver are evaluated and before it is made.
+    fn check_before(&mut self, called: smelt_hir::ExprId, check: smelt_hir::BlockId, body: &mut Body) {
+        // The call itself, below what is done with its answer.
+        let mut made = called;
+        loop {
+            made = match Self::expr_kind(body, made) {
+                Some(ExprKind::UnknownCast { value, .. }) => *value,
+                Some(ExprKind::Block(within)) => match body.blocks.get(usize::try_from(within.0).unwrap_or(usize::MAX)).and_then(|block| block.tail) {
+                    Some(tail) => tail,
+                    None => break,
+                },
+                _ => break,
+            };
+        }
+        let index = usize::try_from(made.0).unwrap_or(usize::MAX);
+        let (ty, span) = (Self::expr_ty(body, made), Self::expr_span(body, made));
+        let mut kind = body.exprs[index].kind.clone();
+        let evaluated_first = match &mut kind {
+            ExprKind::Call { args, .. } => args.last_mut(),
+            ExprKind::ClosureCall { callee, .. } => Some(callee),
+            ExprKind::Method { receiver, .. } => Some(receiver),
+            _ => None,
+        };
+        let none = self.intern_type(Type::UNDEFINED);
+        let checked = body.push_expr(HirExpr { kind: ExprKind::Block(check), ty: none, span });
+        let block = body.push_block(span);
+        let tail = if let Some(first) = evaluated_first {
+            let (first_ty, first_span) = (Self::expr_ty(body, *first), Self::expr_span(body, *first));
+            let local = self.bind_temporary(*first, first_span, body, block);
+            let read = body.push_expr(HirExpr { kind: ExprKind::Local(local), ty: first_ty, span: first_span });
+            *first = body.push_expr(HirExpr { kind: ExprKind::Block(block), ty: first_ty, span: first_span });
+            body.exprs[index].kind = kind;
+            read
+        } else {
+            let call = body.push_expr(HirExpr { kind, ty, span });
+            body.exprs[index].kind = ExprKind::Block(block);
+            call
+        };
+        body.push_stmt_to_block(block, HirStmt::Expr(checked));
+        let block_index = usize::try_from(block.0).unwrap_or(usize::MAX);
+        body.blocks[block_index].tail = Some(tail);
+    }
+
     /// Add the names `added`, a list, to those `passed` so far by a call of
     /// `callee`. One that is there already raises.
     #[expect(clippy::too_many_arguments, reason = "the names, the call they are for, and the lowering position")]

@@ -1,0 +1,52 @@
+called
+7
+items
+called
+7
+m
+make
+items
+m
+s
+c
+n
+called
+called
+77
+TypeError: z() takes 0 positional arguments but 1 was given
+items
+TypeError: z() takes 0 positional arguments but 2 were given
+TypeError: K.m() takes 1 positional argument but 2 were given
+make
+items
+TypeError: K.m() takes 1 positional argument but 2 were given
+TypeError: K.s() takes 0 positional arguments but 1 was given
+TypeError: K.c() takes 1 positional argument but 2 were given
+TypeError: N.__init__() takes 1 positional argument but 2 were given
+TypeError: z() takes 0 positional arguments but 1 was given
+TypeError: z() takes 0 positional arguments but 2 were given
+items
+TypeError: z() takes 0 positional arguments but 4 were given
+TypeError: K.m() takes 1 positional argument but 3 were given
+make
+items
+TypeError: K.m() takes 1 positional argument but 3 were given
+TypeError: K.s() takes 0 positional arguments but 2 were given
+TypeError: K.c() takes 1 positional argument but 3 were given
+TypeError: N.__init__() takes 1 positional argument but 3 were given
+TypeError: z() takes 0 positional arguments but 2 were given
+called
+7
+make
+m
+n
+TypeError: z() got an unexpected keyword argument 'a'
+make
+TypeError: K.m() got an unexpected keyword argument 'a'
+TypeError: N.__init__() got an unexpected keyword argument 'a'
+innerinner
+called
+TypeError: outer.<locals>.inner() takes 0 positional arguments but 1 was given
+statement z() takes 0 positional arguments but 1 was given
+TypeError: outer.<locals>.inner() takes 0 positional arguments but 2 were given
+statement z() takes 0 positional arguments but 2 were given
