@@ -49,7 +49,23 @@ impl ModuleBuilder<'_> {
         let Some(callee) = self.item_callee(item) else {
             return self.non_function_item_call(call, callee_ident, item, body);
         };
-        self.function_item_call(call, callee_ident, &callee, body)
+        let named = (callee_ident.name.as_str(), callee_ident.span);
+        self.function_item_call(call, named, &callee, body)
+    }
+
+    /// Call the item `item`, which `call` names `name` at the span beside it (a
+    /// member of a module namespace is `namespace.member`); `None` when it is not
+    /// a function.
+    pub(in crate::lowering) fn named_item_call(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        named: (&str, oxc::span::Span),
+        item: smelt_hir::ItemId,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        self.item_callee(item)
+            .map(|callee| self.function_item_call(call, named, &callee, body))
+            .transpose()
     }
 
     /// What the function `item` declares; `None` when it is not a function.
@@ -77,11 +93,10 @@ impl ModuleBuilder<'_> {
     fn function_item_call<'a>(
         &mut self,
         call: &'a oxc::ast::ast::CallExpression<'a>,
-        callee_ident: &oxc::ast::ast::IdentifierReference<'_>,
+        (name, named_at): (&str, oxc::span::Span),
         callee: &ItemCallee,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let name = callee_ident.name.as_str();
         // The overload's own function where it has one (`decls/overload_bodies.rs`),
         // which is called like any other; the implementation otherwise, and for
         // a call the overload does not describe.
@@ -241,7 +256,7 @@ impl ModuleBuilder<'_> {
         let callee = body.push_expr(Expr {
             kind: ExprKind::Item(callee.item, self.call_type_args(callee.item, call)),
             ty: self.ctx.krate.types.intern(Type::Function(function_ty)),
-            span: self.span(callee_ident.span.start, callee_ident.span.end),
+            span: self.span(named_at.start, named_at.end),
         });
         let call_expr = body.push_expr(Expr {
             kind: ExprKind::Call { callee, args },
