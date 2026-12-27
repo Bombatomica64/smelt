@@ -204,3 +204,29 @@ fn a_rest_method_answers_the_types_of_its_arguments() -> TestResult {
     }
     Ok(())
 }
+
+/// Rule: a list of callbacks crosses a generic call as itself, never as a copy
+/// whose callbacks are adapted: a function type held in a list that a generic
+/// takes is called one way in the whole program.
+///
+/// Behaviour, against Node: a callback added, replaced or dropped on either
+/// side, also by a callback while the list is walked, is seen by the other,
+/// through a function, a method, a static method and a list of lists.
+///
+/// Planted defect (2026-12-27, restored after): adapting each callback of a
+/// list whose two forms already agree printed `1 2` for `11 2` in the walk.
+#[test]
+fn a_list_of_callbacks_crosses_a_generic_call_as_itself() -> TestResult {
+    for name in [
+        "generic_callback_lists",
+        "generic_callback_lists_in_methods",
+        "method_callback_list",
+    ] {
+        let program = verified_program(name, &[])?;
+        ensure(
+            !program.contains("let smelt_callbacks: SmeltList<_>"),
+            format!("`{name}` copies a list of callbacks:\n{program}"),
+        )?;
+    }
+    Ok(())
+}

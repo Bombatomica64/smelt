@@ -46,7 +46,8 @@ fn an_instance_has_the_types_its_callers_ask_for() -> TestResult {
 /// refused the name declared twice.
 #[test]
 fn a_nested_function_may_reuse_the_name_of_a_type_parameter() -> TestResult {
-    let program = verified_program("shadowed_type_parameters")?.replace(BOUNDS, "");
+    let program = verified_program("shadowed_type_parameters")?
+        .replace(": Clone + Default + SmeltPyTyped + 'static", "");
     for signature in [
         "fn inner__smelt_of_outer<T>(n: SmeltPyInt, held: T) -> ",
         "fn shown__smelt_of_twin<T, T2>(item: T, held: T2) -> String {",

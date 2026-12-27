@@ -23,13 +23,20 @@ use checker_parts::type_param_parts;
 impl ModuleBuilder<'_> {
     /// The type arguments of the call or `new` at `span`.
     pub(in crate::lowering) fn source_type_args(&mut self, span: oxc::span::Span) -> TypeArguments {
+        self.type_args_at(span, false)
+    }
+
+    /// [`Self::source_type_args`]. An overload's arguments are those of its own
+    /// type parameters, which only its own body declares: `own_body` where the
+    /// call reaches that, and not the implementation behind it.
+    fn type_args_at(&mut self, span: oxc::span::Span, own_body: bool) -> TypeArguments {
         let Some(facts) = self.ts_facts else {
             return TypeArguments::NOT_ASKED;
         };
         let Some(instantiation) = facts.instantiation(&self.path, span.start, span.end) else {
             return TypeArguments::Unresolved(UnresolvedTypeArgument::NotInstantiated);
         };
-        if instantiation.overload {
+        if instantiation.overload && !own_body {
             return TypeArguments::Unresolved(UnresolvedTypeArgument::OtherSignature);
         }
         TypeArguments::Each(
@@ -51,8 +58,9 @@ impl ModuleBuilder<'_> {
         &mut self,
         item: ItemId,
         call: &oxc::ast::ast::CallExpression<'_>,
+        own_body: bool,
     ) -> TypeArguments {
-        let mut stated = self.source_type_args(call.span);
+        let mut stated = self.type_args_at(call.span, own_body);
         let (TypeArguments::Each(arguments), Item::Function(function)) =
             (&mut stated, self.item_ref(item))
         else {

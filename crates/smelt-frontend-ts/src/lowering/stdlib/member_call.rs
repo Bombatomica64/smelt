@@ -1086,7 +1086,7 @@ impl ModuleBuilder<'_> {
             })));
         }
         let callee = body.push_expr(Expr {
-            kind: ExprKind::Item(static_item, self.call_type_args(static_item, call)),
+            kind: ExprKind::Item(static_item, self.call_type_args(static_item, call, false)),
             ty: self.item_expr_type(static_item, span)?,
             span,
         });

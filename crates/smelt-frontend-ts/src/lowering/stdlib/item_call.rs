@@ -254,7 +254,10 @@ impl ModuleBuilder<'_> {
         // can spell the parts of a callable view; no call binds those.
         let return_ty = self.view_parts_at_bound(&callee.type_params, return_ty);
         let callee = body.push_expr(Expr {
-            kind: ExprKind::Item(callee.item, self.call_type_args(callee.item, call)),
+            kind: ExprKind::Item(
+                callee.item,
+                self.call_type_args(callee.item, call, checked && instance.is_some()),
+            ),
             ty: self.ctx.krate.types.intern(Type::Function(function_ty)),
             span: self.span(named_at.start, named_at.end),
         });
