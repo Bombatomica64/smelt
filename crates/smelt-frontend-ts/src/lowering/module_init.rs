@@ -25,6 +25,7 @@ mod object_consts;
 mod phases;
 mod predeclare_functions;
 mod predeclare_members;
+pub(in crate::lowering) use predeclare_members::declares_inferred_members;
 mod reexports;
 mod slot_types;
 pub(in crate::lowering) mod test_tier;

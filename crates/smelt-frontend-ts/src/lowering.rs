@@ -758,29 +758,14 @@ fn predeclare_due_types(
     let (mut program, shapes) =
         parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))?;
     container_classes::declare_container_classes(&program, ctx)?;
-    link_module(&mut program, shapes, &allocator, path, ctx, ts_facts);
-    // Arrow-valued fields the whole program never writes are methods.
-    ctx.rewrite_own_method_fields(&mut program, &allocator, path);
-    // A module's generic function constants are the functions they name.
-    function_consts::rewrite_generic_function_consts(&mut program, &allocator);
-    // A `var` nested in a module's blocks is one module binding.
-    module_vars::hoist_module_vars(&mut program, &allocator, path);
-    // The predeclaration pass only records type and method surfaces; it never
-    // classifies value imports, so it needs no exclusion list.
-    let mut builder = ModuleBuilder::new(
-        file_id,
-        path.to_owned(),
-        source.to_owned(),
+    let mut builder = predeclaring_builder(
+        &mut program,
+        shapes,
+        &allocator,
+        (source, file_id, path),
         ctx,
-        None,
-        Vec::new(),
+        ts_facts,
     );
-    builder.read_program_facts(&program);
-    builder.ts_facts = ts_facts.filter(|facts| facts.has_file(path));
-    // Import provenance first: every surface below may name an imported
-    // ambiguous type, and only provenance lets it ask the rename map for the
-    // exporting module's rendering (see `predeclare_import_provenance`).
-    builder.predeclare_import_provenance(&program);
     builder.predeclare_class_method_fields(&program);
     builder.predeclare_interface_additions(&program);
     builder.predeclare_type_items(&program, is_due);
@@ -799,6 +784,72 @@ fn predeclare_due_types(
     // The aliases lowered above are bindings an importer ordered before this
     // module already names.
     builder.publish_module_bindings(&[]);
+    Ok(())
+}
+
+/// The builder that predeclares what `program`, the module `source` at `path`,
+/// declares.
+fn predeclaring_builder<'a, 'ctx>(
+    program: &mut Program<'a>,
+    shapes: ModuleShapes,
+    allocator: &'a Allocator,
+    (source, file_id, path): (&str, FileId, &str),
+    ctx: &'ctx mut HirCtx,
+    ts_facts: Option<&'ctx smelt_ts_model::TsTypeFacts>,
+) -> ModuleBuilder<'ctx> {
+    link_module(program, shapes, allocator, path, ctx, ts_facts);
+    // Arrow-valued fields the whole program never writes are methods.
+    ctx.rewrite_own_method_fields(program, allocator, path);
+    // A module's generic function constants are the functions they name.
+    function_consts::rewrite_generic_function_consts(program, allocator);
+    // A `var` nested in a module's blocks is one module binding.
+    module_vars::hoist_module_vars(program, allocator, path);
+    // The predeclaration pass only records type and method surfaces; it never
+    // classifies value imports, so it needs no exclusion list.
+    let mut builder = ModuleBuilder::new(
+        file_id,
+        path.to_owned(),
+        source.to_owned(),
+        ctx,
+        None,
+        Vec::new(),
+    );
+    builder.read_program_facts(program);
+    builder.ts_facts = ts_facts.filter(|facts| facts.has_file(path));
+    // Import provenance first: every surface below may name an imported
+    // ambiguous type, and only provenance lets it ask the rename map for the
+    // exporting module's rendering (see `predeclare_import_provenance`).
+    builder.predeclare_import_provenance(program);
+    builder
+}
+
+/// Predeclare the members of the classes of `source` that only the checker types
+/// before the classes lower ([`ModuleBuilder::predeclare_inferred_members`]).
+fn predeclare_inferred_members(
+    source: &str,
+    file_id: FileId,
+    path: &str,
+    ctx: &mut HirCtx,
+    facts: &smelt_ts_model::TsTypeFacts,
+) -> Result<(), Vec<SmeltError>> {
+    if is_generated_declaration_file(path, source) || !facts.has_file(path) {
+        return Ok(());
+    }
+    let allocator = Allocator::default();
+    let (mut program, shapes) =
+        parse_module(&allocator, source, file_id, path, ctx.loaded_uses(path))?;
+    if module_init::declares_inferred_members(&program) {
+        let facts = Some(facts);
+        predeclaring_builder(
+            &mut program,
+            shapes,
+            &allocator,
+            (source, file_id, path),
+            ctx,
+            facts,
+        )
+        .predeclare_inferred_members(&program);
+    }
     Ok(())
 }
 
@@ -861,6 +912,13 @@ pub fn predeclare_program_types(
     for (module, start) in additions.iter().flat_map(|(_, targets)| targets) {
         if let Some(place) = order.iter().position(|known| known == module) {
             predeclare(place, &|due| due.contains(start))?;
+        }
+    }
+    // And so is every type a member of a class can have.
+    if let Some(facts) = ts_facts {
+        for &(path, source, file_id) in modules {
+            predeclare_inferred_members(source, file_id, path, ctx, facts)
+                .map_err(|errors| (path.to_owned(), errors))?;
         }
     }
     Ok(())
