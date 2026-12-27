@@ -487,18 +487,47 @@ impl ModuleBuilder<'_> {
             .checker_call_type_id(start, end)
             .and_then(|id| self.checker_type_spelled(id));
         let mut found = HashMap::new();
-        if let Some(resolved) = resolved
-            && self.infer_callee_type_bindings(type_params, return_ty, resolved, &mut found)
-        {
-            for name in open {
-                if let Some(bound) = found.get(&name)
-                    && self.settles_open_type_param(*bound, type_params)
-                {
-                    let bound = self.inferred_tuple_as_list(*bound, false);
-                    substitutions.insert(name, bound);
-                }
+        if resolved.is_none_or(|resolved| {
+            !self.infer_callee_type_bindings(type_params, return_ty, resolved, &mut found)
+        }) {
+            found.clear();
+        }
+        for name in open {
+            let bound = found
+                .get(&name)
+                .copied()
+                .filter(|bound| self.settles_open_type_param(*bound, type_params))
+                .or_else(|| self.type_param_of_caller(name, call));
+            if let Some(bound) = bound {
+                let bound = self.inferred_tuple_as_list(bound, false);
+                substitutions.insert(name, bound);
             }
         }
+    }
+
+    /// The type the checker says the callee's parameter `name` is in `call`,
+    /// where that names a type parameter of the caller: the `T` of `none<T>()`
+    /// in `hold<T>`, another one than the `T` `none` declares.
+    fn type_param_of_caller(
+        &mut self,
+        name: smelt_hir::Symbol,
+        call: &oxc::ast::ast::CallExpression<'_>,
+    ) -> Option<smelt_hir::TypeId> {
+        let instantiation =
+            self.ts_facts?
+                .instantiation(&self.path, call.span.start, call.span.end)?;
+        if instantiation.overload {
+            return None;
+        }
+        let source = self.ctx.krate.symbols.get(name)?;
+        let (_, id) = instantiation
+            .arguments
+            .iter()
+            .find(|(param, _)| param.as_str() == source)?;
+        let bound = self.checker_type_spelled(*id)?;
+        (self.overload_constraint_contains_unresolved_type_param(bound)
+            && self.settles_open_type_param(bound, &[]))
+        .then_some(bound)
     }
 
     /// Whether `bound`, the checker's answer for a type parameter no argument
