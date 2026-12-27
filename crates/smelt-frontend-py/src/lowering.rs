@@ -131,6 +131,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     pending_module_items: Vec<ItemId>,
     /// The module-level functions, by name (`lowering/call_instances.rs`).
     generic_functions: HashMap<String, std::rc::Rc<StmtFunctionDef>>,
+    /// What the module's decorators may name (`lowering/program_decorators.rs`).
+    decorators: ModuleDecorators,
     /// The place of the module whose names are in use among the program's.
     module_slot: usize,
     /// The `@overload` signatures of each function and method, by the name a
@@ -148,6 +150,15 @@ pub(crate) struct ModuleBuilder<'ctx> {
     spec_classes: std::collections::BTreeMap<String, String>,
     /// The names declared `P = ParamSpec("P")`.
     param_specs: std::collections::BTreeSet<String>,
+    /// The `TypeVarTuple`s of the module (`lowering/tuple_parameters.rs`).
+    tuple_params: std::collections::BTreeSet<String>,
+    /// The classes generic over a `TypeVarTuple`.
+    tuple_classes: std::collections::BTreeMap<String, TupleClass>,
+    /// The forms of functions generic over one that need the types of the
+    /// items.
+    concrete_forms: HashSet<String>,
+    /// The type aliases generic over one.
+    tuple_aliases: std::collections::BTreeMap<String, TupleAlias>,
     /// The functions made concrete for a call, by function and solution.
     function_instances: HashMap<(String, CallSolution), String>,
     /// The functions that lower only as a copy for a call, with why
@@ -218,6 +229,9 @@ pub(crate) struct ModuleBuilder<'ctx> {
     type_var_facts: HashMap<String, TypeParamFacts>,
     /// Module-level type aliases (`Result: TypeAlias = Ok | Err`) by source name.
     type_aliases: HashMap<String, TypeAliasDef>,
+    /// The names some function of this module declares `global` or `nonlocal`:
+    /// calling it may bind them again.
+    names_bound_from_inside: HashSet<String>,
     /// Names declared by `TypeVar`/`ParamSpec`/`TypeVarTuple`, in source order.
     type_param_names: Vec<String>,
     /// Imported module/package namespaces available by local module name.
@@ -568,6 +582,8 @@ impl<'ctx> ModuleBuilder<'ctx> {
             param_bounds: ParamBounds::new(),
             pending_module_items: Vec::new(),
             generic_functions: HashMap::new(),
+            names_bound_from_inside: HashSet::new(),
+            decorators: ModuleDecorators::default(),
             module_slot: 0,
             overloads: HashMap::new(),
             undescribed_call: None,
@@ -575,6 +591,10 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_classes: HashMap::new(),
             spec_classes: std::collections::BTreeMap::new(),
             param_specs: std::collections::BTreeSet::new(),
+            tuple_params: std::collections::BTreeSet::new(),
+            tuple_classes: std::collections::BTreeMap::new(),
+            tuple_aliases: std::collections::BTreeMap::new(),
+            concrete_forms: HashSet::new(),
             function_instances: HashMap::new(),
             lowered_per_call: std::collections::BTreeMap::new(),
             own_bodies: std::collections::BTreeMap::new(),
@@ -673,13 +693,19 @@ impl<'ctx> ModuleBuilder<'ctx> {
         let implemented = described.as_ref().unwrap_or(run);
         let memoized = self.memoized_module(implemented)?;
         let moved = with_nested_generics_moved(memoized.as_ref().unwrap_or(implemented));
-        let undecorated = moved.as_ref().or(memoized.as_ref()).unwrap_or(implemented);
-        let packed = self.with_spec_classes_packed(undecorated);
-        let written = packed.as_ref().unwrap_or(undecorated);
+        let named = moved.as_ref().or(memoized.as_ref()).unwrap_or(implemented);
+        let protocols = self.with_polymorphic_protocols_written(named);
+        let undecorated = protocols.as_ref().unwrap_or(named);
         self.collect_imported_definitions(parsed);
+        let unpacked = self.with_tuple_classes_written(undecorated);
+        let itemized = unpacked.as_ref().unwrap_or(undecorated);
+        let packed = self.with_spec_classes_packed(itemized);
+        let written = packed.as_ref().unwrap_or(itemized);
         self.collect_generic_functions(written);
         let decorated = self.decorated_module(written);
-        let module = decorated.as_ref().unwrap_or(written);
+        let whole = decorated.as_ref().unwrap_or(written);
+        let lowered_alone = self.without_item_methods(whole);
+        let module = lowered_alone.as_ref().unwrap_or(whole);
         let source = SourceFile {
             path: self.path.clone(),
             language: Language::Python,
@@ -699,6 +725,11 @@ impl<'ctx> ModuleBuilder<'ctx> {
         self.scope.is_module = true;
         self.module_single_binding = Self::single_binding_names(&[], &module.body);
         self.scope.own_names = Self::own_names(&[], &module.body);
+        self.names_bound_from_inside = Self::name_stores(&module.body)
+            .1
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
         self.collect_exception_classes(module);
         self.collect_named_tuple_classes(module);
         self.collect_class_attribute_stores(module);
@@ -842,7 +873,11 @@ impl ModuleBuilder<'_> {
     ) -> bool {
         match stmt {
             // Lowered at each parameter list it is called with.
-            Stmt::FunctionDef(func) if self.param_spec_of(func).is_some() => true,
+            Stmt::FunctionDef(func)
+                if self.param_spec_of(func).is_some() || self.declare_tuple_function(func) =>
+            {
+                true
+            }
             Stmt::FunctionDef(func) => {
                 if !self.is_materialized_decorator_factory(func, module) {
                     match self.specialized_function_defs(func, module) {
@@ -1004,15 +1039,18 @@ include!("lowering/argument_instances.rs");
 include!("lowering/method_instances.rs");
 // Protocols that say how a function is called.
 include!("lowering/callable_protocols.rs");
+include!("lowering/polymorphic_protocols.rs");
 // Functions and methods with `@overload` signatures.
 include!("lowering/overloads.rs");
 include!("lowering/decorated_functions.rs");
+include!("lowering/program_decorators.rs");
 include!("lowering/closure.rs");
 include!("lowering/nested_functions.rs");
 // Generic functions declared inside functions, moved to the module.
 include!("lowering/nested_generics.rs");
 // Classes generic over a `ParamSpec`.
 include!("lowering/param_spec_classes.rs");
+include!("lowering/tuple_parameters.rs");
 // Numeric/math operation lowering helpers.
 include!("lowering/math.rs");
 // String formatting and manipulation lowering helpers.
@@ -1027,6 +1065,10 @@ include!("lowering/stdlib_py_collections.rs");
 include!("lowering/named_tuple.rs");
 // Member access and constant import lowering helpers.
 include!("lowering/member.rs");
+
+include!("lowering/item_methods.rs");
+// What may be evaluated before what.
+include!("lowering/evaluation_order.rs");
 // Type inference, built-in item, and interning helpers.
 include!("lowering/type_helpers.rs");
 // Validation and module visibility helpers.

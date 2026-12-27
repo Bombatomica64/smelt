@@ -131,6 +131,14 @@ impl SpecClasses<'_> {
     }
 }
 
+/// A call with the arguments of a `ParamSpec` as one tuple.
+struct PackedCall {
+    /// The call.
+    call: ruff_python_ast::ExprCall,
+    /// Evaluates its arguments first, in the order written.
+    held: Option<smelt_hir::BlockId>,
+}
+
 /// The `ParamSpec` that `class` is generic over, with the module's in
 /// `declared`.
 fn class_param_spec(class: &StmtClassDef, declared: &std::collections::BTreeSet<String>) -> Option<String> {
@@ -189,22 +197,42 @@ impl ModuleBuilder<'_> {
     /// `call` of a member whose last parameter takes the tuple of a
     /// `ParamSpec`'s arguments, with that tuple made. `types` are those of the
     /// parameters.
-    fn packed_member_call(&self, call: &ruff_python_ast::ExprCall, names: &[String], types: &[TypeId]) -> Result<Option<ruff_python_ast::ExprCall>, SmeltError> {
-        let Some(position) = names.iter().rposition(|name| name.starts_with(PACKED_TUPLE)).filter(|position| position.saturating_add(1) == names.len()) else {
+    fn packed_member_call(&mut self, call: &ruff_python_ast::ExprCall, names: &[String], types: &[TypeId], body: &mut Body) -> Result<Option<PackedCall>, SmeltError> {
+        let Some(position) = names.iter().rposition(|name| name.starts_with(PACKED_TUPLE))else {
             return Ok(None);
         };
         // A method of the class passes its own tuple on.
         if matches!(call.arguments.args.get(position), Some(Expr::Name(name)) if name.id.starts_with(PACKED_TUPLE)) {
             return Ok(None);
         }
+        // So it does with one it holds: `self.task(*self.args)`.
+        if let Some([Expr::Starred(starred)]) = call.arguments.args.get(position..)
+            && let Some(ty) = self.unpacked_type(&starred.value, body)
+            && matches!(self.ctx.krate.types.get(ty), Some(Type::TypeParam { name }) if self.is_tuple_param(*name))
+        {
+            let mut passed = call.clone();
+            if let Some(last) = passed.arguments.args.last_mut() {
+                *last = Expr::clone(&starred.value);
+            }
+            return Ok(Some(PackedCall { call: passed, held: None }));
+        }
+        if let Some([only]) = call.arguments.args.get(position..)
+            && let Some(ty) = self.static_receiver_type(only, body)
+            && matches!(self.ctx.krate.types.get(ty), Some(Type::TypeParam { name }) if self.is_tuple_param(*name))
+        {
+            return Ok(None);
+        }
+        let given = self.by_position(call, position, body)?;
+        let held = given.as_ref().and_then(|ordered| ordered.held);
+        let call = given.as_ref().map_or(call, |ordered| &ordered.call);
         let is_own = |keyword: &ruff_python_ast::Keyword| keyword.arg.as_ref().is_some_and(|name| names.iter().any(|own| own == name.as_str()));
         if let Some(other) = call.arguments.keywords.iter().find(|keyword| !is_own(keyword)) {
-            return Err(SmeltError::unsupported(self.span(other.range), "a `ParamSpec`'s argument passed by keyword to a method is not supported yet; pass it by position"));
+            return Err(SmeltError::unsupported(self.span(other.range), "nothing here says which parameter of the `ParamSpec` this keyword names; pass it by position"));
         }
         let mut packed = call.clone();
         let mut args = call.arguments.args.to_vec();
         let mut items = args.split_off(position.min(args.len()));
-        let takes = types.last().and_then(|ty| match self.ctx.krate.types.get(*ty) {
+        let takes = types.get(position).and_then(|ty| match self.ctx.krate.types.get(*ty) {
             Some(Type::Tuple(taken)) => Some(taken.len()),
             _ => None,
         });
@@ -213,37 +241,137 @@ impl ModuleBuilder<'_> {
         if let Some(Expr::Tuple(made)) = tuple.as_mut() {
             made.elts = items;
         }
-        args.extend(tuple);
+        if args.len() < position {
+            // The parameters left out before it have their defaults.
+            let mut keyword = synthesized_expression(&format!("f({}=0)", names.get(position).map_or("", String::as_str)), call.range());
+            if let (Some(Expr::Call(made)), Some(value)) = (keyword.as_mut(), tuple)
+                && let Some(named) = made.arguments.keywords.first_mut()
+            {
+                named.value = value;
+                packed.arguments.keywords = made.arguments.keywords.iter().chain(&call.arguments.keywords).cloned().collect();
+            }
+        } else {
+            args.extend(tuple);
+        }
         packed.arguments.args = args.into();
-        Ok(Some(packed))
+        Ok(Some(PackedCall { call: packed, held }))
+    }
+
+    /// `call` of a member (`task.run(a=1, b=2)`) with the arguments of the
+    /// `ParamSpec` that it passes by name after the others, of which `position`
+    /// come first. The block evaluates them, in the order written, when that is
+    /// another one. `None` when it passes none, or their names are not known.
+    fn by_position(&mut self, call: &ruff_python_ast::ExprCall, position: usize, body: &mut Body) -> Result<Option<PackedCall>, SmeltError> {
+        if call.arguments.keywords.is_empty() {
+            return Ok(None);
+        }
+        let Some(names) = self.resolved_types.keyword_receiver_type_at(call.arguments.start()).and_then(spelled_parameter_names) else {
+            return Ok(None);
+        };
+        let Some(first) = call.arguments.args.len().checked_sub(position) else {
+            return Ok(None);
+        };
+        let mut args = call.arguments.args.to_vec();
+        let mut keywords = call.arguments.keywords.to_vec();
+        let place = |keyword: &ruff_python_ast::Keyword| names.iter().position(|name| keyword.arg.as_ref().is_some_and(|known| known.as_str() == name));
+        let keeps_order = keywords.iter().enumerate().all(|(index, earlier)| {
+            let mut after = keywords.iter().skip(index.saturating_add(1));
+            after.all(|later| place(earlier) <= place(later) || self.may_swap(&earlier.value, &later.value))
+        });
+        let held = if keeps_order {
+            None
+        } else {
+            let block = body.push_block(self.span(call.range()));
+            for value in args.iter_mut().chain(keywords.iter_mut().map(|keyword| &mut keyword.value)) {
+                self.hold_argument(value, block, body)?;
+            }
+            Some(block)
+        };
+        for name in names.iter().skip(first) {
+            if keywords.is_empty() {
+                break;
+            }
+            let passed = keywords.iter().position(|keyword| keyword.arg.as_ref().is_some_and(|known| known.as_str() == name));
+            // One left out has its default.
+            args.extend(passed.map_or_else(|| synthesized_expression("None", call.range()), |index| Some(keywords.remove(index).value)));
+        }
+        let mut ordered = call.clone();
+        ordered.arguments.args = args.into();
+        ordered.arguments.keywords = keywords.into();
+        Ok(Some(PackedCall { call: ordered, held }))
+    }
+
+    /// `call` of a member whose parameters are declared as `declared` and have
+    /// the types `types` for its instance, with each callable passed for one
+    /// that takes a tuple of arguments as the lambda that unpacks it.
+    fn unpacking_call(&mut self, call: &ruff_python_ast::ExprCall, declared: &[(String, TypeId)], types: &[TypeId], body: &Body) -> Option<ruff_python_ast::ExprCall> {
+        if self.spec_classes.is_empty() && self.tuple_classes.is_empty() {
+            return None;
+        }
+        let mut unpacking = call.clone();
+        let mut is_changed = false;
+        let positional = unpacking.arguments.args.iter_mut().enumerate().map(|(index, arg)| (Some(index), arg));
+        let named = unpacking.arguments.keywords.iter_mut().map(|keyword| {
+            let name = keyword.arg.as_ref().map(ruff_python_ast::Identifier::as_str);
+            (declared.iter().position(|(param, _)| Some(param.as_str()) == name), &mut keyword.value)
+        });
+        for (index, arg) in positional.chain(named) {
+            let place = index.and_then(|known| Some((declared.get(known)?.1, *types.get(known)?)));
+            if let Some((param, expected)) = place.filter(|(param, expected)| param != expected)
+                && let Some(reference) = self.unpacking_reference(arg, param, expected, body)
+            {
+                *arg = Expr::Lambda(reference.lambda);
+                is_changed = true;
+            }
+        }
+        is_changed.then_some(unpacking)
+    }
+
+    /// `lambda`, passed for a parameter of type `param`, as the lambda that
+    /// unpacks the tuple it is called with, when the other arguments of the call
+    /// said that it is one.
+    fn unpacking_lambda(&mut self, lambda: &ruff_python_ast::ExprLambda, param: TypeId, instantiation: &Instantiation, body: &Body) -> Option<CallableReference> {
+        let expected = self.instantiate(param, instantiation);
+        self.unpacking_reference(&Expr::Lambda(lambda.clone()), param, expected, body)
     }
 
     /// `arg`, a callable passed for one that takes a `ParamSpec`'s arguments
-    /// as a tuple (`param`), as the lambda that unpacks them.
-    fn unpacking_reference(&mut self, arg: &Expr, param: TypeId, body: &Body) -> Option<CallableReference> {
-        if self.spec_classes.is_empty() {
+    /// as a tuple (`param`, which is `expected` as far as the call is known), as
+    /// the lambda that unpacks them.
+    fn unpacking_reference(&mut self, arg: &Expr, param: TypeId, expected: TypeId, body: &Body) -> Option<CallableReference> {
+        if self.spec_classes.is_empty() && self.tuple_classes.is_empty() {
             return None;
         }
-        let (last, leading) = self.callable_type(param)?.params.split_last().map(|(last, leading)| (*last, leading.to_vec()))?;
+        let Type::TypeParam { name } = self.ctx.krate.types.get(*self.callable_type(param)?.params.last()?)? else {
+            return None;
+        };
+        let spec = self.ctx.krate.symbols.get(*name)?;
+        if !self.is_tuple_param(*name) && !self.spec_classes.values().any(|declared| declared == spec) {
+            return None;
+        }
+        let (last, leading) = self.callable_type(expected)?.params.split_last().map(|(last, leading)| (*last, leading.to_vec()))?;
+        // A callable that takes the tuple already is passed as it is.
+        if self.static_receiver_type(arg, body).and_then(|ty| self.callable_type(ty)).is_some_and(|given| given.params.last() == Some(&last)) {
+            return None;
+        }
         let known = match self.ctx.krate.types.get(last)? {
-            Type::TypeParam { name } => {
-                let spec = self.ctx.krate.symbols.get(*name)?;
-                self.spec_classes.values().any(|declared| declared == spec).then_some(None)?
-            }
             Type::Tuple(items) => Some(items.clone()),
-            _ => return None,
+            // A lambda without parameters takes no arguments.
+            _ if matches!(arg, Expr::Lambda(lambda) if leading.is_empty() && lambda.parameters.is_none()) => Some(Vec::new()),
+            _ => None,
         };
         let own = (0..leading.len()).map(|index| format!("__smelt_leading_{index}")).collect::<Vec<_>>();
         let items_of = |count: usize| own.iter().cloned().chain((0..count).map(|index| format!("__smelt_arguments[{index}]"))).collect::<Vec<_>>().join(", ");
-        let head = own.iter().flat_map(|name| [name.as_str(), ", "]).collect::<String>();
+        let head = own.iter().flat_map(|leading_name| [leading_name.as_str(), ", "]).collect::<String>();
         let Some((given, _)) = self.named_callable(arg, body) else {
             // A lambda or a builtin takes what the class already says.
-            let count = known?.len();
+            let count = known.as_ref()?.len();
             let called = match arg {
                 Expr::Lambda(lambda) => lambda.clone(),
                 _ => self.callable_reference(arg, leading.len().saturating_add(count), body)?.lambda,
             };
-            let received = leading.into_iter().chain(std::iter::once(last)).collect();
+            let tuple = self.intern_type(Type::Tuple(known?));
+            let received = leading.into_iter().chain(std::iter::once(tuple)).collect();
             let mut reference = Self::reference_lambda(&format!("lambda {head}__smelt_arguments: f({})", items_of(count)), arg.range(), Some(received))?;
             if let Expr::Call(call) = reference.lambda.body.as_mut() {
                 *call.func = Expr::Lambda(called);

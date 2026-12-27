@@ -386,9 +386,9 @@ impl FunctionEmitter<'_> {
     /// can make that name unusable, and BOTH are ordinary consequences of
     /// nesting rather than anything library-specific:
     ///
-    /// * the name is one this closure's own parameters take (`closure_arg_{i}`,
-    ///   the name every closure parameter is emitted under), so the capture
-    ///   would be shadowed by the parameter; and
+    /// * the name is one this closure's own parameters or temporaries take
+    ///   (`closure_arg_{i}`, `_smelt_tmp_{n}`), so the capture would be
+    ///   shadowed; and
     /// * two DIFFERENT captured locals render under the same name. Closure
     ///   parameters are all named by position, so a closure nested three deep
     ///   captures its parent's `closure_arg_0` *and* its grandparent's
@@ -406,7 +406,7 @@ impl FunctionEmitter<'_> {
     fn capture_aliases(
         &self,
         closure: &MirClosure,
-        closure_param_names: &HashSet<String>,
+        own_names: &HashSet<String>,
     ) -> Result<HashMap<LocalId, String>, EmitError> {
         // Every captured local's name is spoken for before any alias is chosen:
         // the capture prelude binds the aliases IN ORDER in the enclosing
@@ -425,7 +425,7 @@ impl FunctionEmitter<'_> {
             );
             sources.push((capture.source_local, name));
         }
-        let mut claimed = closure_param_names.clone();
+        let mut claimed = own_names.clone();
         let mut shared_source_names = HashSet::new();
         for (_, source_name) in &sources {
             if !claimed.insert(source_name.clone()) {
@@ -434,9 +434,7 @@ impl FunctionEmitter<'_> {
         }
         let mut aliases = HashMap::new();
         for (source_local, source_name) in sources {
-            if !closure_param_names.contains(&source_name)
-                && !shared_source_names.contains(&source_name)
-            {
+            if !own_names.contains(&source_name) && !shared_source_names.contains(&source_name) {
                 continue;
             }
             let mut alias = format!("smelt_captured_{source_name}");
@@ -633,7 +631,26 @@ impl FunctionEmitter<'_> {
             .enumerate()
             .map(|(index, _)| format!("closure_arg_{index}"))
             .collect::<HashSet<_>>();
-        let capture_aliases = self.capture_aliases(closure, &closure_param_names)?;
+        // The body's own temporaries are numbered as the enclosing function's
+        // are, and one shadows a capture of the same number.
+        let targets = closure
+            .captures
+            .iter()
+            .filter_map(|capture| capture.target_local)
+            .collect::<HashSet<_>>();
+        let own_temps = (0_u32..)
+            .map(LocalId)
+            .zip(&closure.locals)
+            .filter(|(temp, local)| {
+                matches!(local.kind, LocalKind::Temp) && !targets.contains(temp)
+            })
+            .map(|(temp, _)| format!("_smelt_tmp_{}", temp.0));
+        let own_names = closure_param_names
+            .iter()
+            .cloned()
+            .chain(own_temps)
+            .collect();
+        let capture_aliases = self.capture_aliases(closure, &own_names)?;
         let body = {
             let function = Self::closure_function(self.mir, closure, return_override)?;
             // The closure is emitted inline inside the enclosing function, so

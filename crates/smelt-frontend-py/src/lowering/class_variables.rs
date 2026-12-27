@@ -67,6 +67,11 @@ pub struct ProgramClasses {
     names_equality: bool,
     /// The name by which the program imports each module, by its path.
     module_names: std::collections::BTreeMap<String, String>,
+    /// What each module's decorators may name.
+    decorators: ProgramDecorators,
+    /// The types `ty` finds in each module of a program of several, with the
+    /// module's path and source.
+    types: Vec<(String, String, crate::ty_resolve::ResolvedTypes)>,
     /// How the classes are related, worked out when first asked.
     hierarchy: std::cell::OnceCell<ClassHierarchy>,
     /// The answer of [`Self::method_init_classes`].
@@ -103,6 +108,29 @@ impl ProgramClasses {
     #[must_use]
     pub fn with_module_names(mut self, names: impl IntoIterator<Item = (String, String)>) -> Self {
         self.module_names = names.into_iter().collect();
+        self
+    }
+
+    /// The same program, with the types of `modules`, each its path and its
+    /// source. One module alone is resolved when it is lowered.
+    #[must_use]
+    pub fn with_types_of(mut self, modules: Vec<(String, String)>) -> Self {
+        if modules.len() > 1 {
+            let found = crate::ty_resolve::ResolvedTypes::of_program(&modules);
+            self.types = modules.into_iter().zip(found).map(|((path, source), types)| (path, source, types)).collect();
+        }
+        self
+    }
+
+    /// The types of the module at `path`, when they were found in `source`.
+    pub(crate) fn types_of(&self, path: &str, source: &str) -> Option<crate::ty_resolve::ResolvedTypes> {
+        self.types.iter().find(|(known, text, _)| known == path && text == source).map(|(_, _, types)| types.clone())
+    }
+
+    /// The same program, with what its decorators may name.
+    #[must_use]
+    pub fn with_decorators(mut self, decorators: ProgramDecorators) -> Self {
+        self.decorators = decorators;
         self
     }
 

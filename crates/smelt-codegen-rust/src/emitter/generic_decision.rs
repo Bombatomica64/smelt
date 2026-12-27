@@ -37,6 +37,7 @@ use smelt_mir::{
 
 use super::{EmitContext, EmitError, FunctionEmitter, emit_role, type_param_seams};
 use crate::claimed_params::{ClaimedResult, claimed_results};
+use crate::growing_instances::growing_params;
 use crate::param_scopes::{ParamOwner, declaration_in};
 use crate::strong_components::strong_components;
 use crate::type_param_uses::{TypeParamUse, TypeParamUses, UseReason, closures_made, inspections};
@@ -174,6 +175,17 @@ impl EmitContext {
                 allowed_anywhere.extend(allowed.iter().copied());
                 decision.lifted.insert(function.id, allowed);
                 decision.erase(function.id, found);
+            }
+            for (function, param) in growing_params(mir, &decision.lifted) {
+                let reason = UseReason::GrowsInRecursion;
+                decision.erase(
+                    function,
+                    vec![TypeParamUse {
+                        param,
+                        site: None,
+                        reason,
+                    }],
+                );
             }
             Candidates {
                 allowed: allowed_anywhere,

@@ -9,13 +9,6 @@
 //!
 //! The source is read in the scope of the function being written, where its
 //! value is; the target in the scope of its slot, which a callee may own.
-//!
-//! # What is not decided here yet
-//!
-//! [`Undecided`] names the pairs whose rules still decide while they write:
-//! those of records. When its rules answer a `Conversion` instead, the arm goes.
-//! [`Undecided::Record`] may decline, and
-//! [`FunctionEmitter::convert_past_records`] then decides.
 
 use smelt_hir::{Absence, IntWidth, Type, TypeId};
 
@@ -25,6 +18,7 @@ use super::super::render_scope::RenderScope;
 use super::super::union_step::UnionStep;
 use super::container_step::ContainerStep;
 use super::optional_step::OptionalStep;
+use super::record_step::RecordStep;
 use crate::EmitError;
 use crate::runtime_demand::Need;
 use crate::rust::RustExpr;
@@ -79,8 +73,8 @@ pub(in crate::emitter) enum Conversion {
     /// Between a function and a function, a record that can be called, or the
     /// record of its properties.
     Callable(CallableStep),
-    /// Decided while it is written; see the module documentation.
-    Undecided(Undecided),
+    /// Between two records, two dictionaries, or one and the other.
+    Record(RecordStep),
 }
 
 /// A conversion between a Python `int` and a machine number.
@@ -157,16 +151,6 @@ pub(in crate::emitter) enum CallableStep {
     Slot,
     /// A function called through another function type.
     Adapted,
-}
-
-/// The pairs whose rules decide while they write.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::emitter) enum Undecided {
-    /// A record at a dictionary.
-    RecordAsDict,
-    /// Two records, a record and a dictionary, or two dictionaries. These rules
-    /// may decline.
-    Record,
 }
 
 impl FunctionEmitter<'_> {
@@ -277,7 +261,13 @@ impl FunctionEmitter<'_> {
             return Ok(Conversion::Host(HostStep::ErasedObject));
         }
         if self.record_reads_as_dict(source, target) {
-            return Ok(Conversion::Undecided(Undecided::RecordAsDict));
+            // Which properties a dictionary shows, and in which order, the erased
+            // object of the record knows.
+            return Ok(if self.is_map_viewed(source, target) {
+                Conversion::Record(RecordStep::MapView)
+            } else {
+                Conversion::ThroughErased
+            });
         }
         if source == target && is_function {
             return Ok(Conversion::Callable(CallableStep::Handle));
@@ -313,18 +303,13 @@ impl FunctionEmitter<'_> {
         if let Some(step) = self.dict_view_step(source, target, scope) {
             return Ok(Conversion::Container(step));
         }
-        let is_record = |ty| matches!(types.get(ty), Some(Type::Class { .. }));
-        let is_dict = |ty| matches!(types.get(ty), Some(Type::Dict(..)));
-        if (is_record(source) || is_dict(source) && !self.is_erased_class_type(target))
-            && (is_record(target) || is_dict(target))
-        {
-            return Ok(Conversion::Undecided(Undecided::Record));
+        if let Some(step) = self.record_step(source, target, scope)? {
+            return Ok(Conversion::Record(step));
         }
         self.convert_past_records(source, target, scope)
     }
 
-    /// [`Self::convert`] of a pair that the rules of [`Undecided::Record`] are
-    /// not about, or decline.
+    /// [`Self::convert`] of a pair that the rules of records are not about.
     ///
     /// # Errors
     /// As [`Self::convert`].
@@ -646,7 +631,7 @@ impl FunctionEmitter<'_> {
                 .container_from_instance(value, ends, scope)?
                 .ok_or_else(|| EmitError::new("internal: the instance holds no container")),
             Conversion::Callable(step) => self.write_callable_step(step, value, ends, scope),
-            Conversion::Undecided(rules) => self.write_undecided(rules, value, ends, scope),
+            Conversion::Record(step) => self.write_record_step(step, value, ends, scope),
         }
     }
 
@@ -679,68 +664,6 @@ impl FunctionEmitter<'_> {
                 .callable_object_call_slot_expr(value, source, target, scope)?
                 .ok_or_else(undecided),
             CallableStep::Adapted => self.adapted_function(value, ends, scope),
-        }
-    }
-
-    /// Write a conversion by the rules that decide it as they write.
-    fn write_undecided(
-        &self,
-        rules: Undecided,
-        value: &RustExpr,
-        ends: (TypeId, TypeId),
-        scope: &RenderScope,
-    ) -> Result<RustExpr, EmitError> {
-        let (source, target) = ends;
-        let written = match rules {
-            // The object of the record's fields, and the dictionary taken from
-            // an erased object: the two conversions an erased value of this
-            // shape takes.
-            Undecided::RecordAsDict => {
-                let erased = match self.map_view_of_instance(value, source, target)? {
-                    Some(view) => view,
-                    None => self.erase_rendered(value, source)?,
-                };
-                let unknown = self.type_id(Type::Unknown)?;
-                Some(self.rendered_at_type(&erased, unknown, target, scope)?)
-            }
-            Undecided::Record => {
-                if let Some(record) = self.write_record(value, ends, scope)? {
-                    return Ok(record);
-                }
-                let rest = self.convert_past_records(source, target, scope)?;
-                return self.write_conversion(rest, value, ends, scope);
-            }
-        };
-        written.ok_or_else(|| {
-            EmitError::new(format!(
-                "internal: the rules of {rules:?} did not write what they were chosen for"
-            ))
-        })
-    }
-
-    /// The record or dictionary `value` at another record or dictionary type,
-    /// by the rules of [`Undecided::Record`]; `None` when they decline.
-    fn write_record(
-        &self,
-        value: &RustExpr,
-        (source, target): (TypeId, TypeId),
-        scope: &RenderScope,
-    ) -> Result<Option<RustExpr>, EmitError> {
-        let types = &self.mir.types;
-        match (types.get(source), types.get(target)) {
-            (Some(Type::Class { .. }), Some(Type::Class { .. })) => {
-                self.structural_record_adapter(value, source, target, scope)
-            }
-            (Some(Type::Class { .. }), Some(Type::Dict(key, item))) => {
-                self.structural_record_to_string_dict_adapter(value, source, *key, *item, scope)
-            }
-            (Some(Type::Dict(..)), Some(Type::Dict(..))) => {
-                self.record_view(value, source, target, scope)
-            }
-            (Some(Type::Dict(key, item)), Some(Type::Class { .. })) => {
-                self.string_dict_record_adapter(value, *key, *item, target, scope)
-            }
-            _ => Ok(None),
         }
     }
 

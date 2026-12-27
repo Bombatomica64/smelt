@@ -292,8 +292,14 @@ impl ModuleBuilder<'_> {
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         self.note_operand_names(expr);
         self.note_none_use(expr);
+        if let Some(slot) = type_hint
+            && let Some(wrapper) = self.polymorphic_wrapper(expr, slot, body)
+        {
+            return self.call_expression_with_hint(&wrapper, body, type_hint);
+        }
         if matches!(expr, Expr::Name(_) | Expr::Attribute(_) | Expr::Call(_))
             && let Some(slot) = type_hint
+            && !self.packs_as_described(expr, slot)
             && let Some(arity) = self.callable_type(slot).map(|callable| callable.params.len())
             && let Some(reference) = self.callable_reference(expr, arity, body)
         {
@@ -446,6 +452,8 @@ impl ModuleBuilder<'_> {
                     return Ok(read);
                 }
                 let receiver = self.expression(&attr.value, body)?;
+                // A property is a method the program writes.
+                self.special_methods_ran(&[receiver], &[attr.attr.as_str()], body);
                 self.attribute_expression(receiver, attr, body)
             }
 
@@ -453,6 +461,9 @@ impl ModuleBuilder<'_> {
             Expr::Subscript(sub) => {
                 if let Some(member) = self.enum_subscript_expression(sub, body)? {
                     return Ok(member);
+                }
+                if let Some(item) = self.item_method_read(sub, body)? {
+                    return Ok(item);
                 }
                 if let Some(slice) = self.slice_subscript(sub, body)? {
                     return Ok(slice);
@@ -539,6 +550,7 @@ impl ModuleBuilder<'_> {
                 }))
             }
 
+            Expr::Tuple(t) if t.elts.iter().any(Expr::is_starred_expr) => self.unpacked_tuple(t, type_hint, body),
             Expr::Tuple(t) => {
                 let elts: Vec<_> = t
                     .elts
@@ -733,7 +745,7 @@ impl ModuleBuilder<'_> {
             item,
             Expr::List(_) | Expr::Set(_) | Expr::Tuple(_) | Expr::Dict(_) | Expr::ListComp(_) | Expr::SetComp(_) | Expr::DictComp(_)
         );
-        let calls = slot.is_some_and(|wanted| self.callable_type(wanted).is_some());
+        let calls = slot.is_some_and(|wanted| self.takes_functions(wanted));
         let value = if displays {
             self.callable_operand(item, body, slot)?
         } else {
@@ -1619,6 +1631,7 @@ impl ModuleBuilder<'_> {
         } else {
             (lhs, rhs)
         };
+        self.special_methods_ran(&[left, right], ARITHMETIC_METHODS, body);
         let lhs_ty = Self::expr_ty(body, left);
         match op {
             PythonArithmetic::Plain(plain_op) => {
@@ -1740,6 +1753,7 @@ impl ModuleBuilder<'_> {
             | PythonArithmetic::Shift(_)
             | PythonArithmetic::Bitwise(_) => return None,
         };
+        self.special_methods_ran(&[lhs, rhs], ARITHMETIC_METHODS, body);
         let ty = self.intern_type(Type::PyValue);
         let kind = ExprKind::PyValueCall { op: if in_place { updating } else { plain }, left: lhs, right: rhs };
         Some(body.push_expr(HirExpr { kind, ty, span }))
@@ -2557,6 +2571,9 @@ impl ModuleBuilder<'_> {
         if let Some(compared) = self.exact_class_comparison(c, body)? {
             return Ok(compared);
         }
+        if let Some(found) = self.item_method_contains(c, body)? {
+            return Ok(found);
+        }
         // `a < b < c` is `a < b and b < c` with `b` evaluated once and `c`
         // only when `a < b` holds: each comparison reads the operand the one
         // before it lowered, and the conjunction short-circuits.
@@ -2588,14 +2605,12 @@ impl ModuleBuilder<'_> {
         } else {
             (left, right)
         };
+        self.require_one_function([left, right], span, body)?;
         let held_pair = self.tuples_compared(op, pair, body)?;
+        self.special_methods_ran(&<[_; 2]>::from(held_pair), comparison_methods(op), body);
         let orders = matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE);
         let (held_left, held_right) = if orders { (self.at_value_bound(held_pair.0, body), self.at_value_bound(held_pair.1, body)) } else { held_pair };
         let by_argument = orders && [held_left, held_right].into_iter().any(|operand| self.is_ordered_by_argument(Self::expr_ty(body, operand)));
-        if by_argument {
-            // The method may be one the program writes.
-            self.program_code_ran();
-        }
         if orders && !by_argument {
             if let Some(answer) = self.order_by_method(op, (held_left, held_right), span, body)? {
                 return Ok(answer);
@@ -2776,7 +2791,7 @@ impl ModuleBuilder<'_> {
                     item: needle,
                 }
             }
-            Some(Type::Dict(key_ty, _)) if needle_ty == key_ty => ExprKind::DictContainsKey {
+            Some(Type::Dict(key_ty, _)) if needle_ty == key_ty || self.is_python_value(needle_ty) => ExprKind::DictContainsKey {
                 lookup: PropertyLookup::Own,
                 dict: haystack,
                 key: needle,

@@ -200,21 +200,26 @@ empty: tuple[()] = pair[:0]
     )
 }
 
+/// Corrected expectation. Old: an index that is only known when it runs was
+/// refused. New: the item is the union of the tuple's types. Evidence: Python
+/// parity fixture `type_var_tuple_functions`.
 #[test]
-fn unsupported_dynamic_tuple_index_rejects() -> TestResult {
+fn dynamic_tuple_index_reads_the_union_of_its_items() -> TestResult {
     let mut ctx = HirCtx::new();
-    let errors = lower_errors(
+    let module_id = lower_module(
         py!(r#"
 pair: tuple[str, int] = ("Ada", 1)
 i: int = 0
-bad: str = pair[i]
+value: str | int = pair[i]
 "#),
         &mut ctx,
     )?;
-    let error = first_error(&errors)?;
+    let module = module(&ctx, module_id)?;
+    let code = module_code(&ctx, module)?;
     ensure(
-        error.message.contains("static integer index"),
-        "expected dynamic tuple index diagnostic",
+        code.exprs()
+            .any(|expr| matches!(ctx.krate.types.get(expr.ty), Some(Type::Union(arms)) if arms.len() == 2)),
+        "the item read at `i` is a `str` or an `int`",
     )
 }
 

@@ -85,33 +85,11 @@ pub fn check_sources(
     if sources.is_empty() {
         return Ok(Vec::new());
     }
-    let dir = crate::unique_temp_dir();
-    std::fs::create_dir_all(&dir).context("create ty check project dir")?;
-    let guard = crate::TempDirGuard(dir.clone());
-    // The directory of a bare `Smelt.toml` is the empty path, which `absolute`
-    // refuses; it is the current one.
-    let base =
-        std::path::absolute(project_root.join(".")).unwrap_or_else(|_| project_root.to_path_buf());
-    let mut laid = Vec::with_capacity(sources.len());
-    for (index, source) in sources.iter().chain(declarations).enumerate() {
-        let relative = relative_location(source.path, &base, index);
-        let location = dir.join(&relative);
-        if let Some(parent) = location.parent() {
-            std::fs::create_dir_all(parent).context("create ty check source dir")?;
-        }
-        std::fs::write(&location, source.text).context("write ty check source")?;
-        laid.push((source, location));
-    }
-    let roots = search_roots(&dir, laid.iter().map(|(_, location)| location.as_path()))?;
-    // Declarations are read, not checked: they are generated, not the program's.
-    laid.truncate(sources.len());
-    let system_root = utf8_path(dir)?;
-    let db = SmeltTyDb::with_roots(OsSystem::new(&system_root), roots)?;
+    let program = LaidProgram::write(sources, declarations, project_root)?;
     let mut diagnostics = Vec::new();
-    for (source, location) in laid {
-        let file =
-            system_path_to_file(&db, &utf8_path(location)?).context("resolve file in ty db")?;
-        for diagnostic in db.check_file(file) {
+    for (source, location) in sources.iter().zip(&program.locations) {
+        let file = system_path_to_file(&program.db, location).context("resolve file in ty db")?;
+        for diagnostic in program.db.check_file(file) {
             let severity = match diagnostic.severity() {
                 Severity::Error | Severity::Fatal => CheckSeverity::Error,
                 Severity::Warning => CheckSeverity::Warning,
@@ -126,8 +104,75 @@ pub fn check_sources(
             });
         }
     }
-    drop(guard);
     Ok(diagnostics)
+}
+
+/// The types ty finds in each of `sources`, one program, in their order: an
+/// import of one from another resolves. See [`crate::resolve_module_types`]
+/// for what is recorded.
+///
+/// # Errors
+/// Returns an error when the temporary program cannot be written or ty cannot
+/// open one of its files; never for an ill-typed program.
+pub fn resolve_program_types(
+    sources: &[CheckSource<'_>],
+    project_root: &Path,
+) -> Result<Vec<crate::ResolvedModuleTypes>> {
+    let program = LaidProgram::write(sources, &[], project_root)?;
+    program
+        .locations
+        .iter()
+        .map(|location| crate::file_types(&program.db, location))
+        .collect()
+}
+
+/// A program written to a directory of its own, for ty to read.
+struct LaidProgram {
+    /// The database ty reads it through.
+    db: SmeltTyDb,
+    /// Where each source is, in their order.
+    locations: Vec<SystemPathBuf>,
+    /// Removes the directory at the end.
+    _guard: crate::TempDirGuard,
+}
+
+impl LaidProgram {
+    /// Write `sources`, and `declarations` beside them, at their paths relative
+    /// to `project_root`.
+    fn write(
+        sources: &[CheckSource<'_>],
+        declarations: &[CheckSource<'_>],
+        project_root: &Path,
+    ) -> Result<Self> {
+        let dir = crate::unique_temp_dir();
+        std::fs::create_dir_all(&dir).context("create ty check project dir")?;
+        let guard = crate::TempDirGuard(dir.clone());
+        // The directory of a bare `Smelt.toml` is the empty path, which `absolute`
+        // refuses; it is the current one.
+        let base = std::path::absolute(project_root.join("."))
+            .unwrap_or_else(|_| project_root.to_path_buf());
+        let mut laid = Vec::with_capacity(sources.len());
+        for (index, source) in sources.iter().chain(declarations).enumerate() {
+            let relative = relative_location(source.path, &base, index);
+            let location = dir.join(&relative);
+            if let Some(parent) = location.parent() {
+                std::fs::create_dir_all(parent).context("create ty check source dir")?;
+            }
+            std::fs::write(&location, source.text).context("write ty check source")?;
+            laid.push(location);
+        }
+        let roots = search_roots(&dir, laid.iter().map(PathBuf::as_path))?;
+        // Declarations are read, not checked: they are generated, not the program's.
+        laid.truncate(sources.len());
+        let system_root = utf8_path(dir)?;
+        let db = SmeltTyDb::with_roots(OsSystem::new(&system_root), roots)?;
+        let locations = laid.into_iter().map(utf8_path).collect::<Result<_>>()?;
+        Ok(Self {
+            db,
+            locations,
+            _guard: guard,
+        })
+    }
 }
 
 /// Where a source is laid out inside the temporary program.

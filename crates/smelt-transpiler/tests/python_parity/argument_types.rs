@@ -127,6 +127,21 @@ fn generic_and_callable_protocols() -> TestResult {
     )
 }
 
+/// Behaviour, against `CPython`: a function with `*args` or `**kwargs` given
+/// for a protocol with them packs what its caller passes once, and one given
+/// for a callable of a list takes the list as one item.
+///
+/// Types: the protocols, one of them generic, are functions, so no value of the
+/// program is of no static type.
+#[test]
+fn protocols_with_packed_arguments() -> TestResult {
+    let program = verified_program("protocols_with_packed_arguments")?;
+    ensure(
+        !program.contains("SmeltUnknown"),
+        format!("a protocol erases a value:\n{program}"),
+    )
+}
+
 /// Behaviour, against `CPython`: functions and methods with `@overload`
 /// signatures, chosen by the number, the names, the types and the literal
 /// values of the arguments, and parameters that take a value or a function.

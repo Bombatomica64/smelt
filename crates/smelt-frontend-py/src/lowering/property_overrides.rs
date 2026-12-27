@@ -35,6 +35,11 @@ impl ProgramClasses {
         })
     }
 
+    /// Whether a class of the program has a property `name`.
+    fn writes_property(&self, name: &str) -> bool {
+        self.sketches.values().any(|sketch| sketch.functions.iter().any(|function| function.name.as_str() == name && is_property_accessor(function, false)))
+    }
+
     /// Whether a protocol asks for the attribute `name` as a property, or asks
     /// for it and an instance of some class may answer with a property or be
     /// without it.

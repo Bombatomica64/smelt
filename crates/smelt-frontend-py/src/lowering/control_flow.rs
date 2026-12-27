@@ -348,7 +348,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        if self.py_collection_aug_assign(aug, body, block)? {
+        if self.item_method_update(aug, body, block)? || self.py_collection_aug_assign(aug, body, block)? {
             return Ok(());
         }
         let span = self.span(aug.range);

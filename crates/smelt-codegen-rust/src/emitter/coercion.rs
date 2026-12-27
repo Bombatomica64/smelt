@@ -27,6 +27,8 @@ mod optional_step;
 mod prop_key;
 pub(crate) mod record;
 mod record_adapter;
+mod record_plan;
+mod record_step;
 mod record_view;
 mod shapes;
 mod tag;
@@ -443,7 +445,7 @@ impl FunctionEmitter<'_> {
             | Conversion::Union(_)
             | Conversion::HeldContainer
             | Conversion::Callable(_)
-            | Conversion::Undecided(_) => self.open_python_crossing(source, target, scope),
+            | Conversion::Record(_) => self.open_python_crossing(source, target, scope),
         };
         self.write_conversion(conversion, value_text, (source, target), scope)
     }

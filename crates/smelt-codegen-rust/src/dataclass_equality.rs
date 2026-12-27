@@ -22,11 +22,10 @@ use smelt_hir::Symbol;
 use smelt_mir::{Mir, MirField};
 
 use crate::EmitError;
-use crate::class_polymorphism::{concrete_classes, descendant_binding, upcast_handle_expr};
-use crate::classes::{effective_class_fields, find_class, type_param_idents};
+use crate::class_polymorphism::{concrete_classes, descendant_handles, upcast_handle_expr};
+use crate::classes::{effective_class_fields, find_class};
 use crate::emitter::EmitContext;
 use crate::emitter::py_text_protocol::protocol_method_call;
-use crate::emitter::record_absence::listed_param;
 
 /// The fields `==` compares of two instances of exactly `class`: those of the
 /// nearest dataclass of its method resolution order that generates an
@@ -88,19 +87,15 @@ pub(crate) fn contents_equality(
     }
     let mut arms = String::new();
     for concrete in concrete_classes(mir, context.polymorphic_classes(), class) {
-        let (Some(fields), Some(args)) = (
-            compared(concrete)?,
-            concrete_args(mir, context, concrete, class)?,
-        ) else {
+        let (Some(fields), Some(found)) = (compared(concrete)?, find_class(mir, class)) else {
             continue;
         };
-        let cell = format!(
-            "::std::cell::RefCell<{}Inner{args}>",
-            context.names().type_name(concrete)?.as_str()
-        );
-        arms.push_str(&format!(
-            "if let (Some(smelt_left), Some(smelt_right)) = (smelt_left.downcast_ref::<{cell}>(), smelt_right.downcast_ref::<{cell}>()) {{ let (smelt_left, smelt_right) = (::std::cell::RefCell::borrow(smelt_left), ::std::cell::RefCell::borrow(smelt_right)); return {fields}; }} "
-        ));
+        for handle in descendant_handles(mir, context, found, concrete)? {
+            let cell = format!("::std::cell::RefCell<{}Inner{}>", handle.name, handle.args);
+            arms.push_str(&format!(
+                "if let (Some(smelt_left), Some(smelt_right)) = (smelt_left.downcast_ref::<{cell}>(), smelt_right.downcast_ref::<{cell}>()) {{ let (smelt_left, smelt_right) = (::std::cell::RefCell::borrow(smelt_left), ::std::cell::RefCell::borrow(smelt_right)); return {fields}; }} "
+            ));
+        }
     }
     if arms.is_empty() {
         return Ok(None);
@@ -301,43 +296,6 @@ pub(crate) fn polymorphic_bounds(
         })
         .collect();
     format!(" where {}", bounds.join(", "))
-}
-
-/// The type arguments of `concrete`, `class` itself or one below it, in terms
-/// of `class`'s own parameters, as `<A, B>` or nothing; `None` when they do not
-/// follow from them. An argument `concrete` fixes needs no check: the cell of
-/// another instantiation of `class` is no cell of `concrete`.
-fn concrete_args(
-    mir: &Mir,
-    context: &EmitContext,
-    concrete: Symbol,
-    class: Symbol,
-) -> Result<Option<String>, EmitError> {
-    let Some(found) = find_class(mir, class) else {
-        return Ok(None);
-    };
-    let idents = type_param_idents(mir, &found.type_params, "class")?
-        .into_iter()
-        .map(|(name, ident)| listed_param(mir, context, class, name, ident))
-        .collect::<Result<Vec<_>, _>>()?;
-    let sources = if concrete == class {
-        (0..idents.len()).collect()
-    } else {
-        let Some(binding) = descendant_binding(mir, concrete, class) else {
-            return Ok(None);
-        };
-        binding.param_sources
-    };
-    let args: Vec<String> = sources
-        .iter()
-        .filter_map(|source| idents.get(*source).cloned())
-        .collect();
-    let kept = context.type_param_elision().retain_carried(concrete, args);
-    Ok(Some(if kept.is_empty() {
-        String::new()
-    } else {
-        format!("<{}>", kept.join(", "))
-    }))
 }
 
 /// Whether values of `ty` compare by value with `==` in generated Rust: no

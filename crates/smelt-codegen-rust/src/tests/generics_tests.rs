@@ -1244,20 +1244,32 @@ fn forward<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, U
 
 #[test]
 fn constrained_type_param_erases_alone_with_callback() {
-    // `groupBy<T, K extends { tag: string }>` emits `T` generically while `K` erases: lifting
-    // is decided per parameter. `K`'s bound is an object-literal type, which has no liftable
-    // bound trait; it was `PropertyKey` until a key-space bound started lifting with
-    // `SmeltToPropKey` (`bound_traits::constraint_is_property_key`). Signature unchanged.
-    let source = source_for(
-        r"
+    // Lifting is decided per parameter. `K`, which only the callback names, is generic with its
+    // bound's trait until a call's callback answers a record that has more than the bound says:
+    // then `K` erases and `T` stays generic.
+    let group_by = r"
 export function groupBy<T, K extends { tag: string }>(xs: T[], key: (x: T) => K): K[] {
   return xs.map(key);
 }
-",
-    );
+";
+    let called = r#"
+export function run(xs: number[]): number {
+  return groupBy(xs, (n) => ({ tag: "t", n })).length;
+}
+"#;
 
+    let alone = rust_items(&source_for(group_by), &["sig group_by"]);
+    assert!(
+        alone.contains("K: SmeltRecord")
+            && alone
+                .contains("F0: Fn(&T) -> K + ?Sized>(xs: SmeltList<T>, key: &F0) -> SmeltList<K>"),
+        "{alone}"
+    );
     assert_eq!(
-        rust_items(&source, &["sig group_by"]),
+        rust_items(
+            &source_for(&format!("{group_by}{called}")),
+            &["sig group_by"]
+        ),
         r"fn group_by<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T) -> SmeltUnknown + ?Sized>(xs: SmeltList<T>, key: &F0) -> SmeltList<SmeltUnknown>"
     );
 }

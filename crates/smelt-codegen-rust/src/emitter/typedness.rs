@@ -49,8 +49,8 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 use smelt_hir::{Type, TypeId};
 use smelt_mir::{
-    BasicBlock, Callee, ClosureId, LocalKind, Mir, MirBody, Operand, Place, Rvalue, Statement,
-    Terminator,
+    BasicBlock, Callee, ClosureId, LocalId, LocalKind, Mir, MirBody, Operand, Place, Rvalue,
+    Statement, Terminator,
 };
 
 use super::FunctionEmitter;
@@ -221,95 +221,148 @@ pub(super) fn for_each_body(
 
 /// Count one body's values, reads and calls into `counts`.
 fn measure_body(emitter: &FunctionEmitter<'_>, body: MirBody<'_>, counts: &mut TypednessCounts) {
-    let (locals, blocks) = (body.locals, body.blocks);
-    let local_ty = |local: smelt_mir::LocalId| body.local_decl(local).map(|decl| decl.ty);
-    for_each_call(blocks, |site| {
+    for_each_call(body.blocks, |site| {
         if let Some(typedness) = counted_call(emitter, body, &site) {
             counts.calls.add(typedness);
         }
     });
-    let referenced = referenced_locals(blocks);
-    for (index, decl) in locals.iter().enumerate() {
-        // A temporary nothing defines or reads is never declared in the
-        // emitted Rust (codegen writes a `let` at a local's definition), so it
-        // is not a value of the program. Optimization passes leave such
-        // declarations behind (`LetTempElision` retargets a temporary's
-        // definition to the binding it was moved into). User bindings and
-        // parameters are always counted.
-        let unreferenced_temp = decl.kind == LocalKind::Temp
-            && u32::try_from(index).is_ok_and(|id| !referenced.contains(&smelt_mir::LocalId(id)));
-        if !unreferenced_temp {
+    for_each_value(body, |local| {
+        if let Some(decl) = body.local_decl(local) {
             counts.values.add(emitter.typedness_of(decl.ty));
         }
-    }
-    for block in blocks {
-        let mut read = |operand: &Operand| {
-            if let Some(typedness) = projected_read(emitter, operand, &local_ty) {
-                counts.reads.add(typedness);
-            }
+    });
+    for_each_read(body.blocks, |read| {
+        if let Some(typedness) = counted_read(emitter, body, read) {
+            counts.reads.add(typedness);
+        }
+    });
+}
+
+/// Visit every value of a body the metric counts.
+///
+/// A temporary nothing defines or reads is never declared in the emitted Rust
+/// (codegen writes a `let` at a local's definition), so it is not a value of
+/// the program. Optimization passes leave such declarations behind
+/// (`LetTempElision` retargets a temporary's definition to the binding it was
+/// moved into). User bindings and parameters are always counted.
+pub(super) fn for_each_value(body: MirBody<'_>, mut visit: impl FnMut(LocalId)) {
+    let referenced = referenced_locals(body.blocks);
+    for (index, decl) in body.locals.iter().enumerate() {
+        let Ok(id) = u32::try_from(index).map(LocalId) else {
+            continue;
         };
+        if decl.kind != LocalKind::Temp || referenced.contains(&id) {
+            visit(id);
+        }
+    }
+}
+
+/// A property or element read of a body.
+#[derive(Clone, Copy)]
+pub(super) enum ReadSite<'mir> {
+    /// An operand that may be a projection ([`projected_read`]).
+    Operand(&'mir Operand),
+    /// An assignment whose value is a property read, by the local it lands in.
+    Assigned(LocalId),
+    /// A member access through a type parameter's bound: `BoundField` (a
+    /// `BoundMethod` is a call, `call_sites`).
+    Bound {
+        /// The local the member lands in.
+        dest: LocalId,
+        /// The value of the bounded type parameter.
+        receiver: &'mir Operand,
+    },
+}
+
+/// Visit every operand and assignment of a body that can be a read.
+pub(super) fn for_each_read(blocks: &[BasicBlock], mut visit: impl FnMut(ReadSite<'_>)) {
+    for block in blocks {
         for statement in &block.statements {
-            match statement {
-                Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => {
-                    value.reads(&mut read);
-                }
-                Statement::DictEntryUpdate {
-                    index,
-                    default,
-                    value,
-                    ..
-                } => {
-                    read(index);
-                    read(default);
-                    value.reads(&mut read);
-                }
-                Statement::StorageLive(_) => {}
+            for_each_statement_operand(statement, &mut |operand| visit(ReadSite::Operand(operand)));
+            let (Some(dest), Some(value)) = (statement.assigned_local(), statement.value()) else {
+                continue;
+            };
+            if is_property_read(value) {
+                visit(ReadSite::Assigned(dest));
+            }
+            if let Rvalue::BoundField { receiver, .. } = value {
+                visit(ReadSite::Bound { dest, receiver });
             }
         }
-        match &block.terminator {
-            Some(Terminator::Call { callee, args, .. }) => {
-                match callee {
-                    Callee::Indirect(operand) => read(operand),
-                    Callee::Op(op, _) => op.reads(&mut read),
-                    Callee::Static(_, _) | Callee::Builtin(_) | Callee::BaseInit(_) => {}
-                }
-                args.iter().for_each(&mut read);
-            }
-            Some(Terminator::Await {
-                future: operand, ..
-            })
-            | Some(Terminator::Switch { cond: operand, .. })
-            | Some(Terminator::Match {
-                scrutinee: operand, ..
-            })
-            | Some(Terminator::Return(operand) | Terminator::Throw(operand)) => read(operand),
-            Some(Terminator::Goto(_)) | None => {}
+        if let Some(terminator) = &block.terminator {
+            for_each_terminator_operand(terminator, &mut |operand| {
+                visit(ReadSite::Operand(operand));
+            });
         }
-        for statement in &block.statements {
-            if let Some(dest) = statement.assigned_local()
-                && statement.value().is_some_and(is_property_read)
-                && let Some(ty) = local_ty(dest)
-            {
-                counts.reads.add(emitter.typedness_of(ty));
-            }
+    }
+}
+
+/// Visit the operands of a statement.
+fn for_each_statement_operand(statement: &Statement, read: &mut impl FnMut(&Operand)) {
+    match statement {
+        Statement::Assign { value, .. } | Statement::AssignPlace { value, .. } => {
+            value.reads(&mut *read);
         }
-        // A member access through a type parameter's bound is a property read
-        // (`BoundField`) or a call (`BoundMethod`, `call_sites`). It is as typed
-        // as both its result and its receiver: through the bound's trait the
-        // receiver is a generic, and where the parameter erased it is the
-        // dynamic carrier.
-        for statement in &block.statements {
-            if let Some(dest) = statement.assigned_local()
-                && let Some(Rvalue::BoundField { receiver, .. }) = statement.value()
-            {
-                let result =
-                    local_ty(dest).map_or(Typedness::Erased, |ty| emitter.typedness_of(ty));
-                let through = receiver
-                    .local()
-                    .and_then(local_ty)
-                    .map_or(Typedness::Concrete, |ty| emitter.typedness_of(ty));
-                counts.reads.add(result.max(through));
+        Statement::DictEntryUpdate {
+            index,
+            default,
+            value,
+            ..
+        } => {
+            read(index);
+            read(default);
+            value.reads(&mut *read);
+        }
+        Statement::StorageLive(_) => {}
+    }
+}
+
+/// Visit the operands of a terminator.
+fn for_each_terminator_operand(terminator: &Terminator, read: &mut impl FnMut(&Operand)) {
+    match terminator {
+        Terminator::Call { callee, args, .. } => {
+            match callee {
+                Callee::Indirect(operand) => read(operand),
+                Callee::Op(op, _) => op.reads(&mut *read),
+                Callee::Static(_, _) | Callee::Builtin(_) | Callee::BaseInit(_) => {}
             }
+            args.iter().for_each(read);
+        }
+        Terminator::Await {
+            future: operand, ..
+        }
+        | Terminator::Switch { cond: operand, .. }
+        | Terminator::Match {
+            scrutinee: operand, ..
+        }
+        | Terminator::Return(operand)
+        | Terminator::Throw(operand) => read(operand),
+        Terminator::Goto(_) => {}
+    }
+}
+
+/// How the metric classifies a read; `None` for an operand that reads no
+/// property or element.
+///
+/// A member read through a bound is as typed as both its result and its
+/// receiver: through the bound's trait the receiver is a generic, and where the
+/// parameter erased it is the dynamic carrier.
+pub(super) fn counted_read(
+    emitter: &FunctionEmitter<'_>,
+    body: MirBody<'_>,
+    read: ReadSite<'_>,
+) -> Option<Typedness> {
+    let local_ty = |local: LocalId| body.local_decl(local).map(|decl| decl.ty);
+    match read {
+        ReadSite::Operand(operand) => projected_read(emitter, operand, &local_ty),
+        ReadSite::Assigned(dest) => local_ty(dest).map(|ty| emitter.typedness_of(ty)),
+        ReadSite::Bound { dest, receiver } => {
+            let result = local_ty(dest).map_or(Typedness::Erased, |ty| emitter.typedness_of(ty));
+            let through = receiver
+                .local()
+                .and_then(local_ty)
+                .map_or(Typedness::Concrete, |ty| emitter.typedness_of(ty));
+            Some(result.max(through))
         }
     }
 }
@@ -322,7 +375,7 @@ pub(super) fn counted_call(
     body: MirBody<'_>,
     site: &CallSite<'_>,
 ) -> Option<Typedness> {
-    let local_ty = |local: smelt_mir::LocalId| body.local_decl(local).map(|decl| decl.ty);
+    let local_ty = |local: LocalId| body.local_decl(local).map(|decl| decl.ty);
     let whole_local = |operand: &Operand| {
         operand
             .local()
@@ -346,7 +399,7 @@ pub(super) fn counted_call(
 /// Every local a body defines or reads: statement destinations,
 /// call and await results, exception bindings, and every local an operand or
 /// place mentions.
-fn referenced_locals(blocks: &[BasicBlock]) -> std::collections::HashSet<smelt_mir::LocalId> {
+fn referenced_locals(blocks: &[BasicBlock]) -> std::collections::HashSet<LocalId> {
     let mut out = std::collections::HashSet::new();
     for block in blocks {
         for statement in &block.statements {
@@ -379,7 +432,7 @@ fn referenced_locals(blocks: &[BasicBlock]) -> std::collections::HashSet<smelt_m
 fn projected_read(
     emitter: &FunctionEmitter<'_>,
     operand: &Operand,
-    local_ty: &impl Fn(smelt_mir::LocalId) -> Option<TypeId>,
+    local_ty: &impl Fn(LocalId) -> Option<TypeId>,
 ) -> Option<Typedness> {
     let (Operand::Copy(place) | Operand::Move(place)) = operand else {
         return None;
@@ -470,7 +523,7 @@ pub(crate) fn closure_owners(mir: &Mir) -> HashMap<ClosureId, usize> {
 impl FunctionEmitter<'_> {
     /// The type(s) a field (`Some(name)`) or element (`None`) read of a value
     /// of type `base` produces, when the type table answers it.
-    fn projected_type(
+    pub(super) fn projected_type(
         &self,
         base: TypeId,
         field: Option<smelt_hir::Symbol>,
@@ -527,7 +580,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether `ty` mentions a type parameter anywhere (bounded depth).
-    fn type_mentions_param(&self, ty: TypeId, depth: usize) -> bool {
+    pub(super) fn type_mentions_param(&self, ty: TypeId, depth: usize) -> bool {
         /// Interned types are trees, but cap the walk defensively.
         const MAX_DEPTH: usize = 64;
         if depth > MAX_DEPTH {
