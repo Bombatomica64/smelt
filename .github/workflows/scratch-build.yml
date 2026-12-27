@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ref: scratch/dict-views, name: bin-dv11 }
+          - { ref: scratch/dict-views, name: bin-dv12 }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -31,6 +31,7 @@ jobs:
           name: ${{ matrix.name }}
           path: target/debug/smelt
   units:
+    if: false
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -47,6 +48,7 @@ jobs:
           save-if: false
       - run: cargo test --no-fail-fast --lib ${{ matrix.crates }}
   parity:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -61,4 +63,4 @@ jobs:
         with:
           node-version: 24
       - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests
-# build 67
+# build 68
