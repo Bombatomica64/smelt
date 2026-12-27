@@ -827,7 +827,7 @@ fn smelt_has_own_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Siz
         SmeltUnknown::Object(map) if smelt_host_buffer_marker(map).is_some() => smelt_host_buffer_element(map, key).is_some(),
         //~ A class value owns its `prototype`, which a read answers from the
         //~ interned class prototype rather than a stored entry.
-        SmeltUnknown::Object(map) => map.contains_key(key) || smelt_boxed_string_own_property(map, key) || (key == "prototype" && map.contains_key("__smelt_class_value")),
+        SmeltUnknown::Object(map) => map.contains_key(key) || smelt_boxed_string_own_property(map, key) || /*@if class_value*/smelt_class_value_property(map, key) == Some(true) || /*@end*/(key == "prototype" && map.contains_key("__smelt_class_value")),
         SmeltUnknown::Array(values) => key == "length" || values.named_keys().contains(&key.to_owned()) || key.parse::<usize>().is_ok_and(|index| index < values.len() && !values.is_hole(index)),
         SmeltUnknown::String(text) => key == "length" || key.parse::<usize>().is_ok_and(|index| index < text.len()),
         //~ Every function owns `name` and `length`; a constructor (a `function`
@@ -856,8 +856,9 @@ fn smelt_has_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized))
         //~ the erased object carries as `__smelt_method:`/`__smelt_proto:`
         //~ entries (the same ones a property READ resolves through), so
         //~ `'getResponse' in err` is true for an erased `HTTPException`.
-        SmeltUnknown::Object(map) => ((map.contains_key("__smelt_map") || map.contains_key("__smelt_set")) && key == "size") || map.contains_key(&format!("__smelt_method:{key}")) || map.contains_key(&format!("__smelt_proto:{key}")) || smelt_object_prototype_member(key).is_some(),
+        SmeltUnknown::Object(map) => ((map.contains_key("__smelt_map") || map.contains_key("__smelt_set")) && key == "size") || map.contains_key(&format!("__smelt_method:{key}")) || map.contains_key(&format!("__smelt_proto:{key}")) || /*@if class_value*/smelt_class_value_property(map, key).is_some() || /*@end*/smelt_object_prototype_member(key).is_some(),
         SmeltUnknown::Array(_) | SmeltUnknown::String(_) => key == "__smelt_symbol_iterator" || smelt_object_prototype_member(key).is_some(),
+        SmeltUnknown::Function(_) => matches!(key, "call" | "apply" | "bind") || smelt_object_prototype_member(key).is_some(),
         _ => false,
     }
 }

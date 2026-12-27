@@ -6281,6 +6281,12 @@ fn typeof_of_a_bounded_type_parameter() -> TestResult {
     verified_program("typeof_of_a_bounded_type_parameter", &[]).map(drop)
 }
 
+/// `in` and `Object.hasOwn` of a class value see its static fields.
+#[test]
+fn class_statics_answer_in() -> TestResult {
+    verified_program("class_statics_answer_in", &[]).map(drop)
+}
+
 /// `typeof` of a class seen through an interface is `"function"`, also inside an
 /// optional and a union, and neither branch of the test loses the interface.
 #[test]

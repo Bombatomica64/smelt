@@ -440,6 +440,16 @@ fn smelt_class_value_view(map: &SmeltObject) -> Option<SmeltRecord<JsString, Sme
     }
     Some(view)
 }
+/// Whether a class value has `key` where its store does not show it: `Some(true)` for a
+/// static field of its own or its `length`, `Some(false)` for one it inherits.
+fn smelt_class_value_property(map: &SmeltObject, key: &str) -> Option<bool> {
+    if !map.contains_key("__smelt_class_value") { return None; }
+    if key == "length" { return Some(true); }
+    let view = smelt_class_value_view(map);
+    if view.as_ref().is_some_and(|fields| fields.contains_key(&JsString::from(key))) { return Some(true); }
+    let inherited = matches!(key, "call" | "apply" | "bind") || view.is_some_and(|fields| fields.contains_key(&JsString::from(format!("__smelt_proto:{key}"))));
+    inherited.then_some(false)
+}
 
 //~ An erased object read as a string-keyed dictionary (`Object.keys`,
 //~ `Object.entries`, `for...in` over an erased value) is its own store,
