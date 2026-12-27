@@ -250,10 +250,27 @@ DEFECTS = {
  'oc-try': ('crates/smelt-mir/src/lower/passes/erased_reads.rs', '(self.getters.are_stored() || self.mixes_entries)', '(self.getters.are_stored() || (self.mixes_entries && false))'),
  # a second typed view prints through its own type
  'oc-shown': (LR, 'object.smelt_field_names().is_empty().then(|| SmeltUnknown::Object(SmeltObject::smelt_live_view_of(self.id, object)))', 'None'),
+ # static methods are not among the names a class owns
+ 'on-methods': (R + 'class_proto.rs', '} if owner == class.name => add(&mut own, member(method)),', '} if owner == class.name && false => add(&mut own, member(method)),'),
+ # inherited statics are its own
+ 'on-inherited': (R + 'class_proto.rs', 'if field.inherited.is_none() && !matches!', 'if !matches!'),
+ # hasOwn does not ask the list
+ 'on-has': ('crates/smelt-runtime/src/runtime/property_access.rs', 'SmeltUnknown::Object(map) if smelt_class_own_names(map).is_some() =>', 'SmeltUnknown::Object(map) if false && smelt_class_own_names(map).is_some() =>'),
+ # the need is not seen
+ 'on-reflect': (R + 'emitter/map.rs', '"smelt_reflect_own_keys(&{})"', '"smelt_own_property_keys(&{})"'),
+ # a class in a function is the outer class of its name inside its bodies
+ 'on-inside': ('crates/smelt-frontend-ts/src/lowering/new_expr.rs', '.or_else(|| self.classes.scoped_type_name(name))\n            .unwrap_or_else(|| self.intern_type_name(name))', '.unwrap_or_else(|| self.intern_type_name(name))'),
+ # a class expression takes its name from the class around it
+ 'on-outer': ('crates/smelt-frontend-ts/src/lowering/decls/classes.rs', 'if outer.is_class() {', 'if false && outer.is_class() {'),
+ # two bindings of one name are one class
+ 'on-fresh': ('crates/smelt-frontend-ts/src/module_shapes.rs', 'self.fresh_name(source)\n', 'source.to_owned()\n'),
+ # Promise.race as a value answers a list
+ 'on-race': (SV, '"race" => (AsyncOp::Race, true)', '"race" => (AsyncOp::Any, true)'),
+ 'on-proto': ('crates/smelt-runtime/src/runtime/builtin_member.rs', '"String" => SmeltPrototypeFamily::String, ', ''),
 }
 path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()
 assert text.count(old) == 1, (sys.argv[1], text.count(old))
 open(path, 'w').write(text.replace(old, new))
 # untyped sides 3
-# run 10
+# run 11
