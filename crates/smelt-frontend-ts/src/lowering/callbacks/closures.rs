@@ -649,6 +649,7 @@ impl ModuleBuilder<'_> {
                 index: forwarding.rest_index,
                 item_ty: forwarding.item_ty,
             });
+            let mut fixed_by_tuple = None;
             if rest.is_none()
                 && let Some(rest_param) = &function.params.rest
             {
@@ -672,6 +673,29 @@ impl ModuleBuilder<'_> {
                             .and_then(|index| function_ty.params.get(index).copied())
                     });
                     let annotated_ty = this.contextual_argument_list_rest(annotated_ty, hint_rest_ty);
+                    // A fixed-width tuple is that many parameters, as in an
+                    // arrow (`lowering::tuple_rest`).
+                    if let Some(tuple_ty) = annotated_ty
+                        && let Some(elements) = this.fixed_tuple_rest_elements(tuple_ty)
+                    {
+                        let required = crate::lowering::tuple_rest::tuple_rest_required(
+                            rest_param.type_annotation.as_deref(),
+                        );
+                        fixed_by_tuple = Some(params.len() + required.unwrap_or(elements.len()));
+                        let name = binding.name.as_str();
+                        let span = this.span(binding.span.start, binding.span.end);
+                        let bound = this.bind_tuple_rest_params(
+                            name, tuple_ty, &elements, required, span, &mut body,
+                        );
+                        params.extend(bound.into_iter().map(|param| Param {
+                            name: param.name,
+                            local: param.local,
+                            ty: param.ty,
+                            span,
+                        }));
+                        param_names.insert(name.to_owned());
+                        return Ok(());
+                    }
                     let source_ty = annotated_ty
                         .or(hint_rest_ty)
                         .unwrap_or_else(|| this.erase_with(ErasureReason::MissingAnnotation, "function expression rest"));
@@ -707,7 +731,8 @@ impl ModuleBuilder<'_> {
                     errors.push(error);
                 }
             }
-            let required_params = Self::required_parameter_count(&function.params);
+            let required_params = fixed_by_tuple
+                .unwrap_or_else(|| Self::required_parameter_count(&function.params));
             let mut captures = Vec::new();
             if errors.is_empty()
                 && let Some(saved_locals) = frame.enclosing_bindings()
@@ -846,12 +871,18 @@ impl ModuleBuilder<'_> {
         // the only one that describes what was lowered.
         // An async wrap above changed the return the hint describes, so the
         // hint no longer types the closure either, nor does a generator whose
-        // return the hint did not give.
+        // return the hint did not give. A rest list the hint does not have
+        // (`function (...args) { .. }` at `(a: number, b: number) => number`)
+        // is what the body reads, so the use converts it to the hint.
         let function_ty = match hint_function {
             Some((ty, hinted))
                 if !forwards_arguments
                     && !async_wrapped
-                    && (!function.generator || hinted.return_ty == return_ty) =>
+                    && (!function.generator || hinted.return_ty == return_ty)
+                    && rest_index.is_none_or(|index| {
+                        let own = params.get(index).map(|param| param.ty);
+                        hinted.rest == rest_index && hinted.params.get(index).copied() == own
+                    }) =>
             {
                 ty
             }

@@ -1872,8 +1872,32 @@ impl FunctionEmitter<'_> {
         if returned.is_some() {
             return Ok(returned);
         }
-        let emitted = self.emitted_function_return_type(&self.emitted_signature_key(function)?);
-        Ok(Some(emitted.unwrap_or(function.return_ty)))
+        let emitted = self
+            .emitted_function_return_type(&self.emitted_signature_key(function)?)
+            .unwrap_or(function.return_ty);
+        self.at_erased_own_params(function, emitted).map(Some)
+    }
+
+    /// `ty`, which the signature of `function` declares, as this caller reads it:
+    /// a type parameter `function` erases is the erased value.
+    ///
+    /// The caller may have a parameter of the same name in scope, and that one
+    /// is no erased value: `probe<T>` that calls an erased `identity<T>`.
+    fn at_erased_own_params(
+        &self,
+        function: &MirFunction,
+        ty: TypeId,
+    ) -> Result<TypeId, EmitError> {
+        let emitted = self.callee_emitted_type_params(function);
+        let unknown = self.type_id(Type::Unknown)?;
+        let erased = function
+            .type_params
+            .iter()
+            .map(|param| param.name)
+            .filter(|name| !emitted.contains(name))
+            .map(|name| (name, unknown));
+        let at = crate::generic_bindings::CalleeTypeParamBindings::stated(erased);
+        Ok(crate::generic_bindings::substituted_type_id_interning(self.mir, ty, &at).unwrap_or(ty))
     }
 
     /// Whether `ty` is a union with a type-parameter arm that the callee
