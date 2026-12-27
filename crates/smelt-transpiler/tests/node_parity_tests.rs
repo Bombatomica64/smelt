@@ -6260,6 +6260,13 @@ fn inherited_accessor_writes_in_a_try() -> TestResult {
     verified_program("inherited_accessor_writes_in_a_try", &[]).map(drop)
 }
 
+/// A refused change of a frozen, sealed or non-extensible object names the key and the
+/// object as Node does, and refuses no setter and no private field.
+#[test]
+fn frozen_writes_name_the_object() -> TestResult {
+    verified_program("frozen_writes_name_the_object", &[]).map(drop)
+}
+
 /// A class seen as `any` reads and writes its static accessors, which are no keys of
 /// it, and an inherited one runs with the class as `this`.
 #[test]
