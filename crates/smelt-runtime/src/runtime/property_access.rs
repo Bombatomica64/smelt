@@ -856,7 +856,7 @@ fn smelt_has_property(value: &SmeltUnknown, key: &(impl SmeltHostText + ?Sized))
         //~ the erased object carries as `__smelt_method:`/`__smelt_proto:`
         //~ entries (the same ones a property READ resolves through), so
         //~ `'getResponse' in err` is true for an erased `HTTPException`.
-        SmeltUnknown::Object(map) => ((map.contains_key("__smelt_map") || map.contains_key("__smelt_set")) && key == "size") || map.contains_key(&format!("__smelt_method:{key}")) || map.contains_key(&format!("__smelt_proto:{key}")) || /*@if class_value*/smelt_class_value_property(map, key).is_some() || /*@end*/smelt_object_prototype_member(key).is_some(),
+        SmeltUnknown::Object(map) => ((map.contains_key("__smelt_map") || map.contains_key("__smelt_set")) && key == "size") || map.contains_key(&format!("__smelt_method:{key}")) || map.contains_key(&format!("__smelt_proto:{key}")) || (matches!(key, "call" | "apply" | "bind") && map.contains_key("__smelt_call")) || /*@if class_value*/smelt_class_value_property(map, key).is_some() || /*@end*/smelt_object_prototype_member(key).is_some(),
         SmeltUnknown::Array(_) | SmeltUnknown::String(_) => key == "__smelt_symbol_iterator" || smelt_object_prototype_member(key).is_some(),
         SmeltUnknown::Function(_) => matches!(key, "call" | "apply" | "bind") || smelt_object_prototype_member(key).is_some(),
         _ => false,

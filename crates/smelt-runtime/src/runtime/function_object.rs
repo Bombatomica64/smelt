@@ -447,8 +447,7 @@ fn smelt_class_value_property(map: &SmeltObject, key: &str) -> Option<bool> {
     if key == "length" { return Some(true); }
     let view = smelt_class_value_view(map);
     if view.as_ref().is_some_and(|fields| fields.contains_key(&JsString::from(key))) { return Some(true); }
-    let inherited = matches!(key, "call" | "apply" | "bind") || view.is_some_and(|fields| fields.contains_key(&JsString::from(format!("__smelt_proto:{key}"))));
-    inherited.then_some(false)
+    view.is_some_and(|fields| fields.contains_key(&JsString::from(format!("__smelt_proto:{key}")))).then_some(false)
 }
 
 //~ An erased object read as a string-keyed dictionary (`Object.keys`,
