@@ -19,11 +19,21 @@ use oxc::ast_visit::Visit;
 use oxc::parser::Parser;
 use oxc::span::SourceType;
 
-/// Whether a class of `sources` (path, text) has a static property, an accessor
-/// included. A module that does not parse is reported when it lowers.
+/// Whether a class can be the object behind an interface.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ClassObjects {
+    /// No class has a static property, which an interface could ask for.
+    #[default]
+    Unseen,
+    /// A class has one.
+    MaybeSeen,
+}
+
+/// What the classes of `sources` (path, text) say, an accessor being a property
+/// too. A module that does not parse is reported when it lowers.
 #[must_use]
-pub fn has_static_properties(sources: &[(&str, &str)]) -> bool {
-    sources
+pub fn analyze_class_objects(sources: &[(&str, &str)]) -> ClassObjects {
+    let has_static = sources
         .iter()
         .filter(|(_, text)| text.contains("static"))
         .any(|(_, text)| {
@@ -33,7 +43,12 @@ pub fn has_static_properties(sources: &[(&str, &str)]) -> bool {
             let mut finder = StaticProperties::default();
             finder.visit_program(&parsed.program);
             finder.found
-        })
+        });
+    if has_static {
+        ClassObjects::MaybeSeen
+    } else {
+        ClassObjects::Unseen
+    }
 }
 
 /// Finds a static property.

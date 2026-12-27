@@ -3278,9 +3278,16 @@ declare function createRelation(name: string, metadata: Metadata): void;
     )?;
     let _module = module(&ctx, module_id)?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
-    ensure_signature(&ctx, "get", "get(this: Metadata, key: String) -> Meta")?;
+    // The base class has a `get` too.
+    ensure_eq!(
+        method_signature(&ctx, "Metadata", "get")?,
+        "get(this: Metadata, key: String) -> Meta"
+    );
     ensure_exprs!(&ctx, DictAssign);
-    ensure!(crate_has_method(&ctx, "get"), "no call of method `get`");
+    ensure!(
+        crate_calls_item(&ctx, "get"),
+        "`super.get(..)` does not call the base's `get`"
+    );
     ensure!(crate_has_field(&ctx, "uid"), "no read of field `uid`");
     Ok(())
 }
@@ -8033,9 +8040,9 @@ function keysFromMap(input: Map<string, number>, opaque: unknown) {
     // `Array.from` drains where it is made is the projection itself
     // (`generator_items_expr`), so the drained list is a `DictProjection`.
     // `Array.from(opaque)` used to be an `UnknownCast` of the erased value,
-    // which aliased an erased array; it is now a copy of it (`ListCopy`), a
-    // NEW array as in JavaScript.
-    ensure_exprs!(&ctx, DictProjection, Len, ListCopy);
+    // which aliased an erased array; it is now a NEW array as in JavaScript,
+    // of what the value iterates or holds under its indices.
+    ensure_exprs!(&ctx, DictProjection, Len, ErasedArrayLike);
     Ok(())
 }
 
@@ -8807,8 +8814,8 @@ function run(routes: Array<{ path: string }>, prefix: string) {
 }
 
 #[test]
-fn lowers_unknown_object_spread_before_callback_field_with_static_call_shape() -> Result<(), String>
-{
+fn lowers_unknown_object_spread_before_callback_field_keeping_the_values_of_the_spread()
+-> Result<(), String> {
     let mut ctx = HirCtx::new();
     let module_id = lower_ok(
         ts!(r"
@@ -8831,8 +8838,8 @@ const merged = {
         return Err("expected spread result to be a dictionary".to_owned());
     };
     ensure!(
-        matches!(ctx.krate.types.get(*value_ty), Some(Type::Function(_))),
-        "expected explicit callback field to define the static record value type",
+        matches!(ctx.krate.types.get(*value_ty), Some(Type::Unknown)),
+        "expected the record to hold whatever `base` holds beside the callback",
     );
     let errors = smelt_hir::validate(&ctx.krate);
     ensure!(errors.is_empty(), "validation errors: {errors:?}");

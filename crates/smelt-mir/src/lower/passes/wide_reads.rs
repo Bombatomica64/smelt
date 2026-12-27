@@ -22,8 +22,9 @@
 //! - a slot whose type admits every arm of the declared one: a parameter, a
 //!   result, a variable, a property, an element, an entry. A slot spelled in type
 //!   parameters is judged at the arguments of this use ([`Uses::instance`]);
-//! - an operation that asks nothing of the type: printing, `typeof`, `===`, and
-//!   the conversion to text where every arm has a text of its own.
+//! - an operation that asks nothing of the type: printing, `typeof`, `===`,
+//!   `Object.is`, a test of what the value is (`Array.isArray`), and the conversion
+//!   to text where every arm has a text of its own.
 //!
 //! A temporary that only collects values (`c ? o.v : 1`) is not a use: it is as
 //! wide as the reads it collects, if its own uses allow it ([`Carriers`]).
@@ -681,13 +682,15 @@ impl Uses<'_> {
                 .into_iter()
                 .collect(),
             Rvalue::ClosureCall { callee, args } => self.signature_slots(callee, args),
-            Rvalue::TypeofValue { value } => vec![(value, Slot::Any)],
+            Rvalue::TypeofValue { value }
+            | Rvalue::UnknownIs { value, .. }
+            | Rvalue::UnionArmTest { value, .. } => vec![(value, Slot::Any)],
             Rvalue::PrimitiveCast {
                 op: PrimitiveCastOp::ToString,
                 operand,
             } if self.converts_to_text(operand) => vec![(operand, Slot::Any)],
             Rvalue::Binary {
-                op: BinOp::JsStrictEq | BinOp::JsStrictNotEq,
+                op: BinOp::JsStrictEq | BinOp::JsStrictNotEq | BinOp::StrictEq | BinOp::StrictNotEq,
                 lhs,
                 rhs,
             } => vec![(lhs, Slot::Any), (rhs, Slot::Any)],
@@ -734,20 +737,36 @@ impl Uses<'_> {
     /// a text of its own, as an absence has. An object's text can run its
     /// `toString`, which lowering resolves from the narrowed type.
     fn converts_to_text(&self, operand: &Operand) -> bool {
-        self.kept_property(operand).is_some_and(|(_, ty)| {
-            matches!(
-                self.mir.types.get(self.present(ty)),
-                Some(Type::String | Type::Float | Type::FixedInt(_) | Type::Bool | Type::BigInt)
-            )
-        }) || self.read(operand).is_some_and(|(_, declared)| {
-            matches!(
-                self.mir.types.get(self.present(declared)),
-                Some(Type::Union(arms)) if arms.iter().all(|arm| matches!(
-                    self.mir.types.get(*arm),
-                    Some(Type::String | Type::Float | Type::FixedInt(_) | Type::Bool | Type::BigInt)
-                ))
-            )
-        })
+        self.kept_property(operand)
+            .is_some_and(|(_, ty)| self.is_plain_text(self.present(ty)))
+            || self.read(operand).is_some_and(|(_, declared)| {
+                matches!(
+                    self.mir.types.get(self.present(declared)),
+                    Some(Type::Union(arms)) if arms.iter().all(|arm| self.has_own_text(*arm))
+                )
+            })
+    }
+
+    /// Whether `ty` is a primitive with a text that `+` gives it too.
+    fn is_plain_text(&self, ty: TypeId) -> bool {
+        matches!(
+            self.mir.types.get(ty),
+            Some(Type::String | Type::Float | Type::FixedInt(_) | Type::Bool | Type::BigInt)
+        )
+    }
+
+    /// Whether the text of a value of `ty` is the same whatever type it is read
+    /// at: that of a primitive, or the joined texts of an array of them.
+    fn has_own_text(&self, ty: TypeId) -> bool {
+        let present = self.present(ty);
+        match self.mir.types.get(present) {
+            Some(Type::Symbol) => true,
+            Some(Type::List(item)) => self.has_own_text(*item),
+            Some(Type::Tuple(items) | Type::Union(items)) => {
+                items.iter().all(|item| self.has_own_text(*item))
+            }
+            _ => self.is_plain_text(present),
+        }
     }
 
     /// The object `operand` reads a kept property of, with the type the property

@@ -102,24 +102,21 @@ fn dynamic_instances() -> TestResult {
     )
 }
 
-/// Generic code that is not lifted to Rust generics carries its `T` erased, so
-/// a dynamic value crosses the erased runtime there. It comes back as the same
-/// Python value: an `int` is no `float`, `True` no number, and a list and a
+/// A dynamic value handed through a generic class or function comes back as the
+/// same Python value: an `int` is no `float`, `True` no number, and a list and a
 /// function are the objects that went in.
 ///
-/// The crossing is the named call, so the erasure and typedness reports count
-/// it; once these bodies are lifted, the first assertion fails and goes.
+/// Type preservation: `Stack(Generic[T])` is a Rust generic, so an `Any` in it
+/// stays a `SmeltPyValue` and never crosses the erased runtime.
 #[test]
-fn dynamic_values_carried_by_erased_generics() -> TestResult {
+fn dynamic_values_carried_by_generics() -> TestResult {
     let program = verified_program("any_carried")?;
     let body = generated_fn(&program, "carried")?;
     ensure(
-        body.contains("smelt_py_value_into_erased("),
-        format!("no value of this program crosses the erased runtime:\n{body}"),
-    )?;
-    ensure(
-        !body.contains("smelt_py_value_into_js("),
-        format!("a carried value is converted by kind:\n{body}"),
+        body.contains("Stack<SmeltPyValue>")
+            && !body.contains("smelt_py_value_into_erased(")
+            && !body.contains("smelt_py_value_into_js("),
+        format!("a value of this program crosses the erased runtime:\n{body}"),
     )
 }
 

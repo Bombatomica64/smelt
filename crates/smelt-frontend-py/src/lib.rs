@@ -92,9 +92,11 @@ pub fn is_unshadowable_module(module: &str) -> bool {
     top == "types" || ruff_python_stdlib::sys::is_builtin_module(minor, top)
 }
 
+pub use attribute_accessors::finish_attribute_accessors;
+pub use enum_class::EnumClass;
 /// Whole-program checking with ty, for the build's type gate.
 #[cfg(feature = "ty")]
-pub use lowering::ProgramClasses;
+pub use lowering::{ProgramClasses, ProgramDecorators, imported_module_name};
 pub use smelt_py_types::{CheckDiagnostic, CheckSeverity, CheckSource, check_sources};
 
 use std::path::Path;
@@ -365,8 +367,8 @@ pub struct HirCtx {
     /// Module/package namespace exports visible to later files.
     pub module_namespaces:
         std::collections::HashMap<String, std::collections::HashMap<String, smelt_hir::ItemId>>,
-    /// Targeted Python `IntEnum` member values visible to later files.
-    pub enum_members: std::collections::HashMap<String, std::collections::HashMap<String, i64>>,
+    /// The `Enum` and `IntEnum` classes of the files lowered so far, by name.
+    pub enum_classes: std::collections::HashMap<String, EnumClass>,
     /// The classes of the whole program, read before its first file is
     /// lowered; empty for a file lowered by itself.
     pub program_classes: std::rc::Rc<ProgramClasses>,
@@ -379,7 +381,7 @@ impl HirCtx {
         Self {
             krate: HirCrate::new(),
             module_namespaces: std::collections::HashMap::new(),
-            enum_members: std::collections::HashMap::new(),
+            enum_classes: std::collections::HashMap::new(),
             program_classes: std::rc::Rc::default(),
         }
     }
@@ -477,7 +479,10 @@ pub fn to_hir_with_options(
         .file_stem()
         .and_then(|stem| stem.to_str())
         .unwrap_or("smelt_module");
-    let resolved_types = ty_resolve::ResolvedTypes::resolve(source, stem);
+    let program = std::rc::Rc::clone(&ctx.program_classes);
+    let resolved_types = program
+        .types_of(path, source)
+        .unwrap_or_else(|| ty_resolve::ResolvedTypes::resolve(source, stem));
     let analysis = lowering::ModuleAnalysis::new(resolved_types, &module_ast);
     let mut builder = ModuleBuilder::new(file_id, path.to_owned(), ctx, specialization, analysis);
     builder.module(&module_ast, options.is_entry)
@@ -491,10 +496,15 @@ fn is_generated_stub_file(path: &str, source: &str) -> bool {
         && source.starts_with(smelt_hir::PY_STUB_HEADER)
 }
 
+pub(crate) mod attribute_accessors;
+pub(crate) mod enum_class;
 pub(crate) mod helpers;
 pub(crate) mod lowering;
 pub(crate) mod name_resolution;
 pub(crate) mod package_shims;
+pub(crate) mod param_bounds;
+pub(crate) mod protocol_accessors;
+pub mod stub;
 #[doc(hidden)]
 pub mod test_support;
 pub(crate) mod ty_resolve;

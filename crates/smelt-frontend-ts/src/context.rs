@@ -321,6 +321,9 @@ pub struct RecordReadFacts {
     /// captures a local under a new id with the same declaration span, so the
     /// span is what identifies the binding everywhere.
     pub absent_locals: HashSet<SourceSpan>,
+    /// The union types with an option for an absent value the program does not
+    /// name (`TsTypeTable::unchecked_absences`).
+    pub unchecked_unions: HashSet<TypeId>,
     /// The values a type assertion (`x!`, `x as T`) types as present although
     /// `x` may be absent. An assertion does nothing at run time.
     pub asserted_present: HashSet<SourceSpan>,
@@ -505,9 +508,9 @@ pub struct HirCtx {
     /// The abstract members subclasses answer another way than they are
     /// declared, decided with [`Self::own_method_fields`].
     abstract_members: crate::AbstractMembers,
-    /// Whether a class of the program has a static property, so that a value seen
-    /// through an interface may be a class (`crate::program_facts`).
-    pub(crate) has_static_properties: bool,
+    /// Whether a value seen through an interface may be a class
+    /// (`crate::program_facts`).
+    pub(crate) class_objects: crate::ClassObjects,
     /// The program-wide facts of decision G (type-only brands of a class
     /// intersection, `crate::program_facts`), decided once over every
     /// module before any is lowered ([`Self::decide_own_method_fields`]).
@@ -614,6 +617,9 @@ pub struct HirCtx {
     /// What each interface declaration asks of a value, recorded before any
     /// interface lowers: a module of an import cycle may need it first.
     pub declared_interfaces: HashMap<smelt_hir::Symbol, DeclaredInterface>,
+    /// Whether the classes a subclass of `Map` or `Set` extends are lowered
+    /// (`lowering::container_classes`).
+    pub(crate) container_classes_declared: bool,
     /// What a method's `this is T` or `asserts this is T` proves of its receiver:
     /// `T`, by class, method and whether it asserts.
     pub receiver_predicates: HashMap<(smelt_hir::Symbol, smelt_hir::Symbol, bool), TypeId>,
@@ -918,7 +924,7 @@ impl HirCtx {
             record_reads: RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
             abstract_members: crate::AbstractMembers::default(),
-            has_static_properties: false,
+            class_objects: crate::ClassObjects::default(),
             type_only_brands: crate::TypeOnlyBrands::default(),
             absent_frame_fields: HashSet::new(),
             item_predicates: HashMap::new(),
@@ -945,6 +951,7 @@ impl HirCtx {
             class_bases: HashMap::new(),
             declared_class_members: HashMap::new(),
             declared_interfaces: HashMap::new(),
+            container_classes_declared: false,
             receiver_predicates: HashMap::new(),
             this_members: HashMap::new(),
             derived_records: HashMap::new(),
@@ -1032,7 +1039,7 @@ impl HirCtx {
         self.own_method_fields = crate::analyze_own_method_fields(sources, facts);
         self.abstract_members = crate::analyze_abstract_members(sources, facts);
         self.type_only_brands = crate::analyze_type_only_brands(sources, facts);
-        self.has_static_properties = crate::has_static_properties(sources);
+        self.class_objects = crate::analyze_class_objects(sources);
     }
 
     /// Rewrites the fields of `program` (declared in `path`) that lower as

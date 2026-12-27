@@ -40,7 +40,8 @@
 
 use super::*;
 use crate::console_inspect_prelude::{
-    self, InspectField, InspectGenerics, InspectedInstance, InspectedSubclass,
+    self, InspectField, InspectGenerics, InspectedContents, InspectedInstance, InspectedSubclass,
+    SubclassParams,
 };
 
 /// A generated record struct, as the inspect impl needs to see it.
@@ -51,6 +52,8 @@ struct InspectRecord {
     constructor: String,
     /// Every stored field, base fields first.
     fields: Vec<MirField>,
+    /// The container an instance of a class extending `Map` or `Set` holds.
+    contents: Option<MirField>,
     /// Shared-cell storage (`struct Name(Rc<RefCell<NameInner>>)`).
     reference: bool,
     /// An object shape (interface / type literal) rather than a class.
@@ -112,6 +115,7 @@ impl FunctionEmitter<'_> {
                 | Type::JsMap(_, _)
                 | Type::Tuple(_)
                 | Type::Class { .. }
+                | Type::Function(_)
                 | Type::Unknown
                 | Type::Union(_),
             ) => true,
@@ -232,6 +236,11 @@ impl FunctionEmitter<'_> {
             // (`FunctionEmitter::rust_type`) and is drawn by its impl.
             Some(Type::Union(_)) if self.concrete_union_members(ty).is_none() => needs_unknown,
             Some(Type::Union(_)) => self.union_is_inspectable(ty, params, records, judged),
+            // One impl draws every function handle, by its registered name.
+            Some(Type::Function(_)) => {
+                self.context.demand().has(Need::FunctionNames)
+                    && self.is_callable_handle(ty).unwrap_or(false)
+            }
             _ => false,
         }
     }
@@ -249,6 +258,7 @@ impl FunctionEmitter<'_> {
                 .fields
                 .iter()
                 .filter(|field| field.visibility.is_own_property())
+                .chain(&record.contents)
                 .all(|field| self.inspectable_in(field.ty, Some(&record.params), records, judged))
     }
 
@@ -317,7 +327,12 @@ impl FunctionEmitter<'_> {
         }
         if let Some(class) = crate::classes::find_class(self.mir, symbol) {
             instance.conversions = self.own_conversion_text(class)?;
+            if let Some(getter) = crate::container_classes::tag_getter(self.mir, class) {
+                let tag = self.tag_getter_call(&RustExpr::path("self"), getter)?;
+                instance.tag = Some(tag.into_string());
+            }
         }
+        instance.contents = self.inspected_contents(record)?;
         if self.context.is_polymorphic_class(symbol) {
             for concrete in crate::class_polymorphism::concrete_classes(
                 self.mir,
@@ -330,13 +345,13 @@ impl FunctionEmitter<'_> {
                 let Some(below) = records.get(&concrete) else {
                     continue;
                 };
-                if self.record_is_inspectable(below, records, &mut HashSet::new())
-                    && let Some(params) = self.params_from_ancestor(concrete, below, symbol, record)
-                {
-                    instance.subclasses.push(InspectedSubclass {
+                if self.record_is_inspectable(below, records, &mut HashSet::new()) {
+                    let held = self.subclass_params((concrete, below), (symbol, record))?;
+                    let subclasses = held.into_iter().map(|params| InspectedSubclass {
                         rust_name: below.rust_name.clone(),
                         params,
                     });
+                    instance.subclasses.extend(subclasses);
                 }
             }
         } else if self.context.carries_class_identity(symbol) {
@@ -348,6 +363,78 @@ impl FunctionEmitter<'_> {
             };
         }
         Ok(instance)
+    }
+
+    /// How the container `record` holds is drawn.
+    fn inspected_contents(
+        &self,
+        record: &InspectRecord,
+    ) -> Result<Option<InspectedContents>, EmitError> {
+        let Some(field) = &record.contents else {
+            return Ok(None);
+        };
+        let (helper, parts) = match self.mir.types.get(field.ty) {
+            Some(Type::JsMap(key, value)) => ("smelt_inspect_map_instance", vec![*key, *value]),
+            Some(Type::Set(item)) => ("smelt_inspect_set_instance", vec![*item]),
+            _ => return Ok(None),
+        };
+        let inspectors = parts
+            .into_iter()
+            .map(|part| {
+                Ok(self
+                    .console_inspector_in(part, &record.params)?
+                    .unwrap_or_else(|| "SmeltInspect::smelt_inspect".to_owned()))
+            })
+            .collect::<Result<_, EmitError>>()?;
+        Ok(Some(InspectedContents {
+            rust_name: self
+                .context
+                .names()
+                .field(self.mir, field.name)
+                .into_string(),
+            helper,
+            inspectors,
+        }))
+    }
+
+    /// The type arguments `concrete` may have in a handle of `ancestor`: those
+    /// that follow from the ancestor's, or, where `concrete` bounds one by more
+    /// than the ancestor does, each that the program names.
+    fn subclass_params(
+        &self,
+        (concrete, below): (Symbol, &InspectRecord),
+        (ancestor, above): (Symbol, &InspectRecord),
+    ) -> Result<Vec<SubclassParams>, EmitError> {
+        use crate::class_polymorphism::{asks_more, descendant_binding, descendant_handles};
+        let (Some(declared), Some(upper)) = (
+            crate::classes::find_class(self.mir, concrete),
+            crate::classes::find_class(self.mir, ancestor),
+        ) else {
+            return Ok(Vec::new());
+        };
+        let asks = descendant_binding(self.mir, concrete, ancestor)
+            .is_some_and(|binding| asks_more(self.mir, self.context, upper, (concrete, &binding)));
+        if !asks {
+            let positions = self.params_from_ancestor(concrete, below, ancestor, above);
+            return Ok(positions.map(SubclassParams::OfBase).into_iter().collect());
+        }
+        let handles = descendant_handles(self.mir, self.context, upper, concrete)?;
+        let given = handles.into_iter().map(|handle| {
+            let params = declared.type_params.iter().zip(&handle.given);
+            let inspectors = params
+                .filter(|(param, _)| below.params.contains(&param.name))
+                .map(|(_, ty)| {
+                    let drawn = self.console_inspector_in(*ty, &[])?;
+                    let drawn = drawn.unwrap_or_else(|| "SmeltInspect::smelt_inspect".to_owned());
+                    Ok(format!("&{drawn}"))
+                })
+                .collect::<Result<_, EmitError>>()?;
+            Ok(SubclassParams::Given {
+                args: handle.args,
+                inspectors,
+            })
+        });
+        given.collect()
     }
 
     /// The position, among the parameters `ancestor`'s struct declares, of each
@@ -397,6 +484,7 @@ fn inspect_records(mir: &Mir, context: &EmitContext) -> HashMap<Symbol, InspectR
                 rust_name,
                 constructor: String::new(),
                 fields: crate::classes::effective_interface_fields(mir, interface),
+                contents: None,
                 reference: context.is_reference_class(symbol),
                 is_shape: true,
                 params: declared_params(context, symbol, &interface.type_params),
@@ -414,6 +502,7 @@ fn inspect_records(mir: &Mir, context: &EmitContext) -> HashMap<Symbol, InspectR
                         .filter(|field| !slots.contains(&field.name))
                         .collect()
                 },
+                contents: crate::container_classes::contents_field(mir, class),
                 reference: context.is_reference_class(symbol),
                 is_shape: false,
                 params: declared_params(context, symbol, &class.type_params),
@@ -668,7 +757,7 @@ pub(crate) fn emit_console_inspect_support(
         text.push('\n');
         text.push_str(&console_inspect_prelude::struct_impl_text(
             &record.rust_name,
-            &emitter.inspected_instance(*symbol, record, &records)?,
+            &item.inspected_instance(*symbol, record, &records)?,
             &fields,
             record
                 .reference
@@ -729,17 +818,18 @@ pub(crate) fn emit_console_inspect_support(
 
 impl FunctionEmitter<'_> {
     /// Whether `ty` is a concrete union the emitter gives a `SmeltPyRepr`
-    /// impl (`emit_union_definitions`): every member has Python text and one
-    /// of them only occurs in a Python crate (`is_python_only_type`), where
-    /// the trait is demanded.
+    /// impl (`emit_union_definitions`): every member has Python text, and
+    /// the program is Python's alone or one of them only occurs in a Python
+    /// crate (`is_python_only_type`), where the trait is demanded.
     pub(crate) fn union_has_py_repr(&self, ty: TypeId) -> bool {
         let Some(Type::Union(members)) = self.mir.types.get(ty) else {
             return false;
         };
         self.concrete_union_members(ty).is_some()
-            && members
-                .iter()
-                .any(|member| self.is_python_only_type(*member))
+            && (crate::stdlib::is_python(self.mir)
+                || members
+                    .iter()
+                    .any(|member| self.is_python_only_type(*member)))
             && members.iter().all(|member| {
                 !matches!(self.mir.types.get(*member), Some(Type::Union(_)))
                     && self.type_has_py_repr(*member)
@@ -755,7 +845,7 @@ impl FunctionEmitter<'_> {
         match self.mir.types.get(ty) {
             Some(Type::PyInt | Type::PyStr | Type::PyValue) => true,
             Some(Type::Class { name, .. }) => {
-                py_text_protocol::class_has_python_repr(self.mir, *name)
+                py_text_protocol::class_has_python_repr(self.mir, self.context, *name)
                     || self.is_py_exception_type(ty)
             }
             Some(Type::List(item) | Type::Set(item) | Type::Optional(item, _)) => {
@@ -780,9 +870,7 @@ impl FunctionEmitter<'_> {
                 self.type_has_py_repr(*inner)
             }
             Some(Type::Tuple(items)) => {
-                !items.is_empty()
-                    && items.len() <= 6
-                    && items.iter().all(|item| self.type_has_py_repr(*item))
+                items.len() <= 6 && items.iter().all(|item| self.type_has_py_repr(*item))
             }
             Some(Type::Dict(key, value)) => {
                 self.type_has_py_repr(*key) && self.type_has_py_repr(*value)
@@ -790,7 +878,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Union(_)) => self.union_has_py_repr(ty),
             Some(Type::Class { .. }) if self.py_collection_has_repr(ty) => true,
             Some(Type::Class { name, .. })
-                if py_text_protocol::class_has_python_repr(self.mir, *name) =>
+                if py_text_protocol::class_has_python_repr(self.mir, self.context, *name) =>
             {
                 true
             }

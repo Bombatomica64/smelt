@@ -105,3 +105,11 @@ fn a_stored_subclass_prints_the_names_in_its_fields() -> TestResult {
 fn overridden_methods_throw_to_the_catch() -> TestResult {
     verified_program("overridden_methods_throw_to_the_catch", &[]).map(drop)
 }
+
+/// A field or an abstract method that a subclass declares again at a narrower type is the
+/// base's property: a write through either class is seen by both, at every depth, in a
+/// generic base, and by an overridden method.
+#[test]
+fn redeclared_members() -> TestResult {
+    verified_program("redeclared_members", &[]).map(drop)
+}

@@ -1,0 +1,4 @@
+True False True False False False True False
+int other str A B other
+False True False True True
+['False False True', 'True False False', 'True True False'] True True False

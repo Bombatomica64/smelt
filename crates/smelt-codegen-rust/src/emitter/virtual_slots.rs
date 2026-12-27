@@ -159,9 +159,9 @@ impl FunctionEmitter<'_> {
     /// `source` (`ListRouter<string>`), so its declared `handler: T` really
     /// takes a `String` there. Adapting a slot argument to the bare declared `T`
     /// instead rendered it as the erased carrier (`expected String, found
-    /// SmeltUnknown`). A receiver that pins nothing concretely (an erased
-    /// argument, a non-class source) keeps the declared type, which is what the
-    /// emitted method's Rust `T` then is.
+    /// SmeltUnknown`). An argument that is a type parameter in scope is that
+    /// parameter: inside `impl<K> Defaults<K>` the method of a `Registry<K>`
+    /// takes a `K`. A non-class source keeps the declared type.
     fn source_class_substituted_ty(&self, source: TypeId, declared: TypeId) -> TypeId {
         let Some(class) = self.class_for_type(source) else {
             return declared;
@@ -174,8 +174,7 @@ impl FunctionEmitter<'_> {
         if names.is_empty() {
             return declared;
         }
-        let bindings =
-            crate::generic_bindings::bind_class_type_params(self.mir, &names, source, self);
+        let bindings = crate::generic_bindings::bind_record_instantiation(self.mir, &names, source);
         crate::generic_bindings::substituted_type_id(self.mir, declared, &bindings)
             .unwrap_or(declared)
     }
@@ -241,7 +240,7 @@ impl FunctionEmitter<'_> {
     /// Whether the slot type `ty` is optional, and the function it then holds, if
     /// it is one: a class's method is the `reset` of an interface with `reset?():
     /// void`.
-    fn optional_callable(&self, ty: TypeId) -> (bool, Option<&smelt_hir::FunctionType>) {
+    pub(super) fn optional_callable(&self, ty: TypeId) -> (bool, Option<&smelt_hir::FunctionType>) {
         let (held, optional) = match self.mir.types.get(ty) {
             Some(Type::Optional(inner, _)) => (*inner, true),
             _ => (ty, false),
@@ -290,6 +289,10 @@ impl FunctionEmitter<'_> {
                     .structural_record_fields(instance_ty)
                     .and_then(|fields| fields.into_iter().find(|field| field.name == slot))
                 {
+                    // Bound at the type the slot is stored at.
+                    Some(_) if self.redeclared_field_storage(instance_ty, slot).is_some() => {
+                        substituted_closure
+                    }
                     Some(field) => self
                         .record_slot_abi_adapter(&substituted_closure, instance_ty, &field)?
                         .unwrap_or(substituted_closure),
@@ -429,6 +432,35 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// Whether the property `method` of the record `target` is a method that a
+    /// `source` answers.
+    pub(super) fn is_method_slot(&self, source: TypeId, target: TypeId, method: Symbol) -> bool {
+        self.method_slot_type(source, target, method).is_some()
+    }
+
+    /// The type of the function in the method slot `method` of `target`, when a
+    /// `source` answers it.
+    fn method_slot_type(
+        &self,
+        source: TypeId,
+        target: TypeId,
+        method: Symbol,
+    ) -> Option<&smelt_hir::FunctionType> {
+        if !self.is_virtual_method_storage_field(target, method)
+            && !self.is_interface_method_slot_bound_by_source(source, target, method)
+        {
+            return None;
+        }
+        let field = self
+            .structural_record_fields(target)?
+            .into_iter()
+            .find(|field| field.name == method)?;
+        // A subclass that narrows what the method returns shares the slot of the
+        // class that stores it, at that class's type.
+        let stored = self.redeclared_field_storage(target, method);
+        self.optional_callable(stored.unwrap_or(field.ty)).1
+    }
+
     /// What answers the method slot `method` of `target` for a `source`.
     fn virtual_method_slot(
         &self,
@@ -437,16 +469,7 @@ impl FunctionEmitter<'_> {
         method: Symbol,
         receiver: &SlotReceiver,
     ) -> Result<Option<VirtualSlot>, EmitError> {
-        if !self.is_virtual_method_storage_field(target, method)
-            && !self.is_interface_method_slot_bound_by_source(source, target, method)
-        {
-            return Ok(None);
-        }
-        let Some(function_ty) = self
-            .structural_record_fields(target)
-            .and_then(|fields| fields.into_iter().find(|field| field.name == method))
-            .and_then(|field| self.optional_callable(field.ty).1)
-        else {
+        let Some(function_ty) = self.method_slot_type(source, target, method) else {
             return Ok(None);
         };
         let direct_source_function = self
@@ -499,6 +522,10 @@ impl FunctionEmitter<'_> {
                         || self.callback_param_is_shared_reference(function_ty, index, *param)
                     {
                         Ok(RustExpr::path(format!("smelt_arg{index}")))
+                    } else if self.slot_takes_by_reference(source, method, index) {
+                        // A slot declared over a base's type parameter takes the
+                        // argument by reference at whatever type it is bound to.
+                        Ok(RustExpr::path(format!("&smelt_arg{index}")))
                     } else {
                         self.rendered_at_type(
                             &RustExpr::path(format!("smelt_arg{index}")).cloned_value(),
@@ -616,16 +643,22 @@ impl FunctionEmitter<'_> {
                 if let Some(own) = is_regrouped(index)
                     && let Some(param) = own.params.get(index)
                 {
-                    let argument = self.forwarded_adapter_argument(
-                        own,
-                        function_ty,
-                        index,
-                        *param,
-                        None,
-                        &field_substitution,
-                        false,
-                    )?;
-                    return Ok(RustExpr::opaque(argument));
+                    let wrapped = coercion::Wrapped {
+                        abi: own,
+                        params: &own.params,
+                        held: coercion::Held::Shared,
+                    };
+                    let slot = coercion::Wanted {
+                        abi: function_ty,
+                        params: function_ty.params.clone(),
+                        result: function_ty.return_ty,
+                        lasts_one_call: false,
+                        takes_vector: false,
+                    };
+                    let argument = self.adapter_argument(wrapped, &slot, index, *param)?;
+                    return self
+                        .write_adapter_argument(&argument, &slot, &self.render_scope())
+                        .map(RustExpr::opaque);
                 }
                 let Some(target_param) = function_ty.params.get(index) else {
                     return Err(EmitError::new("a virtual method slot lacks a parameter"));
@@ -674,7 +707,7 @@ impl FunctionEmitter<'_> {
                     && !self.function_parameter_requires_owned_in(source_function, source_local)?
                 {
                     // The method only borrows this callback.
-                    Ok(RustExpr::loose(format!("&*({})", arg_text.delimited())))
+                    self.lent_function(&arg_text, source_param, &self.render_scope())
                 } else {
                     Ok(arg_text)
                 }
@@ -739,7 +772,14 @@ impl FunctionEmitter<'_> {
         let source_return_ty = if dispatches_to_source_field {
             function_ty.return_ty
         } else {
-            self.source_method_return_ty(source, source_function)
+            let settled = self.source_method_return_ty(source, source_function);
+            // An async method declares what its promise settles with, and
+            // answers the promise.
+            if source_function.is_async && !source_function.is_generator {
+                self.mir.types.intern_late(Type::Future(settled))
+            } else {
+                settled
+            }
         };
         // An error leaves through the slot's `Result`, or as the panic a `try`
         // around the slot's call catches.
@@ -813,7 +853,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Return the MIR class described by a class type.
-    fn class_for_type(&self, ty: TypeId) -> Option<&MirClass> {
+    pub(super) fn class_for_type(&self, ty: TypeId) -> Option<&MirClass> {
         let Some(Type::Class { name, .. }) = self.mir.types.get(ty) else {
             return None;
         };

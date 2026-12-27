@@ -103,12 +103,12 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 | examples, 190 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9367 | 196 | 57 | 0.6% |
 |  | reads | 1016 | 50 | 20 | 1.8% |
 |  | calls | 2621 | 17 | 2 | 0.1% |
-| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14573 | 470 | 6247 | 29.3% |
-|  | reads | 397 | 58 | 940 | 67.4% |
-|  | calls | 2325 | 77 | 1042 | 30.3% |
-| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 14979 | 520 | 6316 | 29.0% |
-|  | reads | 334 | 33 | 783 | 68.1% |
-|  | calls | 2860 | 65 | 1667 | 36.3% |
+| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14589 | 590 | 6066 | 28.6% |
+|  | reads | 396 | 70 | 921 | 66.4% |
+|  | calls | 2328 | 93 | 1020 | 29.6% |
+| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 14974 | 613 | 6198 | 28.5% |
+|  | reads | 339 | 52 | 756 | 65.9% |
+|  | calls | 2861 | 75 | 1656 | 36.1% |
 | hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 13649 | 332 | 3999 | 22.2% |
 |  | reads | 2180 | 113 | 682 | 22.9% |
 |  | calls | 2065 | 19 | 1500 | 41.9% |
@@ -135,8 +135,8 @@ narrowing guards) or avoidable erasure (everything else). Methodology:
 | Corpus (baseline file) | Files | Runtime prelude | Legitimate boundary | Avoidable erasure | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
 | examples ([`smelt-unknown-baseline.json`](blocker-logs/smelt-unknown-baseline.json)) | 191 | 160393 | 7726 | 0 | blocking, must stay 0 |
-| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 744 | 2762 | 30122 | 11869 | blocking, may only fall |
-| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 390 | 2414 | 48943 | 11990 | blocking, may only fall |
+| es-toolkit ([`smelt-unknown-baseline-es-toolkit.json`](blocker-logs/smelt-unknown-baseline-es-toolkit.json)) | 681 | 3196 | 28331 | 11247 | blocking, may only fall |
+| remeda ([`smelt-unknown-baseline-remeda.json`](blocker-logs/smelt-unknown-baseline-remeda.json)) | 353 | 2689 | 48188 | 11720 | blocking, may only fall |
 | hono ([`smelt-unknown-baseline-hono.json`](blocker-logs/smelt-unknown-baseline-hono.json)) | 55 | 2730 | 33084 | 7356 | blocking, may only fall |
 <!-- results:unknown:end -->
 
@@ -161,9 +161,11 @@ end-to-end corpus under `examples/python/end-to-end` about a tenth the size of
 TypeScript's (`examples/typescript/end-to-end`).
 No third-party Python library is gated in CI. In the 2026-12-17 library-probes
 run, none of the six probed Python libraries (returns, result, more-itertools,
-funcy, toolz, cachetools) transpiles. Definition-time metaprogramming
-(metaclasses, decorators, dataclasses) is handled by build-time specialization,
-described in [`docs/metaprogramming.md`](docs/metaprogramming.md). The places
+funcy, toolz, cachetools) transpiles. A decorator that the program declares with
+its types lowers as the call it is. Other definition-time metaprogramming
+(metaclasses, untyped or library decorators, dataclasses) is handled by
+build-time specialization, described in
+[`docs/metaprogramming.md`](docs/metaprogramming.md). The places
 where a generated program prints something else than CPython on purpose are
 listed in [`docs/python-differences.md`](docs/python-differences.md). Python and
 TypeScript modules can share one crate, but only for thin cases (a free
@@ -269,7 +271,7 @@ JSON Schema in [`smelt-schema.json`](smelt-schema.json)). Every command takes
 | `smelt probe` | Report how far a project transpiles and group the remaining blockers by category (`--format md\|json`, `--run-tests`). |
 | `smelt rust-diagnostics --cargo-manifest <Cargo.toml>` | Run `cargo check` on a generated crate and write diagnostics grouped by rustc code, largest group first. |
 | `smelt rust-test-report` | Run generated tests (`--focus`, `--guard`, `--full`) and write a compact Markdown investigation report. |
-| `smelt typedness-report <path>` | Measure concrete/generic/erased counts; `--baseline`, `--fail-on-regression`, `--update-baseline`, `--group NAME=GLOB`. `--call-attribution` explains each call instead: what it enters and why that is erased. |
+| `smelt typedness-report <path>` | Measure concrete/generic/erased counts; `--baseline`, `--fail-on-regression`, `--update-baseline`, `--group NAME=GLOB`. `--call-attribution` explains each call instead: what it enters and why that is erased. `--erasure-origins` traces every erased use to the place its type was lost first ([format](docs/erasure-origins.md)). |
 | `smelt smelt-unknown-report <src>` | Classify `SmeltUnknown` in generated Rust; same flags. |
 | `smelt ts7-parity-report <path>...` | Compare Smelt's TypeScript types with the TypeScript 7 checker's. Method: [`blocker-logs/ts7-parity.md`](blocker-logs/ts7-parity.md). |
 | `smelt list-escape-report <Smelt.toml>` | Classify list-typed MIR locals as escaping, aliased or frame-local. |
@@ -370,28 +372,39 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 84.70% |
-| Lines | 87.25% |
-| Regions | 81.52% |
-| Branches | 77.53% |
+| Functions | 85.38% |
+| Lines | 87.77% |
+| Regions | 82.23% |
+| Branches | 78.31% |
 
 ### Per Crate
 
 | Crate | Functions | Lines | Branches |
 | --- | ---: | ---: | ---: |
-| `smelt-codegen-rust` | 93.84% | 90.32% | 80.91% |
-| `smelt-frontend-py` | 90.28% | 85.31% | 75.30% |
-| `smelt-frontend-ts` | 94.24% | 89.58% | 78.90% |
-| `smelt-hir` | 90.86% | 85.07% | 77.15% |
-| `smelt-mir` | 95.75% | 94.83% | 84.76% |
-| `smelt-py-types` | 86.49% | 94.62% | 82.26% |
-| `smelt-runtime` | 38.46% | 45.62% | 47.08% |
-| `smelt-specialize` | 71.88% | 79.66% | 61.95% |
+| `smelt-codegen-rust` | 94.05% | 91.13% | 82.17% |
+| `smelt-frontend-py` | 93.51% | 88.79% | 79.11% |
+| `smelt-frontend-ts` | 94.34% | 89.75% | 79.27% |
+| `smelt-hir` | 91.14% | 85.33% | 77.39% |
+| `smelt-mir` | 95.88% | 94.95% | 84.95% |
+| `smelt-py-types` | 85.19% | 94.41% | 84.09% |
+| `smelt-runtime` | 36.57% | 43.20% | 44.78% |
+| `smelt-specialize` | 71.88% | 79.64% | 62.12% |
 | `smelt-stdlib` | 89.20% | 86.10% | 94.38% |
-| `smelt-transpiler` | 83.83% | 81.63% | 71.15% |
-| `smelt-ts-model` | 96.36% | 96.31% | 85.00% |
-| `smelt-ts-types` | 94.42% | 95.67% | 90.22% |
+| `smelt-transpiler` | 84.27% | 81.90% | 72.21% |
+| `smelt-ts-model` | 96.61% | 96.27% | 84.62% |
+| `smelt-ts-types` | 94.82% | 95.88% | 90.65% |
 <!-- COVERAGE:END -->
+
+
+
+
+
+
+
+
+
+
+
 
 
 

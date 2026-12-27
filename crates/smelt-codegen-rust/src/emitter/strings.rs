@@ -1218,11 +1218,31 @@ impl FunctionEmitter<'_> {
             Some(Type::String | Type::PyStr) => {
                 return Ok(Some("smelt_union_arm.clone()".to_owned()));
             }
+            // The text of a `T` is that of its erased copy.
+            Some(Type::TypeParam { .. }) => {
+                let copy =
+                    self.erase_rendered(&RustExpr::path("smelt_union_arm").cloned_value(), member)?;
+                let text = self.js_string_coercion_match_expr(
+                    &copy,
+                    self.absent_spelling(),
+                    self.indexes_utf16(),
+                )?;
+                return Ok(Some(text.into_string()));
+            }
             Some(Type::Bool | Type::BigInt) => "smelt_union_arm.to_string()".to_owned(),
             Some(Type::Int | Type::FixedInt(_)) => {
                 format!("{number_to_string}(*smelt_union_arm as f64)")
             }
             Some(Type::Float) => format!("{number_to_string}(*smelt_union_arm)"),
+            Some(Type::Symbol) => "smelt_union_arm.to_js_string().to_string()".to_owned(),
+            Some(Type::List(item)) if self.is_plain_text_item(*item) => {
+                let Some(joined) =
+                    self.object_string_text(&RustExpr::path("smelt_union_arm"), member)?
+                else {
+                    return Ok(None);
+                };
+                joined.into_string()
+            }
             Some(Type::Class { name, .. }) => match self.stdlib_class_of_symbol(*name)? {
                 Some(smelt_stdlib::StdlibClass::Url) => "smelt_union_arm.href()".to_owned(),
                 Some(smelt_stdlib::StdlibClass::UrlSearchParams) => {
@@ -1284,6 +1304,21 @@ impl FunctionEmitter<'_> {
         Ok(text)
     }
 
+    /// What `Object.prototype.toString` answers for `value`, a record of type `ty`: the
+    /// tag its class gives it, or that of what it is. A Rust `String`.
+    fn object_text(&self, value: &RustExpr, ty: TypeId) -> Result<RustExpr, EmitError> {
+        if let Some(tag) = self.class_tag_expr(value, ty)? {
+            return Ok(RustExpr::atom(format!(
+                "format!(\"[object {{}}]\", {})",
+                tag.delimited()
+            )));
+        }
+        Ok(match self.mir.types.get(ty) {
+            Some(Type::Class { name, .. }) => RustExpr::string_literal(&self.class_tag_text(*name)),
+            _ => RustExpr::chain("\"[object Object]\".to_owned()"),
+        })
+    }
+
     /// What `Object.prototype.toString` answers for an instance of `class`, which
     /// declares no tag of its own: that of the host class it is or extends, if any.
     fn class_tag_text(&self, class: Symbol) -> String {
@@ -1307,7 +1342,7 @@ impl FunctionEmitter<'_> {
     /// The string form of the object `value` of type `ty`, as JavaScript's
     /// `ToString` gives it; `None` when `ty` is not one of the modelled object
     /// types. A Rust `String`.
-    fn object_string_text(
+    pub(super) fn object_string_text(
         &self,
         value: &RustExpr,
         ty: TypeId,
@@ -1396,8 +1431,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Dict(_, _)) if self.dict_may_convert_itself(ty) => {
                 self.dict_string_text(value, ty)?
             }
-            Some(Type::Dict(_, _)) => RustExpr::chain("\"[object Object]\".to_owned()"),
-            Some(Type::Class { name, .. }) => RustExpr::string_literal(&self.class_tag_text(*name)),
+            Some(Type::Dict(_, _) | Type::Class { .. }) => self.object_text(value, ty)?,
             Some(Type::JsMap(_, _)) => RustExpr::chain("\"[object Map]\".to_owned()"),
             Some(Type::Future(_)) => RustExpr::chain("\"[object Promise]\".to_owned()"),
             Some(Type::Generator { is_async, .. }) => RustExpr::string_literal(if *is_async {
@@ -2175,6 +2209,60 @@ impl FunctionEmitter<'_> {
         Ok(text)
     }
 
+    /// Whether a list element of type `ty` is a primitive, or one of several,
+    /// whose text a joined list spells without the erased carrier.
+    fn is_plain_text_item(&self, ty: TypeId) -> bool {
+        let is_primitive = |arm: TypeId| {
+            matches!(
+                self.mir.types.get(arm),
+                Some(
+                    Type::String
+                        | Type::PyStr
+                        | Type::Bool
+                        | Type::Int
+                        | Type::FixedInt(_)
+                        | Type::Float
+                )
+            )
+        };
+        is_primitive(ty)
+            || self.concrete_union_members(ty).is_some_and(|members| {
+                members.iter().all(|member| {
+                    is_primitive(*member)
+                        || matches!(
+                            self.mir.types.get(*member),
+                            Some(Type::BigInt | Type::Symbol)
+                        )
+                })
+            })
+    }
+
+    /// Rust text stringifying one join element of a union of primitives, bound by
+    /// reference as `smelt_item`: a `match` over the enum. `None` for any other type.
+    fn join_union_item_text(
+        &self,
+        item_ty: TypeId,
+        depth: usize,
+    ) -> Result<Option<String>, EmitError> {
+        let Some(members) = self
+            .concrete_union_members(item_ty)
+            .filter(|_| self.is_plain_text_item(item_ty))
+        else {
+            return Ok(None);
+        };
+        let enum_name = self.union_name(item_ty);
+        let mut arms = Vec::new();
+        for (index, member) in members.iter().enumerate() {
+            let text = match self.mir.types.get(*member) {
+                Some(Type::BigInt) => "smelt_item.to_string()".to_owned(),
+                Some(Type::Symbol) => "smelt_item.to_js_string().to_string()".to_owned(),
+                _ => self.join_item_text(*member, depth.saturating_add(1))?,
+            };
+            arms.push(format!("{enum_name}::M{index}(smelt_item) => {text}"));
+        }
+        Ok(Some(format!("match smelt_item {{ {} }}", arms.join(", "))))
+    }
+
     /// Rust text stringifying one tagged, union or type-parameter join element, bound by reference
     /// as `smelt_item`: each runtime arm of `String(item)` for the element type.
     fn join_erased_item_text(&self, item_ty: TypeId) -> Result<String, EmitError> {
@@ -2227,7 +2315,12 @@ impl FunctionEmitter<'_> {
             ),
             Some(Type::Float) => format!("{number_to_string}(*smelt_item)"),
             Some(Type::None(_) | Type::Never) => "String::new()".to_owned(),
-            // A union element (`(number | string)[]`) stringifies each value at
+            Some(Type::Union(_))
+                if let Some(text) = self.join_union_item_text(item_ty, depth)? =>
+            {
+                text
+            }
+            // Any other union element (`(number | Item)[]`) stringifies each value at
             // its runtime arm: erase it to the tagged value and take the same
             // `String(item)` arms an `unknown` element does.
             Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. }) => {
@@ -2264,10 +2357,9 @@ impl FunctionEmitter<'_> {
             Some(Type::Dict(_, _)) if self.dict_may_convert_itself(item_ty) => self
                 .dict_string_text(&RustExpr::path("smelt_item"), item_ty)?
                 .into_string(),
-            Some(Type::Dict(_, _)) => "\"[object Object]\".to_owned()".to_owned(),
-            Some(Type::Class { name, .. }) => {
-                RustExpr::string_literal(&self.class_tag_text(*name)).into_string()
-            }
+            Some(Type::Dict(_, _) | Type::Class { .. }) => self
+                .object_text(&RustExpr::path("smelt_item"), item_ty)?
+                .into_string(),
             _ => {
                 return Err(EmitError::new(
                     "array join over an element type with no modelled string form",

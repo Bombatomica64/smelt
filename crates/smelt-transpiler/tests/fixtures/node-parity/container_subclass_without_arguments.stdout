@@ -1,0 +1,7 @@
+0 2 1
+0 1 r
+2 1 2
+k 1
+2 v
+true [ 1, 'x' ] Bag(2) [Set] { 1, 'x' }
+true true

@@ -103,6 +103,12 @@ pub const fn bin_op_text(op: BinOp) -> &'static str {
 }
 
 impl BinOp {
+    /// Whether the operator orders its operands: `<`, `<=`, `>` or `>=`.
+    #[must_use]
+    pub const fn is_ordering(self) -> bool {
+        matches!(self, Self::Lt | Self::Lte | Self::Gt | Self::Gte)
+    }
+
     /// Whether this is one of the equality operators, in either polarity.
     ///
     /// Every pass that asks "is this a comparison" asks here, so a new equality

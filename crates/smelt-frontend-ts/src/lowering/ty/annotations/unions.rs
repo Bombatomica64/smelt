@@ -58,6 +58,41 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// `lowered`, the union written at `span`, with an option for each absent
+    /// value that reaches it through `any`
+    /// (`TsTypeTable::unchecked_absences`): the value is stored, and a test for
+    /// it answers as in JavaScript.
+    ///
+    /// DYNAMIC BOUNDARY: a union that is stored erased holds the absent value as
+    /// it is and needs no option.
+    pub(super) fn with_unchecked_absences(
+        &mut self,
+        lowered: smelt_hir::TypeId,
+        span: oxc::span::Span,
+    ) -> smelt_hir::TypeId {
+        let given = self.ts_facts.map_or_default(|facts| {
+            facts
+                .type_node_id_at(&self.path, span.start, span.end)
+                .map_or_default(|id| facts.types.unchecked_absences(id))
+        });
+        if given.is_empty() {
+            return lowered;
+        }
+        let types = &mut self.ctx.krate.types;
+        let (present, undefined, null) = smelt_hir::type_normalize::peel_optional(types, lowered);
+        if !matches!(types.get(present), Some(Type::Union(_))) {
+            return lowered;
+        }
+        let union = smelt_hir::type_normalize::rebuild_optional(
+            types,
+            present,
+            undefined || given.undefined,
+            null || given.null,
+        );
+        self.ctx.record_reads.unchecked_unions.insert(union);
+        union
+    }
+
     /// The union of already-lowered member types, as a union annotation
     /// spelling those members lowers.
     ///
@@ -230,11 +265,13 @@ impl ModuleBuilder<'_> {
             }
             lowered = vec![list_ty];
         }
-        if merges && let Some(dict_ty) = self.dict_union_type(&lowered) {
-            if nullish.is_empty() {
-                return dict_ty;
+        if merges {
+            self.merge_record_arms(&mut lowered);
+            if nullish.is_empty()
+                && let [record_ty] = lowered.as_slice()
+            {
+                return *record_ty;
             }
-            lowered = vec![dict_ty];
         }
         if lowered.len() == 1 && !nullish.is_empty() {
             let single = lowered.remove(0);
@@ -376,43 +413,47 @@ impl ModuleBuilder<'_> {
         self.ctx.krate.types.intern(Type::Union(items))
     }
 
-    /// Collapse a union of dictionaries with one key type into ONE dictionary
-    /// whose value is the union of the arms' values: `Record<string, string> |
-    /// Record<string, string[]>` stores as `Record<string, string | string[]>`.
+    /// Merge the record arms of a union that have one key type into ONE record
+    /// whose value is the union of theirs: `string | Record<string, string> |
+    /// Record<string, string[]>` stores as `string | Record<string, string |
+    /// string[]>`.
     ///
     /// The union of two record TYPES is a static claim `tsc` already checked;
     /// at run time it is one object whose entries hold either value, which is
-    /// exactly the merged dictionary. Kept as a union of two dictionary arms,
-    /// every entry write had to pick ONE arm's storage, so Hono's
-    /// `getQueryParams` pushed into a `string[]` entry of a record built as the
-    /// `string` arm and read `"[object Object]"` back. Arms with different key
-    /// types do not merge.
-    pub(in crate::lowering) fn dict_union_type(
-        &mut self,
-        items: &[smelt_hir::TypeId],
-    ) -> Option<smelt_hir::TypeId> {
-        if items.len() < 2 {
-            return None;
-        }
-        let mut key_ty = None;
-        let mut value_tys = Vec::new();
-        for item in items {
-            let Some(Type::Dict(key, value)) = self.ctx.krate.types.get(*item).cloned() else {
-                return None;
+    /// exactly the merged record. Kept as two arms, a record with no entry yet
+    /// had to be stored in ONE of them, and an entry written at the other arm
+    /// went to a new record nobody else held. Arms with different key types do
+    /// not merge.
+    fn merge_record_arms(&mut self, arms: &mut Vec<smelt_hir::TypeId>) {
+        let mut merged: Vec<smelt_hir::TypeId> = Vec::new();
+        for arm in std::mem::take(arms) {
+            let Some(Type::Dict(key, value)) = self.ctx.krate.types.get(arm).cloned() else {
+                merged.push(arm);
+                continue;
             };
-            if key_ty.is_some_and(|existing| existing != key) {
-                return None;
-            }
-            key_ty = Some(key);
-            for flat in self.flatten_union_member_types(value) {
-                if !value_tys.contains(&flat) {
-                    value_tys.push(flat);
+            let same_key =
+                merged
+                    .iter_mut()
+                    .find_map(|held| match self.ctx.krate.types.get(*held) {
+                        Some(Type::Dict(held_key, held_value)) if *held_key == key => {
+                            Some((held, *held_value))
+                        }
+                        _ => None,
+                    });
+            let Some((slot, held_value)) = same_key else {
+                merged.push(arm);
+                continue;
+            };
+            let mut values = self.flatten_union_member_types(held_value);
+            for part in self.flatten_union_member_types(value) {
+                if !values.contains(&part) {
+                    values.push(part);
                 }
             }
+            let value_ty = self.union_of_types_or_unknown(values);
+            *slot = self.ctx.krate.types.intern(Type::Dict(key, value_ty));
         }
-        let key_ty = key_ty?;
-        let value_ty = self.union_of_types_or_unknown(value_tys);
-        Some(self.ctx.krate.types.intern(Type::Dict(key_ty, value_ty)))
+        *arms = merged;
     }
 
     /// Collapse unions of list-like arms, which differ by an empty tuple branch or by
@@ -446,10 +487,10 @@ impl ModuleBuilder<'_> {
     /// union of such arms is a generated enum rather than the erased carrier.
     ///
     /// Follows codegen's `union_member_is_concrete`, more strictly: primitives
-    /// are; a list, set, tuple or future is when everything it holds is; a
+    /// are; a container, function or future is when everything it holds is; a
     /// class or interface is when it is declared (or a stdlib class with a
-    /// concrete runtime type), since an undeclared one renders erased; a record,
-    /// map or function arm, `unknown`, `never`, a type parameter, and a nullish
+    /// concrete runtime type), since an undeclared one renders erased;
+    /// `unknown`, `never`, a type parameter, and a nullish
     /// or optional arm are not. A class or interface declared later than this
     /// annotation is declared, and so is the interface the annotation is in.
     pub(in crate::lowering) fn union_arm_has_concrete_storage(
@@ -475,6 +516,9 @@ impl ModuleBuilder<'_> {
             Some(
                 container @ (Type::List(_)
                 | Type::Set(_)
+                | Type::Dict(..)
+                | Type::JsMap(..)
+                | Type::Function(_)
                 | Type::Future(_)
                 | Type::Tuple(_)
                 | Type::Union(_)
@@ -488,7 +532,8 @@ impl ModuleBuilder<'_> {
                 ..
             }) => {
                 self.union_arm_has_concrete_storage(*yield_ty)
-                    && self.union_arm_has_concrete_storage(*return_ty)
+                    && (matches!(self.ctx.krate.types.get(*return_ty), Some(Type::None(_)))
+                        || self.union_arm_has_concrete_storage(*return_ty))
             }
             Some(Type::Class { name, args }) => {
                 let declared = self.find_class(*name).is_some()
@@ -504,16 +549,8 @@ impl ModuleBuilder<'_> {
                         .iter()
                         .all(|arg| self.union_arm_has_concrete_storage(*arg))
             }
-            // A record or map arm and a function arm stay erased: a value
-            // reaches such a union through a merged record type or another
-            // callable spelling than the arm's (`Record<string, string> |
-            // Record<string, string[]>` assigned from one record of a merged
-            // value type), which the generated enum does not inject.
             Some(
-                Type::Dict(_, _)
-                | Type::JsMap(_, _)
-                | Type::Function(_)
-                | Type::Unknown
+                Type::Unknown
                 | Type::Never
                 | Type::TypeParam { .. }
                 // A deferred `T[K]` is settled per call, like the type

@@ -1536,26 +1536,29 @@ impl ModuleBuilder<'_> {
             &[],
             span,
         )?;
-        let item = self.ctx.krate.push_item(Item::Class(smelt_hir::Class {
-            name: evaluation.frame,
-            span,
-            kind: smelt_hir::ClassKind::Plain,
-            type_params: Vec::new(),
-            base: evaluation.base.as_ref().map(|base| base.frame),
-            base_args: Vec::new(),
-            fields,
-            static_fields: Vec::new(),
-            descriptors,
-            constructor: Some(constructor),
-            methods,
-            static_methods: Vec::new(),
-            abstract_methods: Vec::new(),
-            implements: Vec::new(),
-            protocols: Vec::new(),
-            extra_bases: Vec::new(),
-            statics_of: Some(evaluation.owner),
-            own_methods: Vec::new(),
-        }));
+        let item = self
+            .ctx
+            .krate
+            .push_item(Item::Class(Box::new(smelt_hir::Class {
+                name: evaluation.frame,
+                span,
+                kind: smelt_hir::ClassKind::Plain,
+                type_params: Vec::new(),
+                base: evaluation.base.as_ref().map(|base| base.frame),
+                base_args: Vec::new(),
+                fields,
+                static_fields: Vec::new(),
+                descriptors,
+                constructor: Some(constructor),
+                methods,
+                static_methods: Vec::new(),
+                abstract_methods: Vec::new(),
+                implements: Vec::new(),
+                protocols: Vec::new(),
+                extra_bases: Vec::new(),
+                statics_of: Some(evaluation.owner),
+                own_methods: Vec::new(),
+            })));
         self.classes.register(evaluation.frame_text.clone(), item);
         Ok(item)
     }

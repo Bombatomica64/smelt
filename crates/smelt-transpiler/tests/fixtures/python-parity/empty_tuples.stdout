@@ -1,0 +1,15 @@
+() 0 True
+() (1, 2)
+() False True
+empty
+7 False False
+None True False
+(1, (), 'x') () [()] {'a': ()} {(): 1}
+[[], [1, 2]] []
+(1, (), 'x') True [(1, (), 'x')]
+[(), ()] 2 True
+[(), ()]
+() () False
+[(1, 2), (), ('x', 2.5), Row(3)] 4
+() True False True
+3 1 2

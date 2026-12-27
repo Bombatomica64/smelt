@@ -108,14 +108,9 @@ impl FunctionEmitter<'_> {
         reverse: bool,
         element_ty: TypeId,
     ) -> Result<(String, String), EmitError> {
-        let less = "|smelt_left, smelt_right| smelt_left < smelt_right";
         let (PySortTarget::Items(target_text) | PySortTarget::List(target_text)) = target;
         let Some(key_operand) = key else {
-            if !self.py_orders_natively(element_ty) {
-                return Err(EmitError::new(
-                    "sort supports bool, int, float, string and tuple items",
-                ));
-            }
+            let less = self.py_less(element_ty);
             return Ok((
                 String::new(),
                 format!("smelt_py_sort({target_text}, {reverse}, {less})"),
@@ -125,11 +120,7 @@ impl FunctionEmitter<'_> {
         else {
             return Err(EmitError::new("sort key must be a closure"));
         };
-        if !self.py_orders_natively(function_ty.return_ty) {
-            return Err(EmitError::new(
-                "sort key must return bool, int, float, string or a tuple of them",
-            ));
-        }
+        let less = self.py_less(function_ty.return_ty);
         let unwrap_throw = if function_ty.may_throw {
             ".unwrap_or_else(|error: Box<dyn ::std::error::Error>| smelt_panic_throw(error))"
         } else {
@@ -164,14 +155,30 @@ impl FunctionEmitter<'_> {
         ))
     }
 
+    /// The `<` a sort compares values of type `ty` with. One that the values
+    /// answer themselves can raise, which `smelt_raised` keeps
+    /// ([`Self::python_sorted_call`]).
+    fn py_less(&self, ty: TypeId) -> &'static str {
+        if self.py_orders_natively(ty) {
+            "|smelt_left, smelt_right| smelt_left < smelt_right"
+        } else {
+            "|smelt_left, smelt_right| smelt_py_less(&mut smelt_raised, smelt_left, smelt_right)"
+        }
+    }
+
     /// Whether Python's `<` on values of type `ty` is the Rust type's
-    /// `PartialOrd`: a `bool`, `int`, `float`, `str`, or a tuple of them.
+    /// `PartialOrd`: a `bool`, `int`, `float`, `str`, an `IntEnum`, or a tuple of
+    /// them.
     fn py_orders_natively(&self, ty: TypeId) -> bool {
         match self.mir.types.get(ty) {
             Some(
                 Type::Bool | Type::Int | Type::PyInt | Type::Float | Type::String | Type::PyStr,
             ) => true,
             Some(Type::Tuple(items)) => items.iter().all(|item| self.py_orders_natively(*item)),
+            Some(Type::Class { name, .. }) => self
+                .mir
+                .class_named(*name)
+                .is_some_and(crate::int_enums::is_int_enum),
             _ => false,
         }
     }
@@ -418,9 +425,8 @@ impl FunctionEmitter<'_> {
         let Some(Type::List(item_ty)) = self.mir.types.get(list_ty) else {
             return Err(EmitError::new("list index receiver must be a list"));
         };
-        let function_search =
-            self.function_member_search(&RustExpr::path("smelt_item"), *item_ty, item)?;
-        if function_search.is_none() && self.operand_ty(item)? != *item_ty {
+        let own_search = self.member_search(&RustExpr::path("smelt_item"), *item_ty, item)?;
+        if own_search.is_none() && self.operand_ty(item)? != *item_ty {
             return Err(EmitError::new(
                 "list index item must match the list element type",
             ));
@@ -429,7 +435,7 @@ impl FunctionEmitter<'_> {
         // list's shared backing buffer.
         let list_text = list_read_expr(&self.operand_borrow_expr(list)?);
         let item_text = self.operand_expr(item)?;
-        if let Some((needle, matches)) = function_search {
+        if let Some((needle, matches)) = own_search {
             return Ok(RustExpr::atom(format!(
                 "{{ let smelt_needle = {needle}; {list_text}.iter().position(|smelt_item| {matches}).map(|smelt_found| smelt_found as i64).ok_or_else(|| smelt_py_value_error(\"list.index(x): x not in list\")) }}",
                 list_text = list_text.tight()

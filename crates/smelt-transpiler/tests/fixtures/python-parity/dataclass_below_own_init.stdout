@@ -1,0 +1,42 @@
+Base init
+Base init
+Base(name='B', tags=['base']) B ['base']
+Child post 1
+Child post 4
+Child post 2
+Child(name='c', tags=[], size=1) c ['t'] Child(name='k', tags=[], size=2)
+Base init
+Base init
+Base init
+Base init
+Own(name='OWN', tags=['base'], size=3) True OWN ['base']
+Base init
+Child post 9
+Child post 1
+Plain(name='P', tags=['base']) PlainBelow(name='q', tags=[], size=9) below q []
+Child post 1
+Child post 1
+Child post 1
+Child post 1
+True False
+Base init
+Child post 1
+Base init
+Base init
+Base(name='B', tags=['base']) B ['base']
+Child(name='c', tags=[], size=1) c []
+Own(name='OWN', tags=['base'], size=2) OWN ['base']
+Plain(name='P', tags=['base']) P ['base']
+made
+made
+Filled(items=[1], n=2) Filled(items=[5], n=2) 2
+made
+made
+Got(items=[1], n=2, m=3) Got(items=[7], n=2, m=3) [1]
+made
+made
+[1, 4] [1] False
+made
+post [1, 0]
+Post(items=[1, 0], n=2) PostOwn(items=[9], n=1)
+Again(a=9, b=2, c=3) Again(a=1, b=5, c=6) First(a=4, b=2)

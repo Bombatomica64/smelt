@@ -81,6 +81,126 @@ impl ModuleBuilder<'_> {
         self.key_in_expression(key, target, span, body).map(Some)
     }
 
+    /// Lower `Reflect.deleteProperty(target, key)`: `delete target[key]`, which
+    /// answers `false` where the operator throws.
+    pub(in crate::lowering) fn reflect_delete_property_call(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let Expression::StaticMemberExpression(member) = &call.callee else {
+            return Ok(None);
+        };
+        let Expression::Identifier(object) = &member.object else {
+            return Ok(None);
+        };
+        if !self.names_host(object.name.as_str(), "Reflect")
+            || member.property.name != "deleteProperty"
+            || self.builtin_call_identifier_is_shadowed("Reflect")
+        {
+            return Ok(None);
+        }
+        let span = self.span(call.span.start, call.span.end);
+        let [target, key] = call.arguments.as_slice() else {
+            return Err(SmeltError::unsupported(
+                span,
+                "Reflect.deleteProperty requires a target and a key",
+            ));
+        };
+        let mut target = self.argument(target, body)?;
+        let key = self.argument(key, body)?;
+        // `delete` of a declared property names one the type may lack;
+        // `Reflect.deleteProperty` takes any key of any object, as a run-time
+        // operation on the instance.
+        let target_ty = Self::expr_ty(body, target);
+        if !matches!(
+            self.ctx.krate.types.get(target_ty),
+            Some(Type::Dict(..) | Type::List(_) | Type::Unknown)
+        ) {
+            let erased = self.erase_at(
+                ErasureReason::RuntimeNarrowing,
+                span,
+                "Reflect.deleteProperty target",
+            );
+            target = body.push_expr(Expr {
+                kind: ExprKind::TypeAssert { value: target },
+                ty: erased,
+                span,
+            });
+        }
+        Ok(Some(self.reflect_delete_property(target, key, span, body)))
+    }
+
+    /// Whether `key` could be deleted from `target`, once it is
+    /// (`Reflect.deleteProperty`): a sealed object keeps what it has.
+    pub(in crate::lowering) fn reflect_delete_property(
+        &mut self,
+        target: smelt_hir::ExprId,
+        key: smelt_hir::ExprId,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        if !self.ctx.sets_integrity_levels {
+            return self.delete_key_of(target, key, span, body);
+        }
+        let mut held = |this: &mut Self, value: smelt_hir::ExprId, name: &str| {
+            let ty = Self::expr_ty(body, value);
+            let symbol = this.intern_synthesized_name(name);
+            let local = this.capture_bind_value(value, ty, symbol, span, body);
+            (ExprKind::Local(local), ty)
+        };
+        let (target_read, target_ty) = held(self, target, "__smelt_delete_target");
+        let (key_read, key_ty) = held(self, key, "__smelt_delete_key");
+        let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+        let mut read = |kind: &ExprKind, ty| {
+            body.push_expr(Expr {
+                kind: kind.clone(),
+                ty,
+                span,
+            })
+        };
+        let (tested, looked_up, deleted_from) = (
+            read(&target_read, target_ty),
+            read(&target_read, target_ty),
+            read(&target_read, target_ty),
+        );
+        let (looked_up_key, deleted_key) = (read(&key_read, key_ty), read(&key_read, key_ty));
+        let sealed = read(
+            &ExprKind::ObjectIntegrityTest {
+                object: tested,
+                op: smelt_hir::IntegrityOp::IsSealed,
+            },
+            bool_ty,
+        );
+        let own = read(
+            &ExprKind::DictContainsKey {
+                dict: looked_up,
+                key: looked_up_key,
+                lookup: PropertyLookup::Own,
+            },
+            bool_ty,
+        );
+        let kept = read(
+            &ExprKind::BinOp {
+                op: BinOp::And,
+                lhs: sealed,
+                rhs: own,
+            },
+            bool_ty,
+        );
+        let refused = read(&ExprKind::Literal(Literal::Bool(false)), bool_ty);
+        let deleted = self.delete_key_of(deleted_from, deleted_key, span, body);
+        body.push_expr(Expr {
+            kind: ExprKind::Conditional {
+                cond: kept,
+                then_expr: refused,
+                else_expr: deleted,
+            },
+            ty: bool_ty,
+            span,
+        })
+    }
+
     /// Lower direct TypeScript `Object.keys`, `Object.values`, and `Object.entries` calls.
     ///
     /// `Reflect.ownKeys(record)` is routed here too, as its own projection: it

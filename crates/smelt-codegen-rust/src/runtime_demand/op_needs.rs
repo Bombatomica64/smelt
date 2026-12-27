@@ -464,7 +464,9 @@ impl RuntimeDemand {
             } => {
                 self.add(Need::AbsentRead);
             }
-            Rvalue::UnknownCast { .. } | Rvalue::ErasedIterableTake { .. } => {
+            Rvalue::UnknownCast { .. }
+            | Rvalue::ErasedIterableTake { .. }
+            | Rvalue::ErasedArrayLike { .. } => {
                 self.add(Need::Unknown);
             }
             Rvalue::AsyncOp { op, .. } => {
@@ -522,8 +524,16 @@ impl RuntimeDemand {
             | Rvalue::PyValueInstance { .. } => {
                 self.add(Need::PyValue);
             }
-            Rvalue::PyValueCall { .. } => {
+            Rvalue::PyValueCall { .. } | Rvalue::PyValueMeasured { .. } => {
                 self.add(Need::PyValueOps);
+            }
+            Rvalue::PySorted { .. } => {
+                self.add(Need::PyValueOps);
+                self.add(Need::PySort);
+            }
+            Rvalue::PyExtremum { .. } => {
+                self.add(Need::PyValueOps);
+                self.add(Need::PyException);
             }
             Rvalue::BindingCheck { unbound, .. } => {
                 self.add(Need::Binding);
@@ -560,6 +570,7 @@ impl RuntimeDemand {
                 self.add(Need::PyRepr);
             }
             Rvalue::PyJsonDumps { indent, .. } => {
+                self.add(Need::PyJsonDumps);
                 self.add(Need::PyRepr);
                 if indent.is_some() {
                     self.add(Need::PyJsonIndent);
@@ -618,6 +629,18 @@ impl RuntimeDemand {
                 if matches!(op, smelt_hir::PyNumericOp::Chr | smelt_hir::PyNumericOp::Ord) {
                     self.add(Need::PyStrMethods);
                 }
+                if matches!(
+                    op,
+                    smelt_hir::PyNumericOp::HashInt
+                        | smelt_hir::PyNumericOp::HashFloat
+                        | smelt_hir::PyNumericOp::HashText
+                        | smelt_hir::PyNumericOp::HashTuple
+                ) {
+                    self.add(Need::PyHash);
+                }
+                if matches!(op, smelt_hir::PyNumericOp::HashValue) {
+                    self.add(Need::PyHashValue);
+                }
             }
             Rvalue::PyStrCall { .. } => {
                 self.add(Need::PyStrMethods);
@@ -630,11 +653,6 @@ impl RuntimeDemand {
             }
             Rvalue::JsonParse { .. } => {
                 self.add(Need::JsonParse);
-                self.add(Need::ErasedAnswer);
-            }
-            // Wherever the parameter is not a real Rust generic, a read through
-            // its bound converts from the erased carrier.
-            Rvalue::BoundMethod { .. } | Rvalue::BoundField { .. } => {
                 self.add(Need::ErasedAnswer);
             }
             // A step of anything but a built-in iterator can throw.
@@ -654,10 +672,15 @@ impl RuntimeDemand {
             | Rvalue::GeneratorYielded { .. }
             | Rvalue::GeneratorCompleted { .. }
             | Rvalue::ClosureCallSpread { .. }
+            // See `EmitContext::a_bound_read_is_erased`.
+            | Rvalue::BoundMethod { .. }
+            | Rvalue::BoundField { .. }
+            | Rvalue::BoundValue { .. }
             | Rvalue::ClosureCallRest { .. }
             | Rvalue::OptionalField { .. }
             | Rvalue::OptionalIndex { .. }
             | Rvalue::Len { .. }
+            | Rvalue::FunctionNamedAs { .. }
             | Rvalue::IsEmpty { .. }
             | Rvalue::NumericAbs { .. }
             | Rvalue::NumericHypot { .. }

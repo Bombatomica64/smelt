@@ -40,6 +40,29 @@ fn smelt_index_assign(target: &mut SmeltUnknown, key: impl Into<JsString>, value
 
 // @smelt:item-end
 
+// @smelt:item smelt_delete_item when unknown
+/// Delete the own property `key` of an array or a function (`delete value[key]`).
+/// `false` for the `length` of an array, which cannot be deleted.
+//~
+//~ An emptied slot of an array reads `undefined`, as one of a typed list does.
+fn smelt_delete_item(value: &SmeltUnknown, key: &JsString) -> bool {
+    let key = key.to_string_lossy();
+    match value {
+        SmeltUnknown::Array(array) => {
+            if key == "length" { return false; }
+            match smelt_canonical_array_index(&key).map(|index| index as usize) {
+                Some(index) => if index < array.len() { array.set_index(index, SmeltUnknown::Undefined); },
+                None => SMELT_ARRAY_PROPS.with(|props| { if let Some(entry) = props.borrow_mut().entries.get_mut(&array.id()) { entry.props.retain(|(name, _)| *name != key); } }),
+            }
+        }
+        SmeltUnknown::Function(function) => if let Some(bag) = smelt_canonical_function_identity(function).0.properties.borrow().as_ref() { bag.remove(&*key); },
+        _ => {}
+    }
+    true
+}
+
+// @smelt:item-end
+
 // @smelt:item smelt_set_non_object_property when unknown
 /// The `TypeError` message for writing `key` on `target` in strict code, when
 /// `target` is a value that holds no property: an absent one, or a primitive.
@@ -70,6 +93,14 @@ fn smelt_property_write_error(target: &SmeltUnknown, key: &JsString) -> Option<S
 /// throws for an absent value and for a primitive.
 fn smelt_set_non_object_property(target: &mut SmeltUnknown, key: impl Into<JsString>, value: SmeltUnknown) {
     let key = key.into();
+    //~ A Python instance is written through the object its class gives.
+    // @smelt:if py_value
+    if let SmeltUnknown::Python(held) = &*target && let SmeltUnknown::Object(view) = SmeltPyValue::clone(held).into_js() {
+        smelt_object_put(&view, key.clone(), value.clone());
+        /*@if write_through*/smelt_object_write_through(&view, &key.to_string(), &value);/*@end*/
+        return;
+    }
+    // @smelt:end
     smelt_check_property_write(target, key.clone());
     *target = SmeltUnknown::Object(SmeltObject::new(Vec::from([(key, value)])));
 }
@@ -264,12 +295,34 @@ fn smelt_record_own_value(record: &SmeltRecord<JsString, SmeltUnknown>, value: S
     smelt_resolve_accessor(value, || SmeltUnknown::Object(record.shared_object()))
 }
 
+/// The properties a copy of `value` takes (`{ ...value }`, `Object.assign`, an
+/// object rest): its own enumerable ones, under string and symbol keys, each
+/// read as a property read reads it, so an accessor runs.
+//~
+//~ The prototype's members and the markers that say what kind of object it is
+//~ (its class, a `Map`'s entries, an error's `message`) are not among them, so
+//~ the copy is a plain object. An array gives its indices and named
+//~ properties, a string its code units, a function its members, a class value
+//~ its static fields.
+#[allow(dead_code)]
+fn smelt_copied_properties(value: &SmeltUnknown) -> Vec<(JsString, SmeltUnknown)> {
+    match value {
+        SmeltUnknown::Object(object) => smelt_copied_entries(object),
+        SmeltUnknown::Function(function) => smelt_function_members(function),
+        SmeltUnknown::Array(values) => values.own_keys().into_iter().map(|key| { let value = smelt_get_array_field(values, &key); (key.into(), value) }).collect(),
+        SmeltUnknown::String(text) => text.units().iter().enumerate().map(|(index, unit)| (JsString::from(index.to_string()), SmeltUnknown::String(JsString::from_units(&[*unit])))).collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// The properties of `object` as a copy of it (`{ ...object }`,
 /// `Object.assign`, an object rest) takes them: its own enumerable ones, each
 /// read, so an accessor runs. What its prototype holds stays behind, and so
 /// does the class of an instance: the copy is a plain object.
 #[allow(dead_code)]
 fn smelt_copied_entries(object: &SmeltObject) -> Vec<(JsString, SmeltUnknown)> {
+    if let Some(elements) = smelt_host_buffer_own_elements(&SmeltUnknown::Object(object.clone())) { return elements.into_iter().enumerate().map(|(index, element)| (JsString::from(index.to_string()), element)).collect(); }
+    /*@if construct*/smelt_proxy_sync(object);/*@end*/
     let shape = smelt_for_in_object_shape(object);
 // @smelt:if class_value
     //~ A class value's own statics are in their storage.
@@ -706,6 +759,10 @@ fn smelt_get_unknown_field(value: &SmeltUnknown, field: &(impl SmeltHostText + ?
         //~ `smelt_promise_member`).
         SmeltUnknown::Promise(promise) => smelt_promise_member(promise, field),
         SmeltUnknown::Undefined | SmeltUnknown::Null => smelt_throw_absent_member(value, field),
+        //~ A Python instance is the object its class gives.
+        // @smelt:if py_value
+        SmeltUnknown::Python(held) => smelt_get_unknown_field(&SmeltPyValue::clone(held).into_js(), field),
+        // @smelt:end
         _ => SmeltUnknown::Undefined,
     }
 }
@@ -808,6 +865,15 @@ fn smelt_unknown_is_nullish(value: &SmeltUnknown) -> bool { matches!(value, Smel
 fn smelt_unknown_is_undefined(value: &SmeltUnknown) -> bool { matches!(value, SmeltUnknown::Undefined) }
 #[allow(dead_code)]
 const fn smelt_unknown_is_null(value: &SmeltUnknown) -> bool { matches!(value, SmeltUnknown::Null) }
+/// An erased value as the `T | null | undefined` it is: `None` for `undefined`,
+/// `Some(None)` for `null`.
+#[allow(dead_code)]
+#[expect(clippy::option_option, reason = "the two layers are the two absent values of a `T | null | undefined`, `undefined` outside")]
+fn smelt_unknown_absences(value: SmeltUnknown) -> Option<Option<SmeltUnknown>> { match value { SmeltUnknown::Undefined => None, SmeltUnknown::Null => Some(None), present => Some(Some(present)) } }
+/// The erased value of a `T | null | undefined`: [`smelt_unknown_absences`] back.
+#[allow(dead_code)]
+#[expect(clippy::option_option, reason = "the two layers are the two absent values of a `T | null | undefined`, `undefined` outside")]
+fn smelt_absences_unknown(value: Option<Option<SmeltUnknown>>) -> SmeltUnknown { value.map_or(SmeltUnknown::Undefined, |held| held.unwrap_or(SmeltUnknown::Null)) }
 fn smelt_missing_property_value() -> SmeltUnknown { SmeltUnknown::Undefined }
 fn smelt_missing_index_value() -> SmeltUnknown { SmeltUnknown::Undefined }
 

@@ -67,10 +67,10 @@ fn records_and_classes_get_field_listing_impls() {
     );
 }
 
-/// A record holding a function takes the plain rendering: closures implement
-/// no `SmeltInspect`, so the record has no impl to call.
+/// A record holding a function is printed typed: the function prints the name
+/// it was registered with (`[Function: run]`).
 #[test]
-fn a_record_holding_a_function_does_not_take_the_inspect_route() {
+fn a_record_holding_a_function_takes_the_inspect_route() {
     let source = source_for(
         "interface Handler { name: string; run: (x: number) => number }\n\
          const h: Handler = { name: \"h\", run: (x: number) => x };\n\
@@ -79,18 +79,15 @@ fn a_record_holding_a_function_does_not_take_the_inspect_route() {
     assert_eq!(
         rust_fn(&source, "main"),
         r#"fn main() {
-let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: f64| {
+let _smelt_tmp_1 = smelt_named_function(::std::rc::Rc::new(|closure_arg_0: f64| {
 closure_arg_0
-});
+}), "run");
 let h: Handler = Handler { name: JsString::from("h"), run: _smelt_tmp_1.clone() };
-let _ = { smelt_console_log(format_args!("{}", { let smelt_object_value = h; let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new(); smelt_object_entries.push(("name".to_owned(), SmeltUnknown::String(smelt_object_value.name.into()))); smelt_object_entries.push(("run".to_owned(), { let smelt_function_value = smelt_object_value.run; if let Some(smelt_callable_object) = smelt_lookup_callable_object(&smelt_function_value) { smelt_callable_object } else { let smelt_origin_identity = smelt_canonical_function_identity(&smelt_function_value); let smelt_function_origin = smelt_function_value.clone(); let smelt_erased_function: ::std::rc::Rc<dyn Fn(Vec<SmeltUnknown>) -> Result<SmeltUnknown, Box<dyn std::error::Error>>> = ::std::rc::Rc::new(move |smelt_args: Vec<SmeltUnknown>| Ok::<SmeltUnknown, Box<dyn std::error::Error>>(SmeltUnknown::Number((smelt_function_value)(match smelt_args.get(0).cloned().unwrap_or(SmeltUnknown::Null).clone() { SmeltUnknown::Number(smelt_value) => smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(&smelt_value), SmeltUnknown::Bool(smelt_value) => if smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }) as f64))); smelt_register_function_origin(&smelt_erased_function, smelt_function_origin); smelt_link_function_identity_key(&smelt_erased_function, smelt_origin_identity); smelt_register_function_length_once(&smelt_erased_function, 1.0); SmeltUnknown::Function(smelt_erased_function) } })); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) })); };
+let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&h))); };
 return;
 }"#
     );
-    assert!(
-        !source.contains("impl SmeltInspect for Handler"),
-        "{source}"
-    );
+    assert!(source.contains("impl SmeltInspect for Handler"), "{source}");
 }
 
 /// Python's `print` spells `True`/`False` and `None`, not JavaScript's

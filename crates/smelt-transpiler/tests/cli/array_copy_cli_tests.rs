@@ -405,18 +405,14 @@ fn copies_keep_the_lifted_type_parameter() -> TestResult {
     )
 }
 
-/// Seams where a lifted `T` would meet the erased carrier. Erasing a
-/// `SmeltList<T>` builds a new buffer that keeps the array's identity, so a
-/// lifted function may hand its array only to a callee that just reads it.
-/// `mutating` hands it to a callee that pushes, and `forward` returns it as
-/// `unknown`, so both stay erased and share the caller's buffer. `reading`
-/// only feeds a predicate and keeps its `T`. `share` recovers its erased
-/// parameter as a `T[]` for a callback that pushes, so it stays erased too:
-/// the recovered copy would hide the push. `retained` and
-/// `grownThroughResult` hand their array to generic callees whose call sites
-/// demote (a packed rest): `keep` keeps a handle on it and `passBack` returns
-/// it to be pushed through, so a copy there would hide the later push from
-/// one side; both stay erased. `orDefault` reads an absent
+/// Seams where a lifted `T` meets the erased carrier. A `SmeltList<T>` crosses
+/// as a live view of the caller's array or linked to it, never as a copy, so
+/// every function here is generic and shares its array: `mutating` hands it to
+/// a callee that pushes, `forward` returns it as `unknown`, `share` recovers an
+/// erased one as a `T[]` for a callback that pushes, `keep` keeps a handle on
+/// it while `retained` pushes, and `passBack` returns it to be pushed through.
+/// (They were erased while the crossing copied.) The calls with `typed`, a
+/// `number[]`, are the ones a copy would answer wrongly. `orDefault` reads an absent
 /// optional `D` as `D`, which only the erased carrier can hold (`undefined`).
 const ERASED_SEAMS_TS: &str = r"function grow(value: unknown): void {
   (value as unknown[]).push(9);
@@ -473,10 +469,14 @@ const seed: unknown[] = [];
 console.log(share(shared, seed, (xs: unknown[]) => { xs.push(2); }), shared.length, seed.length);
 const held: unknown[] = [1];
 console.log(retained(held, 2), grownThroughResult(held, 3));
+const typed: number[] = [1];
+console.log(mutating(typed), typed.length, (forward(typed) as unknown[]) === typed);
+console.log(retained(typed, 5), kept === typed, typed.join());
 ";
 
 /// What Node prints for [`ERASED_SEAMS_TS`].
-const ERASED_SEAMS_OUTPUT: &str = "3 3\n3 4\n4 true\nundefined 7\n2 2 1\n2 3\n";
+const ERASED_SEAMS_OUTPUT: &str =
+    "3 3\n3 4\n4 true\nundefined 7\n2 2 1\n2 3\n2 2 true\n3 true 1,9,5\n";
 
 /// A lifted function keeps `T` only where no seam with the erased carrier
 /// copies its array or needs `undefined` in a `T` slot.
@@ -488,24 +488,24 @@ fn erased_seams_keep_shared_storage() -> TestResult {
         "`reading` only hands its array to a read-only predicate and keeps `T`",
     )?;
     ensure(
-        all.contains("fn mutating(xs: SmeltList<SmeltUnknown>)"),
-        "`mutating` hands its array to a callee that pushes, so it shares the erased buffer",
+        all.contains("fn mutating<T: "),
+        "`mutating` hands a live view of its array to a callee that pushes, and keeps `T`",
     )?;
     ensure(
-        all.contains("fn forward(xs: SmeltList<SmeltUnknown>)"),
-        "`forward` returns its array as `unknown`, so it shares the erased buffer",
+        all.contains("fn forward<T: "),
+        "`forward` returns a live view of its array as `unknown`, and keeps `T`",
     )?;
     ensure(
-        all.contains("fn retained(") && !all.contains("fn retained<"),
-        "`retained` hands its array to a callee that keeps it, so it stays erased",
+        all.contains("fn retained<T: "),
+        "`retained` hands its array to a callee that keeps it, and keeps `T`",
     )?;
     ensure(
         all.contains("fn grown_through_result<T: ") && all.contains("let mut back: SmeltList<T>;"),
         "`grownThroughResult` hands its array and its rest to one `T`, and pushes a `T`",
     )?;
     ensure(
-        all.contains("fn share(") && !all.contains("fn share<"),
-        "`share` recovers a shared erased list as `T[]`, so it stays erased",
+        all.contains("fn share<T: "),
+        "`share` recovers a shared erased list as a linked `T[]`, and keeps `T`",
     )?;
     ensure(
         all.contains(

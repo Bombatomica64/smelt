@@ -1,7 +1,7 @@
 //! An object seen at a type with an optional property that its own does not declare.
 
 use crate::common::{TestResult, ensure};
-use crate::verified_program;
+use crate::{verified_program, verify_decided_difference};
 
 /// Rule: `{ a: number }` handed to a slot of `{ a: number; b?: string }` is the
 /// same object, and a `b` written there is the object's.
@@ -88,6 +88,14 @@ fn a_class_is_given_a_property() -> TestResult {
         program.contains("tag: Option<JsString>,"),
         format!("`tag` is an optional string:\n{program}"),
     )
+}
+
+/// A static holds only values of its own type. A write through a wider view of the
+/// class that it has no room for, and a `delete` of it, throw a `TypeError` the program
+/// can catch and leave the static as it was, where Node changes it.
+#[test]
+fn a_static_refuses_what_its_type_lacks() -> TestResult {
+    verify_decided_difference("class_static_refuses_a_value")
 }
 
 /// Behaviour, against Node: an object literal seen at a type with an optional

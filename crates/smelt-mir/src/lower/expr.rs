@@ -130,15 +130,12 @@ impl LoweringCtx<'_> {
             }
             ExprKind::BinOp { op, lhs, rhs } => {
                 let [lhs_operand, rhs_operand] = self.lower_converted_pair([*lhs, *rhs])?;
-                self.assign_temp(
-                    expr.ty,
-                    expr.span,
-                    Rvalue::Binary {
-                        op: *op,
-                        lhs: lhs_operand,
-                        rhs: rhs_operand,
-                    },
-                )?
+                let value = Rvalue::Binary {
+                    op: *op,
+                    lhs: lhs_operand,
+                    rhs: rhs_operand,
+                };
+                self.place_comparison(expr.ty, expr.span, value)?
             }
             ExprKind::PrimitiveCast { op, operand } if op.converts_objects() => {
                 self.lower_object_conversion(*op, *operand, &expr)?
@@ -186,14 +183,14 @@ impl LoweringCtx<'_> {
                     .iter()
                     .map(|item| self.lower_expr(*item))
                     .collect::<Result<Vec<_>, _>>()?;
-                self.assign_temp(expr.ty, expr.span, Rvalue::Set(lowered_items))?
+                self.place_comparison(expr.ty, expr.span, Rvalue::Set(lowered_items))?
             }
             ExprKind::DictLit(entries) => {
                 let lowered_entries = entries
                     .iter()
                     .map(|(key, value)| Ok((self.lower_expr(*key)?, self.lower_expr(*value)?)))
                     .collect::<Result<Vec<_>, _>>()?;
-                self.assign_temp(expr.ty, expr.span, Rvalue::Dict(lowered_entries))?
+                self.place_comparison(expr.ty, expr.span, Rvalue::Dict(lowered_entries))?
             }
             ExprKind::TupleLit(items) => {
                 let lowered_items = items
@@ -232,17 +229,12 @@ impl LoweringCtx<'_> {
                 };
                 let receiver_ty = self.hir_expr(*receiver)?.ty;
                 if let Some(bound) = self.type_param_bound(receiver_ty) {
-                    let read = self.place_source_call_op(
-                        expr.ty,
-                        expr.span,
-                        Rvalue::BoundField {
-                            receiver: receiver_operand,
-                            bound,
-                            field: *field,
-                        },
-                    )?;
+                    let value = self.bound_read(receiver_operand, bound, *field);
+                    let runs_getter = matches!(value, Rvalue::BoundMethod { .. })
+                        || self.may_run_accessor(&expr.kind)?;
+                    let read = self.place_source_call_op(expr.ty, expr.span, value)?;
                     // The getter runs once for all the uses of the expression.
-                    if self.may_run_accessor(&expr.kind)? {
+                    if runs_getter {
                         self.exprs.insert(expr_id, read.clone());
                     }
                     return Ok(read);
@@ -420,19 +412,24 @@ impl LoweringCtx<'_> {
                 let lowered_value = self.lower_expr(*value)?;
                 // An assertion that drops a union arm throws on it; inside a
                 // `try` that throw needs the handler's unwind edge.
+                // So does one of an erased value to a list, which runs its
+                // iterator.
                 let drops_arm = self.union_drops_arm(source_ty, expr.ty);
-                let narrowed = if self.current_exception_handler().is_some() && drops_arm {
-                    self.place_source_call_op(
-                        expr.ty,
-                        expr.span,
-                        Rvalue::UnknownCast {
-                            value: lowered_value,
-                            target: expr.ty,
-                        },
-                    )?
-                } else {
-                    self.assign_temp(expr.ty, expr.span, Rvalue::Use(lowered_value))?
-                };
+                let iterates = self.krate.types.get(source_ty) == Some(&Type::Unknown)
+                    && matches!(self.krate.types.get(expr.ty), Some(Type::List(_)));
+                let narrowed =
+                    if self.current_exception_handler().is_some() && (drops_arm || iterates) {
+                        self.place_source_call_op(
+                            expr.ty,
+                            expr.span,
+                            Rvalue::UnknownCast {
+                                value: lowered_value,
+                                target: expr.ty,
+                            },
+                        )?
+                    } else {
+                        self.assign_temp(expr.ty, expr.span, Rvalue::Use(lowered_value))?
+                    };
                 if drops_arm
                     && self.body.flow_narrowed(expr_id).is_some()
                     && let Some(temp) = narrowed.local()
@@ -970,6 +967,12 @@ impl LoweringCtx<'_> {
                 // block-expression value. Used by comprehension lowering.
                 let tail = self.hir_block(*block_id)?.tail;
                 self.lower_block_stmts(*block_id)?;
+                // Nothing runs after a block that only raises: what would read
+                // its value is lowered where no edge leads.
+                if tail.is_none() && self.is_terminated()? {
+                    let unreached = self.function.push_block(expr.span);
+                    self.switch_to(unreached);
+                }
                 match tail {
                     Some(tail_expr) => self.lower_expr(tail_expr)?,
                     None => Operand::Const(Constant::None),
@@ -1262,7 +1265,7 @@ impl LoweringCtx<'_> {
             if let smelt_hir::Item::Class(found) = item
                 && found.name == name
             {
-                Some(found)
+                Some(found.as_ref())
             } else {
                 None
             }
@@ -1317,7 +1320,14 @@ impl LoweringCtx<'_> {
         let Some(Type::Class { name, .. }) = self.krate.types.get(object_expr.ty) else {
             return None;
         };
-        for class_name in self.class_mro(*name) {
+        let getter = self.getter_of_class(*name, field)?;
+        self.item_functions.get(&getter).copied()
+    }
+
+    /// The getter that a read of `field` on an instance of `class` runs, its own
+    /// or an inherited one.
+    fn getter_of_class(&self, class: Symbol, field: Symbol) -> Option<smelt_hir::ItemId> {
+        for class_name in self.class_mro(class) {
             let class_item = self.krate.items.iter().find_map(|item| {
                 if let smelt_hir::Item::Class(class_item) = item
                     && class_item.name == class_name
@@ -1332,7 +1342,7 @@ impl LoweringCtx<'_> {
                     .then_some(descriptor.getter)
                     .flatten()
             }) {
-                return self.item_functions.get(&getter).copied();
+                return Some(getter);
             }
             if class_item.fields.iter().any(|item| item.name == field) {
                 return None;
@@ -1353,7 +1363,19 @@ impl LoweringCtx<'_> {
         let Some(Type::Class { name, .. }) = self.krate.types.get(object_expr.ty) else {
             return None;
         };
-        for class_name in self.class_mro(*name) {
+        let (setter, function) = self.setter_of_class(*name, field)?;
+        let id = self.item_functions.get(&setter).copied()?;
+        Some((id, function.return_ty))
+    }
+
+    /// The setter that a store to `field` on an instance of `class` runs, its own
+    /// or an inherited one.
+    pub(super) fn setter_of_class(
+        &self,
+        class: Symbol,
+        field: Symbol,
+    ) -> Option<(smelt_hir::ItemId, &smelt_hir::Function)> {
+        for class_name in self.class_mro(class) {
             let class_item = self.krate.items.iter().find_map(|item| {
                 if let smelt_hir::Item::Class(class_item) = item
                     && class_item.name == class_name
@@ -1368,17 +1390,10 @@ impl LoweringCtx<'_> {
                     .then_some(descriptor.setter)
                     .flatten()
             }) {
-                let smelt_hir::Item::Function(setter_function) =
-                    self.krate.items.get(usize::try_from(setter.0).ok()?)?
-                else {
+                let smelt_hir::Item::Function(function) = self.hir_item(setter).ok()? else {
                     return None;
                 };
-                let returned = setter_function.return_ty;
-                return self
-                    .item_functions
-                    .get(&setter)
-                    .copied()
-                    .map(|function| (function, returned));
+                return Some((setter, function));
             }
             if class_item.fields.iter().any(|item| item.name == field) {
                 return None;
@@ -1473,6 +1488,41 @@ impl LoweringCtx<'_> {
             return None;
         };
         self.type_param_bounds.get(name).copied()
+    }
+
+    /// Whether `kind` reads a property of a type parameter's bound. What its getter
+    /// answers is a value of its own, never a place to write to.
+    pub(super) fn is_bound_property(&self, kind: &ExprKind) -> Result<bool, LowerError> {
+        let ExprKind::Field { receiver, field } = kind else {
+            return Ok(false);
+        };
+        let bound = self.type_param_bound(self.hir_expr(*receiver)?.ty);
+        Ok(bound.is_some_and(|class| self.getter_of_class(class, *field).is_some()))
+    }
+
+    /// The read of `field` through `bound`: a property of the bound is a call of its
+    /// getter, which each class may define again and which can raise.
+    pub(super) fn bound_read(&self, receiver: Operand, bound: Symbol, field: Symbol) -> Rvalue {
+        let getter = self.getter_of_class(bound, field).and_then(|getter| {
+            let smelt_hir::Item::Function(function) = self.hir_item(getter).ok()? else {
+                return None;
+            };
+            Some(function.name)
+        });
+        match getter {
+            Some(method) => Rvalue::BoundMethod {
+                receiver,
+                bound,
+                method,
+                type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
+                args: Vec::new(),
+            },
+            None => Rvalue::BoundField {
+                receiver,
+                bound,
+                field,
+            },
+        }
     }
 
     /// Resolves a method call to its function ID based on the receiver type.
@@ -1938,6 +1988,7 @@ impl LoweringCtx<'_> {
                 | ExprKind::UnknownCast { .. }
                 | ExprKind::PresentValue { .. }
         ) || !self.asserted_place_root(expr_id)?
+            || self.is_bound_property(&expr.kind)?
         {
             return Ok((self.lower_expr(expr_id)?, None));
         }

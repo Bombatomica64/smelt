@@ -222,6 +222,30 @@ fn an_accessor_behind_an_interface_is_guarded() {
     assert_eq!(guarded(&plain).len(), 0);
 }
 
+/// A class seen as an object keeps its static at the static's own type, so a write or a
+/// `delete` its view admits may be refused, and is guarded. A write at the static's own
+/// type is left alone.
+#[test]
+fn a_write_a_static_may_refuse_is_guarded() {
+    let written = |view: &str, body: &str| {
+        let mir = lower_source(&format!(
+            "class Held {{ static n = 1; }}\ninterface Seen {{ {view} }}\n\
+             function f(h: Seen): void {{ try {{ {body} }} catch {{ return; }} }}\n\
+             export function run(): void {{ f(Held); }}\n"
+        ));
+        guarded(&mir).into_iter().cloned().collect::<Vec<_>>()
+    };
+    assert!(matches!(
+        written("n: number | string", "h.n = 2;")[..],
+        [Rvalue::AccessorSet { .. }]
+    ));
+    assert!(matches!(
+        written("n?: number", "delete h.n;")[..],
+        [Rvalue::DictRemoveKey { .. }]
+    ));
+    assert_eq!(written("n: number", "h.n = 2;").len(), 0);
+}
+
 /// A read whose value nothing takes still runs a getter that may answer it.
 #[test]
 fn a_discarded_read_runs_its_getter() {

@@ -28,7 +28,7 @@ use smelt_hir::{
 
 impl ModuleBuilder<'_> {
     /// The value of `Promise.resolve`/`reject`/`all`, `Array.from`/`of`,
-    /// `Reflect.has` or `Object.freeze` read as a function (see the module
+    /// `Reflect.has`/`deleteProperty` or `Object.freeze` read as a function (see the module
     /// docs), or `None` for any other member or a shadowed namespace.
     pub(in crate::lowering) fn builtin_static_function_value(
         &mut self,
@@ -146,7 +146,11 @@ impl ModuleBuilder<'_> {
                     |this, body, [first]| {
                         let source = this.iterated_value(first, span, body).unwrap_or(first);
                         let source_ty = Self::expr_ty(body, source);
-                        this.array_from_elements(source, source_ty, false, span, body)
+                        if this.iterates_by_type(source_ty) {
+                            this.array_from_elements(source, source_ty, false, span, body)
+                        } else {
+                            this.array_like_items(source, span, body)
+                        }
                     },
                 ))
             }
@@ -185,6 +189,22 @@ impl ModuleBuilder<'_> {
                             ty: bool_ty,
                             span,
                         })
+                    },
+                ))
+            }
+            // `Reflect.deleteProperty(target, key)`: `delete target[key]`.
+            ("Reflect", "deleteProperty") => {
+                let target_ty = erased(self, "Reflect.deleteProperty target");
+                let key_ty = erased(self, "Reflect.deleteProperty key");
+                let bool_ty = self.ctx.krate.types.intern(Type::Bool);
+                Some(self.builtin_value_closure(
+                    [("target", target_ty), ("propertyKey", key_ty)],
+                    (None, 2),
+                    bool_ty,
+                    span,
+                    outer_body,
+                    |this, body, [target, key]| {
+                        this.reflect_delete_property(target, key, span, body)
                     },
                 ))
             }

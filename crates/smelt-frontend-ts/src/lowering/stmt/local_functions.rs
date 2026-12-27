@@ -651,15 +651,27 @@ impl ModuleBuilder<'_> {
                 ty: fn_ty,
                 span: this.span(function.span.start, function.span.end),
             });
-            let pat = outer_body.push_pattern(Pattern::Binding(local));
-            outer_body.push_stmt_to_block(
-                block,
-                Stmt::Let {
-                    pat,
+            if this.is_block_entry_local(local) {
+                // Reserved at its block's entry (`reserve_block_functions`): a
+                // `let` here would open a second binding after the body
+                // captured the first.
+                let target = outer_body.push_expr(Expr {
+                    kind: ExprKind::Local(local),
                     ty: fn_ty,
-                    value: Some(value),
-                },
-            );
+                    span: this.span(function.span.start, function.span.end),
+                });
+                outer_body.push_stmt_to_block(block, Stmt::Assign { target, value });
+            } else {
+                let pat = outer_body.push_pattern(Pattern::Binding(local));
+                outer_body.push_stmt_to_block(
+                    block,
+                    Stmt::Let {
+                        pat,
+                        ty: fn_ty,
+                        value: Some(value),
+                    },
+                );
+            }
             Ok(())
         });
         self.pop_type_parameter_scope();

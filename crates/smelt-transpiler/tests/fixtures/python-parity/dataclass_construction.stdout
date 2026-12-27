@@ -1,0 +1,21 @@
+Span(low=1, high=10) Span(low=2, high=3)
+refused: 12 > 10
+Tile(width=2, height=3, area=6, seen=[6]) 6 tile [1]
+unset: 'Bare' object has no attribute 'size'
+unset repr: 'Bare' object has no attribute 'size'
+Bare(name='b', size=4) 4
+Account(owner='ann', level=1, balance=42) Account(owner='bob', level=5, balance=40) 2
+Base(name='a', log=['base a', 'plain'], size=1)
+Sub(name='b', log=['base b', 'noted', 'sub 5 e'], size=5, extra='e') ['base c', 'noted', 'sub 7 x']
+Quiet(name='d', log=['base d', 'plain'], size=1, flag=True)
+Plain(name='e', log=['base e', 'plain'], size=1)
+True
+Base(name='g', log=['base g', 'plain'], size=1) 1
+Sub(name='h', log=['base h', 'noted', 'sub 5 e'], size=5, extra='e') 5
+Quiet(name='i', log=['base i', 'plain'], size=1, flag=False) 1
+Plain(name='j', log=['base j', 'plain'], size=1) 1
+Same(low=1, high=10) Empty()
+same: 20 > 10
+Marked(first=1, second=3) t
+Numbered(first=1, second=2, number=5) Numbered(first=1, second=6, number=5)
+Tagged(name='k', log=['base k', 'plain'], size=1, tag='z')

@@ -711,7 +711,8 @@ impl ModuleBuilder<'_> {
         };
         self.check_asserted_present(value, object_use, body);
         self.require_element(value, object_use, body);
-        self.present_value(value, object_use, body)
+        let present = self.present_value(value, object_use, body);
+        self.arm_of_present_union(present, object_use, body)
     }
 
     /// `value` with the absence an assertion (`m.get(k)!`, `xs[i] as T`) or the
@@ -989,6 +990,7 @@ impl ModuleBuilder<'_> {
         if self.record_read_may_miss(body, value)
             || self.is_nullish_record(body, value)
             || self.lacks_a_declared_property(body, value)
+            || self.holds_an_unchecked_absence(body, value)
         {
             self.checked_present(value, object_use, body)
         } else {
@@ -1005,6 +1007,48 @@ impl ModuleBuilder<'_> {
         let (record, undefined, null) =
             smelt_hir::type_normalize::peel_optional(types, Self::expr_ty(body, value));
         undefined && null && matches!(types.get(record), Some(Type::Class { .. } | Type::Dict(..)))
+    }
+
+    /// Whether `value` is of a union that can be absent although the program does
+    /// not say so (`TsTypeTable::unchecked_absences`).
+    pub(in crate::lowering) fn holds_an_unchecked_absence(
+        &self,
+        body: &Body,
+        value: smelt_hir::ExprId,
+    ) -> bool {
+        self.ctx
+            .record_reads
+            .unchecked_unions
+            .contains(&Self::expr_ty(body, value))
+    }
+
+    /// `value`, where it is an arm of a union that can be absent although the
+    /// program does not say so, with the union asserted present first: a test
+    /// that rules the other arms out (`typeof v === "string"` was false) leaves
+    /// the absent value too.
+    fn arm_of_present_union(
+        &self,
+        value: smelt_hir::ExprId,
+        object_use: &ObjectUse,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let Some(Expr {
+            kind: ExprKind::TypeAssert { value: union },
+            ty,
+            span,
+        }) = body.expr_at(value).cloned()
+        else {
+            return value;
+        };
+        if !self.holds_an_unchecked_absence(body, union) || self.admits_absent(ty) {
+            return value;
+        }
+        let present = self.checked_present(union, object_use, body);
+        body.push_expr(Expr {
+            kind: ExprKind::TypeAssert { value: present },
+            ty,
+            span,
+        })
     }
 
     /// Whether `value` reads a property the source's type says is there, out of

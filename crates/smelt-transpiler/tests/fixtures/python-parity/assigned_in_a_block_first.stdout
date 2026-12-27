@@ -1,0 +1,10 @@
+made loop 0
+loop 0 1 0
+made loop 1
+loop 1 1 10
+made loop 2
+loop 2 1 20
+made last
+last 0 7
+short
+done

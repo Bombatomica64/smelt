@@ -10,10 +10,13 @@ use std::collections::{HashMap, HashSet};
 use smelt_hir::{Symbol, Type, TypeId};
 use smelt_mir::{
     Callee, FuncId, LocalId, Mir, MirClass, MirField, MirFunction, MirInterface, Operand, Place,
-    Terminator,
+    Statement, Terminator,
 };
 
 use crate::emitter::record_absence::{bounded_param, listed_param, listed_placeholder};
+use crate::map_key_params::{
+    class_type_param_used_as_map_key, interface_type_param_used_as_map_key,
+};
 use crate::{EmitError, emitter::EmitContext, generic_bindings};
 
 /// The trait bounds every generated type parameter carries in a program with
@@ -28,7 +31,7 @@ use crate::{EmitError, emitter::EmitContext, generic_bindings};
 ///
 /// Bounds that belong to ONE parameter's use rather than to all of them are
 /// appended by the caller, not added here: `SmeltJsKeyEq` for a parameter used
-/// as a map key (see [`class_type_param_used_as_map_key`]) and the generated
+/// as a map key (see [`map_key_bounds`]) and the generated
 /// `F{n}: Fn(..) + ?Sized` callback bounds are both of that kind.
 const GENERATED_TYPE_PARAM_BOUNDS: &str =
     "Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
@@ -69,6 +72,19 @@ pub(crate) fn class_name_text(
     class: &MirClass,
 ) -> Result<String, EmitError> {
     Ok(context.names().type_name(class.name)?.as_str().to_owned())
+}
+
+/// The bounds of the type parameter `param` in the `impl`s of the class or
+/// record `owner`: the generated set, after the trait of its declared bound.
+fn class_param_bounds(context: &EmitContext, owner: Symbol, param: Symbol) -> String {
+    let generated = generated_type_param_bounds(context.demand());
+    context
+        .bound_traits
+        .class_param_trait(owner, param)
+        .map_or_else(
+            || generated.to_owned(),
+            |planned| format!("{} + {generated}", planned.trait_name),
+        )
 }
 
 /// Render the generic parameter declaration suffix for a class, such as `<T>`.
@@ -168,15 +184,13 @@ pub(crate) fn interface_impl_generics_text(
         .into_iter()
         .map(|(name, ident)| {
             // The same field-driven key bound a class carries
-            // (`class_type_param_used_as_map_key`): an object-shaped record with
+            // (`map_key_bounds`): an object-shaped record with
             // a `Record<P, V>` field stores a `SmeltJsMap<P, V>`.
             let mut bound = generated_type_param_bounds(context.demand()).to_owned();
-            if interface
-                .fields
-                .iter()
-                .any(|field| type_param_in_dict_key(mir, field.ty, name))
-            {
-                bound.push_str(" + SmeltJsKeyEq");
+            let keys_a_map = interface_type_param_used_as_map_key(mir, interface, name);
+            if let Some(key_bounds) = map_key_bounds(context, keys_a_map, name) {
+                bound.push_str(" + ");
+                bound.push_str(key_bounds);
             }
             let listed = listed_param(mir, context, interface.name, name, ident)?;
             Ok(bounded_param(&listed, &bound))
@@ -197,23 +211,33 @@ pub(crate) fn class_type_args_text(
     class_type_params_text(mir, context, class)
 }
 
-/// Return whether the class type parameter `name` is used as a map (`Dict`) key
-/// in any of the class's stored fields.
+/// The bounds a type parameter `name` needs to key a map (`Dict`), or `None`
+/// when it keys none; `keys_a_map` says whether its declaration keys one by it
+/// ([`crate::map_key_params`]).
 ///
 /// A `SmeltJsMap<K, V>`'s methods (`get`, `insert`, `contains_key`, `remove`,
 /// `len`, `clear`) require `K: SmeltJsKeyEq + Clone` because keys are compared
-/// through the erased JS key-equality projection. When a class stores a field
-/// of type `SmeltJsMap<T, ..>` keyed by its own generic parameter `T`, the impl
-/// block that calls those methods must carry the `SmeltJsKeyEq` bound on `T` or
-/// the generated code fails to type-check (`E0599`/`E0277` "trait bounds were
-/// not satisfied"). This scans field types for `T` appearing in a `Dict` key
-/// position so the bound can be inferred from field usage generally, rather
-/// than special-casing any particular class.
-pub(crate) fn class_type_param_used_as_map_key(mir: &Mir, class: &MirClass, name: Symbol) -> bool {
-    class
-        .fields
-        .iter()
-        .any(|field| type_param_in_dict_key(mir, field.ty, name))
+/// through the erased JS key-equality projection. The impl block that calls
+/// those methods must carry the `SmeltJsKeyEq` bound on `K` or the generated
+/// code fails to type-check (`E0599`/`E0277` "trait bounds were not
+/// satisfied"). One that stands only for record keys has the bounds of those
+/// instead ([`crate::record_keys`]).
+fn map_key_bounds(context: &EmitContext, keys_a_map: bool, name: Symbol) -> Option<&'static str> {
+    if context.record_keys().contains(name) {
+        return Some(crate::record_keys::KEY_BOUNDS);
+    }
+    keys_a_map.then_some("SmeltJsKeyEq")
+}
+
+/// Whether the type parameter `name` of `class` keys a map compared by
+/// `SmeltJsKeyEq`.
+pub(crate) fn keys_js_map(
+    mir: &Mir,
+    context: &EmitContext,
+    class: &MirClass,
+    name: Symbol,
+) -> bool {
+    !context.record_keys().contains(name) && class_type_param_used_as_map_key(mir, class, name)
 }
 
 /// The class declared under `name`.
@@ -221,23 +245,41 @@ pub(crate) fn find_class(mir: &Mir, name: Symbol) -> Option<&MirClass> {
     mir.class_named(name)
 }
 
-/// Return whether `name` occurs in a `Dict` key position anywhere within `ty`.
+/// Render the generic parameters of the hand-written `Default` impl of the
+/// class or record `owner`, which declares `type_params`.
 ///
-/// Descends through value wrappers and nested shapes so a `T` used as the key
-/// of a map nested inside a list/tuple/other map is still detected. Only the
-/// key slot of a `Dict` counts; the value slot and non-`Dict` positions do not
-/// require `SmeltJsKeyEq`.
-pub(crate) fn type_param_in_dict_key(mir: &Mir, ty: TypeId, name: Symbol) -> bool {
-    match mir.types.get(ty) {
-        Some(Type::Dict(key, value) | Type::JsMap(key, value)) => {
-            generic_bindings::type_param_occurs(mir, *key, name)
-                || type_param_in_dict_key(mir, *value, name)
-        }
-        Some(other) => other
-            .children()
-            .any(|child| type_param_in_dict_key(mir, child, name)),
-        None => false,
-    }
+/// It is used together with a field-type `where` clause, never instead of it.
+/// The clause alone is not enough: a field default can require a bound through
+/// an expression the field's TYPE does not mention, as a promise field
+/// defaulting to `SmeltFuture::resolved(SmeltUnion9::M0(Default::default()))`
+/// does when the union renders without its argument. A parameter that keys a
+/// record needs its bounds here too, to make the empty record.
+pub(crate) fn default_impl_generics_text(
+    mir: &Mir,
+    context: &EmitContext,
+    owner: Symbol,
+    type_params: impl Iterator<Item = Symbol>,
+) -> Result<String, EmitError> {
+    let params = type_params
+        .map(|name| {
+            let bounds = class_param_bounds(context, owner, name);
+            let ident = mir
+                .symbols
+                .get(name)
+                .map(crate::names::type_param)
+                .ok_or_else(|| EmitError::new("type parameter has unknown symbol"))?;
+            let listed = listed_param(mir, context, owner, name, ident.into_string())?;
+            Ok(if context.record_keys().contains(name) {
+                bounded_param(
+                    &listed,
+                    &format!("{bounds} + {}", crate::record_keys::KEY_BOUNDS),
+                )
+            } else {
+                bounded_param(&listed, &bounds)
+            })
+        })
+        .collect::<Result<Vec<_>, EmitError>>()?;
+    Ok(carried_generics_text(context, owner, params))
 }
 
 /// Render the generic parameter suffix used on inherent impl blocks.
@@ -246,7 +288,7 @@ pub(crate) fn type_param_in_dict_key(mir: &Mir, ty: TypeId, name: Symbol) -> boo
 /// blocks are the first place bounds may be introduced as class codegen grows.
 /// A type parameter used as a map key in any field additionally gains the
 /// `SmeltJsKeyEq` bound the map methods require (see
-/// [`class_type_param_used_as_map_key`]).
+/// [`map_key_bounds`]).
 pub(crate) fn class_impl_generics_text(
     mir: &Mir,
     context: &EmitContext,
@@ -255,9 +297,11 @@ pub(crate) fn class_impl_generics_text(
     let params = type_param_idents(mir, &class.type_params, "class")?
         .into_iter()
         .map(|(name, ident)| {
-            let mut bound = generated_type_param_bounds(context.demand()).to_owned();
-            if class_type_param_used_as_map_key(mir, class, name) {
-                bound.push_str(" + SmeltJsKeyEq");
+            let mut bound = class_param_bounds(context, class.name, name);
+            let keys_a_map = class_type_param_used_as_map_key(mir, class, name);
+            if let Some(key_bounds) = map_key_bounds(context, keys_a_map, name) {
+                bound.push_str(" + ");
+                bound.push_str(key_bounds);
             }
             let listed = listed_param(mir, context, class.name, name, ident)?;
             Ok(bounded_param(&listed, &bound))
@@ -302,6 +346,17 @@ pub(crate) enum NominalStorage {
 pub(crate) fn type_holds_function(mir: &Mir, ty: TypeId, nominal: NominalStorage) -> bool {
     let is_function = |found: &Type| matches!(found, Type::Function(_));
     type_holds_seen(mir, ty, nominal, &is_function, &mut HashSet::new())
+}
+
+/// Whether a value of type `ty` holds one of a type `is_wanted` accepts, by the
+/// walk of [`type_holds_function`].
+pub(crate) fn type_holds(
+    mir: &Mir,
+    ty: TypeId,
+    nominal: NominalStorage,
+    is_wanted: &dyn Fn(&Type) -> bool,
+) -> bool {
+    type_holds_seen(mir, ty, nominal, is_wanted, &mut HashSet::new())
 }
 
 /// Whether a value of type `ty` holds a value of the class `is_wanted` names,
@@ -450,6 +505,74 @@ pub(crate) fn effective_class_fields(mir: &Mir, class: &MirClass) -> Vec<MirFiel
         }
     }
     fields
+}
+
+/// Moves `name` among the `fields` of an error class to where JavaScript lists
+/// it: a property's place is that of its first definition.
+///
+/// The layout leads with the slot, because `Error.prototype` answers `name`
+/// before any class writes one. The instance owns the property only from the
+/// first class, base first, that declares it as a field (after the fields
+/// before it) or whose constructor assigns it (after all of that class's
+/// fields, which are defined before the body runs). One assigned from outside
+/// comes last.
+pub(crate) fn place_error_name(mir: &Mir, class: &MirClass, fields: &mut Vec<MirField>) {
+    let is_name = |field: &MirField| mir.symbols.get(field.name) == Some("name");
+    let mut chain = vec![class];
+    while let Some(base) = chain.last().and_then(|last| base_class(mir, last)) {
+        if chain.iter().any(|seen| seen.name == base.name) {
+            break;
+        }
+        chain.push(base);
+    }
+    let mut before: HashSet<Symbol> = HashSet::new();
+    for (level, owner) in chain.iter().rev().enumerate() {
+        let declared = owner.fields.iter().position(is_name);
+        // The topmost class holds the inherited slot in front of its fields;
+        // elsewhere, and further back, `name` is a field the source declares.
+        let inherited = level == 0 && declared == Some(0);
+        let end = declared
+            .filter(|_| !inherited)
+            .unwrap_or(owner.fields.len());
+        before.extend(owner.fields.iter().take(end).map(|field| field.name));
+        // The topmost constructor starts with the built-in base's own name.
+        if end < owner.fields.len() || constructor_name_writes(mir, owner) > usize::from(level == 0)
+        {
+            break;
+        }
+    }
+    let Some(from) = fields.iter().position(is_name) else {
+        return;
+    };
+    let name = fields.remove(from);
+    let to = fields
+        .iter()
+        .rposition(|field| before.contains(&field.name))
+        .map_or(0, |last| last.saturating_add(1));
+    fields.insert(to, name);
+}
+
+/// How many statements of `class`'s constructor assign the instance's `name`.
+fn constructor_name_writes(mir: &Mir, class: &MirClass) -> usize {
+    let Some(constructor) = class
+        .constructor
+        .and_then(|id| mir.functions.get(usize::try_from(id.0).ok()?))
+    else {
+        return 0;
+    };
+    constructor
+        .blocks
+        .iter()
+        .flat_map(|block| &block.statements)
+        .filter(|statement| {
+            matches!(statement, Statement::AssignPlace { place: Place::Field { base, field }, .. }
+                if mir.symbols.get(*field) == Some("name")
+                    && usize::try_from(base.0)
+                        .ok()
+                        .and_then(|local| constructor.locals.get(local))
+                        .is_some_and(|local| local.ty == constructor.return_ty))
+        })
+        .count()
 }
 
 /// A class's flattened layout -- its fields ([`effective_class_fields`]) and
@@ -681,7 +804,7 @@ pub(crate) fn inherited_type_substitution(
 /// the body is copied into `owner`'s `impl`. A copy a frontend files under
 /// `owner` itself (Python's `super()` aliases) still has a receiver of the
 /// class that wrote it.
-fn inherited_member_declaring_class(
+pub(crate) fn inherited_member_declaring_class(
     mir: &Mir,
     function: &MirFunction,
     owner: Symbol,
@@ -788,6 +911,28 @@ pub(crate) fn substituted_inherited_member(
         }
     }
     Some(copy)
+}
+
+/// The type the copy of the method `function` in `owner`'s `impl` returns
+/// ([`substituted_inherited_member`]).
+pub(crate) fn copied_return_type(mir: &Mir, function: &MirFunction, owner: Symbol) -> TypeId {
+    if inherited_copy_answers_its_class(mir, function, owner)
+        && let Some(owner_ty) = class_self_type(mir, owner)
+    {
+        return owner_ty;
+    }
+    copied_member_type(mir, function, owner, function.return_ty)
+}
+
+/// `ty`, written in the method `function`, in its copy in `owner`'s `impl`.
+pub(crate) fn copied_member_type(
+    mir: &Mir,
+    function: &MirFunction,
+    owner: Symbol,
+    ty: TypeId,
+) -> TypeId {
+    let substitution = inherited_member_substitution(mir, function, owner);
+    generic_bindings::substitute_existing_type(mir, ty, &substitution)
 }
 
 /// Whether the method of `function` that `class` inherits answers `class`
@@ -1299,6 +1444,17 @@ pub(crate) fn inherited_static_slots(mir: &Mir, class: &MirClass) -> Vec<Inherit
             })
         })
         .collect()
+}
+
+/// The type the accessor of the static `field` returns: what its storage holds,
+/// which for a Python class attribute given by a store alone is an optional,
+/// absent until then.
+pub(crate) fn static_accessor_ty(mir: &Mir, field: &smelt_mir::MirStaticField) -> TypeId {
+    field
+        .global
+        .filter(|_| field.inherited.is_none())
+        .and_then(|index| mir.globals.get(usize::try_from(index).ok()?))
+        .map_or(field.ty, |global| global.ty)
 }
 
 /// The read of an inherited static `field` of a class, from inside or outside

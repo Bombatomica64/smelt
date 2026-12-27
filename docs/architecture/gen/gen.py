@@ -250,7 +250,7 @@ LOOK = [
     ("Where does a frontend record an erasure?", [(FT + "lowering/erasure.rs", "ModuleBuilder::erase, erase_at"), ("crates/smelt-frontend-py/src/lowering/type_helpers.rs", "erase")], c(FT + "lowering/erasure")),
     ("Where do I add an operation shared by HIR and MIR?", [("crates/smelt-hir/src/op_table.rs", "for_each_op!")], c("crates/smelt-hir/src/op_table")),
     ("Where is a MIR optimization registered?", [(MR + "opt/mod.rs", "fixpoint_passes, try_optimize")], c(MR + "opt/mod")),
-    ("Where are free-function generics decided?", [(CG + "generic_lifting.rs", "function_emits_rust_generics")], c(CG + "generic_lifting")),
+    ("Where are free-function generics decided?", [(CG + "emitter/generic_decision.rs", "EmitContext::decide_generics"), (CG + "generic_lifting.rs", "signature_type_params")], c(CG + "generic_lifting")),
     ("Where does a throw become a Result?", [(MR + "lower/passes/throwing.rs", "propagate_throwing_functions"), (CG + "thrown.rs", "throw_expr")], c(MR + "lower/passes", CG + "thrown")),
     ("Where are the SmeltUnknown and typedness numbers computed?", [("crates/smelt-transpiler/src/unknown_report/classify.rs", "classify_occurrences"), (CG + "lib.rs", "measure_typedness"), ("crates/smelt-transpiler/src/typedness_report.rs", "TypednessReport::from_programs")], c("crates/smelt-transpiler/src/unknown_report")),
     ("Where are golden examples compared?", [("crates/smelt-transpiler/tests/hir_cli_cross_language_tests.rs", "end_to_end_examples_match_expected_outputs")], c("crates/smelt-transpiler/tests")),

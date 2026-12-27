@@ -4,6 +4,7 @@
 
 mod abort_signal;
 mod array_construction;
+mod array_likes;
 mod blob;
 mod buffer;
 mod builtin_static_values;

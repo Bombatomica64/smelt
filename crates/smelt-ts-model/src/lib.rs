@@ -155,6 +155,15 @@ impl Absences {
             undefined: self.undefined || other.undefined,
         }
     }
+
+    /// Those that are not in `other`.
+    #[must_use]
+    pub const fn without(self, other: Self) -> Self {
+        Self {
+            null: self.null && !other.null,
+            undefined: self.undefined && !other.undefined,
+        }
+    }
 }
 
 /// The declared property each bracket access of a file names, by the access's

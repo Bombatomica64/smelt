@@ -118,6 +118,10 @@ impl ModuleBuilder<'_> {
         op: PrimitiveCastOp,
         operand_ty: smelt_hir::TypeId,
     ) -> bool {
+        // Every value is truthy or falsy.
+        if op == PrimitiveCastOp::ToBool {
+            return true;
+        }
         // `String(x)` is defined for every value, and a union is converted by
         // its erased arm match whatever its arms are.
         if op == PrimitiveCastOp::ToString
@@ -152,17 +156,8 @@ impl ModuleBuilder<'_> {
             Some(
                 Type::Bool | Type::String | Type::Int | Type::BigInt | Type::Float | Type::Unknown,
             ) => true,
-            // `String(sym)` is `"Symbol(d)"` and `Boolean(sym)` is `true`.
-            // (`Number(sym)` throws, and is answered by the arm above.)
-            Some(Type::Symbol) => matches!(op, PrimitiveCastOp::ToString | PrimitiveCastOp::ToBool),
-            Some(Type::TypeParam { .. } | Type::Mapped(_) | Type::Class { .. }) => {
-                matches!(
-                    op,
-                    PrimitiveCastOp::ToBool
-                        | PrimitiveCastOp::ToFloat
-                        | PrimitiveCastOp::ToJsNumber
-                )
-            }
+            // `String(sym)` is `"Symbol(d)"`.
+            Some(Type::Symbol) => op == PrimitiveCastOp::ToString,
             Some(Type::Union(items)) => items.iter().copied().all(|item| {
                 matches!(self.ctx.krate.types.get(item), Some(Type::None(_)))
                     || self.primitive_cast_accepts_operand(op, item)

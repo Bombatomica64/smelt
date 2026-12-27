@@ -87,8 +87,17 @@ fn for_each_stated(blocks: &mut [BasicBlock], rewrite: RewriteStated<'_>) {
 }
 
 /// Rewrite every type argument stated in `function`'s body.
-pub fn map_type_arguments(function: &mut MirFunction, mut map: impl FnMut(TypeId) -> TypeId) {
-    for_each_stated(&mut function.blocks, &mut |type_args, _| {
+pub fn map_type_arguments(function: &mut MirFunction, map: impl FnMut(TypeId) -> TypeId) {
+    map_stated_types(&mut function.blocks, map);
+}
+
+/// Rewrite every type argument stated in `blocks`.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "shared with the lowering passes, and with no other crate"
+)]
+pub(crate) fn map_stated_types(blocks: &mut [BasicBlock], mut map: impl FnMut(TypeId) -> TypeId) {
+    for_each_stated(blocks, &mut |type_args, _| {
         type_args.map(&mut map);
     });
 }

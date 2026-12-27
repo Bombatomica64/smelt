@@ -1,0 +1,24 @@
+B.eq A
+False
+B.eq A
+False
+A.eq A
+True
+A.eq A
+True
+B.eq A
+True
+B.eq A
+B.eq A
+B.eq A
+False False 0
+B.eq A
+B.eq A
+B.eq A
+False False False
+A.eq int
+B.eq str
+A.eq int
+A.eq int
+B.eq str
+True False False True False

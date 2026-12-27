@@ -776,6 +776,66 @@ new Base().read(loose)
     Ok(())
 }
 
+/// A union an absent value is asserted into, outside a parameter, has an arm for
+/// it wherever the program writes it. One given a value of unknown origin, one
+/// whose parameter alone is given it, and one read after a test do not.
+#[test]
+fn an_asserted_absence_is_an_arm_of_its_union() -> Result<(), String> {
+    let source = r"
+interface Part { name: string }
+type Held = string | Part
+type Loose = number | Part
+type Given = boolean | Part
+type Tested = bigint | Part
+type Outside = string | number | Date
+declare const loose: any
+declare let slot: { held: Held, loose: Loose, tested: Tested }
+slot.held = null as any
+slot.loose = loose
+function given(p: Given): void {}
+given(null as any)
+function tested(p: Tested | string): void { if (typeof p !== 'string') slot.tested = p }
+tested(null as any)
+function outside(p: Outside): Date { return new Date(p) }
+outside(null as any)
+const nothing: any = undefined
+const list: Held[] = []
+list.push(nothing)
+";
+    let facts = facts(source)?;
+    let of = |written: &str| -> Result<Absences, String> {
+        let (start, end) = span_of(source, written, 0)?;
+        let id = facts
+            .type_node_id_at(FILE, start, end)
+            .ok_or_else(|| format!("no type-node fact for `{written}`"))?;
+        let absences = facts.types.unchecked_absences(id);
+        let Some(TsTypeKind::Union { members, .. }) = facts.types.get(id).map(|ty| &ty.kind) else {
+            return Err(format!("`{written}` is no union"));
+        };
+        let has = |kind: &TsTypeKind| {
+            members
+                .iter()
+                .any(|member| facts.types.get(*member).is_some_and(|ty| ty.kind == *kind))
+        };
+        assert_eq!(
+            absences,
+            Absences::new(has(&TsTypeKind::Null), has(&TsTypeKind::Undefined)),
+            "`{written}` has an arm for each absent value it can be"
+        );
+        Ok(absences)
+    };
+    assert_eq!(of("string | Part")?, Absences::new(true, true));
+    for untouched in [
+        "number | Part",
+        "boolean | Part",
+        "bigint | Part",
+        "string | number | Date",
+    ] {
+        assert_eq!(of(untouched)?, Absences::default(), "{untouched}");
+    }
+    Ok(())
+}
+
 #[test]
 fn type_nodes_are_evaluated_and_keep_their_alias() -> Result<(), String> {
     let source = r"

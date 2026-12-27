@@ -1,0 +1,8 @@
+True False False True True
+True
+True
+True
+direct 'Job' object has no attribute 'size'
+in 'Job' object has no attribute 'size'
+list 'Job' object has no attribute 'size'
+False True

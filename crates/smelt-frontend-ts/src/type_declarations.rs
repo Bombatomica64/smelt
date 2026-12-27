@@ -384,7 +384,7 @@ mod tests {
     fn classes_answer_first_and_latest_and_count_as_type_names() {
         let index = TypeDeclarationIndex::default();
         let class = |name: u32, start: u32| {
-            Item::Class(smelt_hir::Class {
+            Item::Class(Box::new(smelt_hir::Class {
                 name: Symbol(name),
                 span: Span::new(FileId(0), start, start + 1),
                 kind: smelt_hir::ClassKind::Plain,
@@ -403,7 +403,7 @@ mod tests {
                 statics_of: None,
                 own_methods: Vec::new(),
                 descriptors: Vec::new(),
-            })
+            }))
         };
         let items = vec![class(1, 10), interface(2, 15), class(1, 20)];
         let start =

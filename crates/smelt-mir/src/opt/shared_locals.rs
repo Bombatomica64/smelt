@@ -130,7 +130,7 @@ fn written_by_created_closures(
 }
 
 /// Every closure the statements of `blocks` construct.
-fn created_closures(blocks: &[BasicBlock]) -> impl Iterator<Item = ClosureId> + '_ {
+pub(crate) fn created_closures(blocks: &[BasicBlock]) -> impl Iterator<Item = ClosureId> + '_ {
     blocks
         .iter()
         .flat_map(|block| &block.statements)

@@ -451,6 +451,9 @@ fn smelt_js_hash_one<H: ::std::hash::Hash>(value: &H) -> u64 { let mut hasher = 
 
 // @smelt:item smelt_js_member_hash_key
 // @smelt:if unknown
+/// The hash of the object `id` as a `Set` member.
+fn smelt_object_member_hash_key(id: usize) -> u64 { let mut hasher = SmeltFieldHasher::default(); 7_u8.hash(&mut hasher); id.hash(&mut hasher); ::std::hash::Hasher::finish(&hasher) }
+
 fn smelt_js_member_hash_key(value: &SmeltUnknown) -> Option<u64> {
     let mut hasher = SmeltFieldHasher::default();
     match value {
@@ -466,7 +469,7 @@ fn smelt_js_member_hash_key(value: &SmeltUnknown) -> Option<u64> {
         SmeltUnknown::String(value) => { 4_u8.hash(&mut hasher); value.hash(&mut hasher); },
         SmeltUnknown::Symbol(value) => { 5_u8.hash(&mut hasher); value.hash(&mut hasher); },
         SmeltUnknown::Array(value) => { 6_u8.hash(&mut hasher); value.id().hash(&mut hasher); },
-        SmeltUnknown::Object(value) => { 7_u8.hash(&mut hasher); value.id.hash(&mut hasher); },
+        SmeltUnknown::Object(value) => return Some(smelt_object_member_hash_key(value.id)),
         SmeltUnknown::Promise(value) => { 8_u8.hash(&mut hasher); value.id.hash(&mut hasher); },
         //~ A Python value may equal a value of another tag (`1` a `Number`), so
         //~ no hash of its own tells it apart.

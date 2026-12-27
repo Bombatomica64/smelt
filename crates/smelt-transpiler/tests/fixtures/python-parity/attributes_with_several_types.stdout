@@ -1,0 +1,10 @@
+None
+4 4
+0 None
+0.5
+reset 1 z
+RESET
+Holder(size=2)
+shape {'a': 2} Holder(size=2)
+square True
+why x

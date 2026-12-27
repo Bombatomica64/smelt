@@ -913,6 +913,22 @@ impl ModuleBuilder<'_> {
         }));
     }
 
+    /// The list of the `items` written between two spreads, if there are any.
+    fn written_items(
+        items: &mut Vec<smelt_hir::ExprId>,
+        list_ty: smelt_hir::TypeId,
+        span: Span,
+        body: &mut Body,
+    ) -> Option<smelt_hir::ExprId> {
+        (!items.is_empty()).then(|| {
+            body.push_expr(Expr {
+                kind: ExprKind::ListLit(std::mem::take(items)),
+                ty: list_ty,
+                span,
+            })
+        })
+    }
+
     /// Pack JavaScript spread call arguments into one variadic list argument.
     pub(in crate::lowering) fn packed_spread_call_arguments(
         &mut self,
@@ -933,63 +949,37 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
         let list_ty = self.ctx.krate.types.intern(Type::List(item_ty));
-        let mut current_items = Vec::new();
-        let mut packed = None;
-        for arg in arguments {
-            match arg {
-                Argument::SpreadElement(spread) => {
-                    if !current_items.is_empty() {
-                        let left = body.push_expr(Expr {
-                            kind: ExprKind::ListLit(std::mem::take(&mut current_items)),
-                            ty: list_ty,
-                            span,
-                        });
-                        packed = Some(packed.map_or(left, |existing| {
-                            body.push_expr(Expr {
-                                kind: ExprKind::ListConcat {
-                                    left: existing,
-                                    right: left,
-                                },
-                                ty: list_ty,
-                                span,
-                            })
-                        }));
-                    }
-                    let spread_expr = self.spread_argument_value(spread, body)?;
-                    packed = Some(packed.map_or(spread_expr, |existing| {
-                        body.push_expr(Expr {
-                            kind: ExprKind::ListConcat {
-                                left: existing,
-                                right: spread_expr,
-                            },
-                            ty: list_ty,
-                            span,
-                        })
-                    }));
-                }
-                other => current_items.push(self.argument(other, body)?),
-            }
+        let mut items = Vec::new();
+        let mut pieces = Vec::new();
+        for argument in arguments {
+            let Argument::SpreadElement(spread) = argument else {
+                items.push(self.argument(argument, body)?);
+                continue;
+            };
+            pieces.extend(Self::written_items(&mut items, list_ty, span, body));
+            pieces.push(self.spread_argument_value(spread, body)?);
         }
-        if !current_items.is_empty() {
-            let right = body.push_expr(Expr {
-                kind: ExprKind::ListLit(current_items),
-                ty: list_ty,
-                span,
-            });
-            packed = Some(packed.map_or(right, |existing| {
+        pieces.extend(Self::written_items(&mut items, list_ty, span, body));
+        // A list on its own is passed as it is; joined to others, it holds what
+        // the whole list holds (`f(...numbers, "x")` through an `any`).
+        if let [only] = pieces.as_slice() {
+            return Ok(*only);
+        }
+        pieces
+            .into_iter()
+            .map(|piece| self.rest_spread_value_at_span(piece, list_ty, span, body))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .reduce(|left, right| {
                 body.push_expr(Expr {
-                    kind: ExprKind::ListConcat {
-                        left: existing,
-                        right,
-                    },
+                    kind: ExprKind::ListConcat { left, right },
                     ty: list_ty,
                     span,
                 })
-            }));
-        }
-        packed.ok_or_else(|| {
-            SmeltError::unsupported(span, "spread call requires at least one argument")
-        })
+            })
+            .ok_or_else(|| {
+                SmeltError::unsupported(span, "spread call requires at least one argument")
+            })
     }
 
     /// Return whether a call uses JavaScript spread arguments.

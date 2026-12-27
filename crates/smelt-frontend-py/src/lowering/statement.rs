@@ -28,12 +28,16 @@ impl ModuleBuilder<'_> {
         };
         if stores_before_its_end {
             self.forget_stored(std::slice::from_ref(stmt));
+            self.doubt_after_calls(std::slice::from_ref(stmt));
         }
         let lowered = self.statement_shape_in_block(stmt, body, block);
-        // `if_statement` does this itself, before it adds what its test proves
-        // about the statements after it.
-        if !matches!(stmt, Stmt::If(_)) {
+        // An `if`, a `while` and a `try` do this themselves, before they add what their
+        // test proves about the statements after them.
+        if !matches!(stmt, Stmt::If(_) | Stmt::While(_) | Stmt::Try(_)) {
             self.forget_stored(std::slice::from_ref(stmt));
+        }
+        if lowered.is_ok() {
+            self.stored_fact(stmt, body, block);
         }
         lowered.map_err(|error| error.at_if_unplaced(self.span(stmt.range())))
     }
@@ -116,6 +120,9 @@ impl ModuleBuilder<'_> {
                     );
                     return Ok(());
                 }
+                if self.item_method_store(target_expr, &s.value, body, block)? {
+                    return Ok(());
+                }
                 if let Expr::Subscript(sub) = target_expr
                     && matches!(sub.slice.as_ref(), Expr::Slice(_))
                 {
@@ -124,14 +131,16 @@ impl ModuleBuilder<'_> {
                 if let Some(result) = self.class_variable_assign(target_expr, &s.value, body, block) {
                     return result;
                 }
+                if let Some(result) = self.union_attribute_store(stmt, target_expr, body, block) {
+                    return result;
+                }
                 if self.py_collection_subscript_assign(target_expr, &s.value, body, block)? {
                     return Ok(());
                 }
-                let element = self.expression(target_expr, body)?;
+                let element = self.store_place(target_expr, body)?;
                 let target = self.subscript_store_target(element, body)?;
                 let slot = self.place_value_type(element, body);
-                let hint = self.holds_python_value(slot).then_some(slot);
-                let written = self.expression_with_hint(&s.value, body, hint)?;
+                let written = self.expression_with_hint(&s.value, body, Some(slot))?;
                 let given = self.at_dynamic_slot(written, slot, body)?;
                 let value = self.stored_in(given, target, body);
                 body.push_stmt_to_block(block, HirStmt::Assign { target, value });
@@ -142,6 +151,7 @@ impl ModuleBuilder<'_> {
             Stmt::AugAssign(aug) => self
                 .module_variable_aug_assign(aug, body, block)
                 .or_else(|| self.class_variable_aug_assign(aug, body, block))
+                .or_else(|| self.union_attribute_store(stmt, &aug.target, body, block))
                 .unwrap_or_else(|| self.aug_assign(aug, body, block)),
 
             Stmt::Global(global) => self.global_statement(global),
@@ -168,6 +178,9 @@ impl ModuleBuilder<'_> {
                     .as_deref()
                     .map(|v| self.expression_with_hint(v, body, self.scope.returned))
                     .transpose()?;
+                if let (Some(given), Some(declared)) = (value, self.scope.returned) {
+                    self.require_returned(Self::expr_ty(body, given), declared, self.span(ret.range))?;
+                }
                 body.push_stmt_to_block(block, HirStmt::Return(value));
                 Ok(())
             }
@@ -182,10 +195,10 @@ impl ModuleBuilder<'_> {
                 let lowered = (|| {
                     let cond = self.python_condition(&while_stmt.test, body)?;
                     let facts = self.narrowing_facts(&while_stmt.test, body);
-                    self.with_narrowings(&facts.then_facts, |this| this.block_from_stmts(&while_stmt.body, body)).map(|loop_block| (cond, loop_block))
+                    self.with_narrowings(&facts.then_facts, |this| this.block_from_stmts(&while_stmt.body, body)).map(|loop_block| (cond, loop_block, facts.else_facts))
                 })();
-                self.loop_break_flags.pop();
-                let (cond, loop_block) = lowered?;
+                let left = self.enclosing_loops.pop().unwrap_or_default();
+                let (cond, loop_block, ended) = lowered?;
                 body.push_stmt_to_block(
                     block,
                     HirStmt::While {
@@ -193,7 +206,9 @@ impl ModuleBuilder<'_> {
                         body: loop_block,
                     },
                 );
-                self.loop_else(flag, &while_stmt.orelse, span, body, block)
+                self.loop_else(flag, &while_stmt.orelse, span, body, block)?;
+                self.after_while(while_stmt, &ended, left.facts);
+                Ok(())
             }
 
             // `for target in iter: …`
@@ -240,7 +255,10 @@ impl ModuleBuilder<'_> {
             Stmt::Break(break_stmt) => {
                 // A `break` out of a loop with an `else` records that the
                 // `else` must not run.
-                if let Some(Some(flag)) = self.loop_break_flags.last().copied() {
+                if let Some(left) = self.enclosing_loops.last_mut() {
+                    left.facts = Self::join_branches(left.facts.take(), Some(self.scope.narrowed.clone()));
+                }
+                if let Some(flag) = self.enclosing_loops.last().and_then(|left| left.broke) {
                     let span = self.span(break_stmt.range);
                     let bool_ty = self.intern_type(Type::Bool);
                     let target = body.push_expr(HirExpr { kind: ExprKind::Local(flag), ty: bool_ty, span });
@@ -271,7 +289,7 @@ impl ModuleBuilder<'_> {
 
             // Nested functions become local closure values when their
             // signature and body can be represented by the closure IR.
-            Stmt::FunctionDef(f) => self.nested_function_closure(f, body, block),
+            Stmt::FunctionDef(f) => self.nested_function(f, body, block),
             Stmt::ClassDef(c) => Err(SmeltError::unsupported(
                 self.span(c.range),
                 "nested class definitions are not yet supported",
@@ -283,8 +301,10 @@ impl ModuleBuilder<'_> {
             // `try: … except …: … else: … finally: …`
             Stmt::Try(try_stmt) => self.try_statement(try_stmt, body, block),
 
+            // The names are captured from the enclosing function already.
+            Stmt::Nonlocal(_) => Ok(()),
+
             Stmt::TypeAlias(_)
-            | Stmt::Nonlocal(_)
             | Stmt::IpyEscapeCommand(_) => Err(SmeltError::unsupported(
                 self.span(stmt.range()),
                 format!("unsupported statement: {}", stmt_kind_name(stmt)),
@@ -386,7 +406,7 @@ impl ModuleBuilder<'_> {
                     "only `del dict[key]` deletion is supported",
                 ));
             };
-            if self.py_collection_delete(sub, body, block)? {
+            if self.item_method_delete(sub, body, block)? || self.py_collection_delete(sub, body, block)? {
                 continue;
             }
             if let Expr::Slice(slice) = sub.slice.as_ref() {
@@ -433,7 +453,7 @@ impl ModuleBuilder<'_> {
                 body.push_stmt_to_block(block, HirStmt::Expr(delete));
                 continue;
             }
-            let Some(&Type::Dict(key_ty, _)) = self.ctx.krate.types.get(dict_ty) else {
+            let Some(&Type::Dict(key_ty, value_ty)) = self.ctx.krate.types.get(dict_ty) else {
                 return Err(SmeltError::unsupported(
                     self.span(sub.range),
                     "`del receiver[key]` requires a dict or list receiver",
@@ -446,10 +466,10 @@ impl ModuleBuilder<'_> {
                     "`del dict[key]` key must match the dict key type",
                 ));
             }
-            let bool_ty = self.intern_type(Type::Bool);
+            // A missing key raises, as in `d.pop(key)`.
             let remove = body.push_expr(HirExpr {
-                kind: ExprKind::DictRemoveKey { dict, key },
-                ty: bool_ty,
+                kind: ExprKind::DictPop { dict, key, default: None },
+                ty: value_ty,
                 span: self.span(sub.range),
             });
             body.push_stmt_to_block(block, HirStmt::Expr(remove));
@@ -473,7 +493,7 @@ impl ModuleBuilder<'_> {
     ) -> Result<(), SmeltError> {
         if matches!(ann.target.as_ref(), Expr::Attribute(_)) {
             let ty = self.annotation_to_hir(&ann.annotation)?;
-            let target = self.expression(&ann.target, body)?;
+            let target = self.store_place(&ann.target, body)?;
             let Some(written) = ann.value.as_deref() else {
                 return Err(SmeltError::unsupported(
                     self.span(ann.range()),
@@ -510,11 +530,15 @@ impl ModuleBuilder<'_> {
         let value = ann
             .value
             .as_deref()
-            .map(|v| self.expression_with_hint(v, body, Some(ty)))
+            .map(|v| self.open_variable_value((&ann.annotation, ty), v, body))
             .transpose()?;
 
         let name_str = target_name.id.as_str();
         let name_sym = self.intern_name(name_str);
+        let ty = match value.map(|given| Self::expr_ty(body, given)) {
+            Some(given) if self.scope.single_binding.contains(name_str) => self.open_variable_type(&ann.annotation, ty, given),
+            _ => ty,
+        };
         let local = body.push_local(LocalDecl {
             name: Some(name_sym),
             ty,
@@ -553,6 +577,7 @@ impl ModuleBuilder<'_> {
         let mut defaults = self.lambda_defaults(lambda, body)?;
         defaults.resize(function.params.len(), None);
         let callback = LocalCallback {
+            names: lambda.parameters.iter().flat_map(|parameters| parameters.iter()).map(|param| param.name().to_string()).collect(),
             defaults,
             vararg: Self::lambda_vararg_metadata(lambda, &function.params, &self.ctx.krate.types),
             kwarg: Self::lambda_kwarg_metadata(lambda, &function.params, &self.ctx.krate.types),
@@ -644,15 +669,15 @@ impl ModuleBuilder<'_> {
             ));
         };
         let class_name = self.ctx.krate.symbols.get(class_sym).unwrap_or_default().to_owned();
+        if self.super_init_reaches_base_exception(&class_name) {
+            self.exception_root_super_init(call, (self_local, class_ty), body, block)?;
+            return Ok(true);
+        }
         // Where `__init__` is a method, `super().__init__(..)` is an ordinary
         // `super()` call on `self`.
         if self.has_method_init(&class_name) {
             let call_expr = self.super_method_call_expression(call, "__init__", body)?;
             body.push_stmt_to_block(block, HirStmt::Expr(call_expr));
-            return Ok(true);
-        }
-        if self.super_init_reaches_base_exception(&class_name) {
-            self.exception_root_super_init(call, (self_local, class_ty), body, block)?;
             return Ok(true);
         }
         let Some(base_sym) = self.class_base_symbol(class_sym) else {
@@ -669,7 +694,7 @@ impl ModuleBuilder<'_> {
         };
 
         let base_init = self.constructor_of(base_sym);
-        let mut args = self.member_call_args(call, MemberCallee { item: base_init, label: "super().__init__()", is_bound: true }, body)?;
+        let mut args = self.member_call_args(call, MemberCallee { item: base_init, label: "super().__init__()", is_bound: true, receiver: Some(class_ty) }, body)?;
         // A program exception base that keeps its constructor arguments takes
         // them as its hidden first parameter: `BaseException.__new__` already
         // ran for this instance, so they are the instance's current `args`
@@ -692,10 +717,8 @@ impl ModuleBuilder<'_> {
 
         self.pass_class_values(class_sym, base_sym, &mut args, span, body)?;
 
-        let base_ty = self.intern_type(Type::Class {
-            name: base_sym,
-            args: vec![],
-        });
+        let own_base = self.own_class_type(base_sym);
+        let base_ty = self.member_type(class_ty, base_sym, own_base);
         let constructed = body.push_expr(HirExpr {
             kind: ExprKind::New {
                 class: base_sym,
@@ -721,7 +744,7 @@ impl ModuleBuilder<'_> {
         );
 
         let kept = self.fields_kept_from_base(class_sym, base_sym);
-        for field in self.inherited_base_fields(&base_name).into_iter().filter(|field| !kept.contains(&field.name)) {
+        for field in self.inherited_base_fields(class_ty, &base_name).into_iter().filter(|field| !kept.contains(&field.name)) {
             let receiver = body.push_expr(HirExpr {
                 kind: ExprKind::Local(self_local),
                 ty: class_ty,
@@ -796,8 +819,8 @@ impl ModuleBuilder<'_> {
     /// Ordering matches the flattened struct layout (`effective_class_fields`):
     /// base-most fields first. A name redeclared further down the chain keeps
     /// the nearest declaration, mirroring how the layout replaces the inherited
-    /// slot.
-    fn inherited_base_fields(&self, base_name: &str) -> Vec<Field> {
+    /// slot. Each has the type an instance of `class_ty` has there.
+    fn inherited_base_fields(&mut self, class_ty: TypeId, base_name: &str) -> Vec<Field> {
         let base_sym = self.ctx.krate.items.iter().find_map(|item| match item {
             Item::Class(class) if self.ctx.krate.symbols.get(class.name) == Some(base_name) => {
                 Some(class.name)
@@ -806,11 +829,14 @@ impl ModuleBuilder<'_> {
         });
         // The base's MRO, nearest first (its base chain under single
         // inheritance).
-        let chain: Vec<Vec<Field>> = base_sym
-            .map_or_default(|base| self.class_mro(base))
-            .into_iter()
-            .filter_map(|class| self.class_item_named(class).map(|found| found.fields.clone()))
-            .collect();
+        let mut chain: Vec<Vec<Field>> = Vec::new();
+        for class in base_sym.map_or_default(|base| self.class_mro(base)) {
+            let mut level = self.class_item_named(class).map_or_default(|found| found.fields.clone());
+            for field in &mut level {
+                field.ty = self.member_type(class_ty, class, field.ty);
+            }
+            chain.push(level);
+        }
         // `chain` runs derived-to-base; the layout is base-first.
         let mut fields: Vec<Field> = Vec::new();
         for level in chain.into_iter().rev() {
@@ -825,145 +851,6 @@ impl ModuleBuilder<'_> {
             }
         }
         fields
-    }
-
-    /// Lower a nested Python function definition as a local closure value.
-    ///
-    /// # Return type
-    ///
-    /// The closure's return type is *not* required to be annotated: the body is a
-    /// single `return <expr>` and that expression's lowered type is the closure's
-    /// return (idiomatic Python omits annotations). A declared `-> T` still wins
-    /// when present and is checked against the lowered body, so an explicit source
-    /// contract is never silently widened.
-    ///
-    /// # Parameter types
-    ///
-    /// Parameter types must be known *before* the body is lowered, so they come
-    /// from the annotation when present and otherwise from `ty`'s resolved type
-    /// for that parameter node. A parameter `ty` cannot resolve stays an explicit
-    /// error rather than being routed through an erased ABI.
-    fn nested_function_closure(
-        &mut self,
-        func: &StmtFunctionDef,
-        body: &mut Body,
-        block: smelt_hir::BlockId,
-    ) -> Result<(), SmeltError> {
-        if func.is_async {
-            return Err(SmeltError::unsupported(
-                self.span(func.range),
-                "async nested closures need async closure-body lowering",
-            ));
-        }
-        let declared_return_ty = func
-            .returns
-            .as_deref()
-            .map(|annotation| self.annotation_to_hir(annotation))
-            .transpose()?;
-        let mut params = Vec::new();
-        let mut names = Vec::new();
-        let mut defaults = Vec::new();
-        for param_with_default in func.parameters.iter_non_variadic_params() {
-            let param = &param_with_default.parameter;
-            let param_ty = match param.annotation.as_deref() {
-                Some(annotation) => self.annotation_to_hir(annotation)?,
-                // No annotation: consult `ty` before erroring.
-                None => self.resolved_param_ty(param).ok_or_else(|| {
-                    SmeltError::type_constraint(
-                        self.span(param.range),
-                        "nested closure parameters must have explicit type annotations",
-                    )
-                })?,
-            };
-            params.push(param_ty);
-            names.push(Some(param.name.as_str()));
-            defaults.push(
-                param_with_default
-                    .default
-                    .as_ref()
-                    .map(|default| self.expression(default, body))
-                    .transpose()?,
-            );
-        }
-        let vararg = if let Some(vararg) = &func.parameters.vararg {
-            let item_ty = vararg
-                .annotation
-                .as_deref()
-                .ok_or_else(|| {
-                    SmeltError::type_constraint(
-                        self.span(vararg.range),
-                        "*args nested closure parameters must have explicit type annotations",
-                    )
-                })
-                .and_then(|annotation| self.annotation_to_hir(annotation))?;
-            let list_ty = self.intern_type(Type::List(item_ty));
-            let index = params.len();
-            params.push(list_ty);
-            names.push(Some(vararg.name.as_str()));
-            defaults.push(None);
-            Some(VarArgParam { index, item_ty })
-        } else {
-            None
-        };
-        let kwarg = if let Some(kwarg) = &func.parameters.kwarg {
-            let value_ty = kwarg
-                .annotation
-                .as_deref()
-                .ok_or_else(|| {
-                    SmeltError::unsupported(
-                        self.span(kwarg.range),
-                        "**kwargs nested closure parameters must have explicit value type annotations",
-                    )
-                })
-                .and_then(|annotation| self.annotation_to_hir(annotation))?;
-            let string_ty = self.intern_type(Type::PyStr);
-            let dict_ty = self.intern_type(Type::Dict(string_ty, value_ty));
-            let index = params.len();
-            params.push(dict_ty);
-            names.push(Some(kwarg.name.as_str()));
-            defaults.push(None);
-            Some(KwArgParam { index, value_ty })
-        } else {
-            None
-        };
-        let [Stmt::Return(return_stmt)] = func.body.as_slice() else {
-            return Err(SmeltError::unsupported(
-                self.span(func.range),
-                "nested closure bodies need a single return expression",
-            ));
-        };
-        let return_expr = return_stmt.value.as_deref().ok_or_else(|| {
-            SmeltError::unsupported(
-                self.span(return_stmt.range),
-                "nested closure return statements must return a value",
-            )
-        })?;
-        let span = self.span(func.range);
-        let closure = self.python_closure(
-            &PythonClosure {
-                params: &params,
-                names,
-                packed_rest: None,
-                body: return_expr,
-                expected_return: declared_return_ty,
-                span,
-            },
-            body,
-        )?;
-        if declared_return_ty.is_some_and(|declared| declared != closure.return_ty) {
-            return Err(SmeltError::unsupported(
-                self.span(return_stmt.range),
-                "nested closure return type does not match its annotation",
-            ));
-        }
-        let ty = Self::expr_ty(body, closure.expr);
-        let callback = LocalCallback {
-            defaults,
-            vararg,
-            kwarg,
-        };
-        self.bind_callable_local(func.name.as_str(), closure.expr, ty, callback, (span, body, block));
-        Ok(())
     }
 
     /// Return call-packing metadata for lambda `*args` when Callable uses one list.
@@ -982,6 +869,7 @@ impl ModuleBuilder<'_> {
         };
         Some(VarArgParam {
             index: 0,
+            after: 0,
             item_ty: *item_ty,
         })
     }
@@ -1043,7 +931,7 @@ impl ModuleBuilder<'_> {
         );
         // The rest of the block runs only where the test held.
         let facts = self.narrowing_facts(&assert_stmt.test, body);
-        self.scope.narrowed.extend(facts.then_facts);
+        self.scope.narrowed.prove(&facts.then_facts);
         Ok(())
     }
 
@@ -1080,7 +968,7 @@ impl ModuleBuilder<'_> {
             ));
         };
         let manager = self.expression(&item.context_expr, body)?;
-        let enter = self.protocol_method_expr(
+        let entered = self.protocol_method_expr(
             ProtocolMethodCall {
                 receiver: manager,
                 method: "__enter__".to_owned(),
@@ -1088,6 +976,7 @@ impl ModuleBuilder<'_> {
             },
             body,
         )?;
+        let enter = self.at_own_class(entered, Self::expr_ty(body, manager), "__enter__", body);
         if let Some(vars) = &item.optional_vars {
             let enter_ty = Self::expr_ty(body, enter);
             let pat = self.binding_pattern_from_target(vars, body, Some(enter_ty))?;

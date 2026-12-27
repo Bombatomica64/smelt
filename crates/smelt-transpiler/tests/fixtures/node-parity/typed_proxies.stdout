@@ -1,0 +1,6 @@
+3 1 0
+2 radash undefined
+50 4 true false
+{ b: 4 } false
+set b; get a; get b; has b; has c; delete a; has a
+7 70

@@ -63,7 +63,7 @@ let _smelt_tmp_4: f64;
 let _smelt_tmp_5: f64;
 let _smelt_tmp_6: f64;
 let d: Option<f64> = b;
-let _smelt_tmp_3: bool = d.as_ref().is_some_and(|value| *value != 0.0 && !value.is_nan());
+let _smelt_tmp_3: bool = d.as_ref().is_some_and(|smelt_value| *smelt_value != 0.0 && !smelt_value.is_nan());
 if _smelt_tmp_3 {
 _smelt_tmp_4 = d.expect("optional value was absent after narrowing");
 _smelt_tmp_5 = _smelt_tmp_4 + 1.0;
@@ -207,7 +207,7 @@ export function itemCount(items: number[]): number {
     );
     // `size`'s value parameter is unconstrained, so only its guard is pinned.
     assert!(
-        rust_fn(&source, "size").contains("let _smelt_tmp_1: bool = !(obj.clone().is_some());"),
+        rust_fn(&source, "size").contains("let _smelt_tmp_1: bool = !(obj.is_some());"),
         "{source}"
     );
     assert_eq!(
@@ -217,7 +217,7 @@ let _smelt_tmp_2: f64;
 let _smelt_tmp_3: SmeltRecord<JsString, f64>;
 let _smelt_tmp_4: Vec<JsString>;
 let _smelt_tmp_5: f64;
-let _smelt_tmp_1: bool = !(obj.clone().is_some());
+let _smelt_tmp_1: bool = !(obj.is_some());
 if _smelt_tmp_1 {
 _smelt_tmp_2 = -1.0;
 return _smelt_tmp_2;

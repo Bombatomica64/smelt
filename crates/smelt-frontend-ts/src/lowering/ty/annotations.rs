@@ -172,7 +172,8 @@ impl ModuleBuilder<'_> {
                 }
                 // Each member's type says which absent values it admits
                 // (`Type::None`'s and `Type::Optional`'s `Absence`).
-                Ok(self.union_of_member_types(&members))
+                let lowered = self.union_of_member_types(&members);
+                Ok(self.with_unchecked_absences(lowered, union.span))
             }
             TSType::TSIntersectionType(intersection) => {
                 // An intersection of a call signature with object members is a

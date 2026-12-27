@@ -29,6 +29,8 @@
 //!   `crate::record_identity`), or
 //! - its instances key a `Map`/`WeakMap` or are members of a `Set`/`WeakSet`,
 //!   which find them by identity (see [`identity_keyed_classes`]), or
+//! - it is an element of a list typed code writes and an erased value holds
+//!   (see `crate::rewritten_elements`), or
 //! - its integrity level is set, tested or guarded (`Object.freeze(o)`),
 //!   which the runtime keys by identity (see [`collect_integrity_triggers`]), or
 //! - its instances are installed as a callee's `this` in a program that writes
@@ -48,6 +50,8 @@
 //!   is a Python exception class (`MirClassProtocol::PyException`), or
 //! - it is a subclass a test asks a value of no static type, or of a type
 //!   parameter, about (see [`collect_dynamic_class_triggers`]), or
+//! - it is a Python class with no `__repr__` whose instances are printed (see
+//!   `crate::object_text`), or
 //! - its instances reach a slot of an ancestor that lacks one of its fields
 //!   (see `crate::class_upcasts`), or
 //! - it contains itself by value, directly or through other shapes (see
@@ -116,10 +120,14 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
         collect_self_capture_triggers(mir, function, &mut references);
     }
     collect_bound_receiver_triggers(mir, &mut references);
+    references.extend(crate::bound_traits::written_through_bounds(mir));
+    references.extend(crate::rewritten_elements::rewritten_records(mir));
     let mut compared = crate::record_identity::identity_compared_records(mir);
     compared.extend(identity_keyed_classes(mir));
+    compared.extend(crate::class_keys::keyed_classes(mir));
     collect_compared_instance_triggers(mir, &compared, &mut references);
     references.extend(compared);
+    references.extend(crate::class_equality::identity_equal_classes(mir));
     collect_integrity_triggers(mir, &mut references);
     collect_view_flow_triggers(mir, &mut references);
     // An instance that can lose a field is the one object every holder reads.
@@ -152,6 +160,8 @@ fn references_with(mir: &Mir, mut references: HashSet<Symbol>) -> HashSet<Symbol
     );
     collect_thrown_class_triggers(mir, &mut references);
     collect_dynamic_class_triggers(mir, &mut references);
+    // The text of an instance without a `__repr__` names its identity.
+    references.extend(crate::object_text::object_text_classes(mir));
     // A subclass instance in a slot of an ancestor whose struct cannot hold
     // it (`crate::class_upcasts`).
     references.extend(crate::class_upcasts::lossy_upcasts(mir));
@@ -309,7 +319,7 @@ fn collect_override_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
 
 /// Whether `class` or one of its ancestors declares an instance method named
 /// `method`.
-fn class_chain_declares_method(mir: &Mir, class: Symbol, method: Symbol) -> bool {
+pub(crate) fn class_chain_declares_method(mir: &Mir, class: Symbol, method: Symbol) -> bool {
     for name in mir.class_mro(class) {
         let Some(found) = mir.class_named(name) else {
             return false;
@@ -991,20 +1001,26 @@ fn collect_view_flow_triggers(mir: &Mir, references: &mut HashSet<Symbol>) {
     // nested object must be the one the caller's `target.a` is, or the keys
     // merged into it land on a snapshot. So the records held by a viewed
     // record's fields (at any depth of their element types) are viewed too.
+    // A record another trigger lifted is viewed as well, so what it holds is
+    // looked at whether or not this one adds it.
+    let mut seen = HashSet::new();
     while let Some(name) = viewed.pop() {
-        if !references.insert(name) {
+        references.insert(name);
+        if !seen.insert(name) {
             continue;
         }
-        let Some(interface) = mir
+        let interface = mir
             .interfaces
             .iter()
-            .find(|interface| interface.name == name)
-        else {
-            continue;
+            .find(|interface| interface.name == name);
+        let fields = match (interface, mir.class_named(name)) {
+            (Some(shape), _) => crate::classes::effective_interface_fields(mir, shape),
+            (None, Some(class)) => crate::classes::effective_class_fields(mir, class),
+            (None, None) => continue,
         };
-        for field in crate::classes::effective_interface_fields(mir, interface) {
+        for field in fields {
             for_each_held_record(mir, field.ty, 0, &mut |held| {
-                if liftable(held) && !references.contains(&held) {
+                if liftable(held) {
                     viewed.push(held);
                 }
             });
@@ -1388,6 +1404,17 @@ pub(crate) enum SlotOwner {
     /// The declaration's that holds the slot: a callee's parameter, a record's
     /// field. The use may have them at other types.
     Declaration,
+    /// The declaration's, at the types this instance has them: a field of a
+    /// value of this type, a parameter of its constructor or of a method on it.
+    Instance(smelt_hir::TypeId),
+}
+
+impl SlotOwner {
+    /// Whether the slot spells the type parameters of a declaration, not those
+    /// of the body.
+    pub(crate) const fn is_declaration(self) -> bool {
+        matches!(self, Self::Declaration | Self::Instance(_))
+    }
 }
 
 /// The type of what `place` holds: a local, a record's field or a container's
@@ -1528,6 +1555,7 @@ fn for_each_stored_operand(
     hand: &mut impl FnMut(&Operand, smelt_hir::TypeId, SlotOwner),
 ) {
     let result = dest.map(|ty| strip_optionals(mir, ty));
+    let built = result.map_or(SlotOwner::Declaration, SlotOwner::Instance);
     // What is put into the container `into`, one value of it at a time.
     let held = |into: &Operand| {
         container_type(mir, locals, into).and_then(|holder| held_type(mir, holder))
@@ -1540,7 +1568,7 @@ fn for_each_stored_operand(
                 .collect();
             for (field, operand) in fields {
                 if let Some(slot) = declared.get(field) {
-                    hand(operand, *slot, SlotOwner::Declaration);
+                    hand(operand, *slot, built);
                 }
             }
         }
@@ -1554,7 +1582,7 @@ fn for_each_stored_operand(
                         continue;
                     };
                     if let Some(slot) = declared.get(property.as_str()) {
-                        hand(operand, slot.ty, SlotOwner::Declaration);
+                        hand(operand, slot.ty, built);
                     }
                 }
             }
@@ -1653,6 +1681,25 @@ fn for_each_stored_operand(
     }
 }
 
+/// The type of the instance a call of `function` builds or is made on: a
+/// constructor's result, a method's receiver.
+fn called_instance(
+    mir: &Mir,
+    locals: &[smelt_mir::LocalDecl],
+    function: smelt_mir::FuncId,
+    args: &[Operand],
+    dest: LocalId,
+) -> Option<smelt_hir::TypeId> {
+    let origin = &mir.function(function)?.origin;
+    if matches!(origin, HirOrigin::ClassConstructor { .. }) {
+        declared_local_type(locals, dest)
+    } else if matches!(origin, HirOrigin::ClassMethod { .. }) {
+        stored_type(mir, locals, args.first()?.place()?)
+    } else {
+        None
+    }
+}
+
 /// Call `hand(operand, slot, owner)` for every operand one body hands to a slot,
 /// with the slot's declared type.
 ///
@@ -1703,11 +1750,11 @@ pub(crate) fn for_each_operand_flow(
                     place: Place::Field { base, field },
                     value: Rvalue::Use(operand),
                 } => {
-                    if let Some(Type::Class { name, .. }) =
-                        local_ty(locals, *base).and_then(|ty| mir.types.get(strip(ty)))
+                    if let Some(holder) = local_ty(locals, *base).map(strip)
+                        && let Some(Type::Class { name, .. }) = mir.types.get(holder)
                         && let Some(slot) = record_field_type(mir, *name, *field)
                     {
-                        hand(operand, slot, SlotOwner::Declaration);
+                        hand(operand, slot, SlotOwner::Instance(holder));
                     }
                 }
                 Statement::AssignPlace { .. }
@@ -1730,7 +1777,9 @@ pub(crate) fn for_each_operand_flow(
                     for_each_stored_operand(mir, locals, value, result, &mut hand);
                 }
             }
-            Some(smelt_mir::Terminator::Call { callee, args, .. }) => {
+            Some(smelt_mir::Terminator::Call {
+                callee, args, dest, ..
+            }) => {
                 let static_params = |function: &smelt_mir::FuncId| -> Vec<smelt_hir::TypeId> {
                     usize::try_from(function.0)
                         .ok()
@@ -1763,8 +1812,15 @@ pub(crate) fn for_each_operand_flow(
                     // container they write (see above).
                     smelt_mir::Callee::Builtin(_) | smelt_mir::Callee::Op(..) => (args, Vec::new()),
                 };
+                let instance = if let smelt_mir::Callee::Static(function, _) = callee {
+                    called_instance(mir, locals, *function, args, *dest)
+                } else {
+                    None
+                };
+                let owner =
+                    instance.map_or(SlotOwner::Declaration, |ty| SlotOwner::Instance(strip(ty)));
                 for (operand, slot) in handed.iter().zip(params) {
-                    hand(operand, slot, SlotOwner::Declaration);
+                    hand(operand, slot, owner);
                 }
             }
             Some(smelt_mir::Terminator::Return(operand)) => {
@@ -1773,6 +1829,78 @@ pub(crate) fn for_each_operand_flow(
             _ => {}
         }
     }
+}
+
+/// Call `flow(source, slot)` for every value a body hands to a slot, and every
+/// value it asserts to another type, where one of the two may be erased:
+/// `source` is `None` for a member or element of an erased value (`erased`).
+pub(crate) fn for_each_erased_flow(
+    mir: &Mir,
+    erased: &impl Fn(smelt_hir::TypeId) -> bool,
+    mut flow: impl FnMut(Option<smelt_hir::TypeId>, smelt_hir::TypeId),
+) {
+    for_each_value_flow_into_parts(mir, |source, slot| flow(Some(source), slot));
+    let functions = mir
+        .functions
+        .iter()
+        .map(|body| (&body.locals, &body.blocks, body.return_ty));
+    let closures = mir
+        .closures
+        .iter()
+        .map(|body| (&body.locals, &body.blocks, body.return_ty));
+    for (locals, blocks, return_ty) in functions.chain(closures) {
+        let member_of_erased = |operand: &Operand| {
+            matches!(
+                operand,
+                Operand::Copy(Place::Field { base, .. } | Place::Index { base, .. })
+                | Operand::Move(Place::Field { base, .. } | Place::Index { base, .. })
+                    if declared_local_type(locals, *base).is_some_and(erased)
+            )
+        };
+        for_each_operand_flow(
+            mir,
+            (locals, blocks),
+            return_ty,
+            true,
+            |operand, slot, _| {
+                if member_of_erased(operand) {
+                    flow(None, slot);
+                }
+            },
+        );
+        for statement in blocks.iter().flat_map(|block| &block.statements) {
+            if let Statement::Assign {
+                value: Rvalue::UnknownCast { target, .. },
+                ..
+            } = statement
+            {
+                flow(None, *target);
+            }
+        }
+    }
+}
+
+/// The flows [`for_each_value_flow_into_parts`] visits in one body, each with
+/// whose type parameters its slot spells.
+pub(crate) fn for_each_value_flow_in(
+    mir: &Mir,
+    (locals, blocks): (&[smelt_mir::LocalDecl], &[smelt_mir::BasicBlock]),
+    return_ty: smelt_hir::TypeId,
+    mut flow: impl FnMut(smelt_hir::TypeId, smelt_hir::TypeId, SlotOwner),
+) {
+    for_each_operand_flow(
+        mir,
+        (locals, blocks),
+        return_ty,
+        true,
+        |operand, slot, owner| {
+            if let Operand::Copy(place) | Operand::Move(place) = operand
+                && let Some(source) = stored_type(mir, locals, place)
+            {
+                flow(source, slot, owner);
+            }
+        },
+    );
 }
 
 /// The scan behind [`for_each_value_flow`] (`parts` off) and
@@ -1804,6 +1932,11 @@ fn scan_value_flows(
                 }
             },
         );
+        for value in blocks.iter().flat_map(smelt_mir::BasicBlock::values) {
+            for (held, bound) in crate::bound_traits::upcast_flows(mir, value) {
+                flow(held, bound);
+            }
+        }
     };
     for function in &mir.functions {
         scan(&function.locals, &function.blocks, function.return_ty);
@@ -1818,7 +1951,7 @@ fn scan_value_flows(
 /// two values whose type is or holds a reference object shape of `references`.
 ///
 /// A reference record's own `PartialEq` is identity, so such a comparison is
-/// emitted over the records' views (`binary_ops::structural_leaf_equality_expr`,
+/// emitted over the records' views (`operators::contents`,
 /// `smelt_live_deep_eq`). Views exist only in a program that carries the
 /// erased runtime, so the runtime demand scan asks this to carry it.
 ///

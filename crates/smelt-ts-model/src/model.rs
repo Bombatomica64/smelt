@@ -21,6 +21,10 @@
     reason = "plain data built by the checker bridge (another crate) and read by the frontend; classifiers must break on a new TypeScript type kind rather than fall into a wildcard"
 )]
 
+use std::collections::HashMap;
+
+use crate::Absences;
+
 /// Index of a type in a [`TsTypeTable`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub struct TsTypeId(u32);
@@ -335,6 +339,9 @@ enum Slot {
 pub struct TsTypeTable {
     /// Types indexed by [`TsTypeId`].
     types: Vec<Slot>,
+    /// The unions an unchecked absent value reaches
+    /// ([`Self::unchecked_absences`]).
+    unchecked: HashMap<TsTypeId, Absences>,
 }
 
 impl TsTypeTable {
@@ -412,6 +419,37 @@ impl TsTypeTable {
         {
             *shared = true;
         }
+    }
+
+    /// Records that the union `id` can hold `given` past what the program says,
+    /// and adds the arms `absent` for those of them it does not name.
+    ///
+    /// Builder API for the checker bridge (`smelt-ts-types`); consumers only read.
+    pub fn add_unchecked_arms(
+        &mut self,
+        id: TsTypeId,
+        given: Absences,
+        absent: impl IntoIterator<Item = TsTypeId>,
+    ) {
+        let slot = usize::try_from(id.0)
+            .ok()
+            .and_then(|index| self.types.get_mut(index));
+        if let Some(Slot::Filled(TsType {
+            kind: TsTypeKind::Union { members, .. },
+            ..
+        })) = slot
+        {
+            members.extend(absent);
+            self.unchecked.insert(id, given);
+        }
+    }
+
+    /// The absent values the union `id` can hold through `any`
+    /// (`{ v: null as any }` in a slot `{ v: string | number[] }`), whether
+    /// or not the program names them.
+    #[must_use]
+    pub fn unchecked_absences(&self, id: TsTypeId) -> Absences {
+        self.unchecked.get(&id).copied().unwrap_or_default()
     }
 
     /// Marks the properties of the object type `id` that `is_missing` names as

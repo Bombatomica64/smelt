@@ -117,11 +117,11 @@ impl FunctionEmitter<'_> {
                     .map(|item| self.default_value(*item))
                     .collect::<Result<Vec<_>, _>>()?;
                 let items_text = item_values.join(", ");
-                let tuple = if items.len() == 1 {
-                    RustExpr::atom(format!("({items_text},)"))
-                } else {
-                    RustExpr::atom(format!("({items_text})"))
-                };
+                let tuple = RustExpr::atom(match items.len() {
+                    0 => crate::stdlib::empty_tuple(self.mir).to_owned(),
+                    1 => format!("({items_text},)"),
+                    _ => format!("({items_text})"),
+                });
                 Ok(tuple.delegating_with(&item_values))
             }
             Type::TypeParam { name } if self.current_function_has_type_param(*name) => {
@@ -385,9 +385,12 @@ impl FunctionEmitter<'_> {
                     .map(|item| self.default_value_with_scoped_type_params(*item, substitution))
                     .collect::<Result<Vec<_>, _>>()?;
                 let items_text = item_values.join(", ");
-                let trailing = if items.len() == 1 { "," } else { "" };
-                Ok(RustExpr::atom(format!("({items_text}{trailing})"))
-                    .delegating_with(&item_values))
+                let tuple = RustExpr::atom(match items.len() {
+                    0 => crate::stdlib::empty_tuple(self.mir).to_owned(),
+                    1 => format!("({items_text},)"),
+                    _ => format!("({items_text})"),
+                });
+                Ok(tuple.delegating_with(&item_values))
             }
             Type::Union(own) if let Some(arms) = self.concrete_union_members(ty) => {
                 let (index, first) = default_arm(own, arms)?;

@@ -333,6 +333,16 @@ impl ReadOnlyArguments {
         })
     }
 
+    /// Whether `callee` may keep a handle on its argument at `index` past the
+    /// call anywhere but in its own result. A copy written back when the call
+    /// returns is then still not the list the callee goes on using.
+    #[must_use]
+    pub fn argument_is_published(&self, callee: FuncId, index: usize, arg_count: usize) -> bool {
+        self.summaries
+            .resolved(callee)
+            .is_none_or(|facts| facts.argument_is_published(index, arg_count))
+    }
+
     /// Whether `callee` never writes through its argument at `index` and
     /// keeps no handle on it except as its own result (`toArray(x)` returning
     /// `x`). A caller handing it a copy then holds that copy only through the

@@ -13,7 +13,7 @@ use crate::generic_bindings::CalleeTypeParamBindings;
 use crate::runtime_demand::{Need, RuntimeDemand};
 use crate::rust::RustExpr;
 use crate::thrown::ERROR_BOX;
-use crate::type_substitution::{Resolved, TypeSubstitution};
+use crate::type_substitution::TypeSubstitution;
 use crate::union_instances::UnionInstance;
 use crate::{EmitError, compact_index, id_index};
 use call_decision::StaticCall;
@@ -107,7 +107,6 @@ mod aggregate_literal;
 mod async_op;
 mod backend_erasure;
 mod bigint;
-mod binary_ops;
 mod binding_storage;
 mod body_analyses;
 mod borrowed_selector;
@@ -144,6 +143,7 @@ mod blob;
 mod console_format;
 mod console_inspect;
 mod construct;
+mod container_view;
 mod control_flow;
 mod control_flow_match;
 mod core;
@@ -154,10 +154,12 @@ mod dict_entry_update;
 mod early_argument;
 pub(crate) mod emit_role;
 mod erased_index;
+pub(crate) mod erasure_view;
 /// Emission of the operations that can throw.
 mod fallible_op;
 mod fetch_types;
 mod field_access;
+mod field_entry;
 mod fixed_int;
 mod flow_state;
 mod function_identity_eq;
@@ -173,8 +175,8 @@ mod crypto;
 pub(crate) mod deep_equality;
 mod form_data;
 mod generator;
+mod generic_decision;
 mod generic_scrutinee;
-mod generic_trial;
 mod generic_union_argument;
 mod host_interop;
 mod host_member_read;
@@ -202,8 +204,8 @@ mod mut_list_call;
 mod numeric;
 mod object_integrity;
 mod operand;
+mod operators;
 mod optional_access;
-mod optional_equality;
 mod place;
 mod place_type;
 pub(crate) mod plan;
@@ -217,6 +219,9 @@ mod py_int;
 mod py_memo;
 mod py_str;
 pub(crate) mod py_text_protocol;
+mod python_equality;
+pub(crate) mod python_operators;
+mod python_ordering;
 pub(crate) mod python_value;
 mod receiver_bound_slot;
 mod record_slot_abi;
@@ -224,6 +229,7 @@ mod redeclared_field;
 mod regexp_patterns;
 mod render_scope;
 mod rendered_value;
+mod representation;
 mod rest_list;
 mod rvalue;
 /// Debug-only emitter self-consistency checks; the module does not exist in a
@@ -243,9 +249,9 @@ mod text_codec;
 mod this_frame;
 mod throw;
 mod throwing_join;
-mod truthiness;
 mod tuple;
 mod type_facts;
+mod type_param_seams;
 mod typed_array;
 pub(crate) use type_facts::js_map_key_is_typed;
 mod code_unit_locals;
@@ -255,6 +261,8 @@ pub(crate) use vec_list_locals::by_function as vec_list_locals_by_function;
 mod types;
 pub(crate) mod union;
 mod union_projection;
+mod union_step;
+pub(crate) mod untyped_reads;
 /// Property writes through an erased view of a reference-class instance.
 pub(crate) mod view_write_through;
 mod virtual_slots;
@@ -270,7 +278,7 @@ pub(crate) use console_format::{
 pub(crate) use console_inspect::emit_console_inspect_support;
 pub(crate) use json_decode::emit_json_decoders;
 pub(crate) use list_link::emit_linked_function_impls;
-use list_link::is_container_of_functions;
+use list_link::{absent_erasure, is_container_of_functions};
 pub(crate) use literals::method_mutates_this;
 use literals::{assigned_locals, constant_expr};
 use rendered_value::RenderedValue;
@@ -318,15 +326,6 @@ impl FreeFunctionVisibility {
     }
 }
 
-/// A call returning its callee's own generic unions, while the result converts.
-#[derive(Debug, Clone)]
-pub(crate) struct UnionReturn {
-    /// The callee's declared return, which says where its unions are.
-    pub(crate) declared: TypeId,
-    /// What the call binds the callee's type parameters to.
-    pub(crate) bindings: CalleeTypeParamBindings,
-}
-
 /// Program-wide facts and memos shared by every function emitter of one crate.
 pub(crate) struct EmitContext {
     /// Everything a body render writes into the context (see
@@ -362,15 +361,8 @@ pub(crate) struct EmitContext {
     super_calls: std::cell::OnceCell<Vec<(Symbol, FuncId)>>,
     /// The answer of [`Self::initializes_again`].
     initializes_again: std::cell::OnceCell<bool>,
-    /// The generic call whose union-typed result is being converted to its
-    /// destination (`FunctionEmitter::call_result_at`): the callee's own
-    /// type-parameter arms resolve through its bindings.
-    pub(crate) union_return: RefCell<Option<UnionReturn>>,
-    /// The function type parameters that lift to Rust generics
-    /// (`crate::generic_lifting::liftable_type_params`), computed on first
-    /// use: a union arm of one of them is a generic enum's parameter
-    /// (`crate::union_storage::union_is_concrete`).
-    pub(crate) union_arm_params: RefCell<Option<HashSet<Symbol>>>,
+    /// The value type that stores the records of each ([`crate::record_storage`]).
+    record_storages: std::cell::OnceCell<HashMap<TypeId, TypeId>>,
     /// Whether the program builds through `new value.constructor()` anywhere
     /// (`Rvalue::ConstructLike`), which is what a class's erased `constructor`
     /// entry is for; computed on first ask.
@@ -389,27 +381,9 @@ pub(crate) struct EmitContext {
     this_channel: smelt_mir::this_channel::ThisChannelPlan,
     /// The module bodies `main` runs at start, in order (`crate::startup`).
     startup: Vec<crate::startup::StartupBody>,
-    /// Whether the render under trial touched the erased carrier; see
-    /// [`Self::note_carrier_use`].
-    carrier_touched: std::cell::Cell<bool>,
-    /// The emitter site that first touched the carrier since the last
-    /// [`Self::take_carrier_touched`], for the `SMELT_GENERIC_TRIAL_TRACE`
-    /// demotion-reason report (`FunctionEmitter::renders_real_generics`).
-    carrier_first_touch: std::cell::Cell<Option<&'static std::panic::Location<'static>>>,
-    /// Whether the render under trial emitted a demotion token, text that
-    /// exists only to make the trial erase the caller
-    /// (`FunctionEmitter::demoting_erased_argument_expr`); see
-    /// [`Self::request_trial_demotion`].
-    demotion_requested: std::cell::Cell<bool>,
-    /// Nesting of real dynamic boundaries, inside which a carrier use does not
-    /// count.
-    carrier_boundaries: std::cell::Cell<usize>,
-    /// Whether the render under trial erased a whole own `T` through its
-    /// `IntoSmeltUnknown` bound; see [`Self::bound_conversion`].
-    bound_conversion_used: std::cell::Cell<bool>,
     /// The generated traits of class- and interface-bounded type parameters
     /// (see [`crate::bound_traits`]).
-    bound_traits: crate::bound_traits::BoundTraitPlan,
+    pub(crate) bound_traits: crate::bound_traits::BoundTraitPlan,
     /// Runtime state every emitted native test resets before its body.
     test_runtime_resets: TestRuntimeResets,
     /// Every declared item's Rust name (see [`crate::names`]).
@@ -420,23 +394,13 @@ pub(crate) struct EmitContext {
     function_return_types: HashMap<function_item::SignatureKey, TypeId>,
     /// Function parameters that must use an owned callback handle.
     owned_callback_params: HashSet<(FuncId, LocalId)>,
-    /// MIR ids of free functions that emit real Rust generics.
-    ///
-    /// A generic free function only keeps real generics when its signature is
-    /// generic-safe AND its body keeps every type parameter opaque (the body
-    /// trial in [`FunctionEmitter::emit`]). This decision must be identical at
-    /// the definition and at every call site — otherwise a call would pass an
-    /// argument through concretely to a parameter that was actually emitted as
-    /// erased `SmeltUnknown`. The set is computed once by
-    /// [`EmitContext::populate_generic_functions`] and read through
-    /// [`EmitContext::is_generic_function`].
-    generic_functions: RefCell<HashSet<FuncId>>,
-    /// Why the trials behind that set demoted a function.
-    generic_demotions: RefCell<generic_trial::GenericDemotions>,
+    /// The type parameters that are Rust generics ([`generic_decision`]). A
+    /// definition and every call of it read the one answer.
+    generics: RefCell<generic_decision::GenericDecision>,
+    /// The answer before any seam is judged.
+    generic_candidates: generic_decision::GenericCandidates,
     /// Callback results used as Map keys, including through forwarding calls.
     map_key_bounds: HashSet<(FuncId, Symbol)>,
-    /// The functions whose generic status the running trial asked about.
-    generic_reads: RefCell<HashSet<FuncId>>,
     /// The analyses of the program's bodies, shared by every context that
     /// reads the same prepared program (see [`body_analyses`]).
     body_analyses: std::rc::Rc<body_analyses::BodyAnalyses>,
@@ -450,6 +414,8 @@ pub(crate) struct EmitContext {
     /// `Rc<RefCell<Inner>>`), computed once by [`crate::classify`]. Every class
     /// not in this set stays a by-value value class with its current emission.
     reference_classes: HashSet<Symbol>,
+    /// The Python classes written with `object`'s text (`crate::object_text`).
+    object_text_classes: HashSet<Symbol>,
     /// The reference records whose erased and map views read and write the
     /// record itself (see [`live_view`]), computed once from the set above.
     live_records: HashSet<Symbol>,
@@ -472,6 +438,9 @@ pub(crate) struct EmitContext {
     /// handles over shared storage, computed once by
     /// [`crate::class_polymorphism::polymorphic_classes`].
     polymorphic_classes: HashSet<Symbol>,
+    /// The Python classes whose instances are keys, or in one
+    /// ([`crate::class_keys::keyed_classes`]).
+    keyed_classes: HashSet<Symbol>,
     /// The widened generic classes ([`crate::class_widening`]).
     widened_classes: HashSet<Symbol>,
     /// Their types at known arguments whose handles may be views
@@ -515,6 +484,9 @@ pub(crate) struct EmitContext {
     /// Whether any body reads the dynamic `this` receiver channel (see
     /// [`receiver_bound_slot`]).
     program_reads_this: bool,
+    /// What reading a value back from its untyped form has to know of the
+    /// program (see [`untyped_reads`]).
+    untyped_reads: untyped_reads::UntypedReads,
     /// Whether the crate carries a JavaScript `bigint` (see
     /// `Need::BigInt`). The `SmeltUnknown::BigInt` tag only
     /// exists in such a crate, so an exhaustive match over the erased carrier
@@ -523,38 +495,6 @@ pub(crate) struct EmitContext {
     /// Why the conversion being rendered may move a Python value of no static
     /// type across the erased runtime (see [`python_value`]).
     python_crossing: std::cell::Cell<python_value::PythonCrossingState>,
-}
-
-/// The state of an [`EmitContext`]'s body-render outputs at one point, restored
-/// when the checkpoint is dropped.
-///
-/// A body render does not only produce text: it MINTS module-level items into
-/// the shared context as it goes — function-item value accessors (erased,
-/// erased-`SmeltErasedFunction` and typed), hoisted record conversion and
-/// adapter helpers — flags the `util.inspect` runtime as used, and records the
-/// backend's own erasure decisions. The generic body-cleanliness trial
-/// (`EmitContext::populate_generic_functions`) renders bodies whose text is
-/// thrown away; without a rollback everything those renders minted was still
-/// flushed into the crate (helpers no emitted code calls, ordinals shifted by
-/// discarded renders, erasure records for decisions the real emission never
-/// made). Holding a checkpoint across the trial makes a discarded render leave
-/// nothing behind.
-///
-/// The outputs are cloned rather than journaled: trials run before any real
-/// emission, when they are empty or hold only what earlier trials rolled
-/// back, so the clones are of (near-)empty values.
-pub(crate) struct ContextCheckpoint<'c> {
-    /// The context restored on drop.
-    context: &'c EmitContext,
-    /// What the context had minted at the checkpoint.
-    saved: render_state::MintedItems,
-}
-
-impl Drop for ContextCheckpoint<'_> {
-    /// Restore every body-render output of the context to the checkpoint.
-    fn drop(&mut self) {
-        self.context.minted.restore(std::mem::take(&mut self.saved));
-    }
 }
 
 impl EmitContext {
@@ -568,28 +508,21 @@ impl EmitContext {
         })
     }
 
+    /// The value type that stores a record of `value` entries, when it can share
+    /// them with a record of another type.
+    pub(crate) fn record_storage(&self, mir: &Mir, value: TypeId) -> Option<TypeId> {
+        self.record_storages
+            .get_or_init(|| crate::record_storage::storages(mir))
+            .get(&value)
+            .copied()
+    }
+
     /// Whether the arms of the union `ty` of `mir` give it an enum, with no
     /// generic record's field to store it for.
     pub(crate) fn has_own_enum(&self, mir: &Mir, ty: TypeId) -> bool {
-        crate::union_storage::union_is_concrete(mir, ty, &|name| self.is_union_arm_param(mir, name))
-    }
-
-    /// Whether a union may hold the type parameter `name` as a generic arm:
-    /// it is one `crate::generic_lifting::liftable_type_params` lifts.
-    fn is_union_arm_param(&self, mir: &Mir, name: Symbol) -> bool {
-        if self.union_arm_params.borrow().is_none() {
-            let lifted = mir
-                .functions
-                .iter()
-                .filter(|function| crate::generic_lifting::may_declare_own_generics(mir, function))
-                .flat_map(|function| self.liftable_type_params(mir, function))
-                .collect();
-            *self.union_arm_params.borrow_mut() = Some(lifted);
-        }
-        self.union_arm_params
-            .borrow()
-            .as_ref()
-            .is_some_and(|params| params.contains(&name))
+        crate::union_storage::union_is_concrete(mir, ty, &|name| {
+            self.is_generic_candidate(mir, name)
+        })
     }
 
     /// The generic union whose enum stores the union `ty` of `mir`, at the
@@ -611,7 +544,7 @@ impl EmitContext {
             .get_or_init(|| {
                 crate::union_instances::FieldUnions::of(
                     mir,
-                    &|name| self.is_union_arm_param(mir, name),
+                    &|name| self.is_generic_candidate(mir, name),
                     self.lifting_facts.missing(mir),
                 )
             })
@@ -715,14 +648,20 @@ impl EmitContext {
 
     /// Builds crate-level name and signature indexes for Rust emission.
     pub(crate) fn new(mir: &Mir) -> Result<Self, EmitError> {
-        Self::new_with(mir, crate::runtime_demand::GenericsCarrier::Always)
+        Self::new_with(
+            mir,
+            crate::runtime_demand::GenericsCarrier::Always,
+            RuntimeDemand::default(),
+        )
     }
 
     /// [`Self::new`], with the runtime demand's generics policy `generics`
-    /// (see `runtime_demand::GenericsCarrier`).
+    /// (see `runtime_demand::GenericsCarrier`), and what a plan already `known`
+    /// needs: what a value is held as follows from the whole demand.
     pub(crate) fn new_with(
         mir: &Mir,
         generics: crate::runtime_demand::GenericsCarrier,
+        known: RuntimeDemand,
     ) -> Result<Self, EmitError> {
         let none_ty = mir
             .types
@@ -774,7 +713,7 @@ impl EmitContext {
                 function_param_type_priorities.insert(signature_key, priority);
             }
         }
-        let demand = RuntimeDemand::of_with(mir, &reference_classes, generics);
+        let demand = RuntimeDemand::of_with(mir, &reference_classes, generics, known);
         let owned_callback_params = compute_owned_callback_params(mir, &demand, &widened_classes)?;
         let structural_views = crate::structural_views::StructuralViews::plan(mir);
         let strays = crate::stray_storage::StrayPlan::of(mir, &structural_views);
@@ -828,16 +767,14 @@ impl EmitContext {
             class_type_names: std::cell::OnceCell::new(),
             super_calls: std::cell::OnceCell::new(),
             initializes_again: std::cell::OnceCell::new(),
-            union_return: ::std::cell::RefCell::default(),
-            union_arm_params: ::std::cell::RefCell::default(),
+            record_storages: std::cell::OnceCell::new(),
             constructs_like: ::std::cell::OnceCell::new(),
             linked_functions: HashSet::new(),
             slot_functions: ::std::cell::OnceCell::new(),
-            lifting_facts: crate::generic_lifting::LiftingFacts::default(),
-            generic_functions: RefCell::new(HashSet::new()),
-            generic_demotions: RefCell::default(),
+            lifting_facts: crate::generic_lifting::LiftingFacts::of(mir),
+            generics: RefCell::default(),
+            generic_candidates: std::rc::Rc::default(),
             map_key_bounds: map_key_bounds::plan(mir),
-            generic_reads: RefCell::new(HashSet::new()),
             body_analyses: std::rc::Rc::default(),
             call_decisions: None,
             absences: std::rc::Rc::default(),
@@ -855,6 +792,7 @@ impl EmitContext {
                 })
                 .collect(),
             polymorphic_classes,
+            keyed_classes: crate::class_keys::keyed_classes(mir),
             widened_classes,
             viewed_handles,
             built_handles,
@@ -871,20 +809,17 @@ impl EmitContext {
                 .filter(|record| reference_classes.contains(record))
                 .collect(),
             deep_equality: crate::deep_equality::DeepEquality::plan(mir, &reference_classes),
+            object_text_classes: crate::object_text::object_text_classes(mir),
             reference_classes,
             static_receivers: crate::static_receiver::StaticReceiverPlan::compute(mir),
             type_param_elision,
             erased_view_write_through: view_write_through::program_writes_erased_fields(mir),
             program_reads_this: demand.has(Need::ThisRead),
+            untyped_reads: untyped_reads::UntypedReads::of(mir),
             needs_bigint: demand.has(Need::BigInt),
             python_crossing: std::cell::Cell::default(),
             demand,
             this_channel: smelt_mir::this_channel::ThisChannelPlan::new(mir),
-            carrier_touched: std::cell::Cell::new(false),
-            carrier_first_touch: std::cell::Cell::new(None),
-            demotion_requested: std::cell::Cell::new(false),
-            carrier_boundaries: std::cell::Cell::new(0),
-            bound_conversion_used: std::cell::Cell::new(false),
             minted: render_state::MintedItems::default(),
             startup: Vec::new(),
         };
@@ -918,96 +853,6 @@ impl EmitContext {
     /// holds them (`crate::list_links::SettledLinks`).
     pub(crate) const fn linked_functions(&self) -> &HashSet<TypeId> {
         &self.linked_functions
-    }
-
-    /// Capture everything a body render writes into this shared context, so a
-    /// TRIAL render can be rolled back (see [`ContextCheckpoint`]).
-    pub(crate) fn checkpoint(&self) -> ContextCheckpoint<'_> {
-        ContextCheckpoint {
-            context: self,
-            saved: self.minted.clone(),
-        }
-    }
-
-    /// Records that the output touched the erased runtime carrier.
-    ///
-    /// The generic trial reads this: a body that erases or inspects a value
-    /// cannot keep its type parameters opaque.
-    #[track_caller]
-    pub(crate) fn note_carrier_use(&self) {
-        if self.carrier_boundaries.get() == 0 {
-            self.carrier_touched.set(true);
-            if self.carrier_first_touch.get().is_none() {
-                self.carrier_first_touch
-                    .set(Some(std::panic::Location::caller()));
-            }
-        }
-    }
-
-    /// The emitter site that first touched the carrier since the last
-    /// [`Self::take_carrier_touched`] (see [`Self::note_carrier_use`]).
-    pub(crate) fn carrier_first_touch(&self) -> Option<&'static std::panic::Location<'static>> {
-        self.carrier_first_touch.get()
-    }
-
-    /// Opens a real dynamic boundary, whose carrier uses say nothing about the
-    /// surrounding body: a thrown payload, or a mutable-list adapter that erases
-    /// and un-erases at the call it wraps. It closes when the guard drops.
-    pub(crate) fn carrier_boundary(&self) -> CarrierBoundary<'_> {
-        self.carrier_boundaries
-            .set(self.carrier_boundaries.get().saturating_add(1));
-        CarrierBoundary { context: self }
-    }
-
-    /// Opens the boundary of a whole own-`T` value erased through the
-    /// `IntoSmeltUnknown` bound its lifted signature declares.
-    ///
-    /// The conversion is the bound's own method, which every instantiation
-    /// supplies, so the generic trial does not count it as a carrier use. It
-    /// is recorded instead ([`Self::take_bound_conversion_used`]): a lifted `T`
-    /// that is a container at run time crosses the carrier whole, but a
-    /// container OF `T` reaching an erased slot is rebuilt element by element
-    /// and loses the JavaScript aliasing the erased signature keeps. The
-    /// element erasures inside such a rebuild reach this same boundary, so a
-    /// body that used it keeps its generics only when every erased seam keeps
-    /// identity (`FunctionEmitter::erased_seams_keep_identity`), the MIR-level
-    /// statement of "no container of `T` is rebuilt".
-    ///
-    /// Inside an already open real dynamic boundary (a mutable-list adapter,
-    /// a thrown payload) nothing counts, so nothing is recorded either.
-    pub(crate) fn bound_conversion(&self) -> CarrierBoundary<'_> {
-        if self.carrier_boundaries.get() == 0 {
-            self.bound_conversion_used.set(true);
-        }
-        self.carrier_boundary()
-    }
-
-    /// Answers whether a [`Self::bound_conversion`] was opened since the last
-    /// call, and clears it.
-    pub(crate) fn take_bound_conversion_used(&self) -> bool {
-        self.bound_conversion_used.replace(false)
-    }
-
-    /// Answers whether the carrier was touched since the last call, and clears it.
-    pub(crate) fn take_carrier_touched(&self) -> bool {
-        self.carrier_first_touch.set(None);
-        self.carrier_touched.replace(false)
-    }
-
-    /// Record that the render under trial needs its function erased whole:
-    /// a `&mut` call argument whose caller and callee renderings disagree,
-    /// with no bridge that keeps the callee's writes, or an optional `T`
-    /// parameter read at `T`, whose absence only the erased carrier can keep. Neither
-    /// a clean render nor the MIR-level lifting fallback
-    /// (`generic_lifting::type_params_stay_opaque`) overrides that answer the
-    /// way they override an ordinary carrier touch.
-    pub(crate) fn request_trial_demotion(&self) {
-        self.demotion_requested.set(true);
-    }
-
-    /// Answers whether a demotion was requested since the last call, and clears it.
-    pub(crate) fn take_demotion_requested(&self) -> bool {
-        self.demotion_requested.replace(false)
     }
 
     /// Record that a `console.log` argument renders through `SmeltInspect`.
@@ -1054,6 +899,11 @@ impl EmitContext {
     /// receiver installed by a call is observable (see [`receiver_bound_slot`]).
     pub(crate) fn program_reads_this(&self) -> bool {
         self.program_reads_this
+    }
+
+    /// What reading a value back from its untyped form has to know of the program.
+    pub(crate) const fn untyped_reads(&self) -> untyped_reads::UntypedReads {
+        self.untyped_reads
     }
 
     /// Return whether any record type is emitted as a reference class.
@@ -1126,6 +976,12 @@ impl EmitContext {
         self.reference_classes.contains(&symbol)
     }
 
+    /// Whether instances of the class named `symbol` are written with
+    /// `object`'s text (`crate::object_text`).
+    pub(crate) fn has_object_text(&self, symbol: Symbol) -> bool {
+        self.object_text_classes.contains(&symbol)
+    }
+
     /// The `Class::method` key of an own-property method of a reference class,
     /// whose identity is per instance (`smelt_own_method_identity`), or `None`
     /// for any other method (whose identity is the prototype's,
@@ -1181,6 +1037,12 @@ impl EmitContext {
     /// The polymorphic classes ([`crate::class_polymorphism`]).
     pub(crate) fn polymorphic_classes(&self) -> &HashSet<Symbol> {
         &self.polymorphic_classes
+    }
+
+    /// Whether instances of the Python class `class` are the keys of a dict, the
+    /// members of a set, or in one.
+    pub(crate) fn is_keyed_class(&self, class: Symbol) -> bool {
+        self.keyed_classes.contains(&class)
     }
 
     /// The widened generic classes ([`crate::class_widening`]).
@@ -1245,248 +1107,6 @@ impl EmitContext {
         &self.type_param_elision
     }
 
-    /// Compute, once, which free functions emit real Rust generics.
-    ///
-    /// Must be called after [`EmitContext::new`] and before any function is
-    /// emitted. For each free function whose signature is generic-safe, this
-    /// trial-renders the body with the type parameters in scope; the function
-    /// keeps real generics only when the rendered body does not need the erased
-    /// carrier (see `FunctionEmitter::renders_real_generics`). The result is
-    /// shared by the definition and all call sites through
-    /// [`EmitContext::is_generic_function`].
-    ///
-    /// The decision is a **fixed point**, not a single pass, because a trial
-    /// body is not independent of the answer: a call site renders its arguments
-    /// differently depending on whether the callee emits generics
-    /// (`call::callee_free_function_type_params`), and a lifted caller statically
-    /// calling a demoted callee renders a demotion signal that dirties the
-    /// caller's own trial body. A single pass answers that question with "no
-    /// callee is generic yet", which makes every such caller demote for a reason
-    /// the final emission does not reproduce.
-    ///
-    /// The iteration starts from the empty set and recomputes the whole set
-    /// each round until it stops changing. Recomputing rather than only removing
-    /// is load-bearing: a caller demoted in one round because its callee looked
-    /// generic must be reconsidered once that callee demotes, and vice versa.
-    /// The result is self-consistent: every trial that produced it saw the same
-    /// answer the emission will use.
-    ///
-    /// Convergence is not guaranteed in theory (the trial is not a monotone
-    /// predicate: a callee's answer changes how its callers render), so the loop
-    /// is capped and falls back to the first round's answer if it oscillates. In
-    /// practice both compat corpora settle in two rounds.
-    ///
-    /// Private to the emitter: [`plan`] holds the answer, once per program.
-    fn populate_generic_functions(&self, mir: &Mir) -> Result<(), EmitError> {
-        /// Bound on the demotion rounds; each round holds out at least one more
-        /// function, so the bound is never reached by a finite crate in
-        /// practice and only caps a pathological one.
-        const MAX_DEMOTION_ROUNDS: usize = 16;
-
-        let signature_safe: Vec<&MirFunction> = mir
-            .functions
-            .iter()
-            .filter(|function| crate::generic_lifting::may_declare_own_generics(mir, function))
-            .filter(|function| self.function_emits_rust_generics(mir, function))
-            .collect();
-
-        // Functions demoted because a caller forwarding them its own bounded
-        // type parameter did not lift it. Empty for every program without a
-        // class- or interface-bounded generic, so the loop below then runs the
-        // trial fixed point exactly once, as it always did.
-        let mut forced_out: HashSet<FuncId> = HashSet::new();
-        for _ in 0..MAX_DEMOTION_ROUNDS {
-            let mut settled = self.trial_fixed_point(mir, &signature_safe, &forced_out)?;
-            let before = settled.len();
-            self.demote_unforwardable_bounded_callees(mir, &mut settled);
-            if settled.len() == before {
-                *self.generic_functions.borrow_mut() = settled;
-                return Ok(());
-            }
-            // A demoted callee changes how its lifted callers render their
-            // calls, so the trials are rerun with it held out.
-            forced_out.extend(
-                self.generic_functions
-                    .borrow()
-                    .iter()
-                    .copied()
-                    .filter(|id| !settled.contains(id)),
-            );
-            *self.generic_functions.borrow_mut() = settled;
-        }
-        Ok(())
-    }
-
-    /// The body-cleanliness trial iterated to a fixed point (see
-    /// [`Self::populate_generic_functions`]), never admitting a function in
-    /// `forced_out`. Leaves the answer in `generic_functions` and returns it.
-    fn trial_fixed_point(
-        &self,
-        mir: &Mir,
-        signature_safe: &[&MirFunction],
-        forced_out: &HashSet<FuncId>,
-    ) -> Result<HashSet<FuncId>, EmitError> {
-        /// Rounds attempted before declaring the iteration non-convergent.
-        const MAX_ROUNDS: usize = 16;
-
-        self.generic_functions.borrow_mut().clear();
-        let mut first_round: Option<HashSet<FuncId>> = None;
-        // A trial's answer depends on the crate only through the callees whose
-        // status it read, so a round re-runs just the trials that read a status
-        // the previous round changed.
-        let mut trials: HashMap<FuncId, TrialOutcome> = HashMap::new();
-        let mut changed: HashSet<FuncId> = HashSet::new();
-        for _ in 0..MAX_ROUNDS {
-            let mut next = HashSet::new();
-            for function in signature_safe {
-                if forced_out.contains(&function.id) {
-                    continue;
-                }
-                let outcome = match trials.get(&function.id) {
-                    Some(outcome) if outcome.reads.is_disjoint(&changed) => outcome,
-                    _ => {
-                        self.generic_reads.borrow_mut().clear();
-                        let emitter = FunctionEmitter::for_generic_trial(mir, self, function)?;
-                        // The trial records only THAT the render touched the
-                        // erased carrier, not whether a type parameter was
-                        // involved: a local typed `any`, or the erased result
-                        // of an erased callee, trips it as surely as an
-                        // inspected `T`. MIR attributes every use to the local
-                        // it reads, so a body whose type parameters are only
-                        // ever moved, copied or handed on (into an erased
-                        // callee, through the `IntoSmeltUnknown` bound every
-                        // lifted parameter carries) keeps them generic
-                        // (`generic_lifting::type_params_stay_opaque`).
-                        self.take_demotion_requested();
-                        let render = emitter.renders_real_generics()?;
-                        let demotion_requested = self.take_demotion_requested();
-                        // The first fallback condition that fails, in the
-                        // order the rescue asks them; `None` when the
-                        // function keeps its generics.
-                        let fallback = if demotion_requested {
-                            Some("demotion requested by the render")
-                        } else if render.clean && !render.bound_conversions {
-                            None
-                        } else if render.clean {
-                            // Clean only through whole-`T` bound conversions:
-                            // those may inspect a `T` (`===`, a key), but no
-                            // container of `T` may be rebuilt at an erased seam.
-                            (!emitter.erased_seams_keep_identity()?)
-                                .then_some("an element of a container of `T` is erased (a rebuild)")
-                        } else if !crate::generic_lifting::type_params_stay_opaque(
-                            mir,
-                            function,
-                            &self.liftable_type_params(mir, function),
-                            &self.lifting_facts,
-                        ) {
-                            Some("a type parameter is inspected or constrained (MIR)")
-                        } else if !emitter.signature_spells_own_type_params()? {
-                            Some("the signature does not spell every type parameter")
-                        } else if !emitter.erased_seams_keep_identity()? {
-                            Some("an erased seam would copy a container")
-                        } else {
-                            None
-                        };
-                        let generic = fallback.is_none();
-                        let demotion = fallback.map(|reason| generic_trial::GenericDemotion {
-                            first_touch: render.first_touch,
-                            fallback: reason,
-                        });
-                        let reads = self.generic_reads.take();
-                        trials.insert(
-                            function.id,
-                            TrialOutcome {
-                                generic,
-                                reads,
-                                demotion,
-                            },
-                        );
-                        trials
-                            .get(&function.id)
-                            .ok_or_else(|| EmitError::new("trial outcome was not recorded"))?
-                    }
-                };
-                if outcome.generic {
-                    next.insert(function.id);
-                }
-            }
-            if first_round.is_none() {
-                first_round = Some(next.clone());
-            }
-            changed = self
-                .generic_functions
-                .borrow()
-                .symmetric_difference(&next)
-                .copied()
-                .collect();
-            if changed.is_empty() {
-                for function in signature_safe {
-                    if let Some(demotion) = trials
-                        .get(&function.id)
-                        .and_then(|outcome| outcome.demotion.as_ref())
-                    {
-                        FunctionEmitter::trace_generic_trial_demotion(mir, function, demotion);
-                    }
-                }
-                self.record_trial_demotions(true, &trials);
-                return Ok(next);
-            }
-            *self.generic_functions.borrow_mut() = next;
-        }
-        // Non-convergent: keep the first round's answer rather than an arbitrary
-        // round of an oscillation.
-        self.record_trial_demotions(false, &trials);
-        let historical = first_round.unwrap_or_default();
-        self.generic_functions.borrow_mut().clone_from(&historical);
-        Ok(historical)
-    }
-
-    /// Remove from `generic` every function that receives a caller's own
-    /// bounded type parameter (see `classes::bound_forwarding_callers`) from a
-    /// caller that does not lift that parameter, to a fixed point.
-    ///
-    /// `liftable_type_params` accepts `loud(a)` inside
-    /// `twice<A extends Animal>(a: A)` because the caller's `A` will carry
-    /// `AnimalLike` too — but only if `twice` itself ends up generic. When it
-    /// does not, `a` is a `SmeltUnknown` there, which implements no bound
-    /// trait, so the callee must take the erased signature as well. Removing a
-    /// callee can in turn strand its own forwarding callees, hence the loop.
-    fn demote_unforwardable_bounded_callees(&self, mir: &Mir, generic: &mut HashSet<FuncId>) {
-        loop {
-            let stranded: Vec<FuncId> = generic
-                .iter()
-                .copied()
-                .filter(|id| {
-                    let Some(function) = usize::try_from(id.0)
-                        .ok()
-                        .and_then(|index| mir.functions.get(index))
-                    else {
-                        return false;
-                    };
-                    crate::generic_lifting::bound_forwarding_callers(mir, function)
-                        .into_iter()
-                        .any(|(caller_id, caller_param)| {
-                            !generic.contains(&caller_id)
-                                || usize::try_from(caller_id.0)
-                                    .ok()
-                                    .and_then(|index| mir.functions.get(index))
-                                    .is_none_or(|caller| {
-                                        !self
-                                            .liftable_type_params(mir, caller)
-                                            .contains(&caller_param)
-                                    })
-                        })
-                })
-                .collect();
-            if stranded.is_empty() {
-                return;
-            }
-            for id in stranded {
-                generic.remove(&id);
-            }
-        }
-    }
-
     /// Which call arguments each callee only reads (see
     /// [`smelt_mir::ReadOnlyArguments`]), summarized once per crate.
     pub(crate) fn read_only_arguments(&self, mir: &Mir) -> &smelt_mir::ReadOnlyArguments {
@@ -1515,10 +1135,9 @@ impl EmitContext {
             .contains(owner, local)
     }
 
-    /// Return whether the free function with `id` emits real Rust generics.
-    pub(crate) fn is_generic_function(&self, id: FuncId) -> bool {
-        self.generic_reads.borrow_mut().insert(id);
-        self.generic_functions.borrow().contains(&id)
+    /// The type parameters that stand only for record keys.
+    pub(crate) const fn record_keys(&self) -> &crate::record_keys::RecordKeys {
+        self.lifting_facts.record_keys()
     }
 }
 
@@ -1582,8 +1201,12 @@ fn compute_owned_callback_params(
             if function.is_generator
                 || forwards
                 || callback_param_escapes_locally(mir, function, *param)?
-                || callback_param_compared_by_identity(function, *param)
-                || callback_param_reads_own_property(function, *param)
+                || callback_holders(mir, function, *param)
+                    .iter()
+                    .any(|holder| {
+                        callback_is_compared_by_identity(holder)
+                            || callback_reads_own_property(holder)
+                    })
                 || bound_targets.contains(param)
                 || identified.contains(param)
             {
@@ -1592,54 +1215,28 @@ fn compute_owned_callback_params(
         }
     }
 
-    let closures_by_function: Vec<_> = mir.functions.iter().map(closure_definitions).collect();
+    let handed: Vec<_> = mir
+        .functions
+        .iter()
+        .flat_map(|function| {
+            function.params.iter().map(move |param| {
+                (
+                    (function.id, *param),
+                    parameters_handed(mir, function, *param),
+                )
+            })
+        })
+        .collect();
     let mut changed = true;
     while changed {
         changed = false;
-        for (function, closure_defs) in mir.functions.iter().zip(&closures_by_function) {
-            for block in &function.blocks {
-                let Some(Terminator::Call {
-                    callee: Callee::Static(callee_id, _),
-                    args,
-                    ..
-                }) = &block.terminator
-                else {
-                    continue;
-                };
-                let Some(callee) = mir
-                    .functions
-                    .get(id_index(callee_id.0, "function index does not fit usize")?)
-                else {
-                    continue;
-                };
-                for (arg, callee_param) in args.iter().zip(callee.params.iter()) {
-                    if !owned.contains(&(callee.id, *callee_param))
-                        && !callee_param_is_owned_callback_sink(mir, callee, *callee_param)
-                    {
-                        continue;
-                    }
-                    let Some(arg_local) = arg.local() else {
-                        continue;
-                    };
-                    if function.params.contains(&arg_local)
-                        && owned.insert((function.id, arg_local))
-                    {
-                        changed = true;
-                    }
-                    if let Some(closure_id) = closure_defs.get(&arg_local)
-                        && let Some(closure) = mir
-                            .closures
-                            .get(id_index(closure_id.0, "closure index does not fit usize")?)
-                    {
-                        for capture in &closure.captures {
-                            if function.params.contains(&capture.source_local)
-                                && owned.insert((function.id, capture.source_local))
-                            {
-                                changed = true;
-                            }
-                        }
-                    }
-                }
+        for (parameter, receivers) in &handed {
+            let is_kept = receivers.iter().any(|(callee, slot)| {
+                owned.contains(&(callee.id, *slot))
+                    || callee_param_is_owned_callback_sink(mir, callee, *slot)
+            });
+            if is_kept && owned.insert(*parameter) {
+                changed = true;
             }
         }
     }
@@ -1647,42 +1244,131 @@ fn compute_owned_callback_params(
     Ok(owned)
 }
 
-/// Return whether a callee parameter is a position that always stores an owned
-/// callback handle, so any callback argument passed into it must itself be owned.
-///
-/// An `Optional<fn(..)>` (and any container-wrapped function) parameter cannot be
-/// emitted as a borrowed `&dyn Fn`: it lowers to `Option<Rc<dyn Fn>>` (an owned,
-/// `'static` handle). Passing a borrowed callback parameter straight into such a
-/// sink forces codegen to wrap it in an escaping `Rc::new(move || borrowed(..))`
-/// adapter, and a non-`'static` borrow cannot satisfy the `Rc`'s `'static` bound
-/// (borrowck "lifetime may not live long enough"). Treating these sinks as
-/// ownership requirements propagates ownership back to the caller's parameter so
-/// it is emitted as an owned `Rc<dyn Fn>` in the first place. A bare `Type::Function`
-/// sink is handled separately through the `owned` set (it may still be borrowed).
-fn callee_param_is_owned_callback_sink(mir: &Mir, callee: &MirFunction, param: LocalId) -> bool {
-    let Ok(index) = id_index(param.0, "local index does not fit usize") else {
-        return false;
-    };
-    let Some(local) = callee.locals.get(index) else {
-        return false;
-    };
-    match mir.types.get(local.ty) {
-        Some(Type::Optional(inner, _)) => {
-            matches!(mir.types.get(*inner), Some(Type::Function(_)))
+/// The parameters of other functions that `param` of `function` is passed to,
+/// itself or in a closure that captures it.
+fn parameters_handed<'a>(
+    mir: &'a Mir,
+    function: &'a MirFunction,
+    param: LocalId,
+) -> Vec<(&'a MirFunction, LocalId)> {
+    let mut found = Vec::new();
+    for holder in callback_holders(mir, function, param) {
+        let closures = closure_definitions_in(holder.blocks);
+        let carries = |local: LocalId| {
+            local == holder.local
+                || closures
+                    .get(&local)
+                    .and_then(|id| mir.closures.get(id.index()))
+                    .is_some_and(|closure| {
+                        closure
+                            .captures
+                            .iter()
+                            .any(|capture| capture.source_local == holder.local)
+                    })
+        };
+        for block in holder.blocks {
+            let Some(Terminator::Call {
+                callee: Callee::Static(callee_id, _),
+                args,
+                ..
+            }) = &block.terminator
+            else {
+                continue;
+            };
+            let Some(callee) = usize::try_from(callee_id.0)
+                .ok()
+                .and_then(|index| mir.functions.get(index))
+            else {
+                continue;
+            };
+            found.extend(
+                args.iter()
+                    .zip(&callee.params)
+                    .filter(|(arg, _)| arg.local().is_some_and(carries))
+                    .map(|(_, slot)| (callee, *slot)),
+            );
         }
-        _ => false,
     }
+    found
 }
 
-/// Whether the callback parameter `local` is an operand of an equality or of
+/// Whether the parameter `param` of `callee` holds an owned handle of a callback
+/// passed to it, so the caller has to own the callback too.
+///
+/// Only a parameter of a function type can borrow one, and the `owned` set says
+/// whether it does. Any other (`(() => void) | undefined`, `unknown`, a `T`, a
+/// union) holds a `'static` value: a borrowed callback cannot become one ("lifetime
+/// may not live long enough").
+fn callee_param_is_owned_callback_sink(mir: &Mir, callee: &MirFunction, param: LocalId) -> bool {
+    callee
+        .locals
+        .get(param.index())
+        .is_some_and(|local| !matches!(mir.types.get(local.ty), Some(Type::Function(_))))
+}
+
+/// A body that holds a callback parameter, and the local that holds it there.
+struct CallbackHolder<'a> {
+    /// The blocks of the body.
+    blocks: &'a [BasicBlock],
+    /// The parameter, or a closure's capture of it.
+    local: LocalId,
+}
+
+/// The bodies that hold the callback parameter `param` of `function`: its own,
+/// and that of each closure in it that captures the parameter, at any depth.
+///
+/// What a closure does with the callback it captured, the function does with
+/// its parameter: `list.filter((x) => x !== listener)` compares `listener`.
+fn callback_holders<'a>(
+    mir: &'a Mir,
+    function: &'a MirFunction,
+    param: LocalId,
+) -> Vec<CallbackHolder<'a>> {
+    let mut found = Vec::new();
+    let mut pending = vec![CallbackHolder {
+        blocks: &function.blocks,
+        local: param,
+    }];
+    while let Some(holder) = pending.pop() {
+        let closures = holder
+            .blocks
+            .iter()
+            .flat_map(crate::function_identity::block_operations)
+            .filter_map(|value| {
+                if let Rvalue::Closure { id, .. } = value {
+                    mir.closures.get(id.index())
+                } else {
+                    None
+                }
+            });
+        for closure in closures {
+            let captures = closure
+                .captures
+                .iter()
+                .filter(|capture| capture.source_local == holder.local);
+            pending.extend(
+                captures
+                    .filter_map(|capture| capture.target_local)
+                    .map(|local| CallbackHolder {
+                        blocks: &closure.blocks,
+                        local,
+                    }),
+            );
+        }
+        found.push(holder);
+    }
+    found
+}
+
+/// Whether the callback `holder` holds is an operand of an equality or of
 /// a search by identity (`fs.includes(f)`, Python's `f in fs`, `names[f]`).
 ///
 /// `a === b` asks for the callers' function identities, which only an owned
 /// handle carries: a borrowed parameter is whatever adapter the call site
 /// built for it, so `same(f, f)` compared two fresh adapters and answered
 /// `false`. Owning the parameter makes each caller pass its shared `Rc`.
-fn callback_param_compared_by_identity(function: &MirFunction, local: LocalId) -> bool {
-    function
+fn callback_is_compared_by_identity(holder: &CallbackHolder<'_>) -> bool {
+    holder
         .blocks
         .iter()
         .flat_map(crate::function_identity::block_operations)
@@ -1692,10 +1378,10 @@ fn callback_param_compared_by_identity(function: &MirFunction, local: LocalId) -
                 .flatten()
                 .chain(crate::function_identity::looked_up_key(value))
         })
-        .any(|operand| operand.reads_local(local))
+        .any(|operand| operand.reads_local(holder.local))
 }
 
-/// Whether the callback parameter `local` has its `length` or `name` read.
+/// Whether the callback `holder` holds has its `length` or `name` read.
 ///
 /// Rule (ECMA-262 `FunctionLength`, set by `SetFunctionLength` when the
 /// function object is created): `f.length` is a property of the function
@@ -1712,8 +1398,8 @@ fn callback_param_compared_by_identity(function: &MirFunction, local: LocalId) -
 ///
 /// Type preservation: the parameter keeps its signature; only the borrowed
 /// handle becomes the owned one of the same callable type.
-fn callback_param_reads_own_property(function: &MirFunction, local: LocalId) -> bool {
-    function
+fn callback_reads_own_property(holder: &CallbackHolder<'_>) -> bool {
+    holder
         .blocks
         .iter()
         .flat_map(|block| &block.statements)
@@ -1721,9 +1407,11 @@ fn callback_param_reads_own_property(function: &MirFunction, local: LocalId) -> 
             matches!(
                 statement,
                 Statement::Assign {
-                    value: Rvalue::Len { operand } | Rvalue::FunctionName { operand },
+                    value: Rvalue::Len { operand }
+                        | Rvalue::FunctionName { operand }
+                        | Rvalue::FunctionNamedAs { source: operand, .. },
                     ..
-                } if operand.reads_local(local)
+                } if operand.reads_local(holder.local)
             )
         })
 }
@@ -1748,7 +1436,12 @@ fn captures_of_identified_closures(mir: &Mir, function: &MirFunction) -> HashSet
             let Statement::Assign { dest, value } = statement else {
                 return false;
             };
-            if let Rvalue::Len { operand } | Rvalue::FunctionName { operand } = value {
+            if let Rvalue::Len { operand }
+            | Rvalue::FunctionName { operand }
+            | Rvalue::FunctionNamedAs {
+                source: operand, ..
+            } = value
+            {
                 function_type(operand).is_some()
             } else if let Rvalue::Use(operand) = value {
                 function_type(operand).is_some_and(|held| {
@@ -2406,8 +2099,13 @@ fn type_erases_values(mir: &Mir, ty: TypeId) -> bool {
 pub(super) fn closure_definitions(
     function: &MirFunction,
 ) -> HashMap<LocalId, smelt_mir::ClosureId> {
+    closure_definitions_in(&function.blocks)
+}
+
+/// The closure each local of the body `blocks` holds.
+fn closure_definitions_in(blocks: &[BasicBlock]) -> HashMap<LocalId, smelt_mir::ClosureId> {
     let mut definitions = HashMap::new();
-    for block in &function.blocks {
+    for block in blocks {
         for statement in &block.statements {
             match statement {
                 Statement::Assign {
@@ -2436,29 +2134,6 @@ pub(super) fn closure_definitions(
         }
     }
     definitions
-}
-
-/// What one body-cleanliness trial answered and what its answer rests on.
-struct TrialOutcome {
-    /// Whether the function keeps its generics.
-    generic: bool,
-    /// The functions whose generic status the trial read.
-    reads: HashSet<FuncId>,
-    /// Why the function was left erased, for the demotion trace.
-    demotion: Option<generic_trial::GenericDemotion>,
-}
-
-/// An open [`EmitContext::carrier_boundary`].
-pub(crate) struct CarrierBoundary<'a> {
-    /// The context whose boundary this holds open.
-    context: &'a EmitContext,
-}
-
-impl Drop for CarrierBoundary<'_> {
-    fn drop(&mut self) {
-        let open = self.context.carrier_boundaries.get();
-        self.context.carrier_boundaries.set(open.saturating_sub(1));
-    }
 }
 
 /// Emits Rust source for one MIR function.
@@ -2514,6 +2189,12 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// (`let item: SmeltElementRef<'_, T> = xs.element_ref(i, ..)`), each with
     /// its list; computed on first use (see `element_ref`).
     element_views: ::std::cell::OnceCell<HashMap<LocalId, LocalId>>,
+    /// The list temporaries of this body that are only compared
+    /// ([`smelt_mir::lists_only_compared`]); computed on first use.
+    compared_lists: ::std::cell::OnceCell<HashSet<LocalId>>,
+    /// Whether the conversion being rendered makes one of them, whose elements
+    /// are copied rather than linked; see [`Self::converts_for`].
+    copies_elements: std::cell::Cell<bool>,
     /// Single-use primitive fields read from narrowed concrete unions.
     union_projections: ::std::cell::OnceCell<HashMap<LocalId, union_projection::Projection>>,
     /// Counted traversal whose body can borrow the whole list.
@@ -2563,6 +2244,10 @@ pub(crate) struct FunctionEmitter<'mir> {
     /// by-value ABI an inherited copy gives it everywhere else
     /// (`callback_signature::param_type_is_by_shared_reference`).
     declared_slot_abi: std::cell::Cell<bool>,
+    /// Whether the text goes into an impl whose type parameters carry
+    /// `SmeltFromUnknown` (a record's `SmeltLiveObject`), so a container of
+    /// them has a live view as one of any other type does.
+    recovers_type_params: std::cell::Cell<bool>,
     /// Set while rendering text that is HOISTED to module level.
     ///
     /// `function_item_erased_accessor` builds the body of a module-level
@@ -2625,20 +2310,4 @@ pub(super) fn list_write_expr(list_text: &RustExpr) -> RustExpr {
         return list_text.clone();
     }
     list_text.postfix(".borrow_mut()")
-}
-
-/// Which ABI the callee behind an erased `smelt_args` adapter was rendered with.
-///
-/// See [`FunctionEmitter::function_args_from_smelt_args_text`]: the two callers
-/// of that ladder disagree about the callee, not about the by-shared-reference
-/// rule itself, so each states which callee it holds.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum ErasedCallTargetAbi {
-    /// The callee is reached through a declared function type, so its parameters
-    /// follow [`FunctionEmitter::callback_param_is_shared_reference`].
-    Declared,
-    /// The callee is a closure this emitter rendered against some other
-    /// contextual type, so every parameter is owned whatever the synthesized
-    /// `FunctionType` used to describe it would say.
-    ByValueClosure,
 }

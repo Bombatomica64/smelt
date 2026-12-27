@@ -1,0 +1,19 @@
+any length 'NoneType' object has no attribute 'upper'
+any equality 'NoneType' object has no attribute 'upper'
+any hash 'NoneType' object has no attribute 'upper'
+any text 'NoneType' object has no attribute 'upper'
+any member 'NoneType' object has no attribute 'upper'
+own length 'NoneType' object has no attribute 'upper'
+own equality 'NoneType' object has no attribute 'upper'
+own text 'NoneType' object has no attribute 'upper'
+yes
+own truth 'NoneType' object has no attribute 'upper'
+own member 'NoneType' object has no attribute 'upper'
+own item 'NoneType' object has no attribute 'upper'
+own context 'NoneType' object has no attribute 'upper'
+same True ABC
+ABC
+False
+ABC
+True
+loop 'NoneType' object has no attribute 'upper'

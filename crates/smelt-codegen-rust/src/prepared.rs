@@ -4,6 +4,7 @@
 //! &Mir --SettledProgram::of--> SettledProgram --prepare--> PreparedProgram
 //!                                                             |- measure_typedness
 //!                                                             |- attribute_calls
+//!                                                             |- trace_erasure
 //!                                                             `- emit_crate_with_modules
 //! ```
 //!
@@ -39,6 +40,7 @@ use std::borrow::Cow;
 use smelt_mir::Mir;
 
 use crate::emitter::call_attribution::{self, CallAttributions};
+use crate::emitter::erasure_view::{self, ErasureView, Lowered};
 use crate::emitter::plan::RepresentationPlan;
 use crate::emitter::typedness::{self, TypednessMeasurement};
 use crate::{
@@ -51,8 +53,9 @@ use crate::{
 /// Its implicit type parameters and argument lists (`implicit_generics`) are
 /// decided, its class getter slots are stored as accessors
 /// (`class_getter_slots`), its generic calls' results have their
-/// destination's type (`destination_instances`), and a record seen as one that
-/// stores a property's presence stores it too (`structural_views`).
+/// destination's type (`destination_instances`), the type that stores a record
+/// read at several is in the type table (`record_storage`), and a record seen as
+/// one that stores a property's presence stores it too (`structural_views`).
 pub struct SettledProgram<'mir> {
     /// The settled program.
     mir: Cow<'mir, Mir>,
@@ -82,7 +85,7 @@ impl<'mir> SettledProgram<'mir> {
                 Cow::Owned(copy)
             }
         };
-        let settled = Self::with_kept_reads(instances);
+        let settled = crate::record_storage::settled(Self::with_kept_reads(instances));
         let keyed = crate::structural_views::presence_of_sources(&settled);
         if keyed.is_empty() {
             return Ok(Self { mir: settled });
@@ -121,7 +124,7 @@ impl<'mir> SettledProgram<'mir> {
     ///
     /// # Errors
     ///
-    /// Propagates an [`EmitError`] from a trial render.
+    /// Propagates an [`EmitError`] from a type or a call that cannot be decided.
     pub fn prepare(&self) -> Result<PreparedProgram<'_>, EmitError> {
         debug_assert!(
             smelt_mir::validate(&self.mir).is_empty(),
@@ -184,6 +187,24 @@ impl<'mir> PreparedProgram<'mir> {
                 plan: self.plan.clone(),
             },
             erasures,
+        )
+    }
+
+    /// Trace every erased use of the program to where its type was lost first;
+    /// see [`crate::ErasureView`].
+    ///
+    /// # Errors
+    ///
+    /// Propagates an [`EmitError`] from rendering a type.
+    pub fn trace_erasure(&self, lowered: &Lowered<'_>) -> Result<ErasureView, EmitError> {
+        // A copy for the reason given in `attribute_calls`.
+        let copy = self.mir.clone();
+        erasure_view::trace(
+            &PreparedProgram {
+                mir: &copy,
+                plan: self.plan.clone(),
+            },
+            lowered,
         )
     }
 }

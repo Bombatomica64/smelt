@@ -6,7 +6,9 @@ function dispatch<T>(callback: (...values: unknown[]) => unknown): (data: T[]) =
 }
 
 // Exercise the value-return erasure path as well as callback argument packing.
+// Reading what an item holds (`join`) keeps `T` erased.
 function eraseArray<T>(data: T[]): unknown {
+  if (data.join() === "nothing") return null;
   return data;
 }
 
@@ -48,6 +50,7 @@ test("concrete numeric arrays still erase their elements", () => {
 
 // A twin of `eraseArray` under a different type-parameter name.
 function eraseOther<U>(data: U[]): unknown {
+  if (data.join() === "nothing") return null;
   return data;
 }
 
