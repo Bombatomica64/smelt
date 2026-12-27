@@ -102,7 +102,14 @@ impl ModuleBuilder<'_> {
         } else {
             &conditional.false_type
         };
+        let before = self.ctx.krate.erasures.len();
         let lowered = self.ts_type_to_hir(taken);
+        // A branch that is a type nothing declares says no more of the value
+        // than the test does.
+        if lowered.as_ref().is_ok_and(|ty| self.is_undeclared(*ty)) {
+            self.ctx.krate.erasures.truncate(before);
+            return None;
+        }
         Some(lowered.map(|ty| match self.kept_return {
             Some((claimed, kept)) if claimed == ty => kept,
             _ => ty,
