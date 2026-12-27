@@ -11,9 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ref: scratch/frozen-writes, name: bin-h }
-          - { ref: scratch/untyped-sides, name: bin-u }
-          - { ref: scratch/untyped-pairs, name: bin-p }
+          - { ref: scratch/963-on-main, name: bin-963m }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -42,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/untyped-sides
+          ref: scratch/963-on-main
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -50,11 +48,11 @@ jobs:
       - run: cargo test --no-fail-fast --lib ${{ matrix.crates }}
   parity:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/untyped-sides
+          ref: scratch/963-on-main
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -62,5 +60,5 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests -- untyped destructured_globals comparator typed_array fields_on frozen_captured integrity frozen freeze seal accessor undeclared_properties refused_writes refused_list instances_as_any class static assign reflect delete array_ list_ splice define
-# build 47
+      - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests
+# build 48
