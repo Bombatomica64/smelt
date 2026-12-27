@@ -20,6 +20,7 @@ class Derived extends Base {
 }
 class Empty {}
 
+const twice = (x: number): number => x * 2;
 const show = (label: string, run: () => unknown): void => {
   try {
     console.log(label, run());
@@ -42,12 +43,18 @@ for (const [name, held] of classes) {
   console.log(Object.getOwnPropertyNames(held).every((key) => Object.hasOwn(held, key)));
 }
 
+// A write through the subclass makes the static its own.
+(Derived as any).made = 5;
+console.log(Object.hasOwn(Derived, "made"), Object.getOwnPropertyNames(Derived).includes("made"), Base.made);
+for (const held of [{}, [], twice, Base, new Derived()] as any[]) {
+  console.log("constructor" in held, "toString" in held, "missing" in held);
+}
+
 console.log(Object.getOwnPropertyNames([1, 2]), Reflect.ownKeys([1, 2]));
 console.log(Object.getOwnPropertyNames("ab"), Object.getOwnPropertyNames(5));
 function sum(a: number, b: number): number {
   return a + b;
 }
-const twice = (x: number): number => x * 2;
 console.log(Object.getOwnPropertyNames(sum).sort(), Object.getOwnPropertyNames(twice));
 console.log(Object.getOwnPropertyNames(new Error("m")), Object.getOwnPropertyNames(/a/));
 

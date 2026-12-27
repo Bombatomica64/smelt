@@ -161,6 +161,19 @@ fn smelt_class_own_names(map: &SmeltObject) -> Option<&'static [&'static str]> {
     if let Some(SmeltUnknown::String(covered)) = map.get("__smelt_class_value") { return row(covered.to_string_lossy().split(',').next()?).map(|(_, own, _)| *own); }
     row(&smelt_class_prototype_tag(map)?.to_string_lossy()).map(|(_, _, own)| *own)
 }
+/// Whether a class that the class value `value` extends owns the static `key`.
+fn smelt_class_inherits_name(value: &SmeltUnknown, key: &str) -> bool {
+    let SmeltUnknown::Object(map) = value else { return false };
+    let Some(SmeltUnknown::String(covered)) = map.get("__smelt_class_value") else { return false };
+    let covered = covered.to_string_lossy();
+    let mut tag = covered.split(',').next().and_then(smelt_program_class);
+    for _ in SMELT_CLASS_OWN_NAMES {
+        let Some((_, own, _)) = tag.and_then(|tag| SMELT_CLASS_OWN_NAMES.iter().find(|(name, _, _)| *name == tag)) else { return false };
+        if own.contains(&key) { return true; }
+        tag = tag.and_then(smelt_program_class);
+    }
+    false
+}
 // @smelt:end
 /// Every key `value` owns, enumerable or not: strings, then symbols.
 //~ What an enumeration lists is known already; this adds the names the kind of the value

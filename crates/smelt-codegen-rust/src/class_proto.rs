@@ -1631,13 +1631,23 @@ pub(crate) fn class_own_names<'mir>(
         names.extend(name.filter(|name| !name.starts_with('#') && !names.contains(name)));
     };
     let member = |symbol| text(symbol).map(|name| accessor_property(name).unwrap_or(name));
+    // How a class reaches a static it inherits is no member of its own.
+    let reaches_inherited = |function: smelt_mir::FuncId| {
+        class.static_fields.iter().any(|field| {
+            field
+                .inherited
+                .is_some_and(|access| [access.getter, access.setter].contains(&function))
+        })
+    };
     for function in &mir.functions {
         match function.origin {
             HirOrigin::ClassStaticMethod {
                 class: owner,
                 method,
                 ..
-            } if owner == class.name => add(&mut own, member(method)),
+            } if owner == class.name && !reaches_inherited(function.id) => {
+                add(&mut own, member(method));
+            }
             // An arrow function in a field is the instance's own.
             HirOrigin::ClassMethod {
                 class: owner,

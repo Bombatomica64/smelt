@@ -11,6 +11,12 @@ true
 prototype stop,constructor
 prototype stop,run,constructor
 true
+true true 1
+true true false
+true true false
+true true false
+true true false
+true true false
 [ '0', '1', 'length' ] [ '0', '1', 'length' ]
 [ '0', '1', 'length' ] []
 [ 'length', 'name', 'prototype' ] [ 'length', 'name' ]
