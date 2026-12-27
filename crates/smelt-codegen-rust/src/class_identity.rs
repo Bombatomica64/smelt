@@ -170,6 +170,13 @@ pub(crate) fn class_name(mir: &Mir, class: Symbol) -> &str {
         .unwrap_or("class")
 }
 
+/// Python's `__name__` of `class`: a nested class is named without the classes
+/// around it (`Inner`, where its `__qualname__` is `Outer.Inner`).
+pub(crate) fn python_class_name(mir: &Mir, class: Symbol) -> &str {
+    let name = class_name(mir, class);
+    name.rsplit('.').next().unwrap_or(name)
+}
+
 /// Whether `class` is declared by another name because Python has a built-in
 /// exception of the name it has. An `except` compares both with one list.
 fn has_exception_name(mir: &Mir, class: Symbol) -> bool {
