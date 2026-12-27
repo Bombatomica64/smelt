@@ -80,6 +80,7 @@ mod list_copies;
 mod list_identity;
 mod live_record_arguments;
 mod loops;
+mod map_keys;
 mod method_values;
 mod module_functions;
 mod module_values;
