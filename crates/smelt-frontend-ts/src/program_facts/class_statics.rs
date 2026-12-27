@@ -13,17 +13,23 @@
 //! class has. In a program that only builds, extends, tests for and reads members of
 //! its classes the type decides `typeof`. In any other the question stays in the
 //! program, and the emitter, which knows the objects behind each interface, answers it.
+//!
+//! A class has every member the interface requires. So one that asks for a member no
+//! class of the program has as a static, itself or from a base class, is never one.
 
 use std::collections::HashSet;
 
+use smelt_stdlib::builtin_functions::builtin_function;
+use smelt_stdlib::host_object::host_object_by_class;
+
 use oxc::allocator::Allocator;
 use oxc::ast::ast::{
-    BinaryExpression, Class, ComputedMemberExpression, ExportDefaultDeclaration,
+    AccessorProperty, BinaryExpression, Class, ComputedMemberExpression, ExportDefaultDeclaration,
     ExportDefaultDeclarationKind, ExportNamedDeclaration, ExportSpecifier, Expression,
     IdentifierReference, ImportDefaultSpecifier, ImportSpecifier, MethodDefinition, NewExpression,
-    PropertyDefinition, StaticBlock, StaticMemberExpression, TSClassImplements,
-    TSInterfaceDeclaration, TSType, TSTypeAliasDeclaration, TSTypeParameterInstantiation,
-    ThisExpression, VariableDeclarator,
+    PropertyDefinition, PropertyKey, StaticBlock, StaticMemberExpression, TSClassImplements,
+    TSInterfaceDeclaration, TSNamespaceDeclaration, TSType, TSTypeAliasDeclaration,
+    TSTypeParameterInstantiation, ThisExpression, VariableDeclarator,
 };
 use oxc::ast_visit::{Visit, walk};
 use oxc::parser::Parser;
@@ -31,14 +37,79 @@ use oxc::span::SourceType;
 use oxc::syntax::operator::BinaryOperator;
 
 /// Whether a class can be the object behind an interface.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ClassObjects {
     /// The program uses no class as a value.
     #[default]
     Unseen,
-    /// It may use one.
-    MaybeSeen,
+    /// It may use one, which has some of these members.
+    MaybeSeen(ClassMembers),
+}
+
+impl ClassObjects {
+    /// Whether a class can be behind an interface that asks for the members `required`.
+    pub(crate) fn may_have<'n>(&self, required: impl IntoIterator<Item = &'n str>) -> bool {
+        match self {
+            Self::Unseen => false,
+            Self::MaybeSeen(members) => required.into_iter().all(|name| members.may_have(name)),
+        }
+    }
+}
+
+/// The members the classes of a program have as objects.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClassMembers {
+    /// The names of their statics.
+    statics: HashSet<String>,
+    /// The host classes they extend.
+    host_bases: HashSet<String>,
+    /// Whether one has statics this does not know: a computed name, a namespace of the
+    /// class's name, or a base class that is an expression.
+    unknown: bool,
+}
+
+/// The members every function has, beside those of every object.
+const FUNCTION_MEMBERS: &[&str] = &[
+    "apply",
+    "arguments",
+    "bind",
+    "call",
+    "caller",
+    "length",
+    "name",
+    "prototype",
+];
+
+/// The statics of `Error` that are no functions of the specification.
+const ERROR_MEMBERS: &[&str] = &["captureStackTrace", "prepareStackTrace", "stackTraceLimit"];
+
+impl ClassMembers {
+    /// Whether a class may have the member `name`.
+    fn may_have(&self, name: &str) -> bool {
+        self.unknown
+            || self.statics.contains(name)
+            || FUNCTION_MEMBERS.contains(&name)
+            || smelt_stdlib::is_object_prototype_member(name)
+            // A construct signature, which no source name spells.
+            || name.starts_with("__smelt")
+            // The codes of `DOMException` too.
+            || (!self.host_bases.is_empty()
+                && (ERROR_MEMBERS.contains(&name) || name.ends_with("_ERR")))
+            || self
+                .host_bases
+                .iter()
+                .any(|base| builtin_function(Some(base), name).is_some())
+    }
+
+    /// Adds the static `key` names.
+    fn add(&mut self, key: &PropertyKey<'_>) {
+        if let Some(name) = key.static_name() {
+            self.statics.extend(name.into_cow_str().map(Into::into));
+        } else if !matches!(key, PropertyKey::PrivateIdentifier(_)) {
+            self.unknown = true;
+        }
+    }
 }
 
 /// What the modules `sources` (path, text) do with their classes. A module that does
@@ -52,15 +123,16 @@ pub fn analyze_class_objects(sources: &[(&str, &str)]) -> ClassObjects {
     if !names.has_class {
         return ClassObjects::Unseen;
     }
+    let (classes, members) = names.resolved();
     let mut uses = ClassUses {
-        classes: names.resolved(),
+        classes,
         in_static: false,
         found: false,
     };
     for (_, text) in sources {
         visit_module(text, &mut uses);
         if uses.found {
-            return ClassObjects::MaybeSeen;
+            return ClassObjects::MaybeSeen(members);
         }
     }
     ClassObjects::Unseen
@@ -82,11 +154,18 @@ struct ClassNames {
     classes: HashSet<String>,
     /// Each name an import or an export gives another name, which it follows.
     renamed: Vec<(String, String)>,
+    /// The members its classes have as objects.
+    members: ClassMembers,
+    /// The base classes given by name.
+    bases: HashSet<String>,
+    /// The names of its namespaces.
+    namespaces: HashSet<String>,
 }
 
 impl ClassNames {
-    /// The names of the classes with those that imports and exports give them.
-    fn resolved(mut self) -> HashSet<String> {
+    /// The names of the classes with those that imports and exports give them, and the
+    /// members they have.
+    fn resolved(mut self) -> (HashSet<String>, ClassMembers) {
         loop {
             let known = self.classes.len();
             for (name, new) in &self.renamed {
@@ -95,9 +174,19 @@ impl ClassNames {
                 }
             }
             if self.classes.len() == known {
-                return self.classes;
+                break;
             }
         }
+        let mut members = self.members;
+        members.unknown |= !self.classes.is_disjoint(&self.namespaces);
+        for base in self.bases.difference(&self.classes) {
+            if builtin_function(None, base).is_some() || host_object_by_class(base).is_some() {
+                members.host_bases.insert(base.clone());
+            } else {
+                members.unknown = true;
+            }
+        }
+        (self.classes, members)
     }
 }
 
@@ -110,7 +199,40 @@ impl<'a> Visit<'a> for ClassNames {
         if let Some(id) = &class.id {
             self.classes.insert(id.name.to_string());
         }
+        match class.heritage.as_ref().map(|base| &base.expression) {
+            Some(Expression::Identifier(base)) => {
+                self.bases.insert(base.name.to_string());
+            }
+            Some(_) => self.members.unknown = true,
+            None => {}
+        }
         walk::walk_class(self, class);
+    }
+
+    fn visit_property_definition(&mut self, property: &PropertyDefinition<'a>) {
+        if property.r#static {
+            self.members.add(&property.key);
+        }
+        walk::walk_property_definition(self, property);
+    }
+
+    fn visit_method_definition(&mut self, method: &MethodDefinition<'a>) {
+        if method.r#static {
+            self.members.add(&method.key);
+        }
+        walk::walk_method_definition(self, method);
+    }
+
+    fn visit_accessor_property(&mut self, accessor: &AccessorProperty<'a>) {
+        if accessor.r#static {
+            self.members.add(&accessor.key);
+        }
+        walk::walk_accessor_property(self, accessor);
+    }
+
+    fn visit_ts_namespace_declaration(&mut self, namespace: &TSNamespaceDeclaration<'a>) {
+        self.namespaces.insert(namespace.id.name.to_string());
+        walk::walk_ts_namespace_declaration(self, namespace);
     }
 
     fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
@@ -320,7 +442,43 @@ mod tests {
         ];
         for (program, seen) in cases {
             let found = analyze_class_objects(&[("pet.ts", class), ("main.ts", program)]);
-            assert_eq!(found == ClassObjects::MaybeSeen, seen, "{program}");
+            assert_eq!(found != ClassObjects::Unseen, seen, "{program}");
+        }
+    }
+
+    /// An interface is a class only if some class has each member it requires.
+    #[test]
+    fn a_class_has_every_member_the_interface_requires() {
+        let cases = [
+            ("class Pet { static make() {} }", "make", true),
+            ("class Pet { static make() {} }", "key", false),
+            ("class Pet { make() {} key = 1; }", "make", false),
+            ("class Pet { static get key() { return 1; } }", "key", true),
+            ("class Pet {}", "name", true),
+            ("class Pet {}", "toString", true),
+            ("class Pet { static #key = 1; }", "key", false),
+            ("class Pet { static [name()] = 1; }", "key", true),
+            (
+                "class Pet {} namespace Pet { export const key = 1; }",
+                "key",
+                true,
+            ),
+            ("class Pet extends Array<number> {}", "from", true),
+            ("class Pet extends Array<number> {}", "key", false),
+            ("class Pet extends Error {}", "stackTraceLimit", true),
+            ("class Pet extends Error {}", "key", false),
+            ("class Pet extends mixin() {}", "key", true),
+            ("class Pet extends Unknown {}", "key", true),
+            (
+                "class Base { static key = 1; } class Pet extends Base {}",
+                "key",
+                true,
+            ),
+        ];
+        for (class, member, expected) in cases {
+            let program = format!("{class} use(Pet);");
+            let found = analyze_class_objects(&[("main.ts", &program)]);
+            assert_eq!(found.may_have([member]), expected, "{class}: {member}");
         }
     }
 }

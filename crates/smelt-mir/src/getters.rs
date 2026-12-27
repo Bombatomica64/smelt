@@ -221,20 +221,23 @@ impl Getters {
             }
         }
         let spelled = |name| krate.names.get(name).or_else(|| krate.symbols.source(name));
-        let functions = krate.items.iter().filter_map(|item| match item {
-            smelt_hir::Item::Function(function) => match function.owner {
-                smelt_hir::FunctionOwner::ClassStaticMethod { class, method } => {
-                    Some((class, spelled(method)?, function.return_ty))
-                }
-                _ => None,
-            },
-            _ => None,
+        let functions = krate.items.iter().filter_map(|item| {
+            let smelt_hir::Item::Function(function) = item else {
+                return None;
+            };
+            let smelt_hir::FunctionOwner::ClassStaticMethod { class, method } = function.owner
+            else {
+                return None;
+            };
+            Some((class, spelled(method)?, function.return_ty))
         });
-        let fields = krate.items.iter().filter_map(|item| match item {
-            smelt_hir::Item::Class(class) => Some((class.name, &class.static_fields)),
-            _ => None,
+        let statics = krate.items.iter().filter_map(|item| {
+            let smelt_hir::Item::Class(class) = item else {
+                return None;
+            };
+            Some((class.name, &class.static_fields))
         });
-        let fields = fields.flat_map(|(class, own)| own.iter().map(move |it| (class, it)));
+        let fields = statics.flat_map(|(class, own)| own.iter().map(move |it| (class, it)));
         let sides = static_sides(
             (&krate.types, spelled),
             (&classes, &interfaces),
