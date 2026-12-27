@@ -449,6 +449,7 @@ impl FunctionEmitter<'_> {
             | Conversion::Optional(_)
             | Conversion::Union(_)
             | Conversion::HeldContainer
+            | Conversion::Exception
             | Conversion::Callable(_)
             | Conversion::Record(_) => self.open_python_crossing(source, target, scope),
         };

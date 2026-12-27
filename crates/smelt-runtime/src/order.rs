@@ -37,6 +37,8 @@ pub const ORDER: &[Entry] = &[
     Entry::Item("smelt_py_str_repr"),
     Entry::Item("SmeltPyRepr"),
     Entry::Item("SmeltPyException"),
+    Entry::Item("SmeltPyExceptionClass"),
+    Entry::Item("SmeltPyExceptionContext"),
     Entry::Item("SmeltPyInt"),
     Entry::Item("smelt_py_str_offset"),
     Entry::Item("smelt_py_str_title"),

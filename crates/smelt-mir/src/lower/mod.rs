@@ -842,13 +842,19 @@ fn lower_class_table_entry(
                 smelt_hir::ClassProtocol::PyEnum { is_int } => {
                     Some(crate::MirClassProtocol::PyEnum { is_int: *is_int })
                 }
-                smelt_hir::ClassProtocol::PyException { builtin_base, args } => item_functions
-                    .get(args)
-                    .copied()
-                    .map(|getter| crate::MirClassProtocol::PyException {
+                smelt_hir::ClassProtocol::PyException {
+                    builtin_base,
+                    shown,
+                    args,
+                    context,
+                } => item_functions.get(args).copied().map(|getter| {
+                    crate::MirClassProtocol::PyException {
                         builtin_base: *builtin_base,
+                        shown: *shown,
                         args: getter,
-                    }),
+                        context: context.and_then(|item| item_functions.get(&item).copied()),
+                    }
+                }),
             })
             .collect(),
         statics_of: class.statics_of,

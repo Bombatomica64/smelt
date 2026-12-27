@@ -501,6 +501,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "python_list_read" => Need::PythonListRead,
         "python_unpack" => Need::PythonUnpack,
         "py_exception" => Need::PyException,
+        "py_exception_context" => Need::PyExceptionContext,
+        "py_exception_class" => Need::PyExceptionClass,
         "py_int" => Need::PyInt,
         "py_str_methods" => Need::PyStrMethods,
         "py_str_positions" => Need::PyStrPositions,

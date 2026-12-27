@@ -339,6 +339,10 @@ impl ModuleBuilder<'_> {
             return Ok(if self.operand_names.contains(&range) { self.tested_read(read, body) } else { read });
         }
 
+        if let Some(class) = self.exception_class_value(name, span, body) {
+            return Ok(class);
+        }
+
         if let Some(&item_id) = self.items.get(name) {
             if let Some(expr) = self.narrowed_global_read(name, span, body) {
                 return Ok(expr);
@@ -448,6 +452,7 @@ impl ModuleBuilder<'_> {
         if !call.arguments.keywords.is_empty() {
             return Err(SmeltError::unsupported(span, "asyncio.run keyword arguments are not supported"));
         }
+        self.awaited_operand = Some(coroutine_expr.range());
         let coroutine = self.expression(coroutine_expr, body)?;
         let ty = self
             .future_inner_type(Self::expr_ty(body, coroutine))

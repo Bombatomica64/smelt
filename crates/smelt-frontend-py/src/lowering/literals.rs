@@ -261,9 +261,11 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let is_awaited = self.awaited_operand.take_if(|range| *range == expr.range()).is_some();
         let lowered = self
             .expression_shape_with_hint(expr, body, type_hint)
             .map_err(|error| error.at_if_unplaced(self.span(expr.range())))?;
+        self.require_awaited_coroutine(lowered, is_awaited && expr.is_call_expr(), body)?;
         let value = self.in_own_language_view(lowered, body);
         Ok(self.items_view(value, type_hint, body))
     }
@@ -416,6 +418,7 @@ impl ModuleBuilder<'_> {
                         "await expressions are only supported inside async functions",
                     ));
                 }
+                self.awaited_operand = Some(await_expr.value.range());
                 let awaited = self.expression(&await_expr.value, body)?;
                 self.program_code_ran();
                 let awaited_ty = Self::expr_ty(body, awaited);
@@ -1883,6 +1886,9 @@ impl ModuleBuilder<'_> {
         if receiver_ty == self.py_exception_type() {
             return self.exception_attribute_expr(receiver, attr, body);
         }
+        if let Some(answer) = self.exception_own_attribute(receiver, attr, body) {
+            return Ok(answer);
+        }
         if let Some(read) = self.instance_class_variable_read(attr, receiver, body)? {
             return Ok(read);
         }
@@ -2650,6 +2656,7 @@ impl ModuleBuilder<'_> {
         };
         self.require_one_function([left, right], span, body)?;
         let held_pair = self.tuples_compared(op, pair, body)?;
+        self.require_equality_of_exceptions(op, held_pair, span, body)?;
         self.special_methods_ran(&<[_; 2]>::from(held_pair), comparison_methods(op), body);
         let orders = matches!(op, CmpOp::Lt | CmpOp::LtE | CmpOp::Gt | CmpOp::GtE);
         let (held_left, held_right) = if orders { (self.at_value_bound(held_pair.0, body), self.at_value_bound(held_pair.1, body)) } else { held_pair };

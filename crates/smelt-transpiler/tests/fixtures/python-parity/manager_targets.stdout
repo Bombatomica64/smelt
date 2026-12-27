@@ -1,0 +1,18 @@
+4 none
+5 [0, 6]
+5 [0, 6]
+2
+out 9
+{'a': 1, 'b': 8}
+after
+1 2
+out True
+two
+out True
+out True
+2 True
+0
+1 -1
+True
+False
+out True

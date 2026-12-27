@@ -504,6 +504,13 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::PyExceptionTypeName { .. }
             | Rvalue::PyWrite { .. }
             | Rvalue::PyExceptionValue { .. }
+            | Rvalue::PyExceptionClassOf { .. }
+            | Rvalue::PyExceptionClassNew { .. }
+            | Rvalue::PyExceptionClassBelow { .. }
+            | Rvalue::PyExceptionClassName { .. }
+            | Rvalue::PyExceptionTraceback { .. }
+            | Rvalue::PyExceptionContext { .. }
+            | Rvalue::PyExceptionHandling { .. }
             | Rvalue::PyExceptionCaughtBy { .. }
             | Rvalue::PyExceptionFromInstance { .. }
             | Rvalue::PyExceptionInstance { .. }

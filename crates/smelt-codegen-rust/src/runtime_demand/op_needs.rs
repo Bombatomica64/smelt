@@ -603,6 +603,16 @@ impl RuntimeDemand {
             | Rvalue::PyExceptionValue { .. } => {
                 self.add(Need::PyException);
             }
+            Rvalue::PyExceptionContext { .. } | Rvalue::PyExceptionHandling { .. } => {
+                self.add(Need::PyExceptionContext);
+            }
+            Rvalue::PyExceptionClassOf { .. }
+            | Rvalue::PyExceptionClassNew { .. }
+            | Rvalue::PyExceptionClassBelow { .. }
+            | Rvalue::PyExceptionClassName { .. }
+            | Rvalue::PyExceptionTraceback { .. } => {
+                self.add(Need::PyExceptionClass);
+            }
             Rvalue::PyExceptionCaughtBy { .. }
             | Rvalue::PyExceptionArgsNew { .. }
             | Rvalue::PyExceptionFromInstance { .. }

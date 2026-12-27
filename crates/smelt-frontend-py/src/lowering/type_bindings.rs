@@ -487,6 +487,9 @@ impl ModuleBuilder<'_> {
                     && wanted.params.iter().zip(&given.params).all(|(passed, taken)| self.is_value_of(*passed, *taken))
                     && self.is_value_of(given.return_ty, wanted.return_ty)
             }
+            // The builtin exceptions are of one type, which an instance of a
+            // user's exception class enters as the exception it is.
+            (Type::Class { .. }, Type::Class { .. }) if target == self.py_exception_type() => self.user_exception_class_of(value).is_some(),
             (Type::Class { name: base, args }, Type::Class { .. }) => self.arguments_at(value, *base).as_ref() == Some(args),
             _ => false,
         }

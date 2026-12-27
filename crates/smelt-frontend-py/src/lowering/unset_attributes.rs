@@ -112,7 +112,7 @@ impl ProgramClasses {
     fn may_swallow(&self, manager: &str) -> bool {
         matches!(manager, "suppress" | "raises")
             || self.context_managers.contains(manager)
-            || matches!(self.hierarchy().written.get(manager), Some(Some(class)) if self.sketches_above(class).any(|sketch| sketch.has_function("__exit__")))
+            || matches!(self.hierarchy().written.get(manager), Some(Some(class)) if self.sketches_above(class).any(|sketch| sketch.has_function("__exit__") || sketch.has_function("__aexit__")))
     }
 
     /// What building an instance of `class` does with attribute `name`.

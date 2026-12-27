@@ -1433,6 +1433,16 @@ impl ModuleBuilder<'_> {
                     self.walk_int32_block(body, block, walk)?;
                 }
             }
+            Stmt::Managed {
+                body: inner,
+                catch_body,
+                leave_body,
+                ..
+            } => {
+                for block in [inner, catch_body, leave_body] {
+                    self.walk_int32_block(body, block, walk)?;
+                }
+            }
             Stmt::Let { value: None, .. }
             | Stmt::Return(None)
             | Stmt::Break

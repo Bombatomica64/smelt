@@ -3447,6 +3447,57 @@ macro_rules! op_group_transcribed {
                 exception: one,
             }
                 => (format!("py_exception_type_name {exception}"));
+            /// `type(e)` of an exception: the class that was raised, as the
+            /// runtime's `SmeltPyExceptionClass`.
+            PyExceptionClassOf {
+                /// The exception.
+                exception: one,
+            }
+                => (format!("py_exception_class_of {exception}"));
+            /// An exception class named as a value: `classes` is its own name
+            /// and then each class above it.
+            PyExceptionClassNew {
+                /// The class and those above it.
+                classes: [Vec<$crate::Symbol>],
+            }
+                => (format!("py_exception_class_new {classes:?}"));
+            /// `issubclass(class, C)` of an exception class, `C` one of
+            /// `classes`.
+            PyExceptionClassBelow {
+                /// The tested class.
+                class: one,
+                /// The classes it may be, or be below.
+                classes: [Vec<$crate::Symbol>],
+            }
+                => (format!("py_exception_class_below {class}, {classes:?}"));
+            /// `class.__name__` of an exception class.
+            PyExceptionClassName {
+                /// The class.
+                class: one,
+            }
+                => (format!("py_exception_class_name {class}"));
+            /// `e.__context__`: the exception that was being handled when `e`
+            /// was raised, or `None`.
+            PyExceptionContext {
+                /// The exception.
+                exception: one,
+            }
+                => (format!("py_exception_context {exception}"));
+            /// A step in handling `exception`, for `__context__` (see
+            /// [`crate::PyHandlingStep`]).
+            PyExceptionHandling {
+                /// What is done.
+                step: [$crate::PyHandlingStep],
+                /// The exception.
+                exception: one,
+            }
+                => (format!("py_exception_handling {step:?} {exception}"));
+            /// `e.__traceback__` of an exception that was raised.
+            PyExceptionTraceback {
+                /// The exception.
+                exception: one,
+            }
+                => (format!("py_exception_traceback {exception}"));
             /// Python's `print(...)` with `sep=`, `end=`, `file=` or `flush=`: write
             /// `text`, already joined and ended, to standard output (or
             /// standard error) as it is, adding no newline.

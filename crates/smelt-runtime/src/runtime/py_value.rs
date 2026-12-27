@@ -1024,7 +1024,10 @@ impl SmeltPyObject for SmeltPyException {
     // @smelt:end
     fn stored(&self) -> &dyn ::std::any::Any { self }
     fn type_name(&self) -> &'static str { Self::type_name(self) }
-    fn class_names(&self) -> &'static [&'static str] { self.instance.as_ref().map_or(self.classes, |instance| instance.py_classes()) }
+    fn class_names(&self) -> &'static [&'static str] {
+        let classes = self.instance.as_ref().map_or(self.classes, |instance| instance.py_classes());
+        if classes.is_empty() { &["Exception", "BaseException"] } else { classes }
+    }
     fn object_repr(&self) -> String { self.py_repr() }
     fn object_str(&self) -> String { self.to_string() }
     fn identity(&self) -> Option<usize> { Some(self.object_id()) }
@@ -1036,6 +1039,38 @@ impl SmeltPyTyped for SmeltPyException {
     fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Object(::std::rc::Rc::new(self)) }
     fn from_py_value(value: &SmeltPyValue) -> Option<Self> { value.stored_as() }
 }
+// @smelt:if py_exception_class
+impl SmeltPyObject for SmeltPyExceptionClass {
+    // @smelt:if unknown
+    fn js_value(&self) -> SmeltUnknown { SmeltUnknown::String(self.py_repr().into()) }
+    // @smelt:end
+    fn stored(&self) -> &dyn ::std::any::Any { self }
+    fn type_name(&self) -> &'static str { "type" }
+    fn object_repr(&self) -> String { self.py_repr() }
+    fn identity(&self) -> Option<usize> { None }
+    fn object_eq(&self, other: &dyn SmeltPyObject) -> bool { other.stored().downcast_ref::<Self>() == Some(self) }
+}
+impl SmeltPyTyped for SmeltPyExceptionClass {
+    fn py_type_name() -> &'static str { "type" }
+    fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Object(::std::rc::Rc::new(self)) }
+    fn from_py_value(value: &SmeltPyValue) -> Option<Self> { value.stored_as() }
+}
+impl SmeltPyObject for SmeltPyTraceback {
+    // @smelt:if unknown
+    fn js_value(&self) -> SmeltUnknown { SmeltUnknown::String(self.py_repr().into()) }
+    // @smelt:end
+    fn stored(&self) -> &dyn ::std::any::Any { self }
+    fn type_name(&self) -> &'static str { "traceback" }
+    fn object_repr(&self) -> String { self.py_repr() }
+    fn identity(&self) -> Option<usize> { None }
+    fn object_eq(&self, other: &dyn SmeltPyObject) -> bool { other.stored().downcast_ref::<Self>() == Some(self) }
+}
+impl SmeltPyTyped for SmeltPyTraceback {
+    fn py_type_name() -> &'static str { "traceback" }
+    fn into_py_value(self) -> SmeltPyValue { SmeltPyValue::Object(::std::rc::Rc::new(self)) }
+    fn from_py_value(value: &SmeltPyValue) -> Option<Self> { value.stored_as() }
+}
+// @smelt:end
 // @smelt:if iterator_result
 // @smelt:if py_value_methods
 impl<Y: SmeltPyTyped, R: Clone + Default + 'static, N: 'static> SmeltPyObject for SmeltGenerator<Y, R, N> {

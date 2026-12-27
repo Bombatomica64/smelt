@@ -1,0 +1,16 @@
+0 KeyError('outer') <- KeyError('inner') <- ValueError(1)
+1 app Base(3) <- ValueError(2) False
+2 ValueError(5) <- Base(4)
+3 KeyError('gone') <- ValueError(6)
+4 ValueError(8) <- ValueError(7)
+RuntimeError('second') <- ValueError(9)
+5 ValueError(9) <- RuntimeError('second')
+6 ValueError(10)
+7 KeyError('clean')
+8 ValueError(11)
+9 RuntimeError('from') <- ValueError(12)
+cleanup 0
+cleanup 1
+10 ValueError(13)
+11 ValueError(14)
+caught KeyError('second') ValueError('first')

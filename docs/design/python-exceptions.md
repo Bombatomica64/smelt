@@ -86,6 +86,11 @@ through either name is visible through the other. Exception classes are always r
 | `str(e)`, `print(e)`, `repr(e)`, `[e]` with `e: E` | the class's `__str__`/`__repr__` (ordinary protocol methods) | `SmeltPyRepr` impl |
 | `str(e)` with `e: SmeltPyException` | `PyStr` (as before) | the instance's `py_text()` when it has one |
 | `e.args` with `e: E` | field read | `self.0.borrow().args` |
+| `e: E` where a slot is declared `Exception` or `BaseException` (also `| None`, or in a union) | the slot's type | `SmeltPyException::from_instance(Rc::new(e))` |
+| `type(e)`, `e.__class__`, `E` as a value, the first argument of `__exit__` | `PyExceptionClassOf`, `PyExceptionClassNew`, at the type `SmeltPyExceptionClass` | `e.class()`, `SmeltPyExceptionClass { .. }` |
+| `issubclass(c, E)`, `c.__name__` | `PyExceptionClassBelow`, `PyExceptionClassName` | `c.is_below(&[..])`, `c.name()` |
+| `a is b`, `a == b` of two exceptions | `BinOp::Eq` | whether they are one object |
+| `e.__context__` | `PyExceptionContext` | `e.context()` |
 
 The `except` test keeps matching class names (`caught_by`): the instance's `py_classes()` is its runtime class's
 chain, so `except Base` catches a `Leaf`, and clauses are tried in source order exactly as before. The downcast in
@@ -123,19 +128,66 @@ Both writers are modelled exactly, without evaluating anything twice:
 A class that keeps its arguments and is constructed with an argument that has no Python text is refused with a
 message naming the argument: its `args` would have to show that value.
 
-## 4. What stays refused
+## 4. `with` and `async with`
 
-- `e.__cause__`, `e.__context__`, `e.__traceback__`, `with_traceback`, `add_note`: not modelled. `raise X from Y`
+Code: `crates/smelt-frontend-py/src/lowering/context_managers.rs`. `with m as target: body` is one
+`HirStmt::Managed { body, caught, catch_body, leave_body }`, a `try` whose `leave_body` runs on every way out that is
+no exception:
+
+- the body raises: `catch_body` calls `m.__exit__(type(e), e, traceback)` and raises `e` again unless the answer is
+  true. An `__exit__` declared to answer `None` never ends the exception, so nothing is tested;
+- it ends, or a `return`, `break` or `continue` leaves it: `leave_body` calls `m.__exit__(None, None, None)`.
+
+`m.__enter__()` runs before the `Managed`, and storing its answer in `target` is the first statement of the body, as
+in CPython. Several managers are one `with` in another: a later `__enter__` that raises is in the body of the ones
+before it. `async with` awaits `__aenter__` and `__aexit__`. The two calls are lowered from the calls a program would
+write, so an argument reaches a parameter, a `*args` or a protocol's method as in any call.
+
+A traceback is a value that is not `None` and shows `<traceback object>`; it holds nothing else.
+
+## 5. `__context__`
+
+A program that nowhere names `__context__` pays nothing: the field, the getter and the calls below are not emitted.
+
+The exceptions being handled are a stack per thread, `SMELT_PY_HANDLED`, since the `raise` may be in a function the
+handler calls. The steps are `ExprKind::PyExceptionHandling`:
+
+- An `except` block, an `__exit__` that runs because its block raised, and a `finally` an exception runs through put
+  that exception on the stack when they start and take it off on every way out.
+- A `raise` gives its exception the top of the stack as context. An exception the runtime raises itself (`xs[5]`) gets
+  it where the program can first see it: where an `except` catches it or where it leaves a handler.
+- A generator that is suspended in a handler takes what it is handling off the stack, and puts it back above that of
+  whoever resumes it (`SmeltGenerator::try_resume`).
+- A coroutine awaited where it is called runs on the stack of the code that awaits it. No other coroutine runs while it
+  is suspended (see below), so the stack stays as it left it.
+- CPython never lets a chain come back to its start, and neither does `raised_during`: `raise first` while handling
+  `second`, whose context is `first`, clears the link from `second`.
+
+A task runs above no handler, and awaiting it replaces the context of what it raised. A coroutine kept in a variable
+runs above the handlers of whoever awaits it later. In a program that reads `__context__`, both are refused: every call
+of an `async def` must be the operand of an `await` or of `asyncio.run`.
+
+## 6. What stays refused
+
+- `e.__cause__`, `e.__traceback__`, `with_traceback`, `add_note`: not modelled. `raise X from Y`
   evaluates `Y` (CPython evaluates it) and otherwise only sets `__cause__`, which only a traceback shows.
+- `==` or `in` of two exceptions held as a builtin class in a program where an exception class writes `__eq__`: the
+  method would have to run. Two instances of the class itself compare by it.
 - `except E as e` reading a user attribute when `E` names a builtin class too (the binding is the untyped
   `SmeltPyException`, which only has `args`).
 - An exception class nested in a function or another class, or with more than one base.
 - Keyword arguments to a constructor whose class keeps its arguments without an `__init__` (CPython raises
   `TypeError`).
 
-## 5. Evidence
+## 7. Evidence
 
 `crates/smelt-transpiler/tests/fixtures/python-parity/exception_fields.py` exercises fields, methods, `__str__`
 overrides, `super().__str__()`, the two `args` writers, subclass catch order, re-raise identity, tuple clauses mixing
 user classes, and `raise ... from`; its stdout equals `python3`'s. Planted defects (each caught by that fixture, then
 restored) are listed in the PR that landed this.
+
+`with`: `managers_on_every_way_out.py`, `managers_that_see_the_exception.py`, `managers_of_related_classes.py`,
+`managers_typed_as_protocols.py`, `manager_targets.py` and `async_managers.py`. `exception_contexts.py`,
+`exception_contexts_across_calls.py` and `exception_contexts_of_coroutines.py` have the chains of `__context__`,
+`exceptions_in_declared_slots.py` and `exceptions_in_unions.py` the user exceptions in builtin slots, and
+`assertions_raise.py` the `AssertionError` of a failed `assert`.

@@ -306,6 +306,10 @@ declare_needs! {
     SlotWalk,
     /// A raised Python exception, `SmeltPyException`.
     PyException,
+    /// The `__context__` of Python exceptions.
+    PyExceptionContext,
+    /// The class and the traceback of a Python exception as values.
+    PyExceptionClass,
     /// Python's arbitrary-precision `int`, `SmeltPyInt`.
     PyInt,
     /// A `bool` held by an `int` slot (`smelt_mir::int_bools`).
@@ -666,6 +670,8 @@ const REQUIRES: &[(Need, &[Need])] = &[
         &[Need::Unknown, Need::DepRegress, Need::HeldRegexp],
     ),
     (Need::PyException, &[Need::PyRepr]),
+    (Need::PyExceptionClass, &[Need::PyException]),
+    (Need::PyExceptionContext, &[Need::PyException]),
     (Need::Record, &[Need::ObjectIds, Need::Slots]),
     (Need::PythonDivision, &[Need::PyException]),
     // An `int` raises Python's arithmetic errors and prints through `repr`.
@@ -1202,6 +1208,8 @@ pub(crate) const EMITTED_NEEDS: &[Need] = &[
     Need::SharedContainers,
     Need::PyListSort,
     Need::PyException,
+    Need::PyExceptionClass,
+    Need::PyExceptionContext,
     Need::PyRepr,
     Need::PythonNumberFormat,
     Need::ShortestDigits,
@@ -2084,6 +2092,8 @@ impl RuntimeDemand {
         match class.runtime() {
             ClassRuntime::Headers => self.add(Need::Headers),
             ClassRuntime::PyException => self.add(Need::PyException),
+            ClassRuntime::PyExceptionContext => self.add(Need::PyExceptionContext),
+            ClassRuntime::PyExceptionClass => self.add(Need::PyExceptionClass),
             ClassRuntime::PyCollections => self.add(Need::PyCollections),
             ClassRuntime::PyTuple => self.add(Need::PyTuple),
             ClassRuntime::Response => self.add(Need::Response),

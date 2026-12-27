@@ -18,6 +18,7 @@ mod class_methods_across_modules;
 mod class_names;
 mod collection_walks;
 mod container_text;
+mod context_managers;
 mod control_flow;
 mod dict_key_type_parameters;
 mod dict_keys;

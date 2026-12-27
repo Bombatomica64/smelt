@@ -103,7 +103,7 @@ pub use expr::{
     ListProjectionOp, ListSearchOp, ListSpliceItem, ListWalk, Literal, NumericExtremaOp,
     NumericFormatMethod, NumericPredicateOp, NumericRoundOp, NumericUnaryFuncOp, Param, PathOp,
     PrimitiveCastOp, PropertyLookup, PyCallShape, PyCallStep, PyCollectionCtor, PyCollectionMethod,
-    PyInstanceTarget, PyMemoCache, PyNumericOp, PyStrOp, PyValueMeasure, PyValueOp,
+    PyHandlingStep, PyInstanceTarget, PyMemoCache, PyNumericOp, PyStrOp, PyValueMeasure, PyValueOp,
     PythonDivisionOp, RecordMerge, RegexMatchOp, RegexReplaceArg, RequestInitMember, RequestOp,
     ResponseOp, ServerResponseOp, SetBinaryOp, SetProjectionOp, SetRelationOp, SetRemoveOp,
     SqliteOp, StaticMember, StringAffixOp, StringCaseOp, StringNormalizeForm, StringPadOp,

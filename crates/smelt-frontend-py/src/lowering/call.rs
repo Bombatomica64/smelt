@@ -628,6 +628,16 @@ impl ModuleBuilder<'_> {
             if name.id.as_str() == "isinstance" {
                 return self.isinstance_expression(call, body, span).map(Some);
             }
+            if name.id.as_str() == "issubclass"
+                && let Some(answer) = self.issubclass_expression(call, body, span)?
+            {
+                return Ok(Some(answer));
+            }
+            if name.id.as_str() == "type"
+                && let Some(class) = self.exception_type_call(call, body, span)?
+            {
+                return Ok(Some(class));
+            }
             if matches!(name.id.as_str(), "list" | "set" | "dict" | "tuple")
                 && let Some(expr) =
                     self.container_constructor_call_expression(call, body, type_hint)?
@@ -952,6 +962,36 @@ impl ModuleBuilder<'_> {
         self.ctx.krate.items.iter().find_map(|item| match item {
             Item::Class(candidate) if candidate.name == class => candidate.constructor,
             _ => None,
+        })
+    }
+
+    /// Whether one argument list does not do for `method` of every class of the
+    /// union `receiver_ty`: a class packs its arguments (`*args`), or leaves some
+    /// to a default of its own.
+    fn binds_by_member(&self, call: &ruff_python_ast::ExprCall, receiver_ty: TypeId, method: &str) -> bool {
+        let Some(Type::Union(members)) = self.ctx.krate.types.get(receiver_ty) else {
+            return false;
+        };
+        members.iter().any(|member| {
+            let Some(dispatch) = self.class_method_dispatch(*member, method) else {
+                return false;
+            };
+            let packs = self.call_shape_of(dispatch.item).is_some_and(|shape| shape.parameters.takes_items || shape.parameters.takes_names);
+            let taken = self.parameter_types(MemberCallee { item: Some(dispatch.item), label: method, is_bound: true, receiver: None }).len();
+            packs || taken != call.arguments.len()
+        })
+    }
+
+    /// The call `receiver.method(..)` on a union, with the arguments bound to
+    /// the parameters of the class the receiver is of.
+    fn call_of_each_member(&mut self, call: &ruff_python_ast::ExprCall, receiver: smelt_hir::ExprId, method: &str, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let span = self.span(call.range());
+        self.union_member_dispatch(receiver, span, body, |this, member, arena| {
+            let member_ty = Self::expr_ty(arena, member);
+            let item = this.class_method_dispatch(member_ty, method).map(|dispatch| dispatch.item);
+            let callee = MemberCallee { item, label: &format!("method '{method}'"), is_bound: true, receiver: Some(member_ty) };
+            let args = this.member_call_args(call, callee, arena)?;
+            this.protocol_method_expr(ProtocolMethodCall { receiver: member, method: method.to_owned(), args }, arena)
         })
     }
 
@@ -2029,6 +2069,9 @@ impl ModuleBuilder<'_> {
         // A union receiver dispatches statically when every arm declares the
         // method; see `union_method_return_ty`.
         if let Some((return_ty, method_sym)) = self.union_method_return_ty(receiver_ty, method) {
+            if self.binds_by_member(call, receiver_ty, method) {
+                return self.call_of_each_member(call, receiver, method, body).map(Some);
+            }
             let callee = self.union_callee(call, receiver_ty, method)?;
             let args = self.member_call_args(call, MemberCallee { item: callee, label: &format!("method '{method}'"), is_bound: true, receiver: None }, body)?;
             return Ok(Some(body.push_expr(HirExpr {

@@ -67,6 +67,8 @@ pub struct ProgramClasses {
     /// Whether the program names an `__eq__` (`super().__eq__(other)`) rather
     /// than only writing `==`.
     names_equality: bool,
+    /// Whether the program reads the `__context__` of an exception.
+    names_context: bool,
     /// The name by which the program imports each module, by its path.
     module_names: std::collections::BTreeMap<String, String>,
     /// What each module's decorators may name.
@@ -168,6 +170,7 @@ impl ProgramClasses {
         self.sketches.extend(module.sketches);
         self.context_managers.extend(module.context_managers);
         self.names_equality |= module.names_equality;
+        self.names_context |= module.names_context;
         self.calls.extend(module.calls);
     }
 }
@@ -195,6 +198,8 @@ struct ClassAttributeStores {
     calls: HashSet<(String, String)>,
     /// Whether it reads an attribute `__eq__`.
     names_equality: bool,
+    /// Whether it reads an attribute `__context__`.
+    names_context: bool,
     /// The enclosing class names while walking, innermost last.
     classes: Vec<String>,
 }
@@ -259,6 +264,7 @@ impl ClassAttributeStores {
 impl<'a> ruff_python_ast::visitor::Visitor<'a> for ClassAttributeStores {
     fn visit_expr(&mut self, expr: &'a Expr) {
         self.names_equality |= matches!(expr, Expr::Attribute(attribute) if attribute.attr.as_str() == "__eq__");
+        self.names_context |= matches!(expr, Expr::Attribute(attribute) if attribute.attr.as_str() == "__context__");
         if let Expr::Call(call) = expr
             && let Expr::Attribute(attribute) = call.func.as_ref()
         {
