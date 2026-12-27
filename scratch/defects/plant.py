@@ -237,6 +237,14 @@ DEFECTS = {
  'dv-mixed': (LR, 'if !mixed || object', 'if true || !mixed || object'),
  # an object with a value of another type is the dictionary all the same
  'dv-other': (EM, 'held.iter().any(|linked| *linked != Some(true))) {', 'false) {'),
+ # an object that others hold is taken for a fresh one
+ 'dv-fresh': (EM, 'if ::std::rc::Rc::strong_count(&self.store) == 1 { return dictionary; }', 'if ::std::rc::Rc::strong_count(&self.store) >= 1 { return dictionary; }'),
+ # a class inside a value has JSON text
+ 'cv-json': ('crates/smelt-runtime/src/runtime/json_serde.rs', 'if object.contains_key("__smelt_call")) { return SmeltUnknown::Undefined; }', 'if false && object.contains_key("__smelt_call")) { return SmeltUnknown::Undefined; }'),
+ # JSON.stringify of an interface is always text
+ 'cv-text': ('crates/smelt-frontend-ts/src/lowering/stdlib/json.rs', '_ => self.may_be_a_class(ty),', '_ => false,'),
+ # a typed program prints a class as an object
+ 'cv-typed': (D, 'if logs_a_class_seen_as_an_object(mir, &views) {', 'if false && logs_a_class_seen_as_an_object(mir, &views) {'),
 }
 path, old, new = DEFECTS[sys.argv[1]]
 text = open(path).read()

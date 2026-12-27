@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        name: [ dv-copy, dv-undo, dv-keep, dv-alone, dv-try, dv-record, dv-mixed, dv-other ]
+        name: [ dv-copy, dv-undo, dv-keep, dv-alone, dv-try, dv-record, dv-mixed, dv-other, dv-fresh, cv-json, cv-text, cv-typed ]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -32,5 +32,5 @@ jobs:
           rm -rf code
           export RUSTFLAGS="$RUSTFLAGS -A warnings"
           cargo build -p smelt-codegen-rust 2>&1 | tail -30; test "${PIPESTATUS[0]}" = 0
-          CARGO_TERM_COLOR=never cargo test -p smelt-transpiler --test node_parity_tests -- untyped_objects dictionary_write_of_another_type 2>&1 | grep -E '^test .*FAILED|^test result|^error' | tee -a out.txt || true
+          CARGO_TERM_COLOR=never cargo test -p smelt-transpiler --test node_parity_tests -- untyped_objects dictionary_write_of_another_type class_values_in_json typed_class_seen 2>&1 | grep -E '^test .*FAILED|^test result|^error' | tee -a out.txt || true
           if grep -q FAILED out.txt; then echo "RESULT ${{ matrix.name }} FOUND"; else echo "RESULT ${{ matrix.name }} MISSED"; exit 1; fi
