@@ -59,15 +59,29 @@ impl ModuleBuilder<'_> {
             return stated;
         };
         let lowered: Vec<TypeId> = function.params.iter().map(|param| param.ty).collect();
+        let declared: Vec<Symbol> = function
+            .type_params
+            .iter()
+            .map(|param| param.name)
+            .collect();
         let Some(names) = self.checker_callee_parameters_name(call) else {
             return stated;
         };
         for argument in arguments {
-            let is_named = lowered
+            // The caller may have a parameter of the same name in scope, so the
+            // two are one by what the source calls them.
+            let Some(name) = support::source_spelling(&self.ctx.krate, argument.param) else {
+                continue;
+            };
+            let is_dropped = declared
                 .iter()
-                .any(|param| self.mentions_type_param_named(*param, argument.param));
-            let in_source = support::source_spelling(&self.ctx.krate, argument.param);
-            if !is_named && in_source.is_some_and(&names) {
+                .find(|own| support::source_spelling(&self.ctx.krate, **own) == Some(name))
+                .is_some_and(|own| {
+                    !lowered
+                        .iter()
+                        .any(|param| self.mentions_type_param_named(*param, *own))
+                });
+            if is_dropped && names(name) {
                 argument.value =
                     TypeArgumentValue::Unresolved(UnresolvedTypeArgument::DroppedByLowering);
             }
