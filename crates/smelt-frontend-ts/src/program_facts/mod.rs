@@ -16,6 +16,6 @@ mod own_method_fields;
 mod type_only_brands;
 
 pub use abstract_members::{AbstractMembers, analyze_abstract_members};
-pub use class_statics::has_static_properties;
+pub use class_statics::{ClassObjects, analyze_class_objects};
 pub use own_method_fields::{OwnMethodFields, analyze_own_method_fields};
 pub use type_only_brands::{TypeOnlyBrands, analyze_type_only_brands};

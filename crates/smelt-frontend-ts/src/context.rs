@@ -508,9 +508,9 @@ pub struct HirCtx {
     /// The abstract members subclasses answer another way than they are
     /// declared, decided with [`Self::own_method_fields`].
     abstract_members: crate::AbstractMembers,
-    /// Whether a class of the program has a static property, so that a value seen
-    /// through an interface may be a class (`crate::program_facts`).
-    pub(crate) has_static_properties: bool,
+    /// Whether a value seen through an interface may be a class
+    /// (`crate::program_facts`).
+    pub(crate) class_objects: crate::ClassObjects,
     /// The program-wide facts of decision G (type-only brands of a class
     /// intersection, `crate::program_facts`), decided once over every
     /// module before any is lowered ([`Self::decide_own_method_fields`]).
@@ -924,7 +924,7 @@ impl HirCtx {
             record_reads: RecordReadFacts::default(),
             own_method_fields: crate::OwnMethodFields::default(),
             abstract_members: crate::AbstractMembers::default(),
-            has_static_properties: false,
+            class_objects: crate::ClassObjects::default(),
             type_only_brands: crate::TypeOnlyBrands::default(),
             absent_frame_fields: HashSet::new(),
             item_predicates: HashMap::new(),
@@ -1039,7 +1039,7 @@ impl HirCtx {
         self.own_method_fields = crate::analyze_own_method_fields(sources, facts);
         self.abstract_members = crate::analyze_abstract_members(sources, facts);
         self.type_only_brands = crate::analyze_type_only_brands(sources, facts);
-        self.has_static_properties = crate::has_static_properties(sources);
+        self.class_objects = crate::analyze_class_objects(sources);
     }
 
     /// Rewrites the fields of `program` (declared in `path`) that lower as

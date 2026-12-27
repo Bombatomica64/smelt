@@ -107,9 +107,9 @@ impl ModuleBuilder<'_> {
     }
 
     /// Whether a value of `ty` can be a class: `ty` is an interface, and a class of the
-    /// program has static properties ([`crate::has_static_properties`]).
+    /// program has static properties ([`crate::ClassObjects`]).
     pub(in crate::lowering) fn may_be_a_class(&self, ty: smelt_hir::TypeId) -> bool {
-        self.ctx.has_static_properties
+        self.ctx.class_objects == crate::ClassObjects::MaybeSeen
             && matches!(self.ctx.krate.types.get(ty), Some(&Type::Class { name, .. })
                 if self.find_class(name).is_none() && self.find_interface(name).is_some())
     }

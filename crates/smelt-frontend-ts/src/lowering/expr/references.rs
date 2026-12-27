@@ -586,15 +586,15 @@ impl ModuleBuilder<'_> {
         // projected out of the present value. What is left may be the absences
         // alone, which the local itself is read for.
         let (kept, _, _) = smelt_hir::type_normalize::peel_optional(&self.ctx.krate.types, ty);
-        if inner != base_ty
+        if present_ty != base_ty
             && kept != ty
-            && kept != inner
+            && kept != present_ty
             && !matches!(
                 self.ctx.krate.types.get(kept),
                 Some(Type::None(_) | Type::Never)
             )
-            && matches!(self.ctx.krate.types.get(inner), Some(Type::Union(_)))
-            && self.union_payload_is_concrete(inner)
+            && matches!(self.ctx.krate.types.get(present_ty), Some(Type::Union(_)))
+            && self.union_payload_is_concrete(present_ty)
         {
             body.narrow_from(local_expr, base_ty);
         }
