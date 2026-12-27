@@ -469,9 +469,8 @@ impl FunctionEmitter<'_> {
                 } = value
                     && self.discarded_map_result(*dest)?
                 {
-                    if let Some((insert, _)) = self.dict_insert(dict, key, stored, local.ty)? {
-                        out.push_str(&format!("    {};\n", insert.delimited()));
-                    }
+                    let (insert, _) = self.dict_insert(dict, key, stored, local.ty)?;
+                    out.push_str(&format!("    {};\n", insert.delimited()));
                     return Ok(());
                 }
                 // An append to a module variable, and the store in front of one,
