@@ -1,5 +1,5 @@
-import * as a from "./class_identity/a.ts";
-import * as b from "./class_identity/b.ts";
+import * as a from "./a.ts";
+import * as b from "./b.ts";
 
 // Two modules, each with its own `Order` and a subclass of it.
 const all: unknown[] = [new a.Order(1), new b.Order("n"), new a.Rush(2, true), new b.Rush("r"), { id: 3 }];

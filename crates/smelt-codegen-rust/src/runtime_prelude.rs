@@ -169,8 +169,7 @@ fn program_class_arms(mir: &Mir, context: &EmitContext) -> Result<Vec<String>, E
         let base = class
             .base
             .filter(|base| mir.has_class(*base))
-            .map(tag)
-            .unwrap_or_default();
+            .map_or_else(String::new, tag);
         let methods = if crate::class_proto::class_has_prototype_methods(mir, context, class)? {
             format!(
                 "Some({}::{})",
@@ -225,7 +224,7 @@ pub(crate) struct ProgramFacts {
     /// A record may stand in for an object of another type
     /// (`crate::stray_storage::records`).
     pub(crate) stand_ins: bool,
-    /// Two classes have one name (`crate::class_identity::has_shared_names`).
+    /// Two classes have one name (`crate::class_identity::tag_form`).
     pub(crate) shared_class_names: bool,
 }
 

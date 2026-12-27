@@ -334,7 +334,7 @@ const SMELT_CLASS_VALUE_BUILDERS: &[(&str, fn() -> SmeltUnknown)] = &[
 fn smelt_class_value_of(tag: &str) -> SmeltUnknown {
     if let Some(found) = SMELT_CLASS_VALUES.with(|values| values.borrow().get(tag).cloned()) { return found; }
     if smelt_program_class(tag).is_none() { return smelt_class_constructor(tag.to_owned()); }
-    let value = SmeltUnknown::Object(SmeltObject::new(Vec::from([("name".to_owned(), SmeltUnknown::String(/*@if !shared_class_names*/tag/*@end*//*@if shared_class_names*/smelt_class_display_name(tag)/*@end*/.into())), ("__smelt_class_value".to_owned(), SmeltUnknown::String(smelt_program_class_coverage(tag).as_str().into())), ("__smelt_call".to_owned(), smelt_class_constructor(tag.to_owned())), (SMELT_CLASS_PENDING_KEY.to_owned(), SmeltUnknown::Bool(true))])));
+    let value = SmeltUnknown::Object(SmeltObject::new(Vec::from([("name".to_owned(), SmeltUnknown::String(/*@if shared_class_names*/smelt_class_display_name(/*@end*/tag/*@if shared_class_names*/)/*@end*/.into())), ("__smelt_class_value".to_owned(), SmeltUnknown::String(smelt_program_class_coverage(tag).as_str().into())), ("__smelt_call".to_owned(), smelt_class_constructor(tag.to_owned())), (SMELT_CLASS_PENDING_KEY.to_owned(), SmeltUnknown::Bool(true))])));
     SMELT_CLASS_VALUES.with(|values| { values.borrow_mut().insert(tag.to_owned(), value.clone()); });
     /*@if class_value*/if let Some((_, build)) = SMELT_CLASS_VALUE_BUILDERS.iter().find(|(name, _)| *name == tag) && let SmeltUnknown::Object(class) = &value { build(); class.insert(SMELT_CLASS_PENDING_KEY, SmeltUnknown::Bool(true)); }/*@end*/
     value

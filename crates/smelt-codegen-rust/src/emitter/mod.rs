@@ -428,9 +428,9 @@ pub(crate) struct EmitContext {
     self_holding_records: HashSet<Symbol>,
     /// The records with a generated `impl SmeltDeepEq` (`crate::deep_equality`).
     deep_equality: crate::deep_equality::DeepEquality,
-    /// Whether two classes of the program have one name
-    /// ([`crate::class_identity::has_shared_names`]).
-    shared_class_names: bool,
+    /// What the tags of the program's classes are
+    /// ([`crate::class_identity::tag_form`]).
+    class_tag_form: crate::class_identity::TagForm,
     /// Classes whose instances carry the hidden runtime class tag, computed
     /// once by [`crate::class_identity::identity_classes`].
     identity_classes: HashSet<Symbol>,
@@ -783,7 +783,7 @@ impl EmitContext {
             absences: std::rc::Rc::default(),
             weak_receivers,
             function_token_records: crate::function_identity::token_records(mir),
-            shared_class_names: crate::class_identity::has_shared_names(mir),
+            class_tag_form: crate::class_identity::tag_form(mir),
             identity_classes: crate::class_identity::identity_classes(mir)
                 .into_iter()
                 .filter(|class| !polymorphic_classes.contains(class))
@@ -1099,9 +1099,9 @@ impl EmitContext {
     }
 
     /// Whether a class tag is not always the class's name
-    /// ([`crate::class_identity::has_shared_names`]).
-    pub(crate) const fn has_shared_class_names(&self) -> bool {
-        self.shared_class_names
+    /// ([`crate::class_identity::tag_form`]).
+    pub(crate) fn has_shared_class_names(&self) -> bool {
+        self.class_tag_form == crate::class_identity::TagForm::Declaration
     }
 
     /// Whether some record carries a function-identity token, so the program

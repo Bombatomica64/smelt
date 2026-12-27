@@ -15,7 +15,7 @@
 /// or the instance of the user exception class that was raised.
 //~ The default is a placeholder an unassigned binding starts as: no class and
 //~ no arguments.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 #[allow(dead_code)]
 struct SmeltPyException {
     //~ The class's own name first, then each base up to `BaseException`. Empty
@@ -332,6 +332,15 @@ impl ::std::fmt::Display for SmeltPyException {
             [only] => formatter.write_str(&only.text),
             _ => formatter.write_str(&self.args_repr()),
         }
+    }
+}
+
+/// The line that ends a traceback, which an exception nothing catches prints.
+impl ::std::fmt::Debug for SmeltPyException {
+    fn fmt(&self, formatter: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        let text = self.to_string();
+        formatter.write_str(self.type_name())?;
+        if text.is_empty() { Ok(()) } else { write!(formatter, ": {text}") }
     }
 }
 

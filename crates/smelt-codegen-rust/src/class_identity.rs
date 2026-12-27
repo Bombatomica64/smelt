@@ -8,7 +8,7 @@
 //! [`class_tag`] is what stands for the class at run time, everywhere: in the
 //! marker of an erased instance, in what `instanceof` compares, and as the key
 //! of the class's prototype, its value and its constructor. It is the class's
-//! name when no other class of the program has that name. Otherwise it is the
+//! name when no other class of the program has that name, nor a built-in exception. Otherwise it is the
 //! name, a separator and the name the crate declares the class by, and the
 //! runtime cuts it at the separator where it prints the name
 //! (`smelt_class_display_name`).
@@ -170,22 +170,49 @@ pub(crate) fn class_name(mir: &Mir, class: Symbol) -> &str {
         .unwrap_or("class")
 }
 
-/// Whether another class of the program has the name of `class`.
-fn shares_name(mir: &Mir, class: Symbol) -> bool {
+/// Whether `class` is declared by another name because Python has a built-in
+/// exception of the name it has. An `except` compares both with one list.
+fn has_exception_name(mir: &Mir, class: Symbol) -> bool {
     let name = class_name(mir, class);
-    mir.classes.iter().any(|other| {
-        other.name != class && is_instance_class(other) && class_name(mir, other.name) == name
-    })
+    mir.symbols.get(class) != Some(name)
+        && smelt_stdlib::py_exceptions::builtin_exception_chain(name).is_some()
 }
 
-/// Whether two classes of the program have one name, so that a tag is not
-/// always a name.
-pub(crate) fn has_shared_names(mir: &Mir) -> bool {
+/// Whether another class of the program, or a built-in exception, has the name
+/// of `class`.
+fn shares_name(mir: &Mir, class: Symbol) -> bool {
+    let name = class_name(mir, class);
+    has_exception_name(mir, class)
+        || mir.classes.iter().any(|other| {
+            other.name != class && is_instance_class(other) && class_name(mir, other.name) == name
+        })
+}
+
+/// What the tags of a program are.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TagForm {
+    /// The names of its classes.
+    Name,
+    /// Names, some followed by a declaration, which printing cuts.
+    Declaration,
+}
+
+/// The form of the tags of the program: [`TagForm::Name`] unless two classes
+/// have one name ([`shares_name`]).
+pub(crate) fn tag_form(mir: &Mir) -> TagForm {
     let mut names = HashSet::new();
-    mir.classes
+    let is_shared = mir
+        .classes
         .iter()
         .filter(|class| is_instance_class(class))
-        .any(|class| !names.insert(class_name(mir, class.name)))
+        .any(|class| {
+            !names.insert(class_name(mir, class.name)) || has_exception_name(mir, class.name)
+        });
+    if is_shared {
+        TagForm::Declaration
+    } else {
+        TagForm::Name
+    }
 }
 
 /// What stands for `class` at run time; see the module docs.
