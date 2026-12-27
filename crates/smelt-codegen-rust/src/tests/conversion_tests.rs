@@ -335,6 +335,10 @@ fn a_record_stays_the_same_object_where_rust_has_a_type_for_it() {
     // handles.
     let views = "interface Named { name: string }\n\
         interface Pet { name: string; age: number }\n\
+        interface Aged { name: string; age?: number }\n\
+        class Cat { name = \"c\"; }\n\
+        export function aged(a: Aged): void { a.name = \"y\"; }\n\
+        export function kept(c: Cat): string { aged(c); return c.name; }\n\
         interface Box<V> { held: V }\n\
         class Base { id = 1; label(): string { return \"b\"; } }\n\
         class Sub extends Base { extra = 2; label(): string { return \"s\"; } }\n\
@@ -349,8 +353,8 @@ fn a_record_stays_the_same_object_where_rust_has_a_type_for_it() {
         views,
         &[
             ("Pet", "Named", "Record(Shared(Viewed))"),
-            // A test found the pet behind the view.
-            ("Named", "Pet", "Record(Behind)"),
+            // The cat has no age to take from the view.
+            ("Aged", "Cat", "Record(Behind)"),
             ("Box<number>", "Box<unknown>", "Record(Shared(Retargeted"),
             ("Sub", "Base", "Record(Shared(Upcast))"),
             ("Base", "Sub", "Record(Copied)"),
