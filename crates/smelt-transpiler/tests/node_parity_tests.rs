@@ -6340,6 +6340,19 @@ fn frozen_writes_out_of_the_way() -> TestResult {
     verified_program("frozen_writes_out_of_the_way", &[]).map(drop)
 }
 
+/// Changes of a frozen dictionary, object, list, instance and union that a closure
+/// captured.
+#[test]
+fn frozen_captured_objects() -> TestResult {
+    verified_program("frozen_captured_objects", &[]).map(drop)
+}
+
+/// A field a class defines on an instance its base froze: defined, not written.
+#[test]
+fn fields_on_a_frozen_instance() -> TestResult {
+    verified_program("fields_on_a_frozen_instance", &[]).map(drop)
+}
+
 /// The refusal comes after the value of the write is evaluated.
 #[test]
 fn frozen_write_order() -> TestResult {

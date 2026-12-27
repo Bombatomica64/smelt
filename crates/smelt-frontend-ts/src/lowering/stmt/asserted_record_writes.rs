@@ -289,7 +289,6 @@ impl ModuleBuilder<'_> {
             return;
         }
         let string_ty = self.ctx.krate.types.intern(Type::String);
-        let none_ty = self.ctx.krate.types.intern(Type::UNDEFINED);
         let object = body.push_expr(Expr {
             kind: ExprKind::Local(record.local),
             ty: record.ty,
@@ -300,13 +299,27 @@ impl ModuleBuilder<'_> {
             ty: string_ty,
             span,
         });
+        self.guard_property_change((object, change, key), span, (body, block));
+    }
+
+    /// Push the check that `object` admits `change` of its property `key` into `block`,
+    /// in a program that sets integrity levels.
+    pub(in crate::lowering) fn guard_property_change(
+        &mut self,
+        (object, change, key): (smelt_hir::ExprId, PropertyChange, smelt_hir::ExprId),
+        span: smelt_hir::Span,
+        (body, block): (&mut Body, smelt_hir::BlockId),
+    ) {
+        if !self.ctx.sets_integrity_levels {
+            return;
+        }
         let guard = body.push_expr(Expr {
             kind: ExprKind::ObjectIntegrityGuard {
                 object,
                 change,
                 args: vec![key],
             },
-            ty: none_ty,
+            ty: self.ctx.krate.types.intern(Type::UNDEFINED),
             span,
         });
         body.push_stmt_to_block(block, Stmt::Expr(guard));

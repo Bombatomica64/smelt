@@ -18,7 +18,7 @@
 
 use oxc::ast::ast::{AssignmentTarget, Expression};
 
-use smelt_hir::{Body, Expr, ExprKind, Literal, Stmt, Type};
+use smelt_hir::{Body, Expr, ExprKind, Literal, PropertyChange, Stmt, Type};
 
 use crate::SmeltError;
 use crate::lowering::ModuleBuilder;
@@ -114,9 +114,21 @@ impl ModuleBuilder<'_> {
             return Ok(false);
         }
         // Preserve right-hand-side side effects and evaluation order; the write
-        // itself is a no-op on the collection.
+        // itself is a no-op on the collection, which a frozen one refuses.
+        let index = self.expression(&member.expression, body)?;
         let value = self.expression(&assign.right, body)?;
         body.push_stmt_to_block(block, Stmt::Expr(value));
+        if matches!(
+            self.ctx.krate.types.get(access_receiver_ty),
+            Some(Type::List(_))
+        ) {
+            let span = self.span(assign.span.start, assign.span.end);
+            self.guard_property_change(
+                (receiver, PropertyChange::Write, index),
+                span,
+                (body, block),
+            );
+        }
         Ok(true)
     }
 

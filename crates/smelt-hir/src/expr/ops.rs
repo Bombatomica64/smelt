@@ -1861,6 +1861,12 @@ impl IntegrityOp {
 pub enum PropertyChange {
     /// `o[key] = v`, of the key: a write, or a new property where there is none.
     Write,
+    /// A class body declares the field `key`, of the key: the instance gets a new
+    /// property.
+    Define,
+    /// [`Self::Define`] of a field that a class it extends declares too: the instance has
+    /// the property already.
+    Redefine,
     /// `delete o[key]`, of the key.
     Delete,
     /// `xs.push(..)` of this many items, and of the items of each list operand.

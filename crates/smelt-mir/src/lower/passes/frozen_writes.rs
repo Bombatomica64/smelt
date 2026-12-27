@@ -14,7 +14,7 @@
 //! It has no guard here: its own loop asks for each property it writes. A
 //! private field is no property.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{
     OriginalNameTable, PropertyChange, Span, Symbol, SymbolInterner, Type, TypeId, TypeInterner,
@@ -148,6 +148,7 @@ struct ChangingBody<'a> {
 impl ChangingBody<'_> {
     /// Guards every position of the body that changes a property.
     fn guard(&mut self) -> Result<(), String> {
+        let definitions = self.definitions();
         // A block is gone through from its end, so the blocks a split adds hold only
         // what was already looked at.
         for index in 0..self.blocks.len() {
@@ -157,13 +158,60 @@ impl ChangingBody<'_> {
                 .blocks
                 .get(index)
                 .map_or(0, |found| found.statements.len());
-            for position in (0..=count).rev() {
+            let definition = definitions
+                .get(&block)
+                .and_then(|defined| self.stored_at(block, defined));
+            for position in (0..=count).rev().filter(|at| Some(*at) != definition) {
                 if let Some((change, span)) = self.change_at(index, position) {
                     self.insert(block, position, change, span)?;
                 }
             }
         }
         Ok(())
+    }
+
+    /// The fields that class bodies define here, each by the block that follows the check
+    /// that the instance lets it: the instance and the key.
+    fn definitions(&self) -> HashMap<BlockId, (LocalId, Operand)> {
+        self.blocks
+            .iter()
+            .filter_map(|block| {
+                let Some(Terminator::Call {
+                    callee: Callee::Op(value, _),
+                    target,
+                    ..
+                }) = &block.terminator
+                else {
+                    return None;
+                };
+                let Rvalue::ObjectIntegrityGuard {
+                    object,
+                    change: PropertyChange::Define | PropertyChange::Redefine,
+                    args,
+                } = &**value
+                else {
+                    return None;
+                };
+                Some((*target, (object.local()?, args.first()?.clone())))
+            })
+            .collect()
+    }
+
+    /// The position in `block` that stores the field `key` of `instance`, when that is
+    /// the first place the block writes: its definition, checked already.
+    fn stored_at(&self, block: BlockId, (instance, key): &(LocalId, Operand)) -> Option<usize> {
+        let statements = &self.blocks.get(block.index())?.statements;
+        let at = statements
+            .iter()
+            .position(|statement| matches!(statement, Statement::AssignPlace { .. }))?;
+        let Statement::AssignPlace {
+            place: Place::Field { base, field },
+            ..
+        } = statements.get(at)?
+        else {
+            return None;
+        };
+        (base == instance && self.key(*field).as_ref() == Some(key)).then_some(at)
     }
 
     /// The change made at `position` of the block `index`, one past the last statement

@@ -76,6 +76,7 @@ fn smelt_integrity_guard(id: Option<usize>, refusal: impl FnOnce(u8) -> Option<S
 /// Node's message when an object of `level` refuses a change of its property `key`:
 /// `change` 0 writes an existing property, 1 adds one, 2 deletes one. A frozen object
 /// refuses every change, a sealed one adding and deleting, a non-extensible one adding.
+/// 4 is a field its class declares, and 5 one that a class it extends declares too.
 /// `holder` is what the message calls the object (`#<Cat>`, `[object Array]`). Any other
 /// `change` changes no property of the object.
 #[allow(dead_code)]
@@ -84,6 +85,8 @@ fn smelt_refused_change(level: u8, change: u8, key: &str, holder: &str) -> Optio
         0 if level >= 3 => Some(format!("Cannot assign to read only property '{key}' of object '{holder}'")),
         1 if level >= 1 => Some(format!("Cannot add property {key}, object is not extensible")),
         2 if level >= 2 => Some(format!("Cannot delete property '{key}' of {holder}")),
+        4 if level >= 1 => Some(format!("Cannot define property {key}, object is not extensible")),
+        5 if level >= 2 => Some(format!("Cannot redefine property: {key}")),
         _ => None,
     }
 }

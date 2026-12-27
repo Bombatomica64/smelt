@@ -12,34 +12,39 @@ fn fail(message: String) -> ! {
     std::panic::resume_unwind(Box::new(message))
 }
 
-/// The changes guarded in `f`, declared with `body`, each with whether a refusal goes
-/// to a handler. `freezes` says whether the program freezes some object.
+/// The changes guarded in `f`, declared with `body`: [`guards_in`].
 fn guards(body: &str, freezes: bool) -> Vec<(PropertyChange, bool)> {
-    let freezing = if freezes {
-        "Object.freeze({ a: 1 });"
-    } else {
-        ""
-    };
     let source = format!(
         "interface R {{ a: number; next: R }}\n\
          class C {{ #p = 1; a = 1; set(v: number) {{ this.#p = v; return this.#p; }} }}\n\
          let held: number[] = [];\n\
          function next(): number {{ return 1; }}\n\
          function make(): R {{ throw new Error(); }}\n\
-         function f(o: R, xs: number[], d: Record<string, number>, v: any, m: Map<string, number>, k: string, u: Uint8Array) {{\n{body}\n}}\n\
-         {freezing}\n"
+         function f(o: R, xs: number[], d: Record<string, number>, v: any, m: Map<string, number>, k: string, u: Uint8Array) {{\n{body}\n}}\n"
     );
+    guards_in(&source, "f", freezes)
+}
+
+/// The changes guarded in the function `name` of `source`, each with whether a refusal
+/// goes to a handler. `freezes` says whether the program freezes some object.
+fn guards_in(source: &str, name: &str, freezes: bool) -> Vec<(PropertyChange, bool)> {
+    let freezing = if freezes {
+        "Object.freeze({ a: 1 });"
+    } else {
+        ""
+    };
+    let program = format!("{source}\n{freezing}\n");
     let mut ctx = HirCtx::new();
     ctx.sets_integrity_levels = freezes;
-    let hir = to_hir(&source, FileId(0), &mut ctx);
-    assert!(hir.is_ok(), "HIR of {body}: {hir:?}");
+    let hir = to_hir(&program, FileId(0), &mut ctx);
+    assert!(hir.is_ok(), "HIR of {source}: {hir:?}");
     let mir = lower_hir(&ctx.krate).unwrap_or_else(|errors| fail(format!("MIR: {errors:?}")));
-    assert_eq!(validate(&mir), Vec::new(), "{body}");
+    assert_eq!(validate(&mir), Vec::new(), "{source}");
     let function = mir
         .functions
         .iter()
-        .find(|function| mir.symbols.get(function.name) == Some("f"))
-        .unwrap_or_else(|| fail("no `f`".to_owned()));
+        .find(|function| mir.symbols.get(function.name) == Some(name))
+        .unwrap_or_else(|| fail(format!("no `{name}`")));
     function
         .blocks
         .iter()
@@ -113,4 +118,52 @@ fn a_refused_change_goes_to_the_handler_around_it() {
     let handled: Vec<bool> = guards(body, true).into_iter().map(|(_, to)| to).collect();
     assert_eq!(handled.iter().filter(|to| **to).count(), 2, "{handled:?}");
     assert_eq!(handled.len(), 4);
+}
+
+#[test]
+fn a_field_a_class_declares_is_defined_and_not_written() {
+    use PropertyChange as Is;
+    /// The body of a class, and the changes its constructor makes.
+    type Case<'a> = (&'a str, &'a [Is]);
+    let cases: &[Case<'_>] = &[
+        ("class N extends B { n = next(); }", &[Is::Define]),
+        ("class N extends B { late?: string; }", &[Is::Define]),
+        ("class N extends B { b = 2; }", &[Is::Redefine]),
+        (
+            "class N extends B { n = 1; constructor() { super(); this.n = 2; } }",
+            &[Is::Define, Is::Write],
+        ),
+        // The parameter is a field first, then the constructor writes it.
+        (
+            "class N extends B { constructor(public z: number) { super(); } }",
+            &[Is::Define, Is::Write],
+        ),
+        (
+            "class N { late?: string; n = next(); more?: string; }",
+            &[Is::Define, Is::Define],
+        ),
+        // No property is defined.
+        ("class N { late?: string; }", &[]),
+        (
+            "class N extends B { #p = 1; get p() { return this.#p; } }",
+            &[],
+        ),
+        ("class N extends B { declare b: number; }", &[]),
+    ];
+    for (class, expected) in cases {
+        let source = format!(
+            "function next(): number {{ return 1; }}\n\
+             class B {{ b = 1; constructor() {{ next(); }} }}\n{class}"
+        );
+        let found: Vec<Is> = guards_in(&source, "N::new", true)
+            .into_iter()
+            .map(|(change, _)| change)
+            .collect();
+        assert_eq!(&found, expected, "{class}");
+        assert_eq!(
+            guards_in(&source, "N::new", false),
+            Vec::new(),
+            "{class}, nothing frozen"
+        );
+    }
 }

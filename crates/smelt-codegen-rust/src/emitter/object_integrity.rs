@@ -49,14 +49,55 @@ impl FunctionEmitter<'_> {
             Some(identity @ (Identity::ObjectId | Identity::IdField)) => {
                 some(&self.write_identity(&identity, text)?)
             }
-            _ if self.is_reference_type(ty) || self.is_undecided_type(ty) => {
-                RustExpr::chain(format!(
-                    "smelt_unknown_integrity_id(&{})",
-                    self.erase_rendered(&text.cloned_value(), ty)?.tight()
-                ))
+            _ if self.is_undecided_type(ty) => {
+                RustExpr::atom(text.postfix(".smelt_integrity_id()").into_string())
             }
+            _ if self.is_reference_type(ty) => RustExpr::chain(format!(
+                "smelt_unknown_integrity_id(&{})",
+                self.erase_rendered(&text.cloned_value(), ty)?.tight()
+            )),
             _ => RustExpr::path("None::<usize>"),
         })
+    }
+
+    /// The method of a union's enum, of `members`, that answers the identity of the object
+    /// its value holds, for the integrity table; empty where no object has a level.
+    pub(super) fn union_integrity_id_method(
+        &self,
+        members: &[TypeId],
+    ) -> Result<String, EmitError> {
+        if !self.context.demand().has(Need::ObjectIntegrity) {
+            return Ok(String::new());
+        }
+        let value = RustExpr::path("value");
+        let mut arms = String::new();
+        for (index, member) in members.iter().enumerate() {
+            let id = match self.mir.types.get(*member) {
+                Some(Type::String | Type::Float | Type::Int | Type::Bool | Type::None(_)) => {
+                    arms.push_str(&format!("            Self::M{index}(_) => None,\n"));
+                    continue;
+                }
+                Some(
+                    Type::List(_)
+                    | Type::Dict(..)
+                    | Type::Class { .. }
+                    | Type::Optional(..)
+                    | Type::Union(_)
+                    | Type::TypeParam { .. },
+                ) => self.integrity_id_text(&value, *member)?,
+                _ => RustExpr::chain(format!(
+                    "smelt_unknown_integrity_id(&{})",
+                    self.erase_rendered(&value.cloned_value(), *member)?.tight()
+                )),
+            };
+            arms.push_str(&format!(
+                "            Self::M{index}(value) => {},\n",
+                id.delimited()
+            ));
+        }
+        Ok(format!(
+            "    fn smelt_integrity_id(&self) -> Option<usize> {{\n        match self {{\n{arms}        }}\n    }}\n"
+        ))
     }
 
     /// Whether only the value says what a value of type `ty` is: one of a union, or of
@@ -271,6 +312,16 @@ impl FunctionEmitter<'_> {
             (0, 1)
         };
         let key_text = self.changed_key_text(key)?;
+        if matches!(change, PropertyChange::Define | PropertyChange::Redefine) {
+            let definition = if change == PropertyChange::Define {
+                4_u8
+            } else {
+                5
+            };
+            return Ok(format!(
+                "smelt_refused_change(smelt_level, {definition}, {key_text}, \"\")"
+            ));
+        }
         let name = self.operand_string_literal(key);
         let typed = match self.mir.types.get(ty) {
             Some(Type::Dict(..)) => true,
@@ -309,8 +360,9 @@ impl FunctionEmitter<'_> {
         ))
     }
 
-    /// The statement that refuses to copy the property `smelt_key` to `target`, a
-    /// dictionary of type `ty` that may be frozen; `None` where none ever is.
+    /// The statements that refuse to copy the property `smelt_key` to `target`, a
+    /// dictionary of type `ty` that may be frozen; `None` where none ever is. `target`
+    /// may borrow the cell a closure captured, so each statement reads it once.
     pub(super) fn refused_copy_text(
         &self,
         target: &str,
@@ -331,7 +383,7 @@ impl FunctionEmitter<'_> {
             format!("&{}", key_text.tight())
         };
         Ok(Some(format!(
-            "if let Err(smelt_refused) = smelt_integrity_guard(Some({target}.id), |smelt_level| smelt_refused_change(smelt_level, if {target}.contains_key(&smelt_key) {{ 0 }} else {{ 1 }}, {text}, \"#<Object>\")) {{ smelt_panic_throw(smelt_refused); }}"
+            "let smelt_held_id = {target}.id; if let Err(smelt_refused) = smelt_integrity_guard(Some(smelt_held_id), |smelt_level| smelt_refused_change(smelt_level, if {target}.contains_key(&smelt_key) {{ 0 }} else {{ 1 }}, {text}, \"#<Object>\")) {{ smelt_panic_throw(smelt_refused); }}"
         )))
     }
 
