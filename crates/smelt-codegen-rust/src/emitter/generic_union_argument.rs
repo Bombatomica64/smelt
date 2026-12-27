@@ -69,7 +69,7 @@ impl FunctionEmitter<'_> {
             return None;
         }
         let known = bindings.cloned().or_else(|| {
-            let mut names = std::collections::HashSet::new();
+            let mut names = HashSet::new();
             crate::generic_bindings::collect_type_param_occurrences(self.mir, declared, &mut names);
             names.retain(|name| !self.current_function_has_type_param(*name));
             (!names.is_empty()).then(|| CalleeTypeParamBindings::all_erased(names))
