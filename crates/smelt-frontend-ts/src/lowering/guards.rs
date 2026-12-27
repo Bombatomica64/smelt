@@ -720,6 +720,7 @@ impl ModuleBuilder<'_> {
         match self.ctx.krate.types.get(resolved) {
             // An unconstrained type parameter resolves to itself here.
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_)) => true,
+            Some(Type::Optional(..)) => self.static_typeof_match(resolved, "undefined").is_none(),
             Some(Type::Union(items)) => {
                 let items = items.clone();
                 let mut agrees = None;
@@ -928,11 +929,7 @@ impl ModuleBuilder<'_> {
             // `typeof null` is `"object"`.
             Some(Type::Optional(inner, absence)) => {
                 let present = self.static_typeof_match(inner, expected)?;
-                let absent = expected
-                    == match absence {
-                        Absence::Undefined => "undefined",
-                        Absence::Null => "object",
-                    };
+                let absent = expected == absence.typeof_name();
                 (present == absent).then_some(present)
             }
             // The absent value itself: callers decide an absent case the
