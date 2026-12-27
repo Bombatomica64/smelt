@@ -51,12 +51,11 @@ module examples/typescript/end-to-end/33_console_optional_value/input.ts (Module
     s7: #33
 
 interned types
-  t0 = Float
-  t1 = String
-  t2 = Dict<String, Float>
-  t3 = Map<String, Float>
-  t4 = None
-  t5 = Optional<String>
+  t0 = String
+  t1 = Float
+  t2 = Map<String, Float>
+  t3 = None
+  t4 = Optional<String>
+  t5 = fn(Optional<String>) -> Optional<String>
   t6 = fn(Optional<String>) -> Optional<String>
-  t7 = fn(Optional<String>) -> Optional<String>
-  t8 = Optional<Float>
+  t7 = Optional<Float>

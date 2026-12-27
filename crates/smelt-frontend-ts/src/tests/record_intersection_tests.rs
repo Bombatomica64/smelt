@@ -111,3 +111,31 @@ fn the_intersection_of_recursive_records_holds_itself() -> Result<(), String> {
     ensure_eq!(field(&ctx, both, "next")?.0, both);
     Ok(())
 }
+
+/// The name of the struct of `A & B`, which holds itself, after `before`.
+fn recursive_name(before: &str, arg: &str) -> Result<String, String> {
+    let mut ctx = HirCtx::new();
+    let source = format!(
+        "{before}
+         interface A<T> {{ next: A<T> | null; x: T }}
+         interface B {{ next: B | null; y: string }}
+         export function f(a: A<{arg}> & B): void {{}}"
+    );
+    let [both] = parameters(&mut ctx, &source)?;
+    Ok(smelt_hir::type_display(&ctx.krate, both))
+}
+
+/// An edit elsewhere in the program does not rename the struct; its members and
+/// their arguments do.
+#[test]
+fn a_recursive_intersection_is_named_by_how_its_members_are_spelled() -> Result<(), String> {
+    let name = recursive_name("", "number")?;
+    let others = "interface Other { a: Map<string, bigint[]>; b?: Set<number> }
+                  type Pair = [Other, symbol];
+                  export function g(p: Pair, o: Other | null): void {}";
+    ensure_eq!(recursive_name(others, "number")?, name);
+    let null = recursive_name("", "null")?;
+    ensure!(null != name);
+    ensure!(null != recursive_name("", "undefined")?);
+    Ok(())
+}
