@@ -14,8 +14,8 @@
 //     if len(__smelt_unpack) < N:
 //         raise ValueError(f"not enough values to unpack (expected at least N, got {len(__smelt_unpack)})")
 //     first = __smelt_unpack[0]
-//     rest = __smelt_unpack[1:len(__smelt_unpack) - K]     # K targets after the star
-//     last = __smelt_unpack[len(__smelt_unpack) - K + j]
+//     rest = __smelt_unpack[1:-K]     # K targets after the star
+//     last = __smelt_unpack[-K + j]
 //
 // so the starred target is a list of the value's item type, and every
 // target, nested or not, is assigned as a plain assignment target would be.
@@ -57,12 +57,6 @@ impl ModuleBuilder<'_> {
         let &[star] = star_positions.as_slice() else {
             return Err(SmeltError::unsupported(span, "multiple starred expressions in assignment"));
         };
-        if self.program_binds_name("len") || self.program_binds_name("ValueError") {
-            return Err(SmeltError::unsupported(
-                span,
-                "a starred assignment in a program that rebinds `len` or `ValueError` is not supported",
-            ));
-        }
         let before = star;
         let after = elements.len().saturating_sub(star).saturating_sub(1);
         let required = before.saturating_add(after);
@@ -96,11 +90,11 @@ impl ModuleBuilder<'_> {
             return Ok(());
         }
         let is_list = bound_local.is_some_and(|local| matches!(self.ctx.krate.types.get(Self::local_ty(body, local)), Some(Type::List(_))));
-        if !is_list && !self.program_binds_name("list") {
+        if !is_list {
             // The targets take the items of a tuple, a `str` or another
             // iterable from the list of them.
             let listed = self.synthesized_stmt(&format!("{temp}_items = list({temp})"), range)?;
-            self.statement_shape_in_block(&listed, body, block)?;
+            self.with_builtins(|this| this.statement_shape_in_block(&listed, body, block))?;
             temp.push_str("_items");
         }
         let value_local = self.scope.locals.get(temp.as_str()).copied();
@@ -116,7 +110,7 @@ impl ModuleBuilder<'_> {
             ),
             range,
         )?;
-        self.statement_shape_in_block(&check, body, block)?;
+        self.with_builtins(|this| this.statement_shape_in_block(&check, body, block))?;
         for (index, element) in elements.iter().enumerate() {
             let (element_target, subscript) = match index.cmp(&star) {
                 std::cmp::Ordering::Less => (element, format!("{index}")),
@@ -124,14 +118,36 @@ impl ModuleBuilder<'_> {
                     let Expr::Starred(starred) = element else {
                         continue;
                     };
-                    let end = if after == 0 { String::new() } else { format!("len({temp}) - {after}") };
+                    let end = if after == 0 { String::new() } else { format!("-{after}") };
                     (starred.value.as_ref(), format!("{before}:{end}"))
                 }
-                std::cmp::Ordering::Greater => (element, format!("len({temp}) - {}", elements.len().saturating_sub(index))),
+                std::cmp::Ordering::Greater => (element, format!("-{}", elements.len().saturating_sub(index))),
             };
             self.assign_synthesized((element_target, &format!("{temp}[{subscript}]"), range), body, block)?;
         }
         Ok(())
+    }
+
+    /// Run `lower`, which lowers source text of the compiler's own, with every
+    /// builtin that text spells standing for itself, whatever the program binds
+    /// to its name (`def len(..)`, a local `len`).
+    fn with_builtins<T>(&mut self, lower: impl FnOnce(&mut Self) -> T) -> T {
+        /// Take the bindings of the builtins out of `bindings`.
+        fn hide<V>(bindings: &mut HashMap<String, V>) -> Vec<(String, V)> {
+            ["len", "list", "ValueError", "IndexError"].iter().filter_map(|name| bindings.remove_entry(*name)).collect()
+        }
+        let locals = hide(&mut self.scope.locals);
+        let callbacks = hide(&mut self.scope.local_callbacks);
+        let items = hide(&mut self.items);
+        let imports = hide(&mut self.import_aliases);
+        let exceptions = hide(&mut self.exception_classes);
+        let lowered = lower(self);
+        self.scope.locals.extend(locals);
+        self.scope.local_callbacks.extend(callbacks);
+        self.items.extend(items);
+        self.import_aliases.extend(imports);
+        self.exception_classes.extend(exceptions);
+        lowered
     }
 
     /// Assign the synthesized expression `source` to `target`.
@@ -232,9 +248,6 @@ impl ModuleBuilder<'_> {
             return Ok(value);
         }
         let span = self.span(range);
-        if self.program_binds_name("len") || self.program_binds_name("ValueError") {
-            return Err(SmeltError::unsupported(span, "unpacking a list in a program that rebinds `len` or `ValueError` is not supported"));
-        }
         let temp = format!("__smelt_unpack_{}", range.start().to_u32());
         let local = body.push_local(self.synthetic_local(&temp, value_ty, false, span));
         let pat = body.push_pattern(HirPattern::Binding(local));
@@ -246,7 +259,7 @@ impl ModuleBuilder<'_> {
             ),
             range,
         )?;
-        self.statement_shape_in_block(&check, body, block)?;
+        self.with_builtins(|this| this.statement_shape_in_block(&check, body, block))?;
         let items = (0..count).map(|index| format!("{temp}[{index}]")).collect::<Vec<_>>().join(", ");
         let Some(tuple) = synthesized_expression(&if items.is_empty() { "()".to_owned() } else { format!("({items},)") }, range) else {
             return Ok(value);

@@ -17,6 +17,8 @@ struct SmeltPyCallShape {
     takes_items: bool,
     //~ Whether it has a `**kwargs`.
     takes_names: bool,
+    //~ Whether it is a class without an `__init__`, which takes nothing.
+    is_plain_class: bool,
 }
 
 /// The `TypeError` of a call that does not fit its function.
@@ -76,6 +78,9 @@ fn smelt_py_bind_arguments(shape: &SmeltPyCallShape, given: &SmeltPyInt, names: 
     let given = usize::try_from(given.to_i64_saturating()).unwrap_or(0);
     let callee = shape.callee;
     let names = names.borrow();
+    if shape.is_plain_class && (given > 0 || !names.is_empty()) {
+        return Err(smelt_py_call_error(&format!("{callee}() takes no arguments")));
+    }
     let mut bound = (0..shape.parameters.len()).map(|index| index < given.min(shape.positional)).collect::<Vec<_>>();
     for name in names.iter() {
         if let Some(index) = (shape.positional_only..shape.parameters.len()).find(|index| shape.parameters[*index].0 == name) {

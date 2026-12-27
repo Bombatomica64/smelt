@@ -2516,11 +2516,11 @@ mod py_collections_family {
 
     /// `def f(a, /, b=.., *, c)`, called as `given` and `names` say.
     fn bound(given: i64, names: &str) -> String {
-        const SHAPE: SmeltPyCallShape = SmeltPyCallShape { callee: "f", parameters: &[("a", false), ("b", true), ("c", false)], positional_only: 1, positional: 2, takes_items: false, takes_names: false };
+        const SHAPE: SmeltPyCallShape = SmeltPyCallShape { callee: "f", parameters: &[("a", false), ("b", true), ("c", false)], positional_only: 1, positional: 2, takes_items: false, takes_names: false, is_plain_class: false };
         smelt_py_bind_arguments(&SHAPE, &SmeltPyInt::from(given), &chars(names)).map_or_else(|error| error.to_string(), |()| "bound".to_owned())
     }
 
-    /// The texts are what CPython 3.14 prints for the same calls.
+    /// The texts are what `CPython` 3.14 prints for the same calls.
     #[test]
     fn a_call_binds_as_cpython_binds_it_or_raises_its_error() {
         assert_eq!(bound(1, "c"), "bound");

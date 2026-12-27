@@ -207,7 +207,8 @@ fn smelt_py_change_list<T: SmeltPyTyped>(list: &SmeltList<T>, op: SmeltPyArithme
 /// `members` without those `op right` takes out; `None` when `right` is no set
 /// or `op` is not `-`.
 //~ Compared as Python values: `{1.0}` takes the `1` out of a `set[int]`.
-#[allow(dead_code)]
+//~ What is mutable in a function has no part in its hash, which is its address.
+#[allow(dead_code, clippy::mutable_key_type)]
 fn smelt_py_members_kept<T: SmeltPyTyped>(members: impl Iterator<Item = T>, op: SmeltPyArithmetic, right: &SmeltPyValue) -> Option<Vec<T>> {
     let (SmeltPyArithmetic::Sub, Some(SmeltPyParts::Set(taken))) = (op, right.parts()) else { return None };
     let taken = taken.into_iter().collect::<::std::collections::HashSet<SmeltPyValue>>();

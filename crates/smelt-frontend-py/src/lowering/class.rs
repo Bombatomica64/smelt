@@ -2535,7 +2535,7 @@ impl ModuleBuilder<'_> {
             }
             None => self.ctx.krate.push_item(item),
         };
-        let parameters = call_shape(format!("{class_name_str}.{method_name_str}"), &func.parameters);
+        let parameters = call_shape((self.module_name(), format!("{class_name_str}.{method_name_str}")), &func.parameters);
         self.record_call_shape(method, CallShape { parameters, variadics });
         Ok(method)
     }

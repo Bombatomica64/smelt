@@ -214,6 +214,7 @@ mod polymorphic_cast;
 mod post_dominance;
 mod present_value;
 mod primitive_cast;
+mod py_call_binding;
 mod py_collections;
 mod py_exception;
 mod py_int;
@@ -1219,6 +1220,7 @@ fn compute_owned_callback_params(
                     .any(|holder| {
                         callback_is_compared_by_identity(holder)
                             || callback_reads_own_property(holder)
+                            || callback_binds_its_arguments(holder)
                     })
                 || bound_targets.contains(param)
                 || identified.contains(param)
@@ -1429,10 +1431,46 @@ fn callback_reads_own_property(holder: &CallbackHolder<'_>) -> bool {
         })
 }
 
+/// Whether the callback `holder` holds, or a variable it is assigned to, is
+/// called with arguments whose number only the run tells (`f(*xs)`).
+///
+/// How such a call binds them is noted on the function's identity, which a
+/// borrowed parameter does not carry.
+fn callback_binds_its_arguments(holder: &CallbackHolder<'_>) -> bool {
+    let assigned = || holder.blocks.iter().flat_map(|block| &block.statements);
+    let mut names = HashSet::from([holder.local]);
+    let next_name = |known: &HashSet<LocalId>| {
+        assigned().find_map(|statement| {
+            if let Statement::Assign {
+                dest,
+                value: Rvalue::Use(operand),
+            } = statement
+                && operand.local().is_some_and(|read| known.contains(&read))
+                && !known.contains(dest)
+            {
+                Some(*dest)
+            } else {
+                None
+            }
+        })
+    };
+    while let Some(name) = next_name(&names) {
+        names.insert(name);
+    }
+    holder
+        .blocks
+        .iter()
+        .flat_map(crate::function_identity::block_operations)
+        .any(|value| {
+            matches!(value, Rvalue::PyCallBinding { step: smelt_hir::PyCallStep::Held, args }
+                if args.first().and_then(Operand::local).is_some_and(|function| names.contains(&function)))
+        })
+}
+
 /// The locals captured by the closures of a `function` that needs its closures'
 /// identity: it reads the length or name of a function value it holds
-/// (`f = wide ? broad : narrow; f.name`), or stores one under another signature,
-/// whose adapter links the two.
+/// (`f = wide ? broad : narrow; f.name`), notes how one binds its arguments, or
+/// stores one under another signature, whose adapter links the two.
 ///
 /// An identity is kept for a `'static` allocation only, so such a closure owns
 /// the callbacks it captures.
@@ -1456,6 +1494,8 @@ fn captures_of_identified_closures(mir: &Mir, function: &MirFunction) -> HashSet
             } = value
             {
                 function_type(operand).is_some()
+            } else if let Rvalue::PyCallBinding { step, .. } = value {
+                matches!(step, smelt_hir::PyCallStep::Describe { .. })
             } else if let Rvalue::Use(operand) = value {
                 function_type(operand).is_some_and(|held| {
                     crate::place_types::operand_ty(

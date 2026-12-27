@@ -62,6 +62,8 @@ pub struct ProgramClasses {
     /// `(receiver, method)` for every method call: the receiver when it is a
     /// name, else nothing.
     calls: HashSet<(String, String)>,
+    /// Whether the program calls function values with unpacked arguments.
+    held_calls: HeldCallNames,
     /// Whether the program names an `__eq__` (`super().__eq__(other)`) rather
     /// than only writing `==`.
     names_equality: bool,
@@ -102,6 +104,7 @@ impl ProgramClasses {
         for source in sources {
             if let Ok(parsed) = ruff_python_parser::parse_module(source) {
                 program.add(ClassAttributeStores::of(parsed.syntax()));
+                program.held_calls.read(parsed.syntax());
             }
         }
         program.add_copied_stores();

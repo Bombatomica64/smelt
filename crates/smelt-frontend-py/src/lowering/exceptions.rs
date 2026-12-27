@@ -429,7 +429,8 @@ impl ModuleBuilder<'_> {
                     "a starred exception constructor argument is not supported",
                 ));
             }
-            let value = self.expression(arg, body)?;
+            let given = self.expression(arg, body)?;
+            let value = self.whole_tuple(given, body);
             self.require_exception_arg_text(value, arg.range(), body)?;
             lowered.push(value);
         }

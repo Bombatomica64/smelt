@@ -226,7 +226,7 @@ impl ModuleBuilder<'_> {
                 {
                     let check = format!("if len({items}) <= {at}:\n    raise IndexError(\"Replacement index {index} out of range for positional args tuple\")");
                     let checked = self.synthesized_stmt(&check, range)?;
-                    self.statement_in_block(&checked, body, block)?;
+                    self.with_builtins(|this| this.statement_in_block(&checked, body, block))?;
                 }
             }
         }

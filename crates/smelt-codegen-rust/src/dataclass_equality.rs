@@ -237,9 +237,13 @@ fn same_functions(mir: &Mir, ty: TypeId, (left, right): (&str, &str), depth: usi
             "({left}.len() == {right}.len() && {left}.borrow().iter().zip({right}.borrow().iter()).all(|({one}, {other})| {}))",
             same_functions(mir, *item, (&one, &other), next)
         ),
-        // A dict of functions, an iterator or a future: the same value only
-        // when it is the same object, which a copy no longer tells.
-        _ => "false".to_owned(),
+        // A future is equal to itself.
+        Some(smelt_hir::Type::Future(_)) => format!("{left} == {right}"),
+        // Any other holds its functions, or is an iterator, as a dynamic value
+        // of its type does.
+        _ => format!(
+            "SmeltPyTyped::into_py_value({left}.clone()) == SmeltPyTyped::into_py_value({right}.clone())"
+        ),
     }
 }
 

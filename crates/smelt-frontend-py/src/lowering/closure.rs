@@ -73,10 +73,13 @@ impl ModuleBuilder<'_> {
             .map_or_default(|params| params.posonlyargs.iter().chain(&params.args).skip(expected_param_tys.len()).collect());
         if frozen.is_empty() || frozen.iter().any(|param| param.default.is_none()) {
             let closure = self.lambda_spec(lambda, expected_param_tys, expected_return)?;
-            return self.python_closure(&closure, body);
+            let lowered = self.python_closure(&closure, body)?;
+            let expr = self.described_lambda(lambda, lowered.expr, &[], body)?;
+            return Ok(LoweredClosure { expr, ..lowered });
         }
         let block = body.push_block(span);
         let mut shadowed = Vec::with_capacity(frozen.len());
+        let mut held = Vec::with_capacity(frozen.len());
         for param in &frozen {
             let Some(default) = param.default.as_deref() else {
                 continue;
@@ -89,11 +92,13 @@ impl ModuleBuilder<'_> {
             let local = body.push_local(LocalDecl { name: None, ty, mutable: false, span });
             let pat = body.push_pattern(HirPattern::Binding(local));
             body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
+            held.push((name.to_owned(), local));
             shadowed.push((name.to_owned(), self.scope.locals.insert(name.to_owned(), local)));
         }
         let lowered = self
             .lambda_spec(lambda, expected_param_tys, expected_return)
-            .and_then(|closure| self.python_closure(&closure, body));
+            .and_then(|closure| self.python_closure(&closure, body))
+            .and_then(|closure| Ok(LoweredClosure { expr: self.described_lambda(lambda, closure.expr, &held, body)?, ..closure }));
         // The temporaries are visible to the lambda body only.
         for (name, previous) in shadowed.into_iter().rev() {
             match previous {
@@ -316,13 +321,15 @@ impl ModuleBuilder<'_> {
         let callbacks = self.captured_callbacks(&mut captures, &mut closure_body, body);
         let narrowed = self.captured_narrowings(&captures, body);
         let single_binding = self.closure_single_binding(closure.body, &closure.names);
-        let tail = self.with_fn_scope(FnKind::Sync, |this| {
+        let value = self.with_fn_scope(FnKind::Sync, |this| {
             this.scope.locals = locals;
             this.scope.narrowed = narrowed;
             this.scope.single_binding = single_binding;
             this.scope.local_callbacks = callbacks;
             this.expression_with_hint(closure.body, &mut closure_body, closure.expected_return)
         })?;
+        let is_read = closure.expected_return == Some(Self::expr_ty(&closure_body, value));
+        let tail = if is_read { value } else { self.whole_tuple(value, &closure_body) };
         // A body of a narrower type than the callable's result returns it at
         // that result (`lambda: 1` for a `Callable[[], int | None]`).
         let answered = Self::expr_ty(&closure_body, tail);
@@ -418,7 +425,7 @@ impl ModuleBuilder<'_> {
     fn captured_callbacks(&mut self, captures: &mut Vec<ClosureCapture>, closure_body: &mut Body, body: &Body) -> HashMap<String, LocalCallback> {
         let mut callbacks = self.scope.local_callbacks.clone();
         let kept = captures.iter().filter_map(|capture| self.ctx.krate.symbols.get(capture.symbol)).map(str::to_owned).collect::<HashSet<_>>();
-        callbacks.retain(|name, _| kept.contains(name));
+        callbacks.retain(|name, _| kept.contains(name) || name == DESCRIBED_FUNCTION);
         for default in callbacks.values_mut().flat_map(|callback| &mut callback.defaults) {
             let Some(value) = default.and_then(|id| body.exprs.get(usize::try_from(id.0).ok()?)).cloned() else {
                 continue;

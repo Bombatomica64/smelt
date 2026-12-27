@@ -767,7 +767,7 @@ impl FunctionEmitter<'_> {
                 args: bound_args,
             } => (
                 RenderedCall::propagating(self.py_call_binding_expr(step, bound_args)?),
-                self.type_id(Type::UNDEFINED)?,
+                self.py_call_binding_answer(step, bound_args)?,
             ),
             Rvalue::PyCollectionNew {
                 ctor,

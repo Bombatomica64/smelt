@@ -62,6 +62,18 @@ impl ModuleBuilder<'_> {
         }
     }
 
+    /// The values an expression is one of (`a or b`, `a if c else b`), each a
+    /// tuple where it is one. A tuple beside a list of the same items is read as
+    /// one too, for the expression has one type.
+    fn whole_alternatives(&mut self, (one, other): AskedPair, body: &Body) -> AskedPair {
+        let whole = (self.whole_tuple(one, body), self.whole_tuple(other, body));
+        let types = (Self::expr_ty(body, whole.0), Self::expr_ty(body, whole.1));
+        let is_list = |this: &Self, ty| matches!(this.ctx.krate.types.get(ty), Some(Type::List(_)));
+        let reads_one = is_list(self, types.0) && self.viewed_type(types.1) == types.0;
+        let reads_other = is_list(self, types.1) && self.viewed_type(types.0) == types.1;
+        if types.0 != types.1 && (reads_one || reads_other) { (one, other) } else { whole }
+    }
+
     /// The tuple of the items of `list`, a list nothing else holds.
     fn tuple_of_items(&mut self, list: smelt_hir::ExprId, body: &mut Body) -> smelt_hir::ExprId {
         let Some(&Type::List(item)) = self.ctx.krate.types.get(Self::expr_ty(body, list)) else {

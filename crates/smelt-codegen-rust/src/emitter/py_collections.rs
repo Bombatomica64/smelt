@@ -12,7 +12,7 @@
 //! A fallible method returns `Result` and is rendered as a propagating call by
 //! the fallible-op path; the rest are plain assignments.
 
-use smelt_hir::{PyCallStep, PyCollectionCtor, PyCollectionMethod, Symbol, Type, TypeId};
+use smelt_hir::{PyCollectionCtor, PyCollectionMethod, Symbol, Type, TypeId};
 use smelt_mir::Operand;
 use smelt_stdlib::StdlibClass;
 
@@ -116,41 +116,6 @@ impl FunctionEmitter<'_> {
             )),
             ty,
         ))
-    }
-
-    /// The call of the runtime function that checks a Python call bound at run
-    /// time.
-    pub(super) fn py_call_binding_expr(
-        &self,
-        step: &PyCallStep,
-        args: &[Operand],
-    ) -> Result<RustExpr, EmitError> {
-        let mut rendered = Vec::with_capacity(args.len().saturating_add(1));
-        let function = match step {
-            PyCallStep::Keywords { callee } => {
-                rendered.push(format!("{callee:?}"));
-                "smelt_py_add_keywords"
-            }
-            PyCallStep::Arguments(shape) => {
-                rendered.push(format!(
-                    "&SmeltPyCallShape {{ callee: {:?}, parameters: &{:?}, positional_only: {}, positional: {}, takes_items: {}, takes_names: {} }}",
-                    shape.callee,
-                    shape.parameters,
-                    shape.positional_only,
-                    shape.positional,
-                    shape.takes_items,
-                    shape.takes_names,
-                ));
-                "smelt_py_bind_arguments"
-            }
-        };
-        for arg in args {
-            rendered.push(format!("&{}", self.operand_borrow_expr(arg)?.tight()));
-        }
-        Ok(RustExpr::atom(format!(
-            "{function}({})",
-            rendered.join(", ")
-        )))
     }
 
     /// `receiver.method(args)` for one container method, and the type the

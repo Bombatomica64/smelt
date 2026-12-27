@@ -50,3 +50,6 @@ TypeError: outer.<locals>.inner() takes 0 positional arguments but 1 was given
 statement z() takes 0 positional arguments but 1 was given
 TypeError: outer.<locals>.inner() takes 0 positional arguments but 2 were given
 statement z() takes 0 positional arguments but 2 were given
+3 3 3
+Empty() takes no arguments 3 Empty() takes no arguments
+3 Sub() takes no arguments Empty() takes no arguments

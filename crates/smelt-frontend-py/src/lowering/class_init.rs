@@ -122,7 +122,7 @@ impl ModuleBuilder<'_> {
         })?;
         let body_id = self.ctx.krate.push_body(fn_body);
         let init_sym = self.intern_name("__init__");
-        Ok(self.ctx.krate.push_item(Item::Function(Function {
+        let constructor = self.ctx.krate.push_item(Item::Function(Function {
             name: init_sym,
             span,
             // Constructors take generics from the owning class.
@@ -136,7 +136,17 @@ return_ty: class_ty,
             is_test: false,
             body: Some(body_id),
             owner: FunctionOwner::Constructor { class: class_sym },
-        })))
+        }));
+        self.record_plain_class(constructor, class_sym);
+        Ok(constructor)
+    }
+
+    /// Let a call of `constructor`, the one of the class `class` without an
+    /// `__init__`, bind its arguments: it takes none.
+    fn record_plain_class(&self, constructor: ItemId, class: Symbol) {
+        let callee = bare_class_name(self.ctx.krate.symbols.source(class).unwrap_or_default()).to_owned();
+        let parameters = smelt_hir::PyCallShape { module: self.module_name(), callee, is_plain_class: true, ..Default::default() };
+        self.record_call_shape(constructor, CallShape { parameters, ..Default::default() });
     }
 
     /// Whether a constructor takes no arguments and runs no statements, so a
@@ -321,7 +331,11 @@ return_ty: class_ty,
             owner: FunctionOwner::Constructor { class: class_sym },
         };
         let constructor = self.ctx.krate.push_item(Item::Function(item));
-        self.inherit_call_shape(constructor, base_item, 0);
+        if self.call_shape_of(base_item).is_some_and(|shape| shape.parameters.is_plain_class) {
+            self.record_plain_class(constructor, class_sym);
+        } else {
+            self.inherit_call_shape(constructor, base_item, 0);
+        }
         Ok(constructor)
     }
 }

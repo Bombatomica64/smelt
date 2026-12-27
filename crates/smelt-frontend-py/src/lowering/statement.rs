@@ -122,6 +122,7 @@ impl ModuleBuilder<'_> {
                             value: Some(value),
                         },
                     );
+                    self.note_alias(target_name.id.as_str(), &s.value);
                     if let Some(callback) = self.bound_method_callback(&s.value, value_ty, s.range, body) {
                         self.scope.local_callbacks.insert(target_name.id.to_string(), callback);
                     }
@@ -588,7 +589,7 @@ impl ModuleBuilder<'_> {
             defaults,
             vararg: Self::lambda_vararg_metadata(lambda, &function.params, &self.ctx.krate.types),
             kwarg: Self::lambda_kwarg_metadata(lambda, &function.params, &self.ctx.krate.types),
-            shape: lambda.parameters.as_deref().map(|parameters| call_shape(self.qualified_here("<lambda>"), parameters)),
+            shape: lambda.parameters.as_deref().map(|parameters| call_shape((self.module_name(), self.qualified_here("<lambda>")), parameters)),
         };
         self.bind_callable_local(name, closure.expr, ty, callback, (span, body, block));
         Ok(())

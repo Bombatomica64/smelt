@@ -1012,13 +1012,13 @@ impl ModuleBuilder<'_> {
             Some(received_tys) if !has_variadics && (required..function.params.len()).contains(&received_tys.len()) => received_tys.len(),
             _ => function.params.len(),
         };
-        let name = match self.item_ref(item) {
+        let declared_name = match self.item_ref(item) {
             Item::Function(declared) => self.ctx.krate.symbols.get(declared.name).map(str::to_owned),
             _ => None,
         };
         // A decorated function is the value its decorators answered.
         if arity == function.params.len()
-            && let Some(decorated) = name.as_deref().map(|written| format!("{DECORATED_PREFIX}{written}")).filter(|decorated| self.items.contains_key(decorated))
+            && let Some(decorated) = declared_name.as_deref().map(|written| format!("{DECORATED_PREFIX}{written}")).filter(|decorated| self.items.contains_key(decorated))
         {
             return self.identifier_expression(&decorated, TextRange::default(), body);
         }
@@ -1055,8 +1055,8 @@ impl ModuleBuilder<'_> {
             is_async: false,
             may_throw: function.may_throw,
         }));
-        let name = name.map(|written| self.intern_name(written_function_name(&written)));
-        Ok(body.push_expr(HirExpr {
+        let name = declared_name.map(|written| self.intern_name(written_function_name(&written)));
+        let closure = body.push_expr(HirExpr {
             kind: ExprKind::Closure(smelt_hir::ClosureExpr {
                 params,
                 rest: None,
@@ -1072,7 +1072,8 @@ impl ModuleBuilder<'_> {
             }),
             ty: closure_ty,
             span,
-        }))
+        });
+        Ok(self.described_item(closure, item, body))
     }
 
     /// Lower `set(value)` for the currently supported direct container inputs.

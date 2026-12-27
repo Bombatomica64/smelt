@@ -424,7 +424,6 @@ impl FunctionEmitter<'_> {
             | Rvalue::DataViewAccess { .. }
             | Rvalue::BigIntCall { .. }
             | Rvalue::UrlNew { .. }
-            | Rvalue::PyCallBinding { .. }
             | Rvalue::PyListPopAt { .. }
             | Rvalue::PyListDeleteAt { .. }
             | Rvalue::PyFormat { .. }
@@ -530,6 +529,7 @@ impl FunctionEmitter<'_> {
                 self.json_body_decode_expr(response, args, target)
             }
             Rvalue::ResponseOp { op, response, args } => self.response_op_expr(*op, response, args),
+            Rvalue::PyCallBinding { step, args } => self.py_call_binding_expr(step, args),
             Rvalue::PyCollectionNew { ctor, args } => {
                 let (text, source_ty) = self.py_collection_new_expr(*ctor, args, Some(dest_ty))?;
                 self.rendered_at_type(&text, source_ty, dest_ty, &self.render_scope())

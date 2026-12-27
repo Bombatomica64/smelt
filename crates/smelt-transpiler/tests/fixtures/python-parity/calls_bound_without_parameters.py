@@ -76,3 +76,30 @@ for xs in rows:
         z(*xs)
     except TypeError as e:
         print("statement", e)
+
+
+class Empty:
+    x = 3
+
+class Sub(Empty):
+    pass
+
+def bare(xs: list[int], kw: dict[str, int]) -> str:
+    out = ""
+    try:
+        out += str(Empty(*xs).x)
+    except TypeError as e:
+        out += str(e)
+    try:
+        out += " " + str(Sub(**kw).x)
+    except TypeError as e:
+        out += " " + str(e)
+    try:
+        out += " " + str(Empty(*xs, **kw).x)
+    except TypeError as e:
+        out += " " + str(e)
+    return out
+
+print(bare([], {}))
+print(bare([1], {}))
+print(bare([], {"a": 1}))

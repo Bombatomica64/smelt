@@ -49,7 +49,7 @@ impl FunctionEmitter<'_> {
     ///
     /// # Errors
     /// When an argument or the result cannot be written.
-    pub(super) fn adapted_function(
+    pub(in crate::emitter) fn adapted_function(
         &self,
         value: &RustExpr,
         (source, target): (TypeId, TypeId),

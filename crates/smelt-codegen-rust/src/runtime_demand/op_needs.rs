@@ -557,8 +557,14 @@ impl RuntimeDemand {
             Rvalue::PyExceptionNew { .. } => {
                 self.add(Need::PyException);
             }
-            Rvalue::PyCallBinding { .. } => {
-                self.add(Need::PyCallBinding);
+            Rvalue::PyCallBinding { step, .. } => {
+                self.add(match step {
+                    smelt_hir::PyCallStep::Keywords { .. }
+                    | smelt_hir::PyCallStep::Arguments(_) => Need::PyCallBinding,
+                    smelt_hir::PyCallStep::Describe { .. } | smelt_hir::PyCallStep::Held => {
+                        Need::PyHeldCall
+                    }
+                });
             }
             // The container's own type pulls its block in (`add_stdlib_class`);
             // an op on one is listed so the dispatch stays exhaustive.

@@ -50,14 +50,16 @@ struct ArgumentSource {
 }
 
 /// The parameters of the function `callee` as a call binds them.
-fn call_shape(callee: String, parameters: &ruff_python_ast::Parameters) -> smelt_hir::PyCallShape {
+fn call_shape((module, callee): (String, String), parameters: &ruff_python_ast::Parameters) -> smelt_hir::PyCallShape {
     smelt_hir::PyCallShape {
+        module,
         callee,
         parameters: parameters.iter_non_variadic_params().map(|param| (param.name().to_string(), param.default.is_some())).collect(),
         positional_only: parameters.posonlyargs.len(),
         positional: positional_parameters(parameters),
         takes_items: parameters.vararg.is_some(),
         takes_names: parameters.kwarg.is_some(),
+        is_plain_class: false,
     }
 }
 
@@ -147,7 +149,8 @@ impl ModuleBuilder<'_> {
     /// Hold `value` in a local of its own, evaluated in `block`, and give the
     /// name that reads it.
     fn held_argument(&mut self, value: smelt_hir::ExprId, body: &mut Body, block: smelt_hir::BlockId) -> String {
-        let local = self.bind_temporary(value, Self::expr_span(body, value), body, block);
+        let whole = self.whole_tuple(value, body);
+        let local = self.bind_temporary(whole, Self::expr_span(body, whole), body, block);
         let name = format!("__smelt_argument_{}", local.0);
         self.scope.locals.insert(name.clone(), local);
         name
@@ -156,7 +159,7 @@ impl ModuleBuilder<'_> {
     /// Lower the source `text`, which reads held arguments.
     fn argument_expression(&mut self, text: &str, range: TextRange, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let read = synthesized_expression(text, range).ok_or_else(|| SmeltError::unsupported(self.span(range), format!("internal: `{text}` is no expression")))?;
-        self.expression(&read, body)
+        self.with_builtins(|this| this.expression(&read, body))
     }
 
     /// Bind the arguments of `call` where it runs, when only the run tells how
@@ -204,7 +207,7 @@ impl ModuleBuilder<'_> {
         let string = self.intern_type(Type::PyStr);
         let strings = self.intern_type(Type::List(string));
         let none = self.intern_type(Type::UNDEFINED);
-        let callee = format!("{}.{}", self.module_name(), shape.callee);
+        let callee = shape.named();
         let mut passed = PassedNames::default();
         let mut groups = keywords.iter().peekable();
         while let Some(keyword) = groups.next() {
@@ -412,6 +415,34 @@ impl ModuleBuilder<'_> {
             }
         }
         Ok(Self::merged_dicts(lowered, ty, self.span(dict.range), body))
+    }
+
+    /// Remember that `name`, bound here to `value`, is another name of the
+    /// function `value` names, when neither is ever bound again.
+    fn note_alias(&mut self, name: &str, value: &Expr) {
+        let Some(function) = value.as_name_expr().map(|read| read.id.as_str()) else {
+            return;
+        };
+        let bound_once = if self.scope.is_module { &self.module_single_binding } else { &self.scope.single_binding };
+        let is_function = if self.scope.locals.contains_key(function) {
+            bound_once.contains(function) && self.scope.local_callbacks.get(function).is_some_and(|callback| callback.shape.is_some())
+        } else {
+            self.items.get(function).is_some_and(|item| self.call_shape_of(*item).is_some()) && self.module_single_binding.contains(function)
+        };
+        if bound_once.contains(name) && is_function {
+            self.scope.aliases.insert(name.to_owned(), function.to_owned());
+        }
+    }
+
+    /// `call`, which unpacks arguments, with the function its callee is another
+    /// name of as its callee.
+    fn call_of_alias(&self, call: &ruff_python_ast::ExprCall) -> Option<ruff_python_ast::ExprCall> {
+        let named = call.func.as_name_expr()?;
+        let unpacks = call.arguments.args.iter().any(Expr::is_starred_expr) || call.arguments.keywords.iter().any(|keyword| keyword.arg.is_none());
+        let function = self.scope.aliases.get(named.id.as_str()).filter(|_| unpacks)?;
+        let mut direct = call.clone();
+        *direct.func = name_expr(function, named.range);
+        Some(direct)
     }
 
     /// How a call of `value`, a method of an instance (`f = box.put`), binds its

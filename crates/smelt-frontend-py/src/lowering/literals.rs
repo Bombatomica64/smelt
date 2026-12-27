@@ -1344,8 +1344,9 @@ impl ModuleBuilder<'_> {
         let cond = self.python_condition(&if_expr.test, body)?;
         // Each branch reads what the test proves, as an `if` statement's do.
         let facts = self.narrowing_facts(&if_expr.test, body);
-        let then_expr = self.with_narrowings(&facts.then_facts, |this| this.expression_with_hint(&if_expr.body, body, type_hint))?;
-        let else_expr = self.with_narrowings(&facts.else_facts, |this| this.expression_with_hint(&if_expr.orelse, body, type_hint))?;
+        let then_branch = self.with_narrowings(&facts.then_facts, |this| this.expression_with_hint(&if_expr.body, body, type_hint))?;
+        let else_branch = self.with_narrowings(&facts.else_facts, |this| this.expression_with_hint(&if_expr.orelse, body, type_hint))?;
+        let (then_expr, else_expr) = self.whole_alternatives((then_branch, else_branch), body);
         self.settle_alternatives(body, then_expr, else_expr);
         // Branches of different types make the expression their union, as
         // `ty` types it (`node if found else None` is `Node | None`): each
@@ -2449,10 +2450,11 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<TypeId>,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let (first, second) = self.whole_alternatives(operands, body);
         // A member beside a number of another type is its number.
         let (lhs, rhs) = (
-            self.number_beside(operands.0, Self::expr_ty(body, operands.1), body),
-            self.number_beside(operands.1, Self::expr_ty(body, operands.0), body),
+            self.number_beside(first, Self::expr_ty(body, second), body),
+            self.number_beside(second, Self::expr_ty(body, first), body),
         );
         self.settle_alternatives(body, lhs, rhs);
         let lhs_ty = Self::expr_ty(body, lhs);
@@ -2712,8 +2714,8 @@ impl ModuleBuilder<'_> {
         if !matches!(op, CmpOp::Is | CmpOp::IsNot)
             && (numeric_union(self, Self::expr_ty(body, lhs)) || numeric_union(self, Self::expr_ty(body, rhs)))
         {
-            return self.union_binary_dispatch(lhs, rhs, span, body, |this, one, other, inner| {
-                this.compare_pair(op, one, other, span, inner)
+            return self.union_binary_dispatch(lhs, rhs, span, body, |this, first, second, inner| {
+                this.compare_pair(op, first, second, span, inner)
             });
         }
         // Ordering two sets is Python's subset order: `a <= b` is

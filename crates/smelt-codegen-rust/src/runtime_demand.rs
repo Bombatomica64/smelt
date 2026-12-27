@@ -337,6 +337,9 @@ declare_needs! {
     PyTuple,
     /// The checks of a Python call bound at run time (`py_call_binding.rs`).
     PyCallBinding,
+    /// The calls of a Python function value whose argument count only the run
+    /// tells (`py_held_call.rs`).
+    PyHeldCall,
     /// The unbounded store of Python's `@functools.cache` (`SmeltPyCache`).
     PyMemo,
     /// A Python value of no static type, `SmeltPyValue`: what an `Any` or an
@@ -595,6 +598,16 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (
         Need::CountedCalls,
         &[Need::FunctionIdentity, Need::Unknown, Need::PanicRoute],
+    ),
+    // How a function value binds its arguments is on its identity.
+    (
+        Need::PyHeldCall,
+        &[
+            Need::PyCallBinding,
+            Need::FunctionIdentity,
+            Need::PyValue,
+            Need::Record,
+        ],
     ),
     // An adapter of a function takes the name with the identity.
     (Need::FunctionNames, &[Need::FunctionIdentity]),

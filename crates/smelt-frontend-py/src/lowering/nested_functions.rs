@@ -96,6 +96,7 @@ impl ModuleBuilder<'_> {
             let ty = Self::expr_ty(body, lowered.expr);
             let named = self.named_function_value(lowered.expr, func, body)?;
             self.bind_callable_local(func.name.as_str(), named, ty, signature.callback, (span, body, block));
+            self.describe_nested(func.name.as_str(), body, block);
             return Ok(());
         }
         let result = self.nested_result(func)?;
@@ -108,6 +109,7 @@ impl ModuleBuilder<'_> {
         let value = self.named_function_value(closure, func, body)?;
         let pat = body.push_pattern(HirPattern::Binding(local));
         body.push_stmt_to_block(block, HirStmt::Let { pat, ty, value: Some(value) });
+        self.describe_nested(name, body, block);
         Ok(())
     }
 
@@ -283,7 +285,7 @@ impl ModuleBuilder<'_> {
             signature.params.push(self.intern_type(Type::Dict(key_ty, value_ty)));
             signature.names.push(Some(kwarg.name.as_str()));
         }
-        signature.callback.shape = Some(call_shape(self.qualified_here(func.name.as_str()), &func.parameters));
+        signature.callback.shape = Some(call_shape((self.module_name(), self.qualified_here(func.name.as_str())), &func.parameters));
         signature.callback.defaults.resize(signature.params.len(), None);
         signature.callback.names = signature.names.iter().map(|name| name.unwrap_or_default().to_owned()).collect();
         Ok(signature)

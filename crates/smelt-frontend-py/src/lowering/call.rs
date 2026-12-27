@@ -2,10 +2,12 @@ impl ModuleBuilder<'_> {
     /// Lower a Python call expression while applying an optional expected type.
     fn call_expression_with_hint(
         &mut self,
-        call: &ruff_python_ast::ExprCall,
+        written: &ruff_python_ast::ExprCall,
         body: &mut Body,
         type_hint: Option<TypeId>,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let direct = self.call_of_alias(written);
+        let call = direct.as_ref().unwrap_or(written);
         let span = self.span(call.range());
 
         // `super().__init__(..)` never reaches here as a derived constructor's
@@ -1172,6 +1174,11 @@ impl ModuleBuilder<'_> {
             .map_or_else(|| self.omitted_values(&function.params, self.span(call.range()), body), |callback| callback.defaults.clone());
         let names = callback_meta.as_ref().map(|callback| callback.names.as_slice()).filter(|names| names.len() == function.params.len());
         let callee = self.identifier_expression(name, call.func.range(), body)?;
+        if callback_meta.as_ref().is_none_or(|callback| callback.shape.is_none())
+            && let Some(held) = self.held_call(callee, call, body)?
+        {
+            return Ok(Some(held));
+        }
         let args = self.callable_call_args(
             call,
             body,
@@ -1222,6 +1229,11 @@ impl ModuleBuilder<'_> {
         };
         let callee = self.identifier_expression(name, call.func.range(), body)?;
         let described = self.described_callback(global_ty, call, body);
+        if described.as_ref().is_none_or(|callback| callback.shape.is_none())
+            && let Some(held) = self.held_call(callee, call, body)?
+        {
+            return Ok(Some(held));
+        }
         let defaults = self.omitted_values(&function.params, self.span(call.range()), body);
         let args = self.callable_call_args(
             call,
@@ -1268,6 +1280,11 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let described = self.described_callback(callee_ty, call, body);
+        if described.as_ref().is_none_or(|callback| callback.shape.is_none())
+            && let Some(held) = self.held_call(callee, call, body)?
+        {
+            return Ok(Some(held));
+        }
         let defaults = self.omitted_values(&function.params, self.span(call.range()), body);
         let args = self.callable_call_args(
             call,
@@ -1384,7 +1401,7 @@ impl ModuleBuilder<'_> {
             .arguments
             .args
             .iter()
-            .map(|arg| self.expression(arg, body))
+            .map(|arg| self.expression(arg, body).map(|value| self.whole_tuple(value, body)))
             .collect::<Result<Vec<_>, _>>()?;
         let params = args.iter().map(|arg| Self::expr_ty(body, *arg)).collect::<Vec<_>>();
         let closure = self.lambda_closure(lambda, &params, None, body)?;
@@ -1880,7 +1897,8 @@ impl ModuleBuilder<'_> {
             if let Some(arg) = &keyword.arg {
                 let key = self.string_literal_expr(arg.as_str(), keyword.range, body);
                 let passed = self.expression(&keyword.value, body)?;
-                let value = self.numbers_at_slot(passed, value_ty, body)?;
+                let whole = self.tuple_at_slot(passed, value_ty, body)?;
+                let value = self.numbers_at_slot(whole, value_ty, body)?;
                 entries.push((key, value));
             } else {
                 Self::flush_kwargs_entries(&mut chunks, &mut entries, dict_ty, span, body);

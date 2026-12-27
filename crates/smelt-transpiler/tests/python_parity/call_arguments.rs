@@ -152,3 +152,72 @@ fn print_computes_its_separator_once() -> TestResult {
 fn format_takes_items_and_names_known_at_run_time() -> TestResult {
     verified_program("format_items_spread").map(drop)
 }
+
+/// Behaviour, against `CPython`: `f(*xs)` where `f` is a parameter, a variable,
+/// a field, an item of a list or of a dictionary: the function it holds takes
+/// its own defaults, `*args` and keywords, or raises the error that names it.
+///
+/// Type preservation: the parameter is the function type it declares.
+#[test]
+fn a_function_value_binds_what_it_is_called_with() -> TestResult {
+    let program = verified_program("calls_bound_by_value")?;
+    ensure_signatures(
+        &program,
+        &[
+            "fn call(f: ::std::rc::Rc<dyn Fn(SmeltPyInt, SmeltPyInt) -> SmeltPyInt>, xs: SmeltList<SmeltPyInt>)",
+        ],
+    )
+}
+
+/// Behaviour, against `CPython`: the same for a function kept in a dataclass, a
+/// generic class or an `Any`, passed on, chosen, wrapped or left out.
+#[test]
+fn a_stored_function_binds_what_it_is_called_with() -> TestResult {
+    verified_program("calls_bound_by_stored_value").map(drop)
+}
+
+/// Behaviour, against `CPython`: generic functions, `async` ones, `float` and
+/// list parameters, a lambda's default evaluated once, and builtins.
+#[test]
+fn a_function_value_binds_values_of_every_type() -> TestResult {
+    verified_program("calls_bound_by_typed_value").map(drop)
+}
+
+/// Behaviour, against `CPython`: a call that does not fit a coroutine or a
+/// generator raises where it is made, before the value it answers is used.
+#[test]
+fn a_coroutine_is_bound_where_it_is_called() -> TestResult {
+    verified_program("calls_bound_before_a_coroutine").map(drop)
+}
+
+/// Behaviour, against `CPython`: another name of a function, in a function or a
+/// module, takes what the function does.
+#[test]
+fn another_name_of_a_function_binds_as_it_does() -> TestResult {
+    verified_program("calls_bound_through_alias").map(drop)
+}
+
+/// Behaviour, against `CPython`: a tuple of any length is a tuple wherever a
+/// value of no static type holds it: an operand of `or`, a keyword, an item, a
+/// default, an argument of an exception.
+#[test]
+fn a_tuple_held_as_any_is_a_tuple() -> TestResult {
+    verified_program("tuples_held_as_any")?;
+    verified_program("tuples_in_fields_and_answers").map(drop)
+}
+
+/// Behaviour, against `CPython`: a dataclass that keeps functions in a
+/// dictionary, a list, a tuple or an optional, an iterator or a task, compared
+/// where its type is not known.
+#[test]
+fn a_dataclass_of_containers_is_compared_as_any() -> TestResult {
+    verified_program("containers_of_functions_held_as_any")?;
+    verified_program("tasks_held_as_any").map(drop)
+}
+
+/// Behaviour, against `CPython`: a program that gives `len`, `list` or
+/// `ValueError` to something of its own unpacks and spreads as any other.
+#[test]
+fn unpacking_does_not_read_the_names_the_program_rebinds() -> TestResult {
+    verified_program("builtins_rebound").map(drop)
+}

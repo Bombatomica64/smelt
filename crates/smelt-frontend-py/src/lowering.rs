@@ -335,6 +335,9 @@ struct FnScope {
     kind: FnKind,
     /// Call-packing metadata of callable locals, by name.
     local_callbacks: HashMap<String, LocalCallback>,
+    /// The function each name bound once to one stands for, by that name
+    /// (`g = add`).
+    aliases: HashMap<String, String>,
     /// The default of each parameter of a nested function, by the function's
     /// name: a literal, or the name of the local that holds its value.
     default_sources: HashMap<String, Vec<Option<Expr>>>,
@@ -1041,6 +1044,8 @@ include!("lowering/any_length_tuples.rs");
 include!("lowering/packed_arguments.rs");
 // Calls whose argument count only the run tells.
 include!("lowering/run_time_calls.rs");
+// Those of a function value.
+include!("lowering/held_calls.rs");
 
 // Python lambdas and nested `def`s as closures.
 include!("lowering/call_instances.rs");

@@ -218,7 +218,8 @@ impl ModuleBuilder<'_> {
                 let held = items
                     .into_iter()
                     .map(|arg| {
-                        let given = self.at_class_bound(arg, item, body);
+                        let whole = self.tuple_at_slot(arg, item, body)?;
+                        let given = self.at_class_bound(whole, item, body);
                         self.numbers_at_slot(given, item, body)
                     })
                     .collect::<Result<Vec<_>, _>>()?;

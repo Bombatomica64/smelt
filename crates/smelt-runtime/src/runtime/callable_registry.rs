@@ -276,6 +276,10 @@ struct SmeltFunctionIdentityState {
     //~ Own JavaScript properties (`f.prototype`, `f.placeholder = ..`).
     properties: ::std::cell::RefCell<Option<SmeltObject>>,
 // @smelt:end
+// @smelt:if py_held_call
+    //~ How a call of a Python function binds its arguments.
+    described: ::std::cell::RefCell<Option<SmeltPyDescribed>>,
+// @smelt:end
     //~ Whether the function is a JavaScript CONSTRUCTOR (a plain `function`
     //~ declaration or expression), which alone owns a `prototype` object. An
     //~ arrow, a method, an async function and a generator have none, so

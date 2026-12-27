@@ -3455,8 +3455,9 @@ macro_rules! op_group_transcribed {
                 fallible(method.fallible())
                 call(format!("@py_collection_{method}"))
                 => (format!("py_collection_{method} {receiver}{}", tail(", ", ", ", &args)));
-            /// One check of a Python call whose argument count only the run
-            /// tells (`f(*xs, **extra)`): nothing, or `CPython`'s `TypeError`.
+            /// One step of a Python call whose argument count only the run
+            /// tells (`f(*xs, **extra)`): a check, which answers nothing or
+            /// raises `CPython`'s `TypeError`, or the call of a function value.
             PyCallBinding {
                 /// The check.
                 step: [$crate::PyCallStep],
@@ -3464,7 +3465,7 @@ macro_rules! op_group_transcribed {
                 args: many @READ,
             }
                 side_effect(true)
-                fallible(true)
+                fallible(step.is_fallible())
                 call(format!("@py_call_{}", step.text()))
                 => (format!("py_call_binding {} [{}]", step.text(), args.join(", ")));
             /// The exception a `raise` of an instance of a user exception class
