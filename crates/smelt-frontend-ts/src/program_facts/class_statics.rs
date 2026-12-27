@@ -18,9 +18,10 @@ use std::collections::HashSet;
 
 use oxc::allocator::Allocator;
 use oxc::ast::ast::{
-    BinaryExpression, Class, ComputedMemberExpression, ExportNamedDeclaration, ExportSpecifier,
-    Expression, IdentifierReference, ImportDefaultSpecifier, ImportSpecifier, MethodDefinition,
-    NewExpression, PropertyDefinition, StaticBlock, StaticMemberExpression, TSClassImplements,
+    BinaryExpression, Class, ComputedMemberExpression, ExportDefaultDeclaration,
+    ExportDefaultDeclarationKind, ExportNamedDeclaration, ExportSpecifier, Expression,
+    IdentifierReference, ImportDefaultSpecifier, ImportSpecifier, MethodDefinition, NewExpression,
+    PropertyDefinition, StaticBlock, StaticMemberExpression, TSClassImplements,
     TSInterfaceDeclaration, TSType, TSTypeAliasDeclaration, TSTypeParameterInstantiation,
     ThisExpression, VariableDeclarator,
 };
@@ -48,11 +49,11 @@ pub fn analyze_class_objects(sources: &[(&str, &str)]) -> ClassObjects {
     for (_, text) in sources {
         visit_module(text, &mut names);
     }
-    if names.classes.is_empty() {
+    if !names.has_class {
         return ClassObjects::Unseen;
     }
     let mut uses = ClassUses {
-        classes: names.classes,
+        classes: names.resolved(),
         in_static: false,
         found: false,
     };
@@ -75,15 +76,40 @@ fn visit_module(text: &str, visitor: &mut impl for<'a> Visit<'a>) {
 /// Collects the names a class of the program goes by.
 #[derive(Default)]
 struct ClassNames {
-    /// The names found; two classes of one name are one entry.
+    /// Whether the program has a class, named or not.
+    has_class: bool,
+    /// The names of its classes; two classes of one name are one entry.
     classes: HashSet<String>,
+    /// Each name an import or an export gives another name, which it follows.
+    renamed: Vec<(String, String)>,
 }
+
+impl ClassNames {
+    /// The names of the classes with those that imports and exports give them.
+    fn resolved(mut self) -> HashSet<String> {
+        loop {
+            let known = self.classes.len();
+            for (name, new) in &self.renamed {
+                if self.classes.contains(name) {
+                    self.classes.insert(new.clone());
+                }
+            }
+            if self.classes.len() == known {
+                return self.classes;
+            }
+        }
+    }
+}
+
+/// The name a module gives its default export.
+const DEFAULT: &str = "default";
 
 impl<'a> Visit<'a> for ClassNames {
     fn visit_class(&mut self, class: &Class<'a>) {
-        // An unnamed class is found where it is written, so any name does for it.
-        let name = class.id.as_ref().map_or("default", |id| id.name.as_str());
-        self.classes.insert(name.to_owned());
+        self.has_class = true;
+        if let Some(id) = &class.id {
+            self.classes.insert(id.name.to_string());
+        }
         walk::walk_class(self, class);
     }
 
@@ -96,22 +122,37 @@ impl<'a> Visit<'a> for ClassNames {
         walk::walk_variable_declarator(self, declarator);
     }
 
-    /// A renamed import may name a class: the name it is used by counts as one, as
-    /// those of a default import and of a renamed export do.
     fn visit_import_specifier(&mut self, specifier: &ImportSpecifier<'a>) {
-        if specifier.imported.name() != specifier.local.name {
-            self.classes.insert(specifier.local.name.to_string());
-        }
+        self.renamed.push((
+            specifier.imported.name().to_string(),
+            specifier.local.name.to_string(),
+        ));
     }
 
     fn visit_import_default_specifier(&mut self, specifier: &ImportDefaultSpecifier<'a>) {
-        self.classes.insert(specifier.local.name.to_string());
+        self.renamed
+            .push((DEFAULT.to_owned(), specifier.local.name.to_string()));
     }
 
     fn visit_export_specifier(&mut self, specifier: &ExportSpecifier<'a>) {
-        if specifier.exported.name() != specifier.local.name() {
-            self.classes.insert(specifier.exported.name().to_string());
+        self.renamed.push((
+            specifier.local.name().to_string(),
+            specifier.exported.name().to_string(),
+        ));
+    }
+
+    fn visit_export_default_declaration(&mut self, export: &ExportDefaultDeclaration<'a>) {
+        match &export.declaration {
+            ExportDefaultDeclarationKind::ClassDeclaration(_) => {
+                self.classes.insert(DEFAULT.to_owned());
+            }
+            ExportDefaultDeclarationKind::Identifier(name) => {
+                self.renamed
+                    .push((name.name.to_string(), DEFAULT.to_owned()));
+            }
+            _ => {}
         }
+        walk::walk_export_default_declaration(self, export);
     }
 }
 
@@ -219,6 +260,16 @@ impl<'a> Visit<'a> for ClassUses {
         self.within(true, |uses| walk::walk_static_block(uses, block));
     }
 
+    /// `export default C` only names the class.
+    fn visit_export_default_declaration(&mut self, export: &ExportDefaultDeclaration<'a>) {
+        if !matches!(
+            export.declaration,
+            ExportDefaultDeclarationKind::Identifier(_)
+        ) {
+            walk::walk_export_default_declaration(self, export);
+        }
+    }
+
     // `export { C }` only names the class, and a type uses no value.
     fn visit_export_named_declaration(&mut self, _export: &ExportNamedDeclaration<'a>) {}
     fn visit_ts_type(&mut self, _ty: &TSType<'a>) {}
@@ -250,7 +301,21 @@ mod tests {
             ("use(class {});", true),
             ("class Cat { static me() { return this; } }", true),
             ("import * as pets from './pets'; use(pets.Pet);", true),
-            ("import Animal from './pets'; use(Animal);", true),
+            ("import Animal from './pets'; use(Animal);", false),
+            (
+                "export default Pet; import Animal from './pets'; Animal.make();",
+                false,
+            ),
+            (
+                "export default Pet; import Animal from './pets'; use(Animal);",
+                true,
+            ),
+            (
+                "export default class {} import Animal from './pets'; use(Animal);",
+                true,
+            ),
+            ("export { Pet as Animal }; use(pets.Animal);", true),
+            ("import { feed as give } from './food'; give(1);", false),
             ("import { Pet as Animal } from './pets'; use(Animal);", true),
         ];
         for (program, seen) in cases {
