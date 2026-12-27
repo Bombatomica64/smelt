@@ -19,7 +19,7 @@ jobs:
           ref: scratch/dict-views
       - run: |
           mkdir -p target/debug
-          gh run download 52175794553 -R $GITHUB_REPOSITORY -n bin-dv9 -D target/debug
+          gh run download 52179005062 -R $GITHUB_REPOSITORY -n bin-dv12 -D target/debug
           chmod +x target/debug/smelt
         env:
           GH_TOKEN: ${{ github.token }}
