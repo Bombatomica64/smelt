@@ -45,6 +45,13 @@ const main = async (): Promise<void> => {
   const later: any = [Promise.resolve(1), 2, Promise.resolve("three")];
   console.log(await functions.all.call(Promise, later));
   console.log(await functions.race.call(Promise, later), await functions.any.call(Promise, later));
+  const mixed = (): any => [Promise.reject(new Error("first")), Promise.resolve("second")];
+  console.log(await functions.any.call(Promise, mixed()));
+  try {
+    console.log(await functions.race.call(Promise, mixed()));
+  } catch (error) {
+    console.log((error as Error).message);
+  }
   const settled: any = await functions.allSettled.call(Promise, [Promise.resolve(1), Promise.reject(new Error("no"))]);
   console.log(settled.length, settled[0], settled[1].status, settled[1].reason.message);
 };

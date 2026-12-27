@@ -19,4 +19,6 @@ true true undefined
 TypeError
 [ 1, 2, 'three' ]
 1 1
+second
+first
 2 { status: 'fulfilled', value: 1 } rejected no
