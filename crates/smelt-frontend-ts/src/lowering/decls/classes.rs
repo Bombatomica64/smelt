@@ -261,10 +261,8 @@ impl ModuleBuilder<'_> {
         };
         // A class declared in a function or a test suite has a symbol of its
         // own, and JavaScript still calls it by its source name.
-        if minted_name.is_none()
-            && self.ctx.krate.names.get(class_name) != Some(class_source_name.as_str())
-        {
-            let shown = self.js_name(&class_source_name);
+        let shown = self.js_name(&class_source_name);
+        if minted_name.is_none() && self.ctx.krate.names.get(class_name) != Some(shown.as_str()) {
             self.ctx.krate.class_js_names.push((class_name, shown));
         }
         let class_name_owned = registry_text.unwrap_or_else(|| {

@@ -119,7 +119,10 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
     );
     let shadowed = shadowed_imports(program);
     let written_in_blocks = split_namespaces(&program.body);
+    let mut own_names = OwnClassNames::default();
+    own_names.visit_program(program);
     if shadowed.is_empty()
+        && !own_names.found
         && !program.body.iter().any(|statement| {
             flattened_namespace(statement, &written_in_blocks).is_some()
                 || matches!(statement, Statement::TSGlobalDeclaration(_))
@@ -152,6 +155,7 @@ pub(crate) fn normalize<'a>(program: &mut Program<'a>, allocator: &'a Allocator)
         shapes: ModuleShapes::default(),
     };
     members.collect(&program.body, None);
+    members.visit_program(program);
     for name in &shadowed {
         members.rename_shadowing(
             scoping.root_scope_id(),
@@ -564,22 +568,8 @@ impl Members<'_> {
             if let Some((symbol, _, _)) = class {
                 self.classes.insert(symbol);
             }
-            if let Some((_, binding, class)) = class
-                && let Some(inner) = class.id.as_ref().and_then(|id| id.symbol_id.get())
-            {
-                let name = qualified(outer, binding.name.as_str());
-                self.shapes
-                    .js_names
-                    .insert(name.clone(), self.scoping.symbol_name(inner).to_owned());
-                self.names.insert(inner, name.clone());
-                if let Some(scope) = class.scope_id.get() {
-                    self.rename_shadowing(
-                        scope,
-                        &name,
-                        binding.symbol_id.get(),
-                        SymbolFlags::all(),
-                    );
-                }
+            if let Some((_, binding, class)) = class {
+                self.name_by_binding(binding, class, qualified(outer, binding.name.as_str()));
             }
             let namespace = if outer.is_some() {
                 declared_namespace(statement).filter(|namespace| !namespace.declare)
@@ -912,6 +902,44 @@ impl Members<'_> {
         }
     }
 
+    /// Name `class`, which has a name of its own, by the `binding` it initializes:
+    /// `name`. JavaScript still calls it by its own.
+    fn name_by_binding(
+        &mut self,
+        binding: &BindingIdentifier<'_>,
+        class: &Class<'_>,
+        name: String,
+    ) {
+        let Some(inner) = class.id.as_ref().and_then(|id| id.symbol_id.get()) else {
+            return;
+        };
+        self.shapes
+            .js_names
+            .insert(name.clone(), self.scoping.symbol_name(inner).to_owned());
+        self.names.insert(inner, name.clone());
+        if let Some(scope) = class.scope_id.get() {
+            self.rename_shadowing(scope, &name, binding.symbol_id.get(), SymbolFlags::all());
+        }
+    }
+
+    /// `name`, numbered, as no binding of the module is called.
+    fn fresh_name(&self, name: &str) -> String {
+        let taken = |candidate: &str| {
+            self.scoping
+                .symbol_names()
+                .any(|declared| declared == candidate)
+                || self.names.values().any(|renamed| renamed == candidate)
+        };
+        let mut ordinal = 1_u32;
+        loop {
+            let candidate = format!("{name}_{ordinal}");
+            if !taken(&candidate) {
+                return candidate;
+            }
+            ordinal += 1;
+        }
+    }
+
     /// Give every binding declared in a scope nested in `scope` under the name
     /// `name` a name no binding of the module has. Code there reads `name` as
     /// a declaration of the module now (the class a class body reads by its
@@ -938,20 +966,7 @@ impl Members<'_> {
             })
             .collect::<Vec<_>>();
         for symbol in shadowing {
-            let taken = |candidate: &str| {
-                self.scoping
-                    .symbol_names()
-                    .any(|declared| declared == candidate)
-                    || self.names.values().any(|renamed| renamed == candidate)
-            };
-            let mut ordinal = 1_u32;
-            let fresh = loop {
-                let candidate = format!("{name}_{ordinal}");
-                if !taken(&candidate) {
-                    break candidate;
-                }
-                ordinal += 1;
-            };
+            let fresh = self.fresh_name(name);
             if self
                 .scoping
                 .symbol_flags(symbol)
@@ -1075,6 +1090,52 @@ fn block_exports<'s>(body: &'s TSNamespaceDeclarationBody<'_>) -> HashSet<&'s st
 /// `name` in the namespace `outer`.
 fn qualified(outer: Option<&str>, name: &str) -> String {
     outer.map_or_else(|| name.to_owned(), |outer| format!("{outer}.{name}"))
+}
+
+/// Finds whether a class that initializes a binding has a name of its own.
+#[derive(Default)]
+struct OwnClassNames {
+    /// Whether one was found.
+    found: bool,
+}
+
+impl<'a> Visit<'a> for OwnClassNames {
+    fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
+        self.found |= bound_class(declarator).is_some_and(|(_, class)| class.id.is_some());
+        walk::walk_variable_declarator(self, declarator);
+    }
+}
+
+/// Finds the classes declared in function bodies and other blocks that
+/// [`Members::name_by_binding`] names: the statements of the module are collected.
+impl<'a> Visit<'a> for Members<'_> {
+    fn visit_variable_declarator(&mut self, declarator: &VariableDeclarator<'a>) {
+        if let Some((binding, class)) = bound_class(declarator)
+            && let Some(symbol) = binding.symbol_id.get()
+            && !self.classes.contains(&symbol)
+            && !self.scoping.symbol_is_mutated(symbol)
+            && class.id.is_some()
+        {
+            // Two functions can each have a `C`, and the class is known by its name.
+            let name = self.names.get(&symbol).cloned().unwrap_or_else(|| {
+                let source = binding.name.as_str();
+                if self
+                    .scoping
+                    .symbol_names()
+                    .filter(|name| *name == source)
+                    .count()
+                    > 1
+                {
+                    self.fresh_name(source)
+                } else {
+                    source.to_owned()
+                }
+            });
+            self.names.insert(symbol, name.clone());
+            self.name_by_binding(binding, class, name);
+        }
+        walk::walk_variable_declarator(self, declarator);
+    }
 }
 
 /// Renames the members of the value namespaces to their paths.

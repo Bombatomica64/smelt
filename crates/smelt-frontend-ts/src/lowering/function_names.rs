@@ -104,8 +104,8 @@ impl crate::lowering::ModuleBuilder<'_> {
         )
     }
 
-    /// Record the name JavaScript gives each function and class this module
-    /// declares under another one ([`crate::module_shapes`]).
+    /// Record the name JavaScript gives each function this module declares under
+    /// another one ([`crate::module_shapes`]); a class records its own.
     pub(in crate::lowering) fn record_js_names(&mut self) {
         let names = self
             .ctx
@@ -113,21 +113,10 @@ impl crate::lowering::ModuleBuilder<'_> {
             .module(&self.module_key)
             .map_or_default(|record| record.js_names().clone());
         for (declared, name) in names {
-            let Some(item) = self
-                .items
-                .get(&declared)
-                .copied()
-                .or_else(|| self.classes.item(&declared))
-            else {
-                continue;
-            };
-            match self.item_ref(item) {
-                smelt_hir::Item::Function(_) => self.record_function_js_name(item, &name),
-                smelt_hir::Item::Class(class) => {
-                    let symbol = class.name;
-                    self.ctx.krate.class_js_names.push((symbol, name));
-                }
-                _ => {}
+            if let Some(item) = self.items.get(&declared).copied()
+                && matches!(self.item_ref(item), smelt_hir::Item::Function(_))
+            {
+                self.record_function_js_name(item, &name);
             }
         }
     }
