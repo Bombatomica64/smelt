@@ -113,3 +113,10 @@ fn exceptions_at_a_base() -> TestResult {
 fn isinstance_below_the_static_type() -> TestResult {
     verify_python_parity("isinstance_below_the_static_type")
 }
+
+/// Behaviour, against `CPython`: a class within a class, alone and in a tuple,
+/// asked of an `object`.
+#[test]
+fn isinstance_of_nested_classes() -> TestResult {
+    verify_python_parity("isinstance_of_nested_classes")
+}

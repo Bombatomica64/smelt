@@ -40,9 +40,9 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         }
         let (method, span) = (attribute.attr.as_str(), self.span(call.range()));
-        // An attribute that a class keeps a function in is no method.
+        // An attribute that a class may keep a function in is no method.
         let is_method = self.program_classes.writes_method(method) || DYNAMIC_METHODS.contains(&method);
-        if !is_method || self.class_fields.values().flatten().any(|field| self.ctx.krate.symbols.get(field.name) == Some(method)) {
+        if !is_method || self.class_fields.values().flatten().any(|field| self.ctx.krate.symbols.get(field.name) == Some(method) && self.may_be_called(field.ty)) {
             return Err(SmeltError::unsupported(span, format!("a value of type `Any` has no known method `{method}`: annotate it")));
         }
         let mut callee = Expr::clone(&attribute.value);
@@ -66,13 +66,49 @@ impl ModuleBuilder<'_> {
             names.push(name.to_string());
             args.push(self.dynamic_argument(&keyword.value, body)?);
         }
-        if self.program_classes.writes_method(method) {
-            self.program_code_ran();
-        }
         let ty = self.intern_type(Type::PyValue);
         let kind = ExprKind::PyValueMethod { receiver, method: method.to_owned(), names, args };
         let answer = body.push_expr(HirExpr { kind, ty, span });
         Self::block_result((!is_empty).then_some(block), answer, body).map(Some)
+    }
+
+    /// Whether Python may call a value of type `ty`.
+    fn may_be_called(&self, ty: TypeId) -> bool {
+        match self.ctx.krate.types.get(ty) {
+            Some(Type::Function(_) | Type::PyValue | Type::TypeParam { .. }) => true,
+            Some(Type::Class { .. }) => self.program_classes.writes_method("__call__"),
+            Some(Type::Optional(inner, _)) => self.may_be_called(*inner),
+            Some(Type::Union(members)) => members.iter().any(|member| self.may_be_called(*member)),
+            _ => false,
+        }
+    }
+
+    /// Remember how a call of `method`, which `function` of the class
+    /// `class_name` is, binds its arguments on a value of no static type.
+    fn record_method_parameters(&mut self, method: ItemId, class_name: &str, function: &StmtFunctionDef) {
+        let parameters = &function.parameters;
+        let written = parameters.iter_non_variadic_params().collect::<Vec<_>>();
+        let shape = smelt_hir::PyCallShape {
+            module: self.module_name(),
+            callee: format!("{class_name}.{}", function.name),
+            parameters: written.iter().map(|param| (param.name().to_string(), param.default.is_some())).collect(),
+            positional_only: parameters.posonlyargs.len(),
+            positional: positional_parameters(parameters),
+            takes_items: parameters.vararg.is_some(),
+            takes_names: parameters.kwarg.is_some(),
+            is_plain_class: false,
+        };
+        let none_by_default = written.iter().map(|param| matches!(param.default.as_deref(), Some(Expr::NoneLiteral(_)))).collect();
+        self.ctx.krate.python_methods.push((method, smelt_hir::PyMethodParameters { shape, none_by_default }));
+    }
+
+    /// The same of `alias`, another name of `method`.
+    fn share_method_parameters(&mut self, alias: ItemId, method: ItemId) {
+        let methods = &mut self.ctx.krate.python_methods;
+        if let Some((_, parameters)) = methods.iter().rev().find(|(item, _)| *item == method) {
+            let shared = parameters.clone();
+            methods.push((alias, shared));
+        }
     }
 
     /// The arguments that `argument` is: a slice is its three bounds.
@@ -106,9 +142,6 @@ impl ModuleBuilder<'_> {
     fn dynamic_contains(&mut self, asked: smelt_hir::ExprId, searched: smelt_hir::ExprId, span: Span, body: &mut Body) -> Option<smelt_hir::ExprId> {
         if !self.is_python_value(Self::expr_ty(body, searched)) {
             return None;
-        }
-        if self.program_classes.writes_method("__contains__") {
-            self.program_code_ran();
         }
         let ty = self.intern_type(Type::Bool);
         Some(body.push_expr(HirExpr { kind: ExprKind::PyValueContains { value: searched, item: asked }, ty, span }))

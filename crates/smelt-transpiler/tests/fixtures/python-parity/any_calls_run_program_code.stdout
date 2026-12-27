@@ -1,0 +1,15 @@
+number 4 2
+none
+True none
+none
+1 none
+4 none
+[] none
+1 none
+object of type 'NoneType' has no len()
+True
+object of type 'NoneType' has no len()
+[]
+object of type 'NoneType' has no len()
+1
+object of type 'NoneType' has no len()

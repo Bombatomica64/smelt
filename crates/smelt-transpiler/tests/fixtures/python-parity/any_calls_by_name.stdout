@@ -1,0 +1,127 @@
+[1, 2]
+[2]
+TypeError Bag.take() got an unexpected keyword argument 'other'
+TypeError Bag.take() got multiple values for argument 'count'
+TypeError Bag.take() got an unexpected keyword argument 'strt'. Did you mean 'start'?
+TypeError Bag.take() missing 1 required positional argument: 'count'
+TypeError Bag.take() takes from 2 to 3 positional arguments but 4 were given
+TypeError Bag.maybe() missing 1 required positional argument: 'limit'
+None None None
+1 None None
+1 x 3
+1 2 3 d
+TypeError Bag.keyed() takes from 2 to 3 positional arguments but 4 were given
+TypeError Bag.keyed() takes from 2 to 3 positional arguments but 4 positional arguments (and 1 keyword-only argument) were given
+TypeError Bag.keyed() missing 1 required keyword-only argument: 'third'
+TypeError Bag.keyed() got some positional-only arguments passed as keyword arguments: 'first'
+1 5 3 e
+TypeError Bag.three() missing 3 required positional arguments: 'a', 'b', and 'c'
+TypeError Bag.three() missing 2 required positional arguments: 'b' and 'c'
+TypeError Bag.three() missing 1 required positional argument: 'b'
+TypeError Bag.none() takes 1 positional argument but 2 were given
+TypeError Bag.none() got an unexpected keyword argument 'x'
+[1, 2]
+[2]
+TypeError Bag.take() got an unexpected keyword argument 'other'
+TypeError Bag.take() got multiple values for argument 'count'
+TypeError Bag.take() got an unexpected keyword argument 'strt'. Did you mean 'start'?
+TypeError Bag.take() missing 1 required positional argument: 'count'
+TypeError Bag.take() takes from 2 to 3 positional arguments but 4 were given
+TypeError Bag.maybe() missing 1 required positional argument: 'limit'
+None None None
+1 None None
+1 x 3
+1 2 3 d
+TypeError Bag.keyed() takes from 2 to 3 positional arguments but 4 were given
+TypeError Bag.keyed() takes from 2 to 3 positional arguments but 4 positional arguments (and 1 keyword-only argument) were given
+TypeError Bag.keyed() missing 1 required keyword-only argument: 'third'
+TypeError Bag.keyed() got some positional-only arguments passed as keyword arguments: 'first'
+1 5 3 e
+TypeError Bag.three() missing 3 required positional arguments: 'a', 'b', and 'c'
+TypeError Bag.three() missing 2 required positional arguments: 'b' and 'c'
+TypeError Bag.three() missing 1 required positional argument: 'b'
+TypeError Bag.none() takes 1 positional argument but 2 were given
+TypeError Bag.none() got an unexpected keyword argument 'x'
+['a', 'b\nc']
+TypeError split() got an unexpected keyword argument 'separator'
+TypeError argument for split() given by name ('sep') and position (1)
+TypeError split() takes at most 2 arguments (3 given)
+['a', 'b\nc']
+['a,b\n', 'c']
+TypeError splitlines() got an unexpected keyword argument 'keepend'. Did you mean 'keepends'?
+TypeError splitlines() takes at most 1 argument (2 given)
+b,b
+c
+TypeError replace() takes at least 2 positional arguments (1 given)
+TypeError replace() got an unexpected keyword argument 'cont'. Did you mean 'count'?
+TypeError str.upper() takes no arguments (1 given)
+TypeError str.upper() takes no keyword arguments
+TypeError str.strip() takes no keyword arguments
+TypeError strip expected at most 1 argument, got 2
+TypeError str.join() takes no keyword arguments
+TypeError find expected at least 1 argument, got 0
+TypeError str.find() takes no keyword arguments
+True
+True
+False
+True
+TypeError str.isdigit() takes no arguments (1 given)
+TypeError str.zfill() takes exactly one argument (0 given)
+AttributeError 'str' object has no attribute 'append'
+None
+TypeError sort() got an unexpected keyword argument 'revers'. Did you mean 'reverse'?
+TypeError sort() takes no positional arguments
+TypeError sort() takes at most 2 keyword arguments (3 given)
+TypeError list.pop() takes no keyword arguments
+TypeError pop expected at most 1 argument, got 2
+TypeError list.append() takes no keyword arguments
+TypeError list.append() takes exactly one argument (0 given)
+TypeError insert expected 2 arguments, got 1
+TypeError index expected at least 1 argument, got 0
+TypeError list.clear() takes no arguments (1 given)
+TypeError list.copy() takes no keyword arguments
+[3, 2, 1]
+TypeError dict.get() takes no keyword arguments
+TypeError get expected at least 1 argument, got 0
+TypeError dict.pop() takes no keyword arguments
+TypeError dict.setdefault() takes no keyword arguments
+TypeError dict.keys() takes no keyword arguments
+TypeError dict.items() takes no arguments (1 given)
+TypeError update expected at most 1 argument, got 2
+None
+{'a': 1, 'b': 2, 'c': 3}
+TypeError dict.get() takes no keyword arguments
+TypeError get expected at least 1 argument, got 0
+1
+1
+TypeError OrderedDict.keys() takes no keyword arguments
+TypeError OrderedDict.items() takes no arguments (1 given)
+TypeError update() takes at most 1 positional argument (2 given)
+None
+OrderedDict({'a': 1, 'q': 1, 'b': 2, 'c': 3})
+TypeError dict.get() takes no keyword arguments
+TypeError get expected at least 1 argument, got 0
+TypeError dict.pop() takes no keyword arguments
+TypeError dict.setdefault() takes no keyword arguments
+TypeError dict.keys() takes no keyword arguments
+TypeError dict.items() takes no arguments (1 given)
+TypeError Counter.update() takes from 1 to 2 positional arguments but 3 were given
+None
+Counter({'b': 3, 'c': 3})
+TypeError set.add() takes no keyword arguments
+TypeError set.pop() takes no arguments (1 given)
+TypeError set.union() takes no keyword arguments
+TypeError set.issubset() takes exactly one argument (0 given)
+{1}
+TypeError deque.append() takes no keyword arguments
+TypeError deque.rotate() takes no keyword arguments
+TypeError rotate expected at most 1 argument, got 2
+None
+TypeError deque.popleft() takes no arguments (1 given)
+deque([1, 2, 7, 3]) 4
+TypeError deque.append() takes no keyword arguments
+TypeError deque.rotate() takes no keyword arguments
+TypeError rotate expected at most 1 argument, got 2
+IndexError deque already at its maximum size
+TypeError deque.popleft() takes no arguments (1 given)
+deque([1, 2], maxlen=2) 2

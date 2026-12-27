@@ -845,12 +845,9 @@ impl ModuleBuilder<'_> {
             }
             return Ok(targets);
         }
-        // A class of an imported module, `shop.Order`.
-        if let Expr::Attribute(attribute) = target
-            && let Some(item) = self.module_member_item(attribute)
-            && let Item::Class(class) = self.item_ref(item)
-        {
-            return Ok(vec![PyInstanceTarget::Class(class.name)]);
+        // `Outer.Inner`, or a class of an imported module, `shop.Order`.
+        if let Some(path) = self.attribute_class(target) {
+            return Ok(vec![PyInstanceTarget::Class(self.intern_name(&path))]);
         }
         let Expr::Name(name) = target else {
             return Err(SmeltError::unsupported(span, "isinstance() needs a type name or a tuple of them"));
@@ -914,7 +911,7 @@ impl ModuleBuilder<'_> {
         let mut answer = InstanceAnswer::Never;
         for target in targets {
             let one = match (self.ctx.krate.types.get(member), *target) {
-                (Some(&Type::Class { name, .. }), PyInstanceTarget::Class(class)) if let Some(answer) = self.exception_answer(name, class) => answer,
+                (Some(&Type::Class { name, .. }), PyInstanceTarget::Class(class)) if let Some(raised) = self.exception_answer(name, class) => raised,
                 (Some(Type::PyInt | Type::Bool), PyInstanceTarget::Int)
                 | (Some(Type::Float), PyInstanceTarget::Float)
                 | (Some(Type::PyStr), PyInstanceTarget::Str)
@@ -950,9 +947,9 @@ impl ModuleBuilder<'_> {
     /// Whether a value of the exception type `held` is an instance of the
     /// exception class `class`. `None` where the program's class hierarchy
     /// decides: for two classes of the program, and for any other class.
-    fn exception_answer(&self, held: Symbol, class: Symbol) -> Option<InstanceAnswer> {
+    fn exception_answer(&self, held_class: Symbol, class: Symbol) -> Option<InstanceAnswer> {
         let tested = self.ctx.krate.symbols.get(class)?;
-        let held = self.ctx.krate.symbols.get(held)?;
+        let held = self.ctx.krate.symbols.get(held_class)?;
         let is_builtin = self.is_builtin_exception(tested);
         if held == smelt_stdlib::PY_EXCEPTION_CLASS_NAME {
             // Every exception has this one type, whatever class it is of.
@@ -1224,7 +1221,7 @@ impl ModuleBuilder<'_> {
                 return None;
             };
             // A builtin exception has the one type every exception has.
-            if targets.len() != 1 || self.ctx.krate.symbols.get(class).is_some_and(|name| self.is_builtin_exception(name)) {
+            if targets.len() != 1 || self.ctx.krate.symbols.get(class).is_some_and(|tested| self.is_builtin_exception(tested)) {
                 return None;
             }
             let narrowed = self.leaf_type(base_ty, class, self.span(call.range()));

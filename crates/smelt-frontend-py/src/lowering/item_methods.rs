@@ -37,8 +37,7 @@ impl ModuleBuilder<'_> {
         if method != "__contains__" && self.is_dynamic(receiver, body) {
             return true;
         }
-        let is_written = self.module_classes.values().any(|class| class.body.iter().any(|stmt| matches!(stmt, Stmt::FunctionDef(function) if function.name.as_str() == method)));
-        if !is_written && !self.program_classes.writes_method(method) {
+        if !self.program_classes.writes_method(method) {
             return false;
         }
         let read = GivenArgument { name: String::new(), annotation: receiver.clone(), declared: None, value: receiver.clone(), is_rest: false };

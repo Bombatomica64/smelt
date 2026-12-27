@@ -2068,6 +2068,7 @@ impl ModuleBuilder<'_> {
                 method: alias_sym,
             };
             let alias_id = self.ctx.krate.push_item(Item::Function(alias));
+            self.share_method_parameters(alias_id, method_id);
             self.class_methods
                 .entry(class_name.to_owned())
                 .or_default()
@@ -2185,6 +2186,7 @@ impl ModuleBuilder<'_> {
                     _ => FunctionOwner::ClassMethod { class: class_sym, method: alias_sym },
                 };
                 let alias_id = self.ctx.krate.push_item(Item::Function(alias));
+                self.share_method_parameters(alias_id, target);
                 self.class_methods.entry(class_name.to_owned()).or_default().insert(alias_name, alias_id);
                 aliases.push(alias_id);
             }
@@ -2548,14 +2550,16 @@ impl ModuleBuilder<'_> {
         // Reuse the slot reserved by the pre-pass when present so any earlier
         // sibling body that resolved a forward reference to this method keeps a
         // valid `ItemId`; otherwise append a fresh item.
-        match slot {
+        let method = match slot {
             Some(item_id) => {
                 let index = usize::try_from(item_id.0).unwrap_or(usize::MAX);
                 self.ctx.krate.items[index] = item;
-                Ok(item_id)
+                item_id
             }
-            None => Ok(self.ctx.krate.push_item(item)),
-        }
+            None => self.ctx.krate.push_item(item),
+        };
+        self.record_method_parameters(method, class_name_str, func);
+        Ok(method)
     }
 
     // Class helper lowering continues in `class_init.rs`.
