@@ -139,11 +139,13 @@ impl FunctionEmitter<'_> {
         {
             return self.extract_rendered(&value, dest_ty, &self.render_scope());
         }
-        let view = format!(
-            "{}({}::of_class())",
-            self.type_rust_name(target)?,
-            crate::structural_views::static_side_name(&self.type_rust_name(class)?)
-        );
+        let side = crate::structural_views::static_side_name(&self.type_rust_name(class)?);
+        let target_type = self.type_rust_name(target)?;
+        let mut held = format!("{side}::of_class()");
+        if self.context.structural_views().is_closed(target) {
+            held = crate::structural_views::cases::case_text(&target_type, &side, &held);
+        }
+        let view = format!("{target_type}({held})");
         // The class value the view erases to is one per class, and takes its
         // constructor from the first read that knows it.
         Ok(if constructor.is_some() {

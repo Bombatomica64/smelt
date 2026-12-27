@@ -209,9 +209,12 @@ impl FunctionEmitter<'_> {
             "address: JsString::from({address}), family: JsString::from({family}), port: {port}"
         );
         if self.context.is_reference_class(interface.name) {
-            return Ok(RustExpr::chain(format!(
-                "AddressInfo(::std::rc::Rc::new(::std::cell::RefCell::new(AddressInfoInner {{ {fields} }})))"
-            )));
+            let cell = crate::structural_views::cases::new_cell(
+                self.context,
+                interface.name,
+                &format!("AddressInfoInner {{ {fields} }}"),
+            )?;
+            return Ok(RustExpr::chain(format!("AddressInfo({cell})")));
         }
         Ok(RustExpr::loose(format!("AddressInfo {{ {fields} }}")))
     }

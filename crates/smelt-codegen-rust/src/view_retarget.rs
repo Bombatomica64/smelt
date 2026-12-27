@@ -154,15 +154,12 @@ pub(crate) fn settle(mir: &Mir, views: &StructuralViews, targets: &mut HashSet<S
 
 /// The trait methods a wrapped view target declares besides the others.
 pub(crate) const TRAIT_METHODS: &[&str] = &[
-    "fn smelt_identity(&self) -> *const ();",
-    "fn smelt_root(&self) -> Option<::std::rc::Rc<dyn ::std::any::Any>>;",
+    "fn smelt_identity(&self) -> *const ()",
+    "fn smelt_root(&self) -> Option<::std::rc::Rc<dyn ::std::any::Any>>",
 ];
 
-/// [`TRAIT_METHODS`] of a cell, which is its own object.
-pub(crate) const CELL_METHODS: &[&str] = &[
-    "fn smelt_identity(&self) -> *const () { ::std::ptr::from_ref(self).cast() }",
-    "fn smelt_root(&self) -> Option<::std::rc::Rc<dyn ::std::any::Any>> { None }",
-];
+/// The bodies of the [`TRAIT_METHODS`] of a cell, which is its own object.
+pub(crate) const CELL_BODIES: [&str; 2] = ["::std::ptr::from_ref(self).cast()", "None"];
 
 /// The names the wrapper of one target is spelled with.
 struct Spelling {
@@ -456,7 +453,7 @@ fn further_views(
             let name = context.names().type_name(*further)?.as_str().to_owned();
             let method = structural_views::upcast_method_name(&name);
             let args = structural_views::instance_args_text(mir, context, target, *further)?;
-            let source = format!("::std::rc::Rc::clone(&self.source.0).{method}()");
+            let source = format!("self.source.0.clone().{method}()");
             let body = if views.retargets(*further) {
                 let codecs = further_codecs(mir, context, (target, *further), &spelling.idents);
                 format!(
@@ -469,8 +466,8 @@ fn further_views(
                 source
             };
             Ok(format!(
-                "fn {method}(self: ::std::rc::Rc<Self>) -> ::std::rc::Rc<dyn {}{args}> {{ {body} }}",
-                structural_views::view_trait_name(&name)
+                "fn {method}(self: ::std::rc::Rc<Self>) -> {} {{ {body} }}",
+                structural_views::held_type_text(context, *further, &args)?
             ))
         })
         .collect()
