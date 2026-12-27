@@ -174,10 +174,10 @@ impl ModuleBuilder<'_> {
             let int = self.intern_type(Type::PyInt);
             body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::Int(0)), ty: int, span })
         };
-        let first = body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: first }, ty, span });
+        let begin = body.push_expr(HirExpr { kind: ExprKind::TypeAssert { value: first }, ty, span });
         let total = body.push_local(self.synthetic_local("__smelt_total", ty, true, span));
         let total_pat = body.push_pattern(HirPattern::Binding(total));
-        body.push_stmt_to_block(block, HirStmt::Let { pat: total_pat, ty, value: Some(first) });
+        body.push_stmt_to_block(block, HirStmt::Let { pat: total_pat, ty, value: Some(begin) });
         let item = body.push_local(self.synthetic_local("__smelt_item", ty, false, span));
         let pat = body.push_pattern(HirPattern::Binding(item));
         let read = |local: smelt_hir::LocalId, inner: &mut Body| inner.push_expr(HirExpr { kind: ExprKind::Local(local), ty, span });
