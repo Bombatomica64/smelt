@@ -1643,7 +1643,10 @@ impl ModuleBuilder<'_> {
             .vararg
             .map(|meta| {
                 let given = at_run_time.as_ref().map_or_else(|| call.arguments.args.get(meta.after..).unwrap_or_default(), |bound| bound.items.as_slice());
-                self.packed_arguments(given, body).map(|packed| (meta.item_ty, packed))
+                let hint = self.callable_type(meta.item_ty)
+                    .filter(|_| !self.mentions_unbound(meta.item_ty, &instantiation))
+                    .map(|_| meta.item_ty);
+                self.packed_arguments(given, hint, body).map(|packed| (meta.item_ty, packed))
             })
             .transpose()?;
         // What the call says about the callee's type parameters: the type of

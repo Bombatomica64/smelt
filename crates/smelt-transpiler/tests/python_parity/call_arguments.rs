@@ -221,3 +221,9 @@ fn a_dataclass_of_containers_is_compared_as_any() -> TestResult {
 fn unpacking_does_not_read_the_names_the_program_rebinds() -> TestResult {
     verified_program("builtins_rebound").map(drop)
 }
+
+/// Each lambda takes its parameter type from the variadic item annotation.
+#[test]
+fn variadic_callbacks_receive_their_declared_argument_types() -> TestResult {
+    crate::verify_python_parity("variadic_callbacks")
+}
