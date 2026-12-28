@@ -487,7 +487,9 @@ mod tests {
         let normalized = normalize_type(&mut types, nullable, NormalizeOptions::default());
 
         let (present, undefined, null) = peel_optional(&types, normalized);
-        assert_eq!(types.get(present), Some(&Type::Union(vec![string, float])));
+        let union = types.intern(Type::Union(vec![string, float]));
+        let expected = normalize_type(&mut types, union, NormalizeOptions::default());
+        assert_eq!(present, expected);
         assert!(undefined && null);
     }
 
