@@ -59,4 +59,5 @@ interned types
   t5 = HTTPException
   t6 = GatewayError
   t7 = Unknown
-  t8 = None
+  t8 = Error
+  t9 = None
