@@ -166,7 +166,22 @@ fn a_narrowed_local_is_what_any_branch_left() -> TestResult {
 /// Behaviour, against Node: a loop that gives each item, or a part of a
 /// destructured value, to a narrowed local leaves any value of its declared type
 /// there.
+///
+/// Type preservation: what the head of a loop reads once keeps the narrowed type,
+/// whatever the body assigns after it.
 #[test]
 fn a_narrowed_local_is_what_a_loop_visits() -> TestResult {
-    verified_program("reassigned_targets", &[]).map(drop)
+    let program = verified_program("reassigned_targets", &[])?;
+    for name in ["visited", "spelled"] {
+        let body = program
+            .split_once(&format!("fn {name}("))
+            .and_then(|(_, rest)| rest.split_once("\n}"))
+            .map(|(body, _)| body)
+            .ok_or_else(|| format!("no function `{name}` in:\n{program}"))?;
+        ensure(
+            !body.contains("SmeltUnknown"),
+            format!("`{name}` erases what its loop visits in:\n{body}"),
+        )?;
+    }
+    Ok(())
 }

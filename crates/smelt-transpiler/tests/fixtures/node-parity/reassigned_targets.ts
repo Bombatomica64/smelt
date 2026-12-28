@@ -58,3 +58,18 @@ function walked(xs: Record<string, number> | null): string {
   return seen + (xs === null ? "gone" : "kept");
 }
 console.log(counted([1, 2]), counted([]), counted(null), walked({ a: 1, b: 2 }), walked({}));
+function visited(value: string[] | number): string {
+  let said = "";
+  if (typeof value === "object") {
+    for (const item of value) { said += item.toUpperCase(); value = 1; }
+  }
+  return said + typeof value;
+}
+function spelled(value: string[] | number): string {
+  let said = "";
+  if (typeof value !== "number") {
+    for (let i = value.length, first = value[0]; i > 0; i--) { said += first + i; value = i; }
+  }
+  return said + typeof value;
+}
+console.log(visited(["a", "b"]), visited(3), spelled(["a", "b"]), spelled(3));
