@@ -40,6 +40,25 @@ class Up {
   }
 }
 
+// Nothing below is called by name with an `undefined`: only a call through an
+// untyped object gives one.
+class Sorts {
+  put<T>(items: T[], order: Order<T>): T[] {
+    items.sort(order);
+    return items;
+  }
+}
+
+function onlyFromAMethod<T>(items: T[], order: Order<T>): T[] {
+  return items.sort(order);
+}
+
+class HandsOn {
+  put<T>(items: T[], order: Order<T>): T[] {
+    return onlyFromAMethod(items, order);
+  }
+}
+
 function main(): void {
   console.log(onlyPresent([[3], [1], [2]], (left, right) => left[0] - right[0]));
   console.log(direct([3, undefined, 1, undefined, 2], numbers));
@@ -50,6 +69,10 @@ function main(): void {
   const up: any = new Up();
   console.log(up.put([undefined, 16, 15], numbers));
   console.log(new Up().put([undefined, 18, 17], numbers));
+  const sorts: any = new Sorts();
+  console.log(sorts.put([undefined, 20, 19], numbers));
+  const hands: any = new HandsOn();
+  console.log(hands.put([undefined, 22, 21], numbers));
   console.log(nulls, asked > 0);
 }
 
