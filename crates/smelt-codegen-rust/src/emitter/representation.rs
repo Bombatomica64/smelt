@@ -153,6 +153,7 @@ const fn host_type(class: StdlibClass) -> Option<&'static str> {
         StdlibClass::RegExp => "SmeltRegExp",
         StdlibClass::Headers => "SmeltHeaders",
         StdlibClass::PyBytes => "::std::vec::Vec<u8>",
+        StdlibClass::PyTextFile => "smelt_py_path::TextFile",
         StdlibClass::PyPath => "::std::path::PathBuf",
         StdlibClass::PyException => "SmeltPyException",
         StdlibClass::PyExceptionArgs => "SmeltPyExceptionArgs",

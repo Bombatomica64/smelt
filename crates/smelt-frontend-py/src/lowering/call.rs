@@ -33,6 +33,9 @@ impl ModuleBuilder<'_> {
             let ty = self.intern_type(Type::PyStr);
             return Ok(body.push_expr(HirExpr { kind: ExprKind::PyStdinRead, ty, span }));
         }
+        if let Some(expr) = self.text_file_call(call, body)? {
+            return Ok(expr);
+        }
         if let Some(expr) = self.path_call(call, body)? {
             return Ok(expr);
         }

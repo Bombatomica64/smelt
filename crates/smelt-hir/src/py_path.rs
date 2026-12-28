@@ -27,6 +27,14 @@ pub enum PyPathOp {
     Read,
     /// `smelt_py_path::read_lossy`.
     ReadLossy,
+    /// Open a UTF-8 stream with a specified mode.
+    Open,
+    /// Read from the current position through EOF.
+    FileRead,
+    /// Write to the current position.
+    FileWrite,
+    /// Close the file for every alias.
+    Close,
     /// Read the file without decoding or newline conversion.
     ReadBytes,
     /// Write unmodified bytes and return their count.
@@ -63,6 +71,10 @@ impl PyPathOp {
             Self::Entries => "smelt_py_path::entries",
             Self::Read => "smelt_py_path::read",
             Self::ReadLossy => "smelt_py_path::read_lossy",
+            Self::Open => "smelt_py_path::open",
+            Self::FileRead => "smelt_py_path::file_read",
+            Self::FileWrite => "smelt_py_path::file_write",
+            Self::Close => "smelt_py_path::close",
             Self::ReadBytes => "smelt_py_path::read_bytes",
             Self::WriteBytes => "smelt_py_path::write_bytes",
             Self::Write => "smelt_py_path::write",
@@ -82,6 +94,9 @@ impl PyPathOp {
                 | Self::Read
                 | Self::ReadLossy
                 | Self::Resolve
+                | Self::Open
+                | Self::FileRead
+                | Self::FileWrite
                 | Self::ReadBytes
                 | Self::WriteBytes
                 | Self::Write

@@ -887,12 +887,12 @@ impl FunctionEmitter<'_> {
                 RenderedCall::propagating(self.py_path_expr(*method, paths)?),
                 match method {
                     smelt_hir::PyPathOp::Mkdir { .. } | smelt_hir::PyPathOp::Unlink => self.none_ty,
-                    smelt_hir::PyPathOp::Write | smelt_hir::PyPathOp::WriteBytes => {
-                        self.type_id(Type::PyInt)?
-                    }
-                    smelt_hir::PyPathOp::Read | smelt_hir::PyPathOp::ReadLossy => {
-                        self.type_id(Type::PyStr)?
-                    }
+                    smelt_hir::PyPathOp::FileWrite
+                    | smelt_hir::PyPathOp::Write
+                    | smelt_hir::PyPathOp::WriteBytes => self.type_id(Type::PyInt)?,
+                    smelt_hir::PyPathOp::FileRead
+                    | smelt_hir::PyPathOp::Read
+                    | smelt_hir::PyPathOp::ReadLossy => self.type_id(Type::PyStr)?,
                     _ => dest_ty
                         .ok_or_else(|| EmitError::new("a path operation needs its result type"))?,
                 },

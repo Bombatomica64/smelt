@@ -58,3 +58,27 @@ run(Path({:?}))
     )?;
     Ok(())
 }
+
+/// Appending through a managed handle must preserve the initial contents.
+#[test]
+fn managed_text_streams() -> crate::common::TestResult {
+    let scratch = crate::common::TempProject::new()?;
+    let source = format!(
+        r#"from pathlib import Path
+
+def report(path: Path) -> None:
+    with open(path, "w", encoding="utf-8") as initial:
+        initial.write("first ")
+    with open(path, "a", encoding="utf-8") as output:
+        print(output.write("ñ📦"))
+    with open(path) as reader:
+        print(reader.read())
+        print(reader.read() == "")
+
+report(Path({:?}))
+"#,
+        scratch.path().join("report")
+    );
+    crate::verified_source("managed_text_streams", &source, "2\nfirst ñ📦\nTrue\n")?;
+    Ok(())
+}

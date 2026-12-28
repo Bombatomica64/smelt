@@ -564,7 +564,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Ensure HIR expressions have string type.
-    fn require_string_exprs(
+    pub(super) fn require_string_exprs(
         &self,
         exprs: &[smelt_hir::ExprId],
         body: &Body,

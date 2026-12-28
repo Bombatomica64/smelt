@@ -66,6 +66,39 @@ mod smelt_py_path {
         Ok(newlines(&String::from_utf8_lossy(&::std::fs::read(path)?)))
     }
 
+    /// All aliases share a stream position and observe the same close.
+    #[derive(Clone, Debug)]
+    pub(super) struct TextFile(::std::rc::Rc<::std::cell::RefCell<Option<::std::fs::File>>>);
+
+    pub(super) fn open(path: &Path, mode: &str) -> Result<TextFile> {
+        let mut options = ::std::fs::OpenOptions::new();
+        match mode {
+            "r" | "rt" => options.read(true),
+            "w" | "wt" => options.write(true).create(true).truncate(true),
+            "a" | "at" => options.append(true).create(true),
+            "x" | "xt" => options.write(true).create_new(true),
+            _ => return Err(smelt_py_value_error("invalid text file mode")),
+        };
+        Ok(TextFile(::std::rc::Rc::new(::std::cell::RefCell::new(Some(options.open(path)?)))))
+    }
+
+    pub(super) fn file_read(stream: &TextFile) -> Result<String> {
+        use ::std::io::Read;
+        let mut text = String::new();
+        stream.0.borrow_mut().as_mut().ok_or_else(|| smelt_py_value_error("I/O operation on closed file."))?.read_to_string(&mut text)?;
+        Ok(newlines(&text))
+    }
+
+    pub(super) fn file_write(stream: &TextFile, text: &str) -> Result<SmeltPyInt> {
+        use ::std::io::Write;
+        stream.0.borrow_mut().as_mut().ok_or_else(|| smelt_py_value_error("I/O operation on closed file."))?.write_all(text.as_bytes())?;
+        Ok(text.chars().count().into())
+    }
+
+    pub(super) fn close(stream: &TextFile) {
+        stream.0.borrow_mut().take();
+    }
+
     pub(super) fn read_bytes(path: &Path) -> Result<Vec<u8>> {
         Ok(::std::fs::read(path)?)
     }

@@ -54,13 +54,20 @@ impl ModuleBuilder<'_> {
             | PyPathOp::Relative
             | PyPathOp::Join
             | PyPathOp::Resolve => self.path_type(),
-            PyPathOp::Text | PyPathOp::Name | PyPathOp::Read | PyPathOp::ReadLossy => {
-                self.intern_type(Type::PyStr)
-            }
+            PyPathOp::FileRead
+            | PyPathOp::Text
+            | PyPathOp::Name
+            | PyPathOp::Read
+            | PyPathOp::ReadLossy => self.intern_type(Type::PyStr),
             PyPathOp::IsDir | PyPathOp::IsFile | PyPathOp::Exists => self.intern_type(Type::Bool),
+            PyPathOp::Open => self.text_file_type(),
             PyPathOp::ReadBytes => self.bytes_type(),
-            PyPathOp::Write | PyPathOp::WriteBytes => self.intern_type(Type::PyInt),
-            PyPathOp::Mkdir { .. } | PyPathOp::Unlink => self.intern_type(Type::UNDEFINED),
+            PyPathOp::FileWrite | PyPathOp::Write | PyPathOp::WriteBytes => {
+                self.intern_type(Type::PyInt)
+            }
+            PyPathOp::Close | PyPathOp::Mkdir { .. } | PyPathOp::Unlink => {
+                self.intern_type(Type::UNDEFINED)
+            }
             PyPathOp::Entries => {
                 let item = self.path_type();
                 self.intern_type(Type::List(item))
@@ -203,5 +210,89 @@ impl ModuleBuilder<'_> {
             }
         }
         Ok(Some(self.path_operation(method, operands, span, body)))
+    }
+}
+
+impl ModuleBuilder<'_> {
+    /// A shared open file, distinct from its path.
+    fn text_file_type(&mut self) -> TypeId {
+        let name = self.intern_synthesized_name(smelt_stdlib::PY_TEXT_FILE_CLASS_NAME);
+        self.intern_type(Type::Class {
+            name,
+            args: Vec::new(),
+        })
+    }
+
+    /// Open text streams and dispatch operations on their handles.
+    fn text_file_call(
+        &mut self,
+        call: &ruff_python_ast::ExprCall,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let span = self.span(call.range());
+        let args = call.arguments.args.as_ref();
+        if matches!(call.func.as_ref(), Expr::Name(name) if name.id.as_str() == "open")
+            && !self.program_binds_name("open")
+        {
+            let [path, rest @ ..] = args else {
+                return Ok(None);
+            };
+            let mut mode = match rest {
+                [] => None,
+                [mode] => Some(mode),
+                _ => return Ok(None),
+            };
+            for keyword in &call.arguments.keywords {
+                match keyword
+                    .arg
+                    .as_ref()
+                    .map(ruff_python_ast::Identifier::as_str)
+                {
+                    Some("encoding")
+                        if matches!(&keyword.value, Expr::StringLiteral(s)
+                        if matches!(s.value.to_str(), "utf-8" | "utf8")) => {}
+                    Some("mode") if mode.is_none() => mode = Some(&keyword.value),
+                    _ => return Ok(None),
+                }
+            }
+            let mode = match mode {
+                None => "r",
+                Some(Expr::StringLiteral(s)) => s.value.to_str(),
+                _ => return Ok(None),
+            };
+            if !matches!(mode, "r" | "rt" | "w" | "wt" | "a" | "at" | "x" | "xt") {
+                return Ok(None);
+            }
+            let given = self.expression(path, body)?;
+            let path = self.path_part(given, span, body)?;
+            let flag = self.string_literal_expr(mode, call.range(), body);
+            return Ok(Some(self.path_operation(
+                PyPathOp::Open,
+                vec![path, flag],
+                span,
+                body,
+            )));
+        }
+        let Expr::Attribute(attr) = call.func.as_ref() else {
+            return Ok(None);
+        };
+        let op = match (attr.attr.as_str(), args) {
+            ("read", []) => PyPathOp::FileRead,
+            ("write", [_]) => PyPathOp::FileWrite,
+            ("close", []) => PyPathOp::Close,
+            _ => return Ok(None),
+        };
+        if !call.arguments.keywords.is_empty()
+            || self.static_receiver_type(&attr.value, body) != Some(self.text_file_type())
+        {
+            return Ok(None);
+        }
+        let mut operands = vec![self.expression(&attr.value, body)?];
+        if let [text] = args {
+            let value = self.expression(text, body)?;
+            self.require_string_exprs(&[value], body, call.range())?;
+            operands.push(value);
+        }
+        Ok(Some(self.path_operation(op, operands, span, body)))
     }
 }
