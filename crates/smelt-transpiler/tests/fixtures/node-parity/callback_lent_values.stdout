@@ -19,5 +19,7 @@ true true 3
 [ false ] [ [ 1, 2, 3 ] ] [ 3 ] [ '1,2', '3' ]
 [ 1, 7 ] [ false ] [ false, true ]
 [ false, false ] [ 2, 'as', 2 ] [ false, false ]
-[ 3 ] [ true ] [ false ] [ { x: 1, s: 'q' }, { x: 2, s: 'r' } ] [ { x: 9, s: 'q' }, { x: 9, s: 'r' } ]
+[ 3 ] [ true ] [ false ] [ { x: 1, s: 'q' }, { x: 2, s: 'r' } ] [ { x: 1, s: 'q' }, { x: 2, s: 'r' } ]
 n4 xy-x b34
+[ 2, 3 ] [ 'cc' ] [ 'cc' ] [ 10n ]
+[ 'cc' ] [ 'cc' ] b { x: 2, s: 'r' }

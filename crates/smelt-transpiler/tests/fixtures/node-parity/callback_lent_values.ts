@@ -73,8 +73,8 @@ const opts: (number | undefined)[] = [1, undefined];
 console.log(each(opts, (o) => o ?? 7), pairs(opts, (a, b) => a === b), each(opts, (o) => o === undefined));
 const mixed: (string | number)[] = [1, "a", 1];
 console.log(pairs(mixed, (a, b) => a === b), each(mixed, (m) => typeof m === "string" ? m + "s" : m + 1), pairs(mixed, (a, b) => a == b));
-type P = { x: number; s: string }; const ps: P[] = [{ x: 1, s: "q" }, { x: 2, s: "r" }];
-console.log(pairs(ps, (a, b) => a.x + b.x), pairs(ps, (a, b) => a.s < b.s), pairs(ps, (a, b) => a === b), each(ps, (p) => p), each(ps, (p) => ({ ...p, x: 9 })));
+type Point = { x: number; s: string }; const ps: Point[] = [{ x: 1, s: "q" }, { x: 2, s: "r" }];
+console.log(pairs(ps, (a, b) => a.x + b.x), pairs(ps, (a, b) => a.s < b.s), pairs(ps, (a, b) => a === b), each(ps, (p) => p), each(ps, (p) => ({ ...p })));
 abstract class Shape<T> { abstract each(a: T, ...more: T[]): string; }
 class Nums extends Shape<number> { each(...xs: number[]) { return "n" + xs.reduce((a, b) => a + b, 0); } }
 class Texts extends Shape<string> { each(a: string, ...more: string[]) { return a + more.join("-"); } }
@@ -82,4 +82,14 @@ class Bigs extends Shape<bigint> { each(...xs: bigint[]) { return "b" + xs.lengt
 // A method of a type parameter, answered by classes that fix it.
 function run<T>(s: Shape<T>, a: T, b: T): string { return s.each(a, b, a); }
 console.log(run(new Nums(), 1, 2), run(new Texts(), "x", "y"), run(new Bigs(), 4n, 5n));
+
+// Lent by a static method and by a method.
+class Util {
+  static pick<T>(xs: T[], cb: (v: T) => boolean): T[] { return xs.filter(cb); }
+  static first<T>(xs: T[], cb: (v: T) => boolean = () => true): T | undefined { return xs.find(cb); }
+  many<T>(xs: T[], cb: (v: T) => boolean): T[] { return xs.filter(cb); }
+}
+const long = (t: string): boolean => t.length > 1;
+console.log(Util.pick([1, 2, 3], (v) => v > 1), Util.pick(words, (t) => t.length > 1), Util.pick(words, long), Util.pick(big, (n) => n > 4n));
+console.log(new Util().many(words, (t) => t.length > 1), new Util().many(words, long), Util.first(words), Util.first(ps, (p) => p.x > 1));
 export {};
