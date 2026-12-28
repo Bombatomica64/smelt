@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ref: scratch/main-now, name: bin-main }
+          - { ref: scratch/date-numbers, name: bin-dn }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -31,7 +31,6 @@ jobs:
           name: ${{ matrix.name }}
           path: target/debug/smelt
   units:
-    if: false
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -41,20 +40,19 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/main-now
+          ref: scratch/date-numbers
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
           save-if: false
       - run: cargo test --no-fail-fast --lib ${{ matrix.crates }}
   parity:
-    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/main-now
+          ref: scratch/date-numbers
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -63,4 +61,4 @@ jobs:
         with:
           node-version: 24
       - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests
-# 3
+# 4

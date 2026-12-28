@@ -15,6 +15,15 @@ LR = 'crates/smelt-runtime/src/runtime/live_view.rs'
 EM = 'crates/smelt-runtime/src/runtime/erased_method.rs'
 SV = 'crates/smelt-frontend-ts/src/lowering/stdlib/builtin_static_values.rs'
 DEFECTS = {
+ # the clock, a UTC time, `Date.now` as a value, an index, a count typed as whole numbers
+ 'dn-now': ('crates/smelt-frontend-ts/src/lowering/stdlib/date.rs', 'let ty = self.ctx.krate.types.intern(Type::Float);\n            return Ok(Some(body.push_expr(Expr {\n                kind: ExprKind::DateNow', 'let ty = self.ctx.krate.types.intern(Type::Int);\n            return Ok(Some(body.push_expr(Expr {\n                kind: ExprKind::DateNow'),
+ 'dn-utc': ('crates/smelt-frontend-ts/src/lowering/stdlib/date.rs', 'let ty = self.ctx.krate.types.intern(Type::Float);\n        Ok(Some(body.push_expr(Expr {\n            kind: ExprKind::DateFromParts', 'let ty = self.ctx.krate.types.intern(Type::Int);\n        Ok(Some(body.push_expr(Expr {\n            kind: ExprKind::DateFromParts'),
+ 'dn-value': ('crates/smelt-frontend-ts/src/lowering/stdlib/date.rs', 'let ty = self.ctx.krate.types.intern(Type::Float);\n        Some(self.builtin_nullary', 'let ty = self.ctx.krate.types.intern(Type::Int);\n        Some(self.builtin_nullary'),
+ 'dn-index': ('crates/smelt-frontend-ts/src/lowering/callbacks/list_ops.rs', 'let index_ty = self.ctx.krate.types.intern(Type::Float);\n        let bool_ty', 'let index_ty = self.ctx.krate.types.intern(Type::Int);\n        let bool_ty'),
+ 'dn-reduce': ('crates/smelt-frontend-ts/src/lowering/callbacks/list_ops.rs', 'let index_ty = self.ctx.krate.types.intern(Type::Float);\n        // Contextual', 'let index_ty = self.ctx.krate.types.intern(Type::Int);\n        // Contextual'),
+ 'dn-from': ('crates/smelt-frontend-ts/src/lowering/stdlib/array_construction.rs', 'let index_ty = self.ctx.krate.types.intern(Type::Float);', 'let index_ty = self.ctx.krate.types.intern(Type::Int);'),
+ 'dn-count': ('crates/smelt-frontend-ts/src/lowering/stmt/control_flow.rs', 'let count_ty = types.intern(Type::Float);', 'let count_ty = types.intern(Type::Int);'),
+ 'dn-left': ('crates/smelt-frontend-ts/src/lowering/ty/annotations/type_queries.rs', 'if self.ctx.krate.types.get(lhs_ty) == Some(&Type::Int) {', 'if false && self.ctx.krate.types.get(lhs_ty) == Some(&Type::Int) {'),
  # every view stays a trait object
  'never-closed': (V, '        self.closed.contains(&name)', '        self.closed.contains(&name) && name.0 == u32::MAX'),
  # a loop copies the view it reads
