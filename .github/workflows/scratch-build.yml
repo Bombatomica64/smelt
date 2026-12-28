@@ -13,6 +13,7 @@ jobs:
         include:
           - { ref: scratch/borrow-move-copy, name: bin-bm }
           - { ref: scratch/look-only, name: bin-lo }
+          - { ref: scratch/look-half, name: bin-lh }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -75,4 +76,4 @@ jobs:
 # build 1798470364
 # bm 1
 # bm 5
-# bm 21
+# bm 22
