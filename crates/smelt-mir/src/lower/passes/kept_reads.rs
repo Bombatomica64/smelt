@@ -46,9 +46,12 @@ enum Taken {
     At(TypeId),
 }
 
+/// A statement of a block, or its terminator, for none.
+type Position = (usize, Option<usize>);
+
 /// The properties one statement of a block (the terminator, for none) reads as
 /// they are held, by the block and the statement.
-type KeptReads = BTreeMap<(usize, Option<usize>), Vec<(Place, Taken)>>;
+type KeptReads = BTreeMap<Position, Vec<(Place, Taken)>>;
 
 /// Reads each property `kept` names as it is held, wherever the use takes that.
 ///
@@ -433,7 +436,7 @@ fn read_optional_chains(
 /// Where a body reads a property through an optional chain, and how the local it
 /// goes to takes what is held: the block, and the statement (the terminator, for
 /// none).
-type OptionalChain = ((usize, Option<usize>), Taken);
+type OptionalChain = (Position, Taken);
 
 /// The optional chains of `blocks` that [`read_optional_chains`] changes, in
 /// program order.
@@ -571,7 +574,7 @@ fn json_texts<'body>(
 /// value of the type given.
 fn answer_through(
     blocks: &mut Vec<BasicBlock>,
-    (block, at): (usize, Option<usize>),
+    (block, at): Position,
     (answer, answered): (LocalId, TypeId),
     (taken, ty): (Rvalue, TypeId),
 ) -> Result<(), String> {
@@ -819,6 +822,14 @@ struct HeldRead<'own> {
     edge: Option<ExceptionHandler>,
 }
 
+/// A property read through an erased view.
+struct ViewRead {
+    /// The statement that makes the view.
+    object: Statement,
+    /// The property, read from it.
+    held: Operand,
+}
+
 /// The blocks a position is split into.
 #[derive(Clone, Copy)]
 struct Branches {
@@ -938,7 +949,10 @@ impl MovedReads<'_> {
         let mut held = typed.clone();
         self.block(branches.plain)?.statements.push(typed);
         for read in reads {
-            let (object, value) = self.view_of(read)?;
+            let ViewRead {
+                object,
+                held: value,
+            } = self.view_of(read)?;
             self.block(branches.kept)?.statements.push(object);
             read_as(&mut held, read.place, &value);
         }
@@ -950,9 +964,9 @@ impl MovedReads<'_> {
     /// which then takes the value. Answers where that is now.
     fn read_ahead(
         &mut self,
-        (block, at): (usize, Option<usize>),
+        (block, at): Position,
         read: &HeldRead<'_>,
-    ) -> Result<(usize, Option<usize>), String> {
+    ) -> Result<Position, String> {
         let span = self.block(block)?.span;
         let ty = match read.taken {
             Taken::Whole => self.erased,
@@ -973,7 +987,7 @@ impl MovedReads<'_> {
         } else {
             self.part((block, at))?
         };
-        let (object, held) = self.view_of(read)?;
+        let ViewRead { object, held } = self.view_of(read)?;
         let value = match read.taken {
             Taken::Whole => Rvalue::Use(held),
             Taken::At(target) => Rvalue::PropertyReadAt {
@@ -997,7 +1011,7 @@ impl MovedReads<'_> {
 
     /// Moves the optional chain at the position to a view of its receiver, where that
     /// keeps something.
-    fn move_chain(&mut self, at: (usize, Option<usize>), taken: Taken) -> Result<(), String> {
+    fn move_chain(&mut self, at: Position, taken: Taken) -> Result<(), String> {
         let own = self.block(at.0)?;
         let span = own.span;
         let chain = match at.1 {
@@ -1117,7 +1131,7 @@ impl MovedReads<'_> {
 
     /// The statement that makes an erased view of the object `read` is of, and the
     /// property read from it.
-    fn view_of(&mut self, read: &HeldRead<'_>) -> Result<(Statement, Operand), String> {
+    fn view_of(&mut self, read: &HeldRead<'_>) -> Result<ViewRead, String> {
         let span = self
             .locals
             .get(read.base.index())
@@ -1132,7 +1146,7 @@ impl MovedReads<'_> {
             base: view,
             field: read.field,
         });
-        Ok((object, held))
+        Ok(ViewRead { object, held })
     }
 
     /// The block at `index`.
@@ -1162,7 +1176,7 @@ impl MovedReads<'_> {
 
     /// Cuts `block` before the statement `at` (the terminator, for none), which
     /// starts a block of its own. Both branches are what comes before it.
-    fn part(&mut self, (block, at): (usize, Option<usize>)) -> Result<Branches, String> {
+    fn part(&mut self, (block, at): Position) -> Result<Branches, String> {
         let own = self.block(block)?;
         let span = own.span;
         let position = at.unwrap_or(own.statements.len());
@@ -1181,7 +1195,7 @@ impl MovedReads<'_> {
     /// computes `cond`, whether the object keeps something.
     fn split(
         &mut self,
-        at: (usize, Option<usize>),
+        at: Position,
         asked: Vec<Statement>,
         cond: LocalId,
     ) -> Result<Branches, String> {
@@ -1286,7 +1300,7 @@ fn read_as(statement: &mut Statement, place: &Place, read: &Operand) {
 }
 
 /// The statement that asks whether the object of `read` keeps the property.
-fn asks(read: &HeldRead<'_>, dest: LocalId) -> Statement {
+const fn asks(read: &HeldRead<'_>, dest: LocalId) -> Statement {
     Statement::Assign {
         dest,
         value: Rvalue::PropertyKept {
