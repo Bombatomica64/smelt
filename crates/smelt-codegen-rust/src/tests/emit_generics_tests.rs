@@ -770,12 +770,7 @@ fn same<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(left
 fn text(items: SmeltList<SmeltUnknown>) -> JsString"
     );
     // The absent side of the test is never recovered as a `T`.
-    assert!(
-        source.contains(
-            "matches!((value).smelt_into_shared_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined)"
-        ),
-        "{source}"
-    );
+    assert!(source.contains("value.smelt_is_nullish()"), "{source}");
 }
 
 /// The text of a bare `T` value is a question too: `String(x)`, a template, and `+` with a string

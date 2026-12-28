@@ -193,7 +193,7 @@ impl FunctionEmitter<'_> {
         // `xs: string | undefined` it is `false` whether or not `xs` is
         // there. See `static_tag_check` for why a concrete payload cannot
         // take the erased path below.
-        let payload = RustExpr::path("smelt_value");
+        let payload = RustExpr::reference("smelt_value");
         let viewed = self.viewed_tag_check(&payload, inner, kind)?;
         if viewed.is_none()
             && let Some(decided) = self.static_tag_check(inner, kind)

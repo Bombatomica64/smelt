@@ -1174,7 +1174,7 @@ fn describe(shape: SmeltUnion2) -> f64 {
 let mut _smelt_tmp_2: bool;
 let _smelt_tmp_3: Circle;
 let _smelt_tmp_5: Circle;
-let _smelt_tmp_1: bool = matches!(shape.clone(), SmeltUnion2::M0(_));
+let _smelt_tmp_1: bool = matches!(&shape, SmeltUnion2::M0(_));
 if _smelt_tmp_1 {
 _smelt_tmp_3 = match shape.clone() { SmeltUnion2::M0(value) => value, SmeltUnion2::M1(_) => smelt_throw_union_arm("Circle", "Square") };
 _smelt_tmp_2 = _smelt_tmp_3.tag == "c";

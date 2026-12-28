@@ -20,7 +20,7 @@ function resolvePath(path: string | (() => string)): string {
 
     assert!(source.contains("pub enum SmeltUnion"), "{source}");
     assert!(source.contains("M0(") && source.contains("M1("), "{source}");
-    assert!(source.contains("matches!(path, SmeltUnion"), "{source}");
+    assert!(source.contains("matches!(&path, SmeltUnion"), "{source}");
     assert!(source.contains("(_) => smelt_throw_union_arm("), "{source}");
 }
 
@@ -53,10 +53,7 @@ function read(value: Left | Right): string {
         "{source}"
     );
     assert!(source.contains("(_) => smelt_throw_union_arm("), "{source}");
-    assert!(
-        source.contains("matches!(value.clone(), SmeltUnion"),
-        "{source}"
-    );
+    assert!(source.contains("matches!(&value, SmeltUnion"), "{source}");
 }
 
 /// A class field typed as a concrete union (`string | number`) lowers the field
@@ -287,7 +284,7 @@ export function fromErased(u: unknown): Map<string, number> | number[] | boolean
         .and_then(|rest| rest.split("\n}").next())
         .unwrap_or_default();
     assert!(
-        is_obj.contains("matches!(v, SmeltUnion") && !is_obj.contains("false"),
+        is_obj.contains("matches!(&v, SmeltUnion") && !is_obj.contains("false"),
         "{source}"
     );
     // The union `typeof` string names the Map arm "object", not "undefined".
@@ -350,7 +347,7 @@ function describe(shape: Circle | Square): number {
     assert!(source.contains("pub enum SmeltUnion"), "{source}");
     // The `in` check is a concrete discriminant test, never a SmeltUnknown map.
     assert!(
-        source.contains("matches!(shape.clone(), SmeltUnion"),
+        source.contains("matches!(&shape, SmeltUnion"),
         "structural `in` should emit a concrete tag check: {source}"
     );
     assert!(
