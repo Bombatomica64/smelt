@@ -7395,7 +7395,7 @@ pub(crate) fn segments(path: &JsString) -> SmeltList<JsString> {
     let mut _smelt_tmp_14: JsString;
     let mut _smelt_tmp_15: JsString;
     let mut _smelt_tmp_17: f64;
-    let parts: Vec<JsString> = Into::<Vec<_>>::into({ let smelt_haystack = path; let smelt_separator = JsString::from("/"); smelt_haystack.split(&smelt_separator, usize::MAX) });
+    let parts: Vec<JsString> = Into::<Vec<_>>::into({ let smelt_haystack = &path; let smelt_separator = JsString::from("/"); smelt_haystack.split(&smelt_separator, usize::MAX) });
     let mut out: Vec<JsString> = Vec::new();
     let mut i: usize = 0;
     let mut _smelt_tmp_9: usize = 0;
