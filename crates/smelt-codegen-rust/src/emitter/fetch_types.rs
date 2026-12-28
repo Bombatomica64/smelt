@@ -1136,7 +1136,7 @@ impl FunctionEmitter<'_> {
                 // everyday shape) then panicked with "already borrowed".
                 RustExpr::atom(format!(
                     "{{ let smelt_emitter = {receiver}; smelt_emitter.emit(&{event_text}, Vec::from([{}]))? }}",
-                    erased.join(", "), receiver = receiver.delimited(), event_text = event_text.tight()
+                    erased.join(", "), receiver = receiver.named_for_a_look().delimited(), event_text = event_text.tight()
                 ))
             }
         })

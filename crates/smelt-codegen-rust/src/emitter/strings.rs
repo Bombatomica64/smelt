@@ -1231,8 +1231,8 @@ impl FunctionEmitter<'_> {
             arms.push(format!("{open}smelt_union_arm{close} => {text}"));
         }
         Ok(Some(RustExpr::atom(format!(
-            "match &{} {{ {} }}",
-            self.operand_borrow_expr(operand)?.tight(),
+            "match {} {{ {} }}",
+            self.operand_borrow_expr(operand)?.looked_at().delimited(),
             arms.join(", ")
         ))))
     }

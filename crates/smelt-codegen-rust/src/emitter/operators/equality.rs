@@ -1175,8 +1175,8 @@ impl FunctionEmitter<'_> {
             EqualityRule::UnionArm { union, arm } => {
                 let (held, primitive) = union.of(lhs, rhs);
                 RustExpr::atom(format!(
-                    "matches!(&{}, {}::M{arm}(smelt_held) if *smelt_held == {})",
-                    self.operand_borrow_expr(held)?.tight(),
+                    "matches!({}, {}::M{arm}(smelt_held) if *smelt_held == {})",
+                    self.operand_borrow_expr(held)?.looked_at().delimited(),
                     self.union_name(self.operand_ty(held)?),
                     self.operand_borrow_expr(primitive)?.as_binary_operand(),
                 ))
@@ -1302,9 +1302,9 @@ impl FunctionEmitter<'_> {
             self.mir.types.get(self.operand_ty(rhs)?),
             Some(Type::Unknown)
         ) {
-            format!("&{}", self.operand_borrow_expr(rhs)?.tight())
+            self.operand_borrow_expr(rhs)?.looked_at().into_string()
         } else {
-            format!("&{}", self.erase(rhs)?.inspected().tight())
+            self.erase(rhs)?.inspected().looked_at().into_string()
         };
         let rhs_text = self.erase(rhs)?;
         Ok(if matches!(op, BinOp::JsStrictEq | BinOp::JsStrictNotEq) {

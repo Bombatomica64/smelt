@@ -107,7 +107,7 @@ impl FunctionEmitter<'_> {
                 (PyCollectionCtor::Deque, 1) => self.py_collection_optional_int(arg)?,
                 (PyCollectionCtor::DefaultDict, 1)
                 | (PyCollectionCtor::Range | PyCollectionCtor::RangeChecked, _) => {
-                    format!("&{}", self.operand_borrow_expr(arg)?.tight())
+                    self.operand_borrow_expr(arg)?.looked_at().into_string()
                 }
                 _ => self.operand_expr(arg)?.delimited().to_owned(),
             });
@@ -143,7 +143,7 @@ impl FunctionEmitter<'_> {
         let mut rendered = Vec::with_capacity(args.len());
         for (index, arg) in args.iter().enumerate() {
             rendered.push(if index == 0 && method.first_arg_by_ref() {
-                format!("&{}", self.operand_borrow_expr(arg)?.tight())
+                self.operand_borrow_expr(arg)?.looked_at().into_string()
             } else if method == PyCollectionMethod::MostCommon {
                 self.py_collection_optional_int(arg)?
             } else {

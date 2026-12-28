@@ -56,8 +56,8 @@ impl FunctionEmitter<'_> {
         let method = if repr { "py_repr" } else { "py_str" };
         let text = self.operand_borrow_expr(value)?;
         Ok(RustExpr::atom(format!(
-            "SmeltPyRepr::{method}(&{text})",
-            text = text.tight()
+            "SmeltPyRepr::{method}({text})",
+            text = text.looked_at().delimited()
         )))
     }
 
@@ -91,7 +91,10 @@ impl FunctionEmitter<'_> {
         if self.text_needs_type_argument(self.operand_ty(arg)?) {
             return Ok(value.postfix(".smelt_exception_arg()").into_string());
         }
-        Ok(format!("SmeltPyException::arg(&{})", value.tight()))
+        Ok(format!(
+            "SmeltPyException::arg({})",
+            value.looked_at().delimited()
+        ))
     }
 
     /// `json.dumps(value)`: the runtime's `SmeltPyJson` encoding of the value
@@ -111,11 +114,17 @@ impl FunctionEmitter<'_> {
             )));
         }
         let text = self.operand_borrow_expr(value)?;
-        let dumped = format!("smelt_py_json_dumps(&{text})", text = text.tight());
+        let dumped = format!(
+            "smelt_py_json_dumps({text})",
+            text = text.looked_at().delimited()
+        );
         Ok(RustExpr::atom(match indent {
             Some(indent_operand) => format!(
-                "smelt_py_json_indent(&{dumped}, &{indent})",
-                indent = self.operand_borrow_expr(indent_operand)?.tight()
+                "smelt_py_json_indent(&{dumped}, {indent})",
+                indent = self
+                    .operand_borrow_expr(indent_operand)?
+                    .looked_at()
+                    .delimited()
             ),
             None => dumped,
         }))
@@ -316,8 +325,8 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         let exception_text = self.operand_borrow_expr(exception)?;
         Ok(RustExpr::atom(format!(
-            "SmeltPyException::instance_as(&{}, {})",
-            exception_text.tight(),
+            "SmeltPyException::instance_as({}, {})",
+            exception_text.looked_at().delimited(),
             self.py_exception_downcast(class)?
         )))
     }

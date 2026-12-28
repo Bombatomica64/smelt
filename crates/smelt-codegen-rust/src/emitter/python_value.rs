@@ -465,7 +465,7 @@ impl FunctionEmitter<'_> {
                 self.python_operand(rhs)?,
             ),
         };
-        let equal = left.postfix(format!(".{method}(&{})", right.tight()));
+        let equal = left.postfix(format!(".{method}({})", right.looked_at().delimited()));
         Ok(if negated {
             RustExpr::loose(format!("!{}", equal.tight()))
         } else {
@@ -563,15 +563,15 @@ impl FunctionEmitter<'_> {
             // The type argument answers for its own values.
             let method = function.replace("_py_", "_");
             return Ok(RenderedCall::propagating(RustExpr::chain(format!(
-                "SmeltPyTyped::{method}(&{}, {operator}, &{})",
-                self.operand_borrow_expr(left)?.tight(),
-                self.operand_borrow_expr(right)?.tight()
+                "SmeltPyTyped::{method}({}, {operator}, {})",
+                self.operand_borrow_expr(left)?.looked_at().delimited(),
+                self.operand_borrow_expr(right)?.looked_at().delimited()
             ))));
         }
         Ok(RenderedCall::propagating(RustExpr::chain(format!(
-            "{function}({operator}, &{}, &{})",
-            self.python_operand(left)?.tight(),
-            self.python_operand(right)?.tight()
+            "{function}({operator}, {}, {})",
+            self.python_operand(left)?.looked_at().delimited(),
+            self.python_operand(right)?.looked_at().delimited()
         ))))
     }
 
@@ -594,18 +594,21 @@ impl FunctionEmitter<'_> {
             PyValueMeasure::Neg | PyValueMeasure::Pos | PyValueMeasure::Invert => {
                 let operand = self.python_operand(value)?;
                 return Ok(RenderedCall::propagating(RustExpr::chain(format!(
-                    "smelt_py_unary(SmeltPyMeasure::{measure:?}, &{operand})",
-                    operand = operand.tight()
+                    "smelt_py_unary(SmeltPyMeasure::{measure:?}, {operand})",
+                    operand = operand.looked_at().delimited()
                 ))));
             }
         };
         let call = if self.is_lifted_type_param(self.operand_ty(value)?) {
             format!(
-                "SmeltPyTyped::{method}(&{})",
-                self.operand_borrow_expr(value)?.tight()
+                "SmeltPyTyped::{method}({})",
+                self.operand_borrow_expr(value)?.looked_at().delimited()
             )
         } else {
-            format!("{function}(&{})", self.python_operand(value)?.tight())
+            format!(
+                "{function}({})",
+                self.python_operand(value)?.looked_at().delimited()
+            )
         };
         Ok(RenderedCall::propagating(RustExpr::chain(call)))
     }
@@ -802,10 +805,10 @@ impl FunctionEmitter<'_> {
             )));
         }
         Ok(RustExpr::chain(format!(
-            "smelt_py_bound_read::<{}, {}>(&{})",
+            "smelt_py_bound_read::<{}, {}>({})",
             self.rendered_type(source)?,
             self.rendered_type(target)?,
-            value_text.tight()
+            value_text.looked_at().delimited()
         )))
     }
 
@@ -822,8 +825,8 @@ impl FunctionEmitter<'_> {
             // Naming the source type takes a value held by reference too.
             let source_text = self.rendered_type(source)?;
             return Ok(RustExpr::chain(format!(
-                "{PYTHON_TESTED_READ_FN}::<{source_text}, {target_text}>(&{})",
-                value_text.tight()
+                "{PYTHON_TESTED_READ_FN}::<{source_text}, {target_text}>({})",
+                value_text.looked_at().delimited()
             )));
         }
         let value = if matches!(self.mir.types.get(source), Some(Type::PyValue)) {
@@ -832,8 +835,8 @@ impl FunctionEmitter<'_> {
             Self::into_python_value(value_text)
         };
         Ok(RustExpr::chain(format!(
-            "{PYTHON_VALUE_READ_FN}::<{target_text}>(&{})",
-            value.tight()
+            "{PYTHON_VALUE_READ_FN}::<{target_text}>({})",
+            value.looked_at().delimited()
         )))
     }
 }
