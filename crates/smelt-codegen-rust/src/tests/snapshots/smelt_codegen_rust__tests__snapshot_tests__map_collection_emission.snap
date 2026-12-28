@@ -9,7 +9,7 @@ expression: emitted
 
 fn lookup() -> Option<f64> {
     let values: SmeltJsMap<JsString, f64> = SmeltJsMap::from([(smelt_text!("a").clone(), 1.0)]);
-    let _smelt_tmp_2: Option<f64> = values.get(&smelt_text!("a").clone());
+    let _smelt_tmp_2: Option<f64> = values.get(smelt_text!("a"));
     return _smelt_tmp_2;
 }
 

@@ -448,7 +448,7 @@ export function read(body: Body, key: 'json' | 'text'): string {
     assert_eq!(
         rust_items(&source, &["fn read"]),
         r#"fn read(body: Body, key: JsString) -> Result<JsString, Box<dyn std::error::Error>> {
-let _smelt_tmp_2: SmeltUnknown = smelt_call_erased(smelt_get_unknown_field(&{ let smelt_object_value = body.clone(); let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new();  smelt_object_entries.push(("__smelt_class".to_owned(), SmeltUnknown::String("Body".into()))); smelt_object_entries.extend(smelt_struct_value.__smelt_proto_entries()); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) }, &key).clone(), Into::into(vec![SmeltUnknown::String("p".into())]), "body[key]");
+let _smelt_tmp_2: SmeltUnknown = smelt_call_erased(smelt_get_unknown_field(&{ let smelt_object_value = body.clone(); let smelt_struct_value = smelt_object_value.clone(); let mut smelt_object_entries = Vec::<(String, _)>::new();  smelt_object_entries.push(("__smelt_class".to_owned(), SmeltUnknown::String("Body".into()))); smelt_object_entries.extend(smelt_struct_value.__smelt_proto_entries()); SmeltUnknown::Object(SmeltObject::new(smelt_object_entries)) }, &key).clone(), Into::into(vec![SmeltUnknown::String(smelt_text!("p").clone())]), "body[key]");
 return Ok(match smelt_not_null(_smelt_tmp_2, "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) });
 }"#
     );
@@ -1248,7 +1248,7 @@ fn new(message: JsString) -> Self {
 let mut this: Self = ParseFailure { name: JsString::new(), message: JsString::new(), stack: None::<JsString>, cause: SmeltUnknown::Undefined };
 this.name = smelt_text!("TypeError").clone();
 this.message = message;
-this.stack = Some(JsString::new());
+this.stack = Some(smelt_text!("").clone());
 return this;
 }
 }"#
@@ -1860,7 +1860,7 @@ export class Holder {
         r#"fn __smelt_get_active(&self) -> Result<JsString, Box<dyn std::error::Error>> {
 let _smelt_tmp_1: bool = self.inner == "";
 if _smelt_tmp_1 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record((SmeltRecord::from([(smelt_text!("__smelt_error").clone(), SmeltUnknown::String("Error".into())), (smelt_text!("message").clone(), SmeltUnknown::String("empty".into())), (smelt_text!("stack").clone(), SmeltUnknown::Undefined), (smelt_text!("cause").clone(), SmeltUnknown::Undefined)])).clone()))));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record((SmeltRecord::from([(smelt_text!("__smelt_error").clone(), SmeltUnknown::String(smelt_text!("Error").clone())), (smelt_text!("message").clone(), SmeltUnknown::String(smelt_text!("empty").clone())), (smelt_text!("stack").clone(), SmeltUnknown::Undefined), (smelt_text!("cause").clone(), SmeltUnknown::Undefined)])).clone()))));
 }
 return Ok(self.inner.clone());
 }
@@ -2066,7 +2066,7 @@ let _smelt_tmp_2: JsString;
 let _smelt_tmp_3: JsString;
 let _smelt_tmp_5: JsString;
 let _smelt_tmp_1: JsString = { let smelt_callable = self.clone().0.borrow().name.clone(); (smelt_callable)() };
-_smelt_tmp_2 = JsString::new() + &_smelt_tmp_1;
+_smelt_tmp_2 = smelt_text!("").clone() + &_smelt_tmp_1;
 _smelt_tmp_3 = _smelt_tmp_2 + smelt_text!(" ");
 let _smelt_tmp_4: f64 = { let smelt_callable = self.clone().0.borrow().sides.clone(); (smelt_callable)() };
 _smelt_tmp_5 = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(_smelt_tmp_4));

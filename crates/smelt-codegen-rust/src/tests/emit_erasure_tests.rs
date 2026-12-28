@@ -128,7 +128,9 @@ function isNotOne(value: unknown): boolean {
     // reference identity for objects, value for primitives, NaN-unequal — NOT
     // SmeltUnknown's structural `==` (which `==`/`!=` and `isDeepEqual` use).
     assert!(
-        source.contains("value.js_strict_eq(&SmeltUnknown::String(\"trailing\".into()))"),
+        source.contains(
+            "value.js_strict_eq(&SmeltUnknown::String(smelt_text!(\"trailing\").clone()))"
+        ),
         "{source}"
     );
     assert!(

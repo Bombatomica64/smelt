@@ -125,7 +125,7 @@ let mut _smelt_tmp_3: JsString;
 let _smelt_tmp_5: JsString;
 let _smelt_tmp_2: bool = closure_arg_1 == 0;
 let _smelt_tmp_3: JsString = if _smelt_tmp_2 { closure_arg_0 } else { closure_arg_0.to_lower_case() };
-_smelt_tmp_5 = JsString::new() + &_smelt_tmp_3;
+_smelt_tmp_5 = smelt_text!("").clone() + &_smelt_tmp_3;
 _smelt_tmp_5
 });
 let _smelt_tmp_2: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: JsString, closure_arg_1: usize, _arg0: &SmeltList<JsString>| {
@@ -133,7 +133,7 @@ let mut _smelt_tmp_3: JsString;
 let _smelt_tmp_5: JsString;
 let _smelt_tmp_2: bool = closure_arg_1 == 0;
 let _smelt_tmp_3: JsString = if _smelt_tmp_2 { closure_arg_0 } else { closure_arg_0.to_lower_case() };
-_smelt_tmp_5 = JsString::new() + &_smelt_tmp_3;
+_smelt_tmp_5 = smelt_text!("").clone() + &_smelt_tmp_3;
 _smelt_tmp_5
 }); let smelt_array = &values; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
 return _smelt_tmp_2;
@@ -295,7 +295,7 @@ function splitNegative(value: string): string[] {
         ]
         .join("\n\n"),
         r#"fn split_chars(value: JsString) -> SmeltList<JsString> {
-let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_haystack = value; let smelt_separator = JsString::new(); smelt_haystack.split(&smelt_separator, usize::MAX) });
+let _smelt_tmp_1: SmeltList<JsString> = Into::<SmeltList<_>>::into({ let smelt_haystack = value; let smelt_separator = smelt_text!("").clone(); smelt_haystack.split(&smelt_separator, usize::MAX) });
 return _smelt_tmp_1;
 }
 
@@ -404,14 +404,14 @@ let _smelt_tmp_3 = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown, _arg0: f64,
 let mut smelt_receiver__smelt_tmp_1 = smelt_no_receiver();
 smelt_receiver__smelt_tmp_1 = closure_arg_0.clone();
 let _smelt_tmp_1: SmeltUnknown = smelt_get_unknown_field(closure_arg_0, "endsWith");
-let _smelt_tmp_2: SmeltUnknown = { let _smelt_this_guard = smelt_push_this(smelt_receiver__smelt_tmp_1.clone()); smelt_call_erased(_smelt_tmp_1, Into::into(vec![SmeltUnknown::String("x".into())]), "value.endsWith") };
+let _smelt_tmp_2: SmeltUnknown = { let _smelt_this_guard = smelt_push_this(smelt_receiver__smelt_tmp_1.clone()); smelt_call_erased(_smelt_tmp_1, Into::into(vec![SmeltUnknown::String(smelt_text!("x").clone())]), "value.endsWith") };
 _smelt_tmp_2
 });
 let flags: SmeltList<SmeltUnknown> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: &SmeltUnknown, _arg0: f64, _arg1: &SmeltList<SmeltUnknown>| { smelt_reset_this();
 let mut smelt_receiver__smelt_tmp_1 = smelt_no_receiver();
 smelt_receiver__smelt_tmp_1 = closure_arg_0.clone();
 let _smelt_tmp_1: SmeltUnknown = smelt_get_unknown_field(closure_arg_0, "endsWith");
-let _smelt_tmp_2: SmeltUnknown = { let _smelt_this_guard = smelt_push_this(smelt_receiver__smelt_tmp_1.clone()); smelt_call_erased(_smelt_tmp_1, Into::into(vec![SmeltUnknown::String("x".into())]), "value.endsWith") };
+let _smelt_tmp_2: SmeltUnknown = { let _smelt_this_guard = smelt_push_this(smelt_receiver__smelt_tmp_1.clone()); smelt_call_erased(_smelt_tmp_1, Into::into(vec![SmeltUnknown::String(smelt_text!("x").clone())]), "value.endsWith") };
 _smelt_tmp_2
 }); let smelt_array = &_smelt_tmp_2; let smelt_value = smelt_array.visit_slots().map(|(smelt_index, smelt_slot)| match smelt_slot { Some(smelt_item) => { let smelt_item = &smelt_item; (smelt_callback)(smelt_item, smelt_index as f64, &smelt_array) }, None => smelt_missing() }).collect::<Vec<_>>(); smelt_value });
 return;

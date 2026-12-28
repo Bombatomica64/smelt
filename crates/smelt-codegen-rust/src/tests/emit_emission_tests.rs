@@ -808,7 +808,7 @@ function choose(flag: boolean): unknown[] {
         rust_items(&source, &["fn choose"]),
         r#"fn choose(flag: bool) -> SmeltList<SmeltUnknown> {
 let mut values: SmeltList<SmeltUnknown>;
-let values: SmeltList<SmeltUnknown> = if flag { SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![SmeltUnknown::String("ready".into())]; smelt_list_items }) } else { SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![]; smelt_list_items }) };
+let values: SmeltList<SmeltUnknown> = if flag { SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![SmeltUnknown::String(smelt_text!("ready").clone())]; smelt_list_items }) } else { SmeltList::from({ let smelt_list_items: Vec<SmeltUnknown> = vec![]; smelt_list_items }) };
 return values;
 }"#
     );
@@ -1261,7 +1261,7 @@ let _smelt_tmp_2: JsString = { let smelt_callback = ::std::rc::Rc::new(|closure_
 let _smelt_tmp_3: JsString = closure_arg_0 + &closure_arg_1;
 let _smelt_tmp_4: JsString = _smelt_tmp_3 + &JsString::from(smelt_number_to_string(closure_arg_2));
 _smelt_tmp_4
-}); values.borrow().iter().enumerate().rev().fold(JsString::new(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_array = &values; (smelt_callback)(smelt_acc, smelt_item, smelt_index as f64, smelt_array) }) };
+}); values.borrow().iter().enumerate().rev().fold(smelt_text!("").clone(), |smelt_acc, (smelt_index, smelt_item)| { let smelt_item = (*smelt_item).clone(); let smelt_array = &values; (smelt_callback)(smelt_acc, smelt_item, smelt_index as f64, smelt_array) }) };
 return _smelt_tmp_2;
 }
 
@@ -1340,7 +1340,7 @@ let mut _smelt_tmp_4: usize;
 let mut _smelt_tmp_5: bool;
 let mut _smelt_tmp_6: bool;
 let mut _smelt_tmp_7: JsString;
-let mut out: JsString = JsString::new();
+let mut out: JsString = smelt_text!("").clone();
 let mut _smelt_tmp_3: usize = 0;
 loop {
 _smelt_tmp_4 = parts.len();

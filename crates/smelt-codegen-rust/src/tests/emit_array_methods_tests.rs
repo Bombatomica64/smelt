@@ -162,7 +162,7 @@ let _smelt_tmp_1: bool;
 let _smelt_tmp_0: Option<SmeltUnknown> = maybe_value(true);
 _smelt_tmp_1 = !(_smelt_tmp_0.as_ref().map_or(true, |smelt_value| matches!(smelt_value, SmeltUnknown::Undefined)));
 if _smelt_tmp_1 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBeUndefined() failed: expect(maybeValue(true)).toBeUndefined() (<memory>:12:3)".into())));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String(smelt_text!("expect(...).toBeUndefined() failed: expect(maybeValue(true)).toBeUndefined() (<memory>:12:3)").clone())));
 }
 return Ok(());
 }"#
@@ -528,15 +528,15 @@ let original: SmeltUnknown = SmeltUnknown::Array(vec![SmeltUnknown::Number(1.0 a
 let copy: SmeltUnknown = SmeltUnknown::Array(vec![SmeltUnknown::Number(1.0 as f64)].into());
 let _smelt_tmp_5: bool = !(smelt_js_same_value(&original, &original));
 if _smelt_tmp_5 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(alias).toBe(original) (<memory>:8:3)".into())));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String(smelt_text!("expect(...).toBe(...) failed: expect(alias).toBe(original) (<memory>:8:3)").clone())));
 }
 _smelt_tmp_6 = smelt_js_same_value(&copy, &original);
 if _smelt_tmp_6 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(copy).not.toBe(original) (<memory>:9:3)".into())));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String(smelt_text!("expect(...).toBe(...) failed: expect(copy).not.toBe(original) (<memory>:9:3)").clone())));
 }
 _smelt_tmp_7 = !(copy == original);
 if _smelt_tmp_7 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toStrictEqual(...) failed: expect(copy).toStrictEqual(original) (<memory>:10:3)".into())));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String(smelt_text!("expect(...).toStrictEqual(...) failed: expect(copy).toStrictEqual(original) (<memory>:10:3)").clone())));
 }
 return Ok(());
 }"#
@@ -599,11 +599,11 @@ function compare(left?: Record<string, unknown>, right?: Record<string, unknown>
 let _smelt_tmp_3: bool;
 let _smelt_tmp_2: bool = !(match (left.clone().as_ref(), right.clone().as_ref()) { (Some(left), Some(right)) => left.id == right.id, (None, None) => true, _ => false });
 if _smelt_tmp_2 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(left).toBe(right) (<memory>:5:3)".into())));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String(smelt_text!("expect(...).toBe(...) failed: expect(left).toBe(right) (<memory>:5:3)").clone())));
 }
 _smelt_tmp_3 = match (left.as_ref(), right.as_ref()) { (Some(left), Some(right)) => left.id == right.id, (None, None) => true, _ => false };
 if _smelt_tmp_3 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(left).not.toBe(right) (<memory>:6:3)".into())));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String(smelt_text!("expect(...).toBe(...) failed: expect(left).not.toBe(right) (<memory>:6:3)").clone())));
 }
 return Ok(());
 }"#
@@ -686,7 +686,7 @@ test("map identity", () => {
 let map: SmeltJsMap<f64, JsString> = SmeltJsMap::from([(1.0, smelt_text!("a").clone())]);
 let _smelt_tmp_3: bool = !(map.clone().id == map.clone().id);
 if _smelt_tmp_3 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(alias).toBe(map) (<memory>:7:3)".into())));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String(smelt_text!("expect(...).toBe(...) failed: expect(alias).toBe(map) (<memory>:7:3)").clone())));
 }
 return Ok(());
 }"#
@@ -717,7 +717,7 @@ test("set identity", () => {
 let values: SmeltJsSet<f64> = SmeltJsSet::from([1.0]);
 let _smelt_tmp_3: bool = !(values.clone().id == values.clone().id);
 if _smelt_tmp_3 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(alias).toBe(values) (<memory>:7:3)".into())));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String(smelt_text!("expect(...).toBe(...) failed: expect(alias).toBe(values) (<memory>:7:3)").clone())));
 }
 return Ok(());
 }"#
@@ -753,11 +753,11 @@ let map: SmeltJsMap<f64, JsString> = SmeltJsMap::from([(1.0, smelt_text!("a").cl
 let copy: SmeltJsMap<f64, JsString> = SmeltJsMap::from([(1.0, smelt_text!("a").clone())]);
 let _smelt_tmp_4: bool = copy.clone() != map.clone();
 if _smelt_tmp_4 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toEqual(...) failed: expect(copy).toEqual(map) (<memory>:7:3)".into())));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String(smelt_text!("expect(...).toEqual(...) failed: expect(copy).toEqual(map) (<memory>:7:3)").clone())));
 }
 _smelt_tmp_5 = copy != map;
 if _smelt_tmp_5 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toStrictEqual(...) failed: expect(copy).toStrictEqual(map) (<memory>:8:3)".into())));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String(smelt_text!("expect(...).toStrictEqual(...) failed: expect(copy).toStrictEqual(map) (<memory>:8:3)").clone())));
 }
 return Ok(());
 }"#
@@ -785,7 +785,7 @@ function compare(left?: Map<number, string>, right?: Map<number, string>): void 
         r#"fn compare(left: Option<SmeltJsMap<f64, JsString>>, right: Option<SmeltJsMap<f64, JsString>>) -> Result<(), Box<dyn std::error::Error>> {
 let _smelt_tmp_2: bool = !(match (left.as_ref(), right.as_ref()) { (Some(left), Some(right)) => left.id == right.id, (None, None) => true, _ => false });
 if _smelt_tmp_2 {
-return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String("expect(...).toBe(...) failed: expect(left).toBe(right) (<memory>:5:3)".into())));
+return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::String(smelt_text!("expect(...).toBe(...) failed: expect(left).toBe(right) (<memory>:5:3)").clone())));
 }
 return Ok(());
 }"#

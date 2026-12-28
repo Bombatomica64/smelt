@@ -340,7 +340,7 @@ console.log(value);
     assert_eq!(
         rust_items(&source, &["fn main"]),
         r#"fn main() {
-let value: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([(smelt_text!("done").clone(), SmeltUnknown::Bool(false)), (smelt_text!("name").clone(), SmeltUnknown::String("skip".into()))]);
+let value: SmeltRecord<JsString, SmeltUnknown> = SmeltRecord::from([(smelt_text!("done").clone(), SmeltUnknown::Bool(false)), (smelt_text!("name").clone(), SmeltUnknown::String(smelt_text!("skip").clone()))]);
 let _ = { smelt_console_log(format_args!("{}", SmeltInspect::smelt_console_text(&value))); };
 return;
 }"#
@@ -657,7 +657,7 @@ return _smelt_tmp_5;
 } else {
 _smelt_tmp_6 = m.expect("optional value was absent after narrowing");
 _smelt_tmp_7 = Into::<SmeltList<_>>::into((_smelt_tmp_6).to_array_view());
-_smelt_tmp_8 = { let smelt_needle = Some(JsString::new()); let smelt_predicate = |smelt_item: &Option<JsString>| *smelt_item == smelt_needle; let smelt_list = &_smelt_tmp_7.borrow(); let smelt_len = smelt_list.len() as i64; let smelt_raw = 1.0 as i64; let smelt_start = if smelt_raw < 0 { (smelt_len + smelt_raw).max(0) } else { smelt_raw } as usize; smelt_list.iter().enumerate().skip(smelt_start).find(|(_, smelt_item)| smelt_predicate(*smelt_item)).map_or(-1.0, |(smelt_idx, _)| smelt_idx as f64) };
+_smelt_tmp_8 = { let smelt_needle = Some(smelt_text!("").clone()); let smelt_predicate = |smelt_item: &Option<JsString>| *smelt_item == smelt_needle; let smelt_list = &_smelt_tmp_7.borrow(); let smelt_len = smelt_list.len() as i64; let smelt_raw = 1.0 as i64; let smelt_start = if smelt_raw < 0 { (smelt_len + smelt_raw).max(0) } else { smelt_raw } as usize; smelt_list.iter().enumerate().skip(smelt_start).find(|(_, smelt_item)| smelt_predicate(*smelt_item)).map_or(-1.0, |(smelt_idx, _)| smelt_idx as f64) };
 return _smelt_tmp_8;
 }
 }"#
@@ -1351,7 +1351,7 @@ let mut _smelt_tmp_3: f64;
 let mut _smelt_tmp_4: bool;
 let mut _smelt_tmp_5: f64;
 let mut _smelt_tmp_6: JsString;
-let mut out: JsString = JsString::new();
+let mut out: JsString = smelt_text!("").clone();
 let mut index: f64 = 0.0;
 loop {
 _smelt_tmp_3 = bytes.clone().length();
