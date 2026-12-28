@@ -31,3 +31,4 @@ has TypeError Cannot convert undefined or null to object
 in TypeError Cannot use 'in' operator to search for 'a' in undefined
 own keys TypeError Reflect.ownKeys called on non-object
 own keys of a number TypeError Reflect.ownKeys called on non-object
+[] [] [] []
