@@ -197,3 +197,10 @@ fn dictionaries_changed_in_place() -> TestResult {
 fn updates_of_every_mapping() -> TestResult {
     verified_program("mapping_updates").map(drop)
 }
+
+/// `template % row` with a tuple of any length formats its items, counted when
+/// it runs.
+#[test]
+fn percent_of_any_length_tuples() -> TestResult {
+    verify_python_parity("percent_of_any_length_tuples")
+}

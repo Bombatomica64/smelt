@@ -1873,7 +1873,8 @@ impl ModuleBuilder<'_> {
 
     /// `template % values` where the template or what it formats is known only
     /// when it runs. A `str` always answers a `str`.
-    fn percent_format_at_run_time(&mut self, template: smelt_hir::ExprId, values: smelt_hir::ExprId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+    fn percent_format_at_run_time(&mut self, template: smelt_hir::ExprId, given: smelt_hir::ExprId, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+        let values = self.whole_tuple(given, body);
         let (any, text) = (self.intern_type(Type::PyValue), self.intern_type(Type::PyStr));
         self.special_methods_ran(&[values], &["__str__", "__repr__"], body);
         let kind = ExprKind::PyValueCall { op: smelt_hir::PyValueOp::Arithmetic(smelt_hir::PyArithmeticOp::Mod), left: template, right: values };
