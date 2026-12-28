@@ -14,7 +14,7 @@ for d in $1-b0 $(ls -d $1-* | grep -v "^$1-b0$"); do
     *-runs) paste -d' ' <(grep ^SITE ~/x/$d.err | cut -d' ' -f3) $d/names | sort -rn | awk '$1>=1000' | cut -c1-260 | sed 's/^/RUNS /' ;;
     *) n=$(valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=$HOME/x/$d.cg ~/x/$d 2>&1 >/dev/null | grep 'I *refs' | tr -d ', ' | sed 's/.*://')
        [ $d = $1-b0 ] && base=$n; echo "RESULT $d $n $(python3 -c "print(f'{($n/$base-1)*100:+.3f}%')")"
-       [ $d = $1-b0 ] || cg_annotate --diff --no-annotate --threshold=0.02 --mod-funcname='s/17h[0-9a-f]{16}E?//' ~/x/$1-b0.cg ~/x/$d.cg 2>&1 | grep -aE '^ *-?[0-9,]+ \(' | cut -c1-230 | head -${TOP:-14} | sed "s/^/DIFF $d /" ;;
+       [ $d = $1-b0 ] || cg_annotate --diff --no-annotate --threshold=0.02 --mod-funcname='s/\bv_[a-z_]+?_(b0|shared|free|both|one|field|element|order|uniq)::/::/g' ~/x/$1-b0.cg ~/x/$d.cg 2>&1 | grep -aE '^ *-?[0-9,]+ \(' | cut -c1-230 | head -${TOP:-14} | sed "s/^/DIFF $d /" ;;
   esac
 done
 exit $bad

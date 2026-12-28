@@ -36,7 +36,7 @@ pub(crate) fn order_by(arr: SmeltList<SmeltUnknown>, criteria: SmeltList<SmeltUn
     order = match smelt_orders.get({ let smelt_normalized = i; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }) { Some(smelt_order) => smelt_order, None => { smelt_no_order = JsString::new(); &smelt_no_order } };
     } else {
     _smelt_tmp_17 = orders_length - 1;
-    order = orders.borrow().get({ let smelt_normalized = _smelt_tmp_17; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new());
+    order = match smelt_orders.get({ let smelt_normalized = _smelt_tmp_17; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }) { Some(smelt_order) => smelt_order, None => { smelt_no_order = JsString::new(); &smelt_no_order } };
     }
     criterion = &smelt_criteria[i as usize];
     criterion_is_function = match criterion { SmeltUnknown::Function(_) => true, SmeltUnknown::Object(smelt_object) => smelt_object.contains_key("__smelt_call"), _ => false };

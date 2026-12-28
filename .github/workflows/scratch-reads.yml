@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lib: [ app, es-toolkit, remeda, hono ]
+        lib: [ es-toolkit, hono ]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
