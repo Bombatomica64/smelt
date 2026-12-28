@@ -1795,11 +1795,11 @@ impl FunctionEmitter<'_> {
         op: smelt_hir::DictProjectionOp,
         dict: &Operand,
     ) -> Result<RustExpr, EmitError> {
-        let dict_text = self.operand_expr(dict)?;
         if matches!(
             self.mir.types.get(self.operand_ty(dict)?),
             Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. })
         ) {
+            let dict_text = self.operand_expr(dict)?;
             return match op {
                 smelt_hir::DictProjectionOp::FromEntries => Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
                     "match {dict_text} {{ SmeltUnknown::Array(smelt_entries) => smelt_entries.into_iter().filter_map(|smelt_entry| match smelt_entry {{ SmeltUnknown::Array(smelt_values) if smelt_values.len() >= 2 => {{ let mut smelt_values = smelt_values.into_iter(); let smelt_key = match smelt_values.next()? {{ SmeltUnknown::String(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => JsString::from(smelt_number_to_string(smelt_value)), SmeltUnknown::Bool(smelt_value) => JsString::from(smelt_value.to_string()), _ => return None }}; Some((smelt_key, smelt_values.next()?)) }}, _ => None }}).collect::<SmeltRecord<JsString, SmeltUnknown>>(), _ => SmeltRecord::new() }}", dict_text = dict_text.delimited()
@@ -1861,7 +1861,7 @@ impl FunctionEmitter<'_> {
             return Err(EmitError::new("dict projection receiver must be a dict"));
         }
         // Every projection below only reads the dictionary.
-        let dict_text = dict_text.read_in_place();
+        let dict_text = self.operand_expr(dict)?.read_in_place();
         // A property-key record enumerates in JavaScript's own-key order
         // (array indices ascending, then strings, then symbols, each in
         // insertion order), which its insertion-ordered backing does not keep.
