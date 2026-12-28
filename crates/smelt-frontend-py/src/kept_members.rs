@@ -428,7 +428,7 @@ impl Slots {
                 .iter()
                 .filter_map(last_name)
                 .collect::<Vec<_>>();
-            let data = match bases.as_slice() {
+            let base = match bases.as_slice() {
                 ["IntEnum"] | ["int", "Enum"] => Some("int"),
                 ["StrEnum"] | ["str", "Enum"] => Some("str"),
                 _ => None,
@@ -437,7 +437,7 @@ impl Slots {
                 "" => class.name.to_string(),
                 around => format!("{around}.{}", class.name),
             };
-            if let Some(data) = data {
+            if let Some(data) = base {
                 self.enums.insert(qualified.clone(), data);
                 found.push(qualified.clone());
             }
@@ -1251,8 +1251,8 @@ impl Reader<'_> {
             (&parameters.vararg, [Passing::Placed, Passing::Starred]),
             (&parameters.kwarg, [Passing::Named, Passing::Spread]),
         ];
-        for (rest, ways) in rests {
-            let Some(rest) = rest else {
+        for (collector, ways) in rests {
+            let Some(rest) = collector else {
                 continue;
             };
             let local = Slot::Local(id, rest.name.to_string());

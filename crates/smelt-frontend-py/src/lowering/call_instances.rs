@@ -699,9 +699,9 @@ impl ModuleBuilder<'_> {
         let declaration = written(self, function.name.as_str());
         let binding = solution.types.iter().map(|(param, ty)| (self.intern_name(param), *ty)).collect::<Vec<_>>();
         let mut given = solution.slots.iter().map(|(param, ty)| (self.intern_name(param), Given::Slot(*ty))).collect::<Vec<_>>();
-        for (param, class) in &solution.classes {
+        for (param, name) in &solution.classes {
             // One the program does not define, `int`, has no item.
-            let class = self.items.get(class).copied().map_or_else(|| written(self, class), Definition::Item);
+            let class = self.items.get(name).copied().map_or_else(|| written(self, name), Definition::Item);
             given.push((self.intern_name(param), Given::Class(class)));
         }
         if let (Some(spec), Some(pack)) = (self.param_spec_of(function), &solution.pack) {
