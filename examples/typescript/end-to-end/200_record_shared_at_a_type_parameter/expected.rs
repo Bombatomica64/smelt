@@ -4398,8 +4398,8 @@ fn smelt_property_write_error(target: &SmeltUnknown, key: &JsString) -> Option<S
             ("string", text.to_string())
         }
         SmeltUnknown::Symbol(symbol) => ("symbol", smelt_symbol_to_string(symbol)),
-        SmeltUnknown::Bool(_) => ("boolean", smelt_property_key(target.clone())),
-        SmeltUnknown::Number(_) => ("number", smelt_property_key(target.clone())),
+        SmeltUnknown::Bool(_) => ("boolean", smelt_property_key(target)),
+        SmeltUnknown::Number(_) => ("number", smelt_property_key(target)),
         
         _ => return None,
     };
@@ -4445,7 +4445,7 @@ fn smelt_symbol_to_string(spelling: &str) -> String { format!("Symbol({})", smel
 /// The symbol value a program-written symbol key denotes.
 fn smelt_own_symbol_key_value(key: &str) -> Option<SmeltUnknown> { if let Some(description) = key.strip_prefix("__smelt_symbol:") { return Some(SmeltUnknown::Symbol(description.into())); } smelt_folded_symbol_key_spelling(key).map(|spelling| SmeltUnknown::Symbol(spelling.into())) }
 
-fn smelt_property_key(value: SmeltUnknown) -> String { match value { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), SmeltUnknown::Number(value) => smelt_number_to_string(value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(values) => values.into_vec().into_iter().map(|value| if matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) { String::new() } else { smelt_property_key(value) }).collect::<Vec<_>>().join(","), SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() } }
+fn smelt_property_key(value: &SmeltUnknown) -> String { match value { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(value), SmeltUnknown::Number(value) => smelt_number_to_string(*value), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(values) => values.clone().into_vec().iter().map(|value| if matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) { String::new() } else { smelt_property_key(value) }).collect::<Vec<_>>().join(","), SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() } }
 
 /// Whether an erased Map entry (a `[key, value]` pair) is keyed by `key`.
 fn smelt_map_entry_key_is(entry: &SmeltUnknown, key: &SmeltUnknown) -> bool {
@@ -4649,7 +4649,7 @@ fn smelt_object_prototype_apply(key: &str, args: Vec<SmeltUnknown>) -> SmeltUnkn
     match key {
         "Object.prototype.toString" | "Object.prototype.toLocaleString" => SmeltUnknown::String(smelt_object_to_string_tag(&receiver).into()),
         "Object.prototype.valueOf" => smelt_unbox_primitive(receiver),
-        "Object.prototype.hasOwnProperty" | "Object.prototype.propertyIsEnumerable" => { let key = smelt_property_key(args.next().unwrap_or(SmeltUnknown::Undefined)); SmeltUnknown::Bool(smelt_has_own_property(&receiver, &key)) }
+        "Object.prototype.hasOwnProperty" | "Object.prototype.propertyIsEnumerable" => { let key = smelt_property_key(&args.next().unwrap_or(SmeltUnknown::Undefined)); SmeltUnknown::Bool(smelt_has_own_property(&receiver, &key)) }
         "Object.prototype.isPrototypeOf" => {
             let mut current = args.next().unwrap_or(SmeltUnknown::Undefined);
             let mut steps = 0_u32;
@@ -5199,9 +5199,9 @@ fn smelt_index_number(value: &SmeltUnknown, index: f64) -> SmeltUnknown {
 }
 
 /// Read the property `key` of an erased value (JS `value[key]`, `key` of any type).
-fn smelt_index_key(value: &SmeltUnknown, key: SmeltUnknown) -> SmeltUnknown {
+fn smelt_index_key(value: &SmeltUnknown, key: &SmeltUnknown) -> SmeltUnknown {
     match key {
-        SmeltUnknown::Number(index) => smelt_index_number(value, index),
+        SmeltUnknown::Number(index) => smelt_index_number(value, *index),
         key => smelt_get_unknown_field(value, &smelt_property_key(key)),
     }
 }
@@ -6827,13 +6827,13 @@ impl SmeltLiveObject for Point {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = SmeltLiveSlot(None);
-        if key == "x" { smelt_object_entries.push(("x", SmeltUnknown::Number(smelt_object_value.0.borrow().x.clone() as f64))); } else if key == "label" { smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into()))); }
+        if key == "x" { smelt_object_entries.push(("x", SmeltUnknown::Number(smelt_object_value.0.borrow().x as f64))); } else if key == "label" { smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into()))); }
         smelt_object_entries.0
     }
     #[allow(unused_variables)]
     fn smelt_field_set(&self, key: JsStr<'_>, value: SmeltUnknown) -> Result<(), SmeltUnknown> {
         if key == "x" { if !matches!(value, SmeltUnknown::Number(_)) { return Err(value); } let smelt_field_value = match smelt_seen_not_null(&value, "number") { SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get("__smelt_date") { Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }, SmeltUnknown::String(smelt_value) => smelt_js_string_to_number(smelt_value), SmeltUnknown::Bool(smelt_value) => if *smelt_value { 1.0 } else { 0.0 }, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }; self.0.borrow_mut().x = smelt_field_value; return Ok(()); }
-        if key == "label" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = match smelt_not_null(value.clone(), "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }; self.0.borrow_mut().label = smelt_field_value; return Ok(()); }
+        if key == "label" { if !matches!(value, SmeltUnknown::String(_)) { return Err(value); } let smelt_field_value = match smelt_not_null(value, "string") { SmeltUnknown::String(smelt_value) => smelt_value, smelt_other => JsString::from(match smelt_other { SmeltUnknown::String(smelt_value) => smelt_value.to_string(), SmeltUnknown::Symbol(smelt_value) => smelt_symbol_to_string(&smelt_value), SmeltUnknown::Number(smelt_value) => smelt_number_to_string(smelt_value), SmeltUnknown::Bool(smelt_value) => smelt_value.to_string(), SmeltUnknown::Null | SmeltUnknown::Undefined => String::new(), SmeltUnknown::Array(_) | SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() }) }; self.0.borrow_mut().label = smelt_field_value; return Ok(()); }
         Err(value)
     }
     #[allow(unused_mut, unused_variables)]
@@ -6841,7 +6841,7 @@ impl SmeltLiveObject for Point {
         let smelt_object_value = self;
         let smelt_struct_value = self;
         let mut smelt_object_entries = Vec::<(&'static str, SmeltUnknown)>::new();
-        smelt_object_entries.push(("x", SmeltUnknown::Number(smelt_object_value.0.borrow().x.clone() as f64))); smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into())));
+        smelt_object_entries.push(("x", SmeltUnknown::Number(smelt_object_value.0.borrow().x as f64))); smelt_object_entries.push(("label", SmeltUnknown::String((smelt_object_value.0.borrow().label.clone()).into())));
         smelt_object_entries
     }
     fn smelt_live_cell(&self) -> ::std::rc::Rc<dyn ::std::any::Any> { self.0.clone() }
@@ -6871,7 +6871,7 @@ impl IntoSmeltUnknown for Point {
 impl SmeltFromUnknown for Point {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
-        let SmeltUnknown::Object(smelt_object) = value.clone() else { smelt_throw_not_a_record("Point", &value) };
+        let SmeltUnknown::Object(smelt_object) = value else { smelt_throw_not_a_record("Point", &value) };
         if let Some(origin) = smelt_object.smelt_origin::<Self>() { return origin; }
         let smelt_result = Self::default();
         if let Some(smelt_field) = smelt_erased_member(&smelt_object, "x") { smelt_result.0.borrow_mut().x = SmeltFromUnknown::smelt_from_unknown(smelt_field); } else { smelt_throw_missing_record_field("number", "Point", "x"); }
@@ -6920,10 +6920,10 @@ pub(crate) fn main__3() -> () {
     let mut point: Point = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 1.0, label: JsString::from("a") })));
     let _smelt_tmp_4: Point = identity(point.clone());
     same = _smelt_tmp_4;
-    _smelt_tmp_5 = (::std::rc::Rc::as_ptr(&(same.clone()).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(point.clone()).0) as *const () as usize);
+    _smelt_tmp_5 = (::std::rc::Rc::as_ptr(&(same).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(point).0) as *const () as usize);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
     same.0.borrow_mut().x = 30.0;
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(point.0.borrow().x.clone()))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(point.0.borrow().x))); };
     let _smelt_tmp_8: SmeltList<Point> = pair(point.clone());
     both = _smelt_tmp_8;
     _smelt_tmp_9 = both.borrow().get(0).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot set properties of undefined (setting 'label')"));
@@ -6935,9 +6935,9 @@ pub(crate) fn main__3() -> () {
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_10.0.borrow().label.clone()), SmeltFormatArg::Text(&point.0.borrow().label.clone()), SmeltFormatArg::Bool(_smelt_tmp_13)]); };
     point.0.borrow_mut().x = 4.0;
     let _smelt_tmp_15: Point = first(both.clone());
-    _smelt_tmp_16 = _smelt_tmp_15.0.borrow().x.clone();
+    _smelt_tmp_16 = _smelt_tmp_15.0.borrow().x;
     let _smelt_tmp_17: Point = first(both);
-    _smelt_tmp_18 = (::std::rc::Rc::as_ptr(&(_smelt_tmp_17).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(point.clone()).0) as *const () as usize);
+    _smelt_tmp_18 = (::std::rc::Rc::as_ptr(&(_smelt_tmp_17).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(point).0) as *const () as usize);
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_16), _smelt_tmp_18)); };
     _smelt_tmp_20 = JsString::from(smelt_json_text(&point).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_20)); };

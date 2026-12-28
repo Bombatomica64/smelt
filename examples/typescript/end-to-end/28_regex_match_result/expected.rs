@@ -1164,7 +1164,7 @@ fn main() {
     found = matches.borrow()[_smelt_tmp_13].clone();
     whole = found.group_owned(0.0 as usize);
     _smelt_tmp_17 = found.clone();
-    letter = _smelt_tmp_17.named_group_owned("letter").clone();
+    letter = _smelt_tmp_17.named_group_owned("letter");
     digit = found.group_owned(2.0 as usize);
     let _ = { smelt_console_log(format_args!("{}", match &whole { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     let _ = { smelt_console_log(format_args!("{}", match &letter { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
@@ -1187,7 +1187,7 @@ fn main() {
     _smelt_tmp_34 = _smelt_tmp_47.group_owned(0.0 as usize);
     let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_34 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     _smelt_tmp_37 = _smelt_tmp_47.clone();
-    let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_37.named_group_owned("year").clone() { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
+    let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_37.named_group_owned("year") { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     _smelt_tmp_40 = _smelt_tmp_47.group_owned(1.0 as usize);
     let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_40 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() })); };
     _smelt_tmp_43 = _smelt_tmp_47.group_owned(2.0 as usize);

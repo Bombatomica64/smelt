@@ -1006,11 +1006,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     numbers = _smelt_tmp_2;
     let _smelt_tmp_3: Chain<f64> = numbers.push(2.0);
     let _smelt_tmp_4: Chain<f64> = numbers.push(3.0);
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(numbers.0.borrow().value.clone()))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(numbers.0.borrow().value))); };
     _smelt_tmp_6 = JsString::join(({ let smelt_field = numbers.0.borrow().history.clone(); smelt_field }).borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
     _smelt_tmp_9 = ({ let smelt_field = numbers.0.borrow().rewind.clone(); smelt_field })();
-    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_9.0.borrow().value.clone()))); };
+    let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_9.0.borrow().value))); };
     let _smelt_tmp_11: Chain<JsString> = Chain::new(JsString::from("a"));
     let _smelt_tmp_12: Track<JsString> = Track::new(_smelt_tmp_11);
     words = _smelt_tmp_12;
