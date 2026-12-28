@@ -37,7 +37,7 @@ pub(super) struct Callback {
 pub(super) type Callbacks = HashMap<ClosureId, Callback>;
 
 /// The value of an index when its callback starts.
-pub(super) fn index_value() -> Value {
+pub(super) const fn index_value() -> Value {
     Value::whole(Range {
         lo: 0,
         hi: MAX_LENGTH - 1,
