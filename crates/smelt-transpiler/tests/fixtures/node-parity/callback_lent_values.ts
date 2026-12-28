@@ -56,4 +56,30 @@ const shrinking = [made("p", 1), made("q", 2), made("r", 3), made("s", 4)];
 console.log(each(shrinking, (p) => { shrinking.pop(); return p.name + shrinking.length; }), shrinking.length);
 const swapped = [made("u", 1), made("v", 2)];
 console.log(each(swapped, (p) => { swapped[0] = made("w", 9); swapped[1] = made("z", 8); return p.name + p.age; }));
+
+// Two at a time, under every operator of a type.
+function pairs<T, R>(xs: T[], f: (a: T, b: T) => R): R[] { const out: R[] = []; for (let i = 1; i < xs.length; i++) out.push(f(xs[i - 1], xs[i])); return out; }
+const big = [3n, 10n, -4n];
+console.log(each(big, (n) => n + 1n), each(big, (n) => n * n), each(big, (n) => -n), each(big, (n) => n > 1n), each(big, (n) => n === 10n), each(big, (n) => n % 3n));
+console.log(pairs(big, (a, b) => a + b), pairs(big, (a, b) => a < b), pairs(big, (a, b) => a === b), pairs(big, (a, b) => a & b), pairs(big, (a, b) => a == b));
+console.log(each(big, (n) => `${n}`), each(big, (n) => Number(n) + 0.5), each(big, (n) => (n ? "y" : "n")), each(big, (n) => typeof n), each(big, (n) => n << 2n));
+const words = ["b", "a", "cc"];
+console.log(pairs(words, (a, b) => a < b), pairs(words, (a, b) => a === b), pairs(words, (a, b) => a + b), pairs(words, (a, b) => a >= b), each(words, (w) => w === "a" ? w : w + "!"), each(words, (w) => (w ? 1 : 0)));
+const days = [new Date(5), new Date(3)];
+console.log(pairs(days, (a, b) => a < b), pairs(days, (a, b) => a.getTime() - b.getTime()), pairs(days, (a, b) => +a + +b), pairs(days, (a, b) => a === b));
+const lists = [[1, 2], [3]];
+console.log(pairs(lists, (a, b) => a === b), pairs(lists, (a, b) => [...a, ...b]), pairs(lists, (a, b) => a.concat(b).length), each(lists, (l) => `${l}`));
+const opts: (number | undefined)[] = [1, undefined];
+console.log(each(opts, (o) => o ?? 7), pairs(opts, (a, b) => a === b), each(opts, (o) => o === undefined));
+const mixed: (string | number)[] = [1, "a", 1];
+console.log(pairs(mixed, (a, b) => a === b), each(mixed, (m) => typeof m === "string" ? m + "s" : m + 1), pairs(mixed, (a, b) => a == b));
+type P = { x: number; s: string }; const ps: P[] = [{ x: 1, s: "q" }, { x: 2, s: "r" }];
+console.log(pairs(ps, (a, b) => a.x + b.x), pairs(ps, (a, b) => a.s < b.s), pairs(ps, (a, b) => a === b), each(ps, (p) => p), each(ps, (p) => ({ ...p, x: 9 })));
+abstract class Shape<T> { abstract each(a: T, ...more: T[]): string; }
+class Nums extends Shape<number> { each(...xs: number[]) { return "n" + xs.reduce((a, b) => a + b, 0); } }
+class Texts extends Shape<string> { each(a: string, ...more: string[]) { return a + more.join("-"); } }
+class Bigs extends Shape<bigint> { each(...xs: bigint[]) { return "b" + xs.length + xs[0]; } }
+// A method of a type parameter, answered by classes that fix it.
+function run<T>(s: Shape<T>, a: T, b: T): string { return s.each(a, b, a); }
+console.log(run(new Nums(), 1, 2), run(new Texts(), "x", "y"), run(new Bigs(), 4n, 5n));
 export {};

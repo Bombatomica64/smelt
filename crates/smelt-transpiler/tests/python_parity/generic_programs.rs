@@ -49,6 +49,14 @@ fn lambdas_take_their_types_from_the_call() -> TestResult {
     typed_program("generic_lambdas", &["hof_hof_lam", "hof_hof_named"])
 }
 
+/// Behaviour, against `CPython`: a lambda that a generic function lends its
+/// items reads them under every operator of their type: whole numbers of any
+/// size, text, tuples, sets, lists, dictionaries and optionals.
+#[test]
+fn lambdas_read_the_items_they_are_lent() -> TestResult {
+    typed_program("generic_lent_values", &[])
+}
+
 /// Behaviour, against `CPython`: arguments of several types keep each value as
 /// it is (`pair(1, 2.5)` is `[1, 2.5]`); defaults of type parameters; `*args`
 /// and `**kwargs` of a type parameter, and unpacked arguments.

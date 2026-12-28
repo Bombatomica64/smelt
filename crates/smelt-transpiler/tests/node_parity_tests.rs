@@ -3876,8 +3876,8 @@ fn any_slot_identity() -> TestResult {
         .collect::<Result<Vec<_>, _>>()?
         .join("\n");
     for typed in [
-        "replace_first(SmeltList::clone(&pts.clone()).into_live_smelt_unknown())",
-        "erased = SmeltList::clone(&classes.clone()).into_live_smelt_unknown()",
+        "replace_first(SmeltList::clone(&pts).into_live_smelt_unknown())",
+        "erased = SmeltList::clone(&classes).into_live_smelt_unknown()",
         "smelt_live_has(&k.0, \"label\", true)",
         "smelt_live_has(&k.0, \"extra\", false)",
     ] {
