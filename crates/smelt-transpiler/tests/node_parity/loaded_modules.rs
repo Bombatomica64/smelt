@@ -1,5 +1,5 @@
-//! Modules evaluated when code asks for them: `import("./m")`, and
-//! `import x = require("./m")` after code that runs. What evaluates first is
+//! Modules evaluated when code asks for them: `import("./m")`, `require("./m")`,
+//! and `import x = require("./m")` after code that runs. What evaluates first is
 //! checked as far as Smelt promises it: a module runs after the code that runs
 //! when it is asked for, not at which microtask.
 
@@ -167,6 +167,66 @@ fn late_requires() -> TestResult {
     ensure(
         required.contains(": C = C::new(before);"),
         format!("a class of a required module is not the declared one:\n{required}"),
+    )
+}
+
+/// Behaviour, against Node: a call `require("./m")` evaluates the module where it
+/// stands, once, and gives its namespace or the value of its `export =`: by a
+/// name, taken apart, read at once, in a function, a field or a condition, and
+/// handed on as a value. A name the module does not export is `undefined`, and
+/// what the module throws reaches the `catch` around the call. The `require`
+/// that `createRequire` makes is the same.
+///
+/// Type preservation, on the same source: what is read off the module has its
+/// declared type, though the checker has `any` for `require`.
+#[test]
+fn required_calls() -> TestResult {
+    let program = verified_program(
+        "required_calls",
+        &[
+            "log.ts",
+            "m.ts",
+            "d.ts",
+            "last.ts",
+            "bad.ts",
+            "v.cts",
+            "anon.cts",
+            "fn.cts",
+            "reads.cts",
+            "values.cts",
+            "places.cts",
+        ],
+    )?;
+    let reads = generated_fn(&program, "reads")?;
+    ensure(
+        [
+            ": Shape = Shape::new(4.0);",
+            ": Point = Point::new(3.0);",
+            ": f64 = up(2.0);",
+        ]
+        .iter()
+        .all(|typed| reads.contains(typed)),
+        format!("what a required module exports is not of its type:\n{reads}"),
+    )?;
+    let lazy = generated_fn(&program, "lazy")?;
+    ensure(
+        lazy.contains("SmeltModule::require(") && !lazy.contains("SmeltUnknown"),
+        format!("a module required in a function is erased, or not evaluated there:\n{lazy}"),
+    )
+}
+
+/// Behaviour, against Node: a `require` of a module that does not exist throws
+/// Node's error where it stands, so a program goes on without what is optional.
+/// A parameter by the name `require` is only that.
+///
+/// Type preservation, on the same source: no path of the build is in the
+/// program.
+#[test]
+fn absent_requires() -> TestResult {
+    let program = verified_program("absent_requires", &["use.cts"])?;
+    ensure(
+        program.contains("Cannot find module './gone'\\nRequire stack:\\n- src/use.cts"),
+        format!("the message of a module that is not there is wrong:\n{program}"),
     )
 }
 

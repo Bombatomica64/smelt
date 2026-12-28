@@ -290,13 +290,25 @@ enum ReadTarget {
     Namespace(ModuleKey),
 }
 
-/// What an `import(..)` of a module that does not exist is rejected with.
+/// What Node says of a module that code asks for and that does not exist.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AbsentModule {
+    /// What an `import(..)` of it is rejected with; `None` when it finds one.
+    pub imported: Option<AbsentError>,
+    /// What a `require(..)` of it throws; `None` when it finds one.
+    pub required: Option<AbsentError>,
+}
+
+/// The error Node gives for a module that does not exist.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AbsentError {
     /// The error's `code`.
     pub code: &'static str,
     /// Its message.
     pub message: String,
+    /// The module that asked for it, in the `requireStack` of the error of a
+    /// `require`.
+    pub required_by: Option<String>,
 }
 
 /// The module linking facts of a crate; see the module docs.
@@ -309,7 +321,7 @@ pub struct ModuleGraph {
     /// handed directly to the frontend, whose relative specifiers name the
     /// files beside it.
     resolutions: Option<HashMap<ModuleKey, HashMap<String, ModuleKey>>>,
-    /// The specifiers a module asks for with `import(..)` that name nothing.
+    /// The specifiers a module asks for while it runs that name nothing.
     absent: HashMap<ModuleKey, HashMap<String, AbsentModule>>,
     /// The recursive type aliases among `modules`, found when first asked for
     /// and again after a module with other aliases is recorded.
@@ -345,7 +357,7 @@ impl ModuleGraph {
     }
 
     /// Record the specifiers the code of `importer` asks for that name nothing,
-    /// with what an `import(..)` of each is rejected with.
+    /// with what Node says of each.
     pub fn record_absent(
         &mut self,
         importer: &ModuleKey,
@@ -357,8 +369,7 @@ impl ModuleGraph {
             .extend(absent);
     }
 
-    /// What an `import(specifier)` in `importer` is rejected with, when it names
-    /// nothing.
+    /// What Node says of `specifier` in `importer`, when it names nothing.
     pub(crate) fn absent(&self, importer: &ModuleKey, specifier: &str) -> Option<&AbsentModule> {
         self.absent.get(importer)?.get(specifier)
     }
@@ -388,6 +399,11 @@ impl ModuleGraph {
             Some(ExportTarget::Namespace(_)) => false,
             None => true,
         }
+    }
+
+    /// Whether `module` has no export `name`.
+    pub(crate) fn is_missing(&self, module: &ModuleKey, name: &str) -> bool {
+        self.resolve_export(module, name) == ExportResolution::Missing
     }
 
     /// Record the imports and exports of the module `key`, and those of each
@@ -931,11 +947,14 @@ impl ModuleGraph {
             .and_then(|record| record.imports.get(local))
             .filter(|import| import.name == ImportedName::Required)
             .and_then(|import| self.resolve_specifier(module, &import.specifier))
-            .is_some_and(|target| {
-                self.modules
-                    .get(&target)
-                    .is_some_and(|record| record.exports.contains_key(DEFAULT_EXPORT))
-            })
+            .is_some_and(|target| self.has_default(&target))
+    }
+
+    /// Whether `module` has a default export.
+    pub(crate) fn has_default(&self, module: &ModuleKey) -> bool {
+        self.modules
+            .get(module)
+            .is_some_and(|record| record.exports.contains_key(DEFAULT_EXPORT))
     }
 
     /// Whether `module` is the value of its `export =`.

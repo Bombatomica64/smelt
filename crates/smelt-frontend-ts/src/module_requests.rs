@@ -25,8 +25,8 @@ pub struct ModuleRequest {
     /// module is not evaluated for it.
     pub type_only: bool,
     /// Whether the module is evaluated when code asks for it, and not before
-    /// this one: `import("./m")`, and an `import x = require("./m")` that
-    /// stands after code that runs.
+    /// this one: `import("./m")`, a call `require("./m")`, and an
+    /// `import x = require("./m")` that stands after code that runs.
     pub on_demand: bool,
 }
 
@@ -167,7 +167,9 @@ fn with_program<T>(source: &str, declaration: bool, read: impl FnOnce(&Program<'
     } else {
         SourceType::default().with_typescript(true)
     };
-    read(&Parser::new(&allocator, source, source_type).parse().program)
+    let mut program = Parser::new(&allocator, source, source_type).parse().program;
+    crate::commonjs_modules::mark_required_calls(&mut program, &allocator);
+    read(&program)
 }
 
 #[cfg(test)]
@@ -212,7 +214,10 @@ mod tests {
     fn a_module_asked_for_by_running_code_is_on_demand() {
         let source = "import './first'; import early = require('./early'); function f() {\n\
             return import('./lazy'); }\nf(); import late = require('./late');\n\
-            import type types = require('./types'); f(name => import(name));\n";
+            import type types = require('./types'); f(name => import(name));\n\
+            const called = require('./called'); f((require) => require('./own'));\n\
+            import { createRequire as make } from 'node:module';\n\
+            const load = make(import.meta.url); load('./made');\n";
         let on_demand: Vec<_> = scan_module_requests(source, false)
             .into_iter()
             .map(|request| (request.specifier, request.on_demand))
@@ -222,7 +227,10 @@ mod tests {
             ("./early", false),
             ("./late", true),
             ("./types", false),
+            ("node:module", false),
             ("./lazy", true),
+            ("./called", true),
+            ("./made", true),
         ];
         assert_eq!(
             on_demand,

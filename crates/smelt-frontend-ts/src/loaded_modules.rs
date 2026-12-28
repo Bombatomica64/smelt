@@ -1,5 +1,5 @@
-//! Modules evaluated when code asks for them: `import("./m")`, and an
-//! `import m = require("./m")` that stands after code that runs.
+//! Modules evaluated when code asks for them: `import("./m")`, `require("./m")`,
+//! and an `import m = require("./m")` that stands after code that runs.
 //!
 //! # The rule
 //!
@@ -32,6 +32,13 @@
 //! comes from, so all that passes from hand to hand for such a module has its
 //! members ([`LoadedModules::is_object`]).
 //!
+//! # `require`
+//!
+//! `require("./m")` gives the namespace itself, so its members, and those of a
+//! constant bound to it, are read off the import the same way, after what
+//! evaluates the module. The checker types it `any`, so it is found by its
+//! syntax. A module with an `export =` is its value: `import#0.default`.
+//!
 //! # A built-in module
 //!
 //! `import("node:path")` is the same with a module Smelt has in Rust
@@ -52,14 +59,15 @@ use oxc::ast::ast::{
     Argument, ArrowFunctionBody, ArrowFunctionExpression, AssignmentExpression, AssignmentTarget,
     BinaryExpression, BindingIdentifier, BindingPattern, ChainElement, Declaration, Expression,
     ExpressionStatement, FormalParameters, Function, FunctionBody, IdentifierName,
-    ImportDeclaration, ImportDeclarationSpecifier, ImportExpression, ImportNamespaceSpecifier,
-    ImportOrExportKind, ImportPhase, ObjectPattern, ObjectProperty, ObjectPropertyKind, Program,
-    PropertyDefinition, ReturnStatement, Statement, StringLiteral, TSTypeAnnotation, TSTypeQuery,
-    TSTypeQueryExprName, VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
+    IdentifierReference, ImportDeclaration, ImportDeclarationSpecifier, ImportExpression,
+    ImportNamespaceSpecifier, ImportOrExportKind, ImportPhase, ObjectPattern, ObjectProperty,
+    ObjectPropertyKind, Program, PropertyDefinition, ReturnStatement, Statement, StringLiteral,
+    TSType, TSTypeAnnotation, TSTypeQuery, TSTypeQueryExprName, VariableDeclaration,
+    VariableDeclarationKind, VariableDeclarator,
 };
 use oxc::ast::builder::AstBuilder;
 use oxc::ast_visit::{Visit, VisitMut, walk, walk_mut};
-use oxc::semantic::{Semantic, SemanticBuilder, SymbolId};
+use oxc::semantic::{NodeId, Semantic, SemanticBuilder, SymbolId};
 use oxc::span::{GetSpan, Span};
 use oxc::syntax::operator::BinaryOperator;
 use oxc::syntax::scope::ScopeFlags;
@@ -93,7 +101,21 @@ pub(crate) fn export_name(path: &str) -> &str {
 /// Whether `import` evaluates its module where it stands: a `require`
 /// (`commonjs_modules`).
 pub(crate) fn evaluates_here(import: &ImportExpression<'_>) -> bool {
-    import.phase == Some(ImportPhase::Defer)
+    import.phase.is_some()
+}
+
+/// Whether `import` is a `require` whose module is the value wanted, not only
+/// evaluated.
+pub(crate) fn gives_required(import: &ImportExpression<'_>) -> bool {
+    import.phase == Some(ImportPhase::Source)
+}
+
+/// What `expression` requires, when it is a `require` that gives its module.
+fn required<'e, 'a>(expression: &'e Expression<'a>) -> Option<&'e ImportExpression<'a>> {
+    match expression.get_inner_expression() {
+        Expression::ImportExpression(import) if gives_required(import) => Some(import),
+        _ => None,
+    }
 }
 
 /// The start and end of a node.
@@ -115,6 +137,8 @@ pub(crate) struct LoadedModules {
     values: Vec<(TsSymbolRef, usize)>,
     /// What each module does with their namespaces.
     uses: HashMap<ModuleKey, NamespaceUses>,
+    /// Those a `require` gives the namespace of, and no `import(..)`.
+    required: BTreeSet<usize>,
     /// Those whose namespace goes, inside a promise, a function or a
     /// collection, where a value of another type is wanted.
     objects: BTreeSet<usize>,
@@ -127,6 +151,7 @@ impl LoadedModules {
             modules,
             values: Vec::new(),
             uses: HashMap::new(),
+            required: BTreeSet::new(),
             objects: BTreeSet::new(),
         }
     }
@@ -151,6 +176,15 @@ impl LoadedModules {
     pub(crate) fn is_object(&self, module: &ModuleKey) -> bool {
         self.position(module)
             .is_some_and(|index| self.objects.contains(&index))
+    }
+
+    /// The module whose namespace the added import `name` is, when only
+    /// `require` gives it.
+    pub(crate) fn required_by_name(&self, name: &str) -> Option<&ModuleKey> {
+        let index = name.strip_prefix(PREFIX)?.parse().ok()?;
+        self.modules
+            .get(index)
+            .filter(|_| self.required.contains(&index))
     }
 
     /// The name of the import added for `module`.
@@ -265,12 +299,14 @@ impl LoadedModules {
             semantic: &semantic,
             returned: Vec::new(),
             expected: HashMap::new(),
+            settled: HashSet::new(),
             converted: BTreeSet::new(),
             uses: NamespaceUses::default(),
         };
         reader.visit_program(program);
         let (uses, converted) = (reader.uses, reader.converted);
         self.objects.extend(converted);
+        self.required.extend(uses.asked.difference(&uses.promised));
         if !uses.held.is_empty() || !uses.asked.is_empty() {
             self.uses.insert(key.clone(), uses);
         }
@@ -283,12 +319,17 @@ impl LoadedModules {
             modules,
             uses,
             objects,
+            required,
             ..
         } = self;
+        for promised in uses.values().flat_map(|uses| &uses.promised) {
+            required.remove(promised);
+        }
         uses.retain(|_, uses| {
             let held = uses.held.values().map(|held| held.module());
             let built = uses.asked.intersection(objects).copied();
-            let named: BTreeSet<usize> = held.chain(built).collect();
+            let values = uses.values.values().copied();
+            let named: BTreeSet<usize> = held.chain(built).chain(values).collect();
             uses.imports = named
                 .into_iter()
                 .filter_map(|index| Some((index, specifier(index, modules.get(index)?.as_str()))))
@@ -365,6 +406,15 @@ pub(crate) fn stand_in_name(module: &ModuleKey) -> String {
     format!("{}Module", pascal_name(&named))
 }
 
+/// What a `require` gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Required {
+    /// The namespace of the module.
+    Namespace,
+    /// The value of its `export =`.
+    Value,
+}
+
 /// Which namespace an expression holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Held {
@@ -391,14 +441,23 @@ pub(crate) struct NamespaceUses {
     /// The expressions among them whose object is wanted, not only a member of
     /// it.
     objects: HashSet<Place>,
+    /// Those a `require` gives where nothing says which type is wanted: `any`, as
+    /// the checker has it.
+    erased: HashSet<Place>,
     /// Each reference to a name destructured off a namespace that is a second
     /// name of the export, with the export's name.
     renamed: HashMap<Place, (usize, String)>,
     /// The destructured names those references are to, by where each is
     /// declared.
     second_names: HashSet<u32>,
-    /// The modules an `import("./m")` of the module asks for.
+    /// Each `require` that gives the value of an `export =`.
+    values: HashMap<Place, usize>,
+    /// The names read off a module that it does not export, with the module.
+    missing: HashSet<(usize, String)>,
+    /// The modules the module asks for.
     asked: BTreeSet<usize>,
+    /// Those of them an `import("./m")` asks for.
+    promised: BTreeSet<usize>,
     /// The namespace imports to add, by module, with their specifiers.
     imports: Vec<(usize, String)>,
 }
@@ -708,6 +767,8 @@ struct UseReader<'f, 's, 'a> {
     /// The type a function written where one of a known type is wanted has to
     /// return.
     expected: HashMap<Place, TsTypeId>,
+    /// The required namespaces put where one is wanted.
+    settled: HashSet<Place>,
     /// The modules whose namespace is converted inside another value.
     converted: BTreeSet<usize>,
     /// What was found.
@@ -727,7 +788,158 @@ impl UseReader<'_, '_, '_> {
                 .asked_for(self.graph, self.key, &specifier)
                 .map(Held::Namespace);
         }
-        self.types.held_at(expression.span())
+        let required = match expression {
+            Expression::Identifier(name) => self.required_name(name),
+            _ => self.required(expression),
+        };
+        match required {
+            Some((module, Required::Namespace)) => Some(Held::Namespace(module)),
+            Some((_, Required::Value)) => None,
+            None => self.types.held_at(expression.span()),
+        }
+    }
+
+    /// The module the `require` that `expression` is gives, and as what.
+    fn required(&self, expression: &Expression<'_>) -> Option<(usize, Required)> {
+        let Expression::StringLiteral(source) = &required(expression)?.source else {
+            return None;
+        };
+        let specifier = js_str_text(source.value);
+        let module = (self.types.modules).asked_for(self.graph, self.key, &specifier)?;
+        let is_value =
+            built_in(&specifier).is_none() && self.graph.requires_value(self.key, &specifier);
+        Some((
+            module,
+            if is_value {
+                Required::Value
+            } else {
+                Required::Namespace
+            },
+        ))
+    }
+
+    /// The module `name` is bound to by a `const m = require("./m")`, or by one
+    /// that no code assigns again.
+    fn required_name(&self, name: &IdentifierReference<'_>) -> Option<(usize, Required)> {
+        let scoping = self.semantic.scoping();
+        let symbol = scoping
+            .get_reference(name.reference_id.get()?)
+            .symbol_id()?;
+        let declared = scoping.symbol_declaration(symbol);
+        let AstKind::VariableDeclarator(declarator) = self.semantic.nodes().kind(declared) else {
+            return None;
+        };
+        let required = self.required_declarator(declarator)?;
+        self.only_read(symbol).then_some(required)
+    }
+
+    /// The module `declarator` binds a name to. Its type is what a cast or an
+    /// annotation says, if one does.
+    fn required_declarator(
+        &self,
+        declarator: &VariableDeclarator<'_>,
+    ) -> Option<(usize, Required)> {
+        let is_name = matches!(&declarator.id, BindingPattern::BindingIdentifier(_))
+            && declarator.type_annotation.is_none();
+        match declarator.init.as_ref().filter(|_| is_name)? {
+            init @ Expression::ImportExpression(_) => self.required(init),
+            _ => None,
+        }
+    }
+
+    /// The namespace a `require` gives at `expression`, itself or by the name
+    /// bound to it, and the node it is.
+    fn required_node(&self, expression: &Expression<'_>) -> Option<NodeId> {
+        let (required, node) = match expression {
+            Expression::Identifier(name) => (self.required_name(name), name.node_id.get()),
+            Expression::ImportExpression(import) => {
+                (self.required(expression), import.node_id.get())
+            }
+            _ => return None,
+        };
+        matches!(required, Some((_, Required::Namespace))).then_some(node)
+    }
+
+    /// Whether the namespace that the node `node` gives is taken as the object
+    /// it is, not only read a member of, compared or tested.
+    fn is_handed_on(&self, node: NodeId, place: Place) -> bool {
+        let parent = self
+            .semantic
+            .nodes()
+            .ancestor_kinds(node)
+            .find(|kind| !matches!(kind, AstKind::ParenthesizedExpression(_)));
+        let is_test = |test: &Expression<'_>| self::place(test.without_parentheses()) == place;
+        match parent {
+            Some(
+                AstKind::ExpressionStatement(_)
+                | AstKind::StaticMemberExpression(_)
+                | AstKind::UnaryExpression(_)
+                | AstKind::TSAsExpression(_),
+            ) => false,
+            // A key that only the run knows is looked up in the object.
+            Some(AstKind::ComputedMemberExpression(member)) => {
+                !is_test(&member.object)
+                    || !matches!(member.expression, Expression::StringLiteral(_))
+            }
+            Some(AstKind::ConditionalExpression(choice)) => !is_test(&choice.test),
+            Some(AstKind::IfStatement(choice)) => !is_test(&choice.test),
+            Some(AstKind::BinaryExpression(binary)) => {
+                !binary.operator.is_equality()
+                    || self.held(&binary.left).is_none()
+                    || self.held(&binary.right).is_none()
+            }
+            Some(AstKind::VariableDeclarator(declarator)) => match &declarator.id {
+                BindingPattern::ObjectPattern(pattern) => !is_split(pattern),
+                _ => true,
+            },
+            _ => true,
+        }
+    }
+
+    /// Record the uses of the name `declarator` binds to a required module, when
+    /// each is a use of that module. Where nothing but its members is read, the
+    /// name itself is not needed.
+    fn required_uses(&mut self, declarator: &VariableDeclarator<'_>) -> bool {
+        let BindingPattern::BindingIdentifier(name) = &declarator.id else {
+            return false;
+        };
+        let (Some((module, kind)), Some(symbol)) =
+            (self.required_declarator(declarator), name.symbol_id.get())
+        else {
+            return false;
+        };
+        if !self.only_read(symbol) {
+            return false;
+        }
+        let nodes = self.semantic.nodes();
+        let unneeded = match kind {
+            Required::Value => {
+                for reference in self.semantic.symbol_references(symbol) {
+                    let read = self.semantic.reference_span(reference);
+                    (self.uses.renamed).insert(
+                        (read.start, read.end),
+                        (module, crate::module_graph::DEFAULT_EXPORT.to_owned()),
+                    );
+                }
+                true
+            }
+            Required::Namespace => self.semantic.symbol_references(symbol).all(|reference| {
+                let read = self.semantic.reference_span(reference);
+                matches!(
+                    nodes.parent_kind(reference.node_id()),
+                    AstKind::StaticMemberExpression(member)
+                        if member.object.span() == read && !member.optional
+                )
+            }),
+        };
+        let exported = nodes
+            .ancestor_kinds(declarator.node_id.get())
+            .take(3)
+            .any(|kind| matches!(kind, AstKind::ExportDeclaration(_)));
+        if unneeded && !exported {
+            self.uses.second_names.insert(name.span.start);
+        }
+        true
     }
 
     /// Record that `expression`'s object is wanted, if it holds a namespace.
@@ -794,8 +1006,13 @@ impl UseReader<'_, '_, '_> {
                 TsTypeKind::TypeParameter { .. } | TsTypeKind::Deferred(_) => true,
                 _ => self.types.mentions(slot, module, DEPTH),
             });
-            if !takes {
+            let is_any = matches!(self.types.kind(slot), Some(TsTypeKind::Any));
+            if is_any && self.required_node(value).is_some() {
+                self.uses.erased.insert(place(value));
+            } else if !takes {
                 self.object(value);
+            } else if self.required_node(value).is_some() {
+                self.settled.insert(place(value));
             }
         } else if let Some(from) = self.types.type_at(value.span()) {
             let types = &self.types;
@@ -819,6 +1036,16 @@ impl UseReader<'_, '_, '_> {
         self.expected.insert(place(value), returned);
     }
 
+    /// Record that `name` is read off the namespace of `module`.
+    fn member(&mut self, module: usize, name: &str) {
+        let missing = self.types.modules.modules.get(module).is_some_and(|key| {
+            !smelt_stdlib::is_host_module(key.as_str()) && self.graph.is_missing(key, name)
+        });
+        if missing {
+            self.uses.missing.insert((module, name.to_owned()));
+        }
+    }
+
     /// Record the names `pattern` takes off the namespace of `module`: which of
     /// them are second names of the export.
     fn destructured(&mut self, pattern: &ObjectPattern<'_>, module: usize, exported: bool) {
@@ -826,12 +1053,13 @@ impl UseReader<'_, '_, '_> {
             return;
         };
         for property in &pattern.properties {
-            let (Some(name), BindingPattern::BindingIdentifier(local)) =
-                (property.key.static_name(), &property.value)
-            else {
+            let Some(name) = property.key.static_name().map(static_name_text) else {
                 continue;
             };
-            let name = static_name_text(name);
+            self.member(module, &name);
+            let BindingPattern::BindingIdentifier(local) = &property.value else {
+                continue;
+            };
             let Some(symbol) = local.symbol_id.get() else {
                 continue;
             };
@@ -935,6 +1163,21 @@ impl<'a> Visit<'a> for UseReader<'_, '_, 'a> {
         {
             self.uses.held.insert(place(expression), held);
         }
+        if let Some(node) = self.required_node(expression)
+            && !self.settled.contains(&place(expression))
+            && !self.uses.objects.contains(&place(expression))
+            && self.is_handed_on(node, place(expression))
+        {
+            self.uses.erased.insert(place(expression));
+        }
+        if let Expression::StaticMemberExpression(member) = expression
+            && let Some(held) = self.held(&member.object)
+        {
+            self.member(held.module(), &member.property.name);
+        }
+        if let Some((module, Required::Value)) = self.required(expression) {
+            self.uses.values.insert(place(expression), module);
+        }
         match expression {
             Expression::CallExpression(call) => {
                 self.arguments(call.span, call.callee.span(), &call.arguments);
@@ -951,6 +1194,9 @@ impl<'a> Visit<'a> for UseReader<'_, '_, 'a> {
                     let module = self.graph.resolve_specifier(self.key, &text);
                     let index = module.and_then(|module| self.types.modules.position(&module));
                     self.uses.asked.extend(index);
+                    if !evaluates_here(import) {
+                        self.uses.promised.extend(index);
+                    }
                 }
             }
             _ => {}
@@ -1007,6 +1253,9 @@ impl<'a> Visit<'a> for UseReader<'_, '_, 'a> {
                         .take(3)
                         .any(|kind| matches!(kind, AstKind::ExportDeclaration(_)));
                     self.destructured(pattern, module, exported);
+                }
+                (BindingPattern::BindingIdentifier(_), _) if self.required_uses(declarator) => {
+                    self.settled.insert(place(init));
                 }
                 (BindingPattern::BindingIdentifier(name), _) => {
                     self.flow(init, slot.or_else(|| self.types.type_at(name.span)));
@@ -1095,6 +1344,28 @@ pub(crate) fn read_exports<'a>(
     program.body = body;
 }
 
+/// Leave of the `require` that `expression` may be the evaluation of its module.
+fn only_evaluate(expression: &mut Expression<'_>) {
+    if let Expression::ImportExpression(import) = expression.get_inner_expression_mut()
+        && gives_required(import)
+    {
+        import.phase = Some(ImportPhase::Defer);
+    }
+}
+
+/// What of `required`, written as [`ExportReads`] writes a `require`, evaluates
+/// the module.
+fn first_evaluated(mut required: Expression<'_>) -> Expression<'_> {
+    if let Expression::SequenceExpression(sequence) = &mut required {
+        sequence.expressions.truncate(1);
+        if let Some(first) = sequence.expressions.pop() {
+            return first;
+        }
+    }
+    only_evaluate(&mut required);
+    required
+}
+
 /// Whether `link` has a `?.` of the chain it is a part of.
 fn is_optional(link: &Expression<'_>) -> bool {
     match link {
@@ -1144,8 +1415,14 @@ impl<'a> ExportReads<'_, 'a> {
         Expression::new_identifier(span, name, &self.builder)
     }
 
-    /// `import#N.name` at `span`.
+    /// `import#N.name` at `span`, or `undefined` when the module has no such
+    /// export.
     fn export(&self, module: usize, name: &str, span: Span) -> Expression<'a> {
+        if self.uses.missing.contains(&(module, name.to_owned())) {
+            let undefined = Expression::new_identifier(span, "undefined", &self.builder);
+            let any = TSType::new_ts_any_keyword(span, &self.builder);
+            return Expression::new_ts_as_expression(span, undefined, any, &self.builder);
+        }
         let property = IdentifierName::new(span, self.allocator.alloc_str(name), &self.builder);
         let object = self.import(module, span);
         Expression::new_static_member_expression(span, object, property, false, &self.builder)
@@ -1155,7 +1432,8 @@ impl<'a> ExportReads<'_, 'a> {
     /// besides, if anything.
     fn replace_object(&self, object: &mut Expression<'a>, module: usize) -> Option<Expression<'a>> {
         let import = self.import(module, object.span());
-        let taken = std::mem::replace(object, import);
+        let mut taken = std::mem::replace(object, import);
+        only_evaluate(&mut taken);
         (!matches!(taken.get_inner_expression(), Expression::Identifier(_))).then_some(taken)
     }
 
@@ -1181,9 +1459,17 @@ impl<'a> ExportReads<'_, 'a> {
         match expression {
             Expression::StaticMemberExpression(member) if !member.optional => {
                 let module = self.namespace(&member.object)?;
-                self.replace_object(&mut member.object, module)
+                let evaluated = self.replace_object(&mut member.object, module);
+                let name = member.property.name.as_str();
+                if self.uses.missing.contains(&(module, name.to_owned())) {
+                    *expression = self.export(module, name, member.span);
+                }
+                evaluated
             }
             Expression::ComputedMemberExpression(member) if !member.optional => {
+                if self.uses.erased.contains(&place(&member.object)) {
+                    return None;
+                }
                 let module = self.namespace(&member.object)?;
                 self.replace_object(&mut member.object, module)
             }
@@ -1361,6 +1647,12 @@ impl<'a> ExportReads<'_, 'a> {
         declarators
     }
 
+    /// The statement that evaluates `expression`.
+    fn evaluate(&self, expression: Expression<'a>) -> Statement<'a> {
+        let span = expression.span();
+        Statement::ExpressionStatement(ExpressionStatement::boxed(span, expression, &self.builder))
+    }
+
     /// The statements `declaration` is once each namespace it takes apart is
     /// read off its import; `None` when it takes none apart.
     fn split(
@@ -1375,10 +1667,14 @@ impl<'a> ExportReads<'_, 'a> {
                 }
                 _ => None,
             };
+        let unneeded = |declarator: &VariableDeclarator<'a>| {
+            matches!(&declarator.id, BindingPattern::BindingIdentifier(name)
+                if self.uses.second_names.contains(&name.span.start))
+        };
         if !declaration
             .declarations
             .iter()
-            .any(|declarator| taken_apart(declarator).is_some())
+            .any(|declarator| unneeded(declarator) || taken_apart(declarator).is_some())
         {
             return None;
         }
@@ -1394,6 +1690,12 @@ impl<'a> ExportReads<'_, 'a> {
         let empty = ArenaVec::new_in(&self.allocator);
         for declarator in std::mem::replace(&mut declaration.declarations, empty) {
             let module = taken_apart(&declarator);
+            if unneeded(&declarator) {
+                if let Some(evaluated) = declarator.init.map(first_evaluated) {
+                    statements.push(self.evaluate(evaluated));
+                }
+                continue;
+            }
             let (id, init) = match (module, declarator) {
                 (
                     Some(_),
@@ -1412,11 +1714,7 @@ impl<'a> ExportReads<'_, 'a> {
             let mut object = init;
             let module = module.unwrap_or_default();
             if let Some(evaluated) = self.replace_object(&mut object, module) {
-                statements.push(Statement::ExpressionStatement(ExpressionStatement::boxed(
-                    evaluated.span(),
-                    evaluated,
-                    &self.builder,
-                )));
+                statements.push(self.evaluate(evaluated));
             }
             statements.extend(declare(self.declarators(id.unbox(), module)));
         }
@@ -1478,6 +1776,16 @@ impl<'a> VisitMut<'a> for ExportReads<'_, 'a> {
             *expression = self.export(*module, name, span);
             return;
         }
+        if matches!(expression, Expression::ImportExpression(_))
+            && let Some(module) = self.uses.values.get(&here)
+        {
+            let value = self.export(*module, crate::module_graph::DEFAULT_EXPORT, span);
+            let mut evaluated = std::mem::replace(expression, value);
+            only_evaluate(&mut evaluated);
+            let value = self.take(expression);
+            *expression = self.after(Some(evaluated), value);
+            return;
+        }
         let evaluated = match expression {
             Expression::CallExpression(call) if !call.optional => {
                 Self::evaluated_before(&mut call.callee)
@@ -1527,11 +1835,16 @@ impl<'a> VisitMut<'a> for ExportReads<'_, 'a> {
             let read = self.take(expression);
             *expression = self.after(evaluated, read);
         }
-        if self.uses.objects.contains(&here)
+        let is_erased = self.uses.erased.contains(&here);
+        if (is_erased || self.uses.objects.contains(&here))
             && let Some(module) = self.namespace(expression)
         {
             let first = self.replace_object(expression, module);
-            let object = self.take(expression);
+            let mut object = self.take(expression);
+            if is_erased {
+                let any = TSType::new_ts_any_keyword(span, &self.builder);
+                object = Expression::new_ts_as_expression(span, object, any, &self.builder);
+            }
             *expression = self.after(first, object);
         }
     }

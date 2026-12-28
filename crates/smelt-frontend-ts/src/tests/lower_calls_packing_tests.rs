@@ -659,27 +659,42 @@ function shouldPopulate(eventName: EventName): boolean {
 }
 
 #[test]
-fn lowers_node_process_env_and_require_surface() -> Result<(), String> {
+fn lowers_node_process_env_surface() -> Result<(), String> {
     let mut ctx = HirCtx::new();
     let module_id = lower_ok(
         ts!(r#"
 const envPath = process.env.ENV_PATH;
 const mode = process.env.NODE_ENV || "development";
 const interactive = process.stdout.isTTY;
-const pkg = require("./package.json");
 const resolved = require.resolve("pkg");
 "#),
         &mut ctx,
     )?;
-    let lowered_module = module(&ctx, module_id)?;
-    let body = module_body(&ctx, lowered_module)?;
-    ensure!(
-        body.exprs
-            .iter()
-            .any(|expr| matches!(expr.kind, ExprKind::DictLit(_))),
-        "expected require(...) to lower as an opaque record",
-    );
+    module(&ctx, module_id)?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
+    Ok(())
+}
+
+/// A `require` whose module Smelt does not have is never an empty object.
+#[test]
+fn a_require_of_what_is_not_in_the_crate_is_refused() -> Result<(), String> {
+    for (source, reason) in [
+        (
+            ts!(r#"const pkg = require("./package.json"); console.log(pkg.version);"#),
+            "`require(..)` of `./package.json`",
+        ),
+        (
+            ts!(r#"function load(name: string): unknown { return require(name); }"#),
+            "`require(..)` of a specifier that is not a literal",
+        ),
+    ] {
+        let mut ctx = HirCtx::new();
+        let errors = lowering_errors(source, &mut ctx)?;
+        ensure!(
+            errors.iter().any(|error| error.message.contains(reason)),
+            "{source}: {errors:?}"
+        );
+    }
     Ok(())
 }
 

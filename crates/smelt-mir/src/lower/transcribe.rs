@@ -174,8 +174,8 @@ impl LoweringCtx<'_> {
     }
 
     /// Places an op that cannot throw by itself: an assignment, unless it runs a
-    /// function value, asserts a value present, checks a `repeat` count or
-    /// prints inside a `try`. A throw leaves through such an op, so there it takes a call
+    /// function value, evaluates a module, asserts a value present, checks a
+    /// `repeat` count or prints inside a `try`. A throw leaves through such an op, so there it takes a call
     /// terminator for the handler's unwind edge.
     pub(super) fn place_callback_op(
         &mut self,
@@ -208,6 +208,10 @@ impl LoweringCtx<'_> {
                         ..
                     }
                     | Rvalue::StringNormalizeTo { .. }
+                    | Rvalue::AsyncOp {
+                        op: smelt_hir::AsyncOp::EvaluateModule(_),
+                        ..
+                    }
                     | Rvalue::StringRepeat {
                         count_checked: true,
                         ..

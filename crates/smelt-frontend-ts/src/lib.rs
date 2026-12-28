@@ -99,7 +99,7 @@ pub use lowering::{
     scan_sets_integrity_levels, scan_written_host_globals, to_hir, to_hir_with_options,
     to_hir_with_path,
 };
-pub use module_graph::{AbsentModule, ModuleGraph, ModuleRecord};
+pub use module_graph::{AbsentError, AbsentModule, ModuleGraph, ModuleRecord};
 pub use module_requests::{ModuleRequest, ReExport, scan_module_requests, scan_re_exports};
 
 #[cfg(test)]
