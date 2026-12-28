@@ -1901,7 +1901,7 @@ export class Holder {
     let rethrow = rust_items(&source, &["fn rethrow"]);
     assert!(rethrow.contains("let _smelt_tmp_4: JsString;"), "{rethrow}");
     assert!(
-        rethrow.contains("_smelt_tmp_4 = (self.__smelt_get_active()?).clone();"),
+        rethrow.contains("_smelt_tmp_4 = self.__smelt_get_active()?;"),
         "{rethrow}"
     );
 }

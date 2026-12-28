@@ -135,6 +135,25 @@ totals on es-toolkit, remeda and hono (`blocker-logs/copies-baseline-*.json`).
 
 `scripts/force_copies.py <crate>` takes every copy out of a generated crate, puts back those rustc asks for,
 and lists the rest. It knows none of the reasons above, so what it lists is where the compiler could still
-do better, or where Rust accepts a program that means something else: run it and compare before believing it.
-On 1,239 of the parity programs, run without all the copies rustc did not ask for, none printed anything else
-than Node (28 December 2026).
+do better, or where Rust accepts a program that means something else.
+
+`scripts/forced_parity.py <smelt>` does it for the parity programs and runs each without those copies, and
+`scripts/split_copies.py` splits them. That a program prints the same without a copy does not prove the copy
+needless: a rule is loosened only with its proof or its exhaustive test, never because of these runs.
+
+## What could still go
+
+"Fewest" is said of the sites of the model: the places where one variable hands its value to another, given the
+signatures above. It says nothing of a copy that is no such site, and those are most of what rustc does not
+ask for:
+
+@TABLE@
+
+- **The emitter's own.** The pass keeps no copy of the variable, and the template writes one: most often `Some(x)`
+  or a `match` built only to compare, whose Rust takes a value.
+- **Used again.** An operation is one step: what it holds on to is handed over first, and what it looks at is
+  looked at after. `o.m()` on an untyped `o` reads the function out of `o` and then gives `o` as `this`, so `o`
+  counts as used again by the operation itself.
+- **Captured.** A variable that a closure holds is copied everywhere, also after its last use.
+- **Referred.** A value that is only lent, given to a conversion that takes a reference as well as a value.
+- **A field held in the variable itself** is next: the same clauses, about a path of a name instead of a name.
