@@ -5955,7 +5955,7 @@ pub(crate) fn pick(path: &JsString) -> JsString {
     return JsString::from("none");
     } else {
     _smelt_tmp_20 = m.expect("optional value was absent after narrowing");
-    _smelt_tmp_7 = Into::<SmeltList<_>>::into((_smelt_tmp_20.clone()).to_array_view());
+    _smelt_tmp_7 = Into::<SmeltList<_>>::into((_smelt_tmp_20).to_array_view());
     index = { let smelt_needle = Some(JsString::new()); let smelt_predicate = |smelt_item: &Option<JsString>| *smelt_item == smelt_needle; let smelt_list = &_smelt_tmp_7.borrow(); let smelt_len = smelt_list.len() as i64; let smelt_raw = 1.0 as i64; let smelt_start = if smelt_raw < 0 { (smelt_len + smelt_raw).max(0) } else { smelt_raw } as usize; smelt_list.iter().enumerate().skip(smelt_start).find(|(_, smelt_item)| smelt_predicate(*smelt_item)).map_or(-1.0, |(smelt_idx, _)| smelt_idx as f64) };
     _smelt_tmp_9 = JsString::new() + &JsString::from(smelt_number_to_string(index));
     _smelt_tmp_10 = _smelt_tmp_9 + &JsString::from(":");
@@ -6003,12 +6003,12 @@ pub(crate) fn describe(text: &JsString) -> () {
     return;
     }
     _smelt_tmp_44 = m.expect("optional value was absent after narrowing");
-    _smelt_tmp_11 = Into::<SmeltList<_>>::into((_smelt_tmp_44.clone()).to_array_view());
+    _smelt_tmp_11 = Into::<SmeltList<_>>::into((_smelt_tmp_44).to_array_view());
     rest = Into::<Vec<_>>::into({ let smelt_slice_skip = { let smelt_len = _smelt_tmp_11.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }; let smelt_slice_take = _smelt_tmp_11.len().saturating_sub({ let smelt_len = _smelt_tmp_11.len() as i64; let smelt_index = 1.0 as i64; if smelt_index < 0 { (smelt_len + smelt_index).clamp(0, smelt_len) as usize } else { smelt_index.clamp(0, smelt_len) as usize } }); _smelt_tmp_11.into_owned_range(smelt_slice_skip, smelt_slice_take) });
     _smelt_tmp_13 = rest.len() as f64;
-    _smelt_tmp_15 = Into::<SmeltList<_>>::into((_smelt_tmp_44.clone()).to_array_view());
+    _smelt_tmp_15 = Into::<SmeltList<_>>::into((_smelt_tmp_44).to_array_view());
     _smelt_tmp_16 = JsString::join(_smelt_tmp_15.borrow().iter().map(|smelt_item| JsString::from({ smelt_item.as_ref().map_or_else(String::new, |smelt_item| { smelt_item.to_string_lossy() }) })), &JsString::from("|"));
-    _smelt_tmp_18 = Into::<SmeltList<_>>::into((_smelt_tmp_44.clone()).to_array_view());
+    _smelt_tmp_18 = Into::<SmeltList<_>>::into((_smelt_tmp_44).to_array_view());
     _smelt_tmp_19 = ::std::rc::Rc::new(|closure_arg_0: Option<JsString>, _arg0: f64, _arg1: &SmeltList<Option<JsString>>| {
     let _smelt_tmp_1: JsString = closure_arg_0.unwrap_or(JsString::from("U"));
     _smelt_tmp_1
@@ -6019,7 +6019,7 @@ pub(crate) fn describe(text: &JsString) -> () {
     }); let smelt_array = &_smelt_tmp_18; let smelt_value = smelt_array.borrow().iter().enumerate().map(|(smelt_index, smelt_item)| { (smelt_callback)(smelt_item.clone(), smelt_index as f64, &smelt_array) }).collect::<Vec<_>>(); smelt_value });
     _smelt_tmp_21 = JsString::join(_smelt_tmp_20.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_13), _smelt_tmp_16, _smelt_tmp_21)); };
-    _smelt_tmp_24 = Into::<SmeltList<_>>::into((_smelt_tmp_44.clone()).to_array_view());
+    _smelt_tmp_24 = Into::<SmeltList<_>>::into((_smelt_tmp_44).to_array_view());
     _smelt_tmp_25 = 0;
     loop {
     _smelt_tmp_26 = _smelt_tmp_24.len();
@@ -6038,7 +6038,7 @@ pub(crate) fn describe(text: &JsString) -> () {
     }
     first = _smelt_tmp_44.group_owned(1.0 as usize);
     second = _smelt_tmp_44.group_owned(2.0 as usize);
-    _smelt_tmp_36 = Into::<SmeltList<_>>::into((_smelt_tmp_44.clone()).to_array_view());
+    _smelt_tmp_36 = Into::<SmeltList<_>>::into((_smelt_tmp_44).to_array_view());
     _smelt_tmp_37 = SmeltList::from({ let smelt_list_items: Vec<Option<JsString>> = vec![]; smelt_list_items });
     _smelt_tmp_38 = Into::<Vec<_>>::into({ let smelt_rest = _smelt_tmp_37.into_owned_vec(); let mut smelt_concat = _smelt_tmp_36.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat });
     _smelt_tmp_39 = _smelt_tmp_38.len() as f64;

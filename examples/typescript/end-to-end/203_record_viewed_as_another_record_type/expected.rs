@@ -7672,11 +7672,11 @@ fn main() {
     SMELT_GLOBAL_ROSTER_2.with(|_| ());
     let _ = main__10();
     draft = Draft(::std::rc::Rc::new(::std::cell::RefCell::new(DraftInner { x: 1.0, label: JsString::from("d"), note: Some(JsString::from("hi")) })));
-    let _smelt_tmp_7: bool = drop_note(&Annotated(AnnotatedSmeltView::Draft(draft.clone().0.clone())));
+    let _smelt_tmp_7: bool = drop_note(&Annotated(AnnotatedSmeltView::Draft(draft.0.clone())));
     _smelt_tmp_8 = draft.0.borrow().note.is_none();
     _smelt_tmp_9 = JsString::from(smelt_json_text(&draft).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{} {} {}", _smelt_tmp_7, _smelt_tmp_8, _smelt_tmp_9)); };
-    annotated = Annotated(AnnotatedSmeltView::Draft(draft.clone().0.clone()));
+    annotated = Annotated(AnnotatedSmeltView::Draft(draft.0.clone()));
     (*annotated.0.note_mut()) = Some(JsString::from("again"));
     _smelt_tmp_11 = ((annotated).0.smelt_address()) == (::std::rc::Rc::as_ptr(&(draft).0) as *const () as usize);
     _smelt_tmp_12 = JsString::from(smelt_json_text(&draft).expect("JSON serialization failed"));
@@ -7727,7 +7727,7 @@ pub(crate) fn entitle(target: &Titled) -> () {
 }
 
 pub(crate) fn through_named(target: Named) -> Named {
-    let _ = entitle(&Titled(target.clone().0.clone().smelt_as_Titled()));
+    let _ = entitle(&Titled(target.0.clone().smelt_as_Titled()));
     return target;
 }
 
@@ -7825,7 +7825,7 @@ pub(crate) fn main__10() -> () {
     let _smelt_tmp_87: JsString;
     let _smelt_tmp_11: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("first")]; smelt_list_items });
     let mut point: Point = Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 1.0, label: JsString::from("a"), tags: _smelt_tmp_11 })));
-    let _smelt_tmp_13: Named = rename(Named(NamedSmeltView::Point(point.clone().0.clone())), JsString::from("renamed"));
+    let _smelt_tmp_13: Named = rename(Named(NamedSmeltView::Point(point.0.clone())), JsString::from("renamed"));
     named = _smelt_tmp_13;
     let _ = { smelt_console_log(format_args!("{}", point.0.borrow().label.clone())); };
     point.0.borrow_mut().label = JsString::from("later");
@@ -7839,10 +7839,10 @@ pub(crate) fn main__10() -> () {
     _smelt_tmp_21 = { let smelt_struct_value = named.clone(); match { if let NamedSmeltView::Point(smelt_cell) = &smelt_struct_value.0 { Some(Point(smelt_cell.clone())) } else { None } } { Some(smelt_downcast) => smelt_downcast, None => Point(::std::rc::Rc::new(::std::cell::RefCell::new(PointInner { x: 0.0, label: (*smelt_struct_value.0.label()).clone(), tags: SmeltList::new(Vec::<JsString>::new()) }))) } };
     _smelt_tmp_22 = (::std::rc::Rc::as_ptr(&(_smelt_tmp_21).0) as *const () as usize) == (::std::rc::Rc::as_ptr(&(point).0) as *const () as usize);
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_20, _smelt_tmp_22)); };
-    let _smelt_tmp_24: JsString = describe(&Named(NamedSmeltView::Point(point.clone().0.clone())));
+    let _smelt_tmp_24: JsString = describe(&Named(NamedSmeltView::Point(point.0.clone())));
     _smelt_tmp_25 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(named.clone())).expect("JSON serialization failed"));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_24), SmeltFormatArg::Text(&_smelt_tmp_25)]); };
-    let _smelt_tmp_27: Spot = move_(Spot(SpotSmeltView::Point(point.clone().0.clone())), 4.0);
+    let _smelt_tmp_27: Spot = move_(Spot(SpotSmeltView::Point(point.0.clone())), 4.0);
     spot = _smelt_tmp_27;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(point.0.borrow().x), point.0.borrow().label.clone())); };
     point.0.borrow_mut().x = 40.0;
@@ -7859,18 +7859,18 @@ pub(crate) fn main__10() -> () {
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_35, _smelt_tmp_37)); };
     _smelt_tmp_39 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(spot)).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_39)); };
-    let _smelt_tmp_41: Marker = tag(Marker(MarkerSmeltView::Point(point.clone().0.clone())), JsString::from("second"));
+    let _smelt_tmp_41: Marker = tag(Marker(MarkerSmeltView::Point(point.0.clone())), JsString::from("second"));
     marker = _smelt_tmp_41;
     _smelt_tmp_42 = JsString::join(point.0.borrow().tags.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(point.0.borrow().x), _smelt_tmp_42)); };
     _smelt_tmp_45 = { let smelt_push_item = JsString::from("third"); point.0.borrow().tags.borrow_mut().push(smelt_push_item); point.0.borrow().tags.len() as f64 };
     _smelt_tmp_46 = (*marker.0.tags()).clone().len() as f64;
-    _smelt_tmp_47 = Marker(MarkerSmeltView::Point(point.clone().0.clone()));
+    _smelt_tmp_47 = Marker(MarkerSmeltView::Point(point.0.clone()));
     _smelt_tmp_48 = ((marker).0.smelt_address()) == ((_smelt_tmp_47).0.smelt_address());
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_46), _smelt_tmp_48)); };
     _smelt_tmp_50 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(marker)).expect("JSON serialization failed"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_50)); };
-    let _smelt_tmp_52: Named = through_named(Named(NamedSmeltView::Point(point.clone().0.clone())));
+    let _smelt_tmp_52: Named = through_named(Named(NamedSmeltView::Point(point.0.clone())));
     titled = _smelt_tmp_52;
     _smelt_tmp_53 = ((titled).0.smelt_address()) == ((named).0.smelt_address());
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&point.0.borrow().label.clone()), SmeltFormatArg::Bool(_smelt_tmp_53)]); };
@@ -7883,7 +7883,7 @@ pub(crate) fn main__10() -> () {
     _smelt_tmp_61 = points.borrow().get(0).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'label')"));
     _smelt_tmp_62 = points.borrow().get(1).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'label')"));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_61.0.borrow().label.clone()), SmeltFormatArg::Text(&_smelt_tmp_62.0.borrow().label.clone())]); };
-    let _smelt_tmp_64: f64 = enroll(Named(NamedSmeltView::Point(point.clone().0.clone())));
+    let _smelt_tmp_64: f64 = enroll(Named(NamedSmeltView::Point(point.0.clone())));
     let _smelt_tmp_65: f64 = enroll(Named(NamedSmeltView::Point(points.borrow().get(0).cloned().unwrap_or_else(|| Default::default()).0.clone())));
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_64), smelt_console_number(_smelt_tmp_65))); };
     _smelt_tmp_67 = SMELT_GLOBAL_ROSTER_2.with(|smelt_value| smelt_value.borrow().clone());
@@ -7896,10 +7896,10 @@ pub(crate) fn main__10() -> () {
     _smelt_tmp_74 = _smelt_tmp_71 == _smelt_tmp_73;
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&point.0.borrow().label.clone()), SmeltFormatArg::Bool(_smelt_tmp_74)]); };
     reading = Reading(ReadingSmeltView::Reading(::std::rc::Rc::new(::std::cell::RefCell::new(ReadingInner { value: 20.0, unit: JsString::from("C") }))));
-    let _smelt_tmp_77: Sample = calibrate(Sample(reading.clone().0.clone().smelt_as_Sample()));
+    let _smelt_tmp_77: Sample = calibrate(Sample(reading.0.clone().smelt_as_Sample()));
     sample = _smelt_tmp_77;
-    let _ = relabel(&Reading(sample.clone().0.clone().smelt_as_Reading()));
-    _smelt_tmp_79 = Reading(sample.clone().0.clone().smelt_as_Reading());
+    let _ = relabel(&Reading(sample.0.clone().smelt_as_Reading()));
+    _smelt_tmp_79 = Reading(sample.0.clone().smelt_as_Reading());
     _smelt_tmp_80 = ((_smelt_tmp_79).0.smelt_address()) == ((reading).0.smelt_address());
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number((*reading.0.value())), (*reading.0.unit()).clone(), _smelt_tmp_80)); };
     _smelt_tmp_82 = JsString::from(smelt_json_stringify(&IntoSmeltUnknown::into_smelt_unknown(sample)).expect("JSON serialization failed"));

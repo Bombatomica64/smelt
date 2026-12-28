@@ -6637,9 +6637,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_73)); };
     _smelt_tmp_75 = JsString::from(smelt_object_to_string_tag(&wide.clone().into_smelt_unknown()));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_75)); };
-    _smelt_tmp_77 = JsString::from(from_elements.clone().to_js_string());
+    _smelt_tmp_77 = JsString::from(from_elements.to_js_string());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_77)); };
-    _smelt_tmp_79 = JsString::new() + &JsString::from(wide.clone().to_js_string());
+    _smelt_tmp_79 = JsString::new() + &JsString::from(wide.to_js_string());
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_79)); };
     collected = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
     _smelt_tmp_82 = SmeltList::new(wide.to_elements());
