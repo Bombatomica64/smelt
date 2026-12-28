@@ -146,10 +146,7 @@ impl FunctionEmitter<'_> {
                     && !self.place_is_reference_class_field(place)
                     && !self.index_place_read_is_owned(place) =>
             {
-                Ok(RustExpr::loose(format!(
-                    "&{}",
-                    self.place_expr(place)?.tight()
-                )))
+                self.place_reference(place)
             }
             Operand::Const(_) => Ok(RustExpr::loose(format!(
                 "&{}",

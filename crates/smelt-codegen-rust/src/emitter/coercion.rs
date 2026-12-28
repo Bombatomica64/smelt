@@ -39,7 +39,7 @@ use crate::rust::RustExpr;
 use crate::erased_list_alias;
 use crate::rust::RustShape;
 pub(in crate::emitter) use adapter_plan::{
-    AdapterPlan, Answer, Argument, ArgumentSource, Held, Wanted, Wrapped,
+    AdapterPlan, Answer, Argument, ArgumentSource, Held, Passing, Wanted, Wrapped,
 };
 pub(in crate::emitter) use container_step::{ContainerStep, ListStep};
 pub(in crate::emitter) use conversion::{CallableStep, Conversion};

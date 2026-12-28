@@ -237,6 +237,17 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// A reference to `place`, where it stands: a binding that is lent to this
+    /// function is one already.
+    pub(super) fn place_reference(&self, place: &Place) -> Result<RustExpr, EmitError> {
+        let text = self.place_expr(place)?;
+        Ok(if self.local_binding_is_borrowed(place)? {
+            RustExpr::reference(text.into_string())
+        } else {
+            RustExpr::loose(format!("&{}", text.tight()))
+        })
+    }
+
     /// Whether reading `place` projects out of a shared closure-capture cell.
     ///
     /// A local captured by reference from a sibling closure is stored in an
