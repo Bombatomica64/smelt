@@ -145,6 +145,20 @@ impl ModuleBuilder<'_> {
         self.respell_and_lower(facts, id, start, end)
     }
 
+    /// [`Self::checker_binding_type`] of a declaration that has no type written,
+    /// and the erased type where the checker gives it `any`, as it does what
+    /// nothing says the type of when the project has `noImplicitAny` off.
+    pub(in crate::lowering) fn unwritten_binding_type(
+        &mut self,
+        binding: oxc::span::Span,
+    ) -> Option<TypeId> {
+        if let Some(ty) = self.checker_binding_type(binding.start, binding.end) {
+            return Some(ty);
+        }
+        self.checker_types_as_erased(binding.start, binding.end)
+            .then(|| self.erase(ErasureReason::MissingAnnotation))
+    }
+
     /// The checker's type for the value binding at `start..end` (an
     /// unannotated, contextually typed parameter), lowered.
     ///

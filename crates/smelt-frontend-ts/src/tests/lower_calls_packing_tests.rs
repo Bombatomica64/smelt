@@ -684,7 +684,7 @@ fn a_require_of_what_is_not_in_the_crate_is_refused() -> Result<(), String> {
             "`require(..)` of `./package.json`",
         ),
         (
-            ts!(r#"function load(name: string): unknown { return require(name); }"#),
+            ts!(r"function load(name: string): unknown { return require(name); }"),
             "`require(..)` of a specifier that is not a literal",
         ),
     ] {

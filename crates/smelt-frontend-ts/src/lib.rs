@@ -75,6 +75,7 @@ mod reflect_calls;
 pub mod test_support;
 mod type_declarations;
 mod type_imports;
+mod untyped_declarations;
 mod untyped_imports;
 pub use program_facts::{
     AbstractMembers, ClassObjects, OwnMethodFields, PrivateNames, TypeOnlyBrands,

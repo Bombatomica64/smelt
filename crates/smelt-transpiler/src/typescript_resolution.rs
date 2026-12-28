@@ -381,6 +381,10 @@ fn workspace_entry(value: &serde_json::Value, package_dir: &Path) -> Option<Path
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "tests assert on what resolves and use `?` for setup failures"
+)]
 mod tests {
     use std::fs;
     use std::io;

@@ -729,7 +729,7 @@ impl ModuleBuilder<'_> {
         let BindingPattern::BindingIdentifier(binding) = &param.pattern else {
             return None;
         };
-        self.checker_binding_type(binding.span.start, binding.span.end)
+        self.unwritten_binding_type(binding.span)
     }
 
     /// Resolve the HIR type for a function declaration parameter.

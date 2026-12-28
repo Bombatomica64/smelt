@@ -27,7 +27,7 @@ pub(crate) fn absent_module(importer: &Path, root: &Path, specifier: &str) -> Op
             .display()
             .to_string()
     };
-    let imported = |what: &str, name: &str| AbsentError {
+    let of_import = |what: &str, name: &str| AbsentError {
         code: "ERR_MODULE_NOT_FOUND",
         message: format!(
             "Cannot find {what} '{name}' imported from {}",
@@ -48,7 +48,7 @@ pub(crate) fn absent_module(importer: &Path, root: &Path, specifier: &str) -> Op
         // A query or an escape is no part of the file's name in a URL.
         let is_url = specifier.contains(['?', '#', '%']);
         return (!path.exists()).then(|| AbsentModule {
-            imported: (!is_url).then(|| imported("module", &shown(&path))),
+            imported: (!is_url).then(|| of_import("module", &shown(&path))),
             required: (!is_completed(&path)).then(required),
         });
     }
@@ -74,7 +74,7 @@ pub(crate) fn absent_module(importer: &Path, root: &Path, specifier: &str) -> Op
     installed_package_dir(from, &package)
         .is_none()
         .then(|| AbsentModule {
-            imported: Some(imported("package", &package)),
+            imported: Some(of_import("package", &package)),
             required: Some(required()),
         })
 }

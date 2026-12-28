@@ -54,7 +54,7 @@ impl ModuleBuilder<'_> {
     > {
         let Some(contextual) = contextual else {
             if param.type_annotation.is_none() && param.initializer.is_none() {
-                return Ok(None);
+                return Ok(self.contextual_parameter_type(param).map(|ty| (ty, None)));
             }
             return self.function_parameter_abi(param).map(Some);
         };

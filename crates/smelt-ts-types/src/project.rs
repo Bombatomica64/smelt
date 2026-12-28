@@ -461,7 +461,7 @@ const NODE_CONDITION: &str = "node";
 pub fn custom_conditions(path: &str) -> Vec<String> {
     let options = project_options(path);
     options
-        .and_then(|options| options.custom_conditions.clone())
+        .and_then(|found| found.custom_conditions.clone())
         .unwrap_or_default()
 }
 
@@ -578,14 +578,21 @@ pub(crate) fn build_program(program: &CheckProgram) -> Result<&'static Program, 
 }
 
 #[cfg(test)]
+#[expect(
+    clippy::panic_in_result_fn,
+    reason = "tests assert on the options and use `?` for setup failures"
+)]
 mod tests {
-    use std::fs;
+    use std::{fs, io};
 
     use super::{custom_conditions, strictness};
 
-    /// What a project whose `tsconfig.json` has the options `own`, over a file it
-    /// extends with the options `base`, changes, in text; and its conditions.
-    fn changed(base: &str, own: &str) -> std::io::Result<(String, Vec<String>)> {
+    /// What a project changes, in text, and its conditions.
+    type Changed = (String, Vec<String>);
+
+    /// What a project changes whose `tsconfig.json` has the options `own`, over a
+    /// file it extends with the options `base`.
+    fn changed(base: &str, own: &str) -> io::Result<Changed> {
         let directory = tempfile::tempdir()?;
         let file = directory.path().join("tsconfig.json");
         let options = |text: &str| format!("\"compilerOptions\": {{{text}}}");
@@ -602,7 +609,7 @@ mod tests {
     }
 
     #[test]
-    fn each_check_of_the_strict_family_is_the_projects_to_turn_off() -> std::io::Result<()> {
+    fn each_check_of_the_strict_family_is_the_projects_to_turn_off() -> io::Result<()> {
         let (nothing, _) = changed("", "")?;
         for option in tsrs_tsoptions::OPTIONS_DECLARATIONS.iter() {
             if !option.strict_flag {
@@ -627,7 +634,7 @@ mod tests {
     }
 
     #[test]
-    fn a_project_says_its_conditions_where_its_configuration_is_whole() -> std::io::Result<()> {
+    fn a_project_says_its_conditions_where_its_configuration_is_whole() -> io::Result<()> {
         let (_, own) = changed("\"customConditions\": [\"source\"]", "")?;
         assert_eq!(own, ["source"]);
         let missing = custom_conditions("/not/there/tsconfig.json");

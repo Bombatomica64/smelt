@@ -332,14 +332,11 @@ impl<'a> Visit<'a> for RequiredCalls<'_, 'a> {
             .reference_id
             .get()
             .and_then(|reference| scoping.get_reference(reference).symbol_id());
-        let is_require = match symbol {
-            None => callee.name == "require",
-            Some(symbol) => {
-                callee.name == "require"
-                    && scoping.symbol_flags(symbol).contains(SymbolFlags::Ambient)
-                    || self.is_made(symbol)
-            }
-        };
+        let is_named = callee.name == "require";
+        let is_require = symbol.map_or(is_named, |found| {
+            is_named && scoping.symbol_flags(found).contains(SymbolFlags::Ambient)
+                || self.is_made(found)
+        });
         if is_require
             && call
                 .arguments
