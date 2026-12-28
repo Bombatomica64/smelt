@@ -3368,7 +3368,7 @@ const OVERLOAD_GENERICS: [(&str, &str); 10] = [
     ),
     (
         "map_to_overload_0",
-        "(data: SmeltList<T>, mapper: &F0) -> SmeltList<U> {",
+        "(data: &SmeltList<T>, mapper: &F0) -> SmeltList<U> {",
     ),
     (
         "map_to_overload_1",
@@ -4097,10 +4097,10 @@ fn generic_union_return_erased_arg() -> TestResult {
     let program = generated_program(name)?;
     for typed in [
         "fn pick<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T, d: JsString) -> SmeltUnion",
-        "fn or_text<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T, raw: &JsString)",
+        "fn or_text<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: &T, raw: &JsString)",
         "fn id<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T) -> T",
         "pick(5.0, JsString::from(\"dflt\"))",
-        "or_text(5.0, &JsString::from(\"0\"))",
+        "or_text(&5.0, &JsString::from(\"0\"))",
     ] {
         ensure(
             program.contains(typed),
@@ -4679,7 +4679,7 @@ fn map_callback_pipeline() -> TestResult {
             && first.contains("Fn(&T, f64, &SmeltList<T>) -> K")
             && forward.contains("G: SmeltJsKeyEq")
             && forward.contains("Fn(&T) -> G")
-            && forward.contains("first_by(&rows,")
+            && forward.contains("first_by(rows,")
             && program.contains("SmeltList<Row>")
             && program.contains("smelt_arg0: &Row")
             && !first.contains("SmeltList<SmeltUnknown>")

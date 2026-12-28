@@ -19,7 +19,7 @@ const SIGNATURES: &[(&str, &str)] = &[
     ),
     (
         "array_cut",
-        "(receiver: SmeltList<T>, from: f64, to: Option<f64>) -> SmeltList<T> {",
+        "(receiver: &SmeltList<T>, from: f64, to: Option<f64>) -> SmeltList<T> {",
     ),
     ("array_sum", "(receiver: &SmeltList<f64>) -> f64 {"),
     (
