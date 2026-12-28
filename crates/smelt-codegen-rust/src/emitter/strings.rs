@@ -819,7 +819,7 @@ impl FunctionEmitter<'_> {
                 if matches!(self.mir.types.get(*inner), Some(Type::String)) =>
             {
                 return Ok(format!(
-                    "({call_expr}).unwrap_or_else(|| JsString::from(\"undefined\"))"
+                    "({call_expr}).unwrap_or_else(|| smelt_text!(\"undefined\"))"
                 ));
             }
             _ => {}

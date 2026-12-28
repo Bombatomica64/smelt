@@ -270,7 +270,8 @@ impl RustExpr {
         }
     }
 
-    /// A JavaScript string constant: `JsString::from("x")`.
+    /// A JavaScript string constant: `smelt_text!("x")`, which builds the text
+    /// at its first evaluation and hands out the same one from then on.
     ///
     /// The literal body is escaped with Rust's debug string formatter. A
     /// Python `str` or a host string (a URL, a header name) is a Rust `String`
@@ -278,19 +279,14 @@ impl RustExpr {
     #[must_use]
     pub fn js_string_literal(value: &str) -> Self {
         let literal = format!("{value:?}");
-        let text = if value.is_empty() {
-            JS_STRING_EMPTY.to_owned()
-        } else {
-            format!("{JS_STRING_FROM}{literal})")
-        };
         Self {
-            fact: ExprFact::JsLiteral(literal.into()),
-            ..Self::chain(text)
+            fact: ExprFact::JsLiteral(literal.as_str().into()),
+            ..Self::chain(js_text(&literal))
         }
     }
 
     /// A JavaScript string held as UTF-16 code units (one with a lone
-    /// surrogate, which Rust text cannot spell): `JsString::from_units(&[..])`.
+    /// surrogate, which Rust text cannot spell): `smelt_text!([0xD83D])`.
     #[must_use]
     pub fn js_string_units_literal(units: &[u16]) -> Self {
         let listed = units
@@ -298,7 +294,7 @@ impl RustExpr {
             .map(|unit| format!("0x{unit:04X}"))
             .collect::<Vec<_>>()
             .join(", ");
-        Self::chain(format!("JsString::from_units(&[{listed}])"))
+        Self::chain(js_text(&format!("[{listed}]")))
     }
 
     /// The unit value, which is also how an absent constant renders.
@@ -462,7 +458,7 @@ impl RustExpr {
 
     /// The quoted Rust literal token this expression builds a string from,
     /// when it is the emitter's own spelling of a string constant
-    /// (`"x".to_owned()` or `JsString::from("x")`).
+    /// (`"x".to_owned()` or `smelt_text!("x")`).
     #[must_use]
     pub fn string_literal_token(&self) -> Option<&str> {
         match &self.fact {
@@ -690,26 +686,26 @@ impl AsRef<str> for RustExpr {
 /// The `.to_owned()` that follows the emitter's own spelling of a string constant.
 const TO_OWNED_SUFFIX: &str = ".to_owned()";
 
-/// The prefix of [`RustExpr::js_string_literal`]'s spelling; the literal and a
-/// closing parenthesis follow.
-const JS_STRING_FROM: &str = "JsString::from(";
-
-/// [`RustExpr::js_string_literal`]'s spelling of the empty string.
-const JS_STRING_EMPTY: &str = "JsString::new()";
+/// The runtime's shared text of `literal`, a quoted Rust string or a list of
+/// code units.
+fn js_text(literal: &str) -> String {
+    format!("smelt_text!({literal})")
+}
 
 /// Renders the erased-string construction for a rendered `String`-typed expression.
 ///
-/// `SmeltUnknown::String` holds a shared immutable `Rc<str>` because JavaScript
-/// strings are immutable, so an owned `String` is converted at this seam. When
-/// the expression is the emitter's own literal spelling (`"x".to_owned()`), the
-/// intermediate `String` is dropped and the `Rc<str>` is built directly from the
-/// `&'static str`: one allocation instead of two. Every other expression is
-/// converted with `.into()`, which is a no-op for an `Rc<str>` and a single
-/// buffer move-and-copy for a `String`.
+/// `SmeltUnknown::String` holds a `JsString`, so an owned `String` is converted
+/// at this seam. When the expression is the emitter's own spelling of a string
+/// constant, in either language, the erased value shares the constant's text
+/// (`smelt_text!`). Every other expression is converted with `.into()`, which is
+/// a no-op for a `JsString` and a copy into code units for a `String`.
 #[must_use]
 pub fn erased_string(value: &RustExpr) -> RustExpr {
     if let Some(literal) = value.string_literal_token() {
-        return RustExpr::atom(format!("SmeltUnknown::String({literal}.into())"));
+        return RustExpr::atom(format!(
+            "SmeltUnknown::String({})",
+            js_text(literal)
+        ));
     }
     if value.precedence == Precedence::Path {
         return RustExpr::atom(format!(
@@ -777,32 +773,39 @@ mod tests {
     use super::{CodeWriter, Precedence, RustExpr, erased_string};
 
     /// The emitter's own literal spelling erases straight from the `&'static str`,
-    /// so a constant JavaScript string costs one allocation, not a `String` that is
-    /// immediately copied into an `Rc<str>` and dropped.
+    /// so an erased constant shares one text instead of building a `String` and
+    /// copying it into code units.
     #[test]
     fn erases_a_string_literal_without_an_intermediate_string() {
         assert_eq!(
             erased_string(&RustExpr::string_literal("hi")).as_str(),
-            r#"SmeltUnknown::String("hi".into())"#
+            r#"SmeltUnknown::String(smelt_text!("hi"))"#
         );
     }
 
-    /// A JavaScript string literal is spelled through `JsString` and erases
-    /// from its `&'static str` the same way; the empty string is `new()`.
+    /// A JavaScript string literal is the runtime's shared text, typed and
+    /// erased, the empty one included.
     #[test]
     fn spells_and_erases_a_javascript_string_literal() {
         assert_eq!(
             RustExpr::js_string_literal("a\"b").as_str(),
-            r#"JsString::from("a\"b")"#
+            r#"smelt_text!("a\"b")"#
         );
-        assert_eq!(RustExpr::js_string_literal("").as_str(), "JsString::new()");
+        assert_eq!(
+            RustExpr::js_string_literal("").as_str(),
+            r#"smelt_text!("")"#
+        );
+        assert_eq!(
+            RustExpr::js_string_units_literal(&[0xD83D]).as_str(),
+            "smelt_text!([0xD83D])"
+        );
         assert_eq!(
             erased_string(&RustExpr::js_string_literal("hi")).as_str(),
-            r#"SmeltUnknown::String("hi".into())"#
+            r#"SmeltUnknown::String(smelt_text!("hi"))"#
         );
         assert_eq!(
             erased_string(&RustExpr::js_string_literal("")).as_str(),
-            r#"SmeltUnknown::String("".into())"#
+            r#"SmeltUnknown::String(smelt_text!(""))"#
         );
     }
 

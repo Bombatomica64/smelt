@@ -786,6 +786,28 @@ impl SmeltHostText for JsString {
 
 // @smelt:item-end
 
+// @smelt:item smelt_text when js_string
+/// A string literal: its text is built once, and each evaluation shares it.
+//~
+//~ A `JsString` never changes under another handle (`push_str` copies a shared
+//~ buffer first), and JavaScript strings have no identity, so one text serves
+//~ every evaluation. `ManuallyDrop` keeps the text for the life of the thread:
+//~ it needs no destructor at thread exit, so a destructor that runs there can
+//~ still evaluate a literal.
+#[allow(unused_macros)]
+macro_rules! smelt_text {
+    (@shared $text:expr) => {{
+        thread_local! { static TEXT: ::std::mem::ManuallyDrop<JsString> = ::std::mem::ManuallyDrop::new($text); }
+        TEXT.with(|text| JsString::clone(text))
+    }};
+    ([$($unit:literal),*]) => { smelt_text!(@shared JsString::from_units(&[$($unit),*])) };
+    ($text:literal) => { smelt_text!(@shared JsString::from($text)) };
+}
+#[allow(unused_imports)]
+pub(crate) use smelt_text;
+
+// @smelt:item-end
+
 // @smelt:item impl_serde_for_JsString when dep_serde_json & js_string
 //~ JSON text is UTF-8 in serde's data model, so a string crosses it as its
 //~ UTF-8 text; a lone surrogate becomes U+FFFD there. `JSON.stringify` does
