@@ -1,0 +1,37 @@
+name: Scratch suite
+on:
+  push:
+    branches: [ scratch/captures-916-924 ]
+    paths: [ '.github/workflows/scratch-suite.yml' ]
+permissions:
+  contents: read
+jobs:
+  suite:
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [ look-only, borrow-move-copy ]
+        shard: [ 0, 1, 2, 3, 4, 5, 6, 7 ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: scratch/${{ matrix.ref }}
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-build
+          save-if: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: cargo test --no-run -p smelt-transpiler --tests
+      - run: |
+          status=0
+          for bin in $(cargo metadata --no-deps --format-version 1 | jq -r '.packages[]|select(.name=="smelt-transpiler")|.targets[]|select(.kind[]=="test")|.name'); do
+            cargo test -q -p smelt-transpiler --test $bin -- --list 2>/dev/null | sed -n 's/: test$//p' | awk 'NR % 8 == ${{ matrix.shard }}' > shard.txt
+            echo "$bin $(wc -l < shard.txt)"
+            [ -s shard.txt ] && { cargo test --no-fail-fast -p smelt-transpiler --test $bin -- --exact $(cat shard.txt) || status=1; }
+          done
+          exit $status
+# suite 1
