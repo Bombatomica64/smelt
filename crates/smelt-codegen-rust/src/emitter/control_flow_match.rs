@@ -352,10 +352,9 @@ impl FunctionEmitter<'_> {
             whole => whole,
         };
         Ok(text_ty == Some(&Type::String)
-            && arms.iter().any(|arm| match &arm.label {
-                Constant::StringUnits(_) => true,
-                Constant::String(text) => text.contains(char::REPLACEMENT_CHARACTER),
-                _ => false,
+            && arms.iter().any(|arm| {
+                matches!(&arm.label, Constant::StringUnits(_))
+                    || matches!(&arm.label, Constant::String(text) if text.contains(char::REPLACEMENT_CHARACTER))
             }))
     }
 
@@ -482,10 +481,12 @@ impl FunctionEmitter<'_> {
         }: MatchLabels,
     ) -> String {
         if by_units {
-            let units = match constant {
-                Constant::String(text) => Some(text.encode_utf16().collect()),
-                Constant::StringUnits(units) => Some(units.clone()),
-                _ => None,
+            let units = if let Constant::String(text) = constant {
+                Some(text.encode_utf16().collect::<Vec<_>>())
+            } else if let Constant::StringUnits(units) = constant {
+                Some(units.clone())
+            } else {
+                None
             };
             if let Some(units) = units {
                 let label = format!("{units:?}");
