@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ref: scratch/borrow-move-copy, name: bin-bm }
+          - { ref: scratch/marked-reads, name: bin-mk }
           - { ref: scratch/look-only, name: bin-lo }
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -58,7 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/borrow-move-copy
+          ref: scratch/look-only
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -75,4 +75,4 @@ jobs:
 # build 1798470364
 # bm 1
 # bm 5
-# bm 26
+# bm 27
