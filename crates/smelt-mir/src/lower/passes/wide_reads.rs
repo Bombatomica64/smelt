@@ -734,12 +734,12 @@ impl Uses<'_> {
                 op: PrimitiveCastOp::ToJsNumber,
                 operand: value,
             } if self.is_held(value) => vec![(value, Slot::Any)],
-            Rvalue::OptionalCoalesce { optional, fallback } => dest
-                .map(|ty| self.fallback_slots(optional, fallback, (ty, &ABSENCES)))
-                .unwrap_or_default(),
-            Rvalue::OptionalDefault { optional, fallback } => dest
-                .map(|ty| self.fallback_slots(optional, fallback, (ty, &[Absence::Undefined])))
-                .unwrap_or_default(),
+            Rvalue::OptionalCoalesce { optional, fallback } => {
+                dest.map_or_default(|ty| self.fallback_slots(optional, fallback, (ty, &ABSENCES)))
+            }
+            Rvalue::OptionalDefault { optional, fallback } => dest.map_or_default(|ty| {
+                self.fallback_slots(optional, fallback, (ty, &[Absence::Undefined]))
+            }),
             // Whether a value is there is asked of any value.
             Rvalue::Binary {
                 op: BinOp::Eq | BinOp::NotEq,

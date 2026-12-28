@@ -404,12 +404,13 @@ fn name_tested_types(mir: &mut Mir, kept: KeptProperties<'_>) {
             };
             let held = carriers(&uses, body.blocks);
             for (dest, value) in body.blocks.iter().flat_map(evaluated) {
-                let (optional, replaced) = match value {
-                    Rvalue::OptionalCoalesce { optional, .. } => (optional, ABSENCES.as_slice()),
-                    Rvalue::OptionalDefault { optional, .. } => {
-                        (optional, [Absence::Undefined].as_slice())
-                    }
-                    _ => continue,
+                let (optional, replaced) = if let Rvalue::OptionalCoalesce { optional, .. } = value
+                {
+                    (optional, ABSENCES.as_slice())
+                } else if let Rvalue::OptionalDefault { optional, .. } = value {
+                    (optional, [Absence::Undefined].as_slice())
+                } else {
+                    continue;
                 };
                 if let Some(own) = uses.locals.get(dest.index())
                     && uses.hands_kept(optional, &held)
