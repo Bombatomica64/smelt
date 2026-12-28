@@ -7,7 +7,8 @@ use crate::lowering::erasure::NotNewErasure;
 use crate::lowering::spread_arguments::CallArg;
 use crate::lowering::{ModuleBuilder, RestParam};
 use crate::{OverloadSignature, SmeltError};
-use oxc::ast::ast::Argument;
+use oxc::ast::ast::{Argument, Expression};
+use oxc::span::GetSpan;
 use smelt_hir::{Body, ErasureReason, Expr, ExprKind, FunctionType, Item, Type, TypeParamDef};
 use std::collections::HashMap;
 
@@ -49,7 +50,23 @@ impl ModuleBuilder<'_> {
         let Some(callee) = self.item_callee(item) else {
             return self.non_function_item_call(call, callee_ident, item, body);
         };
-        self.function_item_call(call, callee_ident, &callee, body)
+        let named = (callee_ident.name.as_str(), callee_ident.span);
+        self.function_item_call(call, named, &callee, body)
+    }
+
+    /// Call the item `item`, which `call` names `name` at the span beside it (a
+    /// member of a module namespace is `namespace.member`); `None` when it is not
+    /// a function.
+    pub(in crate::lowering) fn named_item_call(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        named: (&str, oxc::span::Span),
+        item: smelt_hir::ItemId,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        self.item_callee(item)
+            .map(|callee| self.function_item_call(call, named, &callee, body))
+            .transpose()
     }
 
     /// What the function `item` declares; `None` when it is not a function.
@@ -77,11 +94,10 @@ impl ModuleBuilder<'_> {
     fn function_item_call<'a>(
         &mut self,
         call: &'a oxc::ast::ast::CallExpression<'a>,
-        callee_ident: &oxc::ast::ast::IdentifierReference<'_>,
+        (name, named_at): (&str, oxc::span::Span),
         callee: &ItemCallee,
         body: &mut Body,
     ) -> Result<smelt_hir::ExprId, SmeltError> {
-        let name = callee_ident.name.as_str();
         // The overload's own function where it has one (`decls/overload_bodies.rs`),
         // which is called like any other; the implementation otherwise, and for
         // a call the overload does not describe.
@@ -113,9 +129,8 @@ impl ModuleBuilder<'_> {
                 !Self::call_has_spread_arguments(call) && !self.call_suppresses_type_errors(call)
             })
             .and_then(|()| {
-                let site = (self.path.clone(), (call.span.start, call.span.end));
-                let own = self.ctx.call_instances.get(&site).copied();
-                self.item_callee(own.or_else(|| overload.as_ref()?.body)?)
+                let own = self.instance_called(callee.item, overload.as_ref(), call.span)?;
+                self.item_callee(own)
             });
         // A generic body's parameters, as the checker instantiated them for this
         // call: the type each argument is lowered at.
@@ -154,6 +169,7 @@ impl ModuleBuilder<'_> {
             is_async: callee.is_async,
             may_throw: false,
         };
+        self.note_open_callbacks(call, &function_ty);
         let (mut args, dropped) =
             if rest.is_some() && call.arguments.iter().any(Argument::is_spread) {
                 (
@@ -240,9 +256,12 @@ impl ModuleBuilder<'_> {
         // can spell the parts of a callable view; no call binds those.
         let return_ty = self.view_parts_at_bound(&callee.type_params, return_ty);
         let callee = body.push_expr(Expr {
-            kind: ExprKind::Item(callee.item, self.source_type_args(call.span)),
+            kind: ExprKind::Item(
+                callee.item,
+                self.call_type_args(callee.item, call, checked && instance.is_some()),
+            ),
             ty: self.ctx.krate.types.intern(Type::Function(function_ty)),
-            span: self.span(callee_ident.span.start, callee_ident.span.end),
+            span: self.span(named_at.start, named_at.end),
         });
         let call_expr = body.push_expr(Expr {
             kind: ExprKind::Call { callee, args },
@@ -361,11 +380,24 @@ impl ModuleBuilder<'_> {
             // returns takes it from where it is used. A call the checker types
             // as the source's `unknown` is one (`T` is `unknown` for
             // `ov(f: (v: unknown) => unknown, 0)`, whatever `0` alone says).
+            // So is a value the arguments leave a part of open and the checker
+            // knows whole: `R | F` of `first(text(), none)`, whose `none`
+            // answers nothing, is `string | undefined`. A return the
+            // declaration does not compute is no such part: the checker's is
+            // what the overload claims there, which its body may not keep.
             let substituted = self.substitute_type_params(declared, &bindings);
+            let is_value = !matches!(self.ctx.krate.types.get(declared), Some(Type::Function(_)))
+                && !self.type_holds_erased_part(declared);
+            let is_open = |builder: &ModuleBuilder<'_>, ty| {
+                builder.type_holds_erased_part(ty)
+                    || builder.overload_constraint_contains_unresolved_type_param(ty)
+            };
+            let known =
+                resolved.filter(|ty| is_value && is_open(self, substituted) && !is_open(self, *ty));
             if self.checker_types_as_unknown(call.span.start, call.span.end) {
                 resolved.unwrap_or(substituted)
             } else {
-                substituted
+                known.unwrap_or(substituted)
             }
         });
         self.claim_the_body_keeps(callee, return_ty, args, call.span, body)
@@ -487,6 +519,34 @@ impl ModuleBuilder<'_> {
         None
     }
 
+    /// Note the arguments of `call` that `callee` holds as callbacks with an
+    /// untyped parameter (`(value: any) => unknown`, `(...args: any[]) => any`).
+    ///
+    /// What such a callback is passed, and so what it answers, is only a claim:
+    /// `flow(getProp, uniq)` calls `uniq` with whatever `getProp` answered. A
+    /// generic function given for one stays at its own signature
+    /// ([`Self::function_at`]), so the call's result is not read as the claim.
+    fn note_open_callbacks(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        callee: &FunctionType,
+    ) {
+        let types = &self.ctx.krate.types;
+        for (index, argument) in call.arguments.iter().enumerate() {
+            let taken = callee
+                .parameters()
+                .argument(index, types)
+                .map(|param| smelt_hir::type_normalize::peel_optional(types, param).0);
+            if let Some(Type::Function(callback)) = taken.and_then(|param| types.get(param))
+                && callback.parameters().takes_untyped(types)
+                && let Some(value) = argument.as_expression()
+            {
+                self.open_callback_arguments
+                    .insert(value.get_inner_expression().span().start);
+            }
+        }
+    }
+
     /// Lower a call's arguments against the item's parameters by position.
     fn positional_item_arguments<'a>(
         &mut self,
@@ -516,8 +576,8 @@ impl ModuleBuilder<'_> {
         // their hint substituted from the bindings the value arguments
         // imply.
         //
-        // Only syntactic function literals are deferred. Constructing a
-        // closure cannot observe or mutate state, so moving it after its
+        // Only syntactic function literals, and lists of nothing else, are
+        // deferred. Constructing one cannot observe or mutate state, so moving it after its
         // siblings preserves JavaScript's left-to-right argument
         // evaluation order; any other argument keeps its source position.
         let defer_literal_callbacks = params
@@ -618,12 +678,7 @@ impl ModuleBuilder<'_> {
                 lowered[index] = Some(self.lower_call_arg(*arg, None, body)?);
                 continue;
             };
-            if defer_literal_callbacks
-                && matches!(
-                    source,
-                    Argument::ArrowFunctionExpression(_) | Argument::FunctionExpression(_)
-                )
-            {
+            if defer_literal_callbacks && source.as_expression().is_some_and(only_makes_functions) {
                 deferred.push(index);
                 continue;
             }
@@ -859,7 +914,7 @@ impl ModuleBuilder<'_> {
                 .collect::<Vec<_>>();
             let span = self.span(call.span.start, call.span.end);
             let args =
-                self.pack_value_call_arguments(&function, args, &spread_positions, span, body);
+                self.pack_value_call_arguments(&function, args, &spread_positions, span, body)?;
             return Ok(body.push_expr(Expr {
                 kind: ExprKind::ClosureCall { callee, args },
                 ty: function.return_ty,
@@ -875,5 +930,21 @@ impl ModuleBuilder<'_> {
             body,
         )?;
         self.erased_value_call(callee, callee_ident.span, call, body)
+    }
+}
+
+/// Whether evaluating `expression` makes functions and nothing else: a function
+/// literal, or a list literal of some (`[(n) => n > 1, (n) => n < 9]`).
+fn only_makes_functions(expression: &Expression<'_>) -> bool {
+    match expression {
+        Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_) => true,
+        Expression::ArrayExpression(array) => {
+            !array.elements.is_empty()
+                && array
+                    .elements
+                    .iter()
+                    .all(|element| element.as_expression().is_some_and(only_makes_functions))
+        }
+        _ => false,
     }
 }

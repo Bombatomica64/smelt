@@ -611,7 +611,7 @@ impl FunctionEmitter<'_> {
                 _ => bound_text.into_string(),
             },
             Some(Type::Unknown | Type::Union(_) | Type::TypeParam { .. }) => {
-                let scrutinee = self.erase_concrete_union_expr(&bound_text, bound_ty)?;
+                let scrutinee = self.erased_to_inspect(&bound_text, bound_ty)?;
                 self.carrier_format(self.carrier()?, format_args!(
                     "match {scrutinee} {{ SmeltUnknown::Number(smelt_value) => smelt_value, _ => {default_text} }}", scrutinee = scrutinee.delimited(), default_text = default_text.delimited()
                 ))

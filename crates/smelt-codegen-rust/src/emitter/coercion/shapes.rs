@@ -676,6 +676,7 @@ impl FunctionEmitter<'_> {
             abi: target_function,
             params: target_function.params.clone(),
             result: target_function.return_ty,
+            answered_union: None,
             lasts_one_call: false,
             takes_vector: false,
         };

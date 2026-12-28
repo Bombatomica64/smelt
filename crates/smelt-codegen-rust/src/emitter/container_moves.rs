@@ -138,7 +138,9 @@ impl FunctionEmitter<'_> {
             }
 
             // In the order a function of the program gives. Without one,
-            // JavaScript compares the texts of the items.
+            // JavaScript compares the texts of the items, and it asks each
+            // whether it is `undefined`.
+            Rvalue::ListSort { .. } if self.sort_asks_its_items(value) => None,
             Rvalue::ListSort {
                 list,
                 comparator: Some(by),

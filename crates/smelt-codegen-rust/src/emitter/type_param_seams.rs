@@ -21,8 +21,8 @@
 //!
 //! A record is erased as a live view of itself, so erasing it copies nothing.
 //!
-//! Two losses of an absent value sit at the same places: `null` stored where
-//! the one absent value is `undefined`, and an optional `T` asserted present.
+//! One loss of an absent value sits at the same places: `null` stored where the
+//! one absent value is `undefined`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -62,7 +62,7 @@ pub(super) fn seams(
         erased: names.filter(|name| !lifted.contains(name)).collect(),
     };
     let owner = BodyOwner::Function(function.id);
-    BodySeams::of(&emitter, &types, owner, HashSet::new()).walk(&mut found)?;
+    BodySeams::of(&emitter, &types, owner).walk(&mut found)?;
     let mut seen = HashSet::new();
     let mut pending: Vec<_> = closures_made(&function.blocks).collect();
     while let Some(id) = pending.pop() {
@@ -75,12 +75,7 @@ pub(super) fn seams(
         pending.extend(closures_made(&closure.blocks));
         let body = FunctionEmitter::closure_function(mir, closure, None)?;
         let child = emitter.child_for_closure(&body, &closure.captures)?;
-        let captured = closure
-            .captures
-            .iter()
-            .filter_map(|capture| capture.target_local)
-            .collect();
-        BodySeams::of(&child, &types, BodyOwner::Closure(id), captured).walk(&mut found)?;
+        BodySeams::of(&child, &types, BodyOwner::Closure(id)).walk(&mut found)?;
     }
     context.minted.rollback_to(&mark);
     Ok(found)
@@ -616,20 +611,13 @@ struct BodySeams<'a, 'mir> {
     types: &'a SeamTypes<'a>,
     /// Which body it is.
     owner: BodyOwner,
-    /// Its captured locals; none for a function's own body.
-    captured: HashSet<LocalId>,
     /// How its locals are used.
     facts: BodyFacts,
 }
 
 impl<'a, 'mir> BodySeams<'a, 'mir> {
     /// The body `emitter` renders.
-    fn of(
-        emitter: &'a FunctionEmitter<'mir>,
-        types: &'a SeamTypes<'a>,
-        owner: BodyOwner,
-        captured: HashSet<LocalId>,
-    ) -> Self {
+    fn of(emitter: &'a FunctionEmitter<'mir>, types: &'a SeamTypes<'a>, owner: BodyOwner) -> Self {
         let read_only = emitter.context.read_only_arguments(emitter.mir);
         let is_read_only = |terminator: &Terminator, index| {
             matches!(terminator, Terminator::Call { callee: Callee::Static(callee, _), args, .. }
@@ -644,7 +632,6 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
             emitter,
             types,
             owner,
-            captured,
             facts,
         }
     }
@@ -901,34 +888,6 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
             && self.types.loses_null(dest_ty)
         {
             at.mentioned(UseReason::OtherAbsence, dest_ty, None);
-        }
-        // A captured variable the closure fills itself keeps what an earlier
-        // call stored, which no path of this one shows: the assertion is what
-        // the source knows, as for a value of any concrete type.
-        let kept_between_calls = |local: LocalId| {
-            self.captured.contains(&local) && self.facts.fresh.contains_key(&local)
-        };
-        // Where Python takes an optional as a `T`, its checker proved a value.
-        let asserted = |local: LocalId| {
-            !one_absence
-                && !kept_between_calls(local)
-                && self
-                    .emitter
-                    .context
-                    .asserts_optional(self.emitter.mir, self.owner, local)
-        };
-        if let Some(Source {
-            ty: source, local, ..
-        }) = self.source(operand)
-            && matches!(self.types.mir.types.get(source), Some(Type::Optional(inner, _)) if *inner == dest_ty)
-            && matches!(
-                self.types.mir.types.get(dest_ty),
-                Some(Type::TypeParam { .. })
-            )
-            && self.types.mentions_own(dest_ty)
-            && local.is_none_or(asserted)
-        {
-            at.mentioned(UseReason::AssertedPresent, dest_ty, local);
         }
     }
 
@@ -1233,6 +1192,7 @@ impl<'a, 'mir> BodySeams<'a, 'mir> {
             | StaticArgumentKind::BorrowedCallback { .. }
             | StaticArgumentKind::MemberCallback { .. }
             | StaticArgumentKind::OwnedGenericCallback { .. }
+            | StaticArgumentKind::HeldCallbacks { .. }
             | StaticArgumentKind::MonomorphizingPassthrough { .. }
             | StaticArgumentKind::ClassCallback { .. }
             | StaticArgumentKind::AsIs => false,

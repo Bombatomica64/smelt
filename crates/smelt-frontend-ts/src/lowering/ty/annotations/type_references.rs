@@ -406,6 +406,12 @@ impl ModuleBuilder<'_> {
                 let lowered_item = self.ts_type_to_hir(item)?;
                 Ok(self.ctx.krate.types.intern(Type::Future(lowered_item)))
             }
+            ("Awaited", [item])
+                if !self.source_declares_type("Awaited")
+                    && let Some(awaited) = self.awaited_type(item) =>
+            {
+                Ok(awaited)
+            }
             // The lib's synchronous iterator interfaces are the object a
             // `for...of` drives: `next()` answering `IteratorResult<T, R>`,
             // and `return()` on early exit. Smelt's typed iterator is the
@@ -639,6 +645,12 @@ impl ModuleBuilder<'_> {
                         && !alias_is_union
                         && self.function_member_type(substituted_alias_ty).is_none()
                     {
+                        // No struct has the alias's name. `type WithId<T> = T &
+                        // { id: string }` has properties only at a `T`, and
+                        // the checker says which ones `WithId<User>` has.
+                        if let Some(record) = self.alias_reference_record(reference.span) {
+                            return Ok(record);
+                        }
                         let instantiated_args = alias
                             .type_params
                             .iter()

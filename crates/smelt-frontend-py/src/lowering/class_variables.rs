@@ -98,6 +98,8 @@ pub struct ProgramClasses {
     waiting_errors: std::cell::RefCell<Vec<SmeltError>>,
     /// The names of the copies of functions the program has.
     copies: std::cell::RefCell<HashSet<String>>,
+    /// The copy lowered for each instance (`smelt_hir::instances`).
+    made_copies: std::cell::RefCell<HashMap<InstanceId, MadeCopy>>,
     /// How a call of a value of each type that a protocol describes binds its
     /// arguments.
     described_callables: std::cell::RefCell<HashMap<TypeId, Vec<LocalCallback>>>,

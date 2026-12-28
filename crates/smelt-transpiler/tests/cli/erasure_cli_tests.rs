@@ -166,8 +166,12 @@ fn backend_records_erased_generics() -> TestResult {
     // New requirement: a parameter only the return names is pinned from each
     // call's destination (`make::<f64>()`), so `make` records nothing; one
     // the signature does not name at all (`hold`) still has no inference
-    // source, and a call whose destination leaves the return-only parameter
-    // open (`const opened = open()`) erases it with that reason.
+    // source.
+    //
+    // Old requirement: a call whose destination leaves the return-only
+    // parameter open (`const opened = open()`) erased `open` for every caller.
+    // New requirement: `open` stays generic and that call alone names
+    // `unknown`, the type TypeScript infers there, recorded where it is.
     //
     // Old fixture: `sizeOf<T extends { size: number }>`. An object type written
     // in place is a struct now, so its bound lifts to a trait like a named
@@ -189,7 +193,6 @@ fn backend_records_erased_generics() -> TestResult {
         "T of callee first_of: unbound at this caller",
         "T of size_of: bounded parameter without a liftable bound trait",
         "R of hold: no inference source in the emitted signature",
-        "R of open: a call site's destination leaves a return-only type parameter open",
     ] {
         ensure(
             records.iter().any(|record| {
@@ -206,9 +209,16 @@ fn backend_records_erased_generics() -> TestResult {
             record
                 .get("detail")
                 .and_then(serde_json::Value::as_str)
-                .is_some_and(|detail| detail.contains(" of make:"))
+                .is_some_and(|detail| detail.contains(" of make:") || detail.contains(" of open:"))
         }),
-        format!("`make`'s return-only `R` is erased: {sidecar}"),
+        format!("a return-only `R` is erased: {sidecar}"),
+    )?;
+    ensure(
+        records.iter().any(|record| {
+            record.get("reason").and_then(serde_json::Value::as_str) == Some("source-unknown")
+                && record.get("line").and_then(serde_json::Value::as_u64) == Some(21)
+        }),
+        format!("no record of the `unknown` that `open()` is called at: {sidecar}"),
     )?;
     Ok(())
 }

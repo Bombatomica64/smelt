@@ -112,12 +112,12 @@ calls get a concrete Rust type, a real Rust generic, or an erased type
 | examples, 190 programs ([`typedness-baseline.json`](blocker-logs/typedness-baseline.json)) | values | 9367 | 196 | 57 | 0.6% |
 |  | reads | 1016 | 50 | 20 | 1.8% |
 |  | calls | 2621 | 17 | 2 | 0.1% |
-| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14574 | 591 | 6048 | 28.5% |
-|  | reads | 396 | 70 | 915 | 66.3% |
-|  | calls | 2328 | 93 | 1022 | 29.7% |
-| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 15060 | 613 | 6192 | 28.3% |
-|  | reads | 339 | 52 | 756 | 65.9% |
-|  | calls | 2888 | 75 | 1655 | 35.8% |
+| es-toolkit, 744 programs ([`typedness-baseline-es-toolkit.json`](blocker-logs/typedness-baseline-es-toolkit.json)) | values | 14674 | 624 | 5992 | 28.1% |
+|  | reads | 402 | 70 | 912 | 65.9% |
+|  | calls | 2346 | 99 | 1005 | 29.1% |
+| remeda, 390 programs ([`typedness-baseline-remeda.json`](blocker-logs/typedness-baseline-remeda.json)) | values | 15494 | 682 | 5820 | 26.5% |
+|  | reads | 393 | 52 | 741 | 62.5% |
+|  | calls | 3045 | 77 | 1506 | 32.5% |
 | hono, 76 programs ([`typedness-baseline-hono.json`](blocker-logs/typedness-baseline-hono.json)) | values | 14140 | 351 | 3632 | 20.0% |
 |  | reads | 2212 | 115 | 646 | 21.7% |
 |  | calls | 2107 | 21 | 1452 | 40.6% |

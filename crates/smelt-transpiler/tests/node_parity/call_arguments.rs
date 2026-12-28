@@ -24,6 +24,14 @@ fn surplus_arguments_evaluated() -> TestResult {
     verified_program("surplus_arguments_evaluated", &[]).map(drop)
 }
 
+/// A spread beside other arguments gives a rest parameter its elements, never
+/// itself: to a method, a static method, a constructor, a function value and
+/// a function, for a list, a `Set`, a `Map` and a string.
+#[test]
+fn spread_beside_arguments() -> TestResult {
+    verified_program("spread_beside_arguments", &[]).map(drop)
+}
+
 /// Behaviour, against Node: a call that answers `undefined` or `null` runs, and
 /// is waited for, where an optional is wanted: through an interface, as an
 /// argument, returned from an `async` function.
