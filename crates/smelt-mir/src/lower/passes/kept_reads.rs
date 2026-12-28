@@ -1078,7 +1078,7 @@ impl MovedReads<'_> {
                 let ty = self
                     .locals
                     .get(dest.index())
-                    .map_or(self.erased, |own| own.ty);
+                    .map_or(self.erased, |decl| decl.ty);
                 self.answer_kept(branches, (dest, ty), read, edge)
             }
             Taken::At(target) => {
@@ -1254,9 +1254,10 @@ impl MovedReads<'_> {
 
     /// Where the check at the end of `block` throws to.
     fn edge_of(&self, block: usize) -> Option<ExceptionHandler> {
-        match self.blocks.get(block)?.terminator.as_ref()? {
-            Terminator::Call { unwind, .. } => *unwind,
-            _ => None,
+        if let Terminator::Call { unwind, .. } = self.blocks.get(block)?.terminator.as_ref()? {
+            *unwind
+        } else {
+            None
         }
     }
 
