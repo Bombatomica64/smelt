@@ -6574,6 +6574,12 @@ fn own_property_names() -> TestResult {
     verified_program("own_property_names", &[]).map(drop)
 }
 
+/// JSON asks an object for a `toJSON` that a prototype was given, and no other value.
+#[test]
+fn to_json_on_a_prototype() -> TestResult {
+    verified_program("to_json_on_a_prototype", &[]).map(drop)
+}
+
 /// The functions of `Object`, `Reflect`, `Promise` and the prototypes read as values.
 #[test]
 fn builtin_functions_as_values() -> TestResult {

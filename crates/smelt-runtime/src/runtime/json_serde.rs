@@ -175,8 +175,10 @@ impl SmeltJsonReplacer {
 fn smelt_json_property(replacer: &SmeltJsonReplacer, holder: &SmeltUnknown, key: SmeltJsonKey<'_>, value: SmeltUnknown) -> SmeltUnknown {
     let mut value = value;
 // @smelt:if prototype_to_json
-    let added = smelt_added_member(&value, "toJSON").or_else(|| if smelt_has_own_property(&value, "toJSON") { None } else { smelt_prototype_own_member("Object", "toJSON") });
-    if let Some(SmeltUnknown::Function(to_json)) = added {
+    //~ JSON asks objects and bigints for a `toJSON`, and no other primitive.
+    let asked = !matches!(&value, SmeltUnknown::Null | SmeltUnknown::Undefined | SmeltUnknown::Bool(_) | SmeltUnknown::Number(_) | SmeltUnknown::String(_) | SmeltUnknown::Symbol(_));
+    let added = || smelt_added_member(&value, "toJSON").or_else(|| if smelt_has_own_property(&value, "toJSON") { None } else { smelt_prototype_own_member("Object", "toJSON") });
+    if let Some(SmeltUnknown::Function(to_json)) = asked.then(added).flatten() {
         let _smelt_this_guard = smelt_push_this(value);
         value = to_json(Vec::from([SmeltUnknown::String(key.text().into())])).unwrap_or_else(|error| smelt_panic_throw(error));
     } else
