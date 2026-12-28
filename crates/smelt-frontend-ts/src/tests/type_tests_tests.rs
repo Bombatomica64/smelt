@@ -199,6 +199,14 @@ fn an_item_and_an_answer_are_not_decided() -> Result<(), String> {
         ),
         ("const kept = made(); if (there(kept)) { return 1; }", None),
         (
+            "make = made; const kept = make(); if (there(kept)) { return 1; }",
+            None,
+        ),
+        (
+            "const load = () => { given = made(); }; load(); if (there(given)) { return 1; }",
+            None,
+        ),
+        (
             "const kept = given; if (there(kept)) { return 1; }",
             Some(true),
         ),
@@ -233,8 +241,9 @@ fn a_captured_parameter_answers_as_a_parameter() -> Result<(), String> {
             "make"
         };
         let source = format!(
-            "export function use(items: number[][], {param}: () => number[]): () => number {{\n\
-             {before}\nreturn () => {{ const kept = make(); if (kept) {{ return 1; }} return 2; }}; }}\n"
+            "const there = (value: any): boolean => !!value;\n\
+             export function use(items: number[][], {param}: () => number[]): () => number {{\n\
+             {before}\nreturn () => {{ const kept = make(); if (there(kept)) {{ return 1; }} return 2; }}; }}\n"
         );
         let mut ctx = HirCtx::new();
         lower_checked_ok(&source, &mut ctx)?;

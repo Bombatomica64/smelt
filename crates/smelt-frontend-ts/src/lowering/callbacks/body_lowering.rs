@@ -52,7 +52,10 @@ impl ModuleBuilder<'_> {
             .type_annotation
             .as_ref()
             .map(|annotation| {
-                let annotated = self.ts_type_to_hir(&annotation.type_annotation)?;
+                let written = self.ts_type_to_hir(&annotation.type_annotation)?;
+                let annotated = contextual_function
+                    .and_then(|function| function.params.get(index))
+                    .map_or(written, |slot| self.tuple_stored_as_context(written, *slot));
                 Ok::<_, SmeltError>(self.presence_widened_param_type(param, annotated))
             })
             .transpose()?

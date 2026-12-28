@@ -194,6 +194,7 @@ pub(crate) mod inherited_render;
 mod instance_absence;
 mod instance_of;
 mod instance_view;
+mod js_order;
 mod json_decode;
 mod list;
 mod list_link;

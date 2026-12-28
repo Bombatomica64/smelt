@@ -6,6 +6,7 @@
 //! their own submodules.
 
 mod instanceof_guards;
+pub(in crate::lowering) mod joins;
 mod member_guards;
 mod typeof_guards;
 

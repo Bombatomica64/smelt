@@ -1994,8 +1994,8 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether [`Self::call_turbofish`] names one of them with the erased
-    /// carrier: `maybe()` says nothing of the `T` of `maybe<T>(cb?: (value: T)
-    /// => boolean)`.
+    /// carrier: `maybe()` gives the `T` of `maybe<T>(cb?: (value: T) => boolean)`
+    /// no type but `unknown`.
     pub(super) fn names_the_carrier(
         &self,
         call: StaticCall<'_>,
@@ -2004,14 +2004,17 @@ impl FunctionEmitter<'_> {
         let given = self.given_types(call, monomorphization)?;
         let liftable = self.context.lifted_type_params(call.function.id);
         let named = self.params_named_at(call.function, call.args.len())?;
-        Ok(call
-            .function
-            .type_params
-            .iter()
-            .zip(given)
-            .any(|(param, ty)| {
-                ty.is_none() && liftable.contains(&param.name) && named.contains(&param.name)
-            }))
+        for (param, ty) in call.function.type_params.iter().zip(given) {
+            if liftable.contains(&param.name)
+                && named.contains(&param.name)
+                && ty.map_or(Ok(true), |stated| {
+                    self.rendered_type(stated).map(|text| text.holds_carrier())
+                })?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The type arguments of a call that enters `function`, given `given` for

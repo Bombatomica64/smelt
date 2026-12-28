@@ -15,8 +15,9 @@
 //! `items.pop()`) put where its absence cannot be kept with no presence test
 //! proving it is there ([`smelt_mir::narrowing`]), an operation that sets the
 //! length of a list or deletes a slot, and a call of a function whose body is not
-//! known here. A write past the end of a list is none: it fills the slots before
-//! it with the element type's default (`docs/null-and-undefined.md`).
+//! known here. A write past the end of a list fills the slots before it with the
+//! element type's default (`docs/null-and-undefined.md`), so it makes one only
+//! for a question about the text ([`Question`]).
 //!
 //! Only a value that is of the parameter itself, or may be, is asked for
 //! ([`may_be_of_param`]): any other type is the same with the parameter erased,
@@ -55,6 +56,9 @@ pub(crate) struct MissingElements {
     /// The variables that may hold one, of each such function: it makes one, or
     /// calls a function that does.
     variables: HashMap<FuncId, HashSet<Variable>>,
+    /// The same with those that may hold a slot a write past the end of a list
+    /// filled ([`Question::Text`]).
+    with_filled: HashMap<FuncId, HashSet<Variable>>,
     /// The functions that ask something of a value of a type parameter they are
     /// given: one that only stores it, or hands it back, asks nothing.
     asking: HashSet<FuncId>,
@@ -76,9 +80,9 @@ impl MissingElements {
             .iter()
             .map(|function| (function.id, Search::of(mir, &asserted, function)))
             .collect();
-        let variables = reached_in(mir, &searched);
         Self {
-            variables,
+            variables: reached_in(mir, &searched, Question::Presence),
+            with_filled: reached_in(mir, &searched, Question::Text),
             asking: asking(mir),
             gappers: called_by(&searched, |search| search.leaves_gap),
             unfound: searched
@@ -95,6 +99,7 @@ impl MissingElements {
             everywhere: false,
             asking: Some(&self.asking),
             variables: self.variables.get(&function.id),
+            with_filled: self.with_filled.get(&function.id),
             gap: self.gappers.contains(&function.id),
         }
     }
@@ -104,6 +109,17 @@ impl MissingElements {
     pub(crate) fn unfound(&self) -> &[(FuncId, TypeId)] {
         &self.unfound
     }
+}
+
+/// What is asked of a value of a type parameter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Question {
+    /// Whether it is there, or what kind of value it is. A slot that a write past
+    /// the end of a list filled answers as the default it holds
+    /// (`docs/null-and-undefined.md`).
+    Presence,
+    /// Its text, which is `undefined` for such a slot too.
+    Text,
 }
 
 /// The missing values of a type parameter a function may hold.
@@ -116,6 +132,8 @@ pub(crate) struct HeldMissing<'held> {
     asking: Option<&'held HashSet<FuncId>>,
     /// The variables that may hold one; `None` when no operation makes one.
     variables: Option<&'held HashSet<Variable>>,
+    /// The same with those that may hold a filled slot.
+    with_filled: Option<&'held HashSet<Variable>>,
     /// Whether it may hold an empty slot of a list whose length was set, which
     /// is there to be read as `undefined`.
     pub(crate) gap: bool,
@@ -127,20 +145,24 @@ impl HeldMissing<'_> {
         self.asking.is_none_or(|asking| asking.contains(&callee))
     }
 
-    /// Whether what `operand` reads in the body `owner` may be a missing value.
-    /// An element read in place may, whatever its list holds.
-    pub(crate) fn reaches(self, owner: BodyOwner, operand: &Operand) -> bool {
+    /// Whether what `operand` reads in the body `owner` may be a missing value,
+    /// as far as `asked` is concerned. An element read in place may, whatever
+    /// its list holds.
+    pub(crate) fn reaches(self, owner: BodyOwner, operand: &Operand, asked: Question) -> bool {
         if self.everywhere {
             return operand.place().is_some();
         }
-        self.variables
-            .is_some_and(|variables| match operand.place() {
-                Some(Place::Index { .. }) => true,
-                Some(Place::Local(local) | Place::Field { base: local, .. }) => {
-                    variables.contains(&(owner, *local))
-                }
-                Some(Place::Global { .. }) | None => false,
-            })
+        let held = match asked {
+            Question::Presence => self.variables,
+            Question::Text => self.with_filled,
+        };
+        held.is_some_and(|variables| match operand.place() {
+            Some(Place::Index { .. }) => true,
+            Some(Place::Local(local) | Place::Field { base: local, .. }) => {
+                variables.contains(&(owner, *local))
+            }
+            Some(Place::Global { .. }) | None => false,
+        })
     }
 }
 
@@ -195,6 +217,7 @@ fn asks(mir: &Mir, function: &MirFunction, asking: &HashSet<FuncId>) -> bool {
         everywhere: true,
         asking: Some(asking),
         variables: None,
+        with_filled: None,
         gap: false,
     };
     // A slot filled from another type reads no value the function was given.
@@ -215,8 +238,13 @@ enum Part {
 }
 
 /// The variables of each function that may hold a missing value, to a fixpoint
-/// over the calls between functions. A function without any is not named.
-fn reached_in(mir: &Mir, searched: &[(FuncId, Search<'_>)]) -> HashMap<FuncId, HashSet<Variable>> {
+/// over the calls between functions, as far as `asked` is concerned. A function
+/// without any is not named.
+fn reached_in(
+    mir: &Mir,
+    searched: &[(FuncId, Search<'_>)],
+    asked: Question,
+) -> HashMap<FuncId, HashSet<Variable>> {
     let by_id: HashMap<FuncId, &Search<'_>> =
         searched.iter().map(|(id, search)| (*id, search)).collect();
     let mut found: HashMap<FuncId, HashSet<Variable>> = HashMap::new();
@@ -224,7 +252,7 @@ fn reached_in(mir: &Mir, searched: &[(FuncId, Search<'_>)]) -> HashMap<FuncId, H
     while grows {
         grows = false;
         for (id, search) in searched {
-            let reached = search.reached(|callee, part| {
+            let reached = search.reached(asked, |callee, part| {
                 let holds = |variable: &Variable| {
                     found
                         .get(&callee)
@@ -286,6 +314,8 @@ struct Search<'mir> {
     seen: HashSet<u32>,
     /// The variables an operation leaves a missing value in.
     left_in: Vec<Variable>,
+    /// The lists a write may have filled slots of.
+    filled: Vec<Variable>,
     /// The variables a call of each function leaves a missing value in, when
     /// that function leaves one in the part of it named.
     left_by: Vec<(FuncId, Part, Variable)>,
@@ -309,6 +339,7 @@ impl<'mir> Search<'mir> {
             unfound: HashSet::new(),
             seen: HashSet::new(),
             left_in: Vec::new(),
+            filled: Vec::new(),
             left_by: Vec::new(),
             returned: Vec::new(),
             returns_missing: false,
@@ -330,15 +361,19 @@ impl<'mir> Search<'mir> {
     }
 
     /// The variables that may hold a missing value, when the callees leave one in
-    /// the parts `leaves` says.
-    fn reached(&self, leaves: impl Fn(FuncId, Part) -> bool) -> HashSet<Variable> {
+    /// the parts `leaves` says, as far as `asked` is concerned.
+    fn reached(&self, asked: Question, leaves: impl Fn(FuncId, Part) -> bool) -> HashSet<Variable> {
+        let filled: &[Variable] = match asked {
+            Question::Presence => &[],
+            Question::Text => &self.filled,
+        };
         let given = self
             .left_by
             .iter()
             .filter(|(callee, part, _)| leaves(*callee, *part))
             .map(|(_, _, variable)| *variable);
         self.flow
-            .reached_from(self.left_in.iter().copied().chain(given))
+            .reached_from(self.left_in.iter().chain(filled).copied().chain(given))
     }
 
     /// Record that a missing value is left in `local` of `body` when `made`.
@@ -565,6 +600,12 @@ impl<'mir> Search<'mir> {
                 if !matches!(place, Place::Local(_)) {
                     self.may_leave_unfound(body, *base);
                 }
+                let fills = matches!(place, Place::Index { .. })
+                    && body.local_decl(*base).is_some_and(|decl| {
+                        matches!(self.mir.types.get(decl.ty), Some(Type::List(held))
+                            if may_be_of_param(self.mir, *held))
+                    });
+                self.filled.extend(fills.then_some((body.owner, *base)));
                 self.rvalue(body, value, *base, own);
                 if let Rvalue::Use(operand) = value {
                     let slot = if let Place::Local(local) = place {

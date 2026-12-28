@@ -40,7 +40,7 @@ use crate::generic_bindings::type_param_occurs;
 use crate::generic_inspection::{self, InspectedBody, operand_is_bare_type_param};
 use crate::generic_lifting::{self, is_absent_constant};
 use crate::item_use::{Answer, ItemUse};
-use crate::missing_elements::HeldMissing;
+use crate::missing_elements::{HeldMissing, Question};
 
 /// Why a use of a type parameter needs more than an opaque value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -692,13 +692,22 @@ impl BodyWalk<'_> {
         {
             // Asked of an empty slot, it is about the `undefined` that a slot
             // of a typed list cannot hold.
-            let asks_slot = (self.inspected.missing)().gap && self.inspected.reads_missing(value);
+            let asks_slot = (self.inspected.missing)().gap
+                && self.inspected.reads_missing(value, Question::Presence);
             return asks_slot.then(|| {
                 (
                     UseReason::Inspected,
                     Self::first_read(value, |arg| self.mentions(arg)),
                 )
             });
+        }
+        if let Rvalue::ListSort { list, .. } = value
+            && self.language == smelt_hir::Language::TypeScript
+            && self.mentions(list)
+            && self.inspected.may_hold_missing(list, Question::Text)
+        {
+            // A sort puts each `undefined` last, which a missing `T` is not.
+            return Some((UseReason::Inspected, base_local(list)));
         }
         self.operates_on(slot, &used, value)
             .or_else(|| self.leaks(slot, &used, value))
@@ -791,7 +800,8 @@ impl BodyWalk<'_> {
         let lost = into_erased
             .then(|| {
                 Self::first_read(value, |operand| {
-                    self.is_bare(operand) && self.inspected.may_be_missing(operand)
+                    self.is_bare(operand)
+                        && self.inspected.may_be_missing(operand, Question::Presence)
                 })
             })
             .flatten();
@@ -832,7 +842,7 @@ impl BodyWalk<'_> {
             scrutinee: probe, ..
         } = terminator
             && self.is_bare(probe)
-            && self.inspected.may_be_missing(probe)
+            && self.inspected.may_be_missing(probe, Question::Presence)
         {
             return Some((UseReason::Branched, base_local(probe)));
         }
@@ -902,7 +912,7 @@ impl BodyWalk<'_> {
 
     /// Whether `operand` is, or holds, a `T` that may be missing.
     fn may_be_or_hold_missing(&self, operand: &Operand) -> bool {
-        self.mentions(operand) && self.inspected.may_hold_missing(operand)
+        self.mentions(operand) && self.inspected.may_hold_missing(operand, Question::Presence)
     }
 
     /// Whether the slot `slot`, of a type that mentions the parameter, holds the

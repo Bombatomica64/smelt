@@ -138,8 +138,7 @@ impl FunctionEmitter<'_> {
                 // Same boundary as the erased index read in `place.rs`: a
                 // concrete generated union reaches the runtime-narrowing match
                 // through `IntoSmeltUnknown`, never as itself.
-                let tuple_text =
-                    self.erase_concrete_union_expr(&self.operand_expr(tuple)?, tuple_ty)?;
+                let tuple_text = self.erased_to_inspect(&self.operand_expr(tuple)?, tuple_ty)?;
                 let unknown_value = self.unknown_index_expr(&tuple_text, &index_operand)?;
                 let unknown_ty = self.type_id(Type::Unknown)?;
                 return self.rendered_at_type(
