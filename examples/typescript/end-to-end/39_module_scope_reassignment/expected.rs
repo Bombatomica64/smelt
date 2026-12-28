@@ -825,7 +825,7 @@ fn main() {
 });
     _smelt_tmp_1
     });
-    let _smelt_tmp_9 = ((_smelt_tmp_8)()).clone();
+    let _smelt_tmp_9 = (_smelt_tmp_8)();
     let via_iife: Option<::std::rc::Rc<dyn Fn(JsString) -> f64>> = Some(_smelt_tmp_9);
     let mut via_or_assign: Option<::std::rc::Rc<dyn Fn(JsString) -> f64>> = None::<::std::rc::Rc<dyn Fn(JsString) -> f64>>;
     let _smelt_tmp_10: bool = !(via_or_assign.is_none());
@@ -843,7 +843,7 @@ fn main() {
 });
     _smelt_tmp_1
     });
-    _smelt_tmp_13 = ((_smelt_tmp_12)()).clone();
+    _smelt_tmp_13 = (_smelt_tmp_12)();
     __smelt_logical_value_4 = _smelt_tmp_13;
     via_or_assign = Some(__smelt_logical_value_4);
     }
@@ -862,7 +862,7 @@ fn main() {
 });
     _smelt_tmp_1
     });
-    _smelt_tmp_16 = ((_smelt_tmp_15)()).clone();
+    _smelt_tmp_16 = (_smelt_tmp_15)();
     __smelt_logical_value_6 = _smelt_tmp_16;
     via_nullish_assign = Some(__smelt_logical_value_6);
     }
@@ -878,9 +878,9 @@ fn main() {
 });
     _smelt_tmp_1
     });
-    _smelt_tmp_18 = ((_smelt_tmp_17)()).clone();
+    _smelt_tmp_18 = (_smelt_tmp_17)();
     direct = _smelt_tmp_18;
-    _smelt_tmp_19 = annotated.clone().expect("optional value was absent after narrowing");
+    _smelt_tmp_19 = annotated.expect("optional value was absent after narrowing");
     _smelt_tmp_20 = smelt_is_number_hole(_smelt_tmp_19);
     let _smelt_tmp_21: f64 = if _smelt_tmp_20 { -1.0 } else { annotated.expect("optional value was absent after narrowing") };
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_21))); };
@@ -932,7 +932,7 @@ pub(crate) fn inside_a_function() -> JsString {
     let local: Option<f64> = Some(7.0);
     let mut seeded: f64 = 2.0;
     seeded = 8.0;
-    let _smelt_tmp_2: f64 = local.clone().expect("optional value was absent after narrowing");
+    let _smelt_tmp_2: f64 = local.expect("optional value was absent after narrowing");
     let _smelt_tmp_3: bool = smelt_is_number_hole(_smelt_tmp_2);
     let _smelt_tmp_4: f64 = if _smelt_tmp_3 { -1.0 } else { local.expect("optional value was absent after narrowing") };
     _smelt_tmp_7 = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_4));

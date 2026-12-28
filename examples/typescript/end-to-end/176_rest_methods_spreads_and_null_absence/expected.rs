@@ -7180,17 +7180,17 @@ fn main() {
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_21), SmeltFormatArg::Text(&_smelt_tmp_23), SmeltFormatArg::Text(&_smelt_tmp_25)]); };
     one = (JsString::from("a"),);
     named = vec![JsString::from("b")];
-    label = bag.__smelt_get_label().clone();
+    label = bag.__smelt_get_label();
     _smelt_tmp_30 = label.clone().__smelt_call.clone();
     __smelt_spread = one.clone();
     _smelt_tmp_31 = (_smelt_tmp_30)(__smelt_spread.0.clone(), None);
-    _smelt_tmp_32 = bag.__smelt_get_label().clone();
+    _smelt_tmp_32 = bag.__smelt_get_label();
     _smelt_tmp_33 = _smelt_tmp_32.__smelt_call.clone();
     __smelt_spread_1 = one;
     _smelt_tmp_34 = (_smelt_tmp_33)(__smelt_spread_1.0.clone(), None);
     _smelt_tmp_35 = label.__smelt_call.clone();
     _smelt_tmp_36 = (_smelt_tmp_35)(named[0].clone(), named.get(1).cloned());
-    _smelt_tmp_37 = bag.__smelt_get_label().clone();
+    _smelt_tmp_37 = bag.__smelt_get_label();
     _smelt_tmp_38 = _smelt_tmp_37.__smelt_call.clone();
     _smelt_tmp_39 = (_smelt_tmp_38)(named[0].clone(), named.get(1).cloned());
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_31), SmeltFormatArg::Text(&_smelt_tmp_34), SmeltFormatArg::Text(&_smelt_tmp_36), SmeltFormatArg::Text(&_smelt_tmp_39)]); };
@@ -7230,7 +7230,7 @@ impl Bag {
     let mut _smelt_tmp_3: SmeltList<f64> = self.0.borrow().items.clone();
     let _smelt_tmp_4: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![first]; smelt_list_items });
     let _smelt_tmp_5: SmeltList<f64> = Into::<SmeltList<_>>::into({ let smelt_rest = more.into_owned_vec(); let mut smelt_concat = _smelt_tmp_4.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat });
-    let _smelt_tmp_6: f64 = { let smelt_extend_list = _smelt_tmp_5; let smelt_extend_from: Vec<_> = smelt_extend_list.borrow().iter().cloned().collect(); _smelt_tmp_3.borrow_mut().extend(smelt_extend_from); _smelt_tmp_3.len() as f64 };
+    let _smelt_tmp_6: f64 = { let smelt_extend_list = &_smelt_tmp_5; let smelt_extend_from: Vec<_> = smelt_extend_list.borrow().iter().cloned().collect(); _smelt_tmp_3.borrow_mut().extend(smelt_extend_from); _smelt_tmp_3.len() as f64 };
     let _smelt_tmp_7: f64 = self.0.borrow().items.len() as f64;
     return _smelt_tmp_7;
     }

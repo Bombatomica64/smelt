@@ -8115,24 +8115,24 @@ smelt_local.block_on(&smelt_runtime, async move {
     let mut _smelt_tmp_125: ();
     let mut _smelt_tmp_127: ();
     let form: SmeltFormData = SmeltFormData::new();
-    let _smelt_tmp_19: () = form.clone().append(&JsString::from("a"), SmeltFormDataValue::Text((JsString::from("1")).to_string()));
-    let _smelt_tmp_20: () = form.clone().append(&JsString::from("a"), SmeltFormDataValue::Text((JsString::from("2")).to_string()));
-    let _smelt_tmp_21: () = form.clone().append(&JsString::from("b"), SmeltFormDataValue::Text((JsString::from("x")).to_string()));
-    let _smelt_tmp_22: Option<SmeltUnion12> = form.clone().get(&JsString::from("a")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion12::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion12::M1(smelt_file) });
+    let _smelt_tmp_19: () = form.append(&JsString::from("a"), SmeltFormDataValue::Text((JsString::from("1")).to_string()));
+    let _smelt_tmp_20: () = form.append(&JsString::from("a"), SmeltFormDataValue::Text((JsString::from("2")).to_string()));
+    let _smelt_tmp_21: () = form.append(&JsString::from("b"), SmeltFormDataValue::Text((JsString::from("x")).to_string()));
+    let _smelt_tmp_22: Option<SmeltUnion12> = form.get(&JsString::from("a")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion12::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion12::M1(smelt_file) });
     let _ = { smelt_console_log(format_args!("{}", match &_smelt_tmp_22 { Some(smelt_value) => SmeltInspect::smelt_console_text(smelt_value), None => "null".to_owned() })); };
-    _smelt_tmp_24 = SmeltList::new(form.clone().get_all(&JsString::from("a")).into_iter().map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion12::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion12::M1(smelt_file) }).collect::<Vec<_>>());
+    _smelt_tmp_24 = SmeltList::new(form.get_all(&JsString::from("a")).into_iter().map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion12::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion12::M1(smelt_file) }).collect::<Vec<_>>());
     _smelt_tmp_25 = SmeltList::from({ let smelt_list_items: Vec<SmeltUnion12> = vec![]; smelt_list_items });
     _smelt_tmp_26 = Into::<Vec<_>>::into({ let smelt_rest = _smelt_tmp_25.into_owned_vec(); let mut smelt_concat = _smelt_tmp_24.into_owned_vec_reserving(smelt_rest.len()); smelt_concat.extend(smelt_rest); smelt_concat });
     _smelt_tmp_27 = _smelt_tmp_26.len() as f64;
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_27))); };
-    _smelt_tmp_29 = form.clone().has(&JsString::from("b"));
-    _smelt_tmp_30 = form.clone().has(&JsString::from("B"));
+    _smelt_tmp_29 = form.has(&JsString::from("b"));
+    _smelt_tmp_30 = form.has(&JsString::from("B"));
     let _ = { smelt_console_log(format_args!("{} {}", _smelt_tmp_29, _smelt_tmp_30)); };
-    _smelt_tmp_32 = form.clone().set(&JsString::from("a"), SmeltFormDataValue::Text((JsString::from("9")).to_string()));
-    _smelt_tmp_33 = SmeltList::new(form.clone().keys().into_iter().map(JsString::from).collect::<Vec<_>>());
+    _smelt_tmp_32 = form.set(&JsString::from("a"), SmeltFormDataValue::Text((JsString::from("9")).to_string()));
+    _smelt_tmp_33 = SmeltList::new(form.keys().into_iter().map(JsString::from).collect::<Vec<_>>());
     _smelt_tmp_34 = JsString::join(_smelt_tmp_33.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_34)); };
-    _smelt_tmp_36 = Into::<Vec<_>>::into(SmeltList::new(form.clone().entries_in_order().into_iter().map(|(smelt_name, smelt_entry)| (JsString::from(smelt_name), match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion12::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion12::M1(smelt_file) })).collect::<Vec<_>>()));
+    _smelt_tmp_36 = Into::<Vec<_>>::into(SmeltList::new(form.entries_in_order().into_iter().map(|(smelt_name, smelt_entry)| (JsString::from(smelt_name), match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion12::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion12::M1(smelt_file) })).collect::<Vec<_>>()));
     _smelt_tmp_37 = 0;
     loop {
     _smelt_tmp_38 = _smelt_tmp_36.len();
@@ -8144,8 +8144,8 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&name), match &value { SmeltUnion12::M0(smelt_value) => SmeltFormatArg::Text(smelt_value), smelt_value => SmeltFormatArg::Value(smelt_value) }]); };
     _smelt_tmp_37 = _smelt_tmp_37 + 1;
     }
-    _smelt_tmp_43 = form.clone().delete(&JsString::from("a"));
-    _smelt_tmp_44 = SmeltList::new(form.clone().keys().into_iter().map(JsString::from).collect::<Vec<_>>());
+    _smelt_tmp_43 = form.delete(&JsString::from("a"));
+    _smelt_tmp_44 = SmeltList::new(form.keys().into_iter().map(JsString::from).collect::<Vec<_>>());
     _smelt_tmp_45 = JsString::join(_smelt_tmp_44.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_45)); };
     _smelt_tmp_47 = form.get(&JsString::from("a")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion12::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion12::M1(smelt_file) });
@@ -8154,13 +8154,13 @@ smelt_local.block_on(&smelt_runtime, async move {
     with_files = SmeltFormData::new();
     _smelt_tmp_51 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("hello")]; smelt_list_items });
     _smelt_tmp_52 = SmeltBlob::from_string_parts(_smelt_tmp_51.into(), JsString::from("text/plain"), None::<String>, None);
-    _smelt_tmp_53 = with_files.clone().append(&JsString::from("plain"), smelt_form_data_file_value(_smelt_tmp_52, None::<String>));
+    _smelt_tmp_53 = with_files.append(&JsString::from("plain"), smelt_form_data_file_value(_smelt_tmp_52, None::<String>));
     _smelt_tmp_54 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("hello")]; smelt_list_items });
     _smelt_tmp_55 = SmeltBlob::from_string_parts(_smelt_tmp_54.into(), JsString::from("text/plain"), None::<String>, None);
-    _smelt_tmp_56 = with_files.clone().append(&JsString::from("named"), smelt_form_data_file_value(_smelt_tmp_55, Some(JsString::from("note.txt"))));
+    _smelt_tmp_56 = with_files.append(&JsString::from("named"), smelt_form_data_file_value(_smelt_tmp_55, Some(JsString::from("note.txt"))));
     _smelt_tmp_57 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("bye")]; smelt_list_items });
     _smelt_tmp_58 = SmeltBlob::from_string_parts(_smelt_tmp_57.into(), JsString::from("text/plain"), Some(JsString::from("given.txt")), None);
-    _smelt_tmp_59 = with_files.clone().append(&JsString::from("file"), smelt_form_data_file_value(_smelt_tmp_58, None::<String>));
+    _smelt_tmp_59 = with_files.append(&JsString::from("file"), smelt_form_data_file_value(_smelt_tmp_58, None::<String>));
     _smelt_tmp_60 = Into::<Vec<_>>::into(SmeltList::new(with_files.values().into_iter().map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion12::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion12::M1(smelt_file) }).collect::<Vec<_>>()));
     _smelt_tmp_61 = 0;
     loop {
@@ -8203,7 +8203,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&name_1), match &value_1 { SmeltUnion12::M0(smelt_value) => SmeltFormatArg::Text(smelt_value), smelt_value => SmeltFormatArg::Value(smelt_value) }]); };
     _smelt_tmp_82 = _smelt_tmp_82 + 1;
     }
-    _smelt_tmp_88 = urlencoded.clone().body_used();
+    _smelt_tmp_88 = urlencoded.body_used();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_88)); };
     boundary = JsString::from("----SmeltBoundary");
     _smelt_tmp_90 = JsString::from("--") + &boundary;
@@ -8272,7 +8272,7 @@ pub(crate) async fn read_or_report(response: SmeltResponse, label: JsString) -> 
         Ok(__smelt_value) => __smelt_value,
         Err(_) => break 'smelt_try_3,
     };
-    let _smelt_tmp_5: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { smelt_console_log(format_args!("{} {}", label.clone(), JsString::from("read"))); })); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_5: () = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| { smelt_console_log(format_args!("{} {}", label, JsString::from("read"))); })); smelt_panic_catch_leave(); smelt_caught } {
         Ok(__smelt_value) => __smelt_value,
         Err(_) => break 'smelt_try_3,
     };

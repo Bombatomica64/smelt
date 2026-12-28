@@ -5856,7 +5856,7 @@ fn main() {
     _smelt_tmp_33 = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_32]; smelt_list_items });
     source = SmeltHeaders::from_pairs(_smelt_tmp_33.to_vec().into_iter().filter_map(|smelt_pair| { let smelt_pair = smelt_pair.to_vec(); Some((smelt_pair.first()?.clone(), smelt_pair.get(1)?.clone())) }).collect::<Vec<_>>());
     copy = SmeltHeaders::from_pairs(source.clone().entries_sorted());
-    _smelt_tmp_36 = copy.clone().set(&JsString::from("x-shared"), &JsString::from("changed"));
+    _smelt_tmp_36 = copy.set(&JsString::from("x-shared"), &JsString::from("changed"));
     _smelt_tmp_37 = (source.get(&JsString::from("x-shared"))).map(JsString::from);
     _smelt_tmp_38 = _smelt_tmp_37.unwrap_or(JsString::from("null"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_38)); };

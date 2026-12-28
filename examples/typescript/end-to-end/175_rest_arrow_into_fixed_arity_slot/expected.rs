@@ -6584,7 +6584,7 @@ fn main() {
     let _smelt_tmp_9: JsString;
     let _smelt_tmp_4: Ctx = Ctx::new();
     ctx = _smelt_tmp_4;
-    respond = ctx.__smelt_get_respond().clone();
+    respond = ctx.__smelt_get_respond();
     _smelt_tmp_6 = respond.clone().__smelt_call.clone();
     _smelt_tmp_7 = (_smelt_tmp_6)(JsString::from("a"), SmeltUnion2::M1(301.0));
     _smelt_tmp_8 = respond.__smelt_call.clone();

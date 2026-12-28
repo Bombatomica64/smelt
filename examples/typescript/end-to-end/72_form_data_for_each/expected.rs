@@ -6480,11 +6480,11 @@ fn main() {
     let mut _smelt_tmp_78: usize;
     let mut _smelt_tmp_79: bool;
     let form: SmeltFormData = SmeltFormData::new();
-    let _smelt_tmp_26: () = form.clone().append(&JsString::from("a"), SmeltFormDataValue::Text((JsString::from("1")).to_string()));
-    let _smelt_tmp_27: () = form.clone().append(&JsString::from("b[]"), SmeltFormDataValue::Text((JsString::from("2")).to_string()));
-    let _smelt_tmp_28: () = form.clone().append(&JsString::from("b[]"), SmeltFormDataValue::Text((JsString::from("3")).to_string()));
+    let _smelt_tmp_26: () = form.append(&JsString::from("a"), SmeltFormDataValue::Text((JsString::from("1")).to_string()));
+    let _smelt_tmp_27: () = form.append(&JsString::from("b[]"), SmeltFormDataValue::Text((JsString::from("2")).to_string()));
+    let _smelt_tmp_28: () = form.append(&JsString::from("b[]"), SmeltFormDataValue::Text((JsString::from("3")).to_string()));
     let mut seen: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
-    let _smelt_tmp_30: Vec<(JsString, SmeltUnion6)> = Into::<Vec<_>>::into(SmeltList::new(form.clone().entries_in_order().into_iter().map(|(smelt_name, smelt_entry)| (JsString::from(smelt_name), match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) })).collect::<Vec<_>>()));
+    let _smelt_tmp_30: Vec<(JsString, SmeltUnion6)> = Into::<Vec<_>>::into(SmeltList::new(form.entries_in_order().into_iter().map(|(smelt_name, smelt_entry)| (JsString::from(smelt_name), match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) })).collect::<Vec<_>>()));
     let mut _smelt_tmp_31: usize = 0;
     loop {
     _smelt_tmp_32 = _smelt_tmp_30.len();
@@ -6507,7 +6507,7 @@ fn main() {
     _smelt_tmp_46 = JsString::join(seen.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_46)); };
     values = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
-    _smelt_tmp_49 = Into::<Vec<_>>::into(SmeltList::new(form.clone().values().into_iter().map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) }).collect::<Vec<_>>()));
+    _smelt_tmp_49 = Into::<Vec<_>>::into(SmeltList::new(form.values().into_iter().map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) }).collect::<Vec<_>>()));
     _smelt_tmp_50 = 0;
     loop {
     _smelt_tmp_51 = _smelt_tmp_49.len();
@@ -6521,7 +6521,7 @@ fn main() {
     _smelt_tmp_55 = JsString::join(values.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_55)); };
     present = 0.0;
-    _smelt_tmp_57 = Into::<Vec<_>>::into(SmeltList::new(form.clone().entries_in_order().into_iter().map(|(smelt_name, smelt_entry)| (JsString::from(smelt_name), match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) })).collect::<Vec<_>>()));
+    _smelt_tmp_57 = Into::<Vec<_>>::into(SmeltList::new(form.entries_in_order().into_iter().map(|(smelt_name, smelt_entry)| (JsString::from(smelt_name), match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) })).collect::<Vec<_>>()));
     _smelt_tmp_58 = 0;
     loop {
     _smelt_tmp_59 = _smelt_tmp_57.len();
@@ -6530,7 +6530,7 @@ fn main() {
     __for_each_entry_1 = _smelt_tmp_57[_smelt_tmp_58].clone();
     value_2 = __for_each_entry_1.1.clone();
     key_1 = __for_each_entry_1.0.clone();
-    _smelt_tmp_63 = form.clone().has(&key_1);
+    _smelt_tmp_63 = form.has(&key_1);
     if _smelt_tmp_63 {
     present = present + 1.0;
     } else {

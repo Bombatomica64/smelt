@@ -6204,10 +6204,10 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_15 = _smelt_tmp_15 + 1;
     }
     original = SmeltResponse::from_parts(504.0, JsString::new(), SmeltHeaders::new(), SmeltBody::from_text(&JsString::from("payload text")));
-    _smelt_tmp_25 = { let smelt_body = original.clone().body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
+    _smelt_tmp_25 = { let smelt_body = original.body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
     _smelt_tmp_26 = original.status();
     copy = SmeltResponse::from_parts(_smelt_tmp_26, JsString::new(), SmeltHeaders::new(), match _smelt_tmp_25 { Some(smelt_init_body) => smelt_init_body, None => SmeltBody::empty() });
-    _smelt_tmp_28 = copy.clone().status();
+    _smelt_tmp_28 = copy.status();
     let mut _smelt_tmp_29: SmeltFuture<JsString> = { let smelt_response = copy; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     _smelt_tmp_30 = _smelt_tmp_29.await?;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_28), _smelt_tmp_30)); };

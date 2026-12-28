@@ -6379,7 +6379,7 @@ fn main() {
     let _smelt_tmp_2 = ::std::rc::Rc::new(|closure_arg_0: Context| {
     let mut accept: JsString;
     let _smelt_tmp_4: bool;
-    let _smelt_tmp_2: Request = closure_arg_0.__smelt_get_req().clone();
+    let _smelt_tmp_2: Request = closure_arg_0.__smelt_get_req();
     let _smelt_tmp_3: Option<JsString> = _smelt_tmp_2.header(JsString::from("accept"));
     _smelt_tmp_4 = _smelt_tmp_3.as_ref().is_some_and(|smelt_value| !smelt_value.is_empty());
     let accept: JsString = if _smelt_tmp_4 { _smelt_tmp_3.expect("optional value was absent after narrowing") } else { JsString::new() };
@@ -6401,7 +6401,7 @@ fn main() {
     _smelt_tmp_13 = JsString::join(_smelt_tmp_12.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(ctx.0.borrow().reads))); };
-    _smelt_tmp_16 = ctx.__smelt_get_req().clone();
+    _smelt_tmp_16 = ctx.__smelt_get_req();
     let _smelt_tmp_17: SmeltList<JsString> = _smelt_tmp_16.names();
     _smelt_tmp_18 = JsString::join(_smelt_tmp_17.borrow().iter(), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_18)); };
@@ -6482,7 +6482,7 @@ use super::*;
 
 pub(crate) fn content_type(c: &Context) -> JsString {
     let _smelt_tmp_3: JsString;
-    let _smelt_tmp_1: Request = c.__smelt_get_req().clone();
+    let _smelt_tmp_1: Request = c.__smelt_get_req();
     let _smelt_tmp_2: Option<JsString> = _smelt_tmp_1.header(JsString::from("content-type"));
     _smelt_tmp_3 = _smelt_tmp_2.unwrap_or(JsString::from("none"));
     return _smelt_tmp_3;
@@ -6492,7 +6492,7 @@ pub(crate) fn present(c: Context, names: &SmeltList<JsString>) -> SmeltList<JsSt
     let _smelt_tmp_3 = ::std::rc::Rc::new({
     let c = c.clone();
     move |closure_arg_0: JsString| {
-    let _smelt_tmp_2: Request = c.__smelt_get_req().clone();
+    let _smelt_tmp_2: Request = c.__smelt_get_req();
     let _smelt_tmp_3: bool = _smelt_tmp_2.has(closure_arg_0);
     _smelt_tmp_3
     }
@@ -6503,7 +6503,7 @@ pub(crate) fn present(c: Context, names: &SmeltList<JsString>) -> SmeltList<JsSt
     let known = known.clone();
     move |closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let mut _smelt_tmp_5: bool;
-    let _smelt_tmp_3: Request = c.__smelt_get_req().clone();
+    let _smelt_tmp_3: Request = c.__smelt_get_req();
     let _smelt_tmp_4: bool = _smelt_tmp_3.has(closure_arg_0.clone());
     let _smelt_tmp_5: bool = if _smelt_tmp_4 { (known)(closure_arg_0) } else { false };
     _smelt_tmp_5
@@ -6514,7 +6514,7 @@ pub(crate) fn present(c: Context, names: &SmeltList<JsString>) -> SmeltList<JsSt
     let known = known.clone();
     move |closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let mut _smelt_tmp_5: bool;
-    let _smelt_tmp_3: Request = c.__smelt_get_req().clone();
+    let _smelt_tmp_3: Request = c.__smelt_get_req();
     let _smelt_tmp_4: bool = _smelt_tmp_3.has(closure_arg_0.clone());
     let _smelt_tmp_5: bool = if _smelt_tmp_4 { (known)(closure_arg_0) } else { false };
     _smelt_tmp_5

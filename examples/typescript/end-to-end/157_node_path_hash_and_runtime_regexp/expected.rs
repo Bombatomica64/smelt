@@ -7430,7 +7430,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_84: JsString = try_flags(&JsString::from("q"));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_82), SmeltFormatArg::Text(&_smelt_tmp_83), SmeltFormatArg::Text(&_smelt_tmp_84)]); };
     literal = smelt_regex!("x+", "g");
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&JsString::from(&*literal.source).clone()), SmeltFormatArg::Text(&JsString::from(&*literal.flags).clone())]); };
+    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&JsString::from(&*literal.source)), SmeltFormatArg::Text(&JsString::from(&*literal.flags))]); };
     return Ok(());
 }
 
@@ -7560,7 +7560,7 @@ pub(crate) fn try_flags(flags: &JsString) -> JsString {
     match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| smelt_regexp_compile(JsString::from("a"), flags.clone()))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(Ok(__smelt_value)) => {
             let _smelt_tmp_1: SmeltRegExp = __smelt_value;
-    return JsString::from(&*_smelt_tmp_1.flags).clone();
+    return JsString::from(&*_smelt_tmp_1.flags);
         }
         Ok(Err(_)) | Err(_) => {
     return JsString::from("bad flags");

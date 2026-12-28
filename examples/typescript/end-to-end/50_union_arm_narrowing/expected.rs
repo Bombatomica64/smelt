@@ -6692,9 +6692,9 @@ fn main() {
     form = SmeltFormData::new();
     _smelt_tmp_20 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("hi")]; smelt_list_items });
     _smelt_tmp_21 = SmeltBlob::from_string_parts(_smelt_tmp_20.into(), JsString::from("text/plain"), Some(JsString::from("note.txt")), None);
-    _smelt_tmp_22 = form.clone().append(&JsString::from("doc"), smelt_form_data_file_value(_smelt_tmp_21, None::<String>));
-    _smelt_tmp_23 = form.clone().append(&JsString::from("text"), SmeltFormDataValue::Text((JsString::from("plain")).to_string()));
-    entry = form.clone().get(&JsString::from("doc")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) });
+    _smelt_tmp_22 = form.append(&JsString::from("doc"), smelt_form_data_file_value(_smelt_tmp_21, None::<String>));
+    _smelt_tmp_23 = form.append(&JsString::from("text"), SmeltFormDataValue::Text((JsString::from("plain")).to_string()));
+    entry = form.get(&JsString::from("doc")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) });
     _smelt_tmp_25 = match &entry { Some(SmeltUnion6::M1(smelt_instance)) => smelt_instance.is_file(), _ => false };
     if _smelt_tmp_25 {
     _smelt_tmp_26 = entry.clone().expect("optional value was absent after narrowing");
@@ -6710,14 +6710,14 @@ fn main() {
     } else {
     let _ = { smelt_console_log(format_args!("{}", JsString::from("not a file"))); };
     }
-    text = form.clone().get(&JsString::from("text")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) });
+    text = form.get(&JsString::from("text")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) });
     _smelt_tmp_38 = match &text { Some(SmeltUnion6::M1(smelt_instance)) => smelt_instance.is_file(), _ => false };
     if _smelt_tmp_38 {
     let _ = { smelt_console_log(format_args!("{}", JsString::from("unexpectedly a file"))); };
     } else {
     let _ = { smelt_console_log(format_args!("{}", JsString::from("not a file"))); };
     }
-    missing = form.clone().get(&JsString::from("absent")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) });
+    missing = form.get(&JsString::from("absent")).map(|smelt_entry| match smelt_entry { SmeltFormDataValue::Text(smelt_text) => SmeltUnion6::M0(JsString::from(smelt_text)), SmeltFormDataValue::File(smelt_file) => SmeltUnion6::M1(smelt_file) });
     _smelt_tmp_42 = match &missing { Some(SmeltUnion6::M1(smelt_instance)) => smelt_instance.is_file(), _ => false };
     if _smelt_tmp_42 {
     let _ = { smelt_console_log(format_args!("{}", JsString::from("unexpectedly a file"))); };

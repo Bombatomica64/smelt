@@ -1613,10 +1613,10 @@ pub(crate) fn make(preferred: Option<SmeltHeaders>, extra: Option<SmeltRecord<Js
 }
 
 pub(crate) fn show(response: &SmeltResponse) -> JsString {
-    let _smelt_tmp_1: f64 = response.clone().status();
+    let _smelt_tmp_1: f64 = response.status();
     let _smelt_tmp_2: JsString = JsString::new() + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from(":");
-    let _smelt_tmp_4: SmeltHeaders = response.clone().headers();
+    let _smelt_tmp_4: SmeltHeaders = response.headers();
     let _smelt_tmp_5: Option<JsString> = (_smelt_tmp_4.get(&JsString::from("x-token"))).map(JsString::from);
     let _smelt_tmp_6: JsString = _smelt_tmp_5.unwrap_or(JsString::from("-"));
     let _smelt_tmp_7: JsString = _smelt_tmp_3 + &_smelt_tmp_6;

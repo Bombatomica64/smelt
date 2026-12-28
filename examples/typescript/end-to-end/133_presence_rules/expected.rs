@@ -7353,7 +7353,7 @@ fn main() {
     _smelt_tmp_43 = smelt_regex!("^a(?=/next)", "");
     _smelt_tmp_44 = smelt_regex!("x/y", "");
     _smelt_tmp_45 = JsString::from(format!("/{}/{}", _smelt_tmp_44.source, _smelt_tmp_44.flags));
-    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&JsString::from(&*_smelt_tmp_43.source).clone()), SmeltFormatArg::Text(&_smelt_tmp_45)]); };
+    let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&JsString::from(&*_smelt_tmp_43.source)), SmeltFormatArg::Text(&_smelt_tmp_45)]); };
     return;
 }
 

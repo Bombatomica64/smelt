@@ -7371,12 +7371,12 @@ smelt_local.block_on(&smelt_runtime, async move {
     _smelt_tmp_44 = (usize::try_from(1_i64).ok()).and_then(|smelt_index| entries.borrow().get(smelt_index).cloned());
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_41), _smelt_tmp_43, SmeltInspect::smelt_console_text(&_smelt_tmp_44))); };
     _smelt_tmp_46 = smelt_regex!("a/b", "");
-    let _ = { smelt_console_log(format_args!("{}", JsString::from(&*_smelt_tmp_46.source).clone())); };
+    let _ = { smelt_console_log(format_args!("{}", JsString::from(&*_smelt_tmp_46.source))); };
     let _smelt_tmp_48 = SmeltFuture::from_future_primed(Box::pin(run()));
     _smelt_tmp_49 = { smelt_spawn_promise_task(Box::pin(async move { if let Err(smelt_error) = _smelt_tmp_48.await { smelt_note_rejection(::std::rc::Rc::new(::std::cell::Cell::new(false)), smelt_thrown_value(&*smelt_error)); } })); () };
     _smelt_tmp_50 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 171.0, 255.0]; smelt_list_items });
     digest_bytes = SmeltTypedArray::with_elements(SmeltTypedArrayKind::Uint8, &_smelt_tmp_50.to_vec());
-    _smelt_tmp_52 = SmeltList::new(digest_bytes.clone().to_elements());
+    _smelt_tmp_52 = SmeltList::new(digest_bytes.to_elements());
     _smelt_tmp_53 = JsString::join(_smelt_tmp_52.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from("-"));
     _smelt_tmp_54 = SmeltList::new(digest_bytes.to_elements());
     _smelt_tmp_55 = { let smelt_needle = 171.0; _smelt_tmp_54.borrow().iter().position(|smelt_item| *smelt_item == smelt_needle).map_or(-1.0, |smelt_idx| smelt_idx as f64) };

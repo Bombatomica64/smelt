@@ -6220,7 +6220,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     registry = _smelt_tmp_2;
     let _ = registry.add(JsString::from("alpha"));
     let _ = registry.add(JsString::from("beta"));
-    _smelt_tmp_5 = (registry.__smelt_get_first()?).clone();
+    _smelt_tmp_5 = registry.__smelt_get_first()?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_5)); };
     let _smelt_tmp_7: JsString = registry.describe()?;
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_7)); };
@@ -6272,12 +6272,12 @@ impl Registry {
     if _smelt_tmp_2 {
     return Err::<_, Box<dyn std::error::Error>>(smelt_throw(SmeltUnknown::Object(SmeltObject::from_unknown_record(SmeltRecord::from([(JsString::from("__smelt_error"), SmeltUnknown::String("Error".into())), (JsString::from("message"), SmeltUnknown::String("too many".into())), (JsString::from("stack"), SmeltUnknown::Undefined), (JsString::from("cause"), SmeltUnknown::Undefined)])))));
     }
-    _smelt_tmp_5 = (self.__smelt_get_first()?).clone();
+    _smelt_tmp_5 = self.__smelt_get_first()?;
     _smelt_tmp_6 = JsString::from("first=") + &_smelt_tmp_5;
     return Ok(_smelt_tmp_6);
     }
     fn label(&self) -> JsString {
-    let _smelt_tmp_1: JsString = self.__smelt_get_first().unwrap_or_else(|error| smelt_panic_throw(error)).clone();
+    let _smelt_tmp_1: JsString = self.__smelt_get_first().unwrap_or_else(|error| smelt_panic_throw(error));
     let _smelt_tmp_2: JsString = JsString::from("[") + &_smelt_tmp_1;
     let _smelt_tmp_3: JsString = _smelt_tmp_2 + &JsString::from("]");
     return _smelt_tmp_3;
@@ -6287,7 +6287,7 @@ impl Registry {
     let smelt_self = self.clone();
     move |closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_2: JsString = closure_arg_0 + &JsString::from(":");
-    let _smelt_tmp_3: JsString = smelt_self.__smelt_get_first().unwrap_or_else(|error| smelt_panic_throw(error)).clone();
+    let _smelt_tmp_3: JsString = smelt_self.__smelt_get_first().unwrap_or_else(|error| smelt_panic_throw(error));
     let _smelt_tmp_4: JsString = _smelt_tmp_2 + &_smelt_tmp_3;
     _smelt_tmp_4
     }
@@ -6296,7 +6296,7 @@ impl Registry {
     let smelt_self = self.clone();
     move |closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_2: JsString = closure_arg_0 + &JsString::from(":");
-    let _smelt_tmp_3: JsString = smelt_self.__smelt_get_first().unwrap_or_else(|error| smelt_panic_throw(error)).clone();
+    let _smelt_tmp_3: JsString = smelt_self.__smelt_get_first().unwrap_or_else(|error| smelt_panic_throw(error));
     let _smelt_tmp_4: JsString = _smelt_tmp_2 + &_smelt_tmp_3;
     _smelt_tmp_4
     }

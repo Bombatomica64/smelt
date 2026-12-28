@@ -1183,13 +1183,13 @@ fn main() {
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_16), SmeltFormatArg::Text(&_smelt_tmp_17), SmeltFormatArg::Text(&_smelt_tmp_18)]); };
     let _smelt_tmp_20: Ctx = Ctx::new();
     ctx = _smelt_tmp_20;
-    _smelt_tmp_21 = ctx.__smelt_get_respond().clone();
+    _smelt_tmp_21 = ctx.__smelt_get_respond();
     _smelt_tmp_22 = _smelt_tmp_21.__smelt_call.clone();
     _smelt_tmp_23 = (_smelt_tmp_22)(JsString::from("a"), None, None);
-    _smelt_tmp_24 = ctx.__smelt_get_respond().clone();
+    _smelt_tmp_24 = ctx.__smelt_get_respond();
     _smelt_tmp_25 = _smelt_tmp_24.__smelt_call.clone();
     _smelt_tmp_26 = (_smelt_tmp_25)(JsString::from("b"), Some(301.0), None);
-    _smelt_tmp_27 = ctx.__smelt_get_respond().clone();
+    _smelt_tmp_27 = ctx.__smelt_get_respond();
     _smelt_tmp_28 = _smelt_tmp_27.__smelt_call.clone();
     _smelt_tmp_29 = (_smelt_tmp_28)(JsString::from("c"), Some(302.0), Some(JsString::from("x")));
     let _ = { smelt_console_format(false, &[SmeltFormatArg::Text(&_smelt_tmp_23), SmeltFormatArg::Text(&_smelt_tmp_26), SmeltFormatArg::Text(&_smelt_tmp_29)]); };

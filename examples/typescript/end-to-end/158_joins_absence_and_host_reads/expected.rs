@@ -6445,13 +6445,13 @@ pub(crate) async fn response_facts() -> Result<(), Box<dyn std::error::Error>> {
     _smelt_tmp_10 = !(maybe.is_none());
     if _smelt_tmp_10 {
     _smelt_tmp_26 = maybe.expect("optional value was absent after narrowing");
-    _smelt_tmp_12 = { let smelt_body = _smelt_tmp_26.clone().body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
+    _smelt_tmp_12 = { let smelt_body = _smelt_tmp_26.body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
     _smelt_tmp_13 = _smelt_tmp_12.as_ref().map(|_smelt_value| _smelt_value.locked());
-    _smelt_tmp_15 = _smelt_tmp_26.clone().body_used();
+    _smelt_tmp_15 = _smelt_tmp_26.body_used();
     let _ = { smelt_console_log(format_args!("{} {} {}", JsString::from("locked before"), match &_smelt_tmp_13 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_15)); };
     let _smelt_tmp_18: SmeltFuture<JsString> = { let smelt_response = _smelt_tmp_26.clone(); SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     _smelt_tmp_19 = _smelt_tmp_18.await?;
-    _smelt_tmp_21 = { let smelt_body = _smelt_tmp_26.clone().body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
+    _smelt_tmp_21 = { let smelt_body = _smelt_tmp_26.body(); if smelt_body.is_empty() { None } else { Some(smelt_body) } };
     _smelt_tmp_22 = _smelt_tmp_21.as_ref().map(|_smelt_value| _smelt_value.locked());
     _smelt_tmp_24 = _smelt_tmp_26.body_used();
     let _ = { smelt_console_log(format_args!("{} {} {}", JsString::from("locked after"), match &_smelt_tmp_22 { Some(smelt_value) => format!("{}", smelt_value), None => "undefined".to_owned() }, _smelt_tmp_24)); };

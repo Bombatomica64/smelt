@@ -6111,7 +6111,7 @@ pub(crate) fn digits(text: &JsString) -> JsString {
 }
 
 pub(crate) fn first_two(text: &JsString, pattern: &SmeltRegExp) -> JsString {
-    let _smelt_tmp_3: Option<SmeltMatch> = pattern.clone().match_string(text);
+    let _smelt_tmp_3: Option<SmeltMatch> = pattern.match_string(text);
     let _smelt_tmp_4: Option<SmeltList<Option<JsString>>> = _smelt_tmp_3.map(|smelt_value| (smelt_value).to_array_view());
     let _smelt_tmp_5: SmeltList<Option<JsString>> = SmeltList::from({ let smelt_list_items: Vec<Option<JsString>> = vec![]; smelt_list_items });
     let groups: SmeltList<Option<JsString>> = Into::<SmeltList<_>>::into(_smelt_tmp_4.unwrap_or(_smelt_tmp_5));

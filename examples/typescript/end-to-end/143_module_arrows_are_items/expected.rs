@@ -6778,12 +6778,12 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _smelt_tmp_3: f64 = counter.bump();
     let _smelt_tmp_4: f64 = counter.bump();
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_3), smelt_console_number(_smelt_tmp_4))); };
-    _smelt_tmp_6 = counter.__smelt_get_label().clone();
+    _smelt_tmp_6 = counter.__smelt_get_label();
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
     let _smelt_tmp_8: SmeltUnion3 = counter.reply();
     let _smelt_tmp_9: SmeltFuture<SmeltResponse> = match _smelt_tmp_8 { SmeltUnion3::M0(value) => SmeltFuture::<SmeltResponse>::resolved(value), SmeltUnion3::M1(value) => value };
     reply = _smelt_tmp_9.await?;
-    _smelt_tmp_11 = reply.clone().status();
+    _smelt_tmp_11 = reply.status();
     let _smelt_tmp_12: SmeltFuture<JsString> = { let smelt_response = reply; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     _smelt_tmp_13 = _smelt_tmp_12.await?;
     let _ = { smelt_console_log(format_args!("{} {}", smelt_console_number(_smelt_tmp_11), _smelt_tmp_13)); };

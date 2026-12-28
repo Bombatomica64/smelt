@@ -5714,10 +5714,10 @@ smelt_local.block_on(&smelt_runtime, async move {
     }
     outcome = JsString::from("caught");
     }
-    let _ = { smelt_console_log(format_args!("{}", outcome.clone())); };
+    let _ = { smelt_console_log(format_args!("{}", outcome)); };
     let _smelt_tmp_9 = SmeltFuture::from_future_primed(Box::pin(work(false)));
     after = _smelt_tmp_9.await?;
-    let _ = { smelt_console_log(format_args!("{}", after.clone())); };
+    let _ = { smelt_console_log(format_args!("{}", after)); };
     _smelt_tmp_12 = after.len() as f64;
     _smelt_tmp_13 = outcome.len() as f64;
     _smelt_tmp_14 = _smelt_tmp_12 + _smelt_tmp_13;
@@ -5738,7 +5738,7 @@ smelt_local.block_on(&smelt_runtime, async move {
     }
     thrown = JsString::from("caught");
     }
-    let _ = { smelt_console_log(format_args!("{}", thrown.clone())); };
+    let _ = { smelt_console_log(format_args!("{}", thrown)); };
     let _smelt_tmp_19 = SmeltFuture::from_future_primed(Box::pin(work(false)));
     last = _smelt_tmp_19.await?;
     _smelt_tmp_21 = thrown.len() as f64;

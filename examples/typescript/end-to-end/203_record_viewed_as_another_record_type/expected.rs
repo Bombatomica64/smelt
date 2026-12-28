@@ -7914,6 +7914,6 @@ pub(crate) fn main__10() -> () {
 }
 
 pub(crate) fn drop_note(a: &Annotated) -> bool {
-    let _smelt_tmp_1: bool = { (*a.clone().0.note_mut()) = None; true };
+    let _smelt_tmp_1: bool = { (*a.0.note_mut()) = None; true };
     return _smelt_tmp_1;
 }

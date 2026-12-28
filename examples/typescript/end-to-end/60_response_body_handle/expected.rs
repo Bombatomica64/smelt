@@ -6155,9 +6155,9 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     with_res = _smelt_tmp_7;
     let _smelt_tmp_8: SmeltResponse = with_res.get_response();
     rewrapped = _smelt_tmp_8;
-    _smelt_tmp_9 = rewrapped.clone().status();
+    _smelt_tmp_9 = rewrapped.status();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_9))); };
-    _smelt_tmp_11 = rewrapped.clone().headers();
+    _smelt_tmp_11 = rewrapped.headers();
     _smelt_tmp_12 = (_smelt_tmp_11.get(&JsString::from("x-a"))).map(JsString::from);
     _smelt_tmp_13 = _smelt_tmp_12.unwrap_or(JsString::from("none"));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_13)); };
@@ -6169,7 +6169,7 @@ pub(crate) async fn run() -> Result<(), Box<dyn std::error::Error>> {
     bare = _smelt_tmp_19;
     let _smelt_tmp_20: SmeltResponse = bare.get_response();
     from_message = _smelt_tmp_20;
-    _smelt_tmp_21 = from_message.clone().status();
+    _smelt_tmp_21 = from_message.status();
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_21))); };
     let _smelt_tmp_23: SmeltFuture<JsString> = { let smelt_response = from_message; SmeltFuture::from_future(Box::pin(async move { Ok::<_, Box<dyn std::error::Error>>(JsString::from(smelt_response.take_text()?)) })) };
     _smelt_tmp_24 = _smelt_tmp_23.await?;

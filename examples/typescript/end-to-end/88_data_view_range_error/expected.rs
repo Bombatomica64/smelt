@@ -6262,7 +6262,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let windowed: SmeltDataView;
     let _smelt_tmp_27: f64;
     let buffer: SmeltArrayBuffer = SmeltArrayBuffer::new(((4.0) as f64).max(0.0) as usize);
-    let view: SmeltDataView = SmeltDataView::over_buffer(&buffer.clone(), 0, None);
+    let view: SmeltDataView = SmeltDataView::over_buffer(&buffer, 0, None);
     let _ = smelt_data_view_set_throwing(&view.clone(), SmeltTypedArrayKind::Int16, (2.0) as f64, 258.0, false)?;
     let _smelt_tmp_6: f64 = smelt_data_view_get_throwing(&view.clone(), SmeltTypedArrayKind::Int16, (2.0) as f64, false)?;
     let _smelt_tmp_7: f64 = smelt_data_view_get_throwing(&view.clone(), SmeltTypedArrayKind::Uint8, (2.0) as f64, false)?;

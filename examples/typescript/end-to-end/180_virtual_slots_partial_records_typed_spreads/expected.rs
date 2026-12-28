@@ -1804,8 +1804,8 @@ impl<T: Clone + Default + 'static> Parser<T> {
     fn validate(&self, value: T) -> bool {
     {
         let smelt_any = self.0.clone().smelt_any();
-        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<YearParserInner>>() { Ok(smelt_cell) => return YearParser(smelt_cell).validate(<dyn ::std::any::Any>::downcast_ref::<f64>(&value.clone()).cloned().expect("the class fixes the type")), Err(smelt_other) => smelt_other };
-        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<StrictYearInner>>() { Ok(smelt_cell) => return StrictYear(smelt_cell).validate(<dyn ::std::any::Any>::downcast_ref::<f64>(&value.clone()).cloned().expect("the class fixes the type")), Err(smelt_other) => smelt_other };
+        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<YearParserInner>>() { Ok(smelt_cell) => return YearParser(smelt_cell).validate(<dyn ::std::any::Any>::downcast_ref::<f64>(&value).cloned().expect("the class fixes the type")), Err(smelt_other) => smelt_other };
+        let smelt_any = match smelt_any.downcast::<::std::cell::RefCell<StrictYearInner>>() { Ok(smelt_cell) => return StrictYear(smelt_cell).validate(<dyn ::std::any::Any>::downcast_ref::<f64>(&value).cloned().expect("the class fixes the type")), Err(smelt_other) => smelt_other };
         let _ = smelt_any;
     }
     return true;
