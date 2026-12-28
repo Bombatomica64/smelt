@@ -38,15 +38,15 @@ pub(crate) fn parse_order(row: &JsString) -> Option<Order> {
     let _smelt_tmp_13: JsString;
     let _smelt_tmp_15: bool;
     let _smelt_tmp_17: Order;
-    let mut fields: Vec<JsString> = Into::<Vec<_>>::into({ let smelt_haystack = row; let smelt_separator = JsString::from(";"); smelt_haystack.split(&smelt_separator, usize::MAX) });
+    let fields: Vec<JsString> = Into::<Vec<_>>::into({ let smelt_haystack = row; let smelt_separator = JsString::from(";"); smelt_haystack.split(&smelt_separator, usize::MAX) });
     let _smelt_tmp_6: usize = fields.len();
     let _smelt_tmp_7: bool = _smelt_tmp_6 < 4;
     if _smelt_tmp_7 {
     return None::<Order>;
     } else {
-    id = (usize::try_from(0_i64).ok()).and_then(|smelt_index| fields.get_mut(smelt_index).map(::std::mem::take));
-    customer = Customer { name: fields.get_mut(1).map(::std::mem::take).unwrap_or_else(|| smelt_throw_absent("fields[1] is undefined where a value is required")), country: fields.get_mut(2).map(::std::mem::take).unwrap_or_else(|| smelt_throw_absent("fields[2] is undefined where a value is required")) };
-    _smelt_tmp_10 = Into::<SmeltList<_>>::into({ let smelt_haystack = fields.get(3).unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'split')")); let smelt_separator = JsString::from(","); smelt_haystack.split(&smelt_separator, usize::MAX) });
+    let mut smelt_fields = fields.into_iter(); id = smelt_fields.next();
+    customer = Customer { name: smelt_fields.next().unwrap_or_else(|| smelt_throw_absent("fields[1] is undefined where a value is required")), country: smelt_fields.next().unwrap_or_else(|| smelt_throw_absent("fields[2] is undefined where a value is required")) };
+    _smelt_tmp_10 = Into::<SmeltList<_>>::into({ let smelt_haystack = smelt_fields.next().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'split')")); let smelt_separator = JsString::from(","); smelt_haystack.split(&smelt_separator, usize::MAX) });
     _smelt_tmp_11 = ::std::rc::Rc::new(|closure_arg_0: JsString, _arg0: f64, _arg1: &SmeltList<JsString>| {
     let _smelt_tmp_1: Line = parse_line(closure_arg_0);
     _smelt_tmp_1

@@ -11,8 +11,7 @@ pub(crate) fn order_by(arr: SmeltList<SmeltUnknown>, criteria: SmeltList<SmeltUn
     let criteria = criteria.clone();
     let orders = orders.clone();
     move |closure_arg_0: &SmeltUnknown, closure_arg_1: &SmeltUnknown| { smelt_reset_this();
-    let smelt_no_order = JsString::new(); let smelt_orders = orders.borrow(); let smelt_criteria = criteria.borrow();
-    let mut order: &JsString;
+    let smelt_orders = orders.borrow(); let smelt_criteria = criteria.borrow();
     let mut criterion: &SmeltUnknown;
     let mut criterion_is_function: bool;
     let mut value_a: SmeltUnknown;
@@ -31,12 +30,13 @@ pub(crate) fn order_by(arr: SmeltList<SmeltUnknown>, criteria: SmeltList<SmeltUn
     _smelt_tmp_13 = criteria.len() as i64;
     _smelt_tmp_14 = i < _smelt_tmp_13;
     if !(_smelt_tmp_14) { break; }
+    let smelt_no_order; let order: &JsString;
     _smelt_tmp_15 = orders_length > i;
     if _smelt_tmp_15 {
-    order = smelt_orders.get({ let smelt_normalized = i; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or(&smelt_no_order);
+    order = match smelt_orders.get({ let smelt_normalized = i; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }) { Some(smelt_order) => smelt_order, None => { smelt_no_order = JsString::new(); &smelt_no_order } };
     } else {
     _smelt_tmp_17 = orders_length - 1;
-    order = smelt_orders.get({ let smelt_normalized = _smelt_tmp_17; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).unwrap_or(&smelt_no_order);
+    order = match smelt_orders.get({ let smelt_normalized = _smelt_tmp_17; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }) { Some(smelt_order) => smelt_order, None => { smelt_no_order = JsString::new(); &smelt_no_order } };
     }
     criterion = &smelt_criteria[i as usize];
     criterion_is_function = match criterion { SmeltUnknown::Function(_) => true, SmeltUnknown::Object(smelt_object) => smelt_object.contains_key("__smelt_call"), _ => false };

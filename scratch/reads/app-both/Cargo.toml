@@ -1,7 +1,7 @@
 [workspace]
 
 [package]
-name = "v-app-both"
+name = "v-app-b0"
 version = "0.1.0"
 edition = "2024"
 

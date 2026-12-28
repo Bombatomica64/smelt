@@ -1738,7 +1738,7 @@ pub(crate) fn are_objects_equal(a: SmeltUnknown, b: SmeltUnknown, mut stack: Opt
         }
     };
     _smelt_tmp_224 = stack.clone().expect("optional value was absent after narrowing");
-    let _smelt_tmp_225: bool = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| is_equal_with_impl(a_prop, b_prop, match smelt_unknown_absences(prop_key) { None => None, Some(None) => Some(None), Some(Some(smelt_optional_source)) => Some(Some(SmeltUnion20::from_smelt_unknown((smelt_optional_source).into_smelt_unknown()))) }, a.clone(), b.clone(), Some(_smelt_tmp_224), &*are_values_equal))); smelt_panic_catch_leave(); smelt_caught } {
+    let _smelt_tmp_225: bool = match { smelt_panic_catch_enter(); let smelt_caught = ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| is_equal_with_impl(a_prop, b_prop, match smelt_unknown_absences(prop_key.clone()) { None => None, Some(None) => Some(None), Some(Some(smelt_optional_source)) => Some(Some(SmeltUnion20::from_smelt_unknown((smelt_optional_source).into_smelt_unknown()))) }, a.clone(), b.clone(), Some(_smelt_tmp_224), &*are_values_equal))); smelt_panic_catch_leave(); smelt_caught } {
         Ok(Ok(__smelt_value)) => __smelt_value,
         Ok(Err(__smelt_error)) => {
             smelt_pending_thrown = smelt_thrown_value(&*__smelt_error);
