@@ -384,8 +384,8 @@ impl FunctionEmitter<'_> {
         } else {
             None
         };
-        let head = self.match_scrutinee_expr(scrutinee, held.as_ref(), labels.by_units)?;
-        out.push_str(&format!("    match {} {{\n", head.delimited()));
+        let matched = self.match_scrutinee_expr(scrutinee, held.as_ref(), labels.by_units)?;
+        out.push_str(&format!("    match {} {{\n", matched.delimited()));
         Ok(labels)
     }
 
