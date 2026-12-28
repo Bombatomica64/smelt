@@ -136,6 +136,7 @@ mod root_instances;
 mod same_values;
 mod selected_callbacks;
 mod selected_operands;
+mod shared_literals;
 mod shared_tuples;
 mod spread_errors;
 mod stated_type_arguments;
