@@ -210,12 +210,32 @@ fn arithmetic(
             } else {
                 format!("Ok(SmeltPyTyped::into_py_value({call}))")
             };
-            answers.push(format!(
-                "(SmeltPyArithmetic::{op:?}, SmeltPySide::{side}) => Some({answer})"
-            ));
+            let asked = format!("SmeltPyArithmetic::{op:?}, SmeltPySide");
+            answers.push(format!("({asked}::{side}) => Some({answer})"));
+            if side == "Right"
+                && let Some(replaced) = classes_with_another(mir, class, method)
+            {
+                let above =
+                    FunctionEmitter::new(mir, context, function)?.py_class_tags_literal(&replaced);
+                let above = above.trim_start_matches('&');
+                answers.push(format!(
+                    "({asked}::Below) if smelt_other.class_names().first().is_some_and(|smelt_class| {above}.contains(smelt_class)) => Some({answer})"
+                ));
+            }
         }
     }
     Ok(answers)
+}
+
+/// The classes above `class` that `method` is another function of, or none.
+fn classes_with_another(mir: &Mir, class: &MirClass, method: &str) -> Option<Vec<Symbol>> {
+    let place = |level: &MirClass| {
+        method_named(mir, level, method).map(|(function, ..)| std::ptr::from_ref(function))
+    };
+    let own = place(class);
+    let mut above = class_chain(mir, class);
+    above.retain(|level| level.name != class.name && place(level) != own);
+    (!above.is_empty()).then(|| above.into_iter().map(|level| level.name).collect())
 }
 
 /// The arms `written`, and `rest` for the cases of `all` that have none.
