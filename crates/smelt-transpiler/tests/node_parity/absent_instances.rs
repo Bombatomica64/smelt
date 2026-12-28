@@ -13,7 +13,7 @@ use crate::verified_program;
 fn an_absent_value_is_an_instance_of_nothing() -> TestResult {
     let program = verified_program("absent_instances", &[])?;
     for test in [
-        "matches!(value.clone().flatten(), Some(SmeltUnion",
+        "matches!(&value.clone().flatten(), Some(SmeltUnion",
         "value.flatten().is_some()",
         "value.as_ref().is_some_and(|smelt_value| !smelt_value.is_weak())",
     ] {
@@ -22,9 +22,11 @@ fn an_absent_value_is_an_instance_of_nothing() -> TestResult {
             format!("no `instanceof` is written `{test}`:\n{program}"),
         )?;
     }
+    let erased = ["&value", "value", "value.clone()", "&value.clone()"]
+        .iter()
+        .any(|read| program.contains(&format!("matches!({read}, Some(SmeltUnknown::")));
     ensure(
-        !program.contains("matches!(value.clone(), Some(SmeltUnknown::")
-            && !program.contains("matches!(value, Some(SmeltUnknown::"),
+        !erased,
         format!("an `instanceof` asks an erased value:\n{program}"),
     )
 }

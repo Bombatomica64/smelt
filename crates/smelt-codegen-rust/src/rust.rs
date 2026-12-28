@@ -678,6 +678,26 @@ impl RustExpr {
         }
     }
 
+    /// The value itself, as a place: what a binding that holds a reference
+    /// refers to, any other expression as it is.
+    #[must_use]
+    pub fn referent(&self) -> Self {
+        match self.fact {
+            ExprFact::Reference | ExprFact::UniqueReference | ExprFact::Receiver(_) => {
+                Self::atom(format!("(*{})", self.tight()))
+            }
+            ExprFact::Plain
+            | ExprFact::OwnedLiteral(_)
+            | ExprFact::JsLiteral(_)
+            | ExprFact::Unit
+            | ExprFact::Undefined
+            | ExprFact::IndexedPlace
+            | ExprFact::BorrowedCallback
+            | ExprFact::PlainVec
+            | ExprFact::SmeltList => self.clone(),
+        }
+    }
+
     /// A shared borrow of [`Self::read_in_place`].
     #[must_use]
     pub fn looked_at(&self) -> Self {

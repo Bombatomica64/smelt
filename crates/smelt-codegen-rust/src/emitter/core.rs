@@ -531,11 +531,10 @@ impl<'mir> FunctionEmitter<'mir> {
             RustExpr::reference(expr.into_string())
         } else if expr.is_receiver() {
             RustExpr::receiver(self.receiver_lending())
-        } else if matches!(
-            binding,
-            LocalBinding::Plain(_) | LocalBinding::ClosureArg(_)
-        ) && self.parameter_needs_mutable_reference(local)
+        } else if matches!(binding, LocalBinding::Plain(_))
+            && self.parameter_needs_mutable_reference(local)
         {
+            // A closure takes a parameter it writes into as a handle of its own.
             RustExpr::unique_reference(expr.into_string())
         } else {
             expr
