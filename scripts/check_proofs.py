@@ -388,7 +388,20 @@ def type_facts():
 
 def render_type_test(case):
     """The AnTT type of one case of type_tests.json."""
-    only_keys(case, ("name", "of", "test", "answer"))
+    only_keys(case, ("name", "of", "definitions", "test", "answer"))
+    # `it` is the value tested: an argument, unless the case defines it.
+    definitions = case.get("definitions", [["it", "given"]])
+    names = {name: number for number, (name, _) in enumerate(definitions)}
+
+    def source(value):
+        if value in ("given", "read"):
+            return f"HeldValues.{value}"
+        if isinstance(value, str):
+            return f"(HeldValues.name {names[value]})"
+        (kind, (first, second)), = value.items()
+        if kind != "either":
+            raise CaseError(f"unknown source `{kind}`")
+        return f"(HeldValues.either {source(first)} {source(second)})"
 
     def test(value):
         if value == "it":
@@ -414,7 +427,9 @@ def render_type_test(case):
         raise CaseError(f"unknown test `{kind}`")
 
     of = list(TESTED_TYPES).index(case["of"])
-    return f"TypeTests.decide {type_facts()} {test(case['test'])} {of} ≡ {option(case['answer'])}"
+    program = ", ".join(f"({names[name]}, {source(value)})" for name, value in definitions)
+    return (f"HeldValues.decide_held {type_facts()} {test(case['test'])} {len(definitions)} [ {program} ] (λ x. {of})"
+            f" {names['it']} ≡ {option(case['answer'])}")
 
 
 def render_plain(case):
@@ -770,6 +785,7 @@ from smelt.Differ use apart, cuts, halves, shrinks, steps, walked
 use smelt.Differ
 use smelt.Generics
 use smelt.Handles
+use smelt.HeldValues
 from smelt.Fact use eq, fact, ge, gt, guard, le, lt, ne
 use native.Bool as Bool
 use smelt.Int32
@@ -796,7 +812,7 @@ from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 mod _ where
-  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Requests.runs Seen.runs Tuples.runs TypeTests.runs View.runs
+  unfolding computes Answer.runs Calls.runs Captures.runs Cycle.runs Default.runs Differ.runs Generics.runs Handles.runs HeldValues.runs Int32.runs Integers.runs Interval.runs Keys.runs Plain.runs Requests.runs Seen.runs Tuples.runs TypeTests.runs View.runs
 """
 
 

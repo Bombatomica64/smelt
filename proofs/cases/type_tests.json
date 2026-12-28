@@ -26,6 +26,17 @@
     {"name": "a_call", "of": "promise",
      "test": {"within": [{"member": ["it", "then"]}, {"and": [{"member": ["it", "call"]}, {"kind": "it"}]}]}, "answer": true},
     {"name": "a_call_of_the_value", "of": "number", "test": {"not": {"within": ["it", {"kind": "it"}]}}, "answer": true},
-    {"name": "a_call_that_is_open", "of": "number", "test": {"within": ["it", {"not": "it"}]}, "answer": null}
+    {"name": "a_call_that_is_open", "of": "number", "test": {"within": ["it", {"not": "it"}]}, "answer": null},
+    {"name": "a_missing_list_is_falsy", "of": "list", "definitions": [["it", "read"]], "test": "it", "answer": null},
+    {"name": "a_missing_function_is_none", "of": "function", "definitions": [["it", "read"]], "test": {"kind": "it"}, "answer": null},
+    {"name": "a_missing_promise_has_no_then", "of": "promise", "definitions": [["it", "read"]],
+     "test": {"choose": [{"not": "it"}, false, {"kind": {"member": ["it", "then"]}}]}, "answer": null},
+    {"name": "a_copy_of_a_missing_one", "of": "list", "definitions": [["row", "read"], ["it", "row"]], "test": "it", "answer": null},
+    {"name": "a_copy_of_an_argument", "of": "list", "definitions": [["row", "given"], ["it", "row"]], "test": "it", "answer": true},
+    {"name": "one_way_is_missing", "of": "list", "definitions": [["it", {"either": ["given", "read"]}]], "test": "it", "answer": null},
+    {"name": "no_way_is_missing", "of": "list", "definitions": [["row", "given"], ["it", {"either": ["row", "given"]}]],
+     "test": "it", "answer": true},
+    {"name": "assigned_a_missing_one", "of": "list", "definitions": [["it", "given"], ["it", "read"]], "test": "it", "answer": null},
+    {"name": "assigned_two_arguments", "of": "list", "definitions": [["it", "given"], ["it", "given"]], "test": "it", "answer": true}
   ]
 }

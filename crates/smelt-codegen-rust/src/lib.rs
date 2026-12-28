@@ -119,6 +119,7 @@ pub(crate) mod list_links;
 pub(crate) mod loose_equality;
 mod map_key_params;
 pub(crate) mod missing_elements;
+pub(crate) mod missing_flow;
 mod module_map;
 pub(crate) mod names;
 mod object_text;

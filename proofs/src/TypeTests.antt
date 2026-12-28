@@ -143,7 +143,7 @@ agree_true true b e = sym e
 agree_true false true e = absurd (grind_qf e)
 agree_true false false e = refl
 
-truth_sound : (Has : ℕ → Value → Type 0) (f : Facts) → Sound Has f
+pub truth_sound : (Has : ℕ → Value → Type 0) (f : Facts) → Sound Has f
     → (k : Known) (v : Value) (b : Bool) → Holds Has k v → truth_of f k ≡ some b → truthy v ≡ b
 unfolding truth_of Holds
 truth_sound Has f s any v b h e = absurd (grind_qf e)

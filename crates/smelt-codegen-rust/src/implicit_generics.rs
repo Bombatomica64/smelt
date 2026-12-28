@@ -205,6 +205,7 @@ fn passes_through(mir: &Mir, function: &MirFunction, param: LocalId, param_ty: T
     // The only value of the type parameter is the argument itself, which is
     // what the caller passed.
     let inspected = crate::generic_inspection::InspectedBody::of(
+        function.as_mir_body().owner,
         &locals,
         &function.blocks,
         &crate::missing_elements::HeldMissing::default,

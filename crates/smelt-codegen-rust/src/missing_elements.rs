@@ -8,14 +8,14 @@
 //! generic asks here first and leaves such a function as it was.
 //!
 //! A missing value follows the value wherever it goes: into a record, a list, a
-//! closure's result, a caller. Once a function is generic every `T` in it is
-//! typed, so the question is asked of the whole function: does its body, a
-//! closure it creates or a function it calls make a missing `T`? The makers are
-//! an element read that may not find its value, an optional value (a key read's,
+//! closure's result, a caller. So the variables it reaches are asked for, in the
+//! function, the closures it creates and, by what each callee leaves in its result
+//! and its parameters, across calls ([`crate::missing_flow`]). The makers are an
+//! element read that may not find its value, an optional value (a key read's,
 //! `items.pop()`) put where its absence cannot be kept with no presence test
-//! proving it is there ([`smelt_mir::narrowing`]), a write or an
-//! allocation that may leave a gap in a list, and a call of a function value or
-//! a method whose body is not known here.
+//! proving it is there ([`smelt_mir::narrowing`]), a write or an operation that
+//! may leave a gap in a list, and a call of a function whose body is not known
+//! here.
 //!
 //! A read is known to find its element when it opens the block entered only by
 //! the true edge of `i < items.length`: what `for (const item of items)` and a
@@ -26,23 +26,33 @@
     reason = "the rule is shared with the lifting"
 )]
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use smelt_hir::{BinOp, IntWidth, Symbol, Type, TypeId};
 use smelt_mir::{
-    BasicBlock, BlockId, Callee, Constant, FuncId, LocalDecl, LocalId, Mir, MirBody, MirClosure,
-    MirFunction, NegativeIndex, Operand, Place, Rvalue, Statement, Terminator,
+    BasicBlock, BlockId, BodyOwner, Callee, Constant, FuncId, LocalDecl, LocalId, Mir, MirBody,
+    MirClosure, MirFunction, NegativeIndex, Operand, Place, Rvalue, Statement, Terminator,
     narrowing::AssertedOptionals,
 };
 
-use crate::{classify::SlotOwner, generic_bindings::visit_type_params, id_index};
+use crate::{
+    classify::SlotOwner,
+    generic_bindings::visit_type_params,
+    id_index,
+    missing_flow::{MissingFlow, Variable},
+    type_param_uses::UseReason,
+};
 
 /// The functions of a program that may hand a missing value to their caller,
 /// in their result or in a container they were given.
 #[derive(Debug)]
 pub(crate) struct MissingElements {
-    /// Each such function, directly or through one it calls.
-    makers: HashSet<FuncId>,
+    /// The variables that may hold one, of each such function: it makes one, or
+    /// calls a function that does.
+    variables: HashMap<FuncId, HashSet<Variable>>,
+    /// The functions that ask something of a value of a type parameter they are
+    /// given: one that only stores it, or hands it back, asks nothing.
+    asking: HashSet<FuncId>,
     /// The functions of them that leave an empty slot in a list by its length
     /// (`items.length = n`, `new Array<T>(n)`, `delete items[i]`), directly or
     /// through one they call.
@@ -61,8 +71,10 @@ impl MissingElements {
             .iter()
             .map(|function| (function.id, Search::of(mir, &asserted, function)))
             .collect();
+        let variables = reached_in(mir, &searched);
         Self {
-            makers: called_by(&searched, |search| search.makes),
+            variables,
+            asking: asking(mir),
             gappers: called_by(&searched, |search| search.leaves_gap),
             unfound: searched
                 .iter()
@@ -73,9 +85,11 @@ impl MissingElements {
 
     /// Whether `function` may hold a missing value of a type parameter, any of
     /// them: a function that keeps one parameter for its text types the others.
-    pub(crate) fn held_by(&self, function: &MirFunction) -> HeldMissing {
+    pub(crate) fn held_by(&self, function: &MirFunction) -> HeldMissing<'_> {
         HeldMissing {
-            any: self.makers.contains(&function.id),
+            everywhere: false,
+            asking: Some(&self.asking),
+            variables: self.variables.get(&function.id),
             gap: self.gappers.contains(&function.id),
         }
     }
@@ -89,12 +103,129 @@ impl MissingElements {
 
 /// The missing values of a type parameter a function may hold.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct HeldMissing {
-    /// Whether it may hold any.
-    pub(crate) any: bool,
+pub(crate) struct HeldMissing<'held> {
+    /// Whether every value of a parameter is taken for a missing one.
+    everywhere: bool,
+    /// The functions that ask something of a value of a type parameter they are
+    /// given.
+    asking: Option<&'held HashSet<FuncId>>,
+    /// The variables that may hold one; `None` when no operation makes one.
+    variables: Option<&'held HashSet<Variable>>,
     /// Whether it may hold an empty slot of a list whose length was set, which
     /// is there to be read as `undefined`.
     pub(crate) gap: bool,
+}
+
+impl HeldMissing<'_> {
+    /// Whether the function `callee` may ask something of a value it is given.
+    pub(crate) fn is_asked_by(self, callee: FuncId) -> bool {
+        self.asking.is_none_or(|asking| asking.contains(&callee))
+    }
+
+    /// Whether what `operand` reads in the body `owner` may be a missing value.
+    /// An element read in place may, whatever its list holds.
+    pub(crate) fn reaches(self, owner: BodyOwner, operand: &Operand) -> bool {
+        if self.everywhere {
+            return operand.place().is_some();
+        }
+        self.variables
+            .is_some_and(|variables| match operand.place() {
+                Some(Place::Index { .. }) => true,
+                Some(Place::Local(local) | Place::Field { base: local, .. }) => {
+                    variables.contains(&(owner, *local))
+                }
+                Some(Place::Global { .. }) | None => false,
+            })
+    }
+}
+
+/// The functions of `mir` with a use that a missing value of one of the type
+/// parameters they are given would not answer, to a fixpoint over the calls
+/// between functions: one that hands the value to such a function is another.
+fn asking(mir: &Mir) -> HashSet<FuncId> {
+    let mut found = HashSet::new();
+    loop {
+        let more: Vec<FuncId> = mir
+            .functions
+            .iter()
+            .filter(|function| !found.contains(&function.id) && asks(mir, function, &found))
+            .map(|function| function.id)
+            .collect();
+        if more.is_empty() {
+            return found;
+        }
+        found.extend(more);
+    }
+}
+
+/// Whether `function` asks something of a value of a type parameter it is given,
+/// itself or by a call of one of the functions `asking`.
+fn asks(mir: &Mir, function: &MirFunction, asking: &HashSet<FuncId>) -> bool {
+    let mut params = HashSet::new();
+    for param in &function.params {
+        if let Some(decl) = function.locals.get(param.index()) {
+            visit_type_params(mir, decl.ty, &mut |name| {
+                params.insert(name);
+                false
+            });
+        }
+    }
+    let missing = || HeldMissing {
+        everywhere: true,
+        asking: Some(asking),
+        variables: None,
+        gap: false,
+    };
+    // A slot filled from another type reads no value the function was given.
+    params.into_iter().any(|name| {
+        crate::type_param_uses::inspections(mir, function, name, &missing)
+            .iter()
+            .any(|used| used.reason != UseReason::FilledFromAnotherType)
+    })
+}
+
+/// Where a function leaves a missing value for its caller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    /// In what it returns.
+    Result,
+    /// In the container given as the parameter at this position.
+    Param(usize),
+}
+
+/// The variables of each function that may hold a missing value, to a fixpoint
+/// over the calls between functions. A function without any is not named.
+fn reached_in(mir: &Mir, searched: &[(FuncId, Search<'_>)]) -> HashMap<FuncId, HashSet<Variable>> {
+    let by_id: HashMap<FuncId, &Search<'_>> =
+        searched.iter().map(|(id, search)| (*id, search)).collect();
+    let mut found: HashMap<FuncId, HashSet<Variable>> = HashMap::new();
+    let mut grows = true;
+    while grows {
+        grows = false;
+        for (id, search) in searched {
+            let reached = search.reached(|callee, part| {
+                let holds = |variable: &Variable| {
+                    found
+                        .get(&callee)
+                        .is_some_and(|variables| variables.contains(variable))
+                };
+                match part {
+                    Part::Result => by_id.get(&callee).is_some_and(|called| {
+                        called.returns_missing || called.returned.iter().any(holds)
+                    }),
+                    Part::Param(at) => mir
+                        .function(callee)
+                        .and_then(|function| function.params.get(at))
+                        .is_some_and(|param| holds(&(BodyOwner::Function(callee), *param))),
+                }
+            });
+            if found.get(id).map_or(0, HashSet::len) < reached.len() {
+                found.insert(*id, reached);
+                grows = true;
+            }
+        }
+    }
+    found
 }
 
 /// The searched functions that `does` holds of, and those that call one, to a
@@ -124,8 +255,6 @@ struct Search<'mir> {
     mir: &'mir Mir,
     /// The optional locals read as present with no test proving it.
     asserted: &'mir AssertedOptionals,
-    /// Whether it makes a missing value itself.
-    makes: bool,
     /// Whether it leaves an empty slot in a list by its length.
     leaves_gap: bool,
     /// The functions whose missing value would reach it.
@@ -134,6 +263,18 @@ struct Search<'mir> {
     unfound: HashSet<TypeId>,
     /// The closures already searched.
     seen: HashSet<u32>,
+    /// The variables an operation leaves a missing value in.
+    left_in: Vec<Variable>,
+    /// The variables a call of each function leaves a missing value in, when
+    /// that function leaves one in the part of it named.
+    left_by: Vec<(FuncId, Part, Variable)>,
+    /// The variables the function returns.
+    returned: Vec<Variable>,
+    /// Whether it returns an element as it reads it, or loses an absence in
+    /// what it returns.
+    returns_missing: bool,
+    /// What the operations pass between the variables.
+    flow: MissingFlow,
 }
 
 impl<'mir> Search<'mir> {
@@ -142,20 +283,56 @@ impl<'mir> Search<'mir> {
         let mut search = Self {
             mir,
             asserted,
-            makes: false,
             leaves_gap: false,
             calls: HashSet::new(),
             unfound: HashSet::new(),
             seen: HashSet::new(),
+            left_in: Vec::new(),
+            left_by: Vec::new(),
+            returned: Vec::new(),
+            returns_missing: false,
+            flow: MissingFlow::default(),
         };
-        search.body(function.as_mir_body(), function.return_ty, &HashSet::new());
+        let body = function.as_mir_body();
+        search.body(body, function.return_ty, &HashSet::new());
+        for block in body.blocks {
+            if let Some(Terminator::Return(operand)) = &block.terminator {
+                let base = crate::type_param_uses::base_local(operand);
+                search
+                    .returned
+                    .extend(base.map(|local| (body.owner, local)));
+                search.returns_missing |= search.loses_absence(body, operand, function.return_ty);
+            }
+        }
+        search.returns_missing |= search.returns_element(function.return_ty, body.blocks);
         search
     }
 
-    /// Search one body. `captured` are the locals of a closure's body holding a
-    /// closure that the function itself creates.
+    /// The variables that may hold a missing value, when the callees leave one in
+    /// the parts `leaves` says.
+    fn reached(&self, leaves: impl Fn(FuncId, Part) -> bool) -> HashSet<Variable> {
+        let given = self
+            .left_by
+            .iter()
+            .filter(|(callee, part, _)| leaves(*callee, *part))
+            .map(|(_, _, variable)| *variable);
+        self.flow
+            .reached_from(self.left_in.iter().copied().chain(given))
+    }
+
+    /// Record that a missing value is left in `local` of `body` when `made`.
+    fn leave(&mut self, body: MirBody<'_>, local: LocalId, made: bool) {
+        if made {
+            self.left_in.push((body.owner, local));
+        }
+    }
+
+    /// Search one body, whose locals `captured` hold closures the function creates.
     fn body(&mut self, body: MirBody<'_>, return_ty: TypeId, captured: &HashSet<LocalId>) {
-        let mut loses = false;
+        self.flow.add_body(self.mir, body);
+        // One lost on its way into a container is found with the container
+        // ([`Self::rvalue`]), and one lost on its way out is in no variable.
+        let mut lost_in = Vec::new();
         crate::classify::for_each_operand_flow(
             self.mir,
             (body.locals, body.blocks),
@@ -169,10 +346,16 @@ impl<'mir> Search<'mir> {
                     && matches!(self.mir.types.get(slot), Some(Type::TypeParam { .. }));
                 let proven = matches!(owner, SlotOwner::Local(_))
                     && self.proven_present(body, operand, slot);
-                loses |= !instantiated && !proven && self.loses_absence(body, operand, slot);
+                if !instantiated
+                    && !proven
+                    && let SlotOwner::Local(local) = owner
+                    && self.loses_absence(body, operand, slot)
+                {
+                    lost_in.push((body.owner, local));
+                }
             },
         );
-        self.makes |= loses;
+        self.left_in.extend(lost_in);
         let own = own_closures(body, captured);
         for block in body.blocks {
             let guard = entering_guard(self.mir, body.locals, body.blocks, block.id);
@@ -184,7 +367,7 @@ impl<'mir> Search<'mir> {
                 if !(opens_block && guard.is_some() && guard == guarded_read(statement)) {
                     statement.reads(|read| {
                         if let smelt_mir::Read::Operand(operand) = read {
-                            self.operand(body, operand);
+                            self.operand(body, operand, stored_in(statement));
                         }
                     });
                 }
@@ -192,7 +375,7 @@ impl<'mir> Search<'mir> {
                 self.statement(body, statement, &own);
             }
             if let Some(terminator) = &block.terminator {
-                terminator.reads(|operand| self.operand(body, operand));
+                terminator.reads(|operand| self.operand(body, operand, terminator.defs()));
                 self.terminator(body, terminator, &own);
             }
         }
@@ -299,8 +482,9 @@ impl<'mir> Search<'mir> {
         }
     }
 
-    /// A read of a list element or a dictionary key that may not be there.
-    fn operand(&mut self, body: MirBody<'_>, operand: &Operand) {
+    /// A read of a list element or a dictionary key that may not be there, by an
+    /// operation that defines `dest`.
+    fn operand(&mut self, body: MirBody<'_>, operand: &Operand, dest: Option<LocalId>) {
         let base = match operand.place() {
             Some(
                 Place::Field { base, .. }
@@ -313,9 +497,17 @@ impl<'mir> Search<'mir> {
             // Python's read raises past the end, so it always finds its element.
             Some(Place::Index { .. } | Place::Local(_) | Place::Global { .. }) | None => return,
         };
-        self.makes |= self
+        let made = self
             .held_type(body, base)
             .is_some_and(|held| self.mentions(held));
+        // An optional variable keeps the absence.
+        let keeps = |local: LocalId| {
+            body.local_decl(local)
+                .is_some_and(|decl| matches!(self.mir.types.get(decl.ty), Some(Type::Optional(..))))
+        };
+        if let Some(local) = dest.filter(|local| made && !keeps(*local)) {
+            self.left_in.push((body.owner, local));
+        }
         self.may_leave_unfound(body, base);
     }
 
@@ -352,12 +544,14 @@ impl<'mir> Search<'mir> {
                 if !matches!(place, Place::Local(_)) {
                     self.may_leave_unfound(body, *base);
                 }
-                self.makes |= !matches!(place, Place::Local(_))
-                    && self.local_mentions(body, *base)
-                    && body
-                        .local_decl(*base)
-                        .and_then(|decl| self.mir.types.get(decl.ty))
-                        .is_some_and(|ty| matches!(ty, Type::List(_)));
+                let is_list = body
+                    .local_decl(*base)
+                    .and_then(|decl| self.mir.types.get(decl.ty))
+                    .is_some_and(|ty| matches!(ty, Type::List(_)));
+                let widened = is_list
+                    && !matches!(place, Place::Local(_))
+                    && self.local_mentions(body, *base);
+                self.leave(body, *base, widened);
                 self.rvalue(body, value, *base, own);
                 if let Rvalue::Use(operand) = value {
                     let slot = if let Place::Local(local) = place {
@@ -365,9 +559,10 @@ impl<'mir> Search<'mir> {
                     } else {
                         self.held_type(body, *base)
                     };
-                    self.makes |= slot.is_some_and(|ty| self.loses_absence(body, operand, ty))
+                    let loses = slot.is_some_and(|ty| self.loses_absence(body, operand, ty))
                         || matches!(place, Place::Field { base: record, field }
                             if self.field_loses_absence(body, *record, *field, operand));
+                    self.leave(body, *base, loses);
                 }
             }
             Statement::DictEntryUpdate { base, value, .. } => {
@@ -388,6 +583,11 @@ impl<'mir> Search<'mir> {
                 closure.return_ty,
                 &captured_closures(closure, own),
             );
+            // An element returned in place is in no variable of the closure: a
+            // call of the closure answers it.
+            if self.returns_element(closure.return_ty, &closure.blocks) {
+                self.left_in.push((body.owner, dest));
+            }
         }
         let runs_unknown_code = matches!(
             value,
@@ -399,8 +599,28 @@ impl<'mir> Search<'mir> {
         ) || smelt_mir::list_escape::rvalue_called_operands(value)
             .into_iter()
             .any(|operand| self.unknown_function(body, operand, own));
-        self.makes |=
-            self.stores_absence(body, value, dest) || self.literal_loses_absence(body, value, dest);
+        if runs_unknown_code {
+            let mut given = Vec::new();
+            value.reads(|operand| given.extend(self.container(body, operand)));
+            self.unknown_code(body, given, dest);
+        }
+        // An element put into a container as it is read (`held.push(items[i])`).
+        let puts_element = smelt_mir::list_escape::rvalue_stored_operands(value)
+            .into_iter()
+            .any(|operand| {
+                matches!(operand.place(), Some(Place::Index { base, .. })
+                    if self.local_mentions(body, *base))
+            });
+        if puts_element
+            || self.stores_absence(body, value, dest)
+            || self.literal_loses_absence(body, value, dest)
+        {
+            self.leave(body, dest, true);
+            let on = crate::item_use::ItemUse::of(value).on;
+            if let Some(container) = on.and_then(crate::type_param_uses::base_local) {
+                self.leave(body, container, true);
+            }
+        }
         // The list whose length is set, which may leave a gap at its end, or
         // that a slot of is deleted: a local, or one inside a local.
         let sized = if let Rvalue::ListResize { list, .. } | Rvalue::ListVacate { list, .. } = value
@@ -415,9 +635,30 @@ impl<'mir> Search<'mir> {
         } else {
             None
         };
-        let gap = sized.is_some_and(|list| self.local_mentions(body, list));
-        self.leaves_gap |= gap;
-        self.makes |= gap || (runs_unknown_code && self.local_mentions(body, dest));
+        let widened = sized.filter(|list| self.local_mentions(body, *list));
+        self.leaves_gap |= widened.is_some();
+        if let Some(list) = widened {
+            self.leave(body, list, true);
+        }
+    }
+
+    /// Whether a body with these `blocks`, which returns a `return_ty`, returns
+    /// an element of a type parameter as it reads it.
+    fn returns_element(&self, return_ty: TypeId, blocks: &[BasicBlock]) -> bool {
+        self.mentions(return_ty)
+            && blocks.iter().any(|block| {
+                matches!(&block.terminator, Some(Terminator::Return(operand))
+                    if matches!(operand.place(), Some(Place::Index { .. })))
+            })
+    }
+
+    /// Record a call of code not known here, given the containers `given` and
+    /// answering `dest`: it may leave a missing value in any of them.
+    fn unknown_code(&mut self, body: MirBody<'_>, given: Vec<LocalId>, dest: LocalId) {
+        self.left_in
+            .extend(given.into_iter().map(|local| (body.owner, local)));
+        let answers = self.local_mentions(body, dest);
+        self.leave(body, dest, answers);
     }
 
     /// The calls among the terminators.
@@ -434,12 +675,30 @@ impl<'mir> Search<'mir> {
                 let given = args.iter().any(|operand| self.fillable(body, operand));
                 if answers || given {
                     self.calls.insert(*function);
+                    let reached = args
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, operand)| self.fillable(body, operand))
+                        .filter_map(|(at, operand)| {
+                            let local = crate::type_param_uses::base_local(operand)?;
+                            Some((Part::Param(at), local))
+                        })
+                        .chain(answers.then_some((Part::Result, *dest)))
+                        .map(|(part, local)| (*function, part, (body.owner, local)))
+                        .collect::<Vec<_>>();
+                    self.left_by.extend(reached);
                 }
             }
-            Callee::Indirect(function) => {
-                self.makes |= answers && !is_own_closure(function, own);
-            }
             Callee::Op(value, _) => self.rvalue(body, value, *dest, own),
+            Callee::Indirect(function) => {
+                if !is_own_closure(function, own) {
+                    let given = args
+                        .iter()
+                        .filter_map(|operand| self.container(body, operand))
+                        .collect();
+                    self.unknown_code(body, given, *dest);
+                }
+            }
             Callee::Builtin(_) => {}
         }
     }
@@ -463,6 +722,11 @@ impl<'mir> Search<'mir> {
                 )
             });
         answers && operand.place().is_some() && !is_own_closure(operand, own)
+    }
+
+    /// The local `operand` reads, when a callee can leave a missing value in it.
+    fn container(&self, body: MirBody<'_>, operand: &Operand) -> Option<LocalId> {
+        crate::type_param_uses::base_local(operand).filter(|_| self.fillable(body, operand))
     }
 
     /// Whether a callee can leave a missing value in `operand`: a container that
@@ -625,6 +889,21 @@ fn entering_guard(
 fn local_type(locals: &[LocalDecl], local: LocalId) -> Option<TypeId> {
     let slot = id_index(local.0, "local index does not fit usize").ok()?;
     locals.get(slot).map(|decl| decl.ty)
+}
+
+/// The variable that holds what `statement` stores: the one it defines, or the
+/// one with the property or the element it writes.
+const fn stored_in(statement: &Statement) -> Option<LocalId> {
+    match statement {
+        Statement::AssignPlace {
+            place: Place::Field { base, .. } | Place::Index { base, .. },
+            ..
+        } => Some(*base),
+        Statement::Assign { .. }
+        | Statement::AssignPlace { .. }
+        | Statement::DictEntryUpdate { .. }
+        | Statement::StorageLive(_) => statement.defs(),
+    }
 }
 
 /// The local `operand` reads whole.

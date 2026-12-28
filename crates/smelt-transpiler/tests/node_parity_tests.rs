@@ -6196,6 +6196,35 @@ fn loop_class_per_iteration_binding() -> TestResult {
     )
 }
 
+/// An element past the end of a list, a key that is not there and what is taken
+/// from an empty list are `undefined` in a generic function, whatever it does
+/// with them: tests them, returns them where any value goes, puts them in a list
+/// or hands them to another function. One whose elements are always there keeps
+/// its type parameter.
+#[test]
+fn missing_elements_generic() -> TestResult {
+    let program = verified_program("missing_elements_generic", &[])?;
+    ensure(
+        program.contains("fn guarded<"),
+        format!("`guarded` is not generic:\n{program}"),
+    )
+}
+
+/// The same whatever way it goes before it is asked about: through a property, a
+/// `Map`, a list, a variable a closure assigns, a function another one returned.
+#[test]
+fn missing_elements_flows() -> TestResult {
+    verified_program("missing_elements_flows", &[])?;
+    Ok(())
+}
+
+/// The same in a body made for the types of one call.
+#[test]
+fn missing_elements_instance() -> TestResult {
+    verified_program("missing_elements_instance", &[])?;
+    Ok(())
+}
+
 /// A statement whose values all mention none of the function's type
 /// parameters renders the same generic or erased, so its use of the erased
 /// carrier (a callback's `unknown` answer tested or serialized, an `any`

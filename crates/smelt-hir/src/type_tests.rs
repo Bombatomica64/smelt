@@ -13,6 +13,10 @@
 //! from running the function's own body on what the type says, never from the
 //! `value is Promise<any>` it claims.
 //!
+//! A type says what every value of it is, and `undefined` is none of them. So the
+//! answer is for values that are there: a variable that may hold a missing
+//! element starts as one nothing is known of ([`crate::held_values`]).
+//!
 //! What a type does not say is not known. An object may hold more properties
 //! than its type declares, so reading one the type does not declare is not
 //! known, and neither is a test that depends on it. Only operations without
@@ -23,6 +27,7 @@ use std::collections::HashMap;
 use crate::{
     BinOp, BlockId, Body, Crate, ExprId, ExprKind, FunctionOwner, Item, ItemId, Literal, LocalId,
     Pattern, PrimitiveCastOp, Stmt, Symbol, Type, TypeId, UnaryOp, UnknownKind,
+    held_values::typed_locals,
 };
 
 /// How many calls deep a test is followed.
@@ -137,14 +142,23 @@ impl Outcome {
 }
 
 /// The truth of the condition `cond` of `body`, when it is the same for every
-/// value the types admit.
+/// value the types admit. Of a variable that may hold a missing value nothing is
+/// known ([`typed_locals`]).
 #[must_use]
 pub fn decide(krate: &Crate, body: &Body, cond: ExprId) -> Option<bool> {
+    let there = typed_locals(body);
     let types = body
         .locals
         .iter()
-        .zip(0_u32..)
-        .map(|(local, id)| (LocalId(id), Known::Of(local.ty)))
+        .zip((0_u32..).map(LocalId))
+        .map(|(local, id)| {
+            let known = if there.contains(&id) {
+                Known::Of(local.ty)
+            } else {
+                Known::Any
+            };
+            (id, known)
+        })
         .collect();
     let tests = Tests { krate };
     tests.truth(tests.expr(body, cond, &types, 0)?)

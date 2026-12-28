@@ -87,6 +87,47 @@ fn spelled(of: &str) -> Result<&'static str, String> {
     })
 }
 
+/// What a definition of a case takes its value from, in TypeScript: the argument
+/// `given`, an element of `items`, or another variable.
+fn taken_from(source: &Value) -> Result<String, String> {
+    if let Some(ways) = source.get("either").and_then(Value::as_array) {
+        let [first, second] = ways.as_slice() else {
+            return Err(format!("there are two ways: {source}"));
+        };
+        return Ok(format!(
+            "(at > 0 ? {} : {})",
+            taken_from(first)?,
+            taken_from(second)?
+        ));
+    }
+    Ok(match source.as_str().ok_or("a source is a name")? {
+        "given" => "given".to_owned(),
+        "read" => "items[at]".to_owned(),
+        name => format!("{name}Held"),
+    })
+}
+
+/// The statements that define the variables of a case, and the name of the one
+/// that is tested: the argument, unless the case defines it.
+fn defined(case: &Value, of: &str) -> Result<(String, &'static str), String> {
+    let Some(definitions) = case.get("definitions").and_then(Value::as_array) else {
+        return Ok((String::new(), "given"));
+    };
+    let mut names = Vec::new();
+    let mut statements = String::new();
+    for definition in definitions {
+        let name = definition.get(0).and_then(Value::as_str).ok_or("a name")?;
+        let value = taken_from(definition.get(1).ok_or("a source")?)?;
+        if names.contains(&name) {
+            statements.extend([name, "Held = ", &value, ";\n"]);
+        } else {
+            names.push(name);
+            statements.extend(["let ", name, "Held: ", of, " = ", &value, ";\n"]);
+        }
+    }
+    Ok((statements, "itHeld"))
+}
+
 /// The cases of `proofs/cases/type_tests.json`, which `AnTT` runs on the model
 /// that `proofs/src/TypeTests.antt` proves.
 #[test]
@@ -106,30 +147,86 @@ fn the_tests_decided_are_those_of_the_shared_cases() -> Result<(), String> {
         let mut written = Written::default();
         let asked = written.function(part("test")?)?;
         let of = spelled(part("of")?.as_str().ok_or("a type has a name")?)?;
+        let (statements, tested) = defined(case, of)?;
         let source = format!(
-            "{}export function use(given: {of}): number {{ if ({asked}(given)) {{ return 1; }} return 2; }}\n",
+            "{}export function use(given: {of}, items: ({of})[], at: number): number {{\n{statements}if ({asked}({tested})) {{ return 1; }} return 2; }}\n",
             written.source
         );
-        let mut ctx = HirCtx::new();
-        lower_checked_ok(&source, &mut ctx)?;
-        let body = function_named(&ctx, "use")
-            .and_then(|function| ctx.krate.bodies.get(function.body?.0 as usize))
-            .ok_or("`use` has a body")?;
-        let condition = body
-            .stmts
-            .iter()
-            .find_map(|stmt| match stmt {
-                Stmt::If { cond, .. } => Some(*cond),
-                _ => None,
-            })
-            .ok_or("`use` has an `if`")?;
-        let found = type_tests::decide(&ctx.krate, body, condition);
+        let found = decided_in_use(&source)?;
         if found != part("answer")?.as_bool() {
             wrong.push(format!("{}: {found:?}\n{source}", part("name")?));
         }
     }
     ensure!(!cases.is_empty(), "the file has no case");
     ensure!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+/// The answer of the first `if` of the function `use` of `source`.
+fn decided_in_use(source: &str) -> Result<Option<bool>, String> {
+    let mut ctx = HirCtx::new();
+    lower_checked_ok(source, &mut ctx)?;
+    let body = function_named(&ctx, "use")
+        .and_then(|function| ctx.krate.bodies.get(function.body?.0 as usize))
+        .ok_or("`use` has a body")?;
+    let condition = body
+        .stmts
+        .iter()
+        .find_map(|stmt| match stmt {
+            Stmt::If { cond, .. } => Some(*cond),
+            _ => None,
+        })
+        .ok_or("`use` has an `if`")?;
+    Ok(type_tests::decide(&ctx.krate, body, condition))
+}
+
+/// What a loop visits, and what a function of the program answers, may be missing,
+/// whatever its type says: one was put in the list, or read by the function. What a
+/// function given as a parameter answers is of its type.
+///
+/// Planted defect: a visited item, or an answer, taken for one of its type
+/// decides the test.
+#[test]
+fn an_item_and_an_answer_are_not_decided() -> Result<(), String> {
+    for (statements, answer) in [
+        (
+            "for (const kept of items) { if (there(kept)) { return 1; } }",
+            None,
+        ),
+        (
+            "const kept = make(); if (there(kept)) { return 1; }",
+            Some(true),
+        ),
+        ("const kept = made(); if (there(kept)) { return 1; }", None),
+        (
+            "const kept = given; if (there(kept)) { return 1; }",
+            Some(true),
+        ),
+    ] {
+        let source = format!(
+            "const there = (value: any): boolean => !!value;\n\
+             function made(): number[] {{ return ([] as number[][])[0]; }}\n\
+             export function use(given: number[], items: number[][], make: () => number[]): number {{\n\
+             {statements} return 2; }}\nconsole.log(made);\n"
+        );
+        let found = decided_in_use(&source)?;
+        ensure!(found == answer, "{found:?} for\n{source}");
+    }
+    Ok(())
+}
+
+/// What a closure assigns is no definition the body shows.
+#[test]
+fn a_variable_a_closure_assigns_is_not_decided() -> Result<(), String> {
+    for (assigned, answer) in [("kept = items[at];", None), ("return given;", Some(true))] {
+        let source = format!(
+            "export function use(given: number[], items: number[][], at: number): number {{\n\
+             let kept: number[] = given;\nconst load = () => {{ {assigned} }};\nload();\n\
+             if (kept) {{ return 1; }} return 2; }}\n"
+        );
+        let found = decided_in_use(&source)?;
+        ensure!(found == answer, "{found:?} for\n{source}");
+    }
     Ok(())
 }
 

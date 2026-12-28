@@ -17,6 +17,7 @@ pub mod Forget
 pub mod Generics
 pub mod Halve
 pub mod Handles
+pub mod HeldValues
 pub mod Int32
 pub mod Integers
 pub mod Interval

@@ -807,8 +807,7 @@ fn doubled(value: SmeltUnknown) -> SmeltUnknown"
 /// A function asks for the text of its `T` typed only when no `T` it holds can be missing.
 ///
 /// Each function below makes a missing element one way (a read past the end, a callee, a callee
-/// that fills its argument, a record key put in a `T`, a gap, an unknown function's answer), or holds one of
-/// another parameter beside the text. The element is `undefined` in JavaScript and a default in a
+/// that fills its argument, a record key put in a `T`, a gap, an unknown function's answer). The element is `undefined` in JavaScript and a default in a
 /// typed list, so they stay erased. A read inside its bounds and a closure's own answer are there.
 #[test]
 fn the_text_of_a_type_param_beside_a_missing_element_stays_erased() {
@@ -846,11 +845,11 @@ console.log(given(["a"], (items) => items[0]), beside(["a"], 1), looped(["a"]), 
             "`{name}` is generic:\n{source}"
         );
     }
-    // The text of `beside` is that of its `key`; the list keeps its element type.
+    // `beside` asks for the text of its `key`, which no missing element reaches.
     assert!(
         source.contains("fn beside<T: ")
-            && source.contains("(items: SmeltList<T>, key: SmeltUnknown) -> JsString"),
-        "`beside` asks the text of its `K`:\n{source}"
+            && source.contains("(items: SmeltList<T>, key: K) -> JsString"),
+        "`beside` is erased:\n{source}"
     );
     for name in ["looped", "own", "honest", "handed", "present"] {
         assert!(

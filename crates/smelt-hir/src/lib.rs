@@ -47,6 +47,8 @@ pub mod erasure;
 mod expr;
 /// Compact HIR formatting utilities.
 mod format;
+/// Which variables hold a value of their type.
+mod held_values;
 /// Typed ID newtypes and source span primitives.
 pub mod ids;
 /// The one registry of generic instances.

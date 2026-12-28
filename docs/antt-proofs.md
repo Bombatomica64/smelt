@@ -63,6 +63,7 @@ integers, for any number of variables. A fact is `x - y <= c`; variable 0 is the
 | `Keys` | `reached` in `missing_members.rs`, fed by `undefined_members.rs`: which required members that admit `undefined` a value can lack | `present_sound`: where the answer is no, every object seen at the member has the key, whatever types it was used at, asserted to or deleted through before. How the uses of a program are found is not in the model |
 | `Generics` | `generic_decision.rs` with `type_param_seams.rs` and `argument_is_published` of `list_escape.rs`: which functions keep a type parameter as a Rust generic | `published_sound`: a function that keeps the list it is given, itself or through a call, is known to. `kept_sound`: where the last round found nothing, a container that is kept is never the copy a generic function handed on. `linked_needs`: a list, which is linked to the erased one and so never a copy, costs a function its parameter only where it asks what an item holds. `opaque`: no function left generic asks what an item holds. `plan_sound`: both, where the plan answers `generic`. `shrinks`, `loses`: a round only takes away, and takes one away unless it is the last |
 | `TypeTests` | `type_tests.rs` in `smelt-hir`: a test of a value that its type decides, such as `isPromise(result)` for a `number` | `decide_sound`: where both ways through the test that the type leaves open give one answer, every value of the type gets it. `known_sound`: the same for each value the test makes on the way |
+| `HeldValues` | `typed_locals` in `held_values.rs` of `smelt-hir`, and `MissingFlow` in `missing_flow.rs` of the Rust backend: which variables can hold a missing element (`items[i]` past the end), which is of no type | `held_sound`: a variable the answer is yes for holds a value of its type at every point of every run, whatever order the assignments run in and however often. `decide_held_sound`: so a decided test of a variable gives that answer for whatever it holds. `TypeTests.decide_sound` alone is about values that are of the type |
 | `Answer` | a whole query | `answer_proved`, `answer_unproved`, `answer_unreachable`: what each answer means |
 | `Cycle` | `traced_components` in `cycle_collection.rs`: which types carry the cycle collector | `early_only`: references made while nothing points to their source never close a cycle. `plain_sound`: an object of a type the program answers `plain` is on no cycle of references. `late_closes`: a run with a late reference can make a cycle, so the model does not rule them all out |
 | `Default` | `fields_to_unset` and `settle_literals` in `smelt-mir`'s `unset_fields`: which class fields are options, and which are in the struct literal | `defaults_end`: when a field stays plain only if every record its default makes was finished earlier in the walk, the default of every record ends. `settled_stored`: a field stored on every way to the literal is stored in every state past it, so no default stands in for it |
@@ -164,6 +165,13 @@ The proofs do not show that the Rust is correct. Trusted are:
 - for `TypeTests`: what each type says (`truth`, `member` and `is_kind`), which is a table in the model. It says nothing of a
   property an object type does not declare, as an object can hold more than its type. Also trusted: that reading a property
   it answers for runs no code and does not throw, and that a statement or expression it does not list ends the search;
+- for `HeldValues`: which expressions give a value of their type (`gives_typed`) and which operations make a missing one
+  (`missing_elements.rs`); that an argument is of the type of its parameter, and in `typed_locals` alone, which decides tests in a body
+  made for the types of one call, that what a function given as one answers is of its type; that every assignment is among the
+  definitions.
+  `MissingFlow` leaves no flow out: an operation counts as passing on what it reads, a function whose body is not known as answering a
+  missing value and leaving one in each container it is given, and an expression `gives_typed` does not name as one that may
+  give one. A mistake there takes a branch for a value that is not there: a **wrong value**;
 - for `Int32`: the kill rule in `refinements` (a test narrows a local only while nothing else can write
   it: no other write under the test, the statement's own write at the same loop depth, no capture); that
   the walk visits every store; that a read of an `int32` slot gives an `int32`; the bounds of a string's
@@ -458,6 +466,9 @@ The Rust test is `requests_are_taken_as_the_shared_cases_say` in `instances/test
  "test": {"choose": [{"not": "it"}, false, {"member": ["it", "then"]}]}, "answer": false}
 ```
 
+- `definitions` say how `it` gets its value: `[variable, source]`, in any order and any number of times. A source is
+  `"given"` (an argument), `"read"` (an element that may not be there), the name of a variable, or `{"either": [a, b]}`.
+  Without them `it` is an argument.
 - `of` is the type of the value: `"number"`, `"string"`, `"boolean"`, `"function"`, `"promise"`, `"list"`, `"undefined"`, or
   `"object"`, a type with one declared property.
 - `test` is `"it"` (the value), `true`, `false`, or one of `{"member": [t, name]}`, `{"not": t}`, `{"kind": t}`
