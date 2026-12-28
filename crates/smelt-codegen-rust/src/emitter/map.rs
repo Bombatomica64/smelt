@@ -1242,7 +1242,7 @@ impl FunctionEmitter<'_> {
                 matches!(merge, RecordMerge::Literal { own } if own.contains(&position));
             // The pairs to copy, as an iterator.
             let pairs = if source_ty == target_ty {
-                let source_text = self.operand_expr(source)?;
+                let source_text = self.operand_expr(source)?.read_in_place();
                 // A property is read as any read of it: a getter runs, with
                 // the source as its `this`.
                 if holds_accessors && !own_properties {
@@ -2446,7 +2446,7 @@ impl FunctionEmitter<'_> {
                 crate::json_typed::JsonPosition::Top,
             )
         {
-            let typed = self.operand_expr(value)?;
+            let typed = self.operand_expr(value)?.looked_at();
             // The absent value of a `T | null` has a text, `null`.
             let always_has_text = matches!(
                 self.mir.types.get(value_ty),
@@ -2455,12 +2455,12 @@ impl FunctionEmitter<'_> {
             if optional_text && !always_has_text {
                 let text = self.text_from_string("smelt_text");
                 return Ok(RustExpr::chain(format!(
-                    "smelt_json_text_value(&{typed}).expect(\"JSON serialization failed\").map(|smelt_text| {text})",
+                    "smelt_json_text_value({typed}).expect(\"JSON serialization failed\").map(|smelt_text| {text})",
                     typed = typed.delimited()
                 )));
             }
             let text = self.text_from_string(&format!(
-                "smelt_json_text(&{typed}).expect(\"JSON serialization failed\")",
+                "smelt_json_text({typed}).expect(\"JSON serialization failed\")",
                 typed = typed.delimited()
             ));
             return Ok(RustExpr::chain(if optional_text {

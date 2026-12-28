@@ -2364,7 +2364,7 @@ pub(super) fn list_read_expr(list_text: &RustExpr) -> RustExpr {
     if list_text.is_plain_vec() {
         return list_text.clone();
     }
-    list_text.postfix(".borrow()")
+    list_text.read_in_place().postfix(".borrow()")
 }
 
 /// Wraps a list-valued expression so it reads as its backing `Vec`, mutably.

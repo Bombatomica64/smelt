@@ -549,6 +549,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(self
                 .operand_expr(right)?
+                .read_in_place()
                 .postfix(".fresh_copy()")
                 .smelt_list());
         }
@@ -557,6 +558,7 @@ impl FunctionEmitter<'_> {
         {
             return Ok(self
                 .operand_expr(left)?
+                .read_in_place()
                 .postfix(".fresh_copy()")
                 .smelt_list());
         }
@@ -1454,6 +1456,7 @@ impl FunctionEmitter<'_> {
         }
         Ok(self
             .operand_expr(list)?
+            .read_in_place()
             .postfix(".fresh_copy()")
             .smelt_list())
     }
