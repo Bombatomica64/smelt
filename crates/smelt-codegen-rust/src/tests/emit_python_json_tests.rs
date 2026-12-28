@@ -389,7 +389,7 @@ const bare: Pair = JSON.parse("{}");
         "{ts_source}"
     );
     assert!(
-        ts_source.contains(": SmeltUnknown = smelt_json_parse(&"),
+        ts_source.contains(": SmeltUnknown = smelt_json_parse(smelt_text!("),
         "{ts_source}"
     );
 }
@@ -409,7 +409,10 @@ const counter = JSON.parse("{}") as Counter;
 "#,
     );
     assert!(!ts_source.contains("smelt_json_decode_"), "{ts_source}");
-    assert!(ts_source.contains("smelt_json_parse(&"), "{ts_source}");
+    assert!(
+        ts_source.contains("smelt_json_parse(smelt_text!("),
+        "{ts_source}"
+    );
 
     let py_source = source_for_py(
         r#"
