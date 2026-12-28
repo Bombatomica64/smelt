@@ -10,3 +10,9 @@ fn arguments_and_standard_input() -> crate::common::TestResult {
 fn command_arguments_and_streams() -> crate::common::TestResult {
     crate::verify_python_parity("process_streams")
 }
+
+/// An exit can be caught and always runs the enclosing finally block.
+#[test]
+fn exit_unwinds_before_returning_a_status() -> crate::common::TestResult {
+    crate::verify_python_parity("system_exit")
+}

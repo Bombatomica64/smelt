@@ -516,6 +516,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "slot_walk" => Need::SlotWalk,
         "python_list_read" => Need::PythonListRead,
         "python_unpack" => Need::PythonUnpack,
+        "py_system_exit" => Need::PySystemExit,
         "py_exception" => Need::PyException,
         "py_exception_context" => Need::PyExceptionContext,
         "py_exception_class" => Need::PyExceptionClass,

@@ -103,8 +103,9 @@ impl FunctionEmitter<'_> {
                 out.push_str("}\n\n");
             }
             if self.function.can_throw {
-                out.push_str(&format!(
-                    "{visibility_text}fn main() -> Result<(), {ERROR_BOX}> {{\n"
+                out.push_str(&crate::startup::fallible_main(
+                    self.context,
+                    visibility_text,
                 ));
             } else {
                 out.push_str(&format!("{visibility_text}fn main() {{\n"));

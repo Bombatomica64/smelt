@@ -248,6 +248,26 @@ impl FunctionEmitter<'_> {
         args: &[Operand],
     ) -> Result<RustExpr, EmitError> {
         let chain = self.py_class_tags_literal(classes);
+        if let [arg] = args
+            && classes
+                .first()
+                .and_then(|class| self.mir.symbols.get(*class))
+                == Some("SystemExit")
+        {
+            let status = match self.mir.types.get(self.operand_ty(arg)?) {
+                Some(Type::PyInt) => Some("code.to_i64_saturating().to_le_bytes()[0]"),
+                Some(Type::Bool) => Some("u8::from(code)"),
+                Some(ty) if ty.is_bare_absent() => Some("0"),
+                _ => None,
+            };
+            if let Some(status) = status {
+                let value = self.operand_expr(arg)?;
+                return Ok(RustExpr::atom(format!(
+                    "{{ let code = {}; SmeltPyException::new({chain}, vec![SmeltPyException::arg(&code)]).with_status({status}) }}",
+                    value.delimited()
+                )));
+            }
+        }
         let arg_texts = args
             .iter()
             .map(|arg| self.py_exception_arg_text(arg, &self.operand_expr(arg)?))

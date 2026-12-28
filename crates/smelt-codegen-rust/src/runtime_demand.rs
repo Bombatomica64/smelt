@@ -327,6 +327,8 @@ declare_needs! {
     SlotWalk,
     /// A raised Python exception, `SmeltPyException`.
     PyException,
+    /// A Python exit escaping the program body sets its process status.
+    PySystemExit,
     /// The `__context__` of Python exceptions.
     PyExceptionContext,
     /// The class and the traceback of a Python exception as values.
@@ -2359,6 +2361,13 @@ impl RuntimeDemand {
         value: &Rvalue,
     ) {
         self.scan_rvalue(value);
+        if let Rvalue::PyExceptionNew { classes, .. } = value
+            && classes
+                .iter()
+                .any(|class| mir.symbols.get(*class) == Some("SystemExit"))
+        {
+            self.add(Need::PySystemExit);
+        }
         self.scan_loose_equality(mir, locals, value);
         self.scan_list_order(mir, locals, value);
         if let Rvalue::ExternalClassInstance { class, args } = value
