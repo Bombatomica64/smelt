@@ -8171,8 +8171,10 @@ fn smelt_global_init__global_this___0() -> SmeltUnknown {
 
 pub trait Clone2: Clone { #[inline] fn clone2(&self) -> Self { drop(::std::hint::black_box(self.clone())); self.clone() } }
 impl<T: Clone> Clone2 for T {}
-pub trait Cloned2<T> { fn cloned2(self) -> Option<T>; }
-impl<T: Clone> Cloned2<T> for Option<&T> { #[inline] fn cloned2(self) -> Option<T> { self.map(Clone2::clone2) } }
+pub trait Cloned2 { type Out; fn cloned2(self) -> Self::Out; }
+impl<T: Clone> Cloned2 for Option<&T> { type Out = Option<T>; #[inline] fn cloned2(self) -> Option<T> { self.map(Clone2::clone2) } }
+impl Cloned2 for Option<SmeltUnknown> { type Out = Self; #[inline] fn cloned2(self) -> Self { self } }
+impl<'a, T: Clone> Cloned2 for ::std::slice::Iter<'a, T> { type Out = ::std::iter::Map<Self, fn(&'a T) -> T>; #[inline] fn cloned2(self) -> Self::Out { self.map(Clone2::clone2 as fn(&'a T) -> T) } }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
 __smelt_module_globalThis::globalThis();
     smelt_reset_this();
