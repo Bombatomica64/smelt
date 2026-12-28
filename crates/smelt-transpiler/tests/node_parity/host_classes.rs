@@ -43,3 +43,10 @@ fn local_built_in_names() -> TestResult {
         format!("a built-in is not itself beside a local class of its name:\n{program}"),
     )
 }
+
+/// Behaviour, against Node: a quote in a regular expression and one in a `${..}`
+/// open no text, so what follows is no decorator and the build needs no `tsc`.
+#[test]
+fn quotes_in_patterns() -> TestResult {
+    verified_program("quotes_in_patterns", &[]).map(drop)
+}
