@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { ref: scratch/walk-handed-off, name: bin-wk }
+          - { ref: scratch/clones-base, name: bin-cl }
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/walk-handed-off
+          ref: scratch/clones-base
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -52,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: scratch/walk-handed-off
+          ref: scratch/clones-base
       - uses: ./.github/actions/setup-rust
         with:
           shared-key: ci-build
@@ -60,5 +60,5 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests list
-# build 88
+      - run: cargo test --no-fail-fast -p smelt-transpiler --test node_parity_tests
+# build 89
