@@ -27,8 +27,23 @@ pub(super) enum Choice {
 /// Choices of which one has to be as said here.
 pub(super) type Clause = Vec<(Choice, bool)>;
 
+/// A clash of an answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Clash {
+    /// What it rules out.
+    pub clause: Clause,
+    /// The block and the step it happens at.
+    pub at: (usize, usize),
+    /// The name used later that would read a value no longer there. `None` where
+    /// the step takes, or writes into, a value that its name only refers to.
+    pub reader: Option<Name>,
+}
+
 /// How a reference came to where it points: the choices that takes.
 type Chain = Vec<(Choice, bool)>;
+
+/// A clause, and the reader of its clash.
+type Found = (Clause, Option<Name>);
 
 /// The references and the cells they may point to, each with one way it does.
 type Points = BTreeMap<(Name, Cell), Chain>;
@@ -124,16 +139,22 @@ impl Judged<'_> {
         cell: Cell,
         readers: impl Iterator<Item = Name>,
         needs: &[(Choice, bool)],
-    ) -> Vec<Clause> {
+    ) -> Vec<Found> {
         readers
-            .flat_map(|reader| self.ways(points, reader))
-            .filter(|(read, _)| *read == cell)
-            .map(|(_, chain)| refuted(needs.iter().copied().chain(chain)))
+            .flat_map(|reader| {
+                let ways = self.ways(points, reader).into_iter();
+                ways.map(move |way| (reader, way))
+            })
+            .filter(|(_, (read, _))| *read == cell)
+            .map(|(reader, (_, chain))| {
+                let clause = refuted(needs.iter().copied().chain(chain));
+                (clause, Some(reader))
+            })
             .collect()
     }
 
     /// The clauses of the clashes of `step`, taken `at` a moment.
-    fn step(self, step: &Step, at: Moment<'_>) -> Vec<Clause> {
+    fn step(self, step: &Step, at: Moment<'_>) -> Vec<Found> {
         let others = |but: Name| at.later.iter().copied().filter(move |name| *name != but);
         match step {
             Step::Look(_) => Vec::new(),
@@ -150,7 +171,7 @@ impl Judged<'_> {
                 let needs = [self.owning(*name, true)];
                 self.clash(at.points, Cell::Variable(*name), others(*name), &needs)
             }
-            Step::Change(name) => vec![vec![self.owning(*name, true)]],
+            Step::Change(name) => vec![(vec![self.owning(*name, true)], None)],
             Step::Site { site, to, from } => {
                 let filled = self.owning(*to, self.has(*to));
                 let copies = (Choice::Copies(*site), self.is_copy(*site));
@@ -172,7 +193,7 @@ impl Judged<'_> {
                     let given = Cell::Variable(*from);
                     clauses.extend(self.clash(at.points, given, others(*to), &needs));
                 } else {
-                    clauses.push(refuted(needs));
+                    clauses.push((refuted(needs), None));
                 }
                 clauses
             }
@@ -181,7 +202,7 @@ impl Judged<'_> {
     }
 
     /// The clauses of the arguments of a call that the callee takes for good.
-    fn given(self, function: usize, args: &[Name], at: Moment<'_>) -> Vec<Clause> {
+    fn given(self, function: usize, args: &[Name], at: Moment<'_>) -> Vec<Found> {
         let taken = self.kinds.get(function).map_or(&[][..], Vec::as_slice);
         let mut clauses = Vec::new();
         for ((index, given), kind) in args.iter().enumerate().zip(taken) {
@@ -193,7 +214,7 @@ impl Judged<'_> {
                 self.owning(*given, self.has(*given)),
             ];
             if !self.has(*given) {
-                clauses.push(refuted(needs));
+                clauses.push((refuted(needs), None));
                 continue;
             }
             let others = (0..)
@@ -208,6 +229,15 @@ impl Judged<'_> {
 
     /// The clauses of every clash of `body`.
     pub(super) fn clauses(self, body: &Body) -> Vec<Clause> {
+        let clashes = self.clashes(body).into_iter();
+        let mut clauses: Vec<Clause> = clashes.map(|clash| clash.clause).collect();
+        clauses.sort();
+        clauses.dedup();
+        clauses
+    }
+
+    /// Every clash of `body`, in the order of its steps.
+    pub(super) fn clashes(self, body: &Body) -> Vec<Clash> {
         let uses = later_uses(body);
         // As the check: a block that nothing leads to starts with no reference.
         let mut starts = vec![Points::new(); body.blocks.len()];
@@ -235,20 +265,25 @@ impl Judged<'_> {
                 }
             }
         }
-        let mut clauses = Vec::new();
-        for ((block, mut points), after) in body.blocks.iter().zip(starts).zip(&uses) {
-            for (step, later) in block.steps.iter().zip(after) {
-                let at = Moment {
+        let mut clashes = Vec::new();
+        for (index, ((block, mut points), after)) in
+            body.blocks.iter().zip(starts).zip(&uses).enumerate()
+        {
+            for (position, (step, later)) in block.steps.iter().zip(after).enumerate() {
+                let moment = Moment {
                     points: &points,
                     later,
                 };
-                clauses.extend(self.step(step, at));
+                let found = self.step(step, moment).into_iter();
+                clashes.extend(found.map(|(clause, reader)| Clash {
+                    clause,
+                    at: (index, position),
+                    reader,
+                }));
                 self.advance(step, &mut points);
             }
         }
-        clauses.sort();
-        clauses.dedup();
-        clauses
+        clashes
     }
 }
 

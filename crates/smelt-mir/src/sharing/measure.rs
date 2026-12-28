@@ -8,15 +8,13 @@ use serde::Serialize;
 use smelt_hir::Symbol;
 
 use super::Step;
-use super::decide::{Search, decide};
+use super::decide::{Decision, Search, decide};
 use super::runs::estimate;
 use super::search::Method;
-use super::signatures::{Exports, Signatures, Taken};
-use super::translate::{Model, Outside, Source};
+use super::signatures::Taken;
+use super::table::{Handed, MOST, model_of, rows};
+use super::translate::{Model, Outside, Spot};
 use crate::Mir;
-
-/// How many partial answers may be looked at in one group.
-const MOST: usize = 200_000;
 
 /// A group of choices whose cost has no certificate.
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -60,6 +58,9 @@ pub struct Tried {
     pub held: usize,
     /// How often changed functions were looked at again.
     pub rounds: usize,
+    /// What the program does with the values it hands on now, and what the answer
+    /// does: how many places, by both.
+    pub changes: BTreeMap<String, usize>,
     /// How long it took, in milliseconds.
     pub milliseconds: u128,
 }
@@ -84,18 +85,7 @@ pub struct Measured {
 /// is called from outside.
 #[must_use]
 pub fn measure(mir: &Mir, shared: &HashSet<Symbol, impl BuildHasher>, library: bool) -> Measured {
-    let handles = &shared.iter().copied().collect();
-    let exports = if library {
-        Exports::Outside
-    } else {
-        Exports::Inside
-    };
-    let signatures = Signatures::of(mir, handles, exports);
-    let model = Model::of(Source {
-        mir,
-        shared: handles,
-        signatures: &signatures,
-    });
+    let (model, signatures) = model_of(mir, shared, library);
     let mut outside: BTreeMap<String, usize> = BTreeMap::new();
     for (_, reason) in &model.outside {
         count(&mut outside, reason.text());
@@ -222,8 +212,53 @@ fn attempt(
             .max()
             .unwrap_or(0),
         rounds: decision.as_ref().map_or(0, |it| it.rounds),
+        changes: decision.iter().flat_map(|it| changes(model, it)).fold(
+            BTreeMap::new(),
+            |mut counts, name| {
+                count(&mut counts, &name);
+                counts
+            },
+        ),
         milliseconds,
     }
+}
+
+/// What each place does with its value now and under `decision`.
+fn changes(model: &Model, decision: &Decision) -> Vec<String> {
+    let mut now = BTreeMap::new();
+    for spot in model
+        .sites
+        .iter()
+        .chain(model.outside.iter().map(|(spot, _)| spot))
+    {
+        now.insert((row_of(model, spot), spot.position()), spot.copies);
+    }
+    let rows = rows(model, decision).into_iter().enumerate();
+    rows.flat_map(|(index, row)| {
+        let handed = row.handed.into_iter();
+        handed.map(move |(position, how)| (index, position, how))
+    })
+    .map(|(row, position, how)| {
+        let before = match now.get(&(row, position)) {
+            Some(true) => "copy",
+            Some(false) | None => "move",
+        };
+        match how {
+            Handed::Borrow => format!("{before} -> borrow"),
+            Handed::Move => format!("{before} -> move"),
+            Handed::Copy(witness) => {
+                let obstacle = witness.obstacle;
+                format!("{before} -> copy: {:?}, {obstacle:?}", obstacle.class())
+            }
+        }
+    })
+    .collect()
+}
+
+/// The row of the body `spot` is in.
+fn row_of(model: &Model, spot: &Spot) -> usize {
+    let mut owners = model.owners.iter();
+    owners.position(|owner| *owner == spot.owner).unwrap_or(0)
 }
 
 impl Outside {

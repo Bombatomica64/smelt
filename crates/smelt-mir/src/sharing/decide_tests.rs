@@ -7,8 +7,9 @@
 )]
 
 use super::check::settled;
-use super::decide::{Search, decide};
+use super::decide::{Decision, Search, decide};
 use super::search::Method;
+use super::table::witness_of;
 use super::translate::{Model, Spot};
 use super::{Answer, Block, Body, Step};
 use crate::{BlockId, BodyOwner, FuncId};
@@ -94,6 +95,9 @@ pub(super) fn compare(model: &Model, weight: &[u64]) -> Result<Option<u64>, Stri
                 "{method:?} finds {cost:?}, the least is {expected:?}"
             ));
         }
+        for decision in &decided {
+            obstacles(model, decision)?;
+        }
         for group in decided.into_iter().flat_map(|it| it.groups) {
             if group.found.bound > group.found.cost {
                 return Err(format!("{method:?} has a bound above the cost: {group:?}"));
@@ -101,6 +105,16 @@ pub(super) fn compare(model: &Model, weight: &[u64]) -> Result<Option<u64>, Stri
         }
     }
     Ok(expected)
+}
+
+/// Asks that every copy of a cheapest answer has something in its way.
+fn obstacles(model: &Model, decision: &Decision) -> Result<(), String> {
+    for (site, is_copy) in decision.answer.copies.iter().enumerate() {
+        if *is_copy && witness_of(model, decision, site).is_none() {
+            return Err(format!("the copy at site {site} has nothing in its way"));
+        }
+    }
+    Ok(())
 }
 
 /// Numbers that look random and are the same on every run.

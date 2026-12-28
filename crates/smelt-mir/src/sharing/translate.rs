@@ -74,8 +74,12 @@ pub(super) struct Model {
     pub settled: Vec<Option<bool>>,
     /// Where each site is.
     pub sites: Vec<Spot>,
+    /// Where each step is: by body and block, as the steps are.
+    pub places: Vec<Vec<Vec<Spot>>>,
     /// The copies the answer does not decide.
     pub outside: Vec<(Spot, Outside)>,
+    /// The body in each row.
+    pub owners: Vec<BodyOwner>,
     /// The name of each local that has one, by body.
     pub names: Vec<HashMap<LocalId, Name>>,
 }
@@ -99,11 +103,19 @@ impl Model {
         for (row, body) in bodies.iter().enumerate() {
             let taken = source.signatures.parameters(row);
             let first = model.settled.len();
-            model.settled.extend(taken.iter().map(|how| match how {
-                Taken::Free => None,
+            let closed = closed_locals(source, row, *body);
+            let is_closed =
+                |local: &LocalId| closed.get(local.index()).is_some_and(Option::is_some);
+            let settle = |(how, local): (&Taken, &LocalId)| match how {
+                // What the function does with it is not all in the model.
+                Taken::Free => is_closed(local).then_some(true),
                 Taken::Owned | Taken::Written => Some(true),
                 Taken::Lent => Some(false),
-            }));
+            };
+            model
+                .settled
+                .extend(taken.iter().zip(body.params).map(settle));
+            model.owners.push(body.owner);
             model.kind.push((first..model.settled.len()).collect());
             model
                 .names
@@ -112,8 +124,10 @@ impl Model {
         model.parameters = model.settled.len();
         let mut made = 0;
         for (row, body) in bodies.into_iter().enumerate() {
-            let translated = Translation::of(source, &mut model, &mut made, row, body).run();
+            let (translated, places) =
+                Translation::of(source, &mut model, &mut made, row, body).run();
             model.program.push(translated);
+            model.places.push(places);
         }
         // A temporary has a number no site has.
         let sites = model.sites.len();
@@ -164,6 +178,8 @@ struct Translation<'mir, 'model> {
     owns: bool,
     /// The blocks made so far.
     blocks: Vec<Block>,
+    /// Where each of their steps is.
+    places: Vec<Vec<Spot>>,
     /// The block that is written.
     at: usize,
     /// Where the program is.
@@ -186,6 +202,7 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         Self {
             closed: closed_locals(source, row, body),
             blocks: vec![Block::default(); body.blocks.len().saturating_add(1)],
+            places: Vec::new(),
             spot: Spot {
                 owner: body.owner,
                 block: body.entry,
@@ -203,8 +220,9 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         }
     }
 
-    /// Writes every block. The first only leads to the entry.
-    fn run(mut self) -> Body {
+    /// Writes every block, and says where its steps are. The first only leads to
+    /// the entry.
+    fn run(mut self) -> (Body, Vec<Vec<Spot>>) {
         let entry = self.block(self.body.entry);
         self.leads_to(entry);
         for block in self.body.blocks {
@@ -221,9 +239,11 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 self.terminator(terminator);
             }
         }
-        Body {
+        self.places.resize_with(self.blocks.len(), Vec::new);
+        let body = Body {
             blocks: self.blocks,
-        }
+        };
+        (body, self.places)
     }
 
     /// The model's block of a block.
@@ -237,8 +257,14 @@ impl<'mir, 'model> Translation<'mir, 'model> {
 
     /// Adds a step to the block that is written.
     fn step(&mut self, step: Step) {
-        if let Some(block) = self.blocks.get_mut(self.at) {
+        if self.places.len() <= self.at {
+            self.places.resize_with(self.at.saturating_add(1), Vec::new);
+        }
+        if let (Some(block), Some(places)) =
+            (self.blocks.get_mut(self.at), self.places.get_mut(self.at))
+        {
             block.steps.push(step);
+            places.push(self.spot);
         }
     }
 

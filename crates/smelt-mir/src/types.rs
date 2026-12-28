@@ -60,7 +60,7 @@ impl ClosureId {
 }
 
 /// Unique identifier for a basic block in MIR.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct BlockId(pub u32);
 
 /// Unique identifier for a local variable in MIR.

@@ -51,6 +51,17 @@ pub(super) struct Decision {
 }
 
 impl Decision {
+    /// Whether the names of each kind own.
+    pub(super) fn owned_kinds(&self, model: &Model) -> Vec<bool> {
+        let mut owns = vec![false; model.settled.len()];
+        for kind in self.owned(model) {
+            if let Some(known) = owns.get_mut(kind) {
+                *known = true;
+            }
+        }
+        owns
+    }
+
     /// The kinds that own.
     pub(super) fn owned(&self, model: &Model) -> Vec<Kind> {
         let names = model.kind.iter().flatten();

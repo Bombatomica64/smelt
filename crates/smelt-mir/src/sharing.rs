@@ -20,10 +20,12 @@ mod measure;
 mod runs;
 mod search;
 mod signatures;
+mod table;
 mod translate;
 mod uses;
 
 pub use measure::{Measured, Tried, measure};
+pub use table::{Class, Handed, Least, Obstacle, Position, Row, Table, Witness};
 
 #[cfg(test)]
 mod decide_tests;
