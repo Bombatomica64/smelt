@@ -495,6 +495,7 @@ impl FunctionEmitter<'_> {
             | Rvalue::ConsoleText { .. }
             | Rvalue::ConsoleValue
             | Rvalue::Construct { .. }
+            | Rvalue::ConstructSpread { .. }
             | Rvalue::ConstructLike { .. }
             | Rvalue::CryptoOp { .. }
             | Rvalue::DataViewAccess { .. }

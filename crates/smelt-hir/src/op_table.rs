@@ -444,6 +444,16 @@ macro_rules! op_group_transcribed {
             }
                 side_effect(true)
                 => (format!("construct {callee}({})", args.join(", ")));
+            /// [`ExprKind::Construct`] with its arguments as one list: `new
+            /// callee(...args)`, whose number is known when it runs.
+            ConstructSpread {
+                /// The function value being constructed through.
+                callee: one,
+                /// The list of the constructor arguments.
+                args: one,
+            }
+                side_effect(true)
+                => (format!("construct {callee}(...{args})"));
             /// JavaScript `new value.constructor(args)` on an erased `value`: a new
             /// object of the kind `value` is, an array for an array, whose
             /// constructor Smelt need not hold as a value.

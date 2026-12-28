@@ -320,6 +320,7 @@ impl<'mir> ItemUse<'mir> {
             | Rvalue::StaticDispatch { .. }
             | Rvalue::ExternalClassInstance { .. }
             | Rvalue::Construct { .. }
+            | Rvalue::ConstructSpread { .. }
             | Rvalue::ConstructLike { .. }
             | Rvalue::HostConstruct { .. }
             | Rvalue::ClassValue { .. }

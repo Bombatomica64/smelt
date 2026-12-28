@@ -135,9 +135,11 @@ impl FunctionEmitter<'_> {
     ) -> Result<String, EmitError> {
         let carrier = self.carrier()?;
         // An anonymous class expression (`return class { .. }`) has the empty
-        // name in JavaScript; its symbol is minted.
-        let display_name = if self.mir.symbols.origin(owner) == smelt_hir::SymbolOrigin::Synthesized
-        {
+        // name in JavaScript; its symbol is minted. A minted symbol of a class
+        // the source names has that name recorded.
+        let anonymous = self.mir.names.get(owner) == self.mir.symbols.get(owner)
+            && self.mir.symbols.origin(owner) == smelt_hir::SymbolOrigin::Synthesized;
+        let display_name = if anonymous {
             String::new()
         } else {
             self.symbol_source_name(owner)?.to_owned()

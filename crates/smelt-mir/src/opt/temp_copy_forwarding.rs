@@ -342,6 +342,7 @@ fn may_run_code(statement: &Statement, body: Body<'_>, types: &TypeInterner) -> 
             | Rvalue::ClosureCallRest { .. }
             | Rvalue::ErasedFunctionMethodCall { .. }
             | Rvalue::Construct { .. }
+            | Rvalue::ConstructSpread { .. }
             | Rvalue::ConstructLike { .. }
             | Rvalue::Await { .. }
             | Rvalue::GeneratorYield { .. }

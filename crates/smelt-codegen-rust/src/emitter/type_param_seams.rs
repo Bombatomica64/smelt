@@ -562,7 +562,10 @@ const fn makes_new(value: &Rvalue) -> bool {
     smelt_mir::rvalue_mints_fresh_list(value)
         || matches!(
             value,
-            Rvalue::Construct { .. } | Rvalue::ConstructLike { .. } | Rvalue::HostConstruct { .. }
+            Rvalue::Construct { .. }
+                | Rvalue::ConstructSpread { .. }
+                | Rvalue::ConstructLike { .. }
+                | Rvalue::HostConstruct { .. }
         )
 }
 

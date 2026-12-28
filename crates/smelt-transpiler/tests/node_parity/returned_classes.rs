@@ -110,3 +110,12 @@ fn arguments_of_classes_at_constructor_types() -> TestResult {
 fn class_values_are_evaluated_once() -> TestResult {
     verified_program("class_values_evaluated_once", &[]).map(drop)
 }
+
+/// `new C(..)` and `new C(...list)` where `C` is a value: a class with a rest, with
+/// an inherited constructor, inside its own body, a plain function, a member and a
+/// module's binding. A class expression made per call keeps the name it was given,
+/// also where another class has it.
+#[test]
+fn classes_constructed_through_values() -> TestResult {
+    verified_program("classes_constructed_through_values", &[]).map(drop)
+}

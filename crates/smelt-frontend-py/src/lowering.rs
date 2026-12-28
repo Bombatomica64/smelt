@@ -147,6 +147,8 @@ pub(crate) struct ModuleBuilder<'ctx> {
     /// Where the module asks whether an answer is `NotImplemented`, or gives one on
     /// (`lowering/declined_operators.rs`).
     reads_declined: Vec<TextRange>,
+    /// The names of the methods of the program that may answer `NotImplemented`.
+    declining_names: HashSet<String>,
     /// The call being lowered as one of a function without its overloads.
     undescribed_call: Option<TextRange>,
     /// How a function of each protocol that describes one is called, by name
@@ -643,6 +645,7 @@ impl<'ctx> ModuleBuilder<'ctx> {
             module_slot: 0,
             overloads: HashMap::new(),
             reads_declined: Vec::new(),
+            declining_names: HashSet::new(),
             undescribed_call: None,
             callable_protocols: HashMap::new(),
             conforming: Vec::new(),
