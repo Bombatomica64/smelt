@@ -1925,10 +1925,10 @@ fn entry_modules_run_in_order() -> TestResult {
     Ok(())
 }
 
-/// A module other than the single entry that awaits at top level cannot run
-/// from `main`: the build says so instead of emitting a `main` that skips it.
+/// A module that awaits at top level cannot run when several entries do: the
+/// build says so instead of emitting a `main` that skips it.
 #[test]
-fn awaiting_imported_module_is_a_build_error() -> TestResult {
+fn awaiting_module_of_several_entries_is_a_build_error() -> TestResult {
     let project = TempProject::new()?;
     let root = project.path();
     fs::create_dir_all(root.join("src"))?;
@@ -1940,9 +1940,10 @@ fn awaiting_imported_module_is_a_build_error() -> TestResult {
         root.join("src/app.ts"),
         "import { ready } from \"./slow\";\nconsole.log(\"app body\", ready);\n",
     )?;
+    fs::write(root.join("src/other.ts"), "console.log(\"other body\");\n")?;
     fs::write(
         root.join("Smelt.toml"),
-        "[project]\nname = \"entries\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/app.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
+        "[project]\nname = \"entries\"\nversion = \"0.1.0\"\n\n[sources]\nentries = [\"src/app.ts\", \"src/other.ts\"]\n\n[output]\ntarget = \"./dist\"\nbuild = false\n",
     )?;
     let Err(error) = smelt_in(root, &["build"]) else {
         return Err("a build whose imported module awaits at top level succeeded".into());
@@ -1950,7 +1951,7 @@ fn awaiting_imported_module_is_a_build_error() -> TestResult {
     ensure(
         error
             .to_string()
-            .contains("awaits at top level but is not the program's single entry"),
+            .contains("awaits at top level, and the program runs several entries"),
         format!("the build failed for another reason: {error}"),
     )
 }

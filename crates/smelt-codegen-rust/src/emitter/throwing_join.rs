@@ -70,12 +70,6 @@ impl FunctionEmitter<'_> {
                 }
                 vec![*stop]
             }
-            Continuation::Closure { active, stop, .. } => {
-                if active.contains(&join) || *stop == Some(join) {
-                    return None;
-                }
-                active.iter().copied().chain(*stop).collect()
-            }
         };
         for arm in [target, catch_block] {
             if arm != join
@@ -162,17 +156,6 @@ impl FunctionEmitter<'_> {
                 RegionExit::Join,
                 out,
                 &mut (*visited).clone(),
-            ),
-            Continuation::Closure {
-                active,
-                stop,
-                in_loop,
-            } => self.emit_closure_block_inner(
-                self.block(join)?,
-                out,
-                &mut active.to_vec(),
-                *stop,
-                *in_loop,
             ),
             // `join` is still a pending loop-body join here, where reaching
             // it ends the walk: `loop_join_attempt` emits the tail once the

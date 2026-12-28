@@ -873,39 +873,29 @@ impl FunctionEmitter<'_> {
                 return Ok(ArgumentLayout::WholeRest);
             }
         }
-        let lists = function
-            .params
-            .iter()
-            .map(|param| Ok(self.is_unknown_list_type(param_ty(param)?)))
-            .collect::<Result<Vec<_>, EmitError>>()?;
-        let Some(rest) = lists.iter().position(|is_list| *is_list) else {
+        // Only a rest parameter gathers arguments: an untyped argument at a plain
+        // `items: unknown[]` is the list itself.
+        let Some(rest) = function.rest else {
             return Ok(ArgumentLayout::Positional);
         };
-        // A single list argument that exactly fills the trailing
-        // erased-list slot is the parameter's own value, not one
-        // rest element. Pass it straight through (element-wise
-        // erased by `value_at_type`) instead of wrapping it in
-        // `vec![array]`. This must accept *any* list element
-        // type, not just `List<Unknown>`: e.g. `mergeAll(objects)`
-        // takes a single `object[]` parameter, and a concretely
-        // typed argument such as `[{ a: 1 }, …] as const` (a
-        // `List<Record>`) must still bind to `objects` directly.
-        // Genuine variadic rest functions pre-pack their
-        // arguments into a `ListLit` in the frontend, so this
-        // pass-through does not affect them.
-        //
-        // A fixed-width tuple is an array too (an overload body's
-        // `args` tuple handed to `readonly unknown[]`): it fills the
-        // slot element by element, not as one nested array.
-        let is_last = rest == lists.len().saturating_sub(1);
-        let filled_by_a_list = args.len() == lists.len()
+        let gathers = match function.params.get(rest) {
+            Some(param) => self.is_unknown_list_type(param_ty(param)?),
+            None => false,
+        };
+        // The frontend packs the arguments of a rest function into one list, and
+        // hands a list or a tuple on whole (`f(...items)`, an overload body's
+        // `args`): that fills the slot, and is not one item of it.
+        let is_last = rest == function.params.len().saturating_sub(1);
+        let filled_by_a_list = args.len() == function.params.len()
             && arg_ty(rest)?.is_some_and(|ty| {
                 matches!(self.mir.types.get(ty), Some(Type::List(_) | Type::Tuple(_)))
             });
-        Ok(if is_last && args.len() >= rest && !filled_by_a_list {
-            ArgumentLayout::TrailingRest(rest)
-        } else {
-            ArgumentLayout::Positional
-        })
+        Ok(
+            if gathers && is_last && args.len() >= rest && !filled_by_a_list {
+                ArgumentLayout::TrailingRest(rest)
+            } else {
+                ArgumentLayout::Positional
+            },
+        )
     }
 }

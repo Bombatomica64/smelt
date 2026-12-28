@@ -247,6 +247,15 @@ impl Class {
     }
 }
 
+/// The builtin type whose values the constants of a Python `Enum` also are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PyEnumData {
+    /// `int`: `enum.IntEnum`, `(int, Enum)`.
+    Int,
+    /// `str`: `enum.StrEnum`, `(str, Enum)`.
+    Str,
+}
+
 /// A source-language class protocol selected for typed backend lowering.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub enum ClassProtocol {
@@ -291,9 +300,9 @@ pub enum ClassProtocol {
     /// A Python `Enum`: every instance is one of the class's constants, and no
     /// two of them are equal.
     PyEnum {
-        /// Whether each constant is also the `int` in its field `value`
-        /// (`enum.IntEnum`).
-        is_int: bool,
+        /// What each constant also is, by the value in its field `value`
+        /// (`enum.IntEnum`, `enum.StrEnum`).
+        also: Option<PyEnumData>,
     },
     /// A Python exception class: an instance can be raised, caught by an
     /// `except` naming the class or any base, and recovered from the caught
@@ -304,9 +313,13 @@ pub enum ClassProtocol {
         /// The builtin exception class the class's topmost program base
         /// derives from (`Exception`, `ValueError`, ...).
         builtin_base: Symbol,
+        /// The class's name after its module's (`app.HttpError`).
+        shown: Symbol,
         /// The synthesized getter of the instance's `args`, defined on the
         /// class's topmost program base.
         args: ItemId,
+        /// That of its `__context__`, in a program that names one.
+        context: Option<ItemId>,
     },
 }
 

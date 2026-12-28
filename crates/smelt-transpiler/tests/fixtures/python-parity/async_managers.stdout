@@ -1,0 +1,17 @@
+in 0
+in 1
+in 10
+out 10 None None
+in 11
+out 11 None None
+out 1 None None
+out 0 None None
+1
+in 2
+in 3
+out 3 ValueError two
+out 2 None None
+-1
+in 7
+out 7 KeyError 'seven'
+caught 'seven'

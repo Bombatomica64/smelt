@@ -252,6 +252,43 @@ impl<K: SmeltPyJsonKey, V: SmeltPyJson> SmeltPyJson for SmeltJsMap<K, V> {
 }
 // @smelt:end
 
+// @smelt:if py_value
+//~ What the value holds decides; a type JSON has no form for raises.
+impl SmeltPyJson for SmeltPyValue {
+    fn py_json(&self, out: &mut String) {
+        match (self, self.parts()) {
+            (Self::None, _) => ().py_json(out),
+            (Self::Bool(flag), _) => flag.py_json(out),
+            (Self::Int(int), _) => int.py_json(out),
+            (Self::Float(float), _) => float.py_json(out),
+            (Self::Str(text), _) => text.py_json(out),
+            (_, Some(SmeltPyParts::List(items) | SmeltPyParts::Tuple(items))) if matches!(self.type_name(), "list" | "tuple") => items.py_json(out),
+            (_, Some(SmeltPyParts::Dict(entries))) => smelt_py_json_entries(entries.iter().map(|(key, value)| (key, value)), out),
+            _ => match (smelt_py_member_number(self), smelt_py_member_text(self)) {
+                (Some(number), _) => number.py_json(out),
+                (_, Some(text)) => text.py_json(out),
+                (None, None) => smelt_py_json_refused(&format!("Object of type {} is not JSON serializable", self.type_name())),
+            },
+        }
+    }
+}
+impl SmeltPyJsonKey for SmeltPyValue {
+    fn py_json_key(&self, out: &mut String) {
+        match self {
+            Self::None => out.push_str("\"null\""),
+            Self::Bool(flag) => flag.py_json_key(out),
+            Self::Int(int) => int.py_json_key(out),
+            Self::Float(float) => float.py_json_key(out),
+            Self::Str(text) => text.py_json_key(out),
+            Self::Object(_) | Self::Callable(_) => smelt_py_json_refused(&format!("keys must be str, int, float, bool or None, not {}", self.type_name())),
+        }
+    }
+}
+fn smelt_py_json_refused(message: &str) -> ! {
+    smelt_panic_throw(SmeltPyException::new(&["TypeError", "Exception", "BaseException"], vec![SmeltPyException::arg(&message.to_owned())]).into_error())
+}
+// @smelt:end
+
 /// A tuple is a JSON array.
 //~ Each element has its own `smelt_*` binding (see `smelt_py_repr_tuple`).
 macro_rules! smelt_py_json_tuple {

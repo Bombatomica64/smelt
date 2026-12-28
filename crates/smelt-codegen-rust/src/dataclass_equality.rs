@@ -176,7 +176,7 @@ pub(crate) fn field_equality(
     let (left, right) = (format!("smelt_left.{slot}"), format!("smelt_right.{slot}"));
     match mir.types.get(field.ty) {
         Some(smelt_hir::Type::PyValue) => return Ok(format!("{left}.py_eq(&{right})")),
-        Some(smelt_hir::Type::Class { name, .. }) => {
+        Some(smelt_hir::Type::Class { name, .. }) if !holds_objects(mir, context, field) => {
             if let Some(method) = equality_method(mir, *name)
                 && let smelt_mir::HirOrigin::ClassMethod { class: owner, .. } = method.origin
             {
@@ -186,9 +186,21 @@ pub(crate) fn field_equality(
                 return Ok(format!("({{ let smelt_field = {one}; {call} }})"));
             }
         }
+        _ if holds_objects(mir, context, field) => {
+            return Ok(format!(
+                "SmeltPyTyped::into_py_value({left}.clone()).py_eq(&SmeltPyTyped::into_py_value({right}.clone()))"
+            ));
+        }
         _ => {}
     }
     Ok(format!("{left} == {right}"))
+}
+
+/// Whether `field` holds a value of a Python protocol, of which the object it is
+/// says what it equals (`crate::protocol_objects`).
+fn holds_objects(mir: &Mir, context: &EmitContext, field: &MirField) -> bool {
+    crate::protocol_objects::are_kept(context)
+        && crate::protocol_objects::compares_protocol_value(mir, field.ty)
 }
 
 /// Whether two instances of `class`, held as values of no static type, are
@@ -196,7 +208,13 @@ pub(crate) fn field_equality(
 /// it stores, the fields a dataclass compares, and otherwise only itself.
 pub(crate) fn same_value(mir: &Mir, context: &EmitContext, class: &MirClass) -> String {
     let is_comparable = |field: &MirField| {
-        crate::derive_impls::type_supports_partial_eq(mir, context, field.ty, &mut Vec::new())
+        !holds_objects(mir, context, field)
+            && crate::derive_impls::type_supports_partial_eq(
+                mir,
+                context,
+                field.ty,
+                &mut Vec::new(),
+            )
     };
     let stored = effective_class_fields(mir, class);
     if context.is_reference_class(class.name) || stored.iter().all(is_comparable) {

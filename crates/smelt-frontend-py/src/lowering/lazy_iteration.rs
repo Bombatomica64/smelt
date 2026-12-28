@@ -782,7 +782,8 @@ impl ModuleBuilder<'_> {
                 "async generator expressions are not supported",
             ));
         }
-        let raw_source = self.expression(&first.iter, body)?;
+        let written = self.expression(&first.iter, body)?;
+        let raw_source = self.stepped_through(written, first.iter.range(), body)?;
         let source = self.walked_iterable(&first.iter, raw_source, body);
         let source_ty = Self::expr_ty(body, source);
         let none_ty = self.intern_type(Type::UNDEFINED);

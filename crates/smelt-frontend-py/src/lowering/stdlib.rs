@@ -9,6 +9,7 @@ use smelt_hir::{
 };
 use smelt_stdlib::RuleId;
 
+use super::UpdateEntries;
 use super::{ModuleBuilder, SmeltError, stdlib_dispatch};
 
 // Standard-library call lowering helpers.

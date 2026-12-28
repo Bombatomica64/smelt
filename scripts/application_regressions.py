@@ -89,9 +89,10 @@ def prepare(name, target, directory, dashboard):
         run("node_modules/.bin/tsc", "--noEmit")
     else:
         pnpm = json.loads((directory / "package.json").read_text())["packageManager"]
-        run("npm", "exec", "--yes", "--package=" + pnpm, "--", "pnpm", "install",
-            "--frozen-lockfile", "--ignore-scripts")
-        run("npm", "run", "build:routes" if name == "rsshub" else "build")
+        # The builds call pnpm themselves: `npm exec` puts the pinned one on their PATH.
+        pinned = ("npm", "exec", "--yes", "--package=" + pnpm, "--", "pnpm")
+        run(*pinned, "install", "--frozen-lockfile", "--ignore-scripts")
+        run(*pinned, "run", "build:routes" if name == "rsshub" else "build")
 
 
 def changesets_control(smelt, directory):

@@ -201,8 +201,8 @@ pub(crate) struct ProgramFacts {
     pub(crate) erased_view_write_through: bool,
     /// Some body reads the dynamic `this` receiver channel.
     pub(crate) reads_this: bool,
-    /// A `Set` or a `Map` holds functions over a type parameter.
-    pub(crate) generic_callback_containers: bool,
+    /// A `Set` or a `Map` holds functions.
+    pub(crate) callback_containers: bool,
     /// Some record type is a live record (see `emitter::live_view`).
     pub(crate) live_records: bool,
     /// Some generic class is widened (see `crate::class_widening`), or some
@@ -238,7 +238,7 @@ impl ProgramFacts {
             reference_classes: context.has_reference_classes(),
             erased_view_write_through: context.erased_view_write_through(),
             reads_this: context.program_reads_this(),
-            generic_callback_containers: context.untyped_reads().generic_callback_containers,
+            callback_containers: context.untyped_reads().callback_containers,
             live_records: context.has_live_records(),
             widened_classes: !context.widened_classes().is_empty() || converted_views,
             converted_views,
@@ -365,7 +365,7 @@ pub(crate) fn flag_for(demand: &RuntimeDemand, facts: ProgramFacts, name: &str) 
         "stand_ins" => Some(facts.stand_ins),
         "shared_class_names" => Some(facts.shared_class_names),
         "reads_this" => Some(facts.reads_this),
-        "generic_callback_containers" => Some(facts.generic_callback_containers),
+        "callback_containers" => Some(facts.callback_containers),
         // A widened class's field guards (`crate::class_widening`).
         "widened_views" => Some(facts.widened_classes),
         // The checked store of a structural view's converted property.
@@ -444,6 +444,10 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "py_hash_value" => Need::PyHashValue,
         "py_object_eq" => Need::PyObjectEq,
         "py_object_hash" => Need::PyObjectHash,
+        "py_unhashable" => Need::PyUnhashable,
+        "py_list_store" => Need::PyListStore,
+        "py_nested_exception" => Need::PyNestedException,
+        "py_qualified_name" => Need::PyQualifiedName,
         "py_int_enum" => Need::PyIntEnum,
         "erased_pattern_call" => Need::ErasedPatternCall,
         "held_regexp" => Need::HeldRegexp,
@@ -509,10 +513,14 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "python_list_read" => Need::PythonListRead,
         "python_unpack" => Need::PythonUnpack,
         "py_exception" => Need::PyException,
+        "py_exception_context" => Need::PyExceptionContext,
+        "py_exception_class" => Need::PyExceptionClass,
+        "py_task" => Need::PyTask,
         "py_int" => Need::PyInt,
         "py_str_methods" => Need::PyStrMethods,
         "py_str_positions" => Need::PyStrPositions,
         "py_format" => Need::PyFormat,
+        "py_percent" => Need::PyPercent,
         "py_sort" => Need::PySort,
         "py_collections" => Need::PyCollections,
         "py_range" => Need::PyRange,
@@ -522,6 +530,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "list_order" => Need::ListOrder,
         "py_tuple" => Need::PyTuple,
         "py_memo" => Need::PyMemo,
+        "module_state" => Need::ModuleState,
         "py_value" => Need::PyValue,
         "py_typed_params" => Need::PyTypedParams,
         "py_value_ops" => Need::PyValueOps,
@@ -549,6 +558,8 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "promise_any" => Need::PromiseAny,
         "object_to_primitive" => Need::ObjectToPrimitive,
         "boxed_primitives" => Need::BoxedPrimitives,
+        "prototype_members" => Need::PrototypeMembers,
+        "prototype_to_json" => Need::PrototypeToJson,
         "number_locale" => Need::NumberLocale,
         "structured_clone_throws" => Need::StructuredCloneThrows,
         "typeof" => Need::Typeof,

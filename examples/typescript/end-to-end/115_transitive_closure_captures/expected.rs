@@ -885,13 +885,13 @@ fn main() {
     let _smelt_tmp_4: f64 = smelt_captured_closure_arg_0.len() as f64;
     let _smelt_tmp_5: bool = closure_arg_0 >= _smelt_tmp_4;
     if _smelt_tmp_5 {
-    smelt_captured_closure_arg_0_0.clone()
+    return smelt_captured_closure_arg_0_0.clone();
     } else {
     _smelt_tmp_6 = smelt_captured_closure_arg_0.borrow().get({ let smelt_normalized = { let smelt_key: f64 = closure_arg_0; if smelt_key.fract() == 0.0 && smelt_key.abs() <= 9_007_199_254_740_991.0 { smelt_key as i64 } else { -1 } }; usize::try_from(smelt_normalized).unwrap_or(usize::MAX) }).cloned().unwrap_or_else(|| JsString::new()).clone() + &JsString::from(">");
     _smelt_tmp_7 = closure_arg_0 + 1.0;
     _smelt_tmp_8 = ((*(*smelt_capture_walk.upgrade().expect("self-recursive closure called after its defining scope returned").borrow()).bound()))(_smelt_tmp_7);
     _smelt_tmp_9 = _smelt_tmp_6 + &_smelt_tmp_8;
-    _smelt_tmp_9
+    return _smelt_tmp_9;
     }
     }
 });
@@ -922,7 +922,7 @@ fn main() {
     loop {
     _smelt_tmp_5 = smelt_captured_closure_arg_0.len();
     _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
-    if _smelt_tmp_6 {
+    if !(_smelt_tmp_6) { break; }
     part = smelt_captured_closure_arg_0.borrow()[_smelt_tmp_4].clone();
     _smelt_tmp_7 = out == "";
     if _smelt_tmp_7 {
@@ -933,10 +933,9 @@ fn main() {
     }
     out = _smelt_tmp_8;
     _smelt_tmp_4 = _smelt_tmp_4 + 1;
-    } else {
-    return out;
+    continue;
     }
-    }
+    out
     }
 });
     let join = _smelt_tmp_3.clone();
@@ -977,13 +976,11 @@ fn main() {
     let mut i: f64 = 0.0;
     loop {
     _smelt_tmp_5 = i < closure_arg_0;
-    if _smelt_tmp_5 {
+    if !(_smelt_tmp_5) { break; }
     total = total + step;
     i = i + 1.0;
-    } else {
-    return total;
     }
-    }
+    total
     }
 });
     _smelt_tmp_2.clone()

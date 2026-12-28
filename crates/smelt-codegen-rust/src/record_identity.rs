@@ -65,6 +65,9 @@ struct Compared {
     /// The locals of an erased type, each with the body that declares it (its
     /// index in [`bodies`]), standing for the values put into them.
     erased: Vec<(usize, LocalId)>,
+    /// Whether two Python values of no static type are told apart, which may be
+    /// instances of any class.
+    any_class: bool,
 }
 
 /// The record types a set of types may hold, and its type parameters.
@@ -107,6 +110,16 @@ pub(crate) fn identity_compared_records(mir: &Mir) -> HashSet<Symbol> {
         collect_body(mir, (body, locals), blocks, language, &mut compared);
     }
     follow_erased_locals(mir, &mut compared);
+    if compared.any_class {
+        let classes = mir.classes.iter();
+        // A member of an `Enum` is the only one that equals it.
+        let told_apart = classes.filter(|class| !crate::class_equality::is_enum(class));
+        compared.records.extend(
+            told_apart
+                .map(|class| class.name)
+                .filter(|name| is_record_type_symbol(mir, *name)),
+        );
+    }
     let held = held_types(mir);
     #[expect(
         clippy::iter_over_hash_type,
@@ -362,6 +375,9 @@ fn collect_body(
         if may_hold_object(mir, left_ty, 0) && may_hold_object(mir, right_ty, 0) {
             collect_records(mir, left_ty, 0, compared);
             collect_records(mir, right_ty, 0, compared);
+            compared.any_class |= [left_ty, right_ty]
+                .into_iter()
+                .all(|ty| matches!(mir.types.get(strip_optionals(mir, ty)), Some(Type::PyValue)));
             for operand in [left, right] {
                 if let Some(local) = operand.local()
                     && operand_type(mir, locals, operand).is_some_and(|ty| is_erased(mir, ty))

@@ -17,8 +17,8 @@
 use std::collections::HashSet;
 
 use smelt_hir::{
-    BinOp, ErasureReason, Language, PyInstanceTarget, PyValueMeasure, PyValueOp, Symbol, Type,
-    TypeId,
+    BinOp, ErasureReason, Language, PyEnumData, PyInstanceTarget, PyValueMeasure, PyValueOp,
+    Symbol, Type, TypeId,
 };
 use smelt_mir::{Constant, Mir, MirClassProtocol, MirFunction, Operand};
 
@@ -540,18 +540,17 @@ impl FunctionEmitter<'_> {
         dest_ty: Option<TypeId>,
     ) -> Result<RenderedCall, EmitError> {
         let (function, operator) = match op {
-            PyValueOp::Add => ("smelt_py_arithmetic", "SmeltPyArithmetic::Add"),
-            PyValueOp::Sub => ("smelt_py_arithmetic", "SmeltPyArithmetic::Sub"),
-            PyValueOp::Mul => ("smelt_py_arithmetic", "SmeltPyArithmetic::Mul"),
-            PyValueOp::Div => ("smelt_py_arithmetic", "SmeltPyArithmetic::Div"),
-            PyValueOp::AddInPlace => ("smelt_py_arithmetic_in_place", "SmeltPyArithmetic::Add"),
-            PyValueOp::SubInPlace => ("smelt_py_arithmetic_in_place", "SmeltPyArithmetic::Sub"),
-            PyValueOp::MulInPlace => ("smelt_py_arithmetic_in_place", "SmeltPyArithmetic::Mul"),
-            PyValueOp::DivInPlace => ("smelt_py_arithmetic_in_place", "SmeltPyArithmetic::Div"),
-            PyValueOp::Lt => ("smelt_py_order", "SmeltPyOrder::Lt"),
-            PyValueOp::Lte => ("smelt_py_order", "SmeltPyOrder::Lte"),
-            PyValueOp::Gt => ("smelt_py_order", "SmeltPyOrder::Gt"),
-            PyValueOp::Gte => ("smelt_py_order", "SmeltPyOrder::Gte"),
+            PyValueOp::Arithmetic(arithmetic) => (
+                "smelt_py_arithmetic",
+                format!("SmeltPyArithmetic::{arithmetic:?}"),
+            ),
+            PyValueOp::InPlace(arithmetic) => (
+                "smelt_py_arithmetic_in_place",
+                format!("SmeltPyArithmetic::{arithmetic:?}"),
+            ),
+            PyValueOp::Lt | PyValueOp::Lte | PyValueOp::Gt | PyValueOp::Gte => {
+                ("smelt_py_order", format!("SmeltPyOrder::{op:?}"))
+            }
         };
         let result = dest_ty.is_some_and(|ty| self.is_lifted_type_param(ty));
         if (op.is_ordering() || result) && self.are_of_one_type_param(left, right)? {
@@ -576,7 +575,7 @@ impl FunctionEmitter<'_> {
         Ok(left_ty == right_ty && self.is_lifted_type_param(left_ty))
     }
 
-    /// Renders `len(value)` or `abs(value)` of a value that a type parameter or
+    /// Renders `len(value)`, `abs(value)` or a unary operator of a value that a type parameter or
     /// a dynamic slot holds (`Rvalue::PyValueMeasured`).
     pub(in crate::emitter) fn python_measure_call(
         &self,
@@ -586,6 +585,13 @@ impl FunctionEmitter<'_> {
         let (method, function) = match measure {
             PyValueMeasure::Len => ("smelt_len", "smelt_py_len"),
             PyValueMeasure::Abs => ("smelt_abs", "smelt_py_abs"),
+            PyValueMeasure::Neg | PyValueMeasure::Pos | PyValueMeasure::Invert => {
+                let operand = self.python_operand(value)?;
+                return Ok(RenderedCall::propagating(RustExpr::chain(format!(
+                    "smelt_py_unary(SmeltPyMeasure::{measure:?}, &{operand})",
+                    operand = operand.tight()
+                ))));
+            }
         };
         let call = if self.is_lifted_type_param(self.operand_ty(value)?) {
             format!(
@@ -698,14 +704,22 @@ impl FunctionEmitter<'_> {
         ))
     }
 
-    /// `type(value).__name__` of a dynamic value, or of a type parameter's.
+    /// `type(value).__name__` of a dynamic value, or of a type parameter's; its
+    /// `__qualname__` when `qualified`.
     pub(in crate::emitter) fn python_type_name(
         &self,
         value: &Operand,
+        qualified: bool,
     ) -> Result<RustExpr, EmitError> {
-        Ok(self
-            .python_operand(value)?
-            .postfix(".type_name().to_owned()"))
+        let named = self.python_operand(value)?;
+        Ok(if qualified {
+            let text = named.tight();
+            RustExpr::atom(format!(
+                "smelt_py_qualified_name({text}.class_names(), {text}.type_name()).to_owned()"
+            ))
+        } else {
+            named.postfix(".type_name().to_owned()")
+        })
     }
 
     /// Whether a value of type `ty` crosses an erased type parameter as a
@@ -935,7 +949,6 @@ pub(crate) fn python_typed_class_impl_text(
     };
     let mut fields = format!(", classes: {}", class_names_text(&emitter, mir, class));
     let typed_operators = if context.demand().has(Need::PyValueOps) {
-        fields.push_str(&format!(", add: {}", class_add_text(mir, context, class)?));
         let operators = super::python_operators::ClassOperators::of(mir, context, class)?;
         fields.push_str(&operators.dynamic_fields());
         operators.typed_methods()
@@ -958,11 +971,11 @@ pub(crate) fn python_typed_class_impl_text(
         class_names_text(&emitter, mir, class)
     };
     if context.demand().has(Need::PyIntEnum) {
-        let number = crate::int_enums::number_text(mir, context, class, "smelt_value").map_or_else(
+        let also = crate::int_enums::value_text(mir, context, class, "smelt_value").map_or_else(
             || "|_| None".to_owned(),
-            |found| format!("|smelt_value| Some({found}.clone())"),
+            |found| format!("|smelt_value| Some(SmeltPyTyped::into_py_value({found}.clone()))"),
         );
-        fields.push_str(&format!(", number: {number}"));
+        fields.push_str(&format!(", also: {also}"));
     }
     if context.demand().has(Need::PyObjectEq) {
         fields.push_str(&format!(
@@ -976,6 +989,7 @@ pub(crate) fn python_typed_class_impl_text(
             crate::class_keys::dynamic_hash(mir, context, class)?
         ));
     }
+    let from_key = crate::int_enums::key_text(mir, context, class);
     let equality = generic_equality_text(&emitter, class)?;
     if context.demand().has(Need::PyTypedParams) {
         fields.push_str(&format!(
@@ -993,7 +1007,7 @@ pub(crate) fn python_typed_class_impl_text(
         "SmeltPyTyped::smelt_eq".to_owned()
     };
     Ok(format!(
-        "\nimpl{impl_generics} SmeltPyTyped for {own_type} {{\n    fn py_type_name() -> &'static str {{ {source_name:?} }}\n    fn class_names(&self) -> &'static [&'static str] {{ {class_names} }}\n    fn into_py_value(self) -> SmeltPyValue {{\n{upward}        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance {{ value: self, name: {source_name:?}, repr: {repr}, text: {text}, same: {same}, identity: {identity}{fields} }}))\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ value.stored_as::<Self>(){downward} }}\n{equality}{typed_operators}}}\n"
+        "\nimpl{impl_generics} SmeltPyTyped for {own_type} {{\n    fn py_type_name() -> &'static str {{ {source_name:?} }}\n    fn class_names(&self) -> &'static [&'static str] {{ {class_names} }}\n    fn into_py_value(self) -> SmeltPyValue {{\n{upward}        SmeltPyValue::Object(::std::rc::Rc::new(SmeltPyInstance {{ value: self, name: {source_name:?}, repr: {repr}, text: {text}, same: {same}, identity: {identity}{fields} }}))\n    }}\n    fn from_py_value(value: &SmeltPyValue) -> Option<Self> {{ value.stored_as::<Self>(){downward} }}\n{from_key}{equality}{typed_operators}}}\n"
     ))
 }
 
@@ -1109,37 +1123,6 @@ fn exception_base(class: &smelt_mir::MirClass) -> Option<Symbol> {
     })
 }
 
-/// A class's own `__add__` for an operand of no static type: `None` for an
-/// operand the method does not take.
-fn class_add_text(
-    mir: &Mir,
-    context: &EmitContext,
-    class: &smelt_mir::MirClass,
-) -> Result<String, EmitError> {
-    let own_add = class.protocols.iter().find_map(|protocol| match protocol {
-        MirClassProtocol::Add { method } => mir.functions.get(usize::try_from(method.0).ok()?),
-        MirClassProtocol::Str { .. }
-        | MirClassProtocol::Repr { .. }
-        | MirClassProtocol::Eq { .. }
-        | MirClassProtocol::Hash { .. }
-        | MirClassProtocol::ObjectRepr { .. }
-        | MirClassProtocol::PyEnum { .. }
-        | MirClassProtocol::PyException { .. } => None,
-    });
-    let Some(method) = own_add else {
-        return Ok("|_, _| None".to_owned());
-    };
-    let emitter = FunctionEmitter::new(mir, context, method)?;
-    let output = emitter.return_type(method.return_ty)?;
-    let sum =
-        "::std::ops::Add::add(smelt_value.clone(), SmeltPyTyped::from_py_value(smelt_other)?)";
-    Ok(if output.to_string().starts_with("Result<") {
-        format!("|smelt_value, smelt_other| Some({sum}.map(SmeltPyTyped::into_py_value))")
-    } else {
-        format!("|smelt_value, smelt_other| Some(Ok(SmeltPyTyped::into_py_value({sum})))")
-    })
-}
-
 /// The first lines of a type's conversion from the erased runtime in a program
 /// with Python values of no static type: a value carried as one is taken back
 /// as it is where it has this type, and is read as its JavaScript value where
@@ -1164,20 +1147,37 @@ pub(super) fn union_takes_back_carried_text(demand: &RuntimeDemand, generic: boo
 
 /// The `IntoSmeltUnknown` methods by which a Python union is a set member or a
 /// dict key: two values of one arm compare as that arm's type does, and two
-/// numbers of different arms by value (`1 == 1.0 == True`).
-pub(crate) fn python_union_member_text(mir: &Mir, members: &[TypeId]) -> String {
-    let is_number = |member: TypeId| {
-        matches!(
-            mir.types.get(member),
-            Some(Type::Bool | Type::Int | Type::PyInt | Type::Float)
-        )
+/// numbers, or two texts, of different arms by value (`1 == 1.0 == True`, `Level.LOW
+/// == 1`, `Color.RED == "red"`).
+pub(crate) fn python_union_member_text(
+    mir: &Mir,
+    context: &EmitContext,
+    members: &[TypeId],
+) -> String {
+    let can_fail = context.demand().has(Need::PyUnhashable);
+    let answer = |hash: &str| {
+        if can_fail {
+            format!("Ok(Some({hash}))")
+        } else {
+            format!("Some({hash})")
+        }
     };
-    let numbers: Vec<usize> = members
-        .iter()
-        .enumerate()
-        .filter_map(|(index, member)| is_number(*member).then_some(index))
-        .collect();
-    let mixes_numbers = numbers.len() > 1;
+    let of_member = if can_fail {
+        "py_member_hash"
+    } else {
+        "smelt_member_hash_key"
+    };
+    let data = |member: TypeId| crate::int_enums::member_data(mir, member);
+    let arms_with = |wanted: PyEnumData| -> Vec<(usize, TypeId)> {
+        let arms = members.iter().copied().enumerate();
+        arms.filter(|(_, member)| data(*member) == Some(wanted))
+            .collect()
+    };
+    // The number or text of a value of an arm.
+    let value = |member: TypeId, held: &str| {
+        crate::int_enums::held_value_text(mir, context, member, held)
+            .map_or_else(|| held.to_owned(), |text| format!("(&{text})"))
+    };
     let mut same = String::new();
     let mut hash = String::new();
     for (index, member) in members.iter().enumerate() {
@@ -1187,33 +1187,59 @@ pub(crate) fn python_union_member_text(mir: &Mir, members: &[TypeId]) -> String 
                 "            (Self::M{index}(left), Self::M{index}(right)) => ::std::rc::Rc::ptr_eq(left, right),\n"
             ));
             hash.push_str(&format!(
-                "            Self::M{index}(value) => Some(smelt_js_hash_one(&::std::rc::Rc::as_ptr(value).cast::<()>().addr())),\n"
+                "            Self::M{index}(value) => {},\n",
+                answer("smelt_js_hash_one(&::std::rc::Rc::as_ptr(value).cast::<()>().addr())")
             ));
             continue;
         }
+        // Two members of an `Enum` that is also a type of numbers or texts are one
+        // when their values are.
+        let one = value(*member, "left");
+        let is_value = one != "left";
+        let other = if is_value {
+            value(*member, "right")
+        } else {
+            "right".to_owned()
+        };
         same.push_str(&format!(
-            "            (Self::M{index}(left), Self::M{index}(right)) => left.smelt_same_member(right),\n"
+            "            (Self::M{index}(left), Self::M{index}(right)) => {one}.smelt_same_member({other}),\n"
         ));
-        if mixes_numbers && numbers.contains(&index) {
-            for other in numbers.iter().filter(|other| **other != index) {
+        let beside = data(*member).map(|kind| (kind, arms_with(kind)));
+        if let Some((kind, arms)) = beside.filter(|(_, arms)| arms.len() > 1 || is_value) {
+            let key = |of: TypeId, held: &str| {
+                let read = value(of, held);
+                match kind {
+                    PyEnumData::Int => format!("{read}.number_key()"),
+                    PyEnumData::Str => format!("{read}.as_str()"),
+                }
+            };
+            for (position, other_member) in arms.iter().filter(|(position, _)| *position != index) {
                 same.push_str(&format!(
-                    "            (Self::M{index}(left), Self::M{other}(right)) => left.number_key() == right.number_key(),\n"
+                    "            (Self::M{index}(left), Self::M{position}(right)) => {} == {},\n",
+                    key(*member, "left"),
+                    key(*other_member, "right")
                 ));
             }
             hash.push_str(&format!(
-                "            Self::M{index}(value) => Some(smelt_js_hash_one(&value.number_key())),\n"
+                "            Self::M{index}(value) => {},\n",
+                match kind {
+                    PyEnumData::Int =>
+                        answer(&format!("smelt_js_hash_one(&{})", key(*member, "value"))),
+                    PyEnumData::Str => format!("{}.{of_member}()", value(*member, "value")),
+                }
             ));
         } else {
             hash.push_str(&format!(
-                "            Self::M{index}(value) => value.smelt_member_hash_key(),\n"
+                "            Self::M{index}(value) => value.{of_member}(),\n"
             ));
         }
     }
     if members.len() > 1 {
         same.push_str("            _ => false,\n");
     }
+    let hashes = crate::class_keys::hash_methods(context, &format!("match self {{ {hash} }}"));
     format!(
-        "    fn smelt_same_member(&self, other: &Self) -> bool {{\n        match (self, other) {{\n{same}        }}\n    }}\n    fn smelt_member_hash_key(&self) -> Option<u64> {{\n        match self {{\n{hash}        }}\n    }}\n"
+        "    fn smelt_same_member(&self, other: &Self) -> bool {{\n        match (self, other) {{\n{same}        }}\n    }}\n{hashes}"
     )
 }
 

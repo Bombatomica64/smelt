@@ -302,7 +302,7 @@ pub(crate) fn settle(mir: &mut Mir) -> bool {
                 && is_int(tested)
             {
                 Operand::Const(Constant::Bool(targets.contains(&PyInstanceTarget::Int)))
-            } else if let Rvalue::PyValueTypeName { value: named } = value
+            } else if let Rvalue::PyValueTypeName { value: named, .. } = value
                 && is_int(named)
             {
                 Operand::Const(Constant::String("int".to_owned()))

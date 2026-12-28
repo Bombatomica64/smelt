@@ -1,0 +1,19 @@
+{
+  "_format": "docs/antt-proofs.md, 'Shared cases'",
+  "cases": [
+    {"name": "named_after", "functions": {"f": []}, "run": ["assign", "f"], "ask": "f", "answer": "direct"},
+    {"name": "never_named", "functions": {"f": []}, "run": ["assign"], "ask": "f", "answer": "direct"},
+    {"name": "named_before", "functions": {"f": []}, "run": ["f", "assign"], "ask": "f", "answer": "checked"},
+    {"name": "named_before_and_after", "functions": {"f": []}, "run": ["f", "assign", "f"], "ask": "f", "answer": "checked"},
+    {"name": "another_named_before", "functions": {"f": [], "g": []}, "run": ["g", "assign", "f"], "ask": "f", "answer": "direct"},
+    {"name": "named_by_one_named_before", "functions": {"f": [], "g": ["f"]}, "run": ["g", "assign", "f"], "ask": "f", "answer": "checked"},
+    {"name": "names_one_named_before", "functions": {"f": ["g"], "g": []}, "run": ["g", "assign", "f"], "ask": "f", "answer": "direct"},
+    {"name": "three_names_away", "functions": {"f": [], "g": ["f"], "h": ["g"], "k": ["h"]}, "run": ["k", "assign"], "ask": "f", "answer": "checked"},
+    {"name": "against_the_order_of_declaration", "functions": {"k": ["h"], "h": ["g"], "g": ["f"], "f": []}, "run": ["k", "assign"], "ask": "f", "answer": "checked"},
+    {"name": "two_that_name_each_other", "functions": {"f": [], "g": ["h"], "h": ["g"]}, "run": ["g", "assign", "f"], "ask": "f", "answer": "direct"},
+    {"name": "two_that_name_each_other_and_it", "functions": {"f": [], "g": ["h"], "h": ["g", "f"]}, "run": ["g", "assign"], "ask": "f", "answer": "checked"},
+    {"name": "names_itself", "functions": {"f": ["f"]}, "run": ["assign", "f"], "ask": "f", "answer": "direct"},
+    {"name": "never_assigned", "functions": {"f": []}, "run": ["f"], "ask": "f", "answer": "checked"},
+    {"name": "never_assigned_nor_named", "functions": {"f": [], "g": []}, "run": ["g"], "ask": "f", "answer": "checked"}
+  ]
+}

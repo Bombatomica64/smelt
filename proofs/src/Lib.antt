@@ -18,12 +18,14 @@ pub mod Forget
 pub mod Generics
 pub mod Halve
 pub mod Handles
+pub mod Installed
 pub mod Int32
 pub mod Integers
 pub mod Interval
 pub mod Keys
 pub mod Plain
 pub mod Point
+pub mod Promised
 pub mod Seen
 pub mod Shrink
 pub mod Store

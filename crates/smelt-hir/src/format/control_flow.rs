@@ -36,7 +36,8 @@ pub(super) fn stmt_text(krate: &Crate, body: &Body, stmt: &Stmt) -> String {
         | Stmt::For { .. }
         | Stmt::Match { .. }
         | Stmt::Throw(_)
-        | Stmt::TryCatch { .. } => control_stmt_text(body, stmt),
+        | Stmt::TryCatch { .. }
+        | Stmt::Managed { .. } => control_stmt_text(body, stmt),
     }
 }
 
@@ -93,6 +94,15 @@ fn control_stmt_text(body: &Body, stmt: &Stmt) -> String {
         Stmt::Match { .. } => match_stmt_text(stmt),
         Stmt::Throw(expr) => format!("throw {}", expr_ref(*expr)),
         Stmt::TryCatch { .. } => try_catch_stmt_text(stmt),
+        Stmt::Managed {
+            body: managed,
+            caught,
+            catch_body,
+            leave_body,
+        } => format!(
+            "with {managed:?} catch {} {catch_body:?} leave {leave_body:?}",
+            local_ref(*caught)
+        ),
         Stmt::Let { .. }
         | Stmt::Assign { .. }
         | Stmt::Expr(_)

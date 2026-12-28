@@ -202,8 +202,12 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Resolve one item from an imported package/module namespace member access.
+    /// The item a chain names: one of a module's (`shop.total`), or a class
+    /// nested in another (`Outer.Inner`).
     fn module_member_item(&self, attr: &ruff_python_ast::ExprAttribute) -> Option<ItemId> {
+        if let Some(item) = self.nested_class_item(attr) {
+            return Some(item);
+        }
         let Expr::Name(module) = attr.value.as_ref() else {
             return None;
         };

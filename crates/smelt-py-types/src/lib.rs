@@ -72,7 +72,8 @@ use ruff_db::system::{OsSystem, SystemPathBuf};
 use ruff_python_ast::visitor::{Visitor, walk_expr, walk_stmt};
 use ruff_python_ast::{Expr, ExprContext, Stmt, StmtFunctionDef};
 use ruff_text_size::Ranged;
-use ty_python_semantic::types::Type;
+use ty_python_core::semantic_index;
+use ty_python_semantic::types::{Type, TypeDefinition, TypeDetail};
 use ty_python_semantic::{HasType, ProgramEnvironment, SemanticModel};
 
 use crate::db::SmeltTyDb;
@@ -553,8 +554,60 @@ fn displayable_type<'db>(
     if matches!(ty, Type::Dynamic(_) | Type::Never | Type::Divergent(_)) {
         return None;
     }
-    let spelling = ty.display(db, environment).to_string();
-    normalize_spelling(&spelling)
+    normalize_spelling(&spelling_with_class_paths(db, environment, ty))
+}
+
+/// `ty`'s display of a type, with each class defined in the body of another
+/// spelled by its path (`Outer.Inner`), where `ty` writes `Inner` alone.
+///
+/// The bare name denotes nothing outside `Outer`, and `Other.Inner` has it too.
+fn spelling_with_class_paths<'db>(
+    db: &'db SmeltTyDb,
+    environment: &ProgramEnvironment<'db>,
+    ty: Type<'db>,
+) -> String {
+    let shown = ty.display(db, environment).to_string_parts();
+    let mut spelling = shown.label;
+    // From the last one, so that the earlier ranges stay right.
+    let mut classes = shown
+        .targets
+        .into_iter()
+        .zip(shown.details)
+        .filter_map(|(range, detail)| match detail {
+            TypeDetail::Type(class @ Type::ClassLiteral(_)) => {
+                Some((range, nested_class_path(db, environment, class)?))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    classes.sort_by_key(|(range, _)| std::cmp::Reverse(range.start()));
+    for (range, path) in classes {
+        spelling.replace_range(range.to_std_range(), &path);
+    }
+    spelling
+}
+
+/// The path of a class defined in the body of another class, from the
+/// outermost one: `Outer.Inner`. `None` for any other class.
+fn nested_class_path<'db>(
+    db: &'db SmeltTyDb,
+    environment: &ProgramEnvironment<'db>,
+    class: Type<'db>,
+) -> Option<String> {
+    let TypeDefinition::StaticClass(definition) = class.definition(db, environment)? else {
+        return None;
+    };
+    let file = definition.program_file(db);
+    let module = parsed_module(db, file.python_file(db)).load(db);
+    let mut path = vec![definition.name(db)?];
+    for (_, scope) in semantic_index(db, file).ancestor_scopes(definition.file_scope(db)) {
+        let Some(enclosing) = scope.node().as_class() else {
+            break;
+        };
+        path.push(enclosing.node(&module).name.to_string());
+    }
+    path.reverse();
+    (path.len() > 1).then(|| path.join("."))
 }
 
 /// Normalize a `ty` display string into the type-annotation subset the Python

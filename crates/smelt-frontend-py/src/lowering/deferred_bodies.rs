@@ -166,23 +166,39 @@ impl ModuleBuilder<'_> {
     }
 
     /// Give the names that `imports` bind the classes they stand for, of the
-    /// modules lowered so far.
+    /// modules lowered so far, with the classes nested in them: `O.Inner` after
+    /// `from shop import Outer as O`, `shop.Outer.Inner` after `import shop`.
     fn alias_imported_classes(&mut self, imports: &[&Stmt]) {
         for stmt in imports {
-            let Stmt::ImportFrom(import) = stmt else {
-                continue;
-            };
-            let source = self.resolve_import_from_module(import.module.as_ref().map_or("", |name| name.as_str()), import.level);
-            for alias in &import.names {
-                let imported = alias.name.as_str();
-                let member = self.ctx.module_namespaces.get(&source).and_then(|members| members.get(imported)).copied();
-                if let Some(item) = member
-                    && matches!(self.item_ref(item), Item::Class(_))
-                {
-                    self.items.insert(alias.asname.as_ref().map_or(imported, |name| name.as_str()).to_owned(), item);
+            match stmt {
+                Stmt::ImportFrom(import) => {
+                    let source = self.resolve_import_from_module(import.module.as_ref().map_or("", |name| name.as_str()), import.level);
+                    for alias in &import.names {
+                        let imported = alias.name.as_str();
+                        let local = alias.asname.as_ref().map_or(imported, |name| name.as_str());
+                        self.alias_classes_of(&source, |class| {
+                            let nested = class.strip_prefix(imported)?;
+                            (nested.is_empty() || nested.starts_with('.')).then(|| format!("{local}{nested}"))
+                        });
+                    }
                 }
+                Stmt::Import(import) => {
+                    for alias in &import.names {
+                        let local = alias.asname.as_ref().map_or(alias.name.as_str(), |name| name.as_str());
+                        self.alias_classes_of(alias.name.as_str(), |class| class.contains('.').then(|| format!("{local}.{class}")));
+                    }
+                }
+                _ => {}
             }
         }
+    }
+
+    /// Give each class of the module `source` the name `named` makes of its own.
+    fn alias_classes_of(&mut self, source: &str, named: impl Fn(&str) -> Option<String>) {
+        let members = self.ctx.module_namespaces.get(source).into_iter().flatten();
+        let classes = members.filter(|(_, item)| matches!(self.item_ref(**item), Item::Class(_)));
+        let aliases = classes.filter_map(|(class, item)| Some((named(class)?, *item))).collect::<Vec<_>>();
+        self.items.extend(aliases);
     }
 
     /// Lower the statements of `func` into `fn_body`, the shared tail of an
