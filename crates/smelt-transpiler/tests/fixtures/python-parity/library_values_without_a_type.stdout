@@ -1,0 +1,11 @@
+["PosixPath PosixPath('a/b')", "bytes b'\\x01x'", 'other s', 'other 3', 'other None'] [PosixPath('a/b'), b'\x01x', 's', 3, None]
+[b'a', b'ab', b'b'] b'y' True 1 {b'a'} b'empty'
+abc abc [5, 0]
+b'ab' True True True b'q' b'q' b'\n'
+bytes PosixPath True
+b'ab' True True True 1
+file /dev/null TextIOWrapper True True
+BufferedReader <_io.BufferedReader name='/dev/null'>
+p 1 True [(PosixPath('a'), 2), (PosixPath('b'), 1)]
+path: p PosixPath('p') and p     p| p, p
+{'x': {PosixPath('p'): b'1'}} b'1' None b'2' {'x': {PosixPath('p'): b'1'}}

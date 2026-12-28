@@ -1,0 +1,17 @@
+alpha
+4 beta
+3 abc
+one||
+'a'
+'ab'
+'abc'
+8 'one\ntwo\n'
+'printed 1\n'
+2 b'\x00\x01'
+False ''
+kept
+made
+before the file: False
+5 late
+
+FileNotFoundError x

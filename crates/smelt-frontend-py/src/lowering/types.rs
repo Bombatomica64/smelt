@@ -271,6 +271,9 @@ impl ModuleBuilder<'_> {
 
     /// Lower a Python type annotation expression to a HIR [`TypeId`].
     fn annotation_to_hir(&mut self, annotation: &Expr) -> Result<TypeId, SmeltError> {
+        if let Some(class) = self.library_class_annotation(annotation) {
+            return Ok(class);
+        }
         if let Some(container) = self.bare_py_collection_annotation(annotation) {
             return Ok(container);
         }

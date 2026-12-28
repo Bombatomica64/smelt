@@ -379,9 +379,12 @@ impl ModuleBuilder<'_> {
             )
         })?;
         let target_ty = Self::expr_ty(body, current);
-        let compound = match self.dynamic_arithmetic(op, true, current, rhs, span, body) {
-            Some(dynamic) => self.at_dynamic_slot(dynamic, target_ty, body)?,
-            None => self.updated_value(op, (current, rhs), span, body)?,
+        let compound = match self.library_operator(aug.op, current, rhs, span, body)? {
+            Some(answer) => answer,
+            None => match self.dynamic_arithmetic(op, true, current, rhs, span, body) {
+                Some(dynamic) => self.at_dynamic_slot(dynamic, target_ty, body)?,
+                None => self.updated_value(op, (current, rhs), span, body)?,
+            },
         };
         let compound_ty = Self::expr_ty(body, compound);
         let is_float_of_int = matches!(self.ctx.krate.types.get(target_ty), Some(Type::PyInt)) && matches!(self.ctx.krate.types.get(compound_ty), Some(Type::Float));

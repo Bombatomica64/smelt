@@ -575,8 +575,8 @@ def run() -> str:
         function_body
             .exprs
             .iter()
-            .any(|expr| matches!(expr.kind, ExprKind::FileReadText { .. })),
-        "expected Python open().read() to lower to file_read_text",
+            .any(|expr| matches!(expr.kind, ExprKind::PyLibraryCall { function, .. } if function.row().name == "io.TextIOWrapper.read")),
+        "expected Python open().read() to call the library",
     )?;
     Ok(())
 }

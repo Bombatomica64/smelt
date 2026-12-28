@@ -27,6 +27,9 @@ impl ModuleBuilder<'_> {
         if let Expr::Lambda(lambda) = call.func.as_ref() {
             return self.immediate_lambda_call(lambda, call, body);
         }
+        if let Some(expr) = self.call_letting_go(call, body, type_hint)? {
+            return Ok(expr);
+        }
         if let Some(expr) = self.dynamic_method_call(call, body)? {
             return Ok(expr);
         }
@@ -92,6 +95,9 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.any_length_method(call, body)? {
             return Ok(expr);
         }
+        if let Some(expr) = self.library_call_expression(call, body)? {
+            return Ok(expr);
+        }
         if let Some(expr) = self.py_collection_call_expression(call, body, type_hint)? {
             return Ok(expr);
         }
@@ -125,6 +131,9 @@ impl ModuleBuilder<'_> {
         if let Some(expr) = self.named_item_call_expression(call, body, type_hint)? {
             return Ok(expr);
         }
+        if let Some(expr) = self.lazy_map_filter(call, body)? {
+            return Ok(expr);
+        }
         if let Some(error) = self.unmapped_import_use(call.func.as_ref(), span) {
             return Err(error);
         }
@@ -146,8 +155,8 @@ impl ModuleBuilder<'_> {
     /// `print(*values, sep=..., end=..., file=..., flush=...)`: the values'
     /// `str`s joined by `sep` (default `" "`) and followed by `end` (default
     /// `"\n"`), written as one text with nothing added (`ExprKind::PyWrite`);
-    /// `None` for `sep` or `end` is the default. `file=` may name `sys.stdout`
-    /// or `sys.stderr`; `flush=` must be a literal, and `True` writes the text at
+    /// `None` for `sep` or `end` is the default. `file=` is `sys.stdout`,
+    /// `sys.stderr` or an object with a `write` method; `flush=` must be a literal, and `True` writes the text at
     /// once.
     fn print_with_keywords(&mut self, call: &ruff_python_ast::ExprCall, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let str_ty = self.intern_type(Type::PyStr);
@@ -160,6 +169,7 @@ impl ModuleBuilder<'_> {
         let mut end = None;
         let mut stderr = false;
         let mut flush = false;
+        let mut file = None;
         for keyword in &call.arguments.keywords {
             let keyword_span = self.span(keyword.range);
             match keyword.arg.as_ref().map(ruff_python_ast::Identifier::as_str) {
@@ -181,7 +191,8 @@ impl ModuleBuilder<'_> {
                     match stream {
                         "stdout" => stderr = false,
                         "stderr" => stderr = true,
-                        _ => return Err(SmeltError::unsupported(keyword_span, "print()'s `file=` must be sys.stdout or sys.stderr")),
+                        _ if keyword.value.is_none_literal_expr() => {}
+                        _ => file = Some(self.expression(&keyword.value, body)?),
                     }
                 }
                 Some("flush") if matches!(keyword.value, Expr::BooleanLiteral(_) | Expr::NoneLiteral(_)) => {
@@ -209,7 +220,35 @@ impl ModuleBuilder<'_> {
         }
         let ending = end.unwrap_or_else(|| str_literal(self, "\n", body));
         let written = text.map_or(ending, |joined| concat(joined, ending, body));
+        if let Some(target) = file {
+            return self.print_to_object(target, written, flush, span, body);
+        }
         Ok(body.push_expr(HirExpr { kind: ExprKind::PyWrite { text: written, stderr, flush }, ty: none_ty, span }))
+    }
+
+    /// `print(..., file=target)`: `target.write(text)`, then `target.flush()`
+    /// where `flush=True` asks for it.
+    #[expect(clippy::too_many_arguments, reason = "the parts of a `print` and its lowering position")]
+    fn print_to_object(&mut self, target: smelt_hir::ExprId, text: smelt_hir::ExprId, flush: bool, span: Span, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
+        let block = body.push_block(span);
+        let ty = Self::expr_ty(body, target);
+        let held = self.bind_temporary(target, span, body, block);
+        for (method, argument) in std::iter::once(("write", Some(text))).chain(flush.then_some(("flush", None))) {
+            let receiver = body.push_expr(HirExpr { kind: ExprKind::Local(held), ty, span });
+            let library = match argument {
+                Some(value) => self.library_method_of(receiver, method, value, span, body)?,
+                None => self.library_special_method(receiver, method, body)?,
+            };
+            let called = match library {
+                Some(answer) => answer,
+                None if self.class_method_dispatch(ty, method).is_some() => self.protocol_method_expr(ProtocolMethodCall { receiver, method: method.to_owned(), args: argument.into_iter().collect() }, body)?,
+                None => return Err(SmeltError::unsupported(span, format!("print()'s `file=` must be sys.stdout, sys.stderr or an object with a `{method}` method"))),
+            };
+            body.push_stmt_to_block(block, HirStmt::Expr(called));
+        }
+        let none_ty = self.intern_type(Type::UNDEFINED);
+        let none = body.push_expr(HirExpr { kind: ExprKind::Literal(Literal::None), ty: none_ty, span });
+        Self::block_result(Some(block), none, body)
     }
 
     /// The static type of `receiver`, read without lowering it, when its
@@ -229,6 +268,11 @@ impl ModuleBuilder<'_> {
             && let Some(proved) = self.scope.narrowed.get(key)
         {
             return Some(proved);
+        }
+        if !receiver.is_name_expr()
+            && let Some(answer) = self.library_static_type(receiver, body)
+        {
+            return Some(answer);
         }
         match receiver {
             Expr::Name(name) => {
@@ -260,7 +304,7 @@ impl ModuleBuilder<'_> {
                     // A container of `collections`, whose methods are not those of a class.
                     Item::Function(function) if !function.is_async => {
                         let returned = function.return_ty;
-                        self.py_collection_of(returned).is_some().then_some(returned)
+                        (self.py_collection_of(returned).is_some() || self.library_class_of(returned).is_some()).then_some(returned)
                     }
                     _ => None,
                 }
@@ -443,7 +487,7 @@ impl ModuleBuilder<'_> {
         }
     }
 
-    /// Try stdlib module / interop call handlers (file IO, datetime, urlparse,
+    /// Try stdlib module / interop call handlers (datetime, urlparse,
     /// `int()` construction, class-method and module-member dispatch, asyncio).
     fn stdlib_module_call_expression(
         &mut self,
@@ -451,9 +495,6 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<TypeId>,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        if let Some(expr) = self.file_io_call_expression(call, body)? {
-            return Ok(Some(expr));
-        }
         if let Some(expr) = self.datetime_call_expression(call, body)? {
             return Ok(Some(expr));
         }
@@ -1366,7 +1407,16 @@ impl ModuleBuilder<'_> {
         if matches!(call.func.as_ref(), Expr::Name(_)) {
             return Ok(None);
         }
-        let callee = self.callable_operand(&call.func, body, None)?;
+        let callee = match call.func.as_ref() {
+            Expr::Attribute(method) if smelt_stdlib::PY_LIBRARY_CLASSES.iter().any(|class| Self::library_members(class, method.attr.as_str()).next().is_some()) => {
+                let receiver = self.expression(&method.value, body)?;
+                if let Some(answer) = self.library_method_call(receiver, method, call, body)? {
+                    return Ok(Some(answer));
+                }
+                self.attribute_expression(receiver, method, body)?
+            }
+            written => self.callable_operand(written, body, None)?,
+        };
         let callee_ty = Self::expr_ty(body, callee);
         let Some(Type::Function(function)) = self.ctx.krate.types.get(callee_ty).cloned() else {
             return Ok(None);
