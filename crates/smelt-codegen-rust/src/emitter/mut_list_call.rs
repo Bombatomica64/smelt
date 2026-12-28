@@ -166,6 +166,7 @@ impl FunctionEmitter<'_> {
             }
         }
         let arg_values = rendered_args.join(", ");
+        let turbofish = self.call_turbofish(call, self.call_monomorphization(call)?.as_ref())?;
         // The callee's returned value converts to the destination as the result
         // of any other call does.
         let return_ty = self
@@ -193,7 +194,7 @@ impl FunctionEmitter<'_> {
             None => self.call_result_at(&result, callee, args, dest_ty)?,
         };
         Ok(Some(conversions.around(
-            &format!("{rust_function_name}({arg_values})"),
+            &format!("{rust_function_name}{turbofish}({arg_values})"),
             &result_expr,
         )))
     }

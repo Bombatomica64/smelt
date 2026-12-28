@@ -82,7 +82,7 @@ use smelt_mir::{
 
 use crate::{
     id_index,
-    missing_elements::{HeldMissing, may_be_of_param},
+    missing_elements::{HeldMissing, Question, may_be_of_param},
 };
 
 /// The type an inspected `operand` is read at: a whole local's, or a record's
@@ -322,21 +322,21 @@ impl<'fact> InspectedBody<'fact> {
     }
 
     /// Whether what `operand` reads may be a missing value of a type parameter.
-    pub(crate) fn may_be_missing(&self, operand: &Operand) -> bool {
-        self.may_hold_missing(operand)
+    pub(crate) fn may_be_missing(&self, operand: &Operand, asked: Question) -> bool {
+        (self.missing)().reaches(self.owner, operand, asked)
             && inspected_type(self.mir, self.locals, operand)
                 .is_none_or(|ty| may_be_of_param(self.mir, ty))
     }
 
     /// Whether what `operand` reads may be one, or a container that holds one.
-    pub(crate) fn may_hold_missing(&self, operand: &Operand) -> bool {
-        (self.missing)().reaches(self.owner, operand)
+    pub(crate) fn may_hold_missing(&self, operand: &Operand, asked: Question) -> bool {
+        (self.missing)().reaches(self.owner, operand, asked)
     }
 
     /// Whether an operand of `value` may be one.
-    pub(crate) fn reads_missing(&self, value: &Rvalue) -> bool {
+    pub(crate) fn reads_missing(&self, value: &Rvalue, asked: Question) -> bool {
         let mut found = false;
-        value.reads(|operand| found |= self.may_be_missing(operand));
+        value.reads(|operand| found |= self.may_be_missing(operand, asked));
         found
     }
 }
@@ -373,23 +373,27 @@ pub(crate) fn is_scalar_inspection(
     // The arm a union holds answers for it, a bare parameter by its own copy.
     let arm = |operand: &Operand| union_arms(mir, locals, operand).is_some();
     // Of a missing value no copy answers.
-    let missing = || body.reads_missing(rvalue);
+    let missing = |asked| body.reads_missing(rvalue, asked);
     if let Rvalue::Binary { op, lhs, rhs } = rvalue {
         let is_text = |operand: &Operand| operand_is_text(mir, locals, operand);
         if *op == BinOp::Add {
             let part = |operand: &Operand| is_text(operand) || bare(operand) || arm(operand);
-            return (is_text(lhs) || is_text(rhs)) && part(lhs) && part(rhs) && !missing();
+            return (is_text(lhs) || is_text(rhs))
+                && part(lhs)
+                && part(rhs)
+                && !missing(Question::Text);
         }
         return is_equality(*op)
-            && !missing()
+            && !missing(Question::Presence)
             && ((bare(lhs) && operand_absence(rhs, absent_locals).is_some())
                 || (bare(rhs) && operand_absence(lhs, absent_locals).is_some()));
     }
     if let Rvalue::TypeofValue { value } | Rvalue::UnknownIs { value, .. } = rvalue {
-        return (bare(value) || union_arms(mir, locals, value).is_some()) && !missing();
+        return (bare(value) || union_arms(mir, locals, value).is_some())
+            && !missing(Question::Presence);
     }
     if let Rvalue::InstanceOf { value, .. } = rvalue {
-        return tells_union_arm(mir, locals, value) && !missing();
+        return tells_union_arm(mir, locals, value) && !missing(Question::Presence);
     }
     // Which arm a union is in is told by its tag, whatever the arms hold.
     if let Rvalue::UnionArmTest { .. } = rvalue {
@@ -408,7 +412,7 @@ pub(crate) fn is_scalar_inspection(
         operand,
     } = rvalue
     {
-        return (bare(operand) || arm(operand)) && !missing();
+        return (bare(operand) || arm(operand)) && !missing(Question::Text);
     }
     if let Rvalue::PrimitiveCast {
         op: PrimitiveCastOp::ToBool,
@@ -419,7 +423,7 @@ pub(crate) fn is_scalar_inspection(
         operand,
     } = rvalue
     {
-        return (bare(operand) || arm(operand)) && !missing();
+        return (bare(operand) || arm(operand)) && !missing(Question::Presence);
     }
     false
 }
@@ -460,7 +464,7 @@ pub(crate) fn asks_of_copies(
     });
     let as_hole = matches!(rvalue, Rvalue::NumericPredicate { .. })
         || matches!(rvalue, Rvalue::Binary { op, .. } if op.is_ordering());
-    asked && only_bare && (as_hole || !body.reads_missing(rvalue))
+    asked && only_bare && (as_hole || !body.reads_missing(rvalue, Question::Text))
 }
 
 /// Whether a class test of `value` is answered by which arm of its union it is

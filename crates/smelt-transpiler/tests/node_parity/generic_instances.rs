@@ -383,3 +383,84 @@ fn a_result_is_as_narrow_as_the_call_makes_it() -> TestResult {
     }
     Ok(())
 }
+
+/// Behaviour, against Node: a value a callback typed `any` answers is what the
+/// callback gave, though the function that returns it calls it a `T`.
+///
+/// Type preservation: `T` is no Rust type there, since nothing checked it.
+#[test]
+fn an_unchecked_answer_is_no_value_of_the_parameter() -> TestResult {
+    let program = verified_program("unchecked_answers", &[])?;
+    for name in ["with_default", "apply", "direct", "held"] {
+        ensure(
+            !program.contains(&format!("fn {name}<")),
+            format!("`{name}` is generic in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: a sort without a comparator, or with one that is
+/// absent, orders by text, and every sort puts `undefined` last without asking
+/// the comparator: `sort` and `toSorted`, of a type parameter and of any other
+/// type.
+///
+/// Type preservation: a function that sorts a `T[]` keeps `T`; one that leaves
+/// a gap in it first does not, since a gap of a typed list is no `undefined`.
+#[test]
+fn a_sort_orders_any_item_by_its_text() -> TestResult {
+    let program = verified_program("generic_sort", &[])?;
+    for name in ["sorted", "always", "plain", "copied", "copy_plain"] {
+        ensure(
+            program.contains(&format!("fn {name}<T: ")),
+            format!("`{name}` is not generic in:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("fn pad<"),
+        format!("`pad` is generic in:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: the properties of an object given as a `T`, a
+/// `T | null | undefined` or a `T | null` are read by a computed key, its keys
+/// are listed and it is seen as a dictionary, inside closures too; the lists a
+/// generic function filters are spread into another.
+///
+/// Type preservation: a function that only does this keeps `T`: what it reads
+/// is asked of the erased copy.
+#[test]
+fn an_object_of_a_kept_parameter_is_read_by_its_keys() -> TestResult {
+    let program = verified_program("kept_parameter_objects", &[])?;
+    for name in ["find_last_key", "size_of", "zip_all", "zip_some"] {
+        ensure(
+            program.contains(&format!("fn {name}<T: ")),
+            format!("`{name}` is not generic in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: `func.apply(this, args)` with the `Parameters<F>` of
+/// a function that has an optional parameter gives it as many arguments as the
+/// list holds.
+///
+/// Type preservation: at a call the list has the types of the parameters, in
+/// what the function returns and in the closure that is it.
+#[test]
+fn a_shared_argument_list_is_one_list_in_an_instance() -> TestResult {
+    let program = verified_program("shared_argument_lists", &[])?;
+    ensure(
+        signatures(&program).iter().any(|signature| {
+            signature.starts_with("spread_at") && signature.contains("&SmeltList<Option<f64>>")
+        }),
+        format!("`spread` has no typed instance in:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a list the checker calls `void[]` holds what the
+/// callbacks answered, not `undefined`.
+#[test]
+fn an_element_of_type_void_is_any_value() -> TestResult {
+    verified_program("void_elements", &[]).map(drop)
+}

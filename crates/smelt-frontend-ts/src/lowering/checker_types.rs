@@ -3082,7 +3082,7 @@ impl Respeller<'_, '_> {
                 ),
             TsTypeKind::TypeParameter { name, is_this, .. } => self.type_parameter(name, *is_this),
             TsTypeKind::Array { element, readonly } => {
-                let element = self.respell(*element, depth)?;
+                let element = self.element(*element, depth)?;
                 Some(format!(
                     "{}({element})[]",
                     if *readonly { "readonly " } else { "" }
@@ -3280,6 +3280,16 @@ impl Respeller<'_, '_> {
             return self.builder.this_type.as_ref().map(|_| "this".to_owned());
         }
         self.builder.types.param_type(name).map(|_| name.to_owned())
+    }
+
+    /// The type of the elements of an array. One of `void` holds what functions
+    /// of the type `() => void` answered, which may be anything:
+    /// `[1, 2].map(log)` keeps the values `log` returned.
+    fn element(&self, element: TsTypeId, depth: usize) -> Option<String> {
+        if matches!(self.facts.types.get(element)?.kind, TsTypeKind::Void) {
+            return Some("unknown".to_owned());
+        }
+        self.respell(element, depth)
     }
 
     /// `[A, B?, ...C[]]`, optionally `readonly`; [`SHARED_TUPLE`] of it when the

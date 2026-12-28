@@ -35,13 +35,15 @@
 
 use std::collections::HashSet;
 
-use crate::{BinOp, Body, Crate, ExprId, ExprKind, Literal, LocalId, Pattern, PatternId, Stmt};
+use crate::{
+    BinOp, Body, ClosureExpr, Crate, ExprId, ExprKind, Literal, LocalId, Pattern, PatternId, Stmt,
+};
 
 /// The variables of `body` that hold a value of their type wherever they are
 /// read.
 #[must_use]
 pub(crate) fn typed_locals(krate: &Crate, body: &Body) -> HashSet<LocalId> {
-    let definitions = Definitions::of(body);
+    let definitions = Definitions::of(krate, body);
     let functions = given_functions(krate, body);
     let mut typed: HashSet<LocalId> = body
         .params
@@ -77,19 +79,19 @@ struct Definitions {
 
 impl Definitions {
     /// Those of `body`.
-    fn of(body: &Body) -> Self {
+    fn of(krate: &Crate, body: &Body) -> Self {
         let mut found = Self::default();
         for stmt in &body.stmts {
             found.add(body, stmt);
         }
-        for node in &body.exprs {
-            if let ExprKind::Closure(closure) = &node.kind {
-                let captured = closure.captures.iter().map(|capture| capture.source_local);
-                found.open.extend(captured.filter(|local| {
-                    body.locals
-                        .get(local.0 as usize)
-                        .is_none_or(|decl| decl.mutable)
-                }));
+        let captured = closures(body).flat_map(|closure| &closure.captures);
+        for local in captured.map(|capture| capture.source_local) {
+            let may_change = body
+                .locals
+                .get(local.0 as usize)
+                .is_none_or(|decl| decl.mutable);
+            if may_change || is_assigned(krate, body, local) {
+                found.open.insert(local);
             }
         }
         found
@@ -148,6 +150,41 @@ fn kind(body: &Body, expr: ExprId) -> Option<&ExprKind> {
     body.exprs.get(expr.0 as usize).map(|node| &node.kind)
 }
 
+/// The closures `body` makes.
+fn closures(body: &Body) -> impl Iterator<Item = &ClosureExpr> {
+    body.exprs.iter().filter_map(|node| {
+        if let ExprKind::Closure(closure) = &node.kind {
+            Some(closure)
+        } else {
+            None
+        }
+    })
+}
+
+/// Whether `body`, or a closure that captures it, assigns `local`: a parameter
+/// is not declared as one that is.
+fn is_assigned(krate: &Crate, body: &Body, local: LocalId) -> bool {
+    let here = body.stmts.iter().any(|stmt| {
+        matches!(stmt, Stmt::Assign { target, .. } | Stmt::WhileUpdate { update_target: target, .. }
+            if matches!(kind(body, *target), Some(ExprKind::Local(found)) if *found == local))
+    });
+    here || closures(body).any(|closure| {
+        let inside = closure
+            .captures
+            .iter()
+            .filter(|capture| capture.source_local == local)
+            .filter_map(|capture| capture.body_local);
+        krate
+            .bodies
+            .get(closure.body.0 as usize)
+            .is_some_and(|inner| {
+                inside
+                    .into_iter()
+                    .any(|captured| is_assigned(krate, inner, captured))
+            })
+    })
+}
+
 /// The variable `body` calls a function by in `expr`.
 fn called_local(body: &Body, expr: &ExprKind) -> Option<LocalId> {
     let (ExprKind::Call { callee, .. } | ExprKind::ClosureCall { callee, .. }) = expr else {
@@ -171,19 +208,16 @@ fn given_functions(krate: &Crate, body: &Body) -> HashSet<LocalId> {
         .collect()
 }
 
-/// Whether `local` of `body` is a parameter, or captures one that nothing
-/// assigns, through however many closures.
+/// Whether `local` of `body` is a parameter that nothing assigns, or captures one
+/// through however many closures.
 fn is_given(krate: &Crate, body: &Body, local: LocalId) -> bool {
     if body.params.contains(&local) {
-        return true;
+        return !is_assigned(krate, body, local);
     }
     let makers = krate.bodies.iter().flat_map(|outer| {
-        outer.exprs.iter().filter_map(move |node| {
-            let ExprKind::Closure(closure) = &node.kind else {
-                return None;
-            };
-            (closure.body == body.id).then_some((outer, closure))
-        })
+        closures(outer)
+            .filter(|closure| closure.body == body.id)
+            .map(move |closure| (outer, closure))
     });
     let mut found = false;
     for (outer, closure) in makers {
@@ -193,14 +227,7 @@ fn is_given(krate: &Crate, body: &Body, local: LocalId) -> bool {
             .iter()
             .find(|capture| capture.body_local == Some(local))
             .map(|capture| capture.source_local);
-        let given = source.is_some_and(|source| {
-            let fixed = outer
-                .locals
-                .get(source.0 as usize)
-                .is_some_and(|decl| !decl.mutable);
-            fixed && is_given(krate, outer, source)
-        });
-        if !given {
+        if !source.is_some_and(|source| is_given(krate, outer, source)) {
             return false;
         }
     }

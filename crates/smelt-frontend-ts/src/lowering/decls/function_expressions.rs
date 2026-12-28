@@ -61,6 +61,7 @@ impl ModuleBuilder<'_> {
         let ty = match &param.type_annotation {
             Some(annotation) => {
                 let annotated = self.ts_type_to_hir(&annotation.type_annotation)?;
+                let annotated = self.tuple_stored_as_context(annotated, contextual);
                 let widened = self.presence_widened_param_type(param, annotated);
                 // An erased parameter already holds `undefined`.
                 if param.optional

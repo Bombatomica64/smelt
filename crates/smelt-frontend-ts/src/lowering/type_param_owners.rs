@@ -24,7 +24,7 @@
 //!
 //! Rust has one more rule: a method may not name a parameter as its class does
 //! (`class Shelf<T> { swapped<T>(item: T) .. }`), so the inner one is written
-//! under a free name.
+//! under a free name. A static method sees none of its class's.
 //!
 //! The scan is purely syntactic and runs once per parse, before any type
 //! parameter is interned; both the predeclaration pass and the body pass key
@@ -203,7 +203,14 @@ impl<'a> Visit<'a> for OwnerCollector {
             MethodDefinitionKind::Constructor => ScopeFlags::Function | ScopeFlags::Constructor,
             MethodDefinitionKind::Method => ScopeFlags::Function,
         };
-        self.visit_function(&it.value, flags);
+        if it.r#static {
+            // The class's parameters are out of scope in it.
+            let around = std::mem::take(&mut self.class_params);
+            self.visit_function(&it.value, flags);
+            self.class_params = around;
+        } else {
+            self.visit_function(&it.value, flags);
+        }
     }
 
     fn visit_ts_interface_declaration(&mut self, it: &TSInterfaceDeclaration<'a>) {
@@ -319,7 +326,7 @@ mod tests {
     /// a function in a function may repeat the name.
     #[test]
     fn a_method_does_not_repeat_the_name_of_its_class() {
-        let source = "class Shelf<T, T2> { swap<T>(a: T): T { return a } keep<U>(a: U): void {} }\n\
+        let source = "class Shelf<T, T2> { swap<T>(a: T): T { return a } static of<T>(a: T): void {} }\n\
                       interface Rack<T> { swap<T>(a: T): T }\n\
                       function outer<T>(a: T) { const g = <T>(x: T) => x; }";
         let allocator = Allocator::default();

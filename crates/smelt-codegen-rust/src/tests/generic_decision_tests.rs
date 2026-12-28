@@ -444,7 +444,17 @@ function again<T>(value: T, answer: (value: any) => any): T {
 function copied<T>(value: T): T {
     return rebuild(value);
 }
-console.log(replaced({ a: 1 }, () => undefined), again(1, () => undefined), copied(2));
+function direct<T>(value: T, answer: (value: T) => any): T {
+    return answer(value);
+}
+function asked<T>(value: T, answer: (value: T) => any): T {
+    const given = answer(value);
+    return given === undefined ? asked(value, answer) : given;
+}
+function handed<T>(value: T, answer: (value: T) => any): T {
+    return asked(value, answer);
+}
+console.log(replaced({ a: 1 }, () => undefined), again(1, () => undefined), handed(1, () => null), copied(2), direct(1, () => null));
 "#,
     );
     assert_eq!(decided.generics(), ["copied<T>"]);
@@ -454,7 +464,7 @@ console.log(replaced({ a: 1 }, () => undefined), again(1, () => undefined), copi
         .filter(|(_, reason, _)| *reason == UseReason::Claimed)
         .map(|(param, _, _)| param)
         .collect();
-    assert_eq!(claimed, ["replaced.T", "again.T"]);
+    assert_eq!(claimed, ["handed.T"]);
 }
 
 /// The function `name` that does `steps` of a case with its container: a list,

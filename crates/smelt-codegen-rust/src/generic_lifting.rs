@@ -228,6 +228,9 @@ pub(crate) fn signature_type_params(
             // Rust infers the parameter from an argument, or the call names it.
             (is_inferable(mir, function, owned_callback_params, elision, name)
                 || is_named_by_calls(mir, function, owned_callback_params, name))
+                // ... and hold only values that are of it: see
+                // `claimed_params::claims_an_answer`.
+                && !crate::claimed_params::claims_an_answer(mir, function, name)
                 // ... and every callback position it *also* occupies must be one
                 // the renderer can express (§4.4). This stays ANDed onto BOTH
                 // branches: it is the renderability rule and applies to every
@@ -272,9 +275,6 @@ fn is_inferable(
 ///
 /// - an argument list (`own_argument_lists`), which is a tuple or nothing: a
 ///   call that does not know it could only name one erased argument;
-/// - one a callback's answer is only claimed to be of
-///   ([`crate::claimed_params::claims_an_answer`]). Naming the type would
-///   convert the answer to it, which loses what does not fit there;
 /// - one in a union that a container holds ([`holds_a_union_of`]).
 fn is_named_by_calls(
     mir: &Mir,
@@ -306,7 +306,6 @@ fn is_named_by_calls(
     has_path
         && (is_spelled_in(mir, function.return_ty, name) || in_params())
         && !own_argument_lists(mir, function).contains(&name)
-        && !crate::claimed_params::claims_an_answer(mir, function, name)
         && !holds_a_union_of(mir, function, name)
 }
 
@@ -488,6 +487,9 @@ pub(crate) fn type_param_refusal(
             return Some(crate::type_param_uses::UseReason::CopiedIntoArgument.label());
         }
         return Some("no inference source in the emitted signature");
+    }
+    if crate::claimed_params::claims_an_answer(mir, function, name) {
+        return Some("a value a callback answered is only claimed to be of it");
     }
     if !callback_occurrences_are_liftable(mir, function, owned_callback_params, name) {
         return Some("a callback position the renderer cannot express");

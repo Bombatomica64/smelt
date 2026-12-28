@@ -826,6 +826,8 @@ function handed<T>(items: Record<string, T>): string { return honest(items) + St
 function same<T>(value: T): T { return value; }
 function honest<T>(items: Record<string, T>): string { const item = items["k"]; return String(item); }
 function gap<T>(one: T): string { const items: T[] = []; items[2] = one; let all = ""; for (const item of items) all += String(item); return all; }
+function ordered<T>(one: T): number { const items: T[] = []; items[2] = one; items.sort(); return items.length; }
+function whole<T>(items: T[]): number { items.sort(); return items.length; }
 function given<T>(items: T[], pick: (items: T[]) => T): string { return String(pick(items)); }
 function beside<T, K>(items: T[], key: K): string { console.log(first(items)); return String(key); }
 function looped<T>(items: T[]): string { let all = ""; for (const item of items) all += String(item); return all; }
@@ -833,23 +835,25 @@ function present<T>(item?: T): string { if (item === undefined) return "none"; c
 function forced<T>(item?: T): string { const found: T = item!; return String(found); }
 function own<T>(one: T): string { const get = () => one; return String(get()); }
 console.log(read(["a"]), call(["a"]), refilled(["a"], "b"), keyed({ k: "a" }, "b"), pushed({ k: "a" }), honest({ k: "a" }), recorded({ k: "a" }), handed({ k: "a" }), gap("a"));
-console.log(given(["a"], (items) => items[0]), beside(["a"], 1), looped(["a"]), own("a"), present("a"), forced("a"));
+console.log(given(["a"], (items) => items[0]), beside(["a"], 1), looped(["a"]), ordered("a"), whole(["a"]), own("a"), present("a"), forced("a"));
 "#,
     );
 
     for name in [
-        "read", "call", "refilled", "keyed", "pushed", "recorded", "gap", "given", "forced",
+        "read", "call", "refilled", "keyed", "pushed", "recorded", "gap", "ordered", "given",
+        "forced",
     ] {
         assert!(
             !source.contains(&format!("fn {name}<")),
             "`{name}` is generic:\n{source}"
         );
     }
-    // `beside` asks for the text of its `key`, which no missing element reaches.
+    // `beside` prints a missing `T`, and asks for the text of its `key`, which no
+    // missing element reaches.
     assert!(
-        source.contains("fn beside<T: ")
-            && source.contains("(items: SmeltList<T>, key: K) -> JsString"),
-        "`beside` is erased:\n{source}"
+        source.contains("fn beside<K: ")
+            && source.contains("(items: SmeltList<SmeltUnknown>, key: K) -> JsString"),
+        "`beside` is not generic over its key alone:\n{source}"
     );
     for name in ["looped", "own", "honest", "handed", "present"] {
         assert!(

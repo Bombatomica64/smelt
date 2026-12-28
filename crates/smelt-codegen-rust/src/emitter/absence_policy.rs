@@ -869,7 +869,9 @@ impl FunctionEmitter<'_> {
                     observe(self.operand_ty(optional).ok());
                     return;
                 }
-                let moves = if matches!(value, Rvalue::List(_) | Rvalue::Tuple(_)) {
+                let moves = if self.sort_asks_its_items(value) {
+                    false
+                } else if matches!(value, Rvalue::List(_) | Rvalue::Tuple(_)) {
                     // Each part takes the type the container has for it.
                     dest.is_some_and(|ty| !self.holds_unknown(ty))
                 } else if crate::item_use::ItemUse::of(value).moves() {

@@ -528,7 +528,11 @@ impl ModuleBuilder<'_> {
     }
 
     /// `ty` without the arms `ruled_out`, absent values among them.
-    fn without_arms(&mut self, ty: TypeId, ruled_out: &[TypeId]) -> Option<TypeId> {
+    pub(in crate::lowering) fn without_arms(
+        &mut self,
+        ty: TypeId,
+        ruled_out: &[TypeId],
+    ) -> Option<TypeId> {
         let (present, undefined, null) = peel_optional(&self.ctx.krate.types, ty);
         let left = self.remove_proven_members(present, ruled_out);
         let types = &mut self.ctx.krate.types;

@@ -113,6 +113,7 @@ mod growing_instances;
 mod implicit_generics;
 pub(crate) mod int_enums;
 pub(crate) mod item_use;
+pub(crate) mod js_order;
 pub(crate) mod json_extras;
 pub(crate) mod json_typed;
 pub(crate) mod lazy_view;
