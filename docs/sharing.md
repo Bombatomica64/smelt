@@ -141,6 +141,22 @@ do better, or where Rust accepts a program that means something else.
 `scripts/split_copies.py` splits them. That a program prints the same without a copy does not prove the copy
 needless: a rule is loosened only with its proof or its exhaustive test, never because of these runs.
 
+## An operand is written once
+
+The pass answers for the uses in MIR, where an operation reads an operand once. That the emitter also *writes* it
+once is a duty of each template, and nothing in the emitter checks it. What happens when a template writes it
+twice:
+
+- **A value handed over** (its last use): rustc refuses the second move, so the program does not compile. It
+  never runs with a wrong value. Two reads of separate parts of one tuple, or one read in each arm, are no
+  second move.
+- **A type that Rust copies by itself** (`f64`, `bool`): rustc says nothing. Both reads give the same value: the
+  operand is a variable, and nothing writes it between two reads of one operation.
+- **A call written twice** is not refused, and runs twice. No operand of MIR is a call, so the pass never decides
+  about one; but a conversion can be given the text of a call (the answer of a function that is being adapted),
+  and one that writes it for each item of a tuple calls it for each. A conversion that reads its input more than
+  once binds it to a name first.
+
 ## What could still go
 
 "Fewest" is said of the sites of the model: the places where one variable hands its value to another, given the

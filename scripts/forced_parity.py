@@ -62,8 +62,14 @@ class Program:
         """Writes the crate. What the pass says of its copies."""
         shutil.rmtree(self.top, ignore_errors=True)
         (self.top / "src").mkdir(parents=True)
+        modules = FIXTURES / self.name
+        if modules.is_dir():
+            shutil.copytree(modules, self.top / "src", dirs_exist_ok=True)
         shutil.copy(FIXTURES / f"{self.name}.ts", self.top / "src/main.ts")
-        (self.top / "Smelt.toml").write_text(MANIFEST)
+        # No import names a file of ambient declarations.
+        ambient = sorted(modules.glob("*.d.ts"))
+        entries = json.dumps(["src/main.ts", *(f"src/{path.name}" for path in ambient)])
+        (self.top / "Smelt.toml").write_text(MANIFEST.replace('["src/main.ts"]', entries))
         made = self.run(str(self.smelt), "build", cwd=self.top)
         if made.returncode:
             raise RuntimeError(f"not generated: {made.stderr[-300:]}")
@@ -156,7 +162,7 @@ def main():
     given = parser.parse_args()
     shard, shards = map(int, given.shard.split("/"))
     names = given.names or [
-        path.stem for path in sorted(FIXTURES.glob("*.stdout")) if path.with_suffix(".ts").exists() and not path.with_suffix("").is_dir()
+        path.stem for path in sorted(FIXTURES.glob("*.stdout")) if path.with_suffix(".ts").exists()
     ]
     names = names[shard::shards]
     results = []
