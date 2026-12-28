@@ -283,10 +283,13 @@ pub fn run() -> CliResult<()> {
             pipeline::print_hir(&lowered.krate, &lowered.modules, mode);
         }
         Command::DumpMir { file } => {
-            let lowered = ManifestLowering::for_file(&file)?
-                .check()?
-                .into_measured()
-                .lower()?;
+            let lowering = match file {
+                Some(file) => ManifestLowering::for_file(&file)?,
+                None => {
+                    ManifestLowering::for_manifest(&load_config(&manifest_path)?, &manifest_path)?
+                }
+            };
+            let lowered = lowering.check()?.into_measured().lower()?;
             pipeline::print_mir(&lowered.krate)?;
         }
         Command::DumpAst { file } => match SourceLang::from_path(&file)? {
