@@ -13,7 +13,7 @@ jobs:
       matrix:
         shard: [ 0, 1, 2, 3, 4, 5, 6, 7 ]
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
       - uses: actions/checkout@v6
@@ -24,13 +24,13 @@ jobs:
         with:
           shared-key: ci-build
           save-if: false
-      - run: gh run download 52384576333 -n bin-bm -D bin && chmod +x bin/smelt
+      - run: gh run download 52387885962 -n bin-bm -D bin && chmod +x bin/smelt
         env:
           GH_TOKEN: ${{ github.token }}
-      - run: PARITY_TZ=America/Santiago python3 scratch/forced.py bin/smelt tree ${{ matrix.shard }} 8
+      - run: python3 tree/scripts/forced_parity.py bin/smelt --shard ${{ matrix.shard }}/8
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: forced-${{ matrix.shard }}
           path: forced.json
-# forced 4
+# forced 5
