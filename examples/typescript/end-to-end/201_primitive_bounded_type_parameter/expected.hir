@@ -31,7 +31,7 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
   exprs
     #0: String = "b"
     #1: String = %0
-    #2: fn(String) -> String = @7(echo)<#12 = type 0>
+    #2: fn(String) -> String = @7(echo)<#12 = dropped-by-lowering>
     #3: String = call #2(#1)
     #4: String = %1
     #5: fn(String) -> String = @13(describe)
@@ -39,7 +39,7 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #7: None = @24(console_log)
     #8: None = call #7(#6)
     #9: String = "a"
-    #10: fn(String) -> String = @7(echo)<#12 = type 0>
+    #10: fn(String) -> String = @7(echo)<#12 = dropped-by-lowering>
     #11: String = call #10(#9)
     #12: fn(String) -> String = @13(describe)
     #13: String = call #12(#11)
@@ -48,14 +48,14 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #16: String = "a"
     #17: String = "b"
     #18: Bool = false
-    #19: fn(String, String, Bool) -> String = @8(pick)<#12 = type 0>
+    #19: fn(String, String, Bool) -> String = @8(pick)<#12 = dropped-by-lowering>
     #20: String = call #19(#16, #17, #18)
     #21: fn(String) -> String = @13(describe)
     #22: String = call #21(#20)
     #23: None = @26(console_log)
     #24: None = call #23(#22)
     #25: String = %0
-    #26: fn(String) -> List<String> = @9(wrap)<#12 = type 0>
+    #26: fn(String) -> List<String> = @9(wrap)<#12 = dropped-by-lowering>
     #27: List<String> = call #26(#25)
     #28: List<String> = %2
     #29: fn(String) -> String = closure BodyId(17) captures 0 -> String
@@ -65,7 +65,7 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #33: None = @27(console_log)
     #34: None = call #33(#32)
     #35: String = %0
-    #36: fn(String) -> SmeltRecord55750ecd7df14898 = @10(tagged)<#12 = type 0>
+    #36: fn(String) -> SmeltRecord55750ecd7df14898 = @10(tagged)<#12 = dropped-by-lowering>
     #37: SmeltRecord55750ecd7df14898 = call #36(#35)
     #38: SmeltRecord55750ecd7df14898 = %3
     #39: String = #38.tag
@@ -76,7 +76,7 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #44: None = @28(console_format)
     #45: None = call #44(#41, #43)
     #46: String = "green"
-    #47: fn(String) -> String = @7(echo)<#12 = type 0>
+    #47: fn(String) -> String = @7(echo)<#12 = dropped-by-lowering>
     #48: String = call #47(#46)
     #49: String = %4
     #50: fn(String) -> String = @14(paint)
@@ -87,14 +87,14 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #55: String = "red"
     #56: String = "green"
     #57: Bool = true
-    #58: fn(String, String, Bool) -> String = @8(pick)<#12 = type 0>
+    #58: fn(String, String, Bool) -> String = @8(pick)<#12 = dropped-by-lowering>
     #59: String = call #58(#55, #56, #57)
     #60: fn(String) -> String = @14(paint)
     #61: String = call #60(#59)
     #62: None = @30(console_log)
     #63: None = call #62(#61)
     #64: Float = 2.0
-    #65: fn(Float) -> Float = @11(keep)<#61 = type 1>
+    #65: fn(Float) -> Float = @11(keep)<#61 = dropped-by-lowering>
     #66: Float = call #65(#64)
     #67: Float = %5
     #68: fn(Float) -> String = @15(rank)
@@ -105,7 +105,7 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #73: None = @31(console_format)
     #74: None = call #73(#69, #72)
     #75: Bool = true
-    #76: fn(Bool) -> Bool = @12(flag)<#62 = type 4>
+    #76: fn(Bool) -> Bool = @12(flag)<#62 = dropped-by-lowering>
     #77: Bool = call #76(#75)
     #78: Bool = %6
     #79: String = "yes"
@@ -113,17 +113,17 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #81: String = if #78 then #79 else #80
     #82: None = @32(console_log)
     #83: None = call #82(#81)
-    #84: fn(Optional<String>) -> String = @16(with_default)<#12 = type 0>
+    #84: fn(Optional<String>) -> String = @16(with_default)<#12 = dropped-by-lowering>
     #85: String = call #84()
     #86: String = "y"
-    #87: fn(Optional<String>) -> String = @16(with_default)<#12 = type 0>
+    #87: fn(Optional<String>) -> String = @16(with_default)<#12 = dropped-by-lowering>
     #88: String = call #87(#86)
     #89: None = @33(console_format)
     #90: None = call #89(#85, #88)
     #91: String = "a"
     #92: String = "b"
     #93: List<String> = [#91, #92]
-    #94: fn(List<String>) -> Dict<PropKey, Float> = @17(counts)<#64 = type 0>
+    #94: fn(List<String>) -> Dict<PropKey, Float> = @17(counts)<#64 = dropped-by-lowering>
     #95: Dict<PropKey, Float> = call #94(#93)
     #96: Dict<String, Float> = %7
     #97: Float = #96.a
@@ -134,28 +134,28 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #102: None = @34(console_log)
     #103: None = call #102(#97, #99, #101)
     #104: String = "lit"
-    #105: fn(String) -> String = @7(echo)<#12 = type 0>
+    #105: fn(String) -> String = @7(echo)<#12 = dropped-by-lowering>
     #106: String = call #105(#104)
     #107: String = %8
     #108: String = string_upper #107
     #109: Float = 3.0
-    #110: fn(Float) -> Float = @11(keep)<#61 = type 1>
+    #110: fn(Float) -> Float = @11(keep)<#61 = dropped-by-lowering>
     #111: Float = call #110(#109)
     #112: Float = 1.0
     #113: Float = Add #111, #112
     #114: None = @35(console_format)
     #115: None = call #114(#108, #113)
     #116: String = "hi"
-    #117: fn(String) -> String = @18(shout)<#12 = type 0>
+    #117: fn(String) -> String = @18(shout)<#12 = dropped-by-lowering>
     #118: String = call #117(#116)
     #119: Float = 21.0
-    #120: fn(Float) -> Float = @19(double)<#61 = type 1>
+    #120: fn(Float) -> Float = @19(double)<#61 = dropped-by-lowering>
     #121: Float = call #120(#119)
     #122: Bool = true
-    #123: fn(Bool) -> Bool = @20(negate)<#62 = type 4>
+    #123: fn(Bool) -> Bool = @20(negate)<#62 = dropped-by-lowering>
     #124: Bool = call #123(#122)
     #125: BigInt = 41n
-    #126: fn(BigInt) -> BigInt = @21(bump)<#69 = type 31>
+    #126: fn(BigInt) -> BigInt = @21(bump)<#69 = dropped-by-lowering>
     #127: BigInt = call #126(#125)
     #128: None = @36(console_format)
     #129: None = call #128(#118, #121, #124, #127)
@@ -163,7 +163,7 @@ module examples/typescript/end-to-end/201_primitive_bounded_type_parameter/input
     #131: Float = 2.0
     #132: List<Float> = [#130, #131]
     #133: String = "n"
-    #134: fn(List<T>, String) -> List<String> = @22(tag_all)<#71 = type 1, #64 = type 0>
+    #134: fn(List<T>, String) -> List<String> = @22(tag_all)<#71 = type 1, #64 = dropped-by-lowering>
     #135: List<String> = call #134(#132, #133)
     #136: String = ","
     #137: String = string_join #135, #136
@@ -233,8 +233,8 @@ interned types
   t35 = List<T>
   t36 = fn(List<T>, String) -> List<String>
   t37 = fn(String) -> SmeltRecord55750ecd7df14898
-  t38 = None
-  t39 = Optional<Float>
+  t38 = Optional<Float>
+  t39 = None
   t40 = Int
   t41 = fn(T, Int, List<T>) -> String
   t42 = List<Unknown>

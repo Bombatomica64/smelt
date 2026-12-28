@@ -1302,6 +1302,8 @@ impl<'builder> ModuleBuilder<'builder> {
             Self::base64_call,
             Self::object_prototype_to_string_call,
             Self::exact_stdlib_call,
+            // `Array.isArray` through a constant that holds it.
+            Self::array_is_array_call,
             Self::array_constructor_call,
             Self::generator_next_call,
             Self::promise_continuation_call,

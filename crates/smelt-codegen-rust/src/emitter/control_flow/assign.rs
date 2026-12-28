@@ -900,8 +900,7 @@ impl FunctionEmitter<'_> {
                 // `SmeltUnknown` and keeps the direct call below.
                 if self.concrete_union_members(base_ty).is_some() {
                     let union_text = self.union_name(base_ty);
-                    let erased =
-                        self.erase_concrete_union_expr(&self.local_value(base)?, base_ty)?;
+                    let erased = self.erased_to_inspect(&self.local_value(base)?, base_ty)?;
                     out.push_str(&format!(
                         "    {{ let smelt_key = {key_text}; let smelt_value = {rendered_value}; let mut smelt_erased = {erased}; smelt_index_assign(&mut smelt_erased, smelt_key, smelt_value); {} = {union_text}::from_smelt_unknown(smelt_erased); }}\n",
                         self.local_mut_value(base)?.delimited(), key_text = key_text.delimited(), rendered_value = rendered_value.delimited(), erased = erased.delimited()

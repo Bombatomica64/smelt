@@ -1,0 +1,102 @@
+-- Why asking for bodies of a generic function comes to an end.
+--
+-- A body lowered at one type may ask for the same function at another, and that one again. `grows_from` in
+-- instances.rs refuses a request that a type asked for earlier on the same way is embedded in: equal but for
+-- parts left out. The theorem is that every way of asking then ends, whatever the bodies ask for. It needs one
+-- fact about types that is not proved here, Kruskal's: among endlessly many types made by finitely many
+-- constructors one is embedded in a later one. `Full R` says so of R without speaking of endless sequences.
+from Prim.Native.Nat use suc, zero, ℕ
+from native.Bool use eqb
+from smelt.Default use In
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, sym, ◌≡◌
+
+-- each of endlessly many things comes to a pair that R relates, however they are chosen
+pub data Full {A : Type 0} : (A → A → Type 0) → Type 1 where
+  now : {R : A → A → Type 0} → ((x y : A) → R x y) → Full R
+  later : {R : A → A → Type 0} → ((x : A) → Full (λ y z. R y z ⊎ R x y)) → Full R
+
+-- a request that nothing asked for earlier on its way is embedded in
+abbrev pub Taken : {A : Type 0} → (A → A → Type 0) → List A → A → Type 0
+Taken {A} R asked x = (y : A) → In y asked → R y x → ⊥
+
+-- after what was asked, every way of asking on ends
+pub data Ends {A : Type 0} (R : A → A → Type 0) : List A → Type 0 where
+  ends : {asked : List A} → ((x : A) → Taken R asked x → Ends R (x ∷ asked)) → Ends R asked
+
+-- S is R, or says that something asked for is embedded in the first of the two
+ends_from : {A : Type 0} (R S : A → A → Type 0) (asked : List A) → Full S
+    → ((x y : A) → S x y → R x y ⊎ ((z : A) × In z asked × R z x))
+    → Ends R asked
+ends_from R S asked (now all) h = ends (λ x t. ends (λ y u. absurd (go x y t u (h x y (all x y)))))
+  where
+    go : (x y : _) → Taken R asked x → Taken R (x ∷ asked) y
+        → R x y ⊎ ((z : _) × In z asked × R z x) → ⊥
+    go x y t u (inl r) = u x (inl refl) r
+    go x y t u (inr (z, i, r)) = t z i r
+ends_from R S asked (later f) h =
+    ends (λ x t. ends_from R (λ y z. S y z ⊎ S x y) (x ∷ asked) (f x) (go x t))
+  where
+    go : (x : _) → Taken R asked x → (y z : _) → S y z ⊎ S x y
+        → R y z ⊎ ((w : _) × In w (x ∷ asked) × R w y)
+    go x t y z (inl s) = older (h y z s)
+      where
+        older : R y z ⊎ ((w : _) × In w asked × R w y) → R y z ⊎ ((w : _) × In w (x ∷ asked) × R w y)
+        older (inl r) = inl r
+        older (inr (w, i, r)) = inr (w, inr i, r)
+    go x t y z (inr s) = first (h x y s)
+      where
+        first : R x y ⊎ ((w : _) × In w asked × R w x) → R y z ⊎ ((w : _) × In w (x ∷ asked) × R w y)
+        first (inl r) = inr (x, inl refl, r)
+        first (inr (w, i, r)) = absurd (t w i r)
+
+pub asking_ends : {A : Type 0} (R : A → A → Type 0) → Full R → Ends R []
+asking_ends R full = ends_from R R [] full (λ x y r. inl r)
+
+-- a type is a constructor, the types it is made of, and the types beside it in the one it is a part of
+pub data Parts : Type 0 where
+  end : Parts
+  part : ℕ → Parts → Parts → Parts
+
+-- is every one of the first types a later one of the second, with parts left out? `embeds` in instances.rs
+unfoldable pub embeds : ℕ → Parts → Parts → Bool
+embeds zero a b = false
+embeds (suc n) end b = true
+embeds (suc n) (part l a r) end = false
+embeds (suc n) (part l a r) (part m b s) =
+    ((eqb l m && embeds n a b) && embeds n r s)
+      || ((embeds n (part l a end) b && embeds n r s) || embeds n (part l a r) s)
+
+unfoldable pub grows : ℕ → List Parts → Parts → Bool
+grows n [] x = false
+grows n (y ∷ ys) x = embeds n y x || grows n ys x
+
+-- how many of the requests, each made for the one before it, are taken
+unfoldable pub taken : ℕ → List Parts → List Parts → ℕ
+taken n asked [] = zero
+taken n asked (x ∷ xs) = cond (grows n asked x) zero (suc (taken n (x ∷ asked) xs))
+
+neither : (a b : Bool) → (a || b) ≡ false → (a ≡ false) × (b ≡ false)
+neither false b e = (refl, e)
+neither true b e = absurd (grind_qf e)
+
+contra : (a : Bool) → a ≡ false → a ≡ true → ⊥
+contra false e h = absurd (grind_qf h)
+contra true e h = absurd (grind_qf e)
+
+-- what the check takes is what the theorem is about
+pub taken_sound : (n : ℕ) (asked : List Parts) (x : Parts) → grows n asked x ≡ false
+    → Taken (λ y z. embeds n y z ≡ true) asked x
+unfolding grows
+taken_sound n [] x e y i r = i
+taken_sound n (z ∷ zs) x e y (inl p) r =
+    absurd (contra (embeds n z x) (neither (embeds n z x) (grows n zs x) e).0
+      (subst (λ w. embeds n w x ≡ true) (sym p) r))
+taken_sound n (z ∷ zs) x e y (inr i) r = taken_sound n zs x (neither (embeds n z x) (grows n zs x) e).1 y i r
+
+-- to unfold this is to unfold the operations
+unfoldable pub runs : Unit {0}
+unfolding embeds grows taken
+runs = tt

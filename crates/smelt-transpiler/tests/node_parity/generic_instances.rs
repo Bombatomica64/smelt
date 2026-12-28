@@ -1,0 +1,518 @@
+//! The instances of generic declarations: one answer for the same declaration
+//! at the same types, however a call reaches it.
+
+use std::collections::BTreeSet;
+
+use crate::common::{TestResult, ensure, ensure_eq};
+use crate::verified_program;
+
+/// What every type parameter of these fixtures is bounded by.
+const BOUNDS: &str = ": Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static";
+
+/// The signatures of the functions of `program`, without the numbers that tell
+/// apart unions and functions of one name, and without [`BOUNDS`].
+fn signatures(program: &str) -> BTreeSet<String> {
+    program
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("pub(crate) fn "))
+        .filter_map(|line| {
+            let end = line.find(['<', '('])?;
+            let (name, written) = line.split_at_checked(end)?;
+            let signature = written.trim_end_matches([' ', '{']).replace(BOUNDS, "");
+            let mut parts = signature.split("SmeltUnion");
+            let first = parts.next()?.to_owned();
+            let unnumbered = parts.fold(first, |text, part| {
+                let after = part.trim_start_matches(|digit: char| digit.is_ascii_digit());
+                format!("{text}SmeltUnion{after}")
+            });
+            let plain = name.trim_end_matches(|last: char| last.is_ascii_digit() || last == '_');
+            Some(format!("{plain}{unnumbered}"))
+        })
+        .collect()
+}
+
+/// Checks that `program` declares each of `expected`.
+fn ensure_declared(program: &str, expected: &[&str]) -> TestResult {
+    let found = signatures(program);
+    for signature in expected {
+        ensure(
+            found.contains(*signature),
+            format!("no `{signature}` in {found:#?}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Rule: a generic whose own form does not have the types it states has an
+/// instance per type its callers ask for, wherever they ask from: a direct
+/// call, another generic, an overload, a member, a returned function.
+///
+/// Behaviour, against Node: records keep their identity and take writes,
+/// shadowed type parameters stay apart, recursion that asks for ever larger
+/// types ends, a class method may name its type parameter as its class does.
+/// Type preservation: the instances below spell the type they were asked at.
+#[test]
+fn an_instance_has_the_types_its_callers_ask_for() -> TestResult {
+    let program = verified_program(
+        "generic_instances",
+        &[
+            "apply_tuple.ts",
+            "blended.ts",
+            "erased_into_union.ts",
+            "evaluators.ts",
+            "filled.ts",
+            "foreign.ts",
+            "forwarded.ts",
+            "gates.ts",
+            "grouped.ts",
+            "growing.ts",
+            "grows_shape.ts",
+            "joined.ts",
+            "named.ts",
+            "pairs.ts",
+            "recview.ts",
+            "rest_shapes.ts",
+            "settings.ts",
+            "shadowed.ts",
+            "shapes.ts",
+            "unions.ts",
+            "value_at.ts",
+            "value_ident.ts",
+        ],
+    )?;
+    ensure_declared(
+        &program,
+        &[
+            "apply_all<A, R>(f: ::std::rc::Rc<dyn Fn(A) -> R>) -> ::std::rc::Rc<dyn Fn(A) -> R>",
+            "either<T>(a: T, b: T) -> T",
+            "steps_at(from: f64, to: Option<f64>, value: Option<SmeltUnion>, by: Option<f64>) -> SmeltGenerator<f64, (), SmeltUnknown>",
+            "steps_at(from: f64, to: Option<f64>, value: SmeltUnion, by: Option<f64>) -> SmeltGenerator<JsString, (), SmeltUnknown>",
+            "swap<A, B>(a: A, b: B, n: f64) -> JsString",
+        ],
+    )?;
+    // The function inside `blended` is lifted out of each body tried for it, and
+    // the one kept needs no number to its name. Planted defect (2026-12-27,
+    // restored after): a body that is not taken back leaves six more of them,
+    // which nothing calls, and three records.
+    ensure(
+        program.contains("fn blendWithin(") && !program.contains("fn blendWithin_"),
+        "a body that was not kept left the function lifted out of it",
+    )
+}
+
+/// Rule: what one call passes erases that call, not the function. A callback
+/// may be left out, held in a list or in an arm of a union, and the callers
+/// that know its type keep it.
+///
+/// Behaviour, against Node: typed and `any` callers of one function side by
+/// side. Before, one `any` argument erased the function for every caller, and a
+/// class method whose optional callback takes the class's `T` did not compile.
+#[test]
+fn a_dynamic_caller_erases_its_own_call_only() -> TestResult {
+    let program = verified_program(
+        "generic_callers",
+        &[
+            "bounded_mixed.ts",
+            "dates.ts",
+            "given_callbacks.ts",
+            "held_methods.ts",
+            "left_out.ts",
+            "mixed_callers.ts",
+            "overloaded.ts",
+        ],
+    )?;
+    ensure_declared(
+        &program,
+        &[
+            "largest<T>(items: SmeltList<T>, measure: Option<::std::rc::Rc<dyn Fn(&T) -> f64>>) -> Option<T>",
+            "relay<T>(items: SmeltList<T>, measure: Option<::std::rc::Rc<dyn Fn(&T) -> f64>>) -> Option<T>",
+            "passes<T>(value: T, mut tests: SmeltList<::std::rc::Rc<dyn Fn(&T) -> bool>>) -> bool",
+            "chosen<T>(items: SmeltList<T>, mut tests: SmeltList<::std::rc::Rc<dyn Fn(&T) -> bool>>) -> SmeltList<T>",
+            "through<V>(shelf: Shelf<V>, read: Option<::std::rc::Rc<dyn Fn(&V) -> JsString>>) -> JsString",
+        ],
+    )
+}
+
+/// Rule: a container narrowed out of a union that may be absent is read as the
+/// arm it is.
+///
+/// Behaviour, against Node: the arm there, the other arm and the absent value
+/// at every read. Main refused two of these programs.
+#[test]
+fn an_arm_beside_an_absence_is_read_as_itself() -> TestResult {
+    verified_program("absent_arms", &["narrowed.ts", "narrowed_plain.ts"]).map(drop)
+}
+
+/// Rule: a function whose body is tried at a type and does not settle there
+/// leaves nothing of the attempt behind.
+///
+/// Behaviour, against Node: results, exceptions and promises of the wrapped
+/// function, called directly and inside other generics.
+#[test]
+fn an_attempt_that_does_not_settle_leaves_nothing() -> TestResult {
+    let program = verified_program("attempted_calls", &[])?;
+    ensure_declared(
+        &program,
+        &[
+            "attempted_at(work: ::std::rc::Rc<dyn Fn(Parcel) -> f64>) -> ::std::rc::Rc<dyn Fn(Parcel) -> SmeltUnknown>",
+        ],
+    )?;
+    verified_program("attempted_in_generics", &[]).map(drop)
+}
+
+/// Rule: the instances of a program do not depend on the order in which its
+/// modules are lowered.
+///
+/// Behaviour, against Node: the two programs differ in the order of their
+/// imports and print the same. Type preservation: they have the same
+/// signatures.
+#[test]
+fn the_order_of_modules_changes_no_instance() -> TestResult {
+    let modules = ["depot.ts", "loose.ts", "relay.ts", "typed.ts"];
+    let program = verified_program("request_order", &modules)?;
+    let reversed = verified_program("request_order_reversed", &modules)?;
+    ensure_declared(
+        &program,
+        &[
+            "kept<T>(item: T) -> T",
+            "limited<V>(count: f64) -> ::std::rc::Rc<dyn Fn(&V) -> Step<V>>",
+            "repeated_at(count: f64, item: SmeltUnion) -> SmeltList<f64>",
+            "two_of<W>(item: W) -> SmeltList<W>",
+        ],
+    )?;
+    ensure_eq(
+        &signatures(&reversed),
+        &signatures(&program),
+        "the order of the modules changes the signatures",
+    )
+}
+
+/// Rule: a call of a generic method with a rest parameter, static or not, is
+/// typed by its arguments, as a call of a function is.
+///
+/// Behaviour, against Node: the list holds the caller's own objects, spread or
+/// written. Type preservation: a call at two records answers a list of them,
+/// and only the call given an `unknown` answers erased values.
+#[test]
+fn a_rest_method_answers_the_types_of_its_arguments() -> TestResult {
+    let program = verified_program("generic_rest_methods", &[])?;
+    for call in [
+        ": SmeltList<Order> = bag.gather(",
+        ": SmeltList<f64> = bag.after(",
+        ": SmeltList<Order> = Bag::<SmeltUnknown>::all(",
+        ": Option<Order> = Bag::<SmeltUnknown>::last(",
+        ": SmeltList<SmeltUnknown> = smelt_alias_erased_generic_list(bag.gather(",
+    ] {
+        ensure(
+            program.contains(call),
+            format!("no `{call}` in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Rule: a list of callbacks crosses a generic call as itself, never as a copy
+/// whose callbacks are adapted: a function type held in a list that a generic
+/// takes is called one way in the whole program.
+///
+/// Behaviour, against Node: a callback added, replaced or dropped on either
+/// side, also by a callback while the list is walked, is seen by the other,
+/// through a function, a method, a static method and a list of lists.
+///
+/// Planted defect (2026-12-27, restored after): adapting each callback of a
+/// list whose two forms already agree printed `1 2` for `11 2` in the walk.
+#[test]
+fn a_list_of_callbacks_crosses_a_generic_call_as_itself() -> TestResult {
+    for name in [
+        "generic_callback_lists",
+        "generic_callback_lists_in_methods",
+        "method_callback_list",
+    ] {
+        let program = verified_program(name, &[])?;
+        ensure(
+            !program.contains("let smelt_callbacks: SmeltList<_>"),
+            format!("`{name}` copies a list of callbacks:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Rule: a union of two generic records is generic itself, so a function that
+/// maps one arm and hands the other on has one body for all its callers.
+///
+/// Behaviour, against Node: numbers and two record types in the arms, a mapped
+/// result mapped again, and the untouched arm holds the object that came in.
+/// Before, the caller gave the function a union of erased records, which did
+/// not compile.
+#[test]
+fn a_union_of_generic_records_is_mapped_at_its_own_types() -> TestResult {
+    let program = verified_program("generic_result_union", &[])?;
+    ensure_declared(
+        &program,
+        &[
+            "map<T, U, E, F0: Fn(&T) -> U + ?Sized>(result: SmeltUnion<T, E>, change: &F0) -> SmeltUnion<E, U>",
+            "or<T, E>(result: SmeltUnion<T, E>, fallback: T) -> T",
+        ],
+    )
+}
+
+/// Rule: a callback that answers its slot's generic union at the types of the
+/// call says what they are, though the program's own union of those types is
+/// another enum: the answer enters the callee's arm by arm.
+///
+/// Behaviour, against Node: a step made by a generic function, one written out,
+/// one over two type parameters, through a function and a method, and the same
+/// steps over items of no static type. On main the program does not compile.
+///
+/// Planted defects (2026-12-27, each restored after): such a callback not taken
+/// as evidence makes the typed calls at the erased value; its answer converted
+/// as any other value does not compile (`E0308`); an erased call that does not
+/// know a record's arm by its name does not either.
+#[test]
+fn a_callback_answers_the_generic_union_of_its_slot() -> TestResult {
+    let program = verified_program("generic_union_callbacks", &[])?;
+    ensure_declared(
+        &program,
+        &[
+            "drained<T, F0: Fn(&T, f64, &SmeltList<T>) -> SmeltUnion<T> + ?Sized>(items: SmeltList<T>, take: &F0) -> SmeltList<T>",
+        ],
+    )?;
+    ensure(
+        program.contains(": SmeltList<f64> = drained(_smelt_tmp"),
+        format!("the typed call is at an erased value:\n{program}"),
+    )
+}
+
+/// Rule: a call of an overload is typed by what the checker resolved it to,
+/// also where the arguments alone do not say: a type parameter its bound stands
+/// for, one only the returned function takes, one a function that answers
+/// nothing gives. A type nothing declares is no reason for a body per call.
+///
+/// Behaviour, against Node: data first and data last, an empty list, two record
+/// types, a fallback that answers `undefined`, a value that is absent although
+/// its type, which nothing declares, does not say so.
+///
+/// Planted defects (2026-12-27, each restored after): a call that binds no type
+/// parameter taken for the declaration itself calls the erased `average`; a
+/// result inferred without the parameters of the function it is adapts
+/// `passes(..)` to an erased argument; a fallback inferred from the arguments
+/// alone leaves `text` erased; a value of an undeclared type excused as a
+/// caught one gives `spread` a body per call; a condition decided at a branch nothing
+/// declares gives `JSON.stringify` a value that cannot be absent.
+#[test]
+fn an_overload_is_typed_where_the_arguments_leave_it_open() -> TestResult {
+    let program = verified_program("overload_results", &[])?;
+    ensure_declared(
+        &program,
+        &["average_at(data: SmeltList<f64>) -> Option<f64>"],
+    )?;
+    for typed in [
+        ": Option<f64> = average_at_0(",
+        " = passes_overload_1::<f64>(by_number",
+        "let text: Option<JsString>;",
+    ] {
+        ensure(
+            program.contains(typed),
+            format!("no `{typed}` in:\n{program}"),
+        )?;
+    }
+    for erased in [
+        "= average(",
+        "fn spread_at",
+        "_smelt_adapted_callback = passes_",
+    ] {
+        ensure(
+            !program.contains(erased),
+            format!("`{erased}` in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: a generic method or function given a dictionary of
+/// lists of callbacks works on the caller's dictionary: what it pushes to a list
+/// and the property it writes are read by the caller.
+///
+/// Type preservation: the type parameter is a Rust generic, as where the list is
+/// the parameter itself, and no callback is wrapped.
+///
+/// Planted defect (2026-12-27, restored after): what a dictionary holds not
+/// looked at.
+#[test]
+fn a_dictionary_of_callbacks_is_the_callers() -> TestResult {
+    let program = verified_program("callback_dictionaries", &[])?;
+    for lifted in ["fn each<T", "fn first<T"] {
+        ensure(
+            program.contains(lifted),
+            format!("no `{lifted}` in:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("smelt_adapted"),
+        format!("a callback is wrapped in:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: what a generic function answers where its declared
+/// result is a type only at a call (`Exclude<T, S>`): the numbers left of
+/// `string | number` are added, not joined, in a tuple, a list, a record, a
+/// promise and an interface.
+///
+/// Type preservation: such a call is of an instance whose result is that type.
+///
+/// Planted defects (2026-12-27, each restored after): the closer result of the
+/// checker not taken; records not compared by their properties; a parameter only
+/// the result names not bound; an async function's result compared as the
+/// promise.
+#[test]
+fn a_result_is_as_narrow_as_the_call_makes_it() -> TestResult {
+    let program = verified_program("narrowed_results", &[])?;
+    ensure_declared(
+        &program,
+        &[
+            "first_left_at(data: SmeltList<SmeltUnion>, test: &dyn Fn(SmeltUnion) -> bool) -> Option<f64>",
+            "halves_at(data: SmeltList<SmeltUnion>, test: &dyn Fn(SmeltUnion) -> bool) -> Halves<JsString, f64>",
+            "parts_at(data: SmeltList<SmeltUnion>, test: &dyn Fn(SmeltUnion) -> bool) -> (SmeltList<JsString>, SmeltList<f64>)",
+        ],
+    )?;
+    for named in ["pub(crate) fn grouped_at_", "pub(crate) async fn later_at_"] {
+        ensure(
+            program.contains(named),
+            format!("no `{named}` in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: a value a callback typed `any` answers is what the
+/// callback gave, though the function that returns it calls it a `T`.
+///
+/// Type preservation: `T` is no Rust type there, since nothing checked it.
+#[test]
+fn an_unchecked_answer_is_no_value_of_the_parameter() -> TestResult {
+    let program = verified_program("unchecked_answers", &[])?;
+    for name in ["with_default", "apply", "direct", "held"] {
+        ensure(
+            !program.contains(&format!("fn {name}<")),
+            format!("`{name}` is generic in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: a sort without a comparator, or with one that is
+/// absent, orders by text, and every sort puts `undefined` last without asking
+/// the comparator: `sort` and `toSorted`, of a type parameter and of any other
+/// type.
+///
+/// Type preservation: a function that sorts a `T[]` keeps `T`; one that leaves
+/// a gap in it first does not, since a gap of a typed list is no `undefined`.
+#[test]
+fn a_sort_orders_any_item_by_its_text() -> TestResult {
+    let program = verified_program("generic_sort", &[])?;
+    for name in ["sorted", "always", "plain", "copied", "copy_plain"] {
+        ensure(
+            program.contains(&format!("fn {name}<T: ")),
+            format!("`{name}` is not generic in:\n{program}"),
+        )?;
+    }
+    ensure(
+        !program.contains("fn pad<"),
+        format!("`pad` is generic in:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: the properties of an object given as a `T`, a
+/// `T | null | undefined` or a `T | null` are read by a computed key, its keys
+/// are listed and it is seen as a dictionary, inside closures too; the lists a
+/// generic function filters are spread into another.
+///
+/// Type preservation: a function that only does this keeps `T`: what it reads
+/// is asked of the erased copy.
+#[test]
+fn an_object_of_a_kept_parameter_is_read_by_its_keys() -> TestResult {
+    let program = verified_program("kept_parameter_objects", &[])?;
+    for name in ["find_last_key", "size_of", "zip_all", "zip_some"] {
+        ensure(
+            program.contains(&format!("fn {name}<T: ")),
+            format!("`{name}` is not generic in:\n{program}"),
+        )?;
+    }
+    Ok(())
+}
+
+/// Behaviour, against Node: `func.apply(this, args)` with the `Parameters<F>` of
+/// a function that has an optional parameter gives it as many arguments as the
+/// list holds.
+///
+/// Type preservation: at a call the list has the types of the parameters, in
+/// what the function returns and in the closure that is it.
+#[test]
+fn a_shared_argument_list_is_one_list_in_an_instance() -> TestResult {
+    let program = verified_program("shared_argument_lists", &[])?;
+    ensure(
+        signatures(&program).iter().any(|signature| {
+            signature.starts_with("spread_at") && signature.contains("&SmeltList<Option<f64>>")
+        }),
+        format!("`spread` has no typed instance in:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a list the checker calls `void[]` holds what the
+/// callbacks answered, not `undefined`.
+#[test]
+fn an_element_of_type_void_is_any_value() -> TestResult {
+    verified_program("void_elements", &[]).map(drop)
+}
+
+/// Behaviour, against Node: a generic function given as a value to what collects
+/// its arguments (`(...args: never) => unknown`) takes each argument as itself.
+/// `T` is what one argument is, not the list of them, and `never` says nothing
+/// of it. What the function returns is made once.
+#[test]
+fn a_function_value_takes_the_arguments_a_rest_collects() -> TestResult {
+    verified_program("function_values_and_rest_slots", &[]).map(drop)
+}
+
+/// Behaviour, against Node: an element past the last of a `[...T]` is
+/// `undefined`, in an instance as in the generic function.
+#[test]
+fn an_open_tuple_has_no_element_past_its_last() -> TestResult {
+    verified_program("open_tuple_gaps", &[]).map(drop)
+}
+
+/// Behaviour, against Node: an instance takes `null` and `undefined` where its
+/// generic original does, whose body asks for them.
+///
+/// Type preservation: the instance is still typed.
+#[test]
+fn an_instance_takes_the_absent_value_its_body_asks_for() -> TestResult {
+    let program = verified_program("instances_take_absent_values", &[])?;
+    ensure(
+        signatures(&program)
+            .iter()
+            .any(|signature| signature.starts_with("listed_at") && signature.contains("Option<")),
+        format!("`listed` has no typed instance that takes an absent value in:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a function with members of its own keeps them where
+/// only a function is asked for.
+#[test]
+fn a_callable_object_keeps_its_members_as_a_function() -> TestResult {
+    verified_program("callable_object_arguments", &[]).map(drop)
+}
+
+/// Behaviour, against Node: the object a generic function returns as its `T` is
+/// the one it put in a list, so a shared part is copied once.
+#[test]
+fn an_object_returned_as_a_type_parameter_is_that_object() -> TestResult {
+    verified_program("shared_copies", &[]).map(drop)
+}
+
+/// Behaviour, against Node: untyped code that holds a generic function may call
+/// it with any value, whichever instance of it the program names first.
+#[test]
+fn a_generic_function_held_untyped_takes_any_value() -> TestResult {
+    verified_program("erased_generic_values", &[]).map(drop)
+}

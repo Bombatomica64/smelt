@@ -295,7 +295,11 @@ impl FunctionEmitter<'_> {
 
     /// The value of the property `own` of the record `smelt_struct_value` of type
     /// `source`; a getter runs.
-    fn copied_value(&self, source: TypeId, own: &MirField) -> Result<RustExpr, EmitError> {
+    pub(in crate::emitter) fn copied_value(
+        &self,
+        source: TypeId,
+        own: &MirField,
+    ) -> Result<RustExpr, EmitError> {
         let place = self.copied_place(source, own)?;
         let is_accessor = self.reads_accessor(source, own.name);
         Ok(if self.is_reference_class_type(source) {

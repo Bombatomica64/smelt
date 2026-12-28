@@ -461,11 +461,11 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether a concrete union arm's `typeof` depends on the value it holds:
-    /// a type parameter (any kind at run time) or a property key (a string or
-    /// a symbol).
+    /// a type parameter (any kind at run time, also through a `Partial<T>`,
+    /// which stores the `T`) or a property key (a string or a symbol).
     fn arm_typeof_is_dynamic(&self, ty: TypeId) -> bool {
         matches!(
-            self.mir.types.get(ty),
+            self.mir.types.get(self.mir.types.stored(ty)),
             Some(Type::TypeParam { .. } | Type::PropKey)
         )
     }

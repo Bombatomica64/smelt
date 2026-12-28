@@ -65,7 +65,7 @@ impl FunctionEmitter<'_> {
             Some(Type::Unknown | Type::TypeParam { .. } | Type::Union(_))
         ) || self.is_erased_class_type(index_ty);
         let key = if erased_key {
-            self.erase_concrete_union_expr(&index_text.cloned_value(), index_ty)?
+            self.erased_to_inspect(&index_text.cloned_value(), index_ty)?
         } else {
             self.erase_rendered(&index_text.cloned_value(), index_ty)?
         };

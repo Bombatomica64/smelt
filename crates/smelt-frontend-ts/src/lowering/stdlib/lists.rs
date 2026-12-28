@@ -156,105 +156,11 @@ impl ModuleBuilder<'_> {
             return Ok(None);
         };
         let element_ty = *list_element_ty;
-        // ECMA-262 `Array.prototype.sort` step 1: passing `undefined` as the
-        // comparator is exactly the same as passing nothing at all — elements
-        // are ordered by their `ToString` coercion. An *optional* comparator
-        // (`compare?: (a, b) => number`, or any variable of an optional
-        // function type) therefore must not be lowered as an ordinary erased
-        // callback: the erased wrapper turns "the callback is absent" into an
-        // `undefined` RESULT, the numeric coercion reads that as `0`, every
-        // comparison answers `Equal`, and the sort silently becomes a no-op.
-        // Keep the optional callable itself as the comparator operand so the
-        // emitter can branch on its presence and fall back to the default
-        // ordering, the way a hand-written `match cmp { Some(f) => .., None =>
-        // .. }` would.
-        if let Some(argument) = comparator_argument
-            && let Some(comparator) = self.optional_sort_comparator(argument, body)?
-        {
-            return Ok(Some(body.push_expr(Expr {
-                kind: ExprKind::ListSort {
-                    list,
-                    comparator: Some(comparator),
-                    key: None,
-                    reverse: false,
-                },
-                ty: list_ty,
-                span: self.span(call.span.start, call.span.end),
-            })));
-        }
-        let comparator = if let Some(argument) = comparator_argument {
-            let number_ty = self.ctx.krate.types.intern(Type::Float);
-            // Use the body-fallback variant so a comparator whose body uses
-            // statement forms the side-effect-free callback IR cannot represent
-            // (e.g. a `for` loop scanning sort criteria) retries through full
-            // closure-body lowering instead of failing the whole file.
-            let callback = self.callback_argument_with_return_hint(
-                argument,
-                &[element_ty, element_ty],
-                number_ty,
-                "array sort",
-                body,
-            )?;
-            // A named/optional comparator lowered through an erased wrapper
-            // returns `unknown`; the emitter coerces the comparison result
-            // numerically, so only reject genuinely non-numeric returns.
-            if callback.return_ty != number_ty
-                && !matches!(
-                    self.ctx.krate.types.get(callback.return_ty),
-                    Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
-                )
-                && !self.erased_or_union_surface(callback.return_ty)
-            {
-                self.require_callback_ty(callback.return_ty, number_ty, call, "array sort")?;
-            }
-            Some(callback.expr)
-        } else {
-            None
-        };
-        if comparator.is_some() {
-            return Ok(Some(body.push_expr(Expr {
-                kind: ExprKind::ListSort {
-                    list,
-                    comparator,
-                    key: None,
-                    reverse: false,
-                },
-                ty: list_ty,
-                span: self.span(call.span.start, call.span.end),
-            })));
-        }
-        // Comparator-less `sort()` uses JavaScript's default ordering: elements
-        // are compared by their `ToString` coercion. Scalars compare directly;
-        // erased (`unknown`) and union elements go through the emitter's
-        // string-coercion comparison, so mixed-value lists (`values(object)`,
-        // `Array<T[keyof T]>` results) sort with real JS semantics instead of
-        // being rejected. A leaked/unbound type parameter (e.g. the `T[keyof T]`
-        // element of a generic `values<T>(...)` result reached through an erased
-        // call) renders as `SmeltUnknown` at codegen (a non-scoped `TypeParam`
-        // erases to `SmeltUnknown`), so it sorts through the same string
-        // coercion; this mirrors the erased-surface treatment already applied to
-        // the sort comparator return type. Structured concrete shapes (nested
-        // lists, records) stay unsupported because their JS `ToString` (e.g.
-        // `1,2` for arrays) is not modeled yet.
-        if !matches!(
-            self.ctx.krate.types.get(element_ty),
-            Some(
-                Type::Bool
-                    | Type::Int
-                    | Type::FixedInt(_)
-                    | Type::Float
-                    | Type::String
-                    | Type::Unknown
-                    | Type::Union(_)
-                    | Type::TypeParam { .. }
-                    | Type::Mapped(_)
-            )
-        ) {
-            return Err(SmeltError::unsupported(
-                self.span(member.object.span().start, member.object.span().end),
-                "array sort supports boolean, number, and string arrays for now",
-            ));
-        }
+        let comparator = comparator_argument
+            .map(|argument| self.sort_comparator(argument, element_ty, (call, "array sort"), body))
+            .transpose()?;
+        // Without a comparator the items are ordered by their text, whatever
+        // they are.
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::ListSort {
                 list,
@@ -265,6 +171,48 @@ impl ModuleBuilder<'_> {
             ty: list_ty,
             span: self.span(call.span.start, call.span.end),
         })))
+    }
+
+    /// The comparator `argument` of `call`, the sort `named`, of items of type
+    /// `element_ty`.
+    ///
+    /// ECMA-262 makes an `undefined` comparator the same as none, so one that
+    /// may be absent (`compare?: (a, b) => number`) stays the optional value it
+    /// is, and the emitter orders by text where it is absent.
+    fn sort_comparator(
+        &mut self,
+        argument: &Argument<'_>,
+        element_ty: smelt_hir::TypeId,
+        (call, named): (&CallExpression<'_>, &'static str),
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        if let Some(comparator) = self.optional_sort_comparator(argument, body)? {
+            return Ok(comparator);
+        }
+        let number_ty = self.ctx.krate.types.intern(Type::Float);
+        // The body-fallback variant: a comparator whose body uses statement
+        // forms the side-effect-free callback IR cannot represent (a `for` loop
+        // over sort criteria) goes through full closure-body lowering.
+        let callback = self.callback_argument_with_return_hint(
+            argument,
+            &[element_ty, element_ty],
+            number_ty,
+            named,
+            body,
+        )?;
+        // A comparator lowered through an erased wrapper returns `unknown`,
+        // which the emitter reads as a number, so only a return that is no
+        // number is rejected.
+        if callback.return_ty != number_ty
+            && !matches!(
+                self.ctx.krate.types.get(callback.return_ty),
+                Some(Type::Unknown | Type::TypeParam { .. } | Type::Mapped(_))
+            )
+            && !self.erased_or_union_surface(callback.return_ty)
+        {
+            self.require_callback_ty(callback.return_ty, number_ty, call, named)?;
+        }
+        Ok(callback.expr)
     }
 
     /// Recognize a `sort` argument that is a variable of *optional* function
@@ -723,24 +671,11 @@ impl ModuleBuilder<'_> {
                         ));
                     }
                 };
-                let comparator = if let Some(argument) = comparator_argument {
-                    let callback = self.callback_argument(
-                        argument,
-                        &[element_ty, element_ty],
-                        "array toSorted",
-                        body,
-                    )?;
-                    let number_ty = self.ctx.krate.types.intern(Type::Float);
-                    self.require_callback_ty(
-                        callback.return_ty,
-                        number_ty,
-                        call,
-                        "array toSorted",
-                    )?;
-                    Some(callback.expr)
-                } else {
-                    None
-                };
+                let comparator = comparator_argument
+                    .map(|argument| {
+                        self.sort_comparator(argument, element_ty, (call, "array toSorted"), body)
+                    })
+                    .transpose()?;
                 let sorted = body.push_expr(Expr {
                     kind: ExprKind::ListCopy { list },
                     ty: list_ty,

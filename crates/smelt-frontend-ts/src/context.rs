@@ -111,6 +111,20 @@ pub struct MutableGlobalRef {
     pub ty: TypeId,
 }
 
+/// Whether a call of a generic may answer a closer type than the one its result
+/// is lowered to, as `Exclude<T, S>` is a `T` until both are known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CloserResults {
+    /// The declared result is one type at any call.
+    None,
+    /// Part of the declared result is open until the call.
+    Some,
+    /// So it is, and the declaration's own body types every other call: only
+    /// one with a closer result has an instance.
+    Only,
+}
+
 /// A TypeScript overload signature attached to a concrete implementation item.
 #[derive(Debug, Clone)]
 pub struct OverloadSignature {
@@ -136,14 +150,19 @@ pub struct OverloadSignature {
     pub is_async: bool,
     /// The source names of [`Self::params`], `None` for a destructured one.
     pub param_names: Vec<Option<String>>,
-    /// The implementation instantiated at this overload's own signature
-    /// (`decls/overload_bodies.rs`), which its calls reach. `None` until the
-    /// implementation is lowered, and for an overload it does not settle at.
-    pub body: Option<ItemId>,
     /// What each type parameter of the declaration stands for in a signature
     /// instantiated at a call (`overload_at_call`): the body lowered at it
     /// reads those names as these types. Empty for a declared signature.
     pub bindings: Vec<(smelt_hir::Symbol, TypeId)>,
+    /// Whether a body lowered at it takes the parameters as the source declares
+    /// them, with their defaults, at [`Self::bindings`]; else one parameter for
+    /// each argument of the call.
+    pub keeps_arity: bool,
+    /// Which calls answer a closer type than the declared result.
+    pub closer_results: CloserResults,
+    /// The parameters whose default such a body leaves out, as every call it is
+    /// for gives them.
+    pub given: Vec<usize>,
 }
 
 impl OverloadSignature {
@@ -326,6 +345,10 @@ pub struct ItemPredicate {
     pub param_index: usize,
     /// The type it proves.
     pub target: TypeId,
+    /// Whether a value of that type reaches Rust at a concrete type. Reading an
+    /// importer's local as any other target (`value is any[]`, `value is
+    /// PropertyKey`) is only a cast into one more erased value.
+    pub has_carrier: bool,
 }
 
 /// A source position, as a set or map key.
@@ -549,6 +572,8 @@ pub struct HirCtx {
     /// A type predicate is a fact of the signature, so it reaches an importer
     /// with the item, under whatever local name the importer gives it.
     pub item_predicates: HashMap<ItemId, ItemPredicate>,
+    /// The exported constants that hold `Array.isArray`.
+    pub array_tests: HashSet<ItemId>,
     /// Module bindings that alias the ambient global object.
     ///
     /// Populated when a module binds the global object (`const g = globalThis;`
@@ -595,9 +620,9 @@ pub struct HirCtx {
     pub enums: ExportTable<Rc<EnumFacts>>,
     /// Function overload signatures visible to later TypeScript modules.
     pub overloads: ExportTable<Vec<OverloadSignature>>,
-    /// The instantiated overload body each call (path and span) reaches, when
-    /// its overload has none at its own signature (`decls/overload_bodies.rs`).
-    pub call_instances: HashMap<(String, smelt_ts_model::SpanKey), ItemId>,
+    /// The declared signature of each generic function without overloads that is
+    /// lowered at its calls (`decls/overload_bodies.rs`).
+    pub generic_signatures: HashMap<ItemId, OverloadSignature>,
     /// Rest-parameter metadata visible to later TypeScript modules.
     pub function_rests: ExportTable<RestParam>,
     /// Functions whose source return contract is a JavaScript `Date` value.
@@ -658,18 +683,6 @@ pub struct HirCtx {
     /// derived property list. Crate-wide so every module spelling the same
     /// derivation names the same struct.
     pub derived_records: HashMap<(TypeId, Vec<(smelt_hir::Symbol, bool)>), TypeId>,
-    /// Type parameters a callable item DECLARES in source but whose HIR item
-    /// does not carry (its `Function::type_params` is empty).
-    ///
-    /// Class methods and static methods do not yet
-    /// materialize their own generics: codegen renders each such parameter as
-    /// `SmeltUnknown` in the definition. A call to one must still know which
-    /// type parameters in the declared signature are the CALLEE's own, so the
-    /// call's result substitutes them (to the erased type the definition really
-    /// returns) instead of leaking a raw `TypeParam` that, being identified by
-    /// name, would alias a same-named parameter of the caller. Keyed by the
-    /// callee's item id.
-    pub erased_item_type_params: HashMap<ItemId, Vec<TypeParamDef>>,
     /// Function type parameters carried as their element type: the source
     /// constrains them to an array, and inside their declaration their name
     /// resolves to a list of the parameter (`lowering/ty/element_params.rs`).
@@ -1014,6 +1027,7 @@ impl HirCtx {
             type_only_brands: crate::TypeOnlyBrands::default(),
             absent_frame_fields: HashSet::new(),
             item_predicates: HashMap::new(),
+            array_tests: HashSet::new(),
             global_object_aliases: HashSet::new(),
             object_namespaces: Published::default(),
             object_consts: Published::default(),
@@ -1027,7 +1041,7 @@ impl HirCtx {
             const_collections: Published::default(),
             enums: Published::default(),
             overloads: Published::default(),
-            call_instances: HashMap::new(),
+            generic_signatures: HashMap::new(),
             function_rests: Published::default(),
             date_returning_functions: HashSet::new(),
             type_alias_fields: Published::default(),
@@ -1041,7 +1055,6 @@ impl HirCtx {
             receiver_predicates: HashMap::new(),
             this_members: HashMap::new(),
             derived_records: HashMap::new(),
-            erased_item_type_params: HashMap::new(),
             element_carried_type_params: HashSet::new(),
             argument_list_type_params: HashSet::new(),
             callable_view_type_params: HashMap::new(),
@@ -1234,11 +1247,11 @@ impl HirCtx {
         self.absent_static_storage.retain(|item| kept(item));
         self.unassigned_module_slots.retain(|item| kept(item));
         self.item_predicates.retain(|item, _| kept(item));
+        self.array_tests.retain(|item| kept(item));
         self.reassignable_globals.retain(|item| kept(item));
         self.assertion_view_slots.retain(|item, _| kept(item));
         self.nested_written_globals.retain(|item| kept(item));
         self.date_returning_functions.retain(|item| kept(item));
-        self.erased_item_type_params.retain(|item, _| kept(item));
         self.module_bindings.retain(|_, bindings| {
             bindings.retain(|_, item| kept(item));
             true
