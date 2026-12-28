@@ -140,6 +140,24 @@ impl FunctionEmitter<'_> {
             .then_some(ParameterAbsence::Generic { value, test }))
     }
 
+    /// Whether `value` answers `test` itself, through the bound every type
+    /// parameter carries, so that no erased copy of it is made. Which absent
+    /// value a `None` is may be a policy of the parameter
+    /// ([`super::absence_policy`]), which only its erasure follows.
+    fn answers_for_its_absence(
+        &self,
+        value: &Operand,
+        test: NullishTest,
+    ) -> Result<bool, EmitError> {
+        let Some(Type::TypeParam { name }) = self.mir.types.get(self.operand_ty(value)?) else {
+            return Ok(false);
+        };
+        Ok(test == NullishTest::Either
+            || (self.indexes_utf16()
+                && !self.context.absences.has_records()
+                && !self.absence_params().contains(name)))
+    }
+
     /// Writes the test `absence` of `lhs` and `rhs`, or its negation.
     pub(super) fn write_parameter_absence(
         &self,
@@ -156,6 +174,17 @@ impl FunctionEmitter<'_> {
                     .borrowed_value()
                     .delimited()
             ),
+            ParameterAbsence::Generic { value, test }
+                if self.answers_for_its_absence(value.of(lhs, rhs).0, test)? =>
+            {
+                let asked = match test {
+                    NullishTest::Either => "smelt_is_nullish",
+                    NullishTest::Null => "smelt_is_null",
+                    NullishTest::Undefined => "smelt_is_undefined_tag",
+                };
+                let held = self.operand_borrow_expr(value.of(lhs, rhs).0)?;
+                format!("{bang}{}.{asked}()", held.tight())
+            }
             ParameterAbsence::Generic { value, test } => {
                 let copy = self.erase(value.of(lhs, rhs).0)?;
                 self.carrier_format(

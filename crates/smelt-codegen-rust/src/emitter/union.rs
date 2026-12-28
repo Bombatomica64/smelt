@@ -177,9 +177,9 @@ impl FunctionEmitter<'_> {
     }
 
     /// The overrides a union with an arm that can be absent has of
-    /// `IntoSmeltUnknown`'s `smelt_is_nullish` and `smelt_is_undefined`: each
+    /// `IntoSmeltUnknown`'s tests of an absent value (`smelt_is_nullish`): each
     /// such arm is asked, and every other one is present. Empty for a union
-    /// without such an arm, and in a program that asks neither.
+    /// without such an arm, and in a program that asks none.
     fn union_absence_tests(&self, members: &[TypeId]) -> Result<String, EmitError> {
         let mut asked = Vec::new();
         for (index, member) in members.iter().enumerate() {
@@ -197,6 +197,7 @@ impl FunctionEmitter<'_> {
         let mut tests = String::new();
         for (need, test) in [
             (Need::NullishTest, "smelt_is_nullish"),
+            (Need::NullTest, "smelt_is_null"),
             (Need::NestedAbsence, "smelt_is_undefined"),
         ] {
             if asked.is_empty() || !demand.has(need) {
@@ -1038,9 +1039,9 @@ impl FunctionEmitter<'_> {
                 format!("{} => true, ", patterns.join(" | "))
             };
             return Ok(Some(format!(
-                "match &{value_text} {{ {fixed}{}, _ => false }}",
+                "match {value_text} {{ {fixed}{}, _ => false }}",
                 dynamic.join(", "),
-                value_text = value_text.delimited()
+                value_text = value_text.looked_at().delimited()
             )));
         }
         Ok(Some(if patterns.is_empty() {
@@ -1049,7 +1050,7 @@ impl FunctionEmitter<'_> {
             format!(
                 "matches!({value_text}, {})",
                 patterns.join(" | "),
-                value_text = value_text.delimited()
+                value_text = value_text.looked_at().delimited()
             )
         }))
     }
@@ -1820,9 +1821,9 @@ impl FunctionEmitter<'_> {
                 })
                 .collect::<Vec<_>>();
             return Some(format!(
-                "match &{value_text} {{ {} }}",
+                "match {value_text} {{ {} }}",
                 arms.join(", "),
-                value_text = value_text.tight()
+                value_text = value_text.looked_at().delimited()
             ));
         }
         let patterns = members
@@ -1839,7 +1840,7 @@ impl FunctionEmitter<'_> {
             format!(
                 "matches!({value_text}, {})",
                 patterns.join(" | "),
-                value_text = value_text.delimited()
+                value_text = value_text.looked_at().delimited()
             )
         })
     }

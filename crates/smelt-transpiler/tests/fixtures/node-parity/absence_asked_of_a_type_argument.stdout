@@ -1,0 +1,47 @@
+unknown null false false true 1 0
+true true
+unknown undefined false true false 2 1
+true false
+unknown present true true true 0 1
+false false
+unknown present true true true 0 1
+false false
+unknown present true true true 0 1
+false false
+union present true true true 0 1
+false false
+union present true true true 0 1
+false false
+union null false false true 1 0
+true true
+optional present true true true 0 1
+false false
+optional undefined false true false 2 1
+true false
+nullable present true true true 0 1
+false false
+nullable null false false true 1 0
+true true
+both present true true true 0 1
+false false
+both null false false true 1 0
+true true
+both undefined false true false 2 1
+true false
+null null false false true 1 0
+true true
+undefined undefined false true false 2 1
+true false
+number present true true true 0 1
+false false
+class present true true true 0 1
+false false
+list present true true true 0 1
+false false
+function present true true true 0 1
+false false
+missing undefined false true false 2 1
+true false
+missing asserted undefined false true false 2 1
+true false
+0 1 b,a
