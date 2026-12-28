@@ -54,8 +54,8 @@ fn shorter_callback_and_init_value_monomorphize_the_call() {
     let source = source_for(FIXTURE);
     let uid = emitted_function_body(&source, "fn uid(");
     assert!(
-        uid.contains("move |smelt_arg0: &JsString, smelt_arg1: f64| -> JsString"),
-        "the callback adapter is declared at T = String: {uid}"
+        uid.contains("&|closure_arg_0: &JsString, _arg0: f64| -> JsString {"),
+        "the callback is written at T = String: {uid}"
     );
     assert!(
         !uid.contains("SmeltUnknown"),

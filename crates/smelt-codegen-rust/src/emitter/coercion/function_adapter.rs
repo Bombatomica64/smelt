@@ -579,14 +579,12 @@ impl FunctionEmitter<'_> {
 
     /// The adapter's parameter `index` as an owned value.
     fn received_argument(&self, wanted: &Wanted<'_>, index: usize) -> RustExpr {
-        let parameter = RustExpr::path(format!("smelt_arg{index}"));
+        let name = format!("smelt_arg{index}");
         let declared = wanted.abi.params.get(index);
         match declared.map(|param| self.parameter_passed(wanted.abi, index, *param)) {
-            Some(Passing::Shared) => parameter.cloned_value(),
-            Some(Passing::Mutable) => {
-                RustExpr::loose(format!("*{}", parameter.tight())).cloned_value()
-            }
-            Some(Passing::Value | Passing::Arguments) | None => parameter,
+            Some(Passing::Shared) => RustExpr::reference(name).cloned_value(),
+            Some(Passing::Mutable) => RustExpr::loose(format!("*{name}")).cloned_value(),
+            Some(Passing::Value | Passing::Arguments) | None => RustExpr::path(name),
         }
     }
 
@@ -686,7 +684,7 @@ impl FunctionEmitter<'_> {
         // A borrowed temporary lives to the end of the call it is an argument of.
         Ok(match argument.passing {
             Passing::Value | Passing::Arguments => value.into_string(),
-            Passing::Shared => format!("&({})", value.delimited()),
+            Passing::Shared => value.lent().into_string(),
             Passing::Mutable => format!("&mut ({})", value.delimited()),
         })
     }

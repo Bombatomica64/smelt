@@ -1171,7 +1171,8 @@ pub(crate) fn record_field_from_unknown_expr(
                 mir,
                 &RustExpr::chain(format!(
                     "smelt_tuple_values.get({index}).cloned().unwrap_or(SmeltUnknown::Undefined)"
-                )),
+                ))
+                .owned(),
                 *item,
             )
         })

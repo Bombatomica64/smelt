@@ -647,9 +647,9 @@ impl<'mir> FunctionEmitter<'mir> {
                             self.value_at_type(index, *key_ty)?
                         };
                         Ok(PlaceTarget::Direct(RustExpr::from(format!(
-                            "*{}.get_mut(&{key_text}).expect(\"index out of bounds\")",
+                            "*{}.get_mut({key_text}).expect(\"index out of bounds\")",
                             self.local_mut_value(*base)?.tight(),
-                            key_text = key_text.tight()
+                            key_text = key_text.looked_at().delimited()
                         ))))
                     }
                     Some(Type::Tuple(items)) => {
@@ -788,35 +788,42 @@ impl<'mir> FunctionEmitter<'mir> {
             // accessor (an object literal's `get`) is called, and a miss
             // consults the prototype entries before answering `undefined`.
             Ok(RustExpr::chain(format!(
-                "smelt_record_property(&{base_text}, &{key_text})",
-                base_text = base_text.tight(),
-                key_text = key_text.tight()
-            )))
+                "smelt_record_property({base_text}, {key_text})",
+                base_text = base_text.looked_at().delimited(),
+                key_text = key_text.looked_at().delimited()
+            ))
+            .owned())
         } else if self.dict_uses_js_key_map(key_ty) && value_is_unknownish {
             let entry = base_text.postfix(format!(".get(&{}).cloned()", key_text.tight()));
             let read = self.stored_getter_run(entry, base_text, (key_ty, value_ty))?;
-            Ok(read.postfix(self.carrier_format(
-                self.carrier()?,
-                format_args!(".unwrap_or(SmeltUnknown::Undefined)"),
-            )))
+            Ok(read
+                .postfix(self.carrier_format(
+                    self.carrier()?,
+                    format_args!(".unwrap_or(SmeltUnknown::Undefined)"),
+                ))
+                .owned())
         } else if self.dict_uses_smelt_record(key_ty) || self.dict_uses_js_key_map(key_ty) {
-            Ok(base_text.postfix(format!(
-                ".get(&{key_text}).unwrap_or({default_value})",
-                key_text = key_text.tight(),
-                default_value = default_value.delimited()
-            )))
+            Ok(base_text
+                .postfix(format!(
+                    ".get({key_text}).unwrap_or({default_value})",
+                    key_text = key_text.looked_at().delimited(),
+                    default_value = default_value.delimited()
+                ))
+                .owned())
         } else if value_is_unknownish {
-            Ok(base_text.postfix(self.carrier_format(
-                self.carrier()?,
-                format_args!(
-                    ".get(&{key_text}).cloned().unwrap_or(SmeltUnknown::Undefined)",
-                    key_text = key_text.tight()
-                ),
-            )))
+            Ok(base_text
+                .postfix(self.carrier_format(
+                    self.carrier()?,
+                    format_args!(
+                        ".get({key_text}).cloned().unwrap_or(SmeltUnknown::Undefined)",
+                        key_text = key_text.looked_at().delimited()
+                    ),
+                ))
+                .owned())
         } else {
             Ok(base_text.postfix(format!(
-                ".get(&{key_text}).cloned().unwrap_or({default_value})",
-                key_text = key_text.tight(),
+                ".get({key_text}).cloned().unwrap_or({default_value})",
+                key_text = key_text.looked_at().delimited(),
                 default_value = default_value.delimited()
             )))
         }
@@ -1362,7 +1369,7 @@ impl<'mir> FunctionEmitter<'mir> {
                     index,
                     *negative,
                 )?;
-                let erased_value = self.erase_rendered(&RustExpr::path("smelt_value"), item_ty)?;
+                let erased_value = self.erase_rendered(&RustExpr::bound("smelt_value"), item_ty)?;
                 let read_expr = list_read_expr(&base_text);
                 Ok(Some(read_expr.postfix(self.carrier_format(self.carrier()?, format_args!(
                     ".get({index_text}).cloned().map(|smelt_value| {erased_value}).unwrap_or(SmeltUnknown::Undefined)", index_text = index_text.delimited(), erased_value = erased_value.delimited()
@@ -1445,13 +1452,13 @@ impl<'mir> FunctionEmitter<'mir> {
         // chain, which runs the `get` trap.
         let object_arm = if self.context.demand().has(Need::Construct) {
             format!(
-                "smelt_receiver @ (SmeltUnknown::Object(_) | SmeltUnknown::Function(_)) => smelt_get_unknown_field(&smelt_receiver, &{key_text}),",
-                key_text = key_text.tight()
+                "smelt_receiver @ (SmeltUnknown::Object(_) | SmeltUnknown::Function(_)) => smelt_get_unknown_field(&smelt_receiver, {key_text}),",
+                key_text = key_text.looked_at().delimited()
             )
         } else {
             format!(
-                "SmeltUnknown::Object(smelt_values) => smelt_get_object_field(&smelt_values, &{key_text}),\n                    smelt_receiver @ SmeltUnknown::Function(_) => smelt_get_unknown_field(&smelt_receiver, &{key_text}),",
-                key_text = key_text.tight()
+                "SmeltUnknown::Object(smelt_values) => smelt_get_object_field(&smelt_values, {key_text}),\n                    smelt_receiver @ SmeltUnknown::Function(_) => smelt_get_unknown_field(&smelt_receiver, {key_text}),",
+                key_text = key_text.looked_at().delimited()
             )
         };
         // A symbol (or a property key) names a property, never an element:
@@ -1473,13 +1480,13 @@ impl<'mir> FunctionEmitter<'mir> {
             }
             return Ok(RustExpr::atom(format!(
                 r"match {base_text} {{
-                    SmeltUnknown::Array(smelt_values) => smelt_get_array_field(&smelt_values, &{key_text}),
+                    SmeltUnknown::Array(smelt_values) => smelt_get_array_field(&smelt_values, {key_text}),
                     {object_arm}
-                    smelt_receiver => smelt_get_unknown_field(&smelt_receiver, &{key_text}),
+                    smelt_receiver => smelt_get_unknown_field(&smelt_receiver, {key_text}),
                 }}",
                 base_text = base_text.delimited(),
-                key_text = key_text.tight(),
-            )));
+                key_text = key_text.looked_at().delimited(),
+            )).owned());
         }
         if self.indexes_utf16() {
             return self.js_erased_index_expr(borrowed_base, index);
@@ -1594,13 +1601,13 @@ impl FunctionEmitter<'_> {
             if matches!(self.mir.types.get(*value), Some(Type::Optional(..))) {
                 if self.dict_uses_smelt_record(*key) || self.dict_uses_js_key_map(*key) {
                     return Ok(base_text.postfix(format!(
-                        ".get(&{key_text}).flatten()",
-                        key_text = key_text.tight()
+                        ".get({key_text}).flatten()",
+                        key_text = key_text.looked_at().delimited()
                     )));
                 }
                 return Ok(base_text.postfix(format!(
-                    ".get(&{key_text}).cloned().flatten()",
-                    key_text = key_text.tight()
+                    ".get({key_text}).cloned().flatten()",
+                    key_text = key_text.looked_at().delimited()
                 )));
             }
             if self.mir.types.get(*key).is_some_and(Type::is_text) && self.renders_erased(*value)? {
@@ -1615,9 +1622,9 @@ impl FunctionEmitter<'_> {
                 // err` narrowed an erased error to a record arm). A stored
                 // accessor (an object literal's `get`) is called.
                 return Ok(RustExpr::chain(format!(
-                    "smelt_record_property(&{base_text}, &{key_text})",
-                    base_text = base_text.tight(),
-                    key_text = key_text.tight()
+                    "smelt_record_property({base_text}, {key_text})",
+                    base_text = base_text.looked_at().delimited(),
+                    key_text = key_text.looked_at().delimited()
                 )));
             }
             if self.dict_uses_smelt_record(*key) || self.dict_uses_js_key_map(*key) {
@@ -1626,8 +1633,8 @@ impl FunctionEmitter<'_> {
                 return Ok(read.postfix(".expect(\"missing field\")"));
             }
             return Ok(base_text.postfix(format!(
-                ".get(&{key_text}).cloned().expect(\"missing field\")",
-                key_text = key_text.tight()
+                ".get({key_text}).cloned().expect(\"missing field\")",
+                key_text = key_text.looked_at().delimited()
             )));
         }
         // A `.length` read on a CONCRETE collection (typed list or set)
@@ -1720,7 +1727,7 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         Ok(
             match self.erased_member_field_read_expr(scrutinee, field_name)? {
-                Some(read) => read,
+                Some(read) => read.owned(),
                 None => Self::erased_own_field_read_expr(scrutinee, field_name),
             },
         )
@@ -1743,11 +1750,11 @@ impl FunctionEmitter<'_> {
             // `rest(func)` — whose default split point is
             // `func.length - 1` — reshaped every call wrongly.
             return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {scrutinee} {{ SmeltUnknown::String(smelt_value) => SmeltUnknown::Number({string_len} as f64), SmeltUnknown::Array(smelt_value) => SmeltUnknown::Number(smelt_value.len() as f64), smelt_value @ SmeltUnknown::Function(_) => SmeltUnknown::Number({function_length}(&smelt_value)), SmeltUnknown::Object(smelt_map) => match smelt_get_object_field(&smelt_map, \"length\") {{ SmeltUnknown::Undefined | SmeltUnknown::Null if smelt_map.contains_key(\"{SMELT_CALL}\") => SmeltUnknown::Number({function_length}(&SmeltUnknown::Object(smelt_map))), smelt_value => smelt_value }}, smelt_value => smelt_get_unknown_field(&smelt_value, \"length\") }}",
+                "match {scrutinee} {{ SmeltUnknown::String(smelt_value) => SmeltUnknown::Number({string_len} as f64), SmeltUnknown::Array(smelt_value) => SmeltUnknown::Number(smelt_value.len() as f64), smelt_value @ SmeltUnknown::Function(_) => SmeltUnknown::Number({function_length}(smelt_value)), SmeltUnknown::Object(smelt_map) => match smelt_get_object_field(smelt_map, \"length\") {{ SmeltUnknown::Undefined | SmeltUnknown::Null if smelt_map.contains_key(\"{SMELT_CALL}\") => SmeltUnknown::Number({function_length}(&SmeltUnknown::Object(smelt_map.clone()))), smelt_value => smelt_value }}, smelt_value => smelt_get_unknown_field(smelt_value, \"length\") }}",
                 function_length =
                     smelt_stdlib::runtime_symbols::function_length::READ,
                 string_len = self.string_len_text("smelt_value"),
-                scrutinee = scrutinee.delimited(),
+                scrutinee = scrutinee.looked_at().delimited(),
             )))));
         }
         // `AbortController`/`AbortSignal` methods are surfaced as
@@ -1765,8 +1772,8 @@ impl FunctionEmitter<'_> {
                 | "throwIfAborted"
         ) {
             return Ok(Some(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                "match {scrutinee} {{ SmeltUnknown::Object(smelt_map) => smelt_host_method(&smelt_map, {field_name:?}).unwrap_or_else(|| smelt_get_object_field(&smelt_map, {field_name:?})), smelt_value => smelt_get_unknown_field(&smelt_value, {field_name:?}) }}",
-                scrutinee = scrutinee.delimited()
+                "match {scrutinee} {{ SmeltUnknown::Object(smelt_map) => smelt_host_method(smelt_map, {field_name:?}).unwrap_or_else(|| smelt_get_object_field(smelt_map, {field_name:?})), smelt_value => smelt_get_unknown_field(smelt_value, {field_name:?}) }}",
+                scrutinee = scrutinee.looked_at().delimited()
             )))));
         }
         // `Function.prototype.apply`/`call` must resolve when the
@@ -1808,9 +1815,10 @@ impl FunctionEmitter<'_> {
         // here answered `undefined` for `arr.x` and for
         // `Object.prototype.toString`.
         RustExpr::chain(format!(
-            "smelt_get_unknown_field(&{scrutinee}, {field_name:?})",
-            scrutinee = scrutinee.tight()
+            "smelt_get_unknown_field({scrutinee}, {field_name:?})",
+            scrutinee = scrutinee.looked_at().delimited()
         ))
+        .owned()
     }
 
     /// A field read through an optional receiver or a host class.
@@ -1964,8 +1972,8 @@ impl FunctionEmitter<'_> {
             let base_text = self.local_value(base)?;
             let erased = self.erase_rendered(&base_text.cloned_value(), base_ty)?;
             return Ok(RustExpr::chain(format!(
-                "smelt_get_unknown_field(&{erased}, {field_name:?})",
-                erased = erased.tight()
+                "smelt_get_unknown_field({erased}, {field_name:?})",
+                erased = erased.looked_at().delimited()
             )));
         }
         // `value.constructor` is the class that built the value, which a
@@ -1980,8 +1988,8 @@ impl FunctionEmitter<'_> {
             let base_text = self.local_value(base)?;
             let erased = self.erase_rendered(&base_text.cloned_value(), base_ty)?;
             return Ok(RustExpr::chain(format!(
-                "smelt_get_unknown_field(&{erased}, \"constructor\")",
-                erased = erased.tight()
+                "smelt_get_unknown_field({erased}, \"constructor\")",
+                erased = erased.looked_at().delimited()
             )));
         }
         // `.apply` / `.call` / `.bind` on a callable-interface value are
@@ -2315,9 +2323,9 @@ impl FunctionEmitter<'_> {
                 let key_text =
                     self.property_key_to_string_expr(&self.operand_expr(index)?, index_ty)?;
                 Ok(RustExpr::chain(format!(
-                    "smelt_get_unknown_field(&{base_text}, &{key_text})",
-                    base_text = base_text.tight(),
-                    key_text = key_text.tight()
+                    "smelt_get_unknown_field({base_text}, {key_text})",
+                    base_text = base_text.looked_at().delimited(),
+                    key_text = key_text.looked_at().delimited()
                 )))
             }
             // No modelled keyed storage on this receiver, so the key

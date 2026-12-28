@@ -527,6 +527,8 @@ impl<'mir> FunctionEmitter<'mir> {
             expr.borrowed_callback()
         } else if self.local_is_vec_list(local) {
             expr.plain_vec()
+        } else if self.by_reference_param_locals.contains(&local) {
+            RustExpr::reference(expr.into_string())
         } else {
             expr
         })
