@@ -561,10 +561,10 @@ impl ModuleBuilder<'_> {
         let Some(Type::Class { name, args }) = types.get(source).cloned() else {
             return false;
         };
-        let stored = match self.stored_fields(name, args.clone()) {
-            Some(fields) => fields.iter().map(|field| (field.name, field.ty)).collect(),
-            None => self.enumerable_fields(name, args),
-        };
+        let stored = self.stored_fields(name, args.clone()).map_or_else(
+            || self.enumerable_fields(name, args),
+            |fields| fields.iter().map(|field| (field.name, field.ty)).collect(),
+        );
         stored.iter().any(|(field, ty)| {
             *ty != value
                 && !self
