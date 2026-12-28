@@ -1,0 +1,36 @@
+name: Scratch forced
+on:
+  push:
+    branches: [ scratch/captures-916-924 ]
+    paths: [ '.github/workflows/scratch-forced.yml' ]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  forced:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [ 0, 1, 2, 3, 4, 5, 6, 7 ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        with:
+          ref: scratch/borrow-move-copy
+          path: tree
+      - uses: ./.github/actions/setup-rust
+        with:
+          shared-key: ci-build
+          save-if: false
+      - run: gh run download 52358249659 -n bin-bm -D bin && chmod +x bin/smelt
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: PARITY_TZ=America/Santiago python3 scratch/forced.py bin/smelt tree ${{ matrix.shard }} 8
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: forced-${{ matrix.shard }}
+          path: forced.json
+# forced 1
