@@ -229,7 +229,7 @@ fn generated_package(config: &Config) -> smelt_codegen_rust::PackageMetadata {
 }
 
 /// Converts manifest output kind to the Rust codegen crate kind.
-fn codegen_crate_kind(output_kind: OutputKind) -> smelt_codegen_rust::CrateKind {
+pub(crate) fn codegen_crate_kind(output_kind: OutputKind) -> smelt_codegen_rust::CrateKind {
     match output_kind {
         OutputKind::Program => smelt_codegen_rust::CrateKind::Program,
         OutputKind::Library => smelt_codegen_rust::CrateKind::Library,

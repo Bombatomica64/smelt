@@ -43,7 +43,11 @@ fn a_shared_property_has_the_intersection_of_its_types() -> TestResult {
 /// `(A | B) & C` is `(A & C) | (B & C)`, without the arms no value can have.
 #[test]
 fn an_intersection_with_a_union_distributes() -> TestResult {
-    verified_with("record_intersection_unions", &[], &["fn two(t: &SmeltUnion"])
+    verified_with(
+        "record_intersection_unions",
+        &[],
+        &["fn two(t: &SmeltUnion"],
+    )
 }
 
 /// Members at type arguments, and `T & { id: string }` at a bare parameter.

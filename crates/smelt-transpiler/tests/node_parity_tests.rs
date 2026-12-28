@@ -2496,7 +2496,7 @@ fn inferred_method_returns() -> TestResult {
         "fn __smelt_get_size(&self) -> f64",
         "fn area(&self) -> f64",
         "fn describe(&self) -> Result<JsString,",
-        "fn scaled(xs: SmeltList<f64>, k: f64) -> SmeltList<f64>",
+        "fn scaled(xs: &SmeltList<f64>, k: f64) -> SmeltList<f64>",
     ] {
         ensure(
             source.contains(signature),
@@ -3326,7 +3326,7 @@ fn overload_bodies() -> TestResult {
     for signature in [
         "fn add_overload_0(value: f64, addend: f64) -> f64 {",
         "fn add_overload_1(addend: f64) -> ::std::rc::Rc<dyn Fn(f64) -> f64> {",
-        "fn repeat_overload_0(text: JsString, times: f64) -> JsString {",
+        "fn repeat_overload_0(text: &JsString, times: f64) -> JsString {",
         "fn repeat_overload_1(times: f64) -> ::std::rc::Rc<dyn Fn(JsString) -> JsString> {",
         "fn scale_overload_0(value: f64, factor: f64) -> f64 {",
         "(data: SmeltList<T>, predicate: &F0) -> SmeltList<T> {",
@@ -3395,7 +3395,7 @@ const OVERLOAD_GENERICS: [(&str, &str); 10] = [
         ", initial: U) -> ::std::rc::Rc<dyn Fn(&SmeltList<T>) -> U> {",
     ),
     ("steps_overload_0", "-> SmeltList<f64> {"),
-    ("shout_overload_0", "(text: JsString) -> JsString {"),
+    ("shout_overload_0", "(text: &JsString) -> JsString {"),
 ];
 
 /// Check that `overload` is its own function typed `signature`, that its body
@@ -4096,11 +4096,11 @@ fn generic_union_return_erased_arg() -> TestResult {
     verify_node_parity(name)?;
     let program = generated_program(name)?;
     for typed in [
-        "fn pick<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T, d: JsString) -> SmeltUnion",
-        "fn or_text<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T, raw: JsString)",
+        "fn pick<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T, d: &JsString) -> SmeltUnion",
+        "fn or_text<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T, raw: &JsString)",
         "fn id<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(x: T) -> T",
-        "pick(5.0, JsString::from(\"dflt\"))",
-        "or_text(5.0, JsString::from(\"0\"))",
+        "pick(5.0, &(JsString::from(\"dflt\")))",
+        "or_text(5.0, &(JsString::from(\"0\")))",
     ] {
         ensure(
             program.contains(typed),
@@ -4150,7 +4150,7 @@ fn union_return_reaches_rust() -> TestResult {
     let name = "union_return_reaches_rust";
     verify_node_parity(name)?;
     let program = generated_program(name)?;
-    let typed = "fn list_or_note<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>, raw: JsString)";
+    let typed = "fn list_or_note<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: &SmeltList<T>, raw: JsString)";
     ensure(
         program.contains(typed),
         format!("missing `{typed}` in the generated program"),
@@ -4240,7 +4240,7 @@ fn type_only_brand_generic_alias() -> TestResult {
         )?;
     }
     ensure(
-        program.contains("fn status_of(reply: Reply)"),
+        program.contains("fn status_of(reply: &Reply)"),
         "`JsonReply<T>` as a parameter type is not the class `Reply`",
     )
 }

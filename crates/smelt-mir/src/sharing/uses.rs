@@ -1,7 +1,8 @@
 //! Which operands an operation holds on to, and which it only looks at.
 //!
 //! An operation that holds on to a value needs one it owns: it stores it, hands
-//! it to code that may, or gives it back as its own result. For every other
+//! it to code that may, gives it back as its own result, or makes its result of
+//! what the value holds. For every other
 //! operand a reference does.
 //!
 //! The match names every operation. There is no `_` arm: one added later does not
@@ -9,7 +10,7 @@
 //! taken for looked at that is held on to is cloned by the emitter where it is
 //! used, and one taken for held on to is copied without need.
 
-use smelt_hir::PrimitiveCastOp;
+use smelt_hir::{BinOp, DictProjectionOp, PrimitiveCastOp, SetProjectionOp};
 
 use crate::{Operand, Rvalue};
 
@@ -129,7 +130,6 @@ impl<'mir> Held<'mir> {
             | Rvalue::PyCollectionOp { args, .. } => Self::These(args.iter().collect()),
             Rvalue::AccessorSet { value, .. }
             | Rvalue::KeyedAccessorSet { value, .. }
-            | Rvalue::ListWith { value, .. }
             | Rvalue::ListFill { value, .. } => Self::These([value].into()),
             Rvalue::SetAdd { item, .. }
             | Rvalue::ListPush { item, .. }
@@ -137,6 +137,26 @@ impl<'mir> Held<'mir> {
             Rvalue::ListSplice { items, .. } | Rvalue::ListUnshift { items, .. } => {
                 Self::These(items.iter().map(|part| &part.value).collect())
             }
+            // The new list takes over the items of one that is not used again, and
+            // the text that is added to grows where it is.
+            Rvalue::ListConcat { left, right } => Self::These([left, right].into()),
+            Rvalue::ListSlice { list, .. } | Rvalue::ListCopy { list } => {
+                Self::These([list].into())
+            }
+            Rvalue::ListWith { list, value, .. } => Self::These([list, value].into()),
+            Rvalue::SetProjection {
+                op: SetProjectionOp::Values,
+                set,
+            } => Self::These([set].into()),
+            Rvalue::DictProjection {
+                op: DictProjectionOp::Values,
+                dict,
+            } => Self::These([dict].into()),
+            Rvalue::Binary {
+                op: BinOp::Add,
+                lhs,
+                ..
+            } => Self::These([lhs].into()),
             Rvalue::DictGet { default, .. } | Rvalue::DictPop { default, .. } => {
                 Self::These(default.iter().collect())
             }
@@ -279,7 +299,6 @@ impl<'mir> Held<'mir> {
             | Rvalue::StreamWrite { .. }
             | Rvalue::SqliteOpen { .. }
             | Rvalue::IncomingMessageOp { .. }
-            | Rvalue::ListConcat { .. }
             | Rvalue::ListRepeat { .. }
             | Rvalue::ListSearch { .. }
             | Rvalue::ListCallback { .. }
@@ -287,12 +306,10 @@ impl<'mir> Held<'mir> {
             | Rvalue::ListWithCapacity { .. }
             | Rvalue::ArrayLength { .. }
             | Rvalue::ListFromLengthMap { .. }
-            | Rvalue::ListSlice { .. }
             | Rvalue::ListResize { .. }
             | Rvalue::ListVacate { .. }
             | Rvalue::ListFlat { .. }
             | Rvalue::ListProjection { .. }
-            | Rvalue::ListCopy { .. }
             | Rvalue::ListCount { .. }
             | Rvalue::ListSum { .. }
             | Rvalue::ListBoolFold { .. }

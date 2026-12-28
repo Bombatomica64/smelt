@@ -654,7 +654,7 @@ impl RustExpr {
         if self.read_in_place().is_trivial_place() {
             self.looked_at()
         } else {
-            Self::loose(format!("&({})", self.text))
+            Self::loose(format!("&{}", self.tight()))
         }
     }
 

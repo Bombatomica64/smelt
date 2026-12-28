@@ -444,12 +444,27 @@ impl<'mir, 'model> Translation<'mir, 'model> {
                 self.reads(operand);
                 given_back = Some((name, self.spot));
             } else {
-                let takes = held.holds(operand)
+                let takes = held.holds(operand) && self.is_used_up(value, operand)
                     || converts_a_parameter(value) && self.is_of_a_parameter(operand);
                 self.operand(operand, takes, looks);
             }
         });
         given_back
+    }
+
+    /// Whether `operation`, which can make its result of what `operand` holds, does
+    /// so for a value of this type: a `Map` gives its values up where a record is
+    /// read, and a text grows where two numbers are added.
+    fn is_used_up(&self, operation: &Rvalue, operand: &Operand) -> bool {
+        let ty = operand
+            .local()
+            .and_then(|local| self.body.local_decl(local))
+            .and_then(|decl| self.source.mir.types.get(decl.ty));
+        match operation {
+            Rvalue::DictProjection { .. } => matches!(ty, Some(Type::JsMap(..))),
+            Rvalue::Binary { .. } => ty.is_some_and(Type::is_text),
+            _ => true,
+        }
     }
 
     /// Whether `operand` is a local of a type parameter, or of an optional of one.

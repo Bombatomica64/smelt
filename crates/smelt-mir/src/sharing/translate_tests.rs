@@ -4,19 +4,39 @@ use std::collections::HashSet;
 
 use super::table::{Handed, Least, Obstacle, Table};
 use crate::opt::testing::{fail, optimized};
+use crate::{BodyOwner, Mir};
 
-/// The obstacle of every copy the answer keeps in `source`, an application.
-fn obstacles(source: &str) -> Vec<Obstacle> {
+/// The answer for `source`, an application.
+fn answer(source: &str) -> (Mir, Table) {
     let mir = optimized(source);
     let none: HashSet<smelt_hir::Symbol> = HashSet::new();
     let table =
         Table::of(&mir, &none, false, Least::Sites).unwrap_or_else(|| fail("no answer".to_owned()));
+    (mir, table)
+}
+
+/// The obstacle of every copy the answer keeps in `source`.
+fn obstacles(source: &str) -> Vec<Obstacle> {
+    let (mir, table) = answer(source);
     mir.bodies()
         .filter_map(|body| table.row(body.owner))
         .flat_map(|row| row.handed.values())
         .filter_map(|handed| match handed {
             Handed::Copy(witness) => Some(witness.obstacle),
             Handed::Borrow | Handed::Move => None,
+        })
+        .collect()
+}
+
+/// Whether each parameter of the functions of `source` owns what it is given.
+fn owned_parameters(source: &str) -> Vec<bool> {
+    let (mir, table) = answer(source);
+    let functions = mir.functions.iter();
+    functions
+        .filter_map(|function| Some((function, table.row(BodyOwner::Function(function.id))?)))
+        .flat_map(|(function, row)| {
+            let params = function.params.iter();
+            params.map(|param| !row.lent.contains(param))
         })
         .collect()
 }
@@ -77,4 +97,24 @@ fn an_untyped_value_that_is_written_through_is_no_shared_container() {
     let written = "function set(held: any): void { held.name = 1; }
     function f(held: any): unknown { set(held); return held; }";
     assert_eq!(obstacles(written), [Obstacle::UsedAgain]);
+}
+
+/// A set read for the last time gives its items up, so a function that makes a
+/// list of them takes the set. A record's values are only read.
+#[test]
+fn a_collection_that_gives_its_items_up_is_taken() {
+    let made = "function items(held: Set<string>): string[] { return [...held]; }
+    function f(held: Set<string>): string[] { return items(held); }";
+    assert_eq!(owned_parameters(made), [true, true]);
+    let read =
+        "function items(held: Record<string, string>): string[] { return Object.values(held); }
+    function f(held: Record<string, string>): string[] { return items(held); }";
+    assert_eq!(owned_parameters(read), [false, false]);
+}
+
+/// The text on the left of `+` grows, and the one on the right is read.
+#[test]
+fn a_text_that_is_added_to_is_taken() {
+    let joined = "function join(left: string, right: string): string { return left + right; }";
+    assert_eq!(owned_parameters(joined), [true, false]);
 }
