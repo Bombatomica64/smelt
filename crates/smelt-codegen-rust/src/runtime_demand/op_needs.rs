@@ -39,7 +39,7 @@ impl RuntimeDemand {
             | Rvalue::ErasedFunctionMethodCall { .. } => {
                 self.add(Need::ThisChannel);
             }
-            Rvalue::Construct { .. } => {
+            Rvalue::Construct { .. } | Rvalue::ConstructSpread { .. } => {
                 self.add(Need::Construct);
             }
             Rvalue::ConstructLike { .. } => {

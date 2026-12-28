@@ -1193,7 +1193,8 @@ impl ModuleBuilder<'_> {
         };
         // The `None` of an answer that may be `NotImplemented` is inside it.
         let (_, tested_ty) = self.tested_place(tested, body)?;
-        if self.declined_payload(tested_ty).1 != is_not_implemented(absent) {
+        let is_answer = self.declined_payload(tested_ty).1 && self.asks_of_declining(compare.range());
+        if is_answer != is_not_implemented(absent) {
             return None;
         }
         let present = self.present_facts(tested, body)?;

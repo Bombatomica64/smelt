@@ -265,6 +265,7 @@ impl ModuleBuilder<'_> {
             program.declining_methods()
         });
         let methods = alone.unwrap_or_else(|| self.program_classes.declining.clone());
+        self.declining_names = methods.iter().map(|(_, method)| method.clone()).collect();
         if methods.is_empty() {
             return None;
         }
@@ -285,7 +286,7 @@ impl ModuleBuilder<'_> {
     /// `value`, what the call `call` of the source answers. Where nothing asks
     /// whether that is `NotImplemented`, it is used as an answer, so it raises then.
     fn called_answer(&mut self, call: &ruff_python_ast::ExprCall, value: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
-        if self.reads_declined.iter().any(|place| place.contains_range(call.range())) {
+        if self.asks_of_declining(call.range()) || !self.may_call_declining(&call.func) {
             return Ok(value);
         }
         let method = match call.func.as_ref() {
@@ -293,6 +294,22 @@ impl ModuleBuilder<'_> {
             _ => "the call",
         };
         self.answer_or_raise(value, &format!("{method} answered NotImplemented"), body)
+    }
+
+    /// Whether the code at `range` may hold a `NotImplemented` and ask about it.
+    fn asks_of_declining(&self, range: TextRange) -> bool {
+        self.reads_declined.iter().any(|place| place.contains_range(range))
+    }
+
+    /// Whether calling `callee` may run a method that answers `NotImplemented`. The
+    /// type of the answer does not say it: a function written in TypeScript that
+    /// answers `null` has the same one.
+    fn may_call_declining(&self, callee: &Expr) -> bool {
+        match callee {
+            Expr::Attribute(method) => self.declining_names.contains(method.attr.as_str()),
+            Expr::Name(name) if self.items.get(name.id.as_str()).is_some_and(|item| matches!(self.item_ref(*item), Item::Function(_))) => false,
+            _ => !self.declining_names.is_empty(),
+        }
     }
 
     /// `NotImplemented`.

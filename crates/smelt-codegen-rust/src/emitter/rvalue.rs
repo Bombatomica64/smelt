@@ -647,6 +647,9 @@ impl FunctionEmitter<'_> {
             } => self.static_dispatch_value(*class, *member, args, dest_ty),
             Rvalue::InstanceOfValue { value, target } => self.instance_of_value(value, target),
             Rvalue::Construct { callee, args } => self.construct_expr(callee, args, dest_ty),
+            Rvalue::ConstructSpread { callee, args } => {
+                self.construct_spread_expr(callee, args, dest_ty)
+            }
             Rvalue::ConstructLike {
                 value: constructed,
                 args,
