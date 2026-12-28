@@ -420,6 +420,21 @@ impl ModuleBuilder<'_> {
         Ok(())
     }
 
+    /// A named condition stores its value once, even on the false branch.
+    /// Place the store in the test's own block so skipped elifs do no work.
+    fn named_condition(&mut self, test: &Expr, body: &mut Body, block: smelt_hir::BlockId) -> Result<Option<Expr>, SmeltError> {
+        let Expr::Named(binding) = test else { return Ok(None) };
+        let Expr::Name(target) = binding.target.as_ref() else { return Ok(None) };
+        let store = Stmt::Assign(StmtAssign {
+            node_index: ruff_python_ast::AtomicNodeIndex::default(),
+            range: binding.range,
+            targets: vec![binding.target.as_ref().clone()],
+            value: binding.value.clone(),
+        });
+        self.statement_in_block(&store, body, block)?;
+        Ok(Some(name_expr(target.id.as_str(), target.range)))
+    }
+
     /// Lower an `if` with optional `elif`/`else` clauses.
     ///
     /// `elif` clauses are flattened into nested `Stmt::If` in new blocks,
@@ -430,8 +445,10 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        let cond = self.python_condition(&if_stmt.test, body)?;
-        let facts = self.narrowing_facts(&if_stmt.test, body);
+        let read = self.named_condition(&if_stmt.test, body, block)?;
+        let test = read.as_ref().unwrap_or(&if_stmt.test);
+        let cond = self.python_condition(test, body)?;
+        let facts = self.narrowing_facts(test, body);
         let (then_block, then_end) = self.branch(&facts.then_facts, &if_stmt.body, body)?;
         let (else_block, else_end) = self.elif_else_chain(&facts.else_facts, &if_stmt.elif_else_clauses, body)?;
         if let Some(after) = Self::join_branches(then_end, else_end) {
@@ -484,6 +501,8 @@ impl ModuleBuilder<'_> {
         let enclosing = self.scope.narrowed.clone();
         self.scope.narrowed.prove(facts);
         let lowered = (|| {
+            let read = self.named_condition(test, body, block)?;
+            let test = read.as_ref().unwrap_or(test);
             let cond = self.python_condition(test, body)?;
             let proved = self.narrowing_facts(test, body);
             let (then_block, then_end) = self.branch(&proved.then_facts, &first.body, body)?;
