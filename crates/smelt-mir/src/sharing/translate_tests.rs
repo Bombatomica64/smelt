@@ -58,3 +58,23 @@ fn a_value_of_a_type_parameter_is_handed_to_who_asks_what_it_is() {
     function f(text: string[]): string[] { return missing(text) ? [] : text; }";
     assert_eq!(obstacles(again), [Obstacle::UsedAgain]);
 }
+
+/// A class that is a value hands out its static methods, and who calls them
+/// through it holds no answer: they take their arguments as values.
+#[test]
+fn the_static_methods_of_a_class_that_is_a_value_take_their_arguments() {
+    let called = "class Text { static size(text: string[]): number { return text.length; } }
+    function f(text: string[]): string[] { return Text.size(text) > 1 ? [] : text; }";
+    assert_eq!(obstacles(called), []);
+    let held = format!("{called}\nconst held: unknown = Text; console.log(typeof held);");
+    assert_eq!(obstacles(&held), [Obstacle::UsedAgain]);
+}
+
+/// A write through a value of no known type may put another value in the
+/// variable, so whoever lent it would not see the write.
+#[test]
+fn an_untyped_value_that_is_written_through_is_no_shared_container() {
+    let written = "function set(held: any): void { held.name = 1; }
+    function f(held: any): unknown { set(held); return held; }";
+    assert_eq!(obstacles(written), [Obstacle::UsedAgain]);
+}

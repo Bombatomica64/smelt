@@ -287,11 +287,9 @@ impl FunctionEmitter<'_> {
             .iter()
             .skip(skip)
             .map(|param| {
-                let mutability = if self.local_binding_needs_mut(*param) {
-                    "mut "
-                } else {
-                    ""
-                };
+                let is_rebound = self.local_binding_needs_mut(*param)
+                    && !self.by_reference_param_locals.contains(param);
+                let mutability = if is_rebound { "mut " } else { "" };
                 Ok(format!(
                     "{mutability}{}: {}",
                     self.local_name(*param)?,
