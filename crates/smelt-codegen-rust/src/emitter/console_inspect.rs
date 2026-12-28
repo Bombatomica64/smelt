@@ -1003,10 +1003,16 @@ impl FunctionEmitter<'_> {
             ))
         } else if matches!(self.mir.types.get(ty), Some(Type::PyValue)) {
             // Its `Display` is the `str` of whatever it holds.
-            Ok(("{}", self.operand_expr(operand)?.into_string()))
+            Ok((
+                "{}",
+                self.operand_expr(operand)?.read_in_place().into_string(),
+            ))
         } else if self.is_py_exception_type(ty) || self.is_py_exception_args_type(ty) {
             // `print(e)` writes `str(e)`, the exception's `Display`.
-            Ok(("{}", self.operand_expr(operand)?.into_string()))
+            Ok((
+                "{}",
+                self.operand_expr(operand)?.read_in_place().into_string(),
+            ))
         } else if absent == AbsentSpelling::None && self.union_has_py_repr(ty) {
             // A Python union of printable members (`int | float`, the result
             // of a mixed `max`) writes its live member's `str`, never the
@@ -1077,7 +1083,10 @@ impl FunctionEmitter<'_> {
             self.mir.types.get(ty),
             Some(Type::List(_) | Type::Dict(_, _) | Type::Tuple(_))
         ) {
-            Ok(("{:?}", self.operand_expr(operand)?.into_string()))
+            Ok((
+                "{:?}",
+                self.operand_expr(operand)?.read_in_place().into_string(),
+            ))
         } else if matches!(self.mir.types.get(ty), Some(Type::Optional(..))) {
             // An `Optional<T>` prints the value INSIDE it, never the Rust
             // wrapper. `{:?}` on an `Option` put `Some("ada")` / `None` into
@@ -1089,13 +1098,19 @@ impl FunctionEmitter<'_> {
         } else if matches!(self.mir.types.get(ty), Some(Type::BigInt)) {
             // `console.log(10n)` prints `10n`: the console shows a bigint with
             // its suffix, where `String(10n)` (and a template) is `"10"`.
-            Ok(("{}n", self.operand_expr(operand)?.into_string()))
+            Ok((
+                "{}n",
+                self.operand_expr(operand)?.read_in_place().into_string(),
+            ))
         } else if absent == AbsentSpelling::None
             && matches!(self.mir.types.get(ty), Some(Type::Int | Type::PyInt))
         {
             // Python's `int` is an integer, not a JavaScript number: `print`
             // writes its decimal digits, exactly (no `f64` round trip).
-            Ok(("{}", self.operand_expr(operand)?.into_string()))
+            Ok((
+                "{}",
+                self.operand_expr(operand)?.read_in_place().into_string(),
+            ))
         } else if absent == AbsentSpelling::None
             && matches!(self.mir.types.get(ty), Some(Type::Float))
         {
@@ -1145,7 +1160,10 @@ impl FunctionEmitter<'_> {
             // type alone. A `SmeltConsoleFormat` trait with one impl per
             // reachable Rust type would close it; see
             // `blocker-logs/hono-fetch-demand.md`.
-            Ok(("{}", self.operand_expr(operand)?.into_string()))
+            Ok((
+                "{}",
+                self.operand_expr(operand)?.read_in_place().into_string(),
+            ))
         } else {
             // A class instance, generic type parameter, union, function, or set
             // has no Rust `Display` impl, so `{}` would fail to compile (E0277).

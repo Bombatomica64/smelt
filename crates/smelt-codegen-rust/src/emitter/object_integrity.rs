@@ -111,7 +111,7 @@ impl FunctionEmitter<'_> {
 
     /// The identity of `operand` for the integrity table.
     fn integrity_id_expr(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
-        let text = self.operand_expr(operand)?;
+        let text = self.operand_expr(operand)?.read_in_place();
         self.integrity_id_text(&text, self.operand_ty(operand)?)
     }
 

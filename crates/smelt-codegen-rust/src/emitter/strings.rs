@@ -1040,7 +1040,9 @@ impl FunctionEmitter<'_> {
     fn regexp_operand_expr(&self, operand: &Operand) -> Result<RustExpr, EmitError> {
         let text = self.operand_expr(operand)?;
         match self.mir.types.get(self.operand_ty(operand)?) {
-            Some(Type::Class { name, .. }) if self.is_regexp_class_symbol(*name)? => Ok(text),
+            Some(Type::Class { name, .. }) if self.is_regexp_class_symbol(*name)? => {
+                Ok(text.read_in_place())
+            }
             Some(Type::String | Type::PyStr) => Ok(RustExpr::atom(format!(
                 "SmeltRegExp::new({text}, String::new())",
                 text = text.delimited()

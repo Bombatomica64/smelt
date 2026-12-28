@@ -103,6 +103,9 @@ enum ExprFact {
     /// A binding that holds a `&T` where MIR types it `T`, see
     /// [`RustExpr::reference`].
     Reference,
+    /// A binding that holds a `&mut T` where MIR types it `T`, see
+    /// [`RustExpr::unique_reference`].
+    UniqueReference,
     /// A binding that holds a frame-owned list as a plain `Vec<T>`, see
     /// [`RustExpr::plain_vec`].
     PlainVec,
@@ -139,6 +142,8 @@ enum Copied {
     Binding,
     /// What a [`RustExpr::reference`] binding refers to.
     Referent,
+    /// What a [`RustExpr::unique_reference`] binding refers to.
+    UniqueReferent,
     /// What a call or a `RefCell` borrow gives.
     Other,
 }
@@ -244,6 +249,16 @@ impl RustExpr {
     pub fn reference(name: impl Into<String>) -> Self {
         Self {
             fact: ExprFact::Reference,
+            ..Self::path(name)
+        }
+    }
+
+    /// A binding that holds a `&mut T` where the program has a `T`: a parameter
+    /// the function writes into. [`Self::looked_at`] borrows what it refers to.
+    #[must_use]
+    pub fn unique_reference(name: impl Into<String>) -> Self {
+        Self {
+            fact: ExprFact::UniqueReference,
             ..Self::path(name)
         }
     }
@@ -525,6 +540,7 @@ impl RustExpr {
             | ExprFact::IndexedPlace
             | ExprFact::BorrowedCallback
             | ExprFact::Reference
+            | ExprFact::UniqueReference
             | ExprFact::PlainVec
             | ExprFact::SmeltList => None,
         }
@@ -574,6 +590,8 @@ impl RustExpr {
     fn copied(&self) -> Copied {
         if self.fact == ExprFact::Reference {
             Copied::Referent
+        } else if self.fact == ExprFact::UniqueReference {
+            Copied::UniqueReferent
         } else if self.precedence == Precedence::Path {
             Copied::Binding
         } else {
@@ -628,6 +646,10 @@ impl RustExpr {
                 base,
                 of: Copied::Referent,
             } => Self::reference(self.text[..base].to_owned()),
+            Ownership::Copied {
+                base,
+                of: Copied::UniqueReferent,
+            } => Self::unique_reference(self.text[..base].to_owned()),
             Ownership::Held
             | Ownership::Copied { .. }
             | Ownership::Answered
@@ -639,10 +661,19 @@ impl RustExpr {
     #[must_use]
     pub fn looked_at(&self) -> Self {
         let place = self.read_in_place();
-        if place.fact == ExprFact::Reference {
-            place
-        } else {
-            Self::loose(format!("&{}", place.tight()))
+        match place.fact {
+            ExprFact::Reference => place,
+            ExprFact::UniqueReference => Self::loose(format!("&*{}", place.text)),
+            ExprFact::Plain
+            | ExprFact::OwnedLiteral(_)
+            | ExprFact::JsLiteral(_)
+            | ExprFact::Unit
+            | ExprFact::Receiver
+            | ExprFact::Undefined
+            | ExprFact::IndexedPlace
+            | ExprFact::BorrowedCallback
+            | ExprFact::PlainVec
+            | ExprFact::SmeltList => Self::loose(format!("&{}", place.tight())),
         }
     }
 
@@ -1047,6 +1078,9 @@ mod tests {
             RustExpr::path("items").given_up().looked_at().as_str(),
             "&items"
         );
+        let written = RustExpr::unique_reference("items").cloned_value();
+        assert_eq!(written.as_str(), "items.clone()");
+        assert_eq!(written.looked_at().as_str(), concat!("&", "*items"));
     }
 
     /// A lent binding is borrowed, a reference is handed on, and a temporary or

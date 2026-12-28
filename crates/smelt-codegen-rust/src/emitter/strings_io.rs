@@ -96,7 +96,9 @@ impl FunctionEmitter<'_> {
         let receiver_text = self.operand_expr(receiver)?;
         let float_ty = self.type_id(Type::Float)?;
         let time_value = self.date_timestamp_result_expr(text, float_ty)?;
-        let stored = if let Some(handle) = self.date_handle_expr(&receiver_text, receiver_ty) {
+        let stored = if let Some(handle) =
+            self.date_handle_expr(&receiver_text.read_in_place(), receiver_ty)
+        {
             RustExpr::chain(format!(
                 "{handle}.set_time({time_value}).get_time()",
                 handle = handle.tight(),
@@ -208,7 +210,7 @@ impl FunctionEmitter<'_> {
             return Ok(None);
         }
         let ty = self.operand_ty(date)?;
-        let value = self.operand_expr(date)?;
+        let value = self.operand_expr(date)?.read_in_place();
         if let Some(handle) = self.date_handle_expr(&value, ty) {
             return Ok(Some(handle.postfix(".zone()")));
         }
@@ -431,7 +433,7 @@ impl FunctionEmitter<'_> {
                     ) =>
             {
                 Ok(RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                    "match &{value_text} {{ SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }}, SmeltUnknown::String(smelt_value) => {{ let smelt_value = smelt_value.to_string_lossy(); {erased_parse} }}, SmeltUnknown::Bool(smelt_value) => if *smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null => 0.0, SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", erased_parse = date_string_parse_text("smelt_value"), smelt_bigint_arm = self.bigint_unknown_arm("SmeltUnknown::BigInt(value) => smelt_bigint_to_number(value),"), value_text = value_text.tight()
+                    "match {value_text} {{ SmeltUnknown::Number(smelt_value) => *smelt_value, SmeltUnknown::Object(smelt_value) => match smelt_value.get(\"{SMELT_DATE}\") {{ Some(SmeltUnknown::Number(smelt_value)) => smelt_value, _ => f64::NAN }}, SmeltUnknown::String(smelt_value) => {{ let smelt_value = smelt_value.to_string_lossy(); {erased_parse} }}, SmeltUnknown::Bool(smelt_value) => if *smelt_value {{ 1.0 }} else {{ 0.0 }}, {smelt_bigint_arm}SmeltUnknown::Null => 0.0, SmeltUnknown::Undefined | SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => f64::NAN }}", erased_parse = date_string_parse_text("smelt_value"), smelt_bigint_arm = self.bigint_unknown_arm("SmeltUnknown::BigInt(value) => smelt_bigint_to_number(value),"), value_text = value_text.looked_at().delimited()
                 ))))
             }
             _ => Ok(RustExpr::atom("f64::NAN")),

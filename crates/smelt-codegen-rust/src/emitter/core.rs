@@ -536,6 +536,12 @@ impl<'mir> FunctionEmitter<'mir> {
             expr.plain_vec()
         } else if self.by_reference_param_locals.contains(&local) {
             RustExpr::reference(expr.into_string())
+        } else if matches!(
+            binding,
+            LocalBinding::Plain(_) | LocalBinding::ClosureArg(_)
+        ) && self.parameter_needs_mutable_reference(local)
+        {
+            RustExpr::unique_reference(expr.into_string())
         } else {
             expr
         })
