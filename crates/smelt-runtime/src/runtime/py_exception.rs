@@ -366,6 +366,17 @@ impl ::std::fmt::Debug for SmeltPyException {
 
 impl ::std::error::Error for SmeltPyException {}
 
+/// Two exceptions are equal when they are one object, as Python has it.
+impl PartialEq for SmeltPyException {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.instance, &other.instance) {
+            (Some(one), Some(other)) => ::std::ptr::addr_eq(::std::rc::Rc::as_ptr(one), ::std::rc::Rc::as_ptr(other)),
+            (None, None) => ::std::rc::Rc::ptr_eq(&self.args, &other.args),
+            _ => false,
+        }
+    }
+}
+
 impl SmeltPyRepr for SmeltPyException {
     fn py_repr(&self) -> String {
         if let Some(instance) = &self.instance {

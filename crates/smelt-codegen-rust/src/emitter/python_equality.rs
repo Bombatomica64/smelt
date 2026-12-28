@@ -161,9 +161,14 @@ impl FunctionEmitter<'_> {
                     None if one == other && self.is_callable(*one) => {
                         format!("::std::rc::Rc::ptr_eq({held}, {beside})")
                     }
-                    None => format!(
-                        "{held}.clone().into_smelt_unknown() == {beside}.clone().into_smelt_unknown()"
-                    ),
+                    // Two functions of different types are two functions.
+                    None if self.is_callable(*one) || self.is_callable(*other) => continue,
+                    None => {
+                        arms.push_str(&format!(
+                            "            (Self::M{left}(_), Self::M{right}(_)) => self.clone().into_smelt_unknown() == other.clone().into_smelt_unknown(),\n"
+                        ));
+                        continue;
+                    }
                 };
                 arms.push_str(&format!(
                     "            (Self::M{left}({held}), Self::M{right}({beside})) => {equal},\n"

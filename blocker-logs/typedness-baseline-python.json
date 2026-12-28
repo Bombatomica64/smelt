@@ -2,17 +2,17 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 74797,
+      "concrete": 74895,
       "generic": 2706,
       "erased": 4393
     },
     "reads": {
-      "concrete": 5730,
+      "concrete": 5735,
       "generic": 436,
       "erased": 112
     },
     "calls": {
-      "concrete": 19210,
+      "concrete": 19231,
       "generic": 421,
       "erased": 1031
     }
@@ -8107,6 +8107,23 @@
       },
       "calls": {
         "concrete": 27,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/exceptions_compared_by_identity.py": {
+      "values": {
+        "concrete": 98,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 5,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 21,
         "generic": 0,
         "erased": 0
       }

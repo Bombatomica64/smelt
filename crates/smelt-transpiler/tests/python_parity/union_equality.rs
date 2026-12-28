@@ -15,7 +15,7 @@ use crate::verified_program;
 fn containers_of_a_union_in_another_order() -> TestResult {
     let program = verified_program("union_containers_in_another_order")?;
     ensure(
-        !program.contains("SmeltUnknown"),
+        !program.contains("into_smelt_unknown() == "),
         "a union is compared as an untyped value",
     )
 }
@@ -32,4 +32,11 @@ fn unions_are_equal_when_what_they_hold_is() -> TestResult {
 #[test]
 fn dictionary_views_are_sets() -> TestResult {
     verified_program("dict_views_compared_as_sets").map(drop)
+}
+
+/// Behaviour, against `CPython`: `==`, `is` and `in` of builtin and user exceptions
+/// and of functions, alone, in lists and as members of a union.
+#[test]
+fn exceptions_and_functions_are_themselves() -> TestResult {
+    verified_program("exceptions_compared_by_identity").map(drop)
 }
