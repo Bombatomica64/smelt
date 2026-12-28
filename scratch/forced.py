@@ -51,6 +51,7 @@ def one(name, slot):
         if not back: return {"name": name, "skip": "unexplained " + found[0].get("rendered", "")[:400]}
         copies.out -= back
     left = sorted(copies.out); culprits = []
+    asked = [[w["fn"], w["before"][-60:], w["after"][:24]] for w in (where(copies, s) for s in range(len(copies.sites)) if s not in copies.out)]
     def same(out):
         copies.out = set(out); copies.write(crate); return output(crate, slot) == want
     good = list(left)
@@ -62,7 +63,7 @@ def one(name, slot):
             if same(good[:mid]): low = mid
             else: high = mid
         c = good.pop(high - 1); culprits.append(where(copies, c))
-    return {"name": name, "copies": total, "left": [where(copies, s) for s in good], "culprits": culprits, "rounds": rounds, "kept": kept}
+    return {"name": name, "copies": total, "left": [where(copies, s) for s in good], "culprits": culprits, "rounds": rounds, "kept": kept, "asked": asked}
 
 names = sorted(p.stem for p in FIX.glob("*.stdout") if (FIX / f"{p.stem}.ts").exists() and not (FIX / p.stem).is_dir() and not p.stem.endswith(".node"))
 names = [n for i, n in enumerate(names) if i % shards == shard]
