@@ -204,8 +204,6 @@ struct Translation<'mir, 'model> {
     body: MirBody<'mir>,
     /// What reading each local gives, where the body does not decide it.
     closed: Vec<Option<Outside>>,
-    /// Whether every name owns: a generator keeps its variables between steps.
-    owns: bool,
     /// The blocks made so far.
     blocks: Vec<Block>,
     /// Where each of their steps is.
@@ -225,10 +223,6 @@ impl<'mir, 'model> Translation<'mir, 'model> {
         row: usize,
         body: MirBody<'mir>,
     ) -> Self {
-        let owns = match body.owner {
-            BodyOwner::Function(id) => source.mir.function(id).is_some_and(|it| it.is_generator),
-            BodyOwner::Closure(id) => source.mir.closure(id).is_some_and(|it| it.is_generator),
-        };
         Self {
             closed: closed_locals(source, row, body),
             blocks: vec![Block::default(); body.blocks.len().saturating_add(1)],
@@ -245,7 +239,6 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             made,
             row,
             body,
-            owns,
             at: 0,
         }
     }
@@ -357,7 +350,9 @@ impl<'mir, 'model> Translation<'mir, 'model> {
             .and_then(|names| names.get(&local))
             .copied();
         Content::Name(known.unwrap_or_else(|| {
-            let kind = self.choice(self.owns.then_some(true));
+            // A local that would be a reference where the program makes a value
+            // for it needs a second variable to hold that value.
+            let kind = self.choice(Some(true));
             let name = self.name(kind);
             if let Some(names) = self.model.names.get_mut(self.row) {
                 names.insert(local, name);

@@ -93,7 +93,7 @@ return _smelt_tmp_2;
         rust_fn(&source, "use_apply"),
         r"fn use_apply() -> SmeltList<f64> {
 let nums: SmeltList<f64> = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0, 3.0]; smelt_list_items });
-let _smelt_tmp_3: SmeltList<f64> = apply_to(nums, &|&closure_arg_0: &f64| -> f64 {
+let _smelt_tmp_3: SmeltList<f64> = apply_to(&nums, &|&closure_arg_0: &f64| -> f64 {
 let _smelt_tmp_1: f64 = closure_arg_0 + 1.0;
 _smelt_tmp_1
 });
