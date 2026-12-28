@@ -383,7 +383,7 @@ label.
 
 | Metric | Coverage |
 | --- | ---: |
-| Functions | 84.95% |
+| Functions | 84.94% |
 | Lines | 87.82% |
 | Regions | 81.99% |
 | Branches | 78.41% |
@@ -399,12 +399,13 @@ label.
 | `smelt-mir` | 96.04% | 95.14% | 85.22% |
 | `smelt-py-types` | 85.19% | 94.59% | 84.09% |
 | `smelt-runtime` | 35.12% | 41.04% | 43.51% |
-| `smelt-specialize` | 71.88% | 79.64% | 62.12% |
+| `smelt-specialize` | 71.46% | 79.50% | 62.12% |
 | `smelt-stdlib` | 89.29% | 86.87% | 94.57% |
 | `smelt-transpiler` | 84.28% | 81.89% | 71.98% |
 | `smelt-ts-model` | 96.61% | 96.27% | 84.62% |
 | `smelt-ts-types` | 95.29% | 96.11% | 91.04% |
 <!-- COVERAGE:END -->
+
 
 
 
