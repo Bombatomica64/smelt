@@ -110,6 +110,15 @@ impl FunctionEmitter<'_> {
         {
             return Ok(self.local_expr(*local)?.vec_into_smelt_list());
         }
+        // Reading a variable of a `Copy` type leaves the value in it, so every
+        // read has a value of its own.
+        if let Operand::Copy(place @ Place::Local(local))
+        | Operand::Move(place @ Place::Local(local)) = operand
+            && self.is_copy_type(self.local_decl(*local)?.ty)
+            && !self.move_reads_through_reference(place)?
+        {
+            return Ok(self.place_expr(place)?.given_up());
+        }
         match operand {
             Operand::Copy(place) => {
                 if matches!(
@@ -176,6 +185,23 @@ impl FunctionEmitter<'_> {
             || self.place_reads_named_field(place)
             || self.place_reads_through_binding(place)?
             || self.local_binding_is_borrowed(place)?)
+    }
+
+    /// What an operation that changes `target` in place answers: `target` itself,
+    /// whose text is `target_text`, given up where the operation is its last use.
+    pub(super) fn changed_in_place(
+        &self,
+        target: &Operand,
+        target_text: &RustExpr,
+    ) -> Result<RustExpr, EmitError> {
+        match target {
+            Operand::Move(Place::Local(local)) if !self.local_is_vec_list(*local) => {
+                self.operand_expr(target)
+            }
+            Operand::Move(_) | Operand::Copy(_) | Operand::Const(_) => {
+                Ok(target_text.cloned_value())
+            }
+        }
     }
 
     /// The owned handle of a typed list read for the last time: `list` is a
@@ -262,6 +288,17 @@ impl FunctionEmitter<'_> {
             | Place::Field { base: local, .. }
             | Place::Index { base: local, .. } => self.local_is_maybe_unbound(*local),
             Place::Global { .. } => Ok(false),
+        }
+    }
+
+    /// Whether a value of `ty` lowers to a `Copy` Rust type: a number, a boolean,
+    /// `null` or `undefined`, and an optional or a tuple of such values.
+    fn is_copy_type(&self, ty: TypeId) -> bool {
+        match self.mir.types.get(ty) {
+            Some(Type::Bool | Type::Int | Type::Float | Type::FixedInt(_) | Type::None(_)) => true,
+            Some(Type::Optional(item, _)) => self.is_copy_type(*item),
+            Some(Type::Tuple(items)) => items.iter().all(|item| self.is_copy_type(*item)),
+            _ => false,
         }
     }
 

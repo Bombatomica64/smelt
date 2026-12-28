@@ -209,7 +209,7 @@ impl FunctionEmitter<'_> {
         } else if dest_ty == set_ty {
             Ok(RustExpr::atom(format!(
                 "{{ {binding}{set_text}.insert({item_text}); {set_text_owned} }}",
-                set_text_owned = set_text.cloned_value().tight(),
+                set_text_owned = self.changed_in_place(set, &set_text)?.tight(),
                 set_text = set_text.tight(),
                 item_text = item_text.delimited()
             )))

@@ -49,7 +49,8 @@ impl FunctionEmitter<'_> {
             return Ok(RustExpr::atom(format!(
                 "smelt_index_number({base}, {index} as f64)",
                 index = index_text.as_cast_operand()
-            )));
+            ))
+            .owned());
         }
         // A key typed as a type parameter this function lifts (`K extends
         // PropertyKey`, `K extends keyof T`) is a Rust generic, not the

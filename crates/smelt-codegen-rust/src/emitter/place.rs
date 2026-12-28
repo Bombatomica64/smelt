@@ -211,12 +211,13 @@ impl<'mir> FunctionEmitter<'mir> {
         // of continuing with a fabricated value.
         let fallible_read = |read: RustExpr| -> RustExpr {
             if !getter.can_throw {
-                return read;
+                return read.owned();
             }
             if propagate {
-                return RustExpr::atom(format!("{read}?", read = read.tight()));
+                return RustExpr::atom(format!("{read}?", read = read.tight())).owned();
             }
             read.postfix(".unwrap_or_else(|error| smelt_panic_throw(error))")
+                .owned()
         };
         if getter_class == owner.name {
             return Ok(Some(fallible_read(

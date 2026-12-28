@@ -385,7 +385,8 @@ impl FunctionEmitter<'_> {
             callee.postfix(format!(".call({arguments})"))
         } else {
             RustExpr::atom(format!("({})({arguments})", callee.delimited()))
-        };
+        }
+        .owned();
         self.write_adapter_answer(plan, &call, scope)
     }
 

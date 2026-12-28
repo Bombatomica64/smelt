@@ -405,7 +405,8 @@ impl FunctionEmitter<'_> {
 
     /// The `&str` JavaScript's error calls an object of type `ty` by.
     fn integrity_holder_text(&self, held: &RustExpr, ty: TypeId) -> Result<String, EmitError> {
-        let text = held.tight();
+        let looked_at = held.read_in_place();
+        let text = looked_at.tight();
         Ok(match self.mir.types.get(ty) {
             Some(Type::List(_)) => "\"[object Array]\"".to_owned(),
             Some(&Type::Class { name, .. }) if self.context.is_polymorphic_class(name) => format!(
