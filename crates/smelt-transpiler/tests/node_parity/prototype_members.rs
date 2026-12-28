@@ -71,7 +71,7 @@ fn prototype_members() -> TestResult {
     for call in [
         ": Option<f64> = array_last(",
         "= array_put(&mut xs, ",
-        "array_cut(xs.clone(), 1.0, None::<f64>)",
+        "array_cut(&xs, 1.0, None::<f64>)",
         "= string_cap(&JsString::from(\"abc\"))",
     ] {
         ensure(

@@ -31,7 +31,9 @@ fn a_value_and_its_callback_share_a_type_parameter() -> TestResult {
         .flat_map(|name| {
             [
                 format!("{name}(SmeltUnknown::"),
+                format!("{name}(&SmeltUnknown::"),
                 format!("{name}::<_, _, SmeltOwnAbsence>(SmeltUnknown::"),
+                format!("{name}::<_, _, SmeltOwnAbsence>(&SmeltUnknown::"),
             ]
         })
         .find(|call| program.contains(call));
