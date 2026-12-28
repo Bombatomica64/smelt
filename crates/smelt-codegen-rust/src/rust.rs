@@ -321,8 +321,9 @@ impl RustExpr {
         }
     }
 
-    /// A JavaScript string constant: `smelt_text!("x")`, which builds the text
-    /// at its first evaluation and hands out the same one from then on.
+    /// A JavaScript string constant: `smelt_text!("x").clone()`, a copy of the
+    /// text the runtime builds at the first evaluation and holds from then on. A
+    /// use that only looks at it reads that text, without the copy.
     ///
     /// The literal body is escaped with Rust's debug string formatter. A
     /// Python `str` or a host string (a URL, a header name) is a Rust `String`
@@ -332,12 +333,12 @@ impl RustExpr {
         let literal = format!("{value:?}");
         Self {
             fact: ExprFact::JsLiteral(literal.as_str().into()),
-            ..Self::chain(js_text(&literal))
+            ..js_text(&literal)
         }
     }
 
     /// A JavaScript string held as UTF-16 code units (one with a lone
-    /// surrogate, which Rust text cannot spell): `smelt_text!([0xD83D])`.
+    /// surrogate, which Rust text cannot spell): `smelt_text!([0xD83D]).clone()`.
     #[must_use]
     pub fn js_string_units_literal(units: &[u16]) -> Self {
         let listed = units
@@ -345,7 +346,7 @@ impl RustExpr {
             .map(|unit| format!("0x{unit:04X}"))
             .collect::<Vec<_>>()
             .join(", ");
-        Self::chain(js_text(&format!("[{listed}]")))
+        js_text(&format!("[{listed}]"))
     }
 
     /// The unit value, which is also how an absent constant renders.
@@ -509,7 +510,7 @@ impl RustExpr {
 
     /// The quoted Rust literal token this expression builds a string from,
     /// when it is the emitter's own spelling of a string constant
-    /// (`"x".to_owned()` or `smelt_text!("x")`).
+    /// (`"x".to_owned()` or `smelt_text!("x").clone()`).
     #[must_use]
     pub fn string_literal_token(&self) -> Option<&str> {
         match &self.fact {
@@ -812,10 +813,10 @@ impl AsRef<str> for RustExpr {
 /// The `.to_owned()` that follows the emitter's own spelling of a string constant.
 const TO_OWNED_SUFFIX: &str = ".to_owned()";
 
-/// The runtime's shared text of `literal`, a quoted Rust string or a list of
-/// code units.
-fn js_text(literal: &str) -> String {
-    format!("smelt_text!({literal})")
+/// A copy of the runtime's shared text of `literal`, a quoted Rust string or a
+/// list of code units. `smelt_text!` answers a reference to that text.
+fn js_text(literal: &str) -> RustExpr {
+    RustExpr::reference(format!("smelt_text!({literal})")).cloned_value()
 }
 
 /// Renders the erased-string construction for a rendered `String`-typed expression.
@@ -830,7 +831,7 @@ pub fn erased_string(value: &RustExpr) -> RustExpr {
     if let Some(literal) = value.string_literal_token() {
         return RustExpr::atom(format!(
             "SmeltUnknown::String({})",
-            js_text(literal)
+            js_text(literal).delimited()
         ));
     }
     if value.precedence == Precedence::Path {
@@ -905,7 +906,7 @@ mod tests {
     fn erases_a_string_literal_without_an_intermediate_string() {
         assert_eq!(
             erased_string(&RustExpr::string_literal("hi")).as_str(),
-            r#"SmeltUnknown::String(smelt_text!("hi"))"#
+            r#"SmeltUnknown::String(smelt_text!("hi").clone())"#
         );
     }
 
@@ -915,23 +916,23 @@ mod tests {
     fn spells_and_erases_a_javascript_string_literal() {
         assert_eq!(
             RustExpr::js_string_literal("a\"b").as_str(),
-            r#"smelt_text!("a\"b")"#
+            r#"smelt_text!("a\"b").clone()"#
         );
         assert_eq!(
             RustExpr::js_string_literal("").as_str(),
-            r#"smelt_text!("")"#
+            r#"smelt_text!("").clone()"#
         );
         assert_eq!(
             RustExpr::js_string_units_literal(&[0xD83D]).as_str(),
-            "smelt_text!([0xD83D])"
+            "smelt_text!([0xD83D]).clone()"
         );
         assert_eq!(
             erased_string(&RustExpr::js_string_literal("hi")).as_str(),
-            r#"SmeltUnknown::String(smelt_text!("hi"))"#
+            r#"SmeltUnknown::String(smelt_text!("hi").clone())"#
         );
         assert_eq!(
             erased_string(&RustExpr::js_string_literal("")).as_str(),
-            r#"SmeltUnknown::String(smelt_text!(""))"#
+            r#"SmeltUnknown::String(smelt_text!("").clone())"#
         );
     }
 

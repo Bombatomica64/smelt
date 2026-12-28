@@ -96,7 +96,7 @@ impl FunctionEmitter<'_> {
                         let string_ty = self.type_id(Type::String)?;
                         let changes_ty = self.type_id(Type::Dict(string_ty, float_ty))?;
                         let text = RustExpr::atom(self.carrier_format(self.carrier()?, format_args!(
-                            "{{ let (smelt_changes, smelt_last_insert_rowid) = {receiver_text}.run(&[{parameters}])?; SmeltRecord::from([(smelt_text!(\"changes\"), smelt_changes), (smelt_text!(\"lastInsertRowid\"), smelt_last_insert_rowid)]) }}", receiver_text = receiver_text.tight()
+                            "{{ let (smelt_changes, smelt_last_insert_rowid) = {receiver_text}.run(&[{parameters}])?; SmeltRecord::from([(smelt_text!(\"changes\").clone(), smelt_changes), (smelt_text!(\"lastInsertRowid\").clone(), smelt_last_insert_rowid)]) }}", receiver_text = receiver_text.tight()
                         )));
                         self.rendered_at_type(&text, changes_ty, dest_ty, &scope)
                     }
