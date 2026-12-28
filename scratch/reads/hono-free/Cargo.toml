@@ -1,0 +1,18 @@
+[workspace]
+
+[package]
+name = "v-hono-b0"
+version = "0.0.0"
+edition = "2024"
+description = "Hono Smelt probe"
+
+[dependencies]
+tokio = { version = "1", features = ["macros", "rt", "time", "net", "sync"] }
+regress = { version = "0.10", features = ["utf16"] }
+chrono = "0.4"
+url = "2"
+ryu-js = "1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

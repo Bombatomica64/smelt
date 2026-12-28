@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "files": {
+    "src/bench.ts": "library",
+    "src/orders.ts": "library",
+    "src/pricing.ts": "library",
+    "src/report.ts": "library",
+    "src/stock.ts": "library"
+  },
+  "totals": {},
+  "records": []
+}

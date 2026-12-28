@@ -9,6 +9,7 @@ for d in $1-b0 $(ls -d $1-* | grep -v "^$1-b0$"); do
   sed -i "s/^name = .*/name = \"v-$d\"/" $d/Cargo.toml
   if ! cargo +1.100.1 build -q --release --manifest-path $d/Cargo.toml 2>err; then grep -A9 '^error' err | head -60; echo "FAILED $d"; bad=1; continue; fi
   mv ~/t/release/v-$d ~/x/$d; ~/x/$d >~/x/$d.txt 2>~/x/$d.err
+  echo "RUNS $d prints $(head -c 60 ~/x/$d.txt)"
   cmp ~/x/$1-b0.txt ~/x/$d.txt || { echo "OTHER OUTPUT $d"; bad=1; }
   case $d in
     *-runs) paste -d' ' <(grep ^SITE ~/x/$d.err | cut -d' ' -f3) $d/names | sort -rn | awk '$1>=1000' | cut -c1-260 | sed 's/^/RUNS /' ;;

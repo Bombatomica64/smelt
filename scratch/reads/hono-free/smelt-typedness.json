@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "total": {
+    "values": {
+      "concrete": 526,
+      "generic": 63,
+      "erased": 16
+    },
+    "reads": {
+      "concrete": 76,
+      "generic": 33,
+      "erased": 2
+    },
+    "calls": {
+      "concrete": 45,
+      "generic": 2,
+      "erased": 3
+    }
+  },
+  "test_files": [],
+  "programs": {
+    "src/bench.ts": {
+      "values": {
+        "concrete": 18,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 6,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 11,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "src/router.ts": {
+      "values": {
+        "concrete": 3,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "src/router/trie-router/node.ts": {
+      "values": {
+        "concrete": 162,
+        "generic": 57,
+        "erased": 9
+      },
+      "reads": {
+        "concrete": 39,
+        "generic": 31,
+        "erased": 2
+      },
+      "calls": {
+        "concrete": 11,
+        "generic": 0,
+        "erased": 3
+      }
+    },
+    "src/router/trie-router/router.ts": {
+      "values": {
+        "concrete": 13,
+        "generic": 6,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 1,
+        "generic": 2,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 2,
+        "generic": 2,
+        "erased": 0
+      }
+    },
+    "src/router/utils.ts": {
+      "values": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 2
+      },
+      "reads": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 0,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "src/utils/url.ts": {
+      "values": {
+        "concrete": 330,
+        "generic": 0,
+        "erased": 5
+      },
+      "reads": {
+        "concrete": 30,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 21,
+        "generic": 0,
+        "erased": 0
+      }
+    }
+  }
+}

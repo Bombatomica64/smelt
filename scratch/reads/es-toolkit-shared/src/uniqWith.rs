@@ -6,6 +6,7 @@ use super::*;
 
 pub(crate) fn uniq_with<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static, F0: Fn(&T, &T) -> bool + ?Sized>(arr: SmeltList<T>, are_items_equal: &F0) -> SmeltList<T> {
     smelt_reset_this();
+    let mut item: T;
     let mut is_uniq: bool;
     let mut _smelt_tmp_7: usize;
     let mut _smelt_tmp_8: bool;
@@ -17,17 +18,19 @@ pub(crate) fn uniq_with<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown
     _smelt_tmp_7 = arr.len();
     _smelt_tmp_8 = i < _smelt_tmp_7;
     if !(_smelt_tmp_8) { break; }
-    let smelt_arr = arr.borrow(); let item: &T = &smelt_arr[i];
-    let smelt_unused = ::std::rc::Rc::new({
+    item = arr.borrow()[i].clone();
+    _smelt_tmp_9 = ::std::rc::Rc::new({
+    let item = item.clone();
     move |closure_arg_0: &T, _arg0: f64, _arg1: &SmeltList<T>| { smelt_reset_this();
-    let _smelt_tmp_3: bool = are_items_equal(closure_arg_0, item);
+    let _smelt_tmp_3: bool = are_items_equal(closure_arg_0, &item);
     let _smelt_tmp_4: bool = !(_smelt_tmp_3);
     _smelt_tmp_4
     }
 });
     is_uniq = { let smelt_callback = ::std::rc::Rc::new({
+    let item = item.clone();
     move |closure_arg_0: &T, _arg0: f64, _arg1: &SmeltList<T>| { smelt_reset_this();
-    let _smelt_tmp_3: bool = are_items_equal(closure_arg_0, item);
+    let _smelt_tmp_3: bool = are_items_equal(closure_arg_0, &item);
     let _smelt_tmp_4: bool = !(_smelt_tmp_3);
     _smelt_tmp_4
     }
