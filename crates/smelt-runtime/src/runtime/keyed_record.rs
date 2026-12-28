@@ -75,7 +75,7 @@ fn smelt_open_shape_added(address: usize, key: &impl SmeltPropertyKey) -> bool {
     SMELT_OPEN_SHAPES.with(|shapes| {
         let mut shapes = shapes.borrow_mut();
         if shapes.len() == 0 { return false; }
-        shapes.get_mut(address).map(|shape| shape.order.push(key.to_js_string())).is_some()
+        shapes.entries.get_mut(&address).map(|shape| shape.value_mut().order.push(key.to_js_string())).is_some()
     })
 }
 

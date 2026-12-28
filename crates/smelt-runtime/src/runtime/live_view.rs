@@ -64,6 +64,8 @@ pub trait SmeltLiveObject {
     //~ declared properties, typed (`smelt_field_get` and `smelt_field_set`
     //~ answer for them too).
     fn smelt_open_entries(&self) -> Vec<(JsString, SmeltUnknown)> { Vec::new() }
+    //~ Whether the object's type has an index signature.
+    fn smelt_has_open_part(&self) -> bool { false }
     //~ Delete the property `key` from an object that can lose one (a typed
     //~ dictionary). `false` for a record: a typed field cannot be absent, so
     //~ a view hides a deleted one instead (`smelt_live_remove`).
@@ -256,7 +258,7 @@ fn smelt_live_set(object: &::std::rc::Rc<dyn SmeltLiveObject>, key: impl SmeltJs
     //~ So is a property of the open part, which follows what is there now, not a
     //~ declared property filled in later.
     let declared = object.smelt_field_names().iter().any(|name| key == **name);
-    let filled = !object.smelt_fields_always_present() && (declared || object.smelt_dynamic_entries().is_none()) && smelt_live_get(object, key).is_none();
+    let filled = !object.smelt_fields_always_present() && (declared || object.smelt_has_open_part()) && smelt_live_get(object, key).is_none();
     if filled { smelt_open_shape_write(&**object, |_| ()); }
     //~ An untyped container stored in a typed field is that field's container.
     let taken = { /*@if argument_aliases*/let _smelt_adopts = smelt_adopt_containers("", 0, true); /*@end*/object.smelt_field_set(key, value) };
