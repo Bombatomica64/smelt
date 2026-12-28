@@ -8,7 +8,7 @@
 /// A binary operator of a dynamic value.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[allow(dead_code)]
-pub enum SmeltPyArithmetic { Add, Sub, Mul, Div, FloorDiv, Mod, Pow, Shl, Shr, And, Or, Xor }
+pub enum SmeltPyArithmetic { Add, Sub, Mul, Div, FloorDiv, Mod, Pow, Shl, Shr, And, Or, Xor, MatMul }
 
 /// Which operand of an operator a class answers it for: the left one
 /// (`__sub__`), the right one (`__rsub__`), the left one of the augmented
@@ -61,7 +61,7 @@ impl SmeltPyArithmetic {
     const fn text(self) -> &'static str {
         match self {
             Self::Add => "+", Self::Sub => "-", Self::Mul => "*", Self::Div => "/", Self::FloorDiv => "//", Self::Mod => "%",
-            Self::Pow => "**", Self::Shl => "<<", Self::Shr => ">>", Self::And => "&", Self::Or => "|", Self::Xor => "^",
+            Self::Pow => "**", Self::Shl => "<<", Self::Shr => ">>", Self::And => "&", Self::Or => "|", Self::Xor => "^", Self::MatMul => "@",
         }
     }
     //~ The operator as a message names it: `**` is `pow()` too.
@@ -85,9 +85,10 @@ impl SmeltPyArithmetic {
                 Self::And => SmeltPyValue::Int(left & right),
                 Self::Or => SmeltPyValue::Int(left | right),
                 Self::Xor => SmeltPyValue::Int(left ^ right),
+                Self::MatMul => return Ok(None),
             }));
         }
-        if matches!(self, Self::Shl | Self::Shr | Self::And | Self::Or | Self::Xor) { return Ok(None); }
+        if matches!(self, Self::Shl | Self::Shr | Self::And | Self::Or | Self::Xor | Self::MatMul) { return Ok(None); }
         let (left, right) = (left.to_float()?, right.to_float()?);
         Ok(Some(SmeltPyValue::Float(match self {
             Self::Add => left + right,
@@ -158,7 +159,7 @@ fn smelt_py_operate(op: SmeltPyArithmetic, left: &SmeltPyValue, right: &SmeltPyV
             if let SmeltPyValue::Str(template) = left { return smelt_py_percent(template, right).map(SmeltPyValue::Str); }
             // @smelt:end
         }
-        SmeltPyArithmetic::Div | SmeltPyArithmetic::FloorDiv | SmeltPyArithmetic::Pow | SmeltPyArithmetic::Shl | SmeltPyArithmetic::Shr => {}
+        SmeltPyArithmetic::Div | SmeltPyArithmetic::FloorDiv | SmeltPyArithmetic::Pow | SmeltPyArithmetic::Shl | SmeltPyArithmetic::Shr | SmeltPyArithmetic::MatMul => {}
     }
     Err(smelt_py_type_error(&format!("unsupported operand type(s) for {}: '{}' and '{}'", op.named(suffix), smelt_py_operand_name(left), smelt_py_operand_name(right))))
 }

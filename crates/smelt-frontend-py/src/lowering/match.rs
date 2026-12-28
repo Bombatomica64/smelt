@@ -141,30 +141,35 @@ impl ModuleBuilder<'_> {
         if Self::static_int_literal(index)?.is_some() { Ok(receiver) } else { Ok(self.listed_tuple(receiver, body)) }
     }
 
-    /// `match subject: case …` — only literal / wildcard patterns.
+    /// Whether `pattern` is `_`, or a literal of the type `subject` itself: Rust
+    /// matches it as Python compares it. `case 1` of a `float`, of an `int | None` or
+    /// of a member of an `Enum`, and an `int` past `i64`, are not.
+    fn is_rust_pattern(&self, pattern: &RuffPattern, subject: TypeId) -> bool {
+        let subject_kind = self.ctx.krate.types.get(subject);
+        match pattern {
+            RuffPattern::MatchAs(PatternMatchAs { pattern: None, name: None, .. }) => true,
+            RuffPattern::MatchSingleton(singleton) => singleton.value != Singleton::None && matches!(subject_kind, Some(Type::Bool)),
+            RuffPattern::MatchValue(literal) => match (self.match_value_literal(&literal.value), subject_kind) {
+                (Ok(Literal::Int(_)), Some(Type::PyInt)) | (Ok(Literal::Float(_)), Some(Type::Float)) | (Ok(Literal::String(_)), Some(Type::PyStr)) => true,
+                (Ok(Literal::String(_)), Some(Type::Optional(held, _))) => matches!(self.ctx.krate.types.get(*held), Some(Type::PyStr)),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// `match subject: case …`.
     fn match_statement(
         &mut self,
         match_stmt: &StmtMatch,
         body: &mut Body,
         block: smelt_hir::BlockId,
     ) -> Result<(), SmeltError> {
-        let guarded = match_stmt.cases.iter().any(|case| {
-            case.guard.is_some()
-                || matches!(
-                    &case.pattern,
-                    RuffPattern::MatchOr(_)
-                        | RuffPattern::MatchAs(PatternMatchAs { name: Some(_), .. })
-                        | RuffPattern::MatchClass(_)
-                )
-                // A value pattern naming a constant (`case Color.RED:`) is
-                // compared with `==`, not switched on as a literal.
-                || matches!(&case.pattern, RuffPattern::MatchValue(value) if matches!(value.value.as_ref(), Expr::Attribute(_)))
-        });
         let scrutinee = self.expression(&match_stmt.subject, body)?;
-        // A value of no static type, or of several, is compared with `==` too: Rust
-        // has no literal pattern for it.
-        let is_of_several = matches!(self.ctx.krate.types.get(Self::expr_ty(body, scrutinee)), Some(Type::Union(_)));
-        if guarded || is_of_several || self.is_python_value(Self::expr_ty(body, scrutinee)) {
+        // Rust's `match` where each case is a pattern that says what `==` does for the
+        // type of the subject; the comparison itself for every other one.
+        let subject_ty = Self::expr_ty(body, scrutinee);
+        if !match_stmt.cases.iter().all(|case| case.guard.is_none() && self.is_rust_pattern(&case.pattern, subject_ty)) {
             return self.guarded_match_statement(match_stmt, scrutinee, body, block);
         }
         let mut arms: Vec<MatchArm> = Vec::new();
@@ -565,7 +570,7 @@ impl ModuleBuilder<'_> {
     }
 
     /// Build a read of `subject`: its local, then each cast and attribute.
-    fn pattern_subject_read(&self, subject: &PatternSubject, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+    fn pattern_subject_read(&mut self, subject: &PatternSubject, span: Span, body: &mut Body) -> smelt_hir::ExprId {
         let mut read = body.push_expr(HirExpr { kind: ExprKind::Local(subject.local), ty: subject.local_ty, span });
         for step in &subject.steps {
             read = match *step {

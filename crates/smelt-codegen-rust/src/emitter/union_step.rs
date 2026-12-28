@@ -895,6 +895,11 @@ impl FunctionEmitter<'_> {
             )
         };
         let (index, held) = match step {
+            IntoUnion::Arm(index)
+                if let Some(sorted) = self.sorted_int(value, source, (target, index))? =>
+            {
+                return Ok(sorted);
+            }
             IntoUnion::Arm(index) => (index, value.clone()),
             IntoUnion::ConvertedArm(index) => {
                 let arm = self
@@ -917,6 +922,42 @@ impl FunctionEmitter<'_> {
             "{name}::M{index}({})",
             held.delimited()
         )))
+    }
+
+    /// Write a Python `int` into the arm of `entered` that its value belongs in:
+    /// the one of an `IntEnum` when it is a member of that, else its own. `None`
+    /// when no `int` holds a member, or the union has no arm for one.
+    fn sorted_int(
+        &self,
+        value: &RustExpr,
+        source: TypeId,
+        entered: (TypeId, usize),
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let (union, own) = entered;
+        if self.mir.types.get(source) != Some(&Type::PyInt)
+            || !self.context.demand().has(Need::IntMembers)
+        {
+            return Ok(None);
+        }
+        let name = self.union_name(union);
+        let members = self.concrete_union_members(union).unwrap_or_default();
+        let mut tests = String::new();
+        for (index, member) in members.iter().enumerate() {
+            let is_enum = matches!(self.mir.types.get(*member), Some(Type::Class { name: class_name, .. })
+                if self.mir.class_named(*class_name).is_some_and(|class| crate::int_enums::enum_data(class) == Some(smelt_hir::PyEnumData::Int)));
+            if is_enum {
+                let class = self.rendered_type(*member)?;
+                tests.push_str(&format!(
+                    "if let Some(smelt_member) = smelt_int.as_member::<{class}>() {{ {name}::M{index}(smelt_member) }} else "
+                ));
+            }
+        }
+        Ok((!tests.is_empty()).then(|| {
+            RustExpr::atom(format!(
+                "{{ let smelt_int = {}; {tests}{{ {name}::M{own}(smelt_int) }} }}",
+                value.delimited()
+            ))
+        }))
     }
 
     /// Write the union `value` as a value of the second of `ends`.
@@ -1043,6 +1084,12 @@ impl FunctionEmitter<'_> {
                 ))
             }
             ArmConversion::ToDouble => value.postfix(".to_f64_lossy()"),
+            ArmConversion::ToValue
+                if self.mir.types.get(wanted) == Some(&Type::PyInt)
+                    && self.context.demand().has(Need::IntMembers) =>
+            {
+                self.member_at_value(&value, arm.held, wanted)?
+            }
             ArmConversion::ToValue => {
                 crate::int_enums::held_value_text(self.mir, self.context, arm.held, "value")
                     .map(|text| RustExpr::atom(format!("{text}.clone()")))

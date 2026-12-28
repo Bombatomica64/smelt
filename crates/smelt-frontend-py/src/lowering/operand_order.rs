@@ -14,6 +14,8 @@
 // ```
 //
 // Comparisons of its instances, and of a type parameter one stands for, call it.
+// So they do where the method may answer `NotImplemented`: the one that chooses
+// asks the next, or raises.
 
 /// An order: its method, the one it is reflected to, and the one that chooses
 /// between them.
@@ -76,8 +78,9 @@ impl ProgramClasses {
         self.hierarchy().mro(class).iter().rev().map(String::as_str).find(|above| self.chooses(above, order))
     }
 
-    /// Whether the classes of two instances of `class` say which is asked, and
-    /// each method takes the other operand and answers a `bool`.
+    /// Whether two instances of `class` need more than one method asked: their
+    /// classes say which is first, or that may decline. Each takes the other
+    /// operand and answers a `bool`.
     fn chooses(&self, class: &str, order: &OrderMethods) -> bool {
         let Some((_, own)) = self.written_function(class, order.own) else {
             return false;
@@ -91,11 +94,11 @@ impl ProgramClasses {
                 };
                 written.is_some_and(|name| matches!(name, "object" | "Any") || above.contains(&name))
             });
-            let answers = function.returns.as_deref().and_then(last_name) == Some("bool");
+            let answers = function.returns.as_deref().map(answer_annotation).and_then(last_name) == Some("bool");
             takes && answers && function.decorator_list.is_empty() && function.parameters.iter().count() == 2
         };
         let asked = self.right_asked_first(class, class, order.reflected);
-        !asked.is_empty() && takes_one(own) && asked.iter().flat_map(|pair| &pair.right).all(|lower| self.written_function(lower, order.reflected).is_some_and(|(_, function)| takes_one(function)))
+        (!asked.is_empty() || self.may_decline(class, order.own)) && takes_one(own) && asked.iter().flat_map(|pair| &pair.right).all(|lower| self.written_function(lower, order.reflected).is_some_and(|(_, function)| takes_one(function)))
     }
 }
 
@@ -135,6 +138,33 @@ impl ModuleBuilder<'_> {
         let (left_class, right_class) = (self.class_source_name(left_ty), self.class_source_name(right_ty));
         let program = std::rc::Rc::clone(&self.program_classes);
         let is_written = |class: &Option<String>, method: &str| class.as_deref().is_some_and(|name| program.function_giver(name, method).is_some());
+        if let Some(choosing) = left_class.as_deref().and_then(|above| program.choosing_class(above, order))
+            && right_class.as_deref().is_some_and(|below| choosing == below || program.hierarchy().below(choosing).iter().any(|class| class == below))
+            && self.class_method_dispatch(left_ty, order.chosen).is_some()
+            && self.lowering_body.as_deref().is_none_or(|lowered| lowered.split_once(METHOD_OF).is_none_or(|(method, _)| method != order.chosen))
+        {
+            return self.protocol_method_expr(ProtocolMethodCall { receiver: left, method: order.chosen.to_owned(), args: vec![right] }, body).map(Some);
+        }
+        let asked = [(&left_class, order.own), (&right_class, order.reflected)];
+        if asked.into_iter().any(|(class, method)| class.as_deref().is_some_and(|name| program.may_decline(name, method))) {
+            // A value of no static type is asked when the program runs.
+            if [left_ty, right_ty].into_iter().any(|ty| self.is_python_value(ty)) {
+                return Ok(None);
+            }
+            let is_union = |ty: TypeId| matches!(self.ctx.krate.types.get(ty), Some(Type::Union(_)));
+            if is_union(left_ty) || is_union(right_ty) {
+                return self.union_binary_dispatch(left, right, span, body, |this, one, other, inner| this.compare_pair(op, one, other, span, inner)).map(Some);
+            }
+            let methods = AskedMethods { own: order.own, reflected: order.reflected, updating: None, kind: AskedKind::Order };
+            let block = body.push_block(span);
+            let [first, second] = [(left, left_class), (right, right_class)].map(|(value, class)| self.held_operand(value, class, block, body));
+            let Some(told) = self.asked_in_order((&first, &second), methods, body)? else {
+                return Ok(None);
+            };
+            let refusal = format!("'{}' not supported between instances of {} and {}", order.text, self.shown_class(&first, body), self.shown_class(&second, body));
+            let given = self.answer_or_raise(told, &refusal, body)?;
+            return Self::block_result(Some(block), given, body).map(Some);
+        }
         if !is_written(&left_class, order.own) {
             if !is_written(&right_class, order.reflected) {
                 return Ok(None);
@@ -151,13 +181,6 @@ impl ModuleBuilder<'_> {
         if program.right_asked_first(above, below, order.reflected).is_empty() {
             return self.protocol_method_expr(ProtocolMethodCall { receiver: left, method: order.own.to_owned(), args: vec![right] }, body).map(Some);
         }
-        if let Some(choosing) = program.choosing_class(above, order)
-            && (choosing == below || program.hierarchy().below(choosing).contains(below))
-            && self.class_method_dispatch(left_ty, order.chosen).is_some()
-            && self.lowering_body.as_deref().is_none_or(|lowered| lowered.split_once(METHOD_OF).is_none_or(|(method, _)| method != order.chosen))
-        {
-            return self.protocol_method_expr(ProtocolMethodCall { receiver: left, method: order.chosen.to_owned(), args: vec![right] }, body).map(Some);
-        }
         let block = body.push_block(span);
         let [first, second] = [left, right].map(|value| self.bind_temporary(value, span, body, block));
         let pair = HeldPair { left: first, right: second, span };
@@ -171,13 +194,53 @@ impl ModuleBuilder<'_> {
     /// one first: then what that says by `method`.
     fn unless_right_is_asked(&mut self, method: &str, pair: HeldPair, answer: smelt_hir::ExprId, body: &mut Body) -> Result<smelt_hir::ExprId, SmeltError> {
         let HeldPair { left, right, span } = pair;
+        let below = self.class_source_name(Self::local_ty(body, right));
+        let mut chosen = answer;
+        for (asking, cond) in self.right_is_asked(method, pair, body)? {
+            let receiver = if Some(&asking) == below.as_ref() {
+                Self::held_read(right, span, body)
+            } else {
+                self.read_at_class(right, &asking, span, body)
+            };
+            let operand = Self::held_read(left, span, body);
+            let told = if method == "__ne__" {
+                self.ask_other((method, receiver, operand), span, body)?
+            } else {
+                Some(self.protocol_method_expr(ProtocolMethodCall { receiver, method: method.to_owned(), args: vec![operand] }, body)?)
+            };
+            if let Some(then_expr) = told {
+                let ty = self.either_type((Self::expr_ty(body, then_expr), Self::expr_ty(body, chosen)), span)?;
+                chosen = body.push_expr(HirExpr { kind: ExprKind::Conditional { cond, then_expr, else_expr: chosen }, ty, span });
+            }
+        }
+        Ok(chosen)
+    }
+
+    /// The instance in `local`, known to be of `class`, read as one.
+    fn read_at_class(&mut self, local: smelt_hir::LocalId, class: &str, span: Span, body: &mut Body) -> smelt_hir::ExprId {
+        let name = self.intern_name(class);
+        let narrowed = self.leaf_type(Self::local_ty(body, local), name, span);
+        self.narrowed_local_read(local, narrowed, span, body)
+    }
+
+    /// When Python asks the right one of `pair` first, by its `method`: the class
+    /// it is asked at, and whether both are of the classes for that.
+    fn right_is_asked(&mut self, method: &str, pair: HeldPair, body: &mut Body) -> Result<Vec<(String, smelt_hir::ExprId)>, SmeltError> {
+        let HeldPair { left, right, span } = pair;
         let (left_ty, right_ty) = (Self::local_ty(body, left), Self::local_ty(body, right));
         let (Some(above), Some(below)) = (self.class_source_name(left_ty), self.class_source_name(right_ty)) else {
-            return Ok(answer);
+            return Ok(Vec::new());
         };
         let program = std::rc::Rc::clone(&self.program_classes);
-        let asked = program.right_asked_first(&above, &below, method);
-        let mut chosen = answer;
+        let mut asked = program.right_asked_first(&above, &below, method);
+        if ARITHMETIC_METHODS.contains(&method) {
+            // An operator asks it only for a method of its own.
+            for case in &mut asked {
+                let given = program.function_giver(&case.left, method);
+                case.right.retain(|class| program.function_giver(class, method) != given);
+            }
+        }
+        let mut found = Vec::new();
         // The type `right` is asked at is one that has the method.
         for asking in program.topmost_with(&below, method) {
             let mut is_asked: Option<smelt_hir::ExprId> = None;
@@ -196,28 +259,9 @@ impl ModuleBuilder<'_> {
                 };
                 is_asked = Some(is_asked.map_or(both, |previous| self.short_circuit(BinOp::Or, previous, both, span, body)));
             }
-            let Some(cond) = is_asked else {
-                continue;
-            };
-            let receiver = if asking == below {
-                Self::held_read(right, span, body)
-            } else {
-                let class = self.intern_name(&asking);
-                let narrowed = self.leaf_type(right_ty, class, span);
-                self.narrowed_local_read(right, narrowed, span, body)
-            };
-            let operand = Self::held_read(left, span, body);
-            let told = if method == "__ne__" {
-                self.ask_other((method, receiver, operand), span, body)?
-            } else {
-                Some(self.protocol_method_expr(ProtocolMethodCall { receiver, method: method.to_owned(), args: vec![operand] }, body)?)
-            };
-            if let Some(then_expr) = told {
-                let ty = self.either_type((Self::expr_ty(body, then_expr), Self::expr_ty(body, chosen)), span)?;
-                chosen = body.push_expr(HirExpr { kind: ExprKind::Conditional { cond, then_expr, else_expr: chosen }, ty, span });
-            }
+            found.extend(is_asked.map(|cond| (asking, cond)));
         }
-        Ok(chosen)
+        Ok(found)
     }
 
     /// Whether the instance in `local` is of exactly `class`, its static type or

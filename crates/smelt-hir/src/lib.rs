@@ -91,7 +91,7 @@ pub use body::{
     AsyncState, AsyncStateId, AsyncStateMachine, AsyncSuspensionPoint, Block, Body, BodyKind,
     LocalDecl, MatchArm, Pattern, Stmt, TypedAnswer, ValueQuestion,
 };
-pub use bool_at_int::bools_at_ints;
+pub use bool_at_int::{bools_at_ints, parts_at_ints};
 pub use erasure::{
     ERASURE_REASONS, ErasureClass, ErasureReason, ErasureReasonInfo, ErasureRecord,
     ErasureSeverity, line_col, normalize_erasures,

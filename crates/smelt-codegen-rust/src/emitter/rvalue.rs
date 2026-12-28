@@ -346,7 +346,8 @@ impl FunctionEmitter<'_> {
             } => self.python_value_instance(tested, targets),
             // `repr(n)` of an `int` is `str(n)`, its decimal digits.
             Rvalue::PyRepr { value: number }
-                if self.mir.types.get(self.operand_ty(number)?) == Some(&Type::PyInt) =>
+                if self.mir.types.get(self.operand_ty(number)?) == Some(&Type::PyInt)
+                    && !self.context.demand().has(Need::IntMembers) =>
             {
                 self.primitive_cast_expr(smelt_hir::PrimitiveCastOp::ToString, number, dest_ty)
             }

@@ -1,0 +1,20 @@
+1 <Level.LOW: 1> 1     1 1 Level True True
+2 2 -1 -2 9 True True True True 1 {"1": 1}
+[<Level.LOW: 1>] (<Level.LOW: 1>, 1) {<Level.LOW: 1>: <Level.LOW: 1>} {<Level.LOW: 1>} 20 1 1 1
+3 <Level.HIGH: 3> 3     3 3 Level True True
+4 6 -3 -4 11 False False True True 3 {"3": 3}
+[<Level.HIGH: 3>] (<Level.HIGH: 3>, 1) {<Level.HIGH: 3>: <Level.HIGH: 3>} {<Level.HIGH: 3>} 40 3 3 3
+Perm.READ <Perm.READ: 4> Perm.READ Perm.READ Perm.READ Perm False True
+5 8 -4 -5 12 False False True True 4 {"4": 4}
+[<Perm.READ: 4>] (<Perm.READ: 4>, 1) {<Perm.READ: 4>: <Perm.READ: 4>} {<Perm.READ: 4>} 50 4 4 4
+7 7 7     7 7 int False True
+8 14 -7 -8 15 False False True True 7 {"7": 7}
+[7] (7, 1) {7: 7} {7} 80 7 7 7
+{1: 'low', <Level.HIGH: 3>: 'high'}
+[<Level.LOW: 1>, 2, <Perm.WRITE: 2>] [<Level.LOW: 1>, 2, <Perm.WRITE: 2>] 2 5
+high no level level other other
+member HIGH member LOW number 3
+member HIGH member LOW 3 'a'
+a level low five none True False
+True False False False True
+(True, False) (False, True) (False, True) (True, False) (False, True)

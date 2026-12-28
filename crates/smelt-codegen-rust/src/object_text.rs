@@ -65,8 +65,7 @@ pub(crate) fn object_text_classes(mir: &Mir) -> HashSet<Symbol> {
 pub(crate) fn object_text_name(class: &MirClass) -> Option<Symbol> {
     class.protocols.iter().find_map(|protocol| match protocol {
         MirClassProtocol::ObjectRepr { name } => Some(*name),
-        MirClassProtocol::Add { .. }
-        | MirClassProtocol::Str { .. }
+        MirClassProtocol::Str { .. }
         | MirClassProtocol::Repr { .. }
         | MirClassProtocol::Eq { .. }
         | MirClassProtocol::Hash { .. }

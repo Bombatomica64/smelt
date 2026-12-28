@@ -3281,12 +3281,10 @@ pub(crate) fn emit_union_definitions(
         output.push_str("    }\n}\n");
         output.push_str(&format!("impl{impl_generics} PartialEq for {target} {{\n"));
         output.push_str("    fn eq(&self, other: &Self) -> bool {\n");
-        output.push_str(
-            &crate::int_enums::union_equality_text(mir, context, members).unwrap_or_else(|| {
-                "        self.clone().into_smelt_unknown() == other.clone().into_smelt_unknown()\n"
-                    .to_owned()
-            }),
-        );
+        output.push_str(&emitter.python_union_equality(members)?.unwrap_or_else(|| {
+            "        self.clone().into_smelt_unknown() == other.clone().into_smelt_unknown()\n"
+                .to_owned()
+        }));
         output.push_str("    }\n}\n");
         if let Some(compared) = crate::int_enums::union_order_text(mir, context, members) {
             output.push_str(&format!(
@@ -3374,8 +3372,14 @@ pub(crate) fn emit_union_definitions(
         ));
         output.push_str(&if context.demand().has(Need::PyDictOrder) {
             // A Python union says which member another is, with no erased view.
+            // A search of a list asks for one that is the same or equal.
+            let or_equal = if crate::stdlib::is_python(mir) {
+                " || self == other"
+            } else {
+                ""
+            };
             format!(
-                "    fn same_js_key(&self, other: &Self) -> bool {{ self.smelt_same_member(other) }}\n    fn js_key_hash(&self) -> Option<u64> {{ self.{}() }}\n",
+                "    fn same_js_key(&self, other: &Self) -> bool {{ self.smelt_same_member(other){or_equal} }}\n    fn js_key_hash(&self) -> Option<u64> {{ self.{}() }}\n",
                 crate::class_keys::key_hash_method(context)
             )
         } else {

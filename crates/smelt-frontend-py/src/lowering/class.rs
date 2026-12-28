@@ -2300,21 +2300,6 @@ impl ModuleBuilder<'_> {
                 ClassProtocol::Repr { method }
             });
         }
-        let Some(method) = named_method("__add__")
-            .or_else(|| named_method("__smelt$super$__add__"))
-        else {
-            return Ok(protocols);
-        };
-        let Item::Function(function) = self.item_ref(method) else {
-            return Ok(protocols);
-        };
-        if function.params.len() != 2 || function.is_async {
-            return Err(SmeltError::unsupported(
-                function.span,
-                "Python __add__ must be synchronous and accept exactly one operand",
-            ));
-        }
-        protocols.push(ClassProtocol::Add { method });
         Ok(protocols)
     }
 

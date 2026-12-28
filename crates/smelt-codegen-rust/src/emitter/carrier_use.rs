@@ -952,6 +952,7 @@ impl FunctionEmitter<'_> {
             Conversion::Same
             | Conversion::Present { .. }
             | Conversion::PyInt(_)
+            | Conversion::Member
             | Conversion::Number(_)
             | Conversion::Text(_)
             | Conversion::Exception

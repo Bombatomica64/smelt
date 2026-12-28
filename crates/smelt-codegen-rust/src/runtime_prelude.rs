@@ -455,6 +455,7 @@ fn need_of_flag(name: &str) -> Option<Need> {
         "nullish_test" => Need::NullishTest,
         "py_repr" => Need::PyRepr,
         "int_bools" => Need::IntBools,
+        "int_members" => Need::IntMembers,
         "py_hash" => Need::PyHash,
         "py_hash_value" => Need::PyHashValue,
         "py_object_eq" => Need::PyObjectEq,
