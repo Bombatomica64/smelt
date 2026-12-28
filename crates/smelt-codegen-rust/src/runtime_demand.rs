@@ -507,6 +507,9 @@ declare_needs! {
     /// linked to it rather than copied (`into_linked_list`,
     /// `crate::list_links::shares_elements`).
     RecordListLinks,
+    /// A list of functions at a slot whose functions have another Rust type,
+    /// linked to it (`into_linked_function_list`, `crate::list_links::settle`).
+    FunctionListLinks,
     /// A list of a generic class's instance read through a handle at other type
     /// arguments, linked to it (`into_viewed_list`, `crate::class_widening`).
     ViewedLists,
@@ -874,6 +877,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     ),
     // The two element types are a live record and its dictionary view.
     (Need::RecordListLinks, &[Need::Unknown, Need::LinkedLists]),
+    (
+        Need::FunctionListLinks,
+        &[Need::FunctionIdentity, Need::LinkedLists],
+    ),
     (
         Need::ViewedLists,
         &[Need::Unknown, Need::LiveArrays, Need::LinkedLists],

@@ -871,7 +871,7 @@ impl ModuleBuilder<'_> {
             Type::List(item) => (source, *item),
             Type::Tuple(positions) => {
                 let positions = positions.clone();
-                let item = self.tuple_positions_union(&positions);
+                let item = self.union_with_lists_kept(&positions);
                 let list = body.push_expr(Expr {
                     kind: ExprKind::TypeAssert { value: source },
                     ty: self.ctx.krate.types.intern(Type::List(item)),

@@ -99,3 +99,18 @@ class Q extends P { constructor(readonly m: number) { super(m); } }",
     );
     assert_eq!(found, ["Q"]);
 }
+
+/// A subclass with a method of its own is found where a value of no static type
+/// may be the ancestor's instance, and not where only typed code reads it.
+#[test]
+fn a_method_of_the_subclass_counts_where_an_erased_value_is_read() {
+    let classes = "class P { constructor(readonly n: number) {} }\nclass Q extends P { twice(): number { return this.n * 2; } }\nfunction reads(p: P): number { return p.n; }\nfunction probes(p: any): boolean { return !!p.twice; }";
+    let typed = format!("{classes}\nfunction f(): number {{ return reads(new Q(1)); }}");
+    let probed = format!("{typed}\nfunction g(p: P): boolean {{ return probes(p); }}");
+    assert_eq!(
+        upcasts_in(&typed),
+        Vec::<String>::new(),
+        "only typed readers"
+    );
+    assert_eq!(upcasts_in(&probed), ["Q"], "an erased reader");
+}

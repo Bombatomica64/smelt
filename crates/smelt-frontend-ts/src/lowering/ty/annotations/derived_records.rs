@@ -256,6 +256,22 @@ impl ModuleBuilder<'_> {
         self.shaped_by_checker_type(alias_ty, id, &[], &[], span)
     }
 
+    /// The record the checker makes of the alias reference at `span`, when every
+    /// property of it is of a known type; `None` when it is no record or leaves
+    /// a type parameter open.
+    pub(in crate::lowering) fn alias_reference_record(
+        &mut self,
+        span: oxc::span::Span,
+    ) -> Option<TypeId> {
+        let id = self
+            .ts_facts
+            .and_then(|facts| facts.type_node_id_at(&self.path, span.start, span.end))?;
+        let record = self.checker_type_spelled(id)?;
+        let is_record = matches!(self.ctx.krate.types.get(record), Some(Type::Class { name, .. })
+            if self.find_interface(*name).is_some());
+        (is_record && !self.type_holds_erased_part(record)).then_some(record)
+    }
+
     /// `result` reshaped to checker type `id`, when that is an object type
     /// whose properties are all properties of the record `result` names.
     ///

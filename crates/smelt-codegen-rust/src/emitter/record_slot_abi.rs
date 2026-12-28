@@ -569,6 +569,43 @@ impl FunctionEmitter<'_> {
         )))
     }
 
+    /// [`Self::slot_abi_bridge`] of the callbacks `value_text` holds, where a
+    /// parameter takes them behind an absence or in a list.
+    pub(super) fn held_slot_abi_bridge(
+        &self,
+        value_text: &RustExpr,
+        (from_ty, from_env): (TypeId, &TypeSubstitution<'_>),
+        (to_ty, to_env): (TypeId, &TypeSubstitution<'_>),
+    ) -> Result<RustExpr, EmitError> {
+        let types = &self.mir.types;
+        let held = RustExpr::path("smelt_held");
+        let (from, to, is_list) = match (types.get(from_ty), types.get(to_ty)) {
+            (Some(Type::Optional(from, _)), Some(Type::Optional(to, _))) => (*from, *to, false),
+            (Some(Type::List(from)), Some(Type::List(to))) => (*from, *to, true),
+            _ if self.slot_abi_bridge_needed((from_ty, from_env), (to_ty, to_env))? => {
+                return self.slot_abi_bridge(value_text, (from_ty, from_env), (to_ty, to_env));
+            }
+            _ => return Ok(value_text.clone()),
+        };
+        let bridged = self.held_slot_abi_bridge(&held, (from, from_env), (to, to_env))?;
+        if bridged.as_str() == held.as_str() {
+            return Ok(value_text.clone());
+        }
+        let bridged = bridged.delimited();
+        Ok(if is_list {
+            RustExpr::atom(format!(
+                "{{ let smelt_callbacks: SmeltList<_> = {value_text}; \
+                 SmeltList::with_id(smelt_callbacks.id(), smelt_callbacks.into_iter()\
+                 .map(|smelt_held| {bridged}).collect::<Vec<_>>()) }}",
+                value_text = value_text.delimited()
+            ))
+        } else {
+            value_text
+                .clone()
+                .postfix(format!(".map(|smelt_held| {bridged})"))
+        })
+    }
+
     /// Whether a function of this type is a `SmeltErasedFunction`.
     fn is_erased_rest_value(&self, function: &FunctionType) -> bool {
         !function.may_throw && self.is_erased_unknown_rest_function(function)

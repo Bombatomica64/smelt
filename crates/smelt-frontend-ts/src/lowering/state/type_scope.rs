@@ -45,6 +45,8 @@ pub(in crate::lowering) struct TypeScope {
     param_scopes: Vec<HashMap<String, TypeId>>,
     /// Constraints for active generic type parameters, innermost last.
     param_constraint_scopes: Vec<HashMap<Symbol, TypeId>>,
+    /// Type parameters that are what a promise given to their function gives.
+    promised_params: HashSet<Symbol>,
     /// Source names of the types the current module declares at top level.
     ///
     /// A module-scope `interface`/`type`/`class`/`enum` binds its name for the
@@ -169,6 +171,17 @@ impl TypeScope {
         constraints: HashMap<Symbol, TypeId>,
     ) {
         self.param_constraint_scopes.push(constraints);
+    }
+
+    /// Record that a promise given to its function gives the type parameter
+    /// `name`, which is therefore no promise itself.
+    pub(in crate::lowering) fn set_promised_param(&mut self, name: Symbol) {
+        self.promised_params.insert(name);
+    }
+
+    /// Whether [`Self::set_promised_param`] recorded `name`.
+    pub(in crate::lowering) fn is_promised_param(&self, name: Symbol) -> bool {
+        self.promised_params.contains(&name)
     }
 
     /// Fold the innermost generic scope into the one enclosing it: its names

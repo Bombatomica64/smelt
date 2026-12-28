@@ -267,6 +267,9 @@ impl ModuleBuilder<'_> {
                 }
             }
             TSType::TSConditionalType(conditional) => {
+                if let Some(taken) = self.decided_conditional_type(conditional) {
+                    return taken;
+                }
                 let true_ty = self.ts_type_to_hir(&conditional.true_type)?;
                 let false_ty = self.ts_type_to_hir(&conditional.false_type)?;
                 if true_ty == false_ty {

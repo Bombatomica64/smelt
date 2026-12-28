@@ -1242,6 +1242,13 @@ impl FunctionEmitter<'_> {
                 break;
             }
             let declared_ty = self.function_local_decl(function, *param)?.ty;
+            if matches!(self.mir.types.get(declared_ty), Some(Type::Optional(..)))
+                && self.type_mentions_any(declared_ty, &self.callee_emitted_type_params(function))
+            {
+                // The receiver and the call's type arguments say what is missing.
+                rendered_args.push(RustExpr::path("None"));
+                continue;
+            }
             let target_ty = self.omitted_argument_type(call, pinned.as_ref(), declared_ty)?;
             rendered_args.push(self.default_value(target_ty)?);
         }
@@ -1272,6 +1279,7 @@ impl FunctionEmitter<'_> {
                     self.entered_method(function, receiver)
                 },
                 &CallMonomorphization::given(pinned.as_ref(), function),
+                args.len(),
             )?
         ));
         let rendered = if prebound.is_empty() {
@@ -1396,6 +1404,13 @@ impl FunctionEmitter<'_> {
                     target_ty,
                     monomorphization.as_ref().map(|pinned| &pinned.bindings),
                 )?);
+            } else if monomorphization.is_some()
+                && matches!(self.mir.types.get(target_ty), Some(Type::Optional(..)))
+                && self
+                    .type_mentions_any(target_ty, &self.callee_free_function_type_params(function))
+            {
+                // What the call pins says what is missing.
+                rendered_args.push(RustExpr::path("None"));
             } else {
                 rendered_args.push(self.missing_argument_value(target_ty)?);
             }

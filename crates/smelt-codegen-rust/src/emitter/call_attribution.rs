@@ -102,8 +102,6 @@ pub enum CauseStage {
     LiftGate,
     /// A use in the body that needs more than an opaque value of the parameter.
     BodyUse,
-    /// A caller that forwards its own bounded parameter does not lift it.
-    Forwarding,
     /// A type Rust rendering has no typed spelling for.
     TypeRendering,
     /// This call's type arguments.

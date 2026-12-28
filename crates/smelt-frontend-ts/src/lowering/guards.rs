@@ -1293,6 +1293,17 @@ impl ModuleBuilder<'_> {
         if let Some(parsed) = self.json_parse_call_with_target(expression, target, span, body)? {
             return Ok(parsed);
         }
+        // `[error, undefined] as R extends Promise<any> ? Promise<..> : ..`: in
+        // the body of an instance the type is one of the two, and an array is
+        // no promise. What the function returns keeps both
+        // (`decls/overload_bodies.rs`).
+        if self.lowered == crate::lowering::decls::overload_bodies::LoweredBody::Instance
+            && let Expression::ArrayExpression(_) = peel(expression, Wrappers::Parens)
+            && matches!(self.ctx.krate.types.get(target), Some(Type::Future(_)))
+            && let Some(awaited) = self.awaited_tuple(target)
+        {
+            return self.expression_with_hint(expression, body, Some(awaited));
+        }
         // A call asserted to `target` instantiates its callee's unbound type
         // parameters from it (see `bind_from_asserted_return`).
         let operand = peel(expression, Wrappers::Parens);

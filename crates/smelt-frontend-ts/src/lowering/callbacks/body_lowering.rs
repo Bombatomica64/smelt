@@ -290,16 +290,7 @@ impl ModuleBuilder<'_> {
     /// => ..) }`) is in scope and stays.
     fn names_type_param_out_of_scope(&self, ty: smelt_hir::TypeId) -> bool {
         match self.ctx.krate.types.get(ty) {
-            Some(Type::TypeParam { name }) => {
-                let in_scope = self
-                    .ctx
-                    .krate
-                    .symbols
-                    .get(*name)
-                    .and_then(|text| self.types.param_type(text))
-                    .is_some_and(|scoped| scoped == ty);
-                !in_scope
-            }
+            Some(Type::TypeParam { .. }) => !self.types.any_scope_holds(ty),
             Some(other) => other
                 .children()
                 .any(|child| self.names_type_param_out_of_scope(child)),
@@ -1570,7 +1561,7 @@ impl ModuleBuilder<'_> {
                 };
                 !self.names_type_param_out_of_scope(awaited) && !self.type_contains_unknown(awaited)
             } else {
-                !self.type_mentions_type_param(*ty) && !self.type_contains_unknown(*ty)
+                !self.names_type_param_out_of_scope(*ty) && !self.type_contains_unknown(*ty)
             }
         })
     }

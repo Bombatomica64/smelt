@@ -2030,6 +2030,20 @@ impl ModuleBuilder<'_> {
         Some(move |name: &str| names.opaque || names.found.contains(name))
     }
 
+    /// Whether the checker leaves part of the type written at `start..end` open
+    /// until its type parameters are known.
+    pub(in crate::lowering) fn type_node_is_deferred(&self, start: u32, end: u32) -> bool {
+        let Some(facts) = self.ts_facts else {
+            return false;
+        };
+        let Some(id) = facts.type_node_id_at(&self.path, start, end) else {
+            return false;
+        };
+        let mut names = TypeParameterNames::default();
+        collect_type_parameter_names(facts, id, &mut names, 0);
+        names.opaque
+    }
+
     /// The type parameters the return types of `call`'s callee name, by their
     /// source names: `None` without facts or a signature to read.
     fn checker_callee_return_names(

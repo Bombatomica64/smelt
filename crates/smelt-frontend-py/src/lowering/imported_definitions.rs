@@ -489,8 +489,11 @@ impl ProgramClasses {
     #[must_use]
     pub fn uncalled_definitions(&self) -> Vec<SmeltError> {
         let modules = self.modules.borrow();
-        let unused = modules.iter().map(|written| &written.names).flat_map(|names| {
-            let is_called = |name: &str| names.function_instances.keys().any(|(function, _)| is_instance_of(function, name)) && !names.uncopied_calls.iter().any(|(_, callee)| callee == name);
+        let made = self.made_copies.borrow();
+        let copies = &*made;
+        let unused = modules.iter().map(|written| &written.names).enumerate().flat_map(|(slot, names)| {
+            let has_copy = move |name: &str| copies.values().any(|copy| copy.slot == slot && copy.name.is_ok() && is_instance_of(&copy.function, name));
+            let is_called = move |name: &str| has_copy(name) && !names.uncopied_calls.iter().any(|(_, callee)| callee == name);
             names.lowered_per_call.iter().filter(move |(name, _)| !is_called(name)).map(|(_, error)| error.clone())
         });
         unused.chain(self.waiting_errors.borrow().iter().cloned()).collect()

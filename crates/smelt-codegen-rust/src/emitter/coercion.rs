@@ -86,7 +86,7 @@ impl FunctionEmitter<'_> {
     /// backing buffer, which severs the JavaScript reference identity the source
     /// value carries. Asking about the RENDERING is the question these seams
     /// actually mean.
-    pub(super) fn same_rust_repr(&self, left: TypeId, right: TypeId) -> Result<bool, EmitError> {
+    pub(crate) fn same_rust_repr(&self, left: TypeId, right: TypeId) -> Result<bool, EmitError> {
         if left == right {
             return Ok(true);
         }
@@ -140,6 +140,9 @@ impl FunctionEmitter<'_> {
     ) -> Result<RustExpr, EmitError> {
         if let Some(upcast) = self.base_initializer_receiver_upcast_expr(operand, target, scope)? {
             return Ok(upcast);
+        }
+        if let Some(method) = self.typed_method_value(operand, target, scope)? {
+            return Ok(method);
         }
         let source_ty = self.operand_ty(operand)?;
         // A function at an object type: its `name` and `length` read off the
@@ -244,22 +247,14 @@ impl FunctionEmitter<'_> {
             && scope.spells(*name)
         {
             // A `T | undefined` in a slot of `T` (`return record[key]`): a
-            // present value is already at the slot's type. Only the absent one
-            // needs the instantiation's spelling of `undefined`, which the
-            // parameter's conversion trait answers: `NaN` for a number,
-            // `"undefined"` for a string, a thrown `TypeError` for an object.
-            if matches!(
-                self.mir.types.get(source_ty),
-                Some(Type::Optional(inner, smelt_hir::Absence::Undefined)) if *inner == target
-            ) {
-                let parameter = crate::names::type_param(self.symbol_name(*name)?);
-                let absent = self.carrier_format(
-                    self.carrier()?,
-                    format_args!(
-                        "<{parameter} as SmeltFromUnknown>::smelt_from_unknown(SmeltUnknown::Undefined)"
-                    ),
+            // present value is already at the slot's type.
+            if let Some(&Type::Optional(inner, absence)) = self.mir.types.get(source_ty)
+                && inner == target
+            {
+                let absent = self.absence_of_type_param(*name, absence)?;
+                return Ok(
+                    operand_expr.postfix(format!(".unwrap_or_else(|| {})", absent.delimited()))
                 );
-                return Ok(operand_expr.postfix(format!(".unwrap_or_else(|| {absent})")));
             }
             return self.rendered_at_type(&operand_expr, source_ty, target, scope);
         }
@@ -630,11 +625,17 @@ impl FunctionEmitter<'_> {
         }
         let text = self.operand_expr(value)?;
         // A union whose enum misreads an absent value it holds likewise erases
-        // by its source type before the extraction reads it.
-        if self.concrete_union_members(source_ty).is_some()
-            && let Some(erased) = self.hoisted_erasure(source_ty, &text.cloned_value())?
-        {
-            return self.extract_rendered(&erased, target, scope);
+        // by its source type before the extraction reads it, and so does one
+        // with no arm for a primitive target: an erased arm may hold it
+        // (`T | boolean` read as a string).
+        if self.concrete_union_members(source_ty).is_some() {
+            if let Some(erased) = self.hoisted_erasure(source_ty, &text.cloned_value())? {
+                return self.extract_rendered(&erased, target, scope);
+            }
+            if target_is_primitive {
+                let erased = self.erase(value)?;
+                return self.extract_rendered(&erased, target, scope);
+            }
         }
         self.extract_rendered(&text, target, scope)
     }

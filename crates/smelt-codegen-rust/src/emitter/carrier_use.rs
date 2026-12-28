@@ -1058,9 +1058,9 @@ impl FunctionEmitter<'_> {
             .map(|param| param.ty)
             .chain([function.return_ty])
             .any(|ty| self.is_open(ty));
+        let pinned = self.call_monomorphization(call)?;
         if !function.type_params.is_empty()
-            && names_one
-            && self.call_monomorphization(call)?.is_none()
+            && (names_one && pinned.is_none() || self.names_the_carrier(call, pinned.as_ref())?)
         {
             return Ok(self.needed(format_args!("the call of `{name}` gives no type")));
         }
@@ -1120,6 +1120,10 @@ impl FunctionEmitter<'_> {
             StaticArgumentKind::AtType(target)
             | StaticArgumentKind::Coerced { target_ty: target }
             | StaticArgumentKind::ErasedFunctionDefault { target_ty: target }
+            | StaticArgumentKind::HeldCallbacks {
+                instantiated_ty: target,
+                ..
+            }
             | StaticArgumentKind::MutableReference {
                 substituted_target_ty: target,
                 ..

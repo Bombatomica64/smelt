@@ -326,7 +326,7 @@ impl ModuleBuilder<'_> {
         for item in &tuple.element_types {
             items.push(self.tuple_element_type_to_hir(item)?);
         }
-        let element = self.tuple_positions_union(&items);
+        let element = self.union_with_lists_kept(&items);
         let list = self.ctx.krate.types.intern(Type::List(element));
         self.ctx.krate.types.note_tuple_list(list, items);
         Ok(list)

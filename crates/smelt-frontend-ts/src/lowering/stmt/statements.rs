@@ -418,7 +418,10 @@ impl ModuleBuilder<'_> {
             }
             Statement::ForOfStatement(for_stmt) => {
                 let lowered = self.with_lexical_scope(|this| {
-                    let mut iter = this.expression(&for_stmt.right, body)?;
+                    let iterated = this.expression(&for_stmt.right, body)?;
+                    // A narrowed local is walked as the arm it holds, not
+                    // through the optional union it is declared as.
+                    let mut iter = this.narrowed_receiver(iterated, body);
                     if for_stmt.r#await
                         && let Some(Type::Future(inner)) =
                             this.ctx.krate.types.get(Self::expr_ty(body, iter)).cloned()

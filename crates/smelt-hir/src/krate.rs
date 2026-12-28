@@ -53,17 +53,6 @@ pub const LISTED_PROTOTYPE_MEMBERS_SYMBOL: &str = "smelt_listed_prototype_member
 /// name is shared here so both agree on the single store field identifier.
 pub const CLASS_INDEX_STORE_FIELD: &str = "__smelt_index_store";
 
-/// A generic function lowered again at one binding of its type parameters.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BindingInstance {
-    /// The generic function.
-    pub generic: ItemId,
-    /// What each of its type parameters is bound to, ordered by symbol.
-    pub binding: Vec<(Symbol, crate::TypeId)>,
-    /// The function lowered at that binding.
-    pub instance: ItemId,
-}
-
 /// A crate containing all HIR data structures.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Crate {
@@ -148,11 +137,13 @@ pub struct Crate {
     /// How each test module's tests run; see [`TestPlan`].
     #[serde(default)]
     pub test_plans: Vec<TestPlan>,
-    /// Generic functions lowered again at a binding of their type parameters
-    /// (`static_calls`): a call the partial evaluator makes to the generic
-    /// function at that binding reaches the instance.
+    /// The instances of generic declarations; see [`crate::instances`].
+    #[serde(default, skip_serializing_if = "crate::instances::Instances::is_empty")]
+    pub instances: crate::instances::Instances,
+    /// The records the compiler made while it lowered a body that may not have
+    /// been kept. The program has one only where something else mentions it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub binding_instances: Vec<BindingInstance>,
+    pub tried_records: Vec<ItemId>,
 }
 
 /// The parameters of a method of a Python class, as a call binds them.
@@ -251,6 +242,42 @@ impl Crate {
         let id = ItemId(id_index(self.items.len()));
         self.items.push(item);
         id
+    }
+
+    /// Ask the registry for the instance `key`, on behalf of the body lowered
+    /// for `asked_by` ([`Instances::request`]).
+    ///
+    /// [`Instances::request`]: crate::instances::Instances::request
+    pub fn request_instance(
+        &mut self,
+        key: crate::instances::InstanceKey,
+        asked_by: Option<crate::instances::InstanceId>,
+    ) -> crate::instances::InstanceId {
+        let (items, shapes, symbols) = (&self.items, &self.mentioned_shapes, &self.symbols);
+        let shape = |name: Symbol| {
+            if symbols.origin(name) != crate::SymbolOrigin::Synthesized {
+                return None;
+            }
+            items
+                .iter()
+                .filter_map(|item| {
+                    if let Item::Interface(interface) = item {
+                        Some(interface)
+                    } else {
+                        None
+                    }
+                })
+                .chain(shapes)
+                .find(|interface| interface.name == name)
+                .map(|interface| {
+                    interface
+                        .fields
+                        .iter()
+                        .map(|field| (field.name, field.ty))
+                        .collect()
+                })
+        };
+        self.instances.request((&self.types, &shape), key, asked_by)
     }
 
     /// Adds an interface item, or replaces the one already lowered from the

@@ -172,6 +172,7 @@ mod function_name;
 mod held_borrow;
 mod helper_reservation;
 mod local_binding;
+mod method_value;
 mod slot_function_names;
 mod url;
 pub(crate) use function_item::static_method_rust_name;

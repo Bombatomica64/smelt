@@ -205,6 +205,17 @@ impl CalleeTypeParamBindings {
             .all(|(_, binding)| matches!(binding, TypeParamBinding::Concrete(_)))
     }
 
+    /// The type of each parameter that has one.
+    pub(crate) fn concrete(&self) -> impl Iterator<Item = TypeId> + '_ {
+        self.bindings.values().filter_map(|binding| {
+            if let TypeParamBinding::Concrete(ty) = binding {
+                Some(*ty)
+            } else {
+                None
+            }
+        })
+    }
+
     /// Record evidence for one declared parameter.
     fn observe(&mut self, name: Symbol, observation: TypeParamBinding) {
         if let Some(binding) = self.bindings.get_mut(&name) {
@@ -922,6 +933,18 @@ pub(crate) fn callback_matches_where_bound(
     else {
         return false;
     };
+    callback_takes_slot(mir, slot, callback, bindings)
+        && adapted_return_matches_where_bound(mir, slot.return_ty, callback.return_ty, bindings)
+}
+
+/// Whether `callback` is called as its `slot` is, by a call site's adapter, with
+/// each parameter it declares at the slot's type under `bindings`.
+pub(crate) fn callback_takes_slot(
+    mir: &Mir,
+    slot: &FunctionType,
+    callback: &FunctionType,
+    bindings: &CalleeTypeParamBindings,
+) -> bool {
     (callback_has_slot_convention(mir, slot, callback)
         || callback_prefix_convention(mir, slot, callback))
         && slot
@@ -931,7 +954,6 @@ pub(crate) fn callback_matches_where_bound(
             .all(|(slot_param, param)| {
                 substituted_type_id(mir, *slot_param, bindings) == Some(*param)
             })
-        && adapted_return_matches_where_bound(mir, slot.return_ty, callback.return_ty, bindings)
 }
 
 /// [`callback_matches_where_bound`] for one returned value: free where the

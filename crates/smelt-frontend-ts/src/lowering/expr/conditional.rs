@@ -597,6 +597,8 @@ impl ModuleBuilder<'_> {
             joined
         } else if self.compatible_function_branch_types(then_ty, else_ty) {
             then_ty
+        } else if let Some(function_ty) = self.callable_taking_more(then_ty, else_ty) {
+            function_ty
         } else if let Some(function_ty) = self.single_function_branch_type(then_ty, else_ty) {
             function_ty
         } else if matches!(self.ctx.krate.types.get(then_ty), Some(Type::Union(items)) if items.contains(&else_ty))

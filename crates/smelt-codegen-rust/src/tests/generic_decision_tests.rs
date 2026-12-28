@@ -265,10 +265,8 @@ fn a_seam_erases_only_where_somebody_can_tell() {
             "f<T>(items: Set<T>): Shelf<unknown> { return new Shelf<unknown>(items); }",
             Some(UseReason::CopiedIntoArgument),
         ),
-        (
-            "f<T>(item?: T): T { return item as T; }",
-            Some(UseReason::AssertedPresent),
-        ),
+        ("f<T>(item?: T): T { return item as T; }", None),
+        ("f<T>(item: T | null): T { return item as T; }", None),
         (
             "f<T>(other: T, item?: T): T { return item === undefined ? other : item; }",
             None,
@@ -473,7 +471,7 @@ fn case_function(name: &str, steps: &serde_json::Value, is_set: bool) -> String 
         (
             "Array",
             "size += items.length;",
-            "items.push(items[0]);",
+            "items.push(...items);",
             "size += items.join().length;",
         )
     };
@@ -490,6 +488,30 @@ fn case_function(name: &str, steps: &serde_json::Value, is_set: bool) -> String 
         })
         .collect();
     format!("export function {name}<T>(items: {container}<T>): void {{\n{body}}}\n")
+}
+
+/// A list that may hold an element read past its end costs a function its parameter
+/// where it hands the list to one that asks what an item holds, not where that one only
+/// measures it.
+///
+/// Planted defect: a call that never counts makes `asked` generic.
+#[test]
+fn a_list_with_a_missing_element_is_not_handed_to_one_that_inspects() {
+    let decided = Decided::of(
+        r"
+let size = 0;
+function inspects<T>(items: T[]): void { size += items.join().length; }
+function measures<T>(items: T[]): void { size += items.length; }
+export function asked<T>(items: T[]): void { inspects(items); items.push(items[0]); }
+export function measured<T>(items: T[]): void { measures(items); items.push(items[0]); }
+export function filled<T>(items: T[]): void { inspects(items); items.push(...items); }
+",
+    );
+    let generics = decided.generics();
+    assert!(!generics.contains(&"asked<T>".to_owned()), "{generics:?}");
+    for name in ["measured<T>", "filled<T>"] {
+        assert!(generics.contains(&name.to_owned()), "{name}: {generics:?}");
+    }
 }
 
 /// The cases that the model of the decision answers too

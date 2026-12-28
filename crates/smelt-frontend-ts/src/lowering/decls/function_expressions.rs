@@ -343,10 +343,13 @@ impl ModuleBuilder<'_> {
             let index = usize::try_from(slot.0).unwrap_or(usize::MAX);
             if let Some(existing) = self.ctx.krate.items.get_mut(index) {
                 *existing = lifted;
+                self.lifted_functions.insert(slot);
                 return Ok(slot);
             }
         }
-        Ok(self.ctx.krate.push_item(lifted))
+        let item = self.ctx.krate.push_item(lifted);
+        self.lifted_functions.insert(item);
+        Ok(item)
     }
 
     /// Collect the free (unbound-by-this-function) names referenced in a function

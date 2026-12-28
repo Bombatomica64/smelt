@@ -1,12 +1,17 @@
 import { test, expect } from "vitest";
 
 // The returned closure emits T as SmeltUnknown, even though its MIR retains T.
+// Reading what an item holds (`join`) keeps `T` erased.
 function dispatch<T>(callback: (...values: unknown[]) => unknown): (data: T[]) => unknown {
+  return (data) => (data.join() === "nothing" ? null : callback(data));
+}
+
+// Only passed on, `T` is what each call names.
+function relay<T>(callback: (...values: unknown[]) => unknown): (data: T[]) => unknown {
   return (data) => callback(data);
 }
 
 // Exercise the value-return erasure path as well as callback argument packing.
-// Reading what an item holds (`join`) keeps `T` erased.
 function eraseArray<T>(data: T[]): unknown {
   if (data.join() === "nothing") return null;
   return data;
@@ -30,6 +35,18 @@ test("erased generic callback arrays share identity and mutations", () => {
   };
   const result = dispatch(callback)(original);
   expect(result).toBe(original);
+  expect(original).toEqual([1, 2, 3]);
+});
+
+test("a list of a named type parameter shares identity and mutations", () => {
+  const original = [1];
+  const callback = (...values: unknown[]): unknown => {
+    (values[0] as unknown[]).push(2);
+    return values[0];
+  };
+  const result = relay<number>(callback)(original) as unknown[];
+  expect(result).toBe(original);
+  result.push(3);
   expect(original).toEqual([1, 2, 3]);
 });
 

@@ -148,7 +148,11 @@ impl FunctionEmitter<'_> {
                     match (bound, self.mir.types.get(target_ty)) {
                         (Some(ty), _) => self.value_at_type(arg, ty)?,
                         (None, Some(Type::TypeParam { name }))
-                            if !self.argument_binds_alone(function, index, *name)? =>
+                            if !self.argument_binds_itself(
+                                function,
+                                (index, *name),
+                                self.operand_ty(arg)?,
+                            )? =>
                         {
                             self.erase(arg)?
                         }
