@@ -54,6 +54,13 @@ pub fn is_test_case_name(name: &str) -> bool {
     matches!(name, "it" | "test")
 }
 
+/// Return whether the runner calls the callback of the framework function
+/// `name` once: a suite, a test case, and the hooks around a whole suite.
+#[must_use]
+pub fn runs_callback_once(name: &str) -> bool {
+    is_test_case_name(name) || matches!(name, "describe" | "beforeAll" | "afterAll")
+}
+
 /// Return whether `name` is a supported type-test-only assertion API.
 #[must_use]
 pub fn is_type_test_builtin_name(name: &str) -> bool {

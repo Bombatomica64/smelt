@@ -418,6 +418,9 @@ declare_needs! {
     PyDictOrder,
     /// A class read as a value.
     ClassValue,
+    /// A class declared in a function that is a new class at each evaluation
+    /// (`emitter::statics_frame`): its instances carry their class value.
+    EvaluationClasses,
     /// Arrow-valued fields lowered as methods (`MirClass::own_methods`): the
     /// per-instance identity of a method value read and the splice of the
     /// methods into the erased view's own keys. Both live on the erased side,
@@ -923,6 +926,10 @@ const REQUIRES: &[(Need, &[Need])] = &[
     (Need::Construct, &[Need::Unknown, Need::ThisChannel]),
     (Need::InstanceOfValue, &[Need::Unknown]),
     (Need::ClassValue, &[Need::Unknown]),
+    (
+        Need::EvaluationClasses,
+        &[Need::ClassValue, Need::InstanceOfValue],
+    ),
     (Need::ClassSides, &[Need::ClassValue]),
     (Need::SideProperties, &[Need::ClassValue]),
     (Need::VitestMock, &[Need::Unknown]),
@@ -1963,8 +1970,7 @@ impl RuntimeDemand {
         // (`emitter::statics_frame`), whose static hooks, enumerable view and
         // `instanceof` need the class-value runtime.
         if mir.classes.iter().any(|class| class.statics_of.is_some()) {
-            self.add(Need::ClassValue);
-            self.add(Need::InstanceOfValue);
+            self.add(Need::EvaluationClasses);
         }
         if mir
             .classes

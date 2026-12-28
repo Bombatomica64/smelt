@@ -11,13 +11,11 @@ mod host_constructors;
 pub(in crate::lowering) use host_constructors::HostConstructor;
 
 use super::ModuleBuilder;
+use super::declared_arguments::SlotConstructor;
 use crate::SmeltError;
 use oxc::ast::ast::{Argument, Expression};
 use oxc::span::GetSpan as _;
-use smelt_hir::{
-    Body, ClosureExpr, ErasureReason, Expr, ExprKind, FunctionType, Item, LocalDecl, Param, Stmt,
-    Type,
-};
+use smelt_hir::{Body, ErasureReason, Expr, ExprKind, FunctionType, Item, Type};
 use std::collections::HashMap;
 
 impl ModuleBuilder<'_> {
@@ -209,7 +207,9 @@ impl ModuleBuilder<'_> {
                 // a namespace names a class.
                 let member_of_value = matches!(
                     &member.object,
-                    Expression::Identifier(object) if self.scope.is_bound(object.name.as_str())
+                    Expression::Identifier(object)
+                        if self.scope.is_bound(object.name.as_str())
+                            || self.mutable_global_ref(object.name.as_str()).is_some()
                 );
                 if member_of_value && !new_expr.arguments.iter().any(Argument::is_spread) {
                     let callee = self.expression(&new_expr.callee, body)?;
@@ -267,76 +267,7 @@ impl ModuleBuilder<'_> {
             // argument vector needs its own node. Until it has one, `new
             // f(...args)` keeps the pre-construction behavior.
             let callee_value = self.expression(&new_expr.callee, body)?;
-            let callee_ty = Self::expr_ty(body, callee_value);
-            let callable_ty = self.function_member_type(callee_ty);
-            if self.erased_or_union_surface(callee_ty) || callable_ty.is_some() {
-                let (params, result_ty) = callable_ty
-                    .and_then(|ty| match self.ctx.krate.types.get(ty).cloned() {
-                        Some(Type::Function(function)) => {
-                            Some((function.params, function.return_ty))
-                        }
-                        _ => None,
-                    })
-                    .unwrap_or_else(|| {
-                        (
-                            Vec::new(),
-                            self.erase_with(ErasureReason::ByName, "new on dynamic callee"),
-                        )
-                    });
-                if new_expr.arguments.iter().any(Argument::is_spread) {
-                    let spread_item_ty =
-                        self.erase_with(ErasureReason::DynamicOperator, "spread arguments");
-                    let args = self.packed_spread_arguments(
-                        spread_item_ty,
-                        &new_expr.arguments,
-                        span,
-                        body,
-                    )?;
-                    return Ok(body.push_expr(Expr {
-                        kind: ExprKind::ClosureCallSpread {
-                            callee: callee_value,
-                            args,
-                        },
-                        ty: result_ty,
-                        span,
-                    }));
-                }
-                let args = new_expr
-                    .arguments
-                    .iter()
-                    .enumerate()
-                    .map(|(index, arg)| {
-                        self.argument_with_hint(arg, body, params.get(index).copied())
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                let kind = if self.construct_through_value_is_dynamic(result_ty) {
-                    ExprKind::Construct {
-                        callee: callee_value,
-                        args,
-                    }
-                } else {
-                    let args =
-                        match callable_ty.and_then(|ty| self.ctx.krate.types.get(ty).cloned()) {
-                            Some(Type::Function(function)) => {
-                                self.pack_value_call_arguments(&function, args, &[], span, body)
-                            }
-                            _ => args,
-                        };
-                    ExprKind::ClosureCall {
-                        callee: callee_value,
-                        args,
-                    }
-                };
-                return Ok(body.push_expr(Expr {
-                    kind,
-                    ty: result_ty,
-                    span,
-                }));
-            }
-            return Err(SmeltError::unsupported(
-                self.span(new_expr.span.start, new_expr.span.end),
-                "new expressions require a direct class name",
-            ));
+            return self.construct_through_value(callee_value, new_expr, span, body);
         };
         // `new ctor(args)` where `ctor` is a *value* of a constructor type
         // (`ctor: new (message: string) => Error`). A constructor type lowers to
@@ -373,6 +304,78 @@ impl ModuleBuilder<'_> {
             return Ok(expr);
         }
         self.new_class_expression_named(callee.name.as_str(), new_expr, body, type_hint)
+    }
+
+    /// `new <callee>(..)` where `callee_value` is a value holding a constructor
+    /// at run time.
+    pub(super) fn construct_through_value(
+        &mut self,
+        callee_value: smelt_hir::ExprId,
+        new_expr: &oxc::ast::ast::NewExpression<'_>,
+        span: smelt_hir::Span,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let callee_ty = Self::expr_ty(body, callee_value);
+        let callable_ty = self.function_member_type(callee_ty);
+        if self.erased_or_union_surface(callee_ty) || callable_ty.is_some() {
+            let (params, result_ty) = callable_ty
+                .and_then(|ty| match self.ctx.krate.types.get(ty).cloned() {
+                    Some(Type::Function(function)) => Some((function.params, function.return_ty)),
+                    _ => None,
+                })
+                .unwrap_or_else(|| {
+                    (
+                        Vec::new(),
+                        self.erase_with(ErasureReason::ByName, "new on dynamic callee"),
+                    )
+                });
+            if new_expr.arguments.iter().any(Argument::is_spread) {
+                let spread_item_ty =
+                    self.erase_with(ErasureReason::DynamicOperator, "spread arguments");
+                let args =
+                    self.packed_spread_arguments(spread_item_ty, &new_expr.arguments, span, body)?;
+                return Ok(body.push_expr(Expr {
+                    kind: ExprKind::ClosureCallSpread {
+                        callee: callee_value,
+                        args,
+                    },
+                    ty: result_ty,
+                    span,
+                }));
+            }
+            let args = new_expr
+                .arguments
+                .iter()
+                .enumerate()
+                .map(|(index, arg)| self.argument_with_hint(arg, body, params.get(index).copied()))
+                .collect::<Result<Vec<_>, _>>()?;
+            let kind = if self.construct_through_value_is_dynamic(result_ty) {
+                ExprKind::Construct {
+                    callee: callee_value,
+                    args,
+                }
+            } else {
+                let args = match callable_ty.and_then(|ty| self.ctx.krate.types.get(ty).cloned()) {
+                    Some(Type::Function(function)) => {
+                        self.pack_value_call_arguments(&function, args, &[], span, body)
+                    }
+                    _ => args,
+                };
+                ExprKind::ClosureCall {
+                    callee: callee_value,
+                    args,
+                }
+            };
+            return Ok(body.push_expr(Expr {
+                kind,
+                ty: result_ty,
+                span,
+            }));
+        }
+        Err(SmeltError::unsupported(
+            self.span(new_expr.span.start, new_expr.span.end),
+            "new expressions require a direct class name",
+        ))
     }
 
     /// `new C(..)` where the callee spells the module binding `name`: a class of
@@ -1258,93 +1261,50 @@ impl ModuleBuilder<'_> {
         // was never lowered and the constructor fell back to an unmodelled
         // external object.
         let class_symbol = self.resolved_class_symbol(name);
-        // Build closure parameters mirroring the expected constructor signature so
-        // the adapter is assignable to the parameter's constructor type.
-        let mut closure_body = Body::new(None, span);
-        let mut closure_params = Vec::new();
-        let mut arg_exprs = Vec::new();
-        for (index, &param_ty) in expected.params.iter().enumerate() {
-            let param_name = self.intern_source_name(&format!("arg{index}"));
-            let local = closure_body.push_local(LocalDecl {
-                name: Some(param_name),
-                ty: param_ty,
-                mutable: false,
-                span,
-            });
-            closure_body.params.push(local);
-            closure_params.push(Param {
-                name: param_name,
-                local,
-                ty: param_ty,
-                span,
-            });
-            arg_exprs.push(closure_body.push_expr(Expr {
-                kind: ExprKind::Local(local),
-                ty: param_ty,
-                span,
-            }));
-        }
-
-        let constructed = if is_error_builtin {
-            // Reuse the erased-Error record model. `new Error(message)` keeps
-            // only the message argument, so pass the first closure parameter
-            // through the shared error-object builder.
-            self.error_object_from_message(
-                arg_exprs.first().copied(),
-                name,
-                span,
-                &mut closure_body,
-            )
-        } else {
-            let class_ty = self.ctx.krate.types.intern(Type::Class {
-                name: class_symbol,
-                args: Vec::new(),
-            });
-            closure_body.push_expr(Expr {
-                kind: ExprKind::New {
-                    class: class_symbol,
-                    args: arg_exprs,
-                    type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
-                },
-                ty: class_ty,
-                span,
-            })
+        let shown = self.js_name(name);
+        let constructor = SlotConstructor {
+            capture: None,
+            name: Some(self.intern_source_name(&shown)),
+            length: self.class_value_length(name),
         };
-        // The closure returns the constructed value; type the closure by what it
-        // actually returns. Builtin `Error` constructs an erased record
-        // (`unknown`), while user classes return their concrete class type.
-        let return_ty = Self::expr_ty(&closure_body, constructed);
-        closure_body.push_stmt(Stmt::Return(Some(constructed)));
-        let body_id = self.ctx.krate.push_body(closure_body);
-        let closure_ty = self.ctx.krate.types.intern(Type::Function(FunctionType {
-            params: expected.params.clone(),
-            rest: expected.rest,
-            required_params: expected.required_params,
-            mutable_params: Vec::new(),
-            return_ty,
-            is_async: false,
-            may_throw: false,
-        }));
-        Ok(Some(
-            outer_body.push_expr(Expr {
-                kind: ExprKind::Closure(ClosureExpr {
-                    params: closure_params,
-                    rest: expected.rest,
-                    required_params: expected.required_params,
-                    return_ty,
-                    captures: Vec::new(),
-                    body: body_id,
-                    name: None,
-                    length: self
-                        .class_value_length(name)
-                        .map(smelt_hir::FunctionLength::Declared),
-                    function_item: None,
-                    this_binding: smelt_hir::ClosureThis::Constructor,
+        // The closure is typed by what it constructs: a builtin `Error` is an
+        // erased record (`unknown`), a user class its concrete class type.
+        self.constructor_at_slot(
+            &expected,
+            constructor,
+            span,
+            outer_body,
+            |this, _, taken, body| {
+                if is_error_builtin {
+                    // Reuse the erased-Error record model. `new Error(message)` keeps
+                    // only the message argument, so pass the first closure parameter
+                    // through the shared error-object builder.
+                    let message = this.argument_at_slot(&expected, taken, 0, span, body);
+                    return Ok(this.error_object_from_message(message, name, span, body));
+                }
+                let args = this.constructor_arguments_at_slot(
+                    class_symbol,
+                    0,
+                    &expected,
+                    taken,
                     span,
-                }),
-                ty: closure_ty,
-                span,
-            }),
-        ))
+                    body,
+                )?;
+                let ty = this.ctx.krate.types.intern(Type::Class {
+                    name: class_symbol,
+                    args: Vec::new(),
+                });
+                Ok(body.push_expr(Expr {
+                    kind: ExprKind::New {
+                        class: class_symbol,
+                        args,
+                        type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
+                    },
+                    ty,
+                    span,
+                }))
+            },
+        )
+        .map(Some)
     }
 }

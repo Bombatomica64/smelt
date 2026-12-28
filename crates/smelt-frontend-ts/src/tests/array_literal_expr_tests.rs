@@ -71,7 +71,12 @@ export function classes(): unknown[] {
     )?;
     let _module = module(&ctx, module_id)?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
-    ensure_signature(&ctx, "new", "new() -> Named")?;
+    // Each call evaluates another class, so its instances hold which.
+    ensure_signature(
+        &ctx,
+        "new",
+        "new(__smelt_statics: Named__smelt_statics) -> Named",
+    )?;
     ensure_exprs!(&ctx, ListLit);
     ensure!(crate_has_item(&ctx, "Named"), "no item named `Named`");
     Ok(())
@@ -98,11 +103,12 @@ export function classes(): unknown[] {
 fn lowers_class_expression_in_value_position() -> Result<(), String> {
     let mut ctx = HirCtx::new();
     // A class expression bound to a `const` exercises the general expression
-    // path (not the array-element path) reaching `class_expression_value`.
+    // path (not the array-element path) reaching `class_expression_value`. At
+    // module level it is evaluated once, so it is a class value.
     let module_id = lower_ok(
         ts!(r"
+const ctor = class { field: number = 1; };
 export function make(): unknown {
-  const ctor = class { field: number = 1; };
   return ctor;
 }
 "),

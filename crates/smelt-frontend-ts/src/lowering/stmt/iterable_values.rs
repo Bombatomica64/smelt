@@ -47,6 +47,7 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
     ) -> Result<ExprId, SmeltError> {
         let present_hint = hint.map(|slot| self.optional_receiver_inner_type(slot));
+        let value = self.statics_frame_at_constructor_slot(value, present_hint, body)?;
         if let Some(thunk) = present_hint
             && self.iterable_thunk_iterator(thunk).is_some()
         {

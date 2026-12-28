@@ -1262,13 +1262,13 @@ impl FunctionEmitter<'_> {
         }
         let entries = statements.join(" ");
 
-        let host_markers = self.identity_markers(target, *name)?;
+        let host_markers = self.identity_markers(*name)?;
         self.unknown_object_with_markers(value_text, target, *name, &entries, &host_markers)
     }
 
     /// The statements that push what identifies an erased instance of `name`
     /// beside its class: its host bases' markers and its statics frames.
-    fn identity_markers(&self, target: TypeId, name: Symbol) -> Result<String, EmitError> {
+    fn identity_markers(&self, name: Symbol) -> Result<String, EmitError> {
         // Inject a hidden provenance marker so an erased class instance is
         // distinguishable from a plain object of the same shape. The marker is
         // VISIBLE to structural equality (so a class instance is not `==` to an
@@ -1292,10 +1292,8 @@ impl FunctionEmitter<'_> {
             );
         }
         // A per-evaluation class's statics frame erases to its class value,
-        // and an instance of one carries the identity of its frame
         // (`emitter::statics_frame`).
-        host_markers
-            .push_str(&self.statics_frame_markers(name, self.is_reference_class_type(target))?);
+        host_markers.push_str(&self.statics_frame_markers(name)?);
         Ok(host_markers)
     }
 
@@ -1371,7 +1369,7 @@ impl FunctionEmitter<'_> {
         Ok(self.carrier_format(self.carrier()?, format_args!(
             "SmeltUnknown::Object(SmeltObject::lazy_with_id({id}, {{ let smelt_struct_value = self.clone(); move || {{ let mut smelt_object_entries = Vec::<(String, SmeltUnknown)>::new(); {identity}{class}{proto}smelt_object_entries }} }}).smelt_with_live(self))",
             id = crate::function_identity::reference_object_id(self.context, name, "self"),
-            identity = self.identity_markers(target, name)?,
+            identity = self.identity_markers(name)?,
             class = self.class_marker(target, name)?,
             proto = self.prototype_entries(name),
         )))

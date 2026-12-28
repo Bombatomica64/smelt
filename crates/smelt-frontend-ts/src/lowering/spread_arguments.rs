@@ -180,7 +180,6 @@ impl ModuleBuilder<'_> {
         }
         let first = arguments.len();
         let (operand_local, held) = self.held_spread_list(operand, span, body);
-        let index_ty = self.ctx.krate.types.intern(Type::Int);
         for offset in 0..covered {
             if argument_list_at == Some(offset) {
                 let list = body.push_expr(Expr {
@@ -201,27 +200,46 @@ impl ModuleBuilder<'_> {
                 arguments.push(CallArg::Lowered(rest));
                 continue;
             }
-            let receiver = body.push_expr(Expr {
-                kind: ExprKind::Local(operand_local),
-                ty: operand_ty,
+            arguments.push(CallArg::Lowered(self.list_element(
+                (operand_local, operand_ty, element_ty),
+                offset,
                 span,
-            });
-            let index = body.push_expr(Expr {
-                kind: ExprKind::Literal(Literal::Int(i64::try_from(offset).unwrap_or(i64::MAX))),
-                ty: index_ty,
-                span,
-            });
-            arguments.push(CallArg::Lowered(body.push_expr(Expr {
-                kind: ExprKind::Index { receiver, index },
-                ty: element_ty,
-                span,
-            })));
+                body,
+            )));
         }
         if let Some(CallArg::Lowered(read)) = arguments.get_mut(first) {
             *read = Self::block_value(held, *read, span, body);
         }
         arguments.extend(after);
         Ok(arguments)
+    }
+
+    /// The element at `offset` of the list a local holds, given with the types
+    /// of the list and of its items: the argument a list of arguments has for
+    /// one parameter, absent past the end.
+    pub(in crate::lowering) fn list_element(
+        &mut self,
+        (list, list_ty, item_ty): (smelt_hir::LocalId, smelt_hir::TypeId, smelt_hir::TypeId),
+        offset: usize,
+        span: Span,
+        body: &mut Body,
+    ) -> smelt_hir::ExprId {
+        let receiver = body.push_expr(Expr {
+            kind: ExprKind::Local(list),
+            ty: list_ty,
+            span,
+        });
+        let index_ty = self.ctx.krate.types.intern(Type::Int);
+        let index = body.push_expr(Expr {
+            kind: ExprKind::Literal(Literal::Int(i64::try_from(offset).unwrap_or(i64::MAX))),
+            ty: index_ty,
+            span,
+        });
+        body.push_expr(Expr {
+            kind: ExprKind::Index { receiver, index },
+            ty: item_ty,
+            span,
+        })
     }
 
     /// The local that holds the spread list `list`, and the block that binds
