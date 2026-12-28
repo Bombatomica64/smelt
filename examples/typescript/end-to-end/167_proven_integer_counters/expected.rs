@@ -915,7 +915,7 @@ fn main() {
     _smelt_tmp_28 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items });
     _smelt_tmp_29 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![3.0]; smelt_list_items });
     _smelt_tmp_30 = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![]; smelt_list_items });
-    _smelt_tmp_31 = SmeltList::from({ let smelt_list_items: Vec<SmeltList<f64>> = vec![_smelt_tmp_28.clone(), _smelt_tmp_29.clone(), _smelt_tmp_30.clone()]; smelt_list_items });
+    _smelt_tmp_31 = SmeltList::from({ let smelt_list_items: Vec<SmeltList<f64>> = vec![_smelt_tmp_28, _smelt_tmp_29, _smelt_tmp_30]; smelt_list_items });
     let _smelt_tmp_32: f64 = grid(_smelt_tmp_31);
     _smelt_tmp_33 = SmeltList::from({ let smelt_list_items: Vec<SmeltList<f64>> = vec![]; smelt_list_items });
     let _smelt_tmp_34: f64 = grid(_smelt_tmp_33);

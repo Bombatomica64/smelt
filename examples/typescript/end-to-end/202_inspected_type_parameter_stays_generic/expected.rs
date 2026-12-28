@@ -3808,9 +3808,9 @@ fn smelt_property_write_error(target: &SmeltUnknown, key: &JsString) -> Option<S
             ("string", text.to_string())
         }
         SmeltUnknown::Symbol(symbol) => ("symbol", smelt_symbol_to_string(symbol)),
-        SmeltUnknown::Bool(_) => ("boolean", smelt_property_key(target.clone())),
-        SmeltUnknown::Number(_) => ("number", smelt_property_key(target.clone())),
-        SmeltUnknown::BigInt(_) => ("bigint", smelt_property_key(target.clone())),
+        SmeltUnknown::Bool(_) => ("boolean", smelt_property_key(target)),
+        SmeltUnknown::Number(_) => ("number", smelt_property_key(target)),
+        SmeltUnknown::BigInt(_) => ("bigint", smelt_property_key(target)),
         _ => return None,
     };
     Some(format!("Cannot create property '{name}' on {kind} '{primitive}'"))
@@ -3855,7 +3855,7 @@ fn smelt_symbol_to_string(spelling: &str) -> String { format!("Symbol({})", smel
 /// The symbol value a program-written symbol key denotes.
 fn smelt_own_symbol_key_value(key: &str) -> Option<SmeltUnknown> { if let Some(description) = key.strip_prefix("__smelt_symbol:") { return Some(SmeltUnknown::Symbol(description.into())); } smelt_folded_symbol_key_spelling(key).map(|spelling| SmeltUnknown::Symbol(spelling.into())) }
 
-fn smelt_property_key(value: SmeltUnknown) -> String { match value { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(&value), SmeltUnknown::Number(value) => smelt_number_to_string(value), SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(values) => values.into_vec().into_iter().map(|value| if matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) { String::new() } else { smelt_property_key(value) }).collect::<Vec<_>>().join(","), SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() } }
+fn smelt_property_key(value: &SmeltUnknown) -> String { match value { SmeltUnknown::String(value) => value.to_string(), SmeltUnknown::Symbol(value) => smelt_symbol_property_key(value), SmeltUnknown::Number(value) => smelt_number_to_string(*value), SmeltUnknown::BigInt(value) => value.to_string(), SmeltUnknown::Bool(value) => value.to_string(), SmeltUnknown::Null => "null".to_owned(), SmeltUnknown::Undefined => "undefined".to_owned(), SmeltUnknown::Array(values) => values.clone().into_vec().iter().map(|value| if matches!(value, SmeltUnknown::Null | SmeltUnknown::Undefined) { String::new() } else { smelt_property_key(value) }).collect::<Vec<_>>().join(","), SmeltUnknown::Object(_) => "[object Object]".to_owned(), SmeltUnknown::Function(_) => "function () { [native code] }".to_owned(), SmeltUnknown::Promise(_) => "[object Promise]".to_owned() } }
 
 /// Whether an erased Map entry (a `[key, value]` pair) is keyed by `key`.
 fn smelt_map_entry_key_is(entry: &SmeltUnknown, key: &SmeltUnknown) -> bool {
@@ -4059,7 +4059,7 @@ fn smelt_object_prototype_apply(key: &str, args: Vec<SmeltUnknown>) -> SmeltUnkn
     match key {
         "Object.prototype.toString" | "Object.prototype.toLocaleString" => SmeltUnknown::String(smelt_object_to_string_tag(&receiver).into()),
         "Object.prototype.valueOf" => smelt_unbox_primitive(receiver),
-        "Object.prototype.hasOwnProperty" | "Object.prototype.propertyIsEnumerable" => { let key = smelt_property_key(args.next().unwrap_or(SmeltUnknown::Undefined)); SmeltUnknown::Bool(smelt_has_own_property(&receiver, &key)) }
+        "Object.prototype.hasOwnProperty" | "Object.prototype.propertyIsEnumerable" => { let key = smelt_property_key(&args.next().unwrap_or(SmeltUnknown::Undefined)); SmeltUnknown::Bool(smelt_has_own_property(&receiver, &key)) }
         "Object.prototype.isPrototypeOf" => {
             let mut current = args.next().unwrap_or(SmeltUnknown::Undefined);
             let mut steps = 0_u32;
@@ -4609,9 +4609,9 @@ fn smelt_index_number(value: &SmeltUnknown, index: f64) -> SmeltUnknown {
 }
 
 /// Read the property `key` of an erased value (JS `value[key]`, `key` of any type).
-fn smelt_index_key(value: &SmeltUnknown, key: SmeltUnknown) -> SmeltUnknown {
+fn smelt_index_key(value: &SmeltUnknown, key: &SmeltUnknown) -> SmeltUnknown {
     match key {
-        SmeltUnknown::Number(index) => smelt_index_number(value, index),
+        SmeltUnknown::Number(index) => smelt_index_number(value, *index),
         key => smelt_get_unknown_field(value, &smelt_property_key(key)),
     }
 }
@@ -4982,14 +4982,19 @@ pub trait IntoSmeltUnknown {
     fn smelt_integer_key(&self) -> Option<i32> { None }
     #[allow(dead_code)]
     fn smelt_element_erasure(_slot: &mut dyn ::std::any::Any) where Self: Sized + 'static {}
+    fn smelt_is_nullish(&self) -> bool { false }
+    fn smelt_is_null(&self) -> bool { false }
+    fn smelt_is_undefined_tag(&self) -> bool { self.smelt_is_nullish() && !self.smelt_is_null() }
 }
 
-impl IntoSmeltUnknown for &SmeltUnknown { fn into_smelt_unknown(self) -> SmeltUnknown { self.clone() } }
+impl IntoSmeltUnknown for &SmeltUnknown { fn into_smelt_unknown(self) -> SmeltUnknown { self.clone() } fn smelt_is_nullish(&self) -> bool { SmeltUnknown::smelt_is_nullish(self) } fn smelt_is_null(&self) -> bool { SmeltUnknown::smelt_is_null(self) } }
 
 impl IntoSmeltUnknown for SmeltUnknown {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self
     }
+    fn smelt_is_nullish(&self) -> bool { matches!(self, Self::Null | Self::Undefined) }
+    fn smelt_is_null(&self) -> bool { matches!(self, Self::Null) }
     fn smelt_same_member(&self, other: &Self) -> bool { self.same_js_key(other) }
     fn smelt_member_hash_key(&self) -> Option<u64> { smelt_js_member_hash_key(self) }
     fn smelt_integer_key(&self) -> Option<i32> {
@@ -5007,6 +5012,7 @@ impl IntoSmeltUnknown for f64 {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         if smelt_is_number_hole(self) { SmeltUnknown::Undefined } else { SmeltUnknown::Number(self) }
     }
+    fn smelt_is_nullish(&self) -> bool { smelt_is_number_hole(*self) }
     fn smelt_same_member(&self, other: &Self) -> bool {
         match (smelt_is_number_hole(*self), smelt_is_number_hole(*other)) { (false, false) => self.same_js_key(other), (left, right) => left == right }
     }
@@ -5040,6 +5046,7 @@ impl IntoSmeltUnknown for () {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Undefined
     }
+    fn smelt_is_nullish(&self) -> bool { true }
 }
 
 impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for SmeltList<T> {
@@ -5168,10 +5175,12 @@ impl SmeltIntoF64 for SmeltUnknown {
     }
 }
 
-impl<T: IntoSmeltUnknown> IntoSmeltUnknown for Option<T> {
+impl<T: IntoSmeltUnknown + Clone> IntoSmeltUnknown for Option<T> {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         self.map_or(SmeltUnknown::Undefined, IntoSmeltUnknown::into_smelt_unknown)
     }
+    fn smelt_is_nullish(&self) -> bool { self.as_ref().is_none_or(T::smelt_is_nullish) }
+    fn smelt_is_null(&self) -> bool { self.as_ref().is_some_and(T::smelt_is_null) }
 }
 
 impl<T: IntoSmeltUnknown> IntoSmeltUnknown for Vec<T> {
@@ -5249,6 +5258,8 @@ impl IntoSmeltUnknown for JsNull {
     fn into_smelt_unknown(self) -> SmeltUnknown {
         SmeltUnknown::Null
     }
+    fn smelt_is_nullish(&self) -> bool { true }
+    fn smelt_is_null(&self) -> bool { true }
 }
 
 impl SmeltFromUnknown for JsNull {
@@ -5655,7 +5666,7 @@ impl SmeltFromUnknown for Box_ {
     const HOLDS_RECORD: bool = true;
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
         let mut result = Self::default();
-        if let SmeltUnknown::Object(object) = value.clone() {
+        if let SmeltUnknown::Object(object) = &value {
             if let Some(smelt_field) = smelt_erased_member(&object, "size") {
                 result.size = SmeltFromUnknown::smelt_from_unknown(smelt_field);
             }
@@ -5768,7 +5779,7 @@ fn main() {
     _smelt_tmp_60 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a")]; smelt_list_items });
     let _smelt_tmp_61: JsString = tally(_smelt_tmp_60);
     _smelt_tmp_62 = SMELT_GLOBAL_BOX_0.with(|smelt_value| smelt_value.borrow().clone());
-    _smelt_tmp_63 = SmeltList::from({ let smelt_list_items: Vec<Box_> = vec![_smelt_tmp_62.clone()]; smelt_list_items });
+    _smelt_tmp_63 = SmeltList::from({ let smelt_list_items: Vec<Box_> = vec![_smelt_tmp_62]; smelt_list_items });
     let _smelt_tmp_64: JsString = tally(_smelt_tmp_63);
     let _ = { smelt_console_log(format_args!("{} {} {} {}", smelt_console_number(_smelt_tmp_57), _smelt_tmp_59, _smelt_tmp_61, _smelt_tmp_64)); };
     shared = SmeltList::from({ let smelt_list_items: Vec<f64> = vec![1.0, 2.0]; smelt_list_items });
@@ -5783,7 +5794,7 @@ fn main() {
     _smelt_tmp_74 = JsString::join(shared.borrow().iter().map(|smelt_item| JsString::from({ if smelt_is_number_hole(*smelt_item) { String::new() } else { smelt_number_to_string(*smelt_item) } })), &JsString::from(","));
     let _ = { smelt_console_log(format_args!("{} {} {}", smelt_console_number(_smelt_tmp_72), smelt_console_number(_smelt_tmp_73), _smelt_tmp_74)); };
     _smelt_tmp_76 = SMELT_GLOBAL_BOX_0.with(|smelt_value| smelt_value.borrow().clone());
-    boxes = SmeltList::from({ let smelt_list_items: Vec<Box_> = vec![_smelt_tmp_76.clone()]; smelt_list_items });
+    boxes = SmeltList::from({ let smelt_list_items: Vec<Box_> = vec![_smelt_tmp_76]; smelt_list_items });
     let _smelt_tmp_78: Box_ = Box_::new(5.0);
     let _smelt_tmp_79: f64 = { let smelt_mut_call_result = push_if_truthy(&mut boxes, _smelt_tmp_78); smelt_mut_call_result };
     _smelt_tmp_80 = boxes.borrow().get(1).cloned().unwrap_or_else(|| smelt_throw_absent("Cannot read properties of undefined (reading 'size')"));
@@ -5809,19 +5820,19 @@ use super::*;
 
 pub(crate) fn is_nil<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T) -> bool {
     let _smelt_tmp_1: T = Default::default();
-    let _smelt_tmp_2: bool = matches!((value).smelt_into_shared_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined);
+    let _smelt_tmp_2: bool = value.smelt_is_nullish();
     return _smelt_tmp_2;
 }
 
 pub(crate) fn is_missing<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T) -> bool {
     let _smelt_tmp_1: T = Default::default();
-    let _smelt_tmp_2: bool = matches!((value).smelt_into_shared_unknown(), SmeltUnknown::Undefined);
+    let _smelt_tmp_2: bool = value.smelt_is_undefined_tag();
     return _smelt_tmp_2;
 }
 
 pub(crate) fn is_null<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T) -> bool {
     let _smelt_tmp_1: T = Default::default();
-    let _smelt_tmp_2: bool = matches!((value).smelt_into_shared_unknown(), SmeltUnknown::Null);
+    let _smelt_tmp_2: bool = value.smelt_is_null();
     return _smelt_tmp_2;
 }
 
@@ -5831,14 +5842,14 @@ pub(crate) fn kind<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 's
 }
 
 pub(crate) fn truthy<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T) -> bool {
-    let _smelt_tmp_1: bool = !(match (value).smelt_into_shared_unknown() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::BigInt(value) => value.sign() != ::num_bigint::Sign::NoSign, SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true });
+    let _smelt_tmp_1: bool = !(match &(value).smelt_into_shared_unknown() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => *smelt_value, SmeltUnknown::Number(smelt_value) => *smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::BigInt(value) => value.sign() != ::num_bigint::Sign::NoSign, SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true });
     let _smelt_tmp_2: bool = !(_smelt_tmp_1);
     return _smelt_tmp_2;
 }
 
 pub(crate) fn or_else<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(value: T, fallback: T) -> T {
     let mut _smelt_tmp_3: T;
-    let _smelt_tmp_2: bool = match (value.clone()).smelt_into_shared_unknown() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::BigInt(value) => value.sign() != ::num_bigint::Sign::NoSign, SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
+    let _smelt_tmp_2: bool = match &(value.clone()).smelt_into_shared_unknown() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => *smelt_value, SmeltUnknown::Number(smelt_value) => *smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::BigInt(value) => value.sign() != ::num_bigint::Sign::NoSign, SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
     let _smelt_tmp_3: T = if _smelt_tmp_2 { value } else { fallback };
     return _smelt_tmp_3;
 }
@@ -5856,7 +5867,7 @@ pub(crate) fn compact<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown +
     _smelt_tmp_6 = _smelt_tmp_4 < _smelt_tmp_5;
     if !(_smelt_tmp_6) { break; }
     item = items.borrow()[_smelt_tmp_4].clone();
-    _smelt_tmp_7 = match (item.clone()).smelt_into_shared_unknown() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::BigInt(value) => value.sign() != ::num_bigint::Sign::NoSign, SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
+    _smelt_tmp_7 = match &(item.clone()).smelt_into_shared_unknown() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => *smelt_value, SmeltUnknown::Number(smelt_value) => *smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::BigInt(value) => value.sign() != ::num_bigint::Sign::NoSign, SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
     if _smelt_tmp_7 {
     _smelt_tmp_8 = { let smelt_push_item = item; out.push(smelt_push_item); out.len() as f64 };
     } else {
@@ -5884,12 +5895,12 @@ pub(crate) fn count_strings<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnk
 pub(crate) fn keep_defined<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(items: SmeltList<T>) -> SmeltList<T> {
     let _smelt_tmp_1 = ::std::rc::Rc::new(|closure_arg_0: &T, _arg0: f64, _arg1: &SmeltList<T>| {
     let _smelt_tmp_1: T = Default::default();
-    let _smelt_tmp_2: bool = !matches!((closure_arg_0.clone()).smelt_into_shared_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined);
+    let _smelt_tmp_2: bool = !closure_arg_0.smelt_is_nullish();
     _smelt_tmp_2
     });
     let _smelt_tmp_2: SmeltList<T> = Into::<SmeltList<_>>::into({ let smelt_callback = ::std::rc::Rc::new(|closure_arg_0: &T, _arg0: f64, _arg1: &SmeltList<T>| {
     let _smelt_tmp_1: T = Default::default();
-    let _smelt_tmp_2: bool = !matches!((closure_arg_0.clone()).smelt_into_shared_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined);
+    let _smelt_tmp_2: bool = !closure_arg_0.smelt_is_nullish();
     _smelt_tmp_2
     }); let smelt_array = &items; let smelt_value = smelt_array.borrow().iter().enumerate().filter_map(|(smelt_index, smelt_item)| if (smelt_callback)(smelt_item, smelt_index as f64, &smelt_array) { Some(smelt_item.clone()) } else { None }).collect::<Vec<_>>(); smelt_value });
     return _smelt_tmp_2;
@@ -5911,7 +5922,7 @@ pub(crate) fn tally<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + '
 pub(crate) fn append_if_present<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(mut items: &mut SmeltList<T>, value: T) -> SmeltList<T> {
     let _smelt_tmp_4: f64;
     let _smelt_tmp_2: T = Default::default();
-    let _smelt_tmp_3: bool = !matches!((value.clone()).smelt_into_shared_unknown(), SmeltUnknown::Null | SmeltUnknown::Undefined);
+    let _smelt_tmp_3: bool = !value.smelt_is_nullish();
     if _smelt_tmp_3 {
     _smelt_tmp_4 = { let smelt_push_item = value; items.borrow_mut().push(smelt_push_item); items.len() as f64 };
     }
@@ -5921,7 +5932,7 @@ pub(crate) fn append_if_present<T: Clone + Default + IntoSmeltUnknown + SmeltFro
 pub(crate) fn push_if_truthy<T: Clone + Default + IntoSmeltUnknown + SmeltFromUnknown + 'static>(mut items: &mut SmeltList<T>, value: T) -> f64 {
     let _smelt_tmp_3: f64;
     let _smelt_tmp_4: f64;
-    let _smelt_tmp_2: bool = match (value.clone()).smelt_into_shared_unknown() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => smelt_value, SmeltUnknown::Number(smelt_value) => smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::BigInt(value) => value.sign() != ::num_bigint::Sign::NoSign, SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
+    let _smelt_tmp_2: bool = match &(value.clone()).smelt_into_shared_unknown() { SmeltUnknown::Null | SmeltUnknown::Undefined => false, SmeltUnknown::Bool(smelt_value) => *smelt_value, SmeltUnknown::Number(smelt_value) => *smelt_value != 0.0 && !smelt_value.is_nan(), SmeltUnknown::String(smelt_value) => !smelt_value.is_empty(), SmeltUnknown::BigInt(value) => value.sign() != ::num_bigint::Sign::NoSign, SmeltUnknown::Symbol(_) | SmeltUnknown::Array(_) | SmeltUnknown::Object(_) | SmeltUnknown::Function(_) | SmeltUnknown::Promise(_) => true };
     if _smelt_tmp_2 {
     _smelt_tmp_3 = { let smelt_push_item = value; items.borrow_mut().push(smelt_push_item); items.len() as f64 };
     }

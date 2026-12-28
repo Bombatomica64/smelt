@@ -1707,7 +1707,7 @@ impl Greeter {
     _smelt_tmp_3
     }
 });
-    this.0.borrow_mut().greet = _smelt_tmp_1.clone();
+    this.0.borrow_mut().greet = _smelt_tmp_1;
     return this;
     }
 }
@@ -1734,7 +1734,7 @@ impl SmartGreeter {
     _smelt_tmp_3
     }
 });
-    this.0.borrow_mut().greet = _smelt_tmp_1.clone();
+    this.0.borrow_mut().greet = _smelt_tmp_1;
     return this;
     }
 }
@@ -1759,7 +1759,7 @@ impl AppBase {
     _smelt_tmp_5
     }
 });
-    this.0.borrow_mut().add = _smelt_tmp_5.clone();
+    this.0.borrow_mut().add = _smelt_tmp_5;
     _smelt_tmp_6 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
@@ -1770,7 +1770,7 @@ impl AppBase {
     _smelt_tmp_5
     }
 });
-    this.0.borrow_mut().handle = _smelt_tmp_6.clone();
+    this.0.borrow_mut().handle = _smelt_tmp_6;
     return this;
     }
 }
@@ -1802,7 +1802,7 @@ impl App {
     _smelt_tmp_5
     }
 });
-    this.0.borrow_mut().add = _smelt_tmp_5.clone();
+    this.0.borrow_mut().add = _smelt_tmp_5;
     _smelt_tmp_6 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
@@ -1813,7 +1813,7 @@ impl App {
     _smelt_tmp_5
     }
 });
-    this.0.borrow_mut().handle = _smelt_tmp_6.clone();
+    this.0.borrow_mut().handle = _smelt_tmp_6;
     return this;
     }
 }
@@ -1845,7 +1845,7 @@ impl PlainApp {
     _smelt_tmp_5
     }
 });
-    this.0.borrow_mut().add = _smelt_tmp_5.clone();
+    this.0.borrow_mut().add = _smelt_tmp_5;
     _smelt_tmp_6 = ::std::rc::Rc::new({
     let smelt_capture_this = SmeltWeakReceiver::new(&this);
     move |closure_arg_0: JsString| {
@@ -1856,7 +1856,7 @@ impl PlainApp {
     _smelt_tmp_5
     }
 });
-    this.0.borrow_mut().handle = _smelt_tmp_6.clone();
+    this.0.borrow_mut().handle = _smelt_tmp_6;
     return this;
     }
 }

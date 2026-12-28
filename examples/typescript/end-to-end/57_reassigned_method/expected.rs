@@ -843,7 +843,7 @@ impl Router {
     let _smelt_tmp_1: JsString = JsString::from("slow:") + &closure_arg_0;
     _smelt_tmp_1
     });
-    this.0.borrow_mut().pick = _smelt_tmp_1.clone();
+    this.0.borrow_mut().pick = _smelt_tmp_1;
     return this;
     }
     fn describe(&self, path: JsString) -> JsString {
@@ -859,7 +859,7 @@ impl Router {
     let _smelt_tmp_1: JsString = JsString::from("fast:") + &closure_arg_0;
     _smelt_tmp_1
     });
-    self.0.borrow_mut().pick = _smelt_tmp_5.clone();
+    self.0.borrow_mut().pick = _smelt_tmp_5;
     let after: JsString = ({ let smelt_field = self.0.borrow().pick.clone(); smelt_field })(path.clone());
     let _smelt_tmp_7: JsString = self.0.borrow().log.clone();
     let _smelt_tmp_8: JsString = self.describe(path);

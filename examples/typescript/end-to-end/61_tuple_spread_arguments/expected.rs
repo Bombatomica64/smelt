@@ -848,7 +848,7 @@ fn main() {
     let mut _smelt_tmp_35: (JsString, JsString, f64);
     let _smelt_tmp_12: (JsString, JsString, f64) = (JsString::from("GET"), JsString::from("/a"), 1.0);
     let _smelt_tmp_13: (JsString, JsString, f64) = (JsString::from("POST"), JsString::from("/b"), 2.0);
-    let routes: Vec<(JsString, JsString, f64)> = vec![_smelt_tmp_12.clone(), _smelt_tmp_13.clone()];
+    let routes: Vec<(JsString, JsString, f64)> = vec![_smelt_tmp_12, _smelt_tmp_13];
     let mut i: usize = 0;
     loop {
     _smelt_tmp_15 = routes.len();
@@ -869,7 +869,7 @@ fn main() {
     _smelt_tmp_4 = JsString::from("closure ") + &_smelt_tmp_3;
     _smelt_tmp_4
     });
-    via_closure = _smelt_tmp_23.clone();
+    via_closure = _smelt_tmp_23;
     __smelt_spread_2 = routes[0].clone();
     _smelt_tmp_24 = (via_closure)(__smelt_spread_2.0.clone(), __smelt_spread_2.1.clone(), __smelt_spread_2.2);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_24)); };
@@ -886,7 +886,7 @@ fn main() {
     _smelt_tmp_33 = JsString::from("evaluations: ") + &JsString::from(smelt_number_to_string(_smelt_tmp_32));
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_33)); };
     _smelt_tmp_35 = (JsString::from("PATCH"), JsString::from("/maybe"), 4.0);
-    one_route = vec![_smelt_tmp_35.clone()];
+    one_route = vec![_smelt_tmp_35];
     __smelt_spread_5 = one_route[0].clone();
     let _smelt_tmp_37: JsString = record(__smelt_spread_5.0.clone(), __smelt_spread_5.1.clone(), __smelt_spread_5.2);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_37)); };

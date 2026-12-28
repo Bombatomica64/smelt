@@ -914,7 +914,7 @@ fn main() {
     seen = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![]; smelt_list_items });
     _smelt_tmp_43 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("*")]; smelt_list_items });
     _smelt_tmp_44 = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("b")]; smelt_list_items });
-    rows = vec![_smelt_tmp_43.clone(), _smelt_tmp_44.clone()];
+    rows = vec![_smelt_tmp_43, _smelt_tmp_44];
     r = 0;
     loop {
     _smelt_tmp_46 = r < 2;

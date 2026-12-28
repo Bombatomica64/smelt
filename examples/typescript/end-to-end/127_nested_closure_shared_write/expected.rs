@@ -592,11 +592,11 @@ pub(crate) fn defer(body: &dyn Fn(::std::rc::Rc<dyn Fn(::std::rc::Rc<dyn Fn() ->
     let _smelt_tmp_4 = { let smelt_cc_captures = smelt_cc_capture(|smelt_cc| { smelt_cc.cell(&smelt_capture_cleanups); }); smelt_cc_closure(smelt_cc_captures, ::std::rc::Rc::new({
     let smelt_capture_cleanups = smelt_capture_cleanups.clone();
     move |closure_arg_0: ::std::rc::Rc<dyn Fn() -> ()>| {
-    let _smelt_tmp_2: f64 = { let smelt_push_item = closure_arg_0.clone(); (*smelt_capture_cleanups.borrow()).borrow_mut().push(smelt_push_item); (*smelt_capture_cleanups.borrow()).len() as f64 };
+    let _smelt_tmp_2: f64 = { let smelt_push_item = closure_arg_0; (*smelt_capture_cleanups.borrow()).borrow_mut().push(smelt_push_item); (*smelt_capture_cleanups.borrow()).len() as f64 };
     ()
     }
 })) };
-    let _smelt_tmp_5: () = body(_smelt_tmp_4.clone());
+    let _smelt_tmp_5: () = body(_smelt_tmp_4);
     let mut _smelt_tmp_6: usize = 0;
     loop {
     _smelt_tmp_7 = (*smelt_capture_cleanups.borrow()).len();
@@ -628,7 +628,7 @@ pub(crate) fn run() -> f64 {
     ()
     }
 });
-    let _smelt_tmp_4: () = (closure_arg_0)(_smelt_tmp_3.clone());
+    let _smelt_tmp_4: () = (closure_arg_0)(_smelt_tmp_3);
     let _smelt_tmp_5 = ::std::rc::Rc::new({
     let smelt_capture_calls = smelt_capture_calls.clone();
     move || {
@@ -637,7 +637,7 @@ pub(crate) fn run() -> f64 {
     ()
     }
 });
-    let _smelt_tmp_6: () = (closure_arg_0)(_smelt_tmp_5.clone());
+    let _smelt_tmp_6: () = (closure_arg_0)(_smelt_tmp_5);
     ()
     }
 });

@@ -849,7 +849,7 @@ fn main() {
     let _smelt_tmp_7: JsString = _smelt_tmp_4 + &_smelt_tmp_6;
     _smelt_tmp_7
     });
-    let show_optional = _smelt_tmp_3.clone();
+    let show_optional = _smelt_tmp_3;
     let _smelt_tmp_4 = ::std::rc::Rc::new(|closure_arg_0: Opts| {
     let _smelt_tmp_1: f64 = closure_arg_0.status.clone().unwrap_or(0.0);
     let _smelt_tmp_2: JsString = JsString::from("required ") + &JsString::from(smelt_number_to_string(_smelt_tmp_1));
@@ -858,7 +858,7 @@ fn main() {
     let _smelt_tmp_5: JsString = _smelt_tmp_3 + &_smelt_tmp_4;
     _smelt_tmp_5
     });
-    let show_required = _smelt_tmp_4.clone();
+    let show_required = _smelt_tmp_4;
     let _smelt_tmp_5: Opts = Opts { status: Some(8.0), label: Some(JsString::from("fn")) };
     let _smelt_tmp_6: JsString = show_fn(_smelt_tmp_5);
     let _ = { smelt_console_log(format_args!("{}", _smelt_tmp_6)); };
@@ -891,10 +891,10 @@ fn main() {
     }
     sum
     });
-    total = _smelt_tmp_19.clone();
+    total = _smelt_tmp_19;
     _smelt_tmp_20 = Opts { status: Some(1.0), label: None::<JsString> };
     _smelt_tmp_21 = Opts { status: Some(2.0), label: Some(JsString::from("two")) };
-    _smelt_tmp_22 = SmeltList::from({ let smelt_list_items: Vec<Opts> = vec![_smelt_tmp_20.clone(), _smelt_tmp_21.clone()]; smelt_list_items });
+    _smelt_tmp_22 = SmeltList::from({ let smelt_list_items: Vec<Opts> = vec![_smelt_tmp_20, _smelt_tmp_21]; smelt_list_items });
     _smelt_tmp_23 = (total)(&_smelt_tmp_22);
     let _ = { smelt_console_log(format_args!("{}", smelt_console_number(_smelt_tmp_23))); };
     return;

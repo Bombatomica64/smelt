@@ -1892,7 +1892,7 @@ impl Lists {
     let mut this: Self = Lists { items: SmeltList::new(Vec::<SmeltList<JsString>>::new()) };
     let _smelt_tmp_1: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("a"), JsString::from("b")]; smelt_list_items });
     let _smelt_tmp_2: SmeltList<JsString> = SmeltList::from({ let smelt_list_items: Vec<JsString> = vec![JsString::from("c")]; smelt_list_items });
-    let _smelt_tmp_3: SmeltList<SmeltList<JsString>> = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_1.clone(), _smelt_tmp_2.clone()]; smelt_list_items });
+    let _smelt_tmp_3: SmeltList<SmeltList<JsString>> = SmeltList::from({ let smelt_list_items: Vec<SmeltList<JsString>> = vec![_smelt_tmp_1, _smelt_tmp_2]; smelt_list_items });
     this.items = _smelt_tmp_3;
     return this;
     }
@@ -1925,7 +1925,7 @@ pub(crate) fn make_pair<T: Clone + Default + 'static>(left: T, right: T) -> Pair
     _smelt_tmp_2
     }
 });
-    let _smelt_tmp_3: Pair<T> = Pair { left: left.clone(), right: right.clone(), swap: _smelt_tmp_2.clone(), _smelt_phantom: ::std::marker::PhantomData };
+    let _smelt_tmp_3: Pair<T> = Pair { left: left.clone(), right: right.clone(), swap: _smelt_tmp_2, _smelt_phantom: ::std::marker::PhantomData };
     return _smelt_tmp_3;
 }
 

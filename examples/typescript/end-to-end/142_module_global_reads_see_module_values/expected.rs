@@ -1458,7 +1458,7 @@ fn main() {
     let _smelt_tmp_1: f64 = _smelt_tmp_0.len() as f64;
     _smelt_tmp_1
     });
-    let cnt = _smelt_tmp_6.clone();
+    let cnt = _smelt_tmp_6;
     SMELT_GLOBAL_TABLE_3.with(|_| ());
     SMELT_GLOBAL_SNAPSHOT_4.with(|_| ());
     let _smelt_tmp_9: f64 = { let smelt_global_value = 10.0; SMELT_GLOBAL_SEED_1.set(smelt_global_value); smelt_global_value };
