@@ -1,0 +1,1204 @@
+{
+  "version": 1,
+  "files": {
+    "src/_internal/compareValues.ts": "library",
+    "src/_internal/globalThis.ts": "library",
+    "src/_internal/isEqualsSameValueZero.ts": "library",
+    "src/array/groupBy.ts": "library",
+    "src/array/orderBy.ts": "library",
+    "src/array/sortBy.ts": "library",
+    "src/array/uniqWith.ts": "library",
+    "src/bench.ts": "library",
+    "src/compat/_internal/getSymbols.ts": "library",
+    "src/compat/_internal/getTag.ts": "library",
+    "src/compat/_internal/tags.ts": "library",
+    "src/compat/util/eq.ts": "library",
+    "src/function/noop.ts": "library",
+    "src/object/cloneDeep.ts": "library",
+    "src/object/cloneDeepWith.ts": "library",
+    "src/predicate/isBuffer.ts": "library",
+    "src/predicate/isEqual.ts": "library",
+    "src/predicate/isEqualWith.ts": "library",
+    "src/predicate/isPlainObject.ts": "library",
+    "src/predicate/isPrimitive.ts": "library",
+    "src/predicate/isTypedArray.ts": "library"
+  },
+  "totals": {
+    "by-name": 9,
+    "dynamic-operator": 2,
+    "erased-generic": 10,
+    "erased-union": 3,
+    "explicit-any": 61,
+    "external-type": 1,
+    "missing-annotation": 6,
+    "open-layout": 3,
+    "runtime-narrowing": 4,
+    "source-unknown": 7,
+    "type-level": 3,
+    "unmodeled-type": 1,
+    "unresolved-class": 1,
+    "untyped-builtin": 11
+  },
+  "records": [
+    {
+      "file": "src/_internal/compareValues.ts",
+      "line": 12,
+      "column": 30,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "Any0 of compare_ascending: the body does more than pass the value along",
+      "severity": "allow"
+    },
+    {
+      "file": "src/_internal/compareValues.ts",
+      "line": 12,
+      "column": 38,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "Any1 of compare_ascending: the body does more than pass the value along",
+      "severity": "allow"
+    },
+    {
+      "file": "src/_internal/globalThis.ts",
+      "line": 1,
+      "column": 21,
+      "reason": "type-level",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/_internal/globalThis.ts",
+      "line": 4,
+      "column": 20,
+      "reason": "type-level",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/_internal/globalThis.ts",
+      "line": 5,
+      "column": 3,
+      "reason": "by-name",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "globalThis",
+      "severity": "allow"
+    },
+    {
+      "file": "src/_internal/isEqualsSameValueZero.ts",
+      "line": 14,
+      "column": 46,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "Any0 of is_equals_same_value_zero: the body does more than pass the value along",
+      "severity": "allow"
+    },
+    {
+      "file": "src/_internal/isEqualsSameValueZero.ts",
+      "line": 14,
+      "column": 58,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "Any1 of is_equals_same_value_zero: the body does more than pass the value along",
+      "severity": "allow"
+    },
+    {
+      "file": "src/array/orderBy.ts",
+      "line": 37,
+      "column": 35,
+      "reason": "open-layout",
+      "class": "legitimate",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/array/orderBy.ts",
+      "line": 39,
+      "column": 33,
+      "reason": "source-unknown",
+      "class": "legitimate",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/array/orderBy.ts",
+      "line": 41,
+      "column": 8,
+      "reason": "erased-generic",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "T of order_by: a callback position the renderer cannot express",
+      "severity": "allow"
+    },
+    {
+      "file": "src/array/orderBy.ts",
+      "line": 41,
+      "column": 8,
+      "reason": "erased-union",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "union of 2 arms",
+      "severity": "allow"
+    },
+    {
+      "file": "src/array/orderBy.ts",
+      "line": 42,
+      "column": 27,
+      "reason": "erased-generic",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "T: in a closure of a function that does not lift it",
+      "severity": "allow"
+    },
+    {
+      "file": "src/array/orderBy.ts",
+      "line": 42,
+      "column": 27,
+      "reason": "erased-union",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "union of 2 arms",
+      "severity": "allow"
+    },
+    {
+      "file": "src/array/sortBy.ts",
+      "line": 35,
+      "column": 34,
+      "reason": "open-layout",
+      "class": "legitimate",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/array/sortBy.ts",
+      "line": 35,
+      "column": 91,
+      "reason": "source-unknown",
+      "class": "legitimate",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/array/sortBy.ts",
+      "line": 35,
+      "column": 117,
+      "reason": "erased-generic",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "T of sort_by: a callback position the renderer cannot express",
+      "severity": "allow"
+    },
+    {
+      "file": "src/array/sortBy.ts",
+      "line": 35,
+      "column": 117,
+      "reason": "erased-union",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "union of 2 arms",
+      "severity": "allow"
+    },
+    {
+      "file": "src/bench.ts",
+      "line": 1,
+      "column": 1,
+      "reason": "erased-generic",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "K of callee group_by: unbound at this caller",
+      "severity": "allow"
+    },
+    {
+      "file": "src/bench.ts",
+      "line": 6,
+      "column": 27,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/bench.ts",
+      "line": 6,
+      "column": 35,
+      "reason": "dynamic-operator",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "heterogeneous object literal",
+      "severity": "allow"
+    },
+    {
+      "file": "src/bench.ts",
+      "line": 6,
+      "column": 94,
+      "reason": "dynamic-operator",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "heterogeneous object literal",
+      "severity": "allow"
+    },
+    {
+      "file": "src/bench.ts",
+      "line": 7,
+      "column": 13,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/bench.ts",
+      "line": 11,
+      "column": 16,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/compat/_internal/getSymbols.ts",
+      "line": 1,
+      "column": 36,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "Any0 of get_symbols: the body does more than pass the value along",
+      "severity": "allow"
+    },
+    {
+      "file": "src/compat/_internal/getSymbols.ts",
+      "line": 2,
+      "column": 10,
+      "reason": "unmodeled-type",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "symbol",
+      "severity": "allow"
+    },
+    {
+      "file": "src/compat/_internal/getSymbols.ts",
+      "line": 2,
+      "column": 10,
+      "reason": "untyped-builtin",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "Object.getOwnPropertySymbols",
+      "severity": "allow"
+    },
+    {
+      "file": "src/compat/_internal/getTag.ts",
+      "line": 8,
+      "column": 8,
+      "reason": "missing-annotation",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "function return",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeep.ts",
+      "line": 49,
+      "column": 41,
+      "reason": "erased-generic",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "T of callee clone_deep_with_impl: unbound at this caller",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeep.ts",
+      "line": 50,
+      "column": 10,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "generic return fed by an erased value",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeep.ts",
+      "line": 50,
+      "column": 10,
+      "reason": "missing-annotation",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "new Map()",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 73,
+      "column": 23,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 73,
+      "column": 77,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 73,
+      "column": 82,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 73,
+      "column": 91,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 74,
+      "column": 6,
+      "reason": "erased-generic",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "T of clone_deep_with: a value a callback gave an erased function is claimed to be of it",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 75,
+      "column": 10,
+      "reason": "missing-annotation",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "new Map()",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 79,
+      "column": 17,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 79,
+      "column": 17,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "Any0 of clone_deep_with_impl: the body does more than pass the value along",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 83,
+      "column": 24,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 83,
+      "column": 78,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 83,
+      "column": 83,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 83,
+      "column": 92,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 84,
+      "column": 6,
+      "reason": "erased-generic",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "T of callee copy_properties: unbound at this caller",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 84,
+      "column": 6,
+      "reason": "erased-generic",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "T of clone_deep_with_impl: a callback position the renderer cannot express",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 84,
+      "column": 6,
+      "reason": "unresolved-class",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "Error",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 99,
+      "column": 3,
+      "reason": "runtime-narrowing",
+      "class": "legitimate",
+      "origin": "frontend",
+      "detail": "valueToClone",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 100,
+      "column": 19,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 100,
+      "column": 25,
+      "reason": "missing-annotation",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "Array(n)",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 108,
+      "column": 9,
+      "reason": "by-name",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "own named property",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 111,
+      "column": 22,
+      "reason": "by-name",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "index",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 113,
+      "column": 9,
+      "reason": "by-name",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "own named property",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 116,
+      "column": 22,
+      "reason": "by-name",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "input",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 135,
+      "column": 20,
+      "reason": "missing-annotation",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "new Map()",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 146,
+      "column": 20,
+      "reason": "missing-annotation",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "new Set()",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 146,
+      "column": 20,
+      "reason": "source-unknown",
+      "class": "legitimate",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 157,
+      "column": 29,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 161,
+      "column": 20,
+      "reason": "by-name",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "new on dynamic callee",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 161,
+      "column": 25,
+      "reason": "untyped-builtin",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "Object.getPrototypeOf",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 216,
+      "column": 5,
+      "reason": "by-name",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 217,
+      "column": 5,
+      "reason": "by-name",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 225,
+      "column": 20,
+      "reason": "untyped-builtin",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "boxed primitive",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 232,
+      "column": 20,
+      "reason": "untyped-builtin",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "boxed primitive",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 239,
+      "column": 20,
+      "reason": "untyped-builtin",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "boxed primitive",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 245,
+      "column": 3,
+      "reason": "runtime-narrowing",
+      "class": "legitimate",
+      "origin": "frontend",
+      "detail": "typeof object",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 246,
+      "column": 20,
+      "reason": "untyped-builtin",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "Object.create",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 246,
+      "column": 20,
+      "reason": "untyped-builtin",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "Object.getPrototypeOf",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 259,
+      "column": 11,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 259,
+      "column": 11,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "Any0 of copy_properties: the body does more than pass the value along",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 260,
+      "column": 11,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 260,
+      "column": 11,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "Any1 of copy_properties: the body does more than pass the value along",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 262,
+      "column": 15,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 262,
+      "column": 20,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 263,
+      "column": 25,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 263,
+      "column": 79,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 263,
+      "column": 84,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 263,
+      "column": 93,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 264,
+      "column": 9,
+      "reason": "erased-generic",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "T of callee clone_deep_with_impl: unbound at this caller",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 264,
+      "column": 9,
+      "reason": "erased-generic",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "T of copy_properties: a callback position the renderer cannot express",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 269,
+      "column": 24,
+      "reason": "external-type",
+      "class": "legitimate",
+      "origin": "frontend",
+      "detail": "PropertyDescriptor.value",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 272,
+      "column": 21,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "generic return fed by an erased value",
+      "severity": "allow"
+    },
+    {
+      "file": "src/object/cloneDeepWith.ts",
+      "line": 277,
+      "column": 36,
+      "reason": "open-layout",
+      "class": "legitimate",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isBuffer.ts",
+      "line": 21,
+      "column": 29,
+      "reason": "source-unknown",
+      "class": "legitimate",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 74,
+      "column": 8,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 75,
+      "column": 8,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 77,
+      "column": 15,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 78,
+      "column": 15,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 79,
+      "column": 17,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 79,
+      "column": 22,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 86,
+      "column": 6,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "Any0 of is_equal_with_impl: the body does more than pass the value along",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 87,
+      "column": 6,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "Any1 of is_equal_with_impl: the body does more than pass the value along",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 89,
+      "column": 12,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "Any2 of is_equal_with_impl: the body does more than pass the value along",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 90,
+      "column": 12,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "Any3 of is_equal_with_impl: the body does more than pass the value along",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 91,
+      "column": 14,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 91,
+      "column": 19,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 93,
+      "column": 8,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 94,
+      "column": 8,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 96,
+      "column": 15,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 97,
+      "column": 15,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 98,
+      "column": 17,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 98,
+      "column": 22,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 108,
+      "column": 5,
+      "reason": "runtime-narrowing",
+      "class": "legitimate",
+      "origin": "frontend",
+      "detail": "typeof object",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 132,
+      "column": 6,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "Any0 of are_objects_equal: the body does more than pass the value along",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 133,
+      "column": 6,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "backend",
+      "detail": "Any1 of are_objects_equal: the body does more than pass the value along",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 134,
+      "column": 14,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 134,
+      "column": 19,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 136,
+      "column": 8,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 137,
+      "column": 8,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 139,
+      "column": 15,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 140,
+      "column": 15,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 141,
+      "column": 17,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 141,
+      "column": 22,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 221,
+      "column": 25,
+      "reason": "untyped-builtin",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "Array.from(items)",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isEqualWith.ts",
+      "line": 222,
+      "column": 25,
+      "reason": "untyped-builtin",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "Array.from(items)",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isPlainObject.ts",
+      "line": 43,
+      "column": 38,
+      "reason": "source-unknown",
+      "class": "legitimate",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isPlainObject.ts",
+      "line": 43,
+      "column": 77,
+      "reason": "explicit-any",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isPlainObject.ts",
+      "line": 44,
+      "column": 3,
+      "reason": "runtime-narrowing",
+      "class": "legitimate",
+      "origin": "frontend",
+      "detail": "typeof object",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isPlainObject.ts",
+      "line": 48,
+      "column": 17,
+      "reason": "untyped-builtin",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "Object.getPrototypeOf",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isPlainObject.ts",
+      "line": 48,
+      "column": 49,
+      "reason": "type-level",
+      "class": "avoidable",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isPlainObject.ts",
+      "line": 52,
+      "column": 15,
+      "reason": "by-name",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "Object.prototype",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isPlainObject.ts",
+      "line": 54,
+      "column": 5,
+      "reason": "untyped-builtin",
+      "class": "avoidable",
+      "origin": "frontend",
+      "detail": "Object.getPrototypeOf",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isPrimitive.ts",
+      "line": 22,
+      "column": 36,
+      "reason": "source-unknown",
+      "class": "legitimate",
+      "origin": "frontend",
+      "severity": "allow"
+    },
+    {
+      "file": "src/predicate/isTypedArray.ts",
+      "line": 17,
+      "column": 6,
+      "reason": "source-unknown",
+      "class": "legitimate",
+      "origin": "frontend",
+      "severity": "allow"
+    }
+  ]
+}
