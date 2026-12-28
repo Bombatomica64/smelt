@@ -620,11 +620,13 @@ impl ParameterList<'_> {
             return self.types.get(index).copied();
         };
         let collected = *self.types.get(rest)?;
-        match types.get(collected)? {
-            Type::List(item) => Some(*item),
-            Type::Tuple(items) => items.get(index - rest).copied(),
-            Type::Unknown => Some(collected),
-            _ => None,
+        let kind = types.get(collected)?;
+        if let Type::List(item) = kind {
+            Some(*item)
+        } else if let Type::Tuple(items) = kind {
+            items.get(index - rest).copied()
+        } else {
+            matches!(kind, Type::Unknown).then_some(collected)
         }
     }
 

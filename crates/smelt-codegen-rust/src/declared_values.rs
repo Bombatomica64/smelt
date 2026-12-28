@@ -15,6 +15,11 @@
 //! declared types with every type parameter erased
 //! ([`smelt_mir::Mir::declared_item_values`]).
 
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "the preparation of a program asks for a settled copy, outside this private module"
+)]
+
 use std::borrow::Cow;
 
 use smelt_hir::{FunctionType, Type, TypeArgumentValue, TypeArguments, TypeId, TypeInterner};
@@ -54,7 +59,7 @@ pub fn settle_declared_values(mir: &mut Mir) {
 }
 
 /// `mir` with its declared values settled: borrowed when it needs none.
-pub fn settled(mir: &Mir) -> Cow<'_, Mir> {
+pub(crate) fn settled(mir: &Mir) -> Cow<'_, Mir> {
     if declared_values(mir).is_empty() {
         return Cow::Borrowed(mir);
     }
