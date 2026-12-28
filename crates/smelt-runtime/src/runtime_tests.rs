@@ -1237,6 +1237,31 @@ mod regexp_family {
         assert!(::std::rc::Rc::ptr_eq(&one.compiled(), &two.compiled()), "one compiled pattern");
     }
 
+    /// Evaluations of a string literal share one text, which no holder can change.
+    #[test]
+    fn a_string_literal_is_built_once() {
+        let literal = || smelt_text!("row");
+        assert!(::std::ptr::eq(literal(), literal()), "one text");
+        let mut grown = literal().clone();
+        grown += &JsString::from("s");
+        assert_eq!((grown.to_string(), literal().to_string()), ("rows".to_owned(), "row".to_owned()));
+        assert_eq!(smelt_text!([0xD83D]).len(), 1, "a lone surrogate");
+    }
+
+    /// A destructor that runs while its thread ends can still evaluate a literal,
+    /// its first evaluation included.
+    #[test]
+    fn a_string_literal_outlives_thread_locals() {
+        struct Last(::std::sync::mpsc::Sender<String>);
+        impl Drop for Last {
+            fn drop(&mut self) { let _sent = self.0.send(smelt_text!("bye").to_string()); }
+        }
+        thread_local! { static LAST: ::std::cell::RefCell<Option<Last>> = const { ::std::cell::RefCell::new(None) }; }
+        let (sender, receiver) = ::std::sync::mpsc::channel();
+        ::std::thread::spawn(move || LAST.with(|last| *last.borrow_mut() = Some(Last(sender)))).join().expect("the thread ends");
+        assert_eq!(receiver.recv().as_deref(), Ok("bye"));
+    }
+
     /// `source` and `flags` read back as JavaScript spells them.
     #[test]
     fn a_pattern_reads_back_as_a_literal_spells_it() {
