@@ -4342,6 +4342,33 @@ fn values_looked_at_last() -> TestResult {
     verified_program("values_looked_at_last", &[]).map(drop)
 }
 
+/// The last use of a value whose contents make the result takes the value: a
+/// conditional's chosen arm, `concat`, `slice`, `[...xs]`, `a + b`, the values of
+/// a set and of a map, and a record spread. Its caller copies when it goes on
+/// using the value. Defect it stands for: a temporary was declared a reference,
+/// which the emitter does not write, so the last use copied.
+#[test]
+fn last_uses_take_the_value() -> TestResult {
+    let program = verified_program("last_uses_take_the_value", &[])?;
+    for name in [
+        "chosen",
+        "joined",
+        "tail",
+        "copied",
+        "longer",
+        "members",
+        "held",
+        "relabelled",
+    ] {
+        let body = generated_fn_body(&program, name)?;
+        ensure(
+            !body.contains(".clone()"),
+            format!("the last use in `{name}` copies:\n{body}"),
+        )?;
+    }
+    Ok(())
+}
+
 /// A typed list is a reference value: `===`, `Object.is` and Map/Set/WeakMap
 /// keys compare which array, so an alias, a value read back from a container
 /// and one round-tripped through `unknown`/`any`/a generic is the same array,
