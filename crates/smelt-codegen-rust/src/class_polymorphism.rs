@@ -124,11 +124,7 @@ fn program_base<'mir>(mir: &'mir Mir, class: &MirClass) -> Option<&'mir MirClass
 ///   through a checked downcast and writes it through an upcast
 ///   ([`redeclared_field_storage`], `emitter::redeclared_field`).
 pub(crate) fn polymorphic_classes(mir: &Mir, references: &HashSet<Symbol>) -> HashSet<Symbol> {
-    let eligible = |class: &MirClass| {
-        is_instance_class(class)
-            && references.contains(&class.name)
-            && !crate::classify::class_has_index_store(mir, class.name)
-    };
+    let eligible = |class: &MirClass| is_instance_class(class) && references.contains(&class.name);
     let mut polymorphic = HashSet::new();
     for class in &mir.classes {
         if !eligible(class) {
@@ -1406,14 +1402,17 @@ pub(crate) fn storing_level(
 ///
 /// The stored type is the storing level's declaration read at `class`'s base
 /// arguments, so a callable slot that only differs by its parameters' ABI
-/// (`Fn(&T)` against `Fn(f64)`) is not a redeclaration.
+/// (`Fn(&T)` against `Fn(f64)`) is not a redeclaration. A union over the
+/// parameters of that level which has no enum (`T | number` beside a subclass at
+/// `number`, `crate::union_instances`) is erased in it at every argument, while
+/// the union of the arguments may well have an enum of its own.
 pub(crate) fn redeclared_field_storage(
     mir: &Mir,
-    polymorphic: &HashSet<Symbol>,
+    context: &crate::emitter::EmitContext,
     class: Symbol,
     field: Symbol,
 ) -> Option<smelt_hir::TypeId> {
-    let storing = storing_level(mir, polymorphic, class, field)?;
+    let storing = storing_level(mir, context.polymorphic_classes(), class, field)?;
     let own_ty = effective_class_fields(mir, find_class(mir, class)?)
         .into_iter()
         .find(|candidate| candidate.name == field)?
@@ -1423,8 +1422,79 @@ pub(crate) fn redeclared_field_storage(
         .find(|candidate| candidate.name == field)?
         .ty;
     let substitution = crate::classes::inherited_type_substitution(mir, class, storing);
-    let stored = generic_bindings::substitute_existing_type(mir, declared, &substitution);
+    let stored = generic_bindings::substitute_existing_type(
+        mir,
+        with_erased_unions(mir, context, declared),
+        &substitution,
+    );
     (stored != own_ty).then_some(stored)
+}
+
+/// `declared` as the generic record that declares it stores it: a union over type
+/// parameters without an enum is `unknown`, also as the values of a dictionary.
+///
+/// A list of such a union is stored erased as well, but no list reads another as
+/// the one object it is, so it stays as declared here.
+fn with_erased_unions(
+    mir: &Mir,
+    context: &crate::emitter::EmitContext,
+    declared: smelt_hir::TypeId,
+) -> smelt_hir::TypeId {
+    use smelt_hir::Type;
+    match mir.types.get(declared) {
+        Some(Type::Union(_))
+            if crate::deep_equality::mentions_type_param(mir, declared, 0)
+                && !context.is_stored_union(mir, declared) =>
+        {
+            mir.types.intern_late(Type::Unknown)
+        }
+        Some(Type::Dict(key, value))
+            if smelt_mir::record_storage::is_named_key(&mir.types, *key) =>
+        {
+            let stored = with_erased_unions(mir, context, *value);
+            if stored == *value {
+                declared
+            } else {
+                mir.types.intern_late(Type::Dict(*key, stored))
+            }
+        }
+        _ => declared,
+    }
+}
+
+/// The type the generic record `record`, a class or an interface, stores its own
+/// dictionary `field` at when that is not its type at `args`, by
+/// [`with_erased_unions`].
+pub(crate) fn erased_dictionary_storage(
+    mir: &Mir,
+    context: &crate::emitter::EmitContext,
+    record: Symbol,
+    args: &[smelt_hir::TypeId],
+    field: Symbol,
+) -> Option<smelt_hir::TypeId> {
+    let (params, fields) = if let Some(class) = find_class(mir, record) {
+        (&class.type_params, effective_class_fields(mir, class))
+    } else {
+        let interface = mir.interface_named(record)?;
+        (
+            &interface.type_params,
+            crate::classes::effective_interface_fields(mir, interface),
+        )
+    };
+    if params.is_empty() || params.len() != args.len() {
+        return None;
+    }
+    let declared = fields.into_iter().find(|own| own.name == field)?.ty;
+    let stored = with_erased_unions(mir, context, declared);
+    if stored == declared || !matches!(mir.types.get(declared), Some(smelt_hir::Type::Dict(..))) {
+        return None;
+    }
+    let arguments = params
+        .iter()
+        .map(|param| param.name)
+        .zip(args.iter().copied());
+    let own = generic_bindings::substitute_existing_type(mir, declared, &arguments.collect());
+    (with_erased_unions(mir, context, own) != stored).then_some(stored)
 }
 
 /// The roots of the class hierarchies whose runtime class name the program

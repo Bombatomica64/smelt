@@ -20,8 +20,7 @@
 //! So is an optional property that a view declares and the record does not, when
 //! the record is untyped (`crate::untyped_records`): `{ a: number }` read from an
 //! `any` and seen as `{ a: number; b?: string }` may have a `b` of any type
-//! ([`StrayPlan::may_be_undeclared`]). A use of it that takes any value reads it
-//! through the erased object ([`smelt_mir::read_kept_values`]).
+//! ([`StrayPlan::may_be_undeclared`]).
 //!
 //! An `int32` property seen as a `number` is one of them: `1.5` is a `number`
 //! its `i32` does not have, and is not cut to fit.
@@ -47,10 +46,12 @@
 //!   whole-object read (keys, JSON, inspection, erasure);
 //! - when the record's own type admits `x`, the field holds it and nothing is
 //!   kept beside the cell;
-//! - otherwise a read of `v` at the record's own type throws a `TypeError`. This
-//!   is where the program differs from JavaScript, which hands the string on as
-//!   the `number` its type says: no Rust value of that type is `x`. A record in
-//!   place of another record has such a value, a stand-in ([`records`]);
+//! - otherwise a use of `v` that takes any value, or a wider type that has `x`,
+//!   reads `x` through the erased object ([`smelt_mir::read_kept_values`]), and one
+//!   that needs the record's own type throws a `TypeError`. This is where the
+//!   program differs from JavaScript, which hands the string on as the `number`
+//!   its type says: no Rust value of that type is `x`. A record in place of
+//!   another record has such a value, a stand-in ([`records`]);
 //! - an assignment at the record's own type puts `v` back in its field;
 //! - a deleted property is missing, not `undefined` and not `null`.
 //!
@@ -302,6 +303,7 @@ impl StrayPlan {
             }
         }
         plan.find_in_dictionaries(mir, views);
+        plan.find_in_open_records(mir);
         for (record, absent) in crate::absent_properties::kept_absences(mir) {
             plan.stored
                 .extend(absent.into_iter().map(|field| (record.0, field.0)));
@@ -468,7 +470,7 @@ impl StrayPlan {
                 ))
             })
             .collect();
-        for own in crate::classes::effective_interface_fields(mir, shape) {
+        for own in structural_views::viewed_properties(mir, shape) {
             if !written.contains(&(target, own.name)) {
                 continue;
             }
@@ -522,6 +524,21 @@ impl StrayPlan {
             }
             self.stored
                 .extend(sources.into_iter().map(|source| (source.0, own.name.0)));
+        }
+    }
+
+    /// Add the named properties of every record with an index signature: a
+    /// key the program computes may be the name of one, and is written and
+    /// deleted at the type the signature states.
+    fn find_in_open_records(&mut self, mir: &Mir) {
+        for record in crate::classify::open_records(mir) {
+            let named = crate::classify::record_fields(mir, record);
+            self.stored.extend(
+                named
+                    .iter()
+                    .filter(|field| field.visibility.is_own_property())
+                    .map(|field| (record.0, field.name.0)),
+            );
         }
     }
 
@@ -617,6 +634,12 @@ impl StrayPlan {
     pub(crate) fn leaves(&self, target: Symbol, field: Symbol) -> bool {
         self.seen.contains(&(target.0, field.0))
     }
+
+    /// Whether a read of `field` through the record or view `record` may find
+    /// another value than one of its type.
+    pub(crate) fn keeps(&self, record: Symbol, field: Symbol) -> bool {
+        self.stores(record, field) || self.leaves(record, field)
+    }
 }
 
 /// The classes read as a value that is no view of them.
@@ -662,7 +685,7 @@ fn hierarchy(mir: &Mir, record: Symbol) -> Vec<Symbol> {
 }
 
 /// The source spelling of the property `field`, as Rust text.
-fn key_text(mir: &Mir, field: Symbol) -> String {
+pub(crate) fn key_text(mir: &Mir, field: Symbol) -> String {
     let key = mir.names.get(field).or_else(|| mir.symbols.get(field));
     format!("{:?}", key.unwrap_or("field"))
 }
@@ -785,6 +808,8 @@ pub(crate) fn replaced_arm(
     let undefineds = admits(mir, wanted, Absence::Undefined);
     let admitted = if holds_bare_function(mir, wanted) {
         kind_text(mir, "*smelt_kept", wanted)
+    } else if let Some(test) = union_test(mir, "*smelt_kept", wanted) {
+        test
     } else {
         format!(
             "smelt_stray_admits::<{text}>(smelt_kept, {}, {undefineds})",
@@ -811,6 +836,19 @@ pub(crate) fn carried_text(mir: &Mir, wanted: TypeId, take: &str) -> String {
     )
 }
 
+/// The erased `value` an object holds under its property `field`, at the type
+/// `wanted` of the slot it goes to. `take` makes a `wanted` of the erased
+/// `smelt_present`; a value `wanted` does not have throws.
+pub(crate) fn held_text(
+    mir: &Mir,
+    field: Symbol,
+    value: &str,
+    wanted: TypeId,
+    take: &str,
+) -> String {
+    kept_at_text(mir, &key_text(mir, field), value, wanted, take)
+}
+
 /// The erased `value`, kept for the property `key`, at the type `wanted`, which
 /// `take` makes of `smelt_present`; a value `wanted` does not have throws.
 fn kept_at_text(mir: &Mir, key: &str, value: &str, wanted: TypeId, take: &str) -> String {
@@ -818,6 +856,11 @@ fn kept_at_text(mir: &Mir, key: &str, value: &str, wanted: TypeId, take: &str) -
         return format!(
             "smelt_stray_seen_as({key}, {value}, |smelt_value| {}, |smelt_present| {take})",
             kind_text(mir, "*smelt_value", wanted)
+        );
+    }
+    if let Some(test) = union_test(mir, "*smelt_value", wanted) {
+        return format!(
+            "smelt_stray_seen_as({key}, {value}, |smelt_value| {test}, |smelt_present| {take})"
         );
     }
     format!(
@@ -965,6 +1008,20 @@ fn admitted_text(mir: &Mir, value: &str, ty: TypeId) -> Option<String> {
             .map(|test| format!("matches!({value}, {}) || {test}", absent_text(*absence))),
         _ => crate::emitter::live_view::erased_value_is(mir, value, ty),
     }
+}
+
+/// [`admitted_text`] of a union, or one that may be absent. Its conversion takes
+/// every value (an array becomes the text of a `number | string`), so it cannot
+/// be asked. `None` for any other type, and for a union with an arm no test
+/// tells.
+fn union_test(mir: &Mir, value: &str, ty: TypeId) -> Option<String> {
+    matches!(
+        mir.types.get(peel_optional(&mir.types, ty).0),
+        Some(Type::Union(_))
+    )
+    .then(|| admitted_text(mir, value, ty))
+    .flatten()
+    .map(|test| format!("({test})"))
 }
 
 /// Whether `absence` may be a value of type `ty`. Only an optional says no: the
@@ -1344,6 +1401,7 @@ fn fits_text(
     Ok(records::instance_test(mir, context, (held, held_text))?
         .or_else(|| crate::emitter::live_view::erased_value_is(mir, ERASED, held))
         .or_else(|| holds_bare_function(mir, held).then(|| kind_text(mir, ERASED, held)))
+        .or_else(|| union_test(mir, ERASED, held))
         .unwrap_or_else(
             || match (mir.types.get(held), held_text.strip_prefix("Option<")) {
                 (Some(Type::Optional(_, absence)), Some(payload)) => format!(

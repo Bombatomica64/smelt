@@ -6,7 +6,7 @@ const run = (name: string, body: () => void): void => { try { body(); } catch (e
 
 run("foreign", () => { const o: any = { xs: [1, "a"] }; const l: number[] = o.xs; l.push(5); show("foreign", o.xs.length); });
 run("text-number", () => { const o: any = { xs: ["1"] }; const l: number[] = o.xs; l.push(5); show("text-number", o); });
-run("null-item", () => { const o: any = { xs: [1, null] }; const l: number[] = o.xs; l.push(5); show("null-item", o); });
+run("null-item", () => { const o: any = { xs: [1, null] }; const l: (number | null)[] = o.xs; l.push(5); show("null-item", o); });
 run("hole", () => { const o: any = { xs: [1, undefined] }; const l: number[] = o.xs; l.push(5); show("hole", o.xs.length, o.xs[2]); });
 run("nan", () => { const o: any = { xs: [NaN, -0] }; const l: number[] = o.xs; l.push(5); show("nan", o.xs.length, o.xs[2]); });
 run("extra-key", () => { const o: any = { xs: [{ xs: [1], more: true }] }; const l: Holder[] = o.xs; l.push({ xs: [2] }); show("extra-key", o); });

@@ -1,0 +1,23 @@
+4.0 2.0
+True True True True
+'<' not supported between instances of 'Meters' and 'int'
+unsupported operand type(s) for +: 'Meters' and 'int'
+[1.0, 2.0, 3.0] 1.0 3.0
+True
+2.0
+6.0 True False
+3.0 2.0 4.0
+Sub
+2.0 unsupported operand type(s) for +: 'Cm' and 'int' unsupported operand type(s) for +: 'Sub' and 'str'
+0.5
+5
+6 8
+12
+5 4
+4
+unsupported operand type(s) for +: 'int' and 'VCalled'
+5kg loaded 2kg 1kg True True
+unsupported operand type(s) for +: 'Kg' and 'int'
+unsupported operand type(s) for -: 'Kg' and 'int'
+'<' not supported between instances of 'Kg' and 'int'
+less than nothing

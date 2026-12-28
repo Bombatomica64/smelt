@@ -391,6 +391,8 @@ impl ModuleBuilder<'_> {
             };
             let tested = arena.push_expr(bound.clone());
             let cond = this.lowered_condition_expression(tested, span, arena)?;
+            let truth = smelt_hir::TypedAnswer::new(tested, smelt_hir::ValueQuestion::Truth);
+            arena.note_typed_answer(cond, truth.bound_to(lhs));
             let selected = arena.push_expr(bound);
             let left =
                 asserted.map_or(selected, |expr| Self::asserted_again(expr, selected, arena));
@@ -1242,6 +1244,10 @@ impl ModuleBuilder<'_> {
         let ty = self.admitting_absences_of(value_ty, fallback_ty);
         let span = self.span(logical.span.start, logical.span.end);
         let cond = self.number_truthiness(value, value_ty, span, body);
+        body.note_typed_answer(
+            cond,
+            smelt_hir::TypedAnswer::new(value, smelt_hir::ValueQuestion::Truth),
+        );
         Ok(Some(body.push_expr(Expr {
             kind: ExprKind::Conditional {
                 cond,
@@ -1299,7 +1305,7 @@ impl ModuleBuilder<'_> {
                 ty: string_ty,
                 span,
             });
-            body.push_expr(Expr {
+            let filled = body.push_expr(Expr {
                 kind: ExprKind::BinOp {
                     op: BinOp::NotEq,
                     lhs: value,
@@ -1307,7 +1313,12 @@ impl ModuleBuilder<'_> {
                 },
                 ty: self.ctx.krate.types.intern(Type::Bool),
                 span,
-            })
+            });
+            body.note_typed_answer(
+                filled,
+                smelt_hir::TypedAnswer::new(value, smelt_hir::ValueQuestion::Truth),
+            );
+            filled
         } else {
             // The erased value can be absent, which `!= ""` calls truthy.
             self.lowered_condition_expression(value, span, body)?

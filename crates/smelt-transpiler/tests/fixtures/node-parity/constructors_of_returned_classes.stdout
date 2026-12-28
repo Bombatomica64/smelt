@@ -1,0 +1,6 @@
+true false false true
+true false true false Special
+2 one true true
+[ true, false, false, false, false ]
+[ 'n', 'm' ] {"n":5,"m":2} 1 0 1
+one two undefined

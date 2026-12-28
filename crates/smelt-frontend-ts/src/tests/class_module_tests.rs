@@ -804,9 +804,29 @@ export function readDynamic(derived: Derived): string {
     )?;
     ensure_signature(&ctx, "new", "new() -> Bag")?;
     ensure_exprs!(&ctx, BaseConstructorInit);
+    // The signature describes the property, so it is read of the object seen as the
+    // dictionary of that signature.
+    let expr_at = |body: &smelt_hir::Body, id: smelt_hir::ExprId| {
+        usize::try_from(id.0)
+            .ok()
+            .and_then(|at| body.exprs.get(at))
+            .cloned()
+    };
     ensure!(
-        crate_has_field(&ctx, "dynamic"),
-        "no read of field `dynamic`"
+        ctx.krate.bodies.iter().any(|body| {
+            body.exprs.iter().any(|expr| {
+                matches!(&expr.kind, ExprKind::Index { receiver, index }
+                if expr_at(body, *index).is_some_and(|key| matches!(&key.kind,
+                    ExprKind::Literal(Literal::String(name)) if name == "dynamic"))
+                    && expr_at(body, *receiver).is_some_and(|seen| {
+                        matches!(seen.kind, ExprKind::TypeAssert { .. })
+                            && matches!(ctx.krate.types.get(seen.ty), Some(Type::Dict(key, value))
+                                if ctx.krate.types.get(*key) == Some(&Type::String)
+                                    && ctx.krate.types.get(*value) == Some(&Type::String))
+                    }))
+            })
+        }),
+        "no read of `dynamic` in the dictionary"
     );
     Ok(())
 }

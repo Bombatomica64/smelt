@@ -996,7 +996,10 @@ impl FunctionEmitter<'_> {
                     0,
                     item_param_ty,
                     self.rendered_at_type(
-                        &self.carrier_expr(self.carrier()?, &RustExpr::atom("SmeltUnknown::Null")),
+                        &self.carrier_expr(
+                            self.carrier()?,
+                            &RustExpr::atom("SmeltUnknown::Undefined"),
+                        ),
                         unknown_ty,
                         item_param_ty,
                         &self.render_scope(),

@@ -38,6 +38,8 @@ pub(in crate::emitter) enum Conversion {
     KeyOfUnion,
     /// Between a Python `int` and a machine number.
     PyInt(PyIntStep),
+    /// A member of an `IntEnum` or a `StrEnum` as the number or text it also is.
+    Member,
     /// Into or out of a Python value of no static type.
     Python(PythonStep),
     /// Whether the value is truthy.
@@ -176,6 +178,9 @@ impl FunctionEmitter<'_> {
         if let Some(step) = self.py_int_step(source, target) {
             return Ok(Conversion::PyInt(step));
         }
+        if self.is_member_at_value(source, target) {
+            return Ok(Conversion::Member);
+        }
         if let Some(step) = self.python_step(source, target, scope) {
             return Ok(Conversion::Python(step));
         }
@@ -266,6 +271,9 @@ impl FunctionEmitter<'_> {
         }
         if self.host_value_reads_erased(source, target) {
             return Ok(Conversion::Host(HostStep::ErasedObject));
+        }
+        if crate::emitter::keyed_record::is_own_dictionary(self.mir, self.context, source, target) {
+            return Ok(Conversion::Record(RecordStep::OwnDictionary));
         }
         if self.record_reads_as_dict(source, target) {
             // Which properties a dictionary shows, and in which order, the erased
@@ -538,6 +546,58 @@ impl FunctionEmitter<'_> {
         })
     }
 
+    /// Whether `source` is an `Enum` whose members are also values of `target`.
+    fn is_member_at_value(&self, source: TypeId, target: TypeId) -> bool {
+        let Some(Type::Class { name, .. }) = self.mir.types.get(source) else {
+            return false;
+        };
+        let data = self
+            .mir
+            .class_named(*name)
+            .and_then(crate::int_enums::enum_data);
+        matches!(
+            (data, self.mir.types.get(target)),
+            (
+                Some(smelt_hir::PyEnumData::Int),
+                Some(Type::PyInt | Type::Float)
+            ) | (Some(smelt_hir::PyEnumData::Str), Some(Type::PyStr))
+        )
+    }
+
+    /// `value`, a member of the `Enum` `source`, in a slot of type `target`: still
+    /// that member in one for an `int`, its number or text in any other.
+    ///
+    /// # Errors
+    /// For a type whose values are no members of an `Enum`.
+    pub(in crate::emitter) fn member_at_value(
+        &self,
+        value: &RustExpr,
+        source: TypeId,
+        target: TypeId,
+    ) -> Result<RustExpr, EmitError> {
+        if self.mir.types.get(target) == Some(&Type::PyInt)
+            && self.context.demand().has(Need::IntMembers)
+        {
+            let object = Self::into_python_value(value);
+            return Ok(RustExpr::chain(format!(
+                "SmeltPyInt::of_member(&{})",
+                object.tight()
+            )));
+        }
+        let held =
+            crate::int_enums::held_value_text(self.mir, self.context, source, "smelt_member")
+                .ok_or_else(|| EmitError::new("internal: a member has a value"))?;
+        let read = if self.mir.types.get(target) == Some(&Type::Float) {
+            "to_f64_lossy"
+        } else {
+            "clone"
+        };
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_member = {}; let smelt_held = {held}.{read}(); smelt_held }}",
+            value.delimited()
+        )))
+    }
+
     /// The conversion between two machine numbers, or a number and its text.
     fn number_step(&self, source: TypeId, target: TypeId) -> Option<NumberStep> {
         let types = &self.mir.types;
@@ -622,6 +682,7 @@ impl FunctionEmitter<'_> {
             }
             Conversion::KeyOfUnion => self.key_of_union(value, source),
             Conversion::PyInt(step) => Ok(write_py_int(step, value)),
+            Conversion::Member => self.member_at_value(value, source, target),
             Conversion::Python(step) => self.write_python_step(step, value, ends, scope),
             Conversion::Truth => self.value_truthy_expr(value, source),
             Conversion::Number(step) => Ok(write_number(step, value)),

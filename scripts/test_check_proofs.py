@@ -34,6 +34,8 @@ HELD_FUNCTION = {"name": "a", "facts": [["store", "say", "plain"], ["getter", "s
 CALLED = [HELD_FUNCTION, {**HELD_FUNCTION, "name": "b", "answer": "typed"}]
 INSTALL = {"name": "a", "functions": {"f": [], "g": ["f"]}, "run": ["g", "assign"], "ask": "f", "answer": "checked"}
 INSTALLED = [INSTALL, {**INSTALL, "name": "b", "answer": "direct"}]
+OPEN = {"name": "a", "open": True, "wide": False, "answer": "checked"}
+OPENED = [OPEN, {"name": "b", "open": False, "wide": False, "answer": "direct"}]
 CALLBACK = {"name": "a", "body": [["makes", "t"], ["moves", "f", "t"], ["walks", "f"]], "asked": "f", "answer": "position"}
 CALLBACKS = [CALLBACK, {**CALLBACK, "name": "b", "answer": "any"}]
 KEYED = {"name": "a", "members": ["R", "P", "T"], "plain": ["P"], "uses": [["R", "P"], ["P", "T"]],
@@ -81,7 +83,7 @@ def rendered(**changes):
     valid = {"zones": zones(), "intervals": [INTERVAL], "calls": [CALLS], "captures": [CAPTURES], "int32": [INT32],
              "integers": [INTEGERS], "cycles": CYCLES, "defaults": DEFAULTS, "views": VIEWS, "handles": HANDLES,
              "tuples": TUPLES, "keys": KEYS, "seen": SEEN, "plain": TEXTS, "generics": GENERICS, "called": CALLED,
-             "installed": INSTALLED, "turns": CALLBACKS}
+             "installed": INSTALLED, "open": OPENED, "turns": CALLBACKS}
     cases = {**valid, **changes}
     return check_proofs.render(*(cases.pop(name) for name in check_proofs.CASE_FILES), *cases)
 
@@ -207,6 +209,14 @@ class Render(unittest.TestCase):
                 check_proofs.render_generic({**GENERIC, **change})
         with self.assertRaises(check_proofs.CaseError):
             rendered(generics=[GENERIC])
+
+    def test_an_open_case_outside_the_format_is_refused(self):
+        self.assertEqual(check_proofs.render_open(OPEN), "Open.plan true false ≡ Open.checked")
+        for change in ({"open": 1}, {"wide": None}, {"answer": "maybe"}, {"steps": []}):
+            with self.subTest(change), self.assertRaises(check_proofs.CaseError):
+                check_proofs.render_open(OPEN | change)
+        with self.assertRaises(check_proofs.CaseError):
+            rendered(open=[OPEN])
 
     def test_a_called_case_numbers_its_slots_and_functions(self):
         self.assertEqual(

@@ -356,7 +356,13 @@ impl FunctionEmitter<'_> {
         {
             return Ok(None);
         }
-        Ok(Some(self.symbol_source_name(field)?.to_owned()))
+        let written = self.symbol_source_name(field)?;
+        let spelled = if written.starts_with('#') {
+            smelt_hir::declared_private_name(written)
+        } else {
+            written
+        };
+        Ok(Some(spelled.to_owned()))
     }
 
     /// Whether a statement of another body can write `local`: a closure created

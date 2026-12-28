@@ -1,0 +1,4 @@
+20c 12c 20c 11c 20c
+[3c, 10c] True
+15c
+'<' not supported between instances of 'Money' and 'int'

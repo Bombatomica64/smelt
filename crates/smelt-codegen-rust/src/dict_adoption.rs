@@ -21,7 +21,7 @@
 //! A record type is an *adopter* when a body converts a string-keyed
 //! dictionary of a concrete value type to it, the record being a plain object
 //! shape (an interface or object type, not a class, with no call
-//! signature, accessor or index store: [`adoptable`]) and the dictionary
+//! signature or accessor: [`adoptable`]) and the dictionary
 //! outliving the conversion (a dictionary literal read once, the way an
 //! annotated object literal is lowered, is not: [`fresh_dictionaries`]). The
 //! flows are found the way the IR spells them ([`record_flows`]): an
@@ -68,11 +68,9 @@ use smelt_mir::{
 
 /// Whether the record named `name` can adopt a dictionary: an object
 /// shape (an interface or a lowered object type, not a class) with no
-/// call signature, no accessor-backed property and no dynamic index store,
-/// which is what a live record is (`emitter::live_view`).
+/// call signature and no accessor-backed property, which is what a live record is (`emitter::live_view`).
 pub(crate) fn adoptable(mir: &Mir, name: Symbol) -> bool {
     crate::classes::find_class(mir, name).is_none()
-        && !crate::classify::class_has_index_store(mir, name)
         && mir.interfaces.iter().any(|interface| {
             interface.name == name
                 && !crate::classify::is_callable_shape(mir, interface)
@@ -494,7 +492,7 @@ fn pair_types(
         }
         (Some(Type::Dict(key, item)), Some(Type::Class { name, .. }))
             if adopt
-                && matches!(mir.types.get(*key), Some(Type::String))
+                && matches!(mir.types.get(*key), Some(Type::String | Type::PropKey))
                 && !matches!(mir.types.get(*item), Some(Type::Unknown))
                 && adoptable(mir, *name) =>
         {

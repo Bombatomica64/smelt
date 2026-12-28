@@ -83,7 +83,7 @@ impl ModuleBuilder<'_> {
     ///
     /// Read off the syntax, so asking does not lower (and record erasures for)
     /// key spellings the string lowering handles on its own.
-    fn record_key_surface_holds_symbols(&self, key: &TSType<'_>) -> bool {
+    pub(in crate::lowering) fn record_key_surface_holds_symbols(&self, key: &TSType<'_>) -> bool {
         match key {
             TSType::TSSymbolKeyword(_) => true,
             TSType::TSParenthesizedType(parenthesized) => {

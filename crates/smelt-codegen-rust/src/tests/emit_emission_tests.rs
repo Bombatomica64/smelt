@@ -2172,9 +2172,10 @@ export function count(a: number, b: number): number {
     );
 }
 
-/// A Python `__add__` method becomes a concrete Rust `Add<Rhs>` implementation.
+/// `a + b` of two instances is the call of the method that answers it, with the
+/// types it declares.
 #[test]
-fn python_add_dunder_emits_a_typed_rust_trait_impl() {
+fn python_operator_of_instances_calls_the_typed_method() {
     let source = source_for_py(
         r#"
 class Vector:
@@ -2188,18 +2189,14 @@ def combine(left: Vector, right: Vector) -> Vector:
 "#,
     );
 
+    let body = emitted_function_body(&source, "fn combine(");
     assert!(
-        source.contains("impl ::std::ops::Add<Vector> for Vector"),
-        "Python __add__ must map to Rust's typed Add trait:\n{source}"
+        source.contains("fn __add__(&self, other: Vector) -> Vector"),
+        "the method keeps its operand and output types:\n{source}"
     );
     assert!(
-        source.contains("type Output = Vector;")
-            && source.contains("fn add(self, rhs: Vector) -> Self::Output { self.__add__(rhs) }"),
-        "the Rust adapter must preserve the concrete operand and output types:\n{source}"
-    );
-    assert!(
-        source.contains("left + right"),
-        "Python + must use the typed Rust operator, moving each parameter at its last read:\n{source}"
+        body.contains(".__add__(") && !body.contains("Smelt"),
+        "Python + must call the typed method:\n{body}"
     );
 }
 

@@ -1,0 +1,16 @@
+stored object
+computed 1
+union object
+ignored argument 1
+result in a try throws Cannot read properties of null (reading 'length')
+element 3
+walk left early a
+generic list 2
+generic result returned
+generic nullable true
+boolean null
+written null 1
+written null read throws Cannot read properties of null (reading 'length')
+written null list 0
+written null function 1
+written null twice 1

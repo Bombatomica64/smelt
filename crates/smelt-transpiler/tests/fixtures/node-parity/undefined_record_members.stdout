@@ -1,0 +1,9 @@
+written undefined true false undefined
+null null false true object
+parsed undefined true false undefined
+generic undefined true false undefined
+instance undefined true false undefined
+field undefined true false undefined
+2 5
+listed undefined true false undefined
+listed 1 false false number

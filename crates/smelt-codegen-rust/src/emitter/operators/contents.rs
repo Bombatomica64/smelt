@@ -75,7 +75,7 @@ impl FunctionEmitter<'_> {
     /// Whether a value of `ty` holds a leaf that Rust's `PartialEq` compares
     /// otherwise than JavaScript's deep equality: a number (`NaN`), or a record
     /// compared by its own properties.
-    pub(super) fn has_js_equality_leaf(&self, ty: TypeId) -> bool {
+    pub(in crate::emitter) fn has_js_equality_leaf(&self, ty: TypeId) -> bool {
         self.type_nests_float(ty)
             || self.type_holds_live_record(ty, 0)
             || self

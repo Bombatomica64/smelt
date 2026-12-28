@@ -3771,11 +3771,11 @@ function make(): void {
     let _module = module(&ctx, module_id)?;
     ensure!(smelt_hir::validate(&ctx.krate).is_empty());
     ensure_signature(&ctx, "make", "make() -> None")?;
-    ensure_exprs!(&ctx, ClassValue, InstanceOf);
-    ensure!(
-        crate_has_new(&ctx, "CustomDate"),
-        "no construction of `CustomDate`"
-    );
+    // Each call evaluates another class: the value of the name is its frame.
+    ensure_exprs!(&ctx, InstanceOfValue);
+    for class in ["CustomDate", "CustomDate__smelt_statics"] {
+        ensure!(crate_has_new(&ctx, class), "no construction of `{class}`");
+    }
     Ok(())
 }
 

@@ -1,0 +1,2 @@
+[<Level.LOW: 1>, 2, <Level.HIGH: 3>] True ['LOW', '2', 'HIGH']
+[<Level.HIGH: 3>, 9] True True

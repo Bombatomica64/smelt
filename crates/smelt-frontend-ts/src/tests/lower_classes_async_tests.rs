@@ -1990,3 +1990,49 @@ it("has property", () => {
     );
     Ok(())
 }
+
+/// A test's callback runs once, so a class it declares and compares is one
+/// class; one declared in a helper it calls, or in a hook that runs before
+/// each test, is another class at each evaluation.
+#[test]
+fn class_values_in_test_callbacks_have_no_frame() -> Result<(), String> {
+    let mut ctx = HirCtx::new();
+    lower_path_ok(
+        ts!(r"
+import { beforeEach, describe, expect, it } from 'vitest';
+
+describe('classes', () => {
+  class InSuite {}
+  beforeEach(() => {
+    class InHook {}
+    expect(new InHook()).toBeInstanceOf(InHook);
+  });
+  it('compares its own', () => {
+    class InTest {}
+    const make = () => { class InHelper {} return InHelper; };
+    expect(new InTest()).toBeInstanceOf(InTest);
+    expect(new InSuite()).toBeInstanceOf(InSuite);
+    expect(make() === make()).toBe(false);
+  });
+});
+"),
+        "src/test-classes.spec.ts",
+        &mut ctx,
+    )?;
+    let mut framed = ctx
+        .krate
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Class(class) => ctx.krate.symbols.get(class.statics_of?),
+            _ => None,
+        })
+        .map(|owner| owner.split("Smelt").next().unwrap_or_default())
+        .collect::<Vec<_>>();
+    framed.sort_unstable();
+    ensure!(
+        framed == ["InHelper", "InHook"],
+        "classes with a frame: {framed:?}"
+    );
+    Ok(())
+}

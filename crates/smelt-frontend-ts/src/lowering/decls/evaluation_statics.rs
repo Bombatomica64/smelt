@@ -13,12 +13,13 @@
 //! ```
 //!
 //! A class evaluated once (top level), or one declaring no static state (no
-//! static field, no static block), keeps the single-global fast path: one
-//! module global per static field (`StaticField::storage`). A class declared
-//! in a function or closure body with static state cannot share one storage
-//! between evaluations (each evaluation initializes its statics afresh, runs
-//! its static blocks again and mutates its own copy), so
-//! its statics live in a **statics frame** instead:
+//! static field, no static block) and not used as a value, keeps the
+//! single-global fast path: one module global per static field
+//! (`StaticField::storage`). A class declared in a function or closure body
+//! with static state, or used as a value, cannot share one storage between
+//! evaluations (each evaluation is another class, initializes its statics
+//! afresh, runs its static blocks again and mutates its own copy), so its
+//! statics live in a **statics frame** instead:
 //!
 //! - The frame is a synthesized class `F` (`Class::statics_of = Some(owner)`)
 //!   whose fields are the owner's static fields and whose methods are the
@@ -47,11 +48,13 @@ use std::collections::HashSet;
 use crate::SmeltError;
 use crate::declared_types::same_file;
 use crate::lowering::ModuleBuilder;
+use crate::lowering::declared_arguments::SlotConstructor;
 use crate::lowering::support::visibility;
 use oxc::ast::ast::{ClassElement, Expression, MethodDefinitionKind, PropertyKey};
 use oxc::span::GetSpan;
 use smelt_hir::{
-    Body, Expr, ExprKind, Field, Item, LocalDecl, Param, Pattern, Span, Stmt, Type, Visibility,
+    Body, ErasureReason, Expr, ExprKind, Field, Item, LocalDecl, Param, Pattern, Span, Stmt, Type,
+    Visibility,
 };
 
 /// Name of the hidden instance field an owner's instances carry their frame in.
@@ -196,10 +199,13 @@ impl ModuleBuilder<'_> {
     /// So a class declared in a function or closure body, or in a loop body
     /// at any level (the module's own loops too, `Self::class_reevaluated`),
     /// that declares any static state ([`Self::declares_static_state`]) gets a frame per
-    /// evaluation, as does one whose members capture bindings of that body.
+    /// evaluation, as does one whose members capture bindings of that body
+    /// and one the program uses as a value (`SourceFacts::uses_class_value`):
+    /// it holds one class per evaluation, and an instance of one is no
+    /// instance of another. In a test's own callback, which the runner calls
+    /// once (`SourceFacts::runs_once`), such a use sees a single class.
     /// One program-wide storage is right only for a class evaluated once (at
-    /// module level) or one with no static state at all (its static methods
-    /// read nothing per evaluation). Requirement: `make(3); make(2)` with a
+    /// module level) or one that is neither of these. Requirement: `make(3); make(2)` with a
     /// `static count = 0` bumped by `n` answers `3 2`, as Node does, and a
     /// module-level class keeps its global statics unchanged.
     ///
@@ -237,7 +243,12 @@ impl ModuleBuilder<'_> {
             .as_ref()
             .is_some_and(|id| self.classes.is_aliased(id.name.as_str()));
         let per_evaluation = !capture_uses.is_empty()
-            || (Self::declares_static_state(class) && !specialised_per_base);
+            || ((Self::declares_static_state(class)
+                || (self.source_facts.uses_class_value(class, const_binding)
+                    && !self
+                        .source_facts
+                        .runs_once(class.span, |name| self.imports.is_test_builtin(name))))
+                && !specialised_per_base);
         if base.is_none() && (!reevaluated || !per_evaluation) {
             return None;
         }
@@ -363,11 +374,16 @@ impl ModuleBuilder<'_> {
         {
             return None;
         }
+        self.checker_statics_owner(heritage.expression.span())
+    }
+
+    /// The per-evaluation class the checker says the value at `span` is
+    /// (`typeof Box`), if it is one.
+    fn checker_statics_owner(&self, span: oxc::span::Span) -> Option<smelt_hir::Symbol> {
         if self.ctx.evaluation_statics.is_empty() {
             return None;
         }
         let facts = self.ts_facts?;
-        let span = heritage.expression.span();
         let id = facts.type_id_at(&self.path, span.start, span.end)?;
         let symbol = match facts.types.get(id).map(|ty| &ty.kind) {
             Some(smelt_ts_model::TsTypeKind::Object(object)) => object.symbol.as_ref()?,
@@ -1337,6 +1353,10 @@ impl ModuleBuilder<'_> {
     /// against; the result is a level-`k` instance (a subclass instance is
     /// one). A generic owner has no hook: its instantiation is not a fixed
     /// signature, and `new this(..)` there constructs it directly.
+    ///
+    /// An abstract class has no Rust value to construct. TypeScript refuses
+    /// `new this(..)` in its own statics, and its frame's hook for a level it
+    /// extends throws, where JavaScript would construct it.
     fn frame_constructor_hooks(
         &mut self,
         evaluation: &EvaluationStatics,
@@ -1367,7 +1387,11 @@ impl ModuleBuilder<'_> {
             name: evaluation.owner,
             args: Vec::new(),
         });
-        let mut chain = vec![(evaluation.depth, evaluation.owner)];
+        let is_abstract = self.class_symbol_is_abstract(evaluation.owner);
+        let mut chain = Vec::new();
+        if !is_abstract {
+            chain.push((evaluation.depth, evaluation.owner));
+        }
         let mut level = evaluation.base.as_deref();
         while let Some(base) = level {
             chain.push((base.depth, base.owner));
@@ -1448,16 +1472,30 @@ impl ModuleBuilder<'_> {
                 };
                 args.push(arg);
             }
-            let built = body.push_expr(Expr {
-                kind: ExprKind::New {
-                    class: evaluation.owner,
-                    args,
-                    type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
-                },
-                ty: owner_ty,
-                span,
-            });
-            body.push_stmt(Stmt::Return(Some(built)));
+            if is_abstract {
+                let ty = self.ctx.krate.types.intern(Type::String);
+                let message = body.push_expr(Expr {
+                    kind: ExprKind::Literal(smelt_hir::Literal::String(
+                        "an abstract class cannot be constructed".into(),
+                    )),
+                    ty,
+                    span,
+                });
+                let error =
+                    self.error_object_from_message(Some(message), "TypeError", span, &mut body);
+                body.push_stmt(Stmt::Throw(error));
+            } else {
+                let built = body.push_expr(Expr {
+                    kind: ExprKind::New {
+                        class: evaluation.owner,
+                        args,
+                        type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
+                    },
+                    ty: owner_ty,
+                    span,
+                });
+                body.push_stmt(Stmt::Return(Some(built)));
+            }
             let body_id = self.ctx.krate.push_body(body);
             methods.push(
                 self.ctx
@@ -1899,10 +1937,10 @@ impl ModuleBuilder<'_> {
     /// statics frame, with the frame's owner: the class name of a
     /// per-evaluation class in its scope, `this` in one of its static
     /// methods, or any other binding holding a frame (`const A = make(1)`).
+    /// A property or a call whose value is one is [`Self::held_class_value`].
     ///
-    /// Only a plain name or `this` is asked; a module-scope name is lowered as
-    /// a read to learn its type, which a name that turns out not to hold a
-    /// frame leaves as an unused expression.
+    /// A module-scope name is lowered as a read to learn its type, which a
+    /// name that turns out not to hold a frame leaves as an unused expression.
     pub(in crate::lowering) fn statics_frame_value(
         &mut self,
         expression: &Expression<'_>,
@@ -1957,6 +1995,218 @@ impl ModuleBuilder<'_> {
             .map(|owner| (value, owner)))
     }
 
+    /// The value of a property or a call that is a per-evaluation class
+    /// (`made.Box`, `make(1)`), by the checker's word: whether it is one is
+    /// known before anything is lowered, so the expression is lowered once. The
+    /// value is a frame (`Self::statics_frame_owner`) or, held in a place that
+    /// has no type for it, the erased class.
+    pub(in crate::lowering) fn held_class_value(
+        &mut self,
+        expression: &Expression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let held = expression.without_parentheses();
+        if !matches!(
+            held,
+            Expression::StaticMemberExpression(_) | Expression::CallExpression(_)
+        ) || self.checker_statics_owner(held.span()).is_none()
+        {
+            return Ok(None);
+        }
+        self.expression(held, body).map(Some)
+    }
+
+    /// `C.name`, `C.length`, `C.prototype` or `C.constructor` where `C` is a
+    /// statics frame: what every class has beside the statics it declares.
+    /// `None` for any other read.
+    pub(in crate::lowering) fn statics_frame_function_member(
+        &mut self,
+        member: &oxc::ast::ast::StaticMemberExpression<'_>,
+        body: &mut Body,
+    ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
+        let property = member.property.name.as_str();
+        if self.ctx.evaluation_frames.is_empty() || !Self::is_universal_function_member(property) {
+            return Ok(None);
+        }
+        let field = self.intern_source_name(property);
+        // A static of that name is an ordinary member of the class.
+        if self
+            .checker_statics_owner(member.object.span())
+            .is_some_and(|owner| self.frame_declares_field(owner, field))
+        {
+            return Ok(None);
+        }
+        let span = self.span(member.span.start, member.span.end);
+        let held = self.held_class_value(&member.object, body)?;
+        let frame = match held {
+            Some(value) => value,
+            None => match self.statics_frame_value(&member.object, body)? {
+                Some((frame, owner)) if !self.frame_declares_field(owner, field) => frame,
+                _ => return Ok(None),
+            },
+        };
+        // The number is known for a frame a name holds. A property or a call
+        // is evaluated for its effects too, so its class is asked.
+        if property == "length"
+            && held.is_none()
+            && let Some(owner) = self.statics_frame_owner(Self::expr_ty(body, frame))
+        {
+            let Some(length) = self.statics_frame_length(owner) else {
+                return Ok(None);
+            };
+            let ty = self.ctx.krate.types.intern(Type::Float);
+            return Ok(Some(body.push_expr(Expr {
+                kind: ExprKind::Literal(smelt_hir::Literal::Float(
+                    u32::try_from(length).map_or(f64::MAX, f64::from),
+                )),
+                ty,
+                span,
+            })));
+        }
+        let ty = self.erase_at(ErasureReason::ByName, span, "member of a class value");
+        let receiver = body.push_expr(Expr {
+            kind: ExprKind::UnknownCast {
+                value: frame,
+                target: ty,
+            },
+            ty,
+            span,
+        });
+        Ok(Some(body.push_expr(Expr {
+            kind: ExprKind::Field { receiver, field },
+            ty,
+            span,
+        })))
+    }
+
+    /// `value` in a slot of a constructor type (`new (side: number) => Shape`)
+    /// when it is a statics frame: the function that constructs an instance of
+    /// that evaluation's class, which holds the frame. A constructor type is
+    /// the type of its function (`constructor_type_to_hir`), so this is for a
+    /// per-evaluation class what `class_constructor_value_expression` is for
+    /// a class name. `value` itself in any other slot. An abstract class
+    /// constructs nothing, and is its class value there, as by name.
+    pub(in crate::lowering) fn statics_frame_at_constructor_slot(
+        &mut self,
+        value: smelt_hir::ExprId,
+        slot: Option<smelt_hir::TypeId>,
+        body: &mut Body,
+    ) -> Result<smelt_hir::ExprId, SmeltError> {
+        let frame_ty = Self::expr_ty(body, value);
+        let Some(owner) = self.statics_frame_owner(frame_ty) else {
+            return Ok(value);
+        };
+        let Some(Type::Function(expected)) =
+            slot.and_then(|slot| self.ctx.krate.types.get(slot).cloned())
+        else {
+            return Ok(value);
+        };
+        let span = Self::body_expr_span(body, value);
+        if self.class_symbol_is_abstract(owner) {
+            let ty = self.erase_at(ErasureReason::DynamicOperator, span, "class value");
+            return Ok(body.push_expr(Expr {
+                kind: ExprKind::UnknownCast { value, target: ty },
+                ty,
+                span,
+            }));
+        }
+        let frame_name = self.intern_synthesized_name(STATICS_FRAME_FIELD);
+        // The slot takes the class the expression holds now.
+        let held = body.push_local(LocalDecl {
+            name: Some(frame_name),
+            ty: frame_ty,
+            mutable: false,
+            span,
+        });
+        let pat = body.push_pattern(Pattern::Binding(held));
+        self.push_stmt_to_sink(
+            body,
+            Stmt::Let {
+                pat,
+                ty: frame_ty,
+                value: Some(value),
+            },
+        );
+        // The slot names no type arguments for the class; a generic one is
+        // constructed at the erased carrier, as through its class value.
+        let (type_params, class_name) =
+            self.ctx
+                .evaluation_statics
+                .get(&owner)
+                .map_or((0, None), |evaluation| {
+                    (
+                        evaluation.type_params.len(),
+                        evaluation.binding.as_deref().map(|name| self.js_name(name)),
+                    )
+                });
+        let class_args = (0..type_params)
+            .map(|_| self.erase_at(ErasureReason::ByName, span, "a generic class at a slot"))
+            .collect();
+        let ty = self.ctx.krate.types.intern(Type::Class {
+            name: owner,
+            args: class_args,
+        });
+        let constructor = SlotConstructor {
+            capture: Some(smelt_hir::ClosureCapture {
+                source_local: held,
+                body_local: None,
+                symbol: frame_name,
+                ty: frame_ty,
+                mode: smelt_hir::CaptureMode::ByRef,
+            }),
+            name: class_name.map(|name| self.intern_source_name(&name)),
+            length: self.statics_frame_length(owner),
+        };
+        self.constructor_at_slot(
+            &expected,
+            constructor,
+            span,
+            body,
+            |this, frame, taken, inner| {
+                let mut args = Vec::from_iter(frame);
+                args.extend(
+                    this.constructor_arguments_at_slot(owner, 1, &expected, taken, span, inner)?,
+                );
+                Ok(inner.push_expr(Expr {
+                    kind: ExprKind::New {
+                        class: owner,
+                        args,
+                        type_args: smelt_hir::TypeArguments::SYNTHESIZED_USE,
+                    },
+                    ty,
+                    span,
+                }))
+            },
+        )
+    }
+
+    /// Whether the frame of the per-evaluation class `owner` has the static
+    /// field `field`.
+    fn frame_declares_field(&self, owner: smelt_hir::Symbol, field: smelt_hir::Symbol) -> bool {
+        self.ctx
+            .evaluation_statics
+            .get(&owner)
+            .and_then(|evaluation| self.class_by_symbol(evaluation.frame))
+            .is_none_or(|class| class.fields.iter().any(|own| own.name == field))
+    }
+
+    /// Whether the class `owner` is declared `abstract`.
+    fn class_symbol_is_abstract(&self, owner: smelt_hir::Symbol) -> bool {
+        self.class_by_symbol(owner)
+            .is_some_and(|class| matches!(class.kind, smelt_hir::ClassKind::Abstract))
+    }
+
+    /// `C.length` of the per-evaluation class `owner`: how many parameters its
+    /// constructor declares before a default or a rest.
+    fn statics_frame_length(&self, owner: smelt_hir::Symbol) -> Option<usize> {
+        self.class_by_symbol(owner)?
+            .constructor
+            .map_or(Some(0), |constructor| match self.item_ref(constructor) {
+                Item::Function(function) => function.length,
+                _ => None,
+            })
+    }
+
     /// Lower `new C(args)` where `C` is a statics frame: construct the owner
     /// class with the frame as the hidden leading constructor argument.
     ///
@@ -1974,10 +2224,19 @@ impl ModuleBuilder<'_> {
         body: &mut Body,
         type_hint: Option<smelt_hir::TypeId>,
     ) -> Result<Option<smelt_hir::ExprId>, SmeltError> {
-        let Some((frame, owner)) = self.statics_frame_value(&new_expr.callee, body)? else {
+        let span = self.span(new_expr.span.start, new_expr.span.end);
+        let (frame, owner) = if let Some(held) = self.held_class_value(&new_expr.callee, body)? {
+            let Some(owner) = self.statics_frame_owner(Self::expr_ty(body, held)) else {
+                return self
+                    .construct_through_value(held, new_expr, span, body)
+                    .map(Some);
+            };
+            (held, owner)
+        } else if let Some(named) = self.statics_frame_value(&new_expr.callee, body)? {
+            named
+        } else {
             return Ok(None);
         };
-        let span = self.span(new_expr.span.start, new_expr.span.end);
         let owner_class = self.class_by_symbol(owner).cloned();
         let constructor_params = owner_class
             .as_ref()

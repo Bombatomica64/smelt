@@ -1,0 +1,86 @@
+5 5 5! 5x number
+5 5 number:5 5 [true,true,false,false]
+true true false false false
+yes false 5 5 on false both
+true 5 true 5
+a number
+n
+wider w5
+slot 5
+arg w5 5
+[ 5, 5 ]
+sel 5
+five
+five five five! fivex string
+five five string:five "five" [false,false,true,true]
+false false false false false
+yes false five five off true 
+true NaN false five
+not a number
+s
+wider wfive
+slot five
+arg wfive five
+[ 'five', 'five' ]
+sel five
+neither
+[ 1, 2 ] 1,2 1,2! 1,2x object
+[ 1, 2 ] [ 1, 2 ] object:1,2 [1,2] [false,false,true,true]
+false true false false true
+yes false [ 1, 2 ] [ 1, 2 ] on false both
+true NaN false [ 1, 2 ]
+not a number
+d
+wider w1,2
+slot [ 1, 2 ]
+arg w1,2 [ 1, 2 ]
+[ [ 1, 2 ], [ 1, 2 ] ]
+sel [ 1, 2 ]
+flag
+true true true! truex boolean
+true true boolean:true true [false,false,true,true]
+false true false false false
+yes false true true on false both
+true 1 false true
+not a number
+d
+wider wtrue
+slot true
+arg wtrue true
+[ true, true ]
+sel true
+flag
+undefined undefined undefined! undefinedx undefined
+undefined undefined undefined:undefined undefined [false,false,true,true]
+false true true true false
+no true 3 4 off true undefined
+false NaN false undefined
+not a number
+d
+wider wundefined
+slot undefined
+arg wundefined undefined
+[ undefined, 'none' ]
+sel low
+neither
+0 0 0! 0x number
+0 0 number:0 0 [false,false,true,true]
+true true false false false
+no true 3 0 off true false
+false 0 false 0
+a number
+n
+wider w0
+slot 0
+arg w0 0
+[ 0, 'none' ]
+sel low
+neither
+number string boolean false false false a 1 true
+false a|true true false
+string object string false false true [ 1, 2 ] 1 false
+false 1,2|no false true
+object string string true true false empty 2 false
+false | false false
+number string boolean false false false b 2 false
+false b|false false false

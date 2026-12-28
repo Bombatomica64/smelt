@@ -1,0 +1,63 @@
+//! `==` of unions, of what holds them, and of the views of a dictionary.
+//!
+//! A union was compared through an untyped value, where a set and a dictionary are
+//! sequences: `{1, "a"} == {"a", 1}` was `False`. It compares the member it holds
+//! now. `d.keys()` and `d.items()` were compared as lists.
+
+use crate::common::{TestResult, ensure};
+use crate::verified_program;
+
+/// Behaviour, against `CPython`: sets and dictionaries of a union, filled in one
+/// order and in another, in every comparison and set operation.
+///
+/// Type preservation: nothing is compared as an untyped value.
+#[test]
+fn containers_of_a_union_in_another_order() -> TestResult {
+    let program = verified_program("union_containers_in_another_order")?;
+    ensure(
+        !program.contains("into_smelt_unknown() == "),
+        "a union is compared as an untyped value",
+    )
+}
+
+/// Behaviour, against `CPython`: unions that hold sets, dictionaries, instances,
+/// lists and numbers, compared, searched, counted and removed.
+#[test]
+fn unions_are_equal_when_what_they_hold_is() -> TestResult {
+    verified_program("unions_compared_by_what_they_hold").map(drop)
+}
+
+/// Behaviour, against `CPython`: the keys and the items of each kind of mapping,
+/// compared with each other, with a set and with a list, and combined.
+#[test]
+fn dictionary_views_are_sets() -> TestResult {
+    verified_program("dict_views_compared_as_sets").map(drop)
+}
+
+/// Behaviour, against `CPython`: `==`, `is` and `in` of builtin and user exceptions
+/// and of functions, alone, in lists and as members of a union.
+#[test]
+fn exceptions_and_functions_are_themselves() -> TestResult {
+    verified_program("exceptions_compared_by_identity").map(drop)
+}
+
+/// Behaviour, against `CPython`: a `nan` held as a union equals itself as an item
+/// of a list, set, dictionary or tuple, and equals nothing when compared alone.
+#[test]
+fn a_nan_in_a_union_equals_itself_inside_a_container() -> TestResult {
+    verified_program("nan_held_in_unions").map(drop)
+}
+
+/// Behaviour, against `CPython`: `d.values()` equals nothing and is evaluated,
+/// keys and items equal sets and not lists, and no view just made is another one.
+#[test]
+fn dictionary_views_compared_with_other_values() -> TestResult {
+    verified_program("dict_views_compared_with_others").map(drop)
+}
+
+/// Behaviour, against `CPython`: a union of numbers and texts compares with any of
+/// them by the member it holds, an `int` with a `float` exactly.
+#[test]
+fn unions_of_scalars_compared_with_numbers() -> TestResult {
+    verified_program("unions_compared_with_numbers").map(drop)
+}

@@ -422,6 +422,7 @@ impl IntoSmeltUnknown for SmeltRegExp {
 //~ matching `new RegExp(undefined)`.
 impl SmeltFromUnknown for SmeltRegExp {
     fn smelt_from_unknown(value: SmeltUnknown) -> Self {
+        let value = smelt_not_null(value, "RegExp");
         match value {
             SmeltUnknown::String(source) => Self::new(source.to_string(), String::new()),
             SmeltUnknown::Object(map) => {
