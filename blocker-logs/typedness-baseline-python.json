@@ -2,19 +2,19 @@
   "version": 1,
   "total": {
     "values": {
-      "concrete": 74895,
-      "generic": 2706,
-      "erased": 4393
+      "concrete": 77072,
+      "generic": 2714,
+      "erased": 4515
     },
     "reads": {
-      "concrete": 5735,
-      "generic": 436,
-      "erased": 112
+      "concrete": 6032,
+      "generic": 438,
+      "erased": 114
     },
     "calls": {
-      "concrete": 19231,
-      "generic": 421,
-      "erased": 1031
+      "concrete": 19795,
+      "generic": 423,
+      "erased": 1050
     }
   },
   "test_files": [],
@@ -8124,6 +8124,91 @@
       },
       "calls": {
         "concrete": 21,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/methods_under_second_names.py": {
+      "values": {
+        "concrete": 190,
+        "generic": 0,
+        "erased": 13
+      },
+      "reads": {
+        "concrete": 9,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 53,
+        "generic": 0,
+        "erased": 0
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/operators_asked_in_order.py": {
+      "values": {
+        "concrete": 294,
+        "generic": 0,
+        "erased": 6
+      },
+      "reads": {
+        "concrete": 52,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 77,
+        "generic": 0,
+        "erased": 1
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/operators_of_instances.py": {
+      "values": {
+        "concrete": 908,
+        "generic": 8,
+        "erased": 30
+      },
+      "reads": {
+        "concrete": 113,
+        "generic": 2,
+        "erased": 1
+      },
+      "calls": {
+        "concrete": 232,
+        "generic": 2,
+        "erased": 6
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/operators_that_decline.py": {
+      "values": {
+        "concrete": 507,
+        "generic": 0,
+        "erased": 73
+      },
+      "reads": {
+        "concrete": 67,
+        "generic": 0,
+        "erased": 1
+      },
+      "calls": {
+        "concrete": 122,
+        "generic": 0,
+        "erased": 12
+      }
+    },
+    "crates/smelt-transpiler/tests/fixtures/python-parity/overloaded_operators.py": {
+      "values": {
+        "concrete": 278,
+        "generic": 0,
+        "erased": 0
+      },
+      "reads": {
+        "concrete": 56,
+        "generic": 0,
+        "erased": 0
+      },
+      "calls": {
+        "concrete": 80,
         "generic": 0,
         "erased": 0
       }
