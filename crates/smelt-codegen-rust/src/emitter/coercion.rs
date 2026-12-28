@@ -625,11 +625,17 @@ impl FunctionEmitter<'_> {
         }
         let text = self.operand_expr(value)?;
         // A union whose enum misreads an absent value it holds likewise erases
-        // by its source type before the extraction reads it.
-        if self.concrete_union_members(source_ty).is_some()
-            && let Some(erased) = self.hoisted_erasure(source_ty, &text.cloned_value())?
-        {
-            return self.extract_rendered(&erased, target, scope);
+        // by its source type before the extraction reads it, and so does one
+        // with no arm for a primitive target: an erased arm may hold it
+        // (`T | boolean` read as a string).
+        if self.concrete_union_members(source_ty).is_some() {
+            if let Some(erased) = self.hoisted_erasure(source_ty, &text.cloned_value())? {
+                return self.extract_rendered(&erased, target, scope);
+            }
+            if target_is_primitive {
+                let erased = self.erase(value)?;
+                return self.extract_rendered(&erased, target, scope);
+            }
         }
         self.extract_rendered(&text, target, scope)
     }

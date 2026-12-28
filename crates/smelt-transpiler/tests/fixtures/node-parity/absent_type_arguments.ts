@@ -135,3 +135,5 @@ console.log(mapped === undefined ? "undefined" : mapped());
 // A literal in parentheses is the literal without them.
 console.log(shown(f3<{ k: number } | null>([null], ({ k: 5 }))), shown(f10<{ k: number } | null>(({ k: 6 }), null)));
 console.log(shown(f3<{ k: number } | null>([({ k: 7 })], (({ k: 8 })))));
+// An element that is not there is the absent value where it is compared.
+console.log(f3<string>([], "d"), f3<number>([], 7), f3<boolean>([], true), f3<{ k: number }>([], { k: 9 }).k);

@@ -80,7 +80,10 @@ use smelt_mir::{
     Rvalue, Statement, Terminator,
 };
 
-use crate::{id_index, missing_elements::HeldMissing};
+use crate::{
+    id_index,
+    missing_elements::{HeldMissing, may_be_of_param},
+};
 
 /// The type an inspected `operand` is read at: a whole local's, or a record's
 /// property at the record's own type arguments (`o.v` with `o: Two<T>` and
@@ -286,8 +289,12 @@ pub(crate) const fn is_equality(op: BinOp) -> bool {
 
 /// What the scalar inspections of one body depend on beyond the operation.
 pub(crate) struct InspectedBody<'fact> {
+    /// The program.
+    mir: &'fact Mir,
     /// The body.
     owner: BodyOwner,
+    /// Its locals.
+    locals: &'fact [LocalDecl],
     /// The temporaries that only hold an absent value ([`absent_only_locals`]).
     absent: HashMap<LocalId, Absent>,
     /// The missing values of a type parameter the function may hold
@@ -300,13 +307,15 @@ impl<'fact> InspectedBody<'fact> {
     /// The facts of the body with these `locals` and `blocks`, in a function
     /// that `missing` answers for.
     pub(crate) fn of(
+        mir: &'fact Mir,
         owner: BodyOwner,
-        locals: &[LocalDecl],
-        blocks: &[BasicBlock],
+        (locals, blocks): (&'fact [LocalDecl], &'fact [BasicBlock]),
         missing: &'fact dyn Fn() -> HeldMissing<'fact>,
     ) -> Self {
         Self {
+            mir,
             owner,
+            locals,
             absent: absent_only_locals(locals, blocks),
             missing,
         }
@@ -314,6 +323,13 @@ impl<'fact> InspectedBody<'fact> {
 
     /// Whether what `operand` reads may be a missing value of a type parameter.
     pub(crate) fn may_be_missing(&self, operand: &Operand) -> bool {
+        self.may_hold_missing(operand)
+            && inspected_type(self.mir, self.locals, operand)
+                .is_none_or(|ty| may_be_of_param(self.mir, ty))
+    }
+
+    /// Whether what `operand` reads may be one, or a container that holds one.
+    pub(crate) fn may_hold_missing(&self, operand: &Operand) -> bool {
         (self.missing)().reaches(self.owner, operand)
     }
 

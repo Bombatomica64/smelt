@@ -16,7 +16,8 @@
 //!   the result of an operator;
 //! - what a function given as a parameter answers: a body made for the types of
 //!   one call is given one of those types, and what it answers is a value of them
-//!   by the time it is handed over;
+//!   by the time it is handed over. A closure calls it by the variable that
+//!   captures the parameter (`(...args) => { const made = work(...args); .. }`);
 //! - another such variable.
 //!
 //! Any other value may be missing: an element or a key that is read, what is
@@ -34,13 +35,14 @@
 
 use std::collections::HashSet;
 
-use crate::{BinOp, Body, ExprId, ExprKind, Literal, LocalId, Pattern, PatternId, Stmt};
+use crate::{BinOp, Body, Crate, ExprId, ExprKind, Literal, LocalId, Pattern, PatternId, Stmt};
 
 /// The variables of `body` that hold a value of their type wherever they are
 /// read.
 #[must_use]
-pub(crate) fn typed_locals(body: &Body) -> HashSet<LocalId> {
+pub(crate) fn typed_locals(krate: &Crate, body: &Body) -> HashSet<LocalId> {
     let definitions = Definitions::of(body);
+    let functions = given_functions(krate, body);
     let mut typed: HashSet<LocalId> = body
         .params
         .iter()
@@ -52,7 +54,7 @@ pub(crate) fn typed_locals(body: &Body) -> HashSet<LocalId> {
     loop {
         let known = typed.len();
         for (local, value) in &definitions.assigned {
-            if !gives_typed(body, *value, &typed) {
+            if !gives_typed(body, *value, &typed, &functions) {
                 typed.remove(local);
             }
         }
@@ -146,10 +148,72 @@ fn kind(body: &Body, expr: ExprId) -> Option<&ExprKind> {
     body.exprs.get(expr.0 as usize).map(|node| &node.kind)
 }
 
+/// The variable `body` calls a function by in `expr`.
+fn called_local(body: &Body, expr: &ExprKind) -> Option<LocalId> {
+    let (ExprKind::Call { callee, .. } | ExprKind::ClosureCall { callee, .. }) = expr else {
+        return None;
+    };
+    match kind(body, *callee) {
+        Some(ExprKind::Local(local)) => Some(*local),
+        _ => None,
+    }
+}
+
+/// The functions `body` calls that it was given as a parameter, or captures from
+/// a body that was.
+fn given_functions(krate: &Crate, body: &Body) -> HashSet<LocalId> {
+    let called = body
+        .exprs
+        .iter()
+        .filter_map(|node| called_local(body, &node.kind));
+    called
+        .filter(|local| is_given(krate, body, *local))
+        .collect()
+}
+
+/// Whether `local` of `body` is a parameter, or captures one that nothing
+/// assigns, through however many closures.
+fn is_given(krate: &Crate, body: &Body, local: LocalId) -> bool {
+    if body.params.contains(&local) {
+        return true;
+    }
+    let makers = krate.bodies.iter().flat_map(|outer| {
+        outer.exprs.iter().filter_map(move |node| match &node.kind {
+            ExprKind::Closure(closure) if closure.body == body.id => Some((outer, closure)),
+            _ => None,
+        })
+    });
+    let mut found = false;
+    for (outer, closure) in makers {
+        found = true;
+        let source = closure
+            .captures
+            .iter()
+            .find(|capture| capture.body_local == Some(local))
+            .map(|capture| capture.source_local);
+        let given = source.is_some_and(|source| {
+            let fixed = outer
+                .locals
+                .get(source.0 as usize)
+                .is_some_and(|decl| !decl.mutable);
+            fixed && is_given(krate, outer, source)
+        });
+        if !given {
+            return false;
+        }
+    }
+    found
+}
+
 /// Whether `expr` gives a value of its type while the variables `typed` hold one
-/// of theirs.
-fn gives_typed(body: &Body, expr: ExprId, typed: &HashSet<LocalId>) -> bool {
-    let given = |part: ExprId| gives_typed(body, part, typed);
+/// of theirs and `functions` are those the body was given.
+fn gives_typed(
+    body: &Body,
+    expr: ExprId,
+    typed: &HashSet<LocalId>,
+    functions: &HashSet<LocalId>,
+) -> bool {
+    let given = |part: ExprId| gives_typed(body, part, typed, functions);
     match kind(body, expr) {
         Some(ExprKind::Local(local)) => typed.contains(local),
         Some(ExprKind::TypeAssert { value } | ExprKind::Await(value)) => given(*value),
@@ -163,8 +227,8 @@ fn gives_typed(body: &Body, expr: ExprId, typed: &HashSet<LocalId>) -> bool {
             lhs,
             rhs,
         }) => given(*lhs) && given(*rhs),
-        Some(ExprKind::Call { callee, .. } | ExprKind::ClosureCall { callee, .. }) => {
-            matches!(kind(body, *callee), Some(ExprKind::Local(local)) if body.params.contains(local))
+        Some(call @ (ExprKind::Call { .. } | ExprKind::ClosureCall { .. })) => {
+            called_local(body, call).is_some_and(|local| functions.contains(&local))
         }
         Some(ExprKind::Literal(literal)) => !matches!(literal, Literal::Undefined),
         Some(

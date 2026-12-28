@@ -215,6 +215,46 @@ fn an_item_and_an_answer_are_not_decided() -> Result<(), String> {
     Ok(())
 }
 
+/// A closure calls a function its maker was given as the maker would, and one
+/// its maker wrote, or may replace, as any other of the program.
+///
+/// Planted defect: any captured function taken for a given one decides the test
+/// of an element the local function reads.
+#[test]
+fn a_captured_parameter_answers_as_a_parameter() -> Result<(), String> {
+    for (before, answer) in [
+        ("", Some(true)),
+        ("make = () => items[9];", None),
+        ("const make = () => items[9];", None),
+    ] {
+        let param = if before.starts_with("const") {
+            "other"
+        } else {
+            "make"
+        };
+        let source = format!(
+            "export function use(items: number[][], {param}: () => number[]): () => number {{\n\
+             {before}\nreturn () => {{ const kept = make(); if (kept) {{ return 1; }} return 2; }}; }}\n"
+        );
+        let mut ctx = HirCtx::new();
+        lower_checked_ok(&source, &mut ctx)?;
+        let (body, condition) = ctx
+            .krate
+            .bodies
+            .iter()
+            .find_map(|body| {
+                body.stmts.iter().find_map(|stmt| match stmt {
+                    Stmt::If { cond, .. } => Some((body, *cond)),
+                    _ => None,
+                })
+            })
+            .ok_or("the closure has an `if`")?;
+        let found = type_tests::decide(&ctx.krate, body, condition);
+        ensure!(found == answer, "{found:?} for\n{source}");
+    }
+    Ok(())
+}
+
 /// What a closure assigns is no definition the body shows.
 #[test]
 fn a_variable_a_closure_assigns_is_not_decided() -> Result<(), String> {

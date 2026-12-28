@@ -13,9 +13,14 @@
 //! and its parameters, across calls ([`crate::missing_flow`]). The makers are an
 //! element read that may not find its value, an optional value (a key read's,
 //! `items.pop()`) put where its absence cannot be kept with no presence test
-//! proving it is there ([`smelt_mir::narrowing`]), a write or an operation that
-//! may leave a gap in a list, and a call of a function whose body is not known
-//! here.
+//! proving it is there ([`smelt_mir::narrowing`]), an operation that sets the
+//! length of a list or deletes a slot, and a call of a function whose body is not
+//! known here. A write past the end of a list is none: it fills the slots before
+//! it with the element type's default (`docs/null-and-undefined.md`).
+//!
+//! Only a value that is of the parameter itself, or may be, is asked for
+//! ([`may_be_of_param`]): any other type is the same with the parameter erased,
+//! so erasing it would tell nothing more.
 //!
 //! A read is known to find its element when it opens the block entered only by
 //! the true edge of `i < items.length`: what `for (const item of items)` and a
@@ -136,6 +141,22 @@ impl HeldMissing<'_> {
                 }
                 Some(Place::Global { .. }) | None => false,
             })
+    }
+}
+
+/// Whether a value of type `ty` is one of a type parameter, or may be: `T`,
+/// `T | undefined`, `T | boolean`.
+///
+/// Only such a value can be told missing when the parameter is erased: it is the
+/// erased carrier then, which holds `undefined`. A `T[]`, or a `Box<T> | string`,
+/// is the same list and the same enum with the parameter erased, and a read past
+/// the end gives their default either way.
+pub(crate) fn may_be_of_param(mir: &Mir, ty: TypeId) -> bool {
+    match mir.types.get(ty) {
+        Some(Type::TypeParam { .. }) => true,
+        Some(Type::Optional(payload, _)) => may_be_of_param(mir, *payload),
+        Some(Type::Union(arms)) => arms.iter().any(|arm| may_be_of_param(mir, *arm)),
+        _ => false,
     }
 }
 
@@ -399,7 +420,7 @@ impl<'mir> Search<'mir> {
         crate::generic_inspection::inspected_type(self.mir, body.locals, operand)
             .is_some_and(|ty| optional(ty) && self.mentions(ty))
             && !optional(slot)
-            && self.mentions(slot)
+            && may_be_of_param(self.mir, slot)
     }
 
     /// Whether `operand`, assigned to a local of type `slot`, is an optional read
@@ -499,7 +520,7 @@ impl<'mir> Search<'mir> {
         };
         let made = self
             .held_type(body, base)
-            .is_some_and(|held| self.mentions(held));
+            .is_some_and(|held| may_be_of_param(self.mir, held));
         // An optional variable keeps the absence.
         let keeps = |local: LocalId| {
             body.local_decl(local)
@@ -544,14 +565,6 @@ impl<'mir> Search<'mir> {
                 if !matches!(place, Place::Local(_)) {
                     self.may_leave_unfound(body, *base);
                 }
-                let is_list = body
-                    .local_decl(*base)
-                    .and_then(|decl| self.mir.types.get(decl.ty))
-                    .is_some_and(|ty| matches!(ty, Type::List(_)));
-                let widened = is_list
-                    && !matches!(place, Place::Local(_))
-                    && self.local_mentions(body, *base);
-                self.leave(body, *base, widened);
                 self.rvalue(body, value, *base, own);
                 if let Rvalue::Use(operand) = value {
                     let slot = if let Place::Local(local) = place {
@@ -609,7 +622,8 @@ impl<'mir> Search<'mir> {
             .into_iter()
             .any(|operand| {
                 matches!(operand.place(), Some(Place::Index { base, .. })
-                    if self.local_mentions(body, *base))
+                    if self.held_type(body, *base)
+                        .is_none_or(|held| may_be_of_param(self.mir, held)))
             });
         if puts_element
             || self.stores_absence(body, value, dest)
@@ -645,7 +659,7 @@ impl<'mir> Search<'mir> {
     /// Whether a body with these `blocks`, which returns a `return_ty`, returns
     /// an element of a type parameter as it reads it.
     fn returns_element(&self, return_ty: TypeId, blocks: &[BasicBlock]) -> bool {
-        self.mentions(return_ty)
+        may_be_of_param(self.mir, return_ty)
             && blocks.iter().any(|block| {
                 matches!(&block.terminator, Some(Terminator::Return(operand))
                     if matches!(operand.place(), Some(Place::Index { .. })))
@@ -653,11 +667,15 @@ impl<'mir> Search<'mir> {
     }
 
     /// Record a call of code not known here, given the containers `given` and
-    /// answering `dest`: it may leave a missing value in any of them.
+    /// answering `dest`: it may leave a missing value in any of them. An answer
+    /// of type `T | undefined` says itself whether the value is there.
     fn unknown_code(&mut self, body: MirBody<'_>, given: Vec<LocalId>, dest: LocalId) {
         self.left_in
             .extend(given.into_iter().map(|local| (body.owner, local)));
-        let answers = self.local_mentions(body, dest);
+        let says = body
+            .local_decl(dest)
+            .is_some_and(|decl| matches!(self.mir.types.get(decl.ty), Some(Type::Optional(..))));
+        let answers = !says && self.local_mentions(body, dest);
         self.leave(body, dest, answers);
     }
 

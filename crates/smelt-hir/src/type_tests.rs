@@ -146,7 +146,7 @@ impl Outcome {
 /// known ([`typed_locals`]).
 #[must_use]
 pub fn decide(krate: &Crate, body: &Body, cond: ExprId) -> Option<bool> {
-    let there = typed_locals(body);
+    let there = typed_locals(krate, body);
     let types = body
         .locals
         .iter()

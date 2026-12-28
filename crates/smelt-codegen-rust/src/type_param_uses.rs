@@ -191,7 +191,7 @@ pub(crate) fn inspections<'held>(
             is_bounded,
             language: function.language,
             absent: absent_locals(body.blocks),
-            inspected: InspectedBody::of(body.owner, body.locals, body.blocks, missing),
+            inspected: InspectedBody::of(mir, body.owner, (body.locals, body.blocks), missing),
         };
         walk.blocks(body.blocks, &mut found);
         for id in closures_made(body.blocks) {
@@ -876,11 +876,14 @@ impl BodyWalk<'_> {
         {
             return Some((UseReason::Reinterpreted, base_local(operand)));
         }
-        // What the function asks of a missing one it is given has no answer.
-        if let Callee::Static(function, _) = callee
-            && (self.inspected.missing)().is_asked_by(*function)
-            && let Some(given) = args.iter().find(|arg| self.may_be_or_hold_missing(arg))
-        {
+        // What the function asks of a missing one it is given has no answer, and
+        // one that is printed (`console.log(item)`) has no text.
+        let asks = match callee {
+            Callee::Static(function, _) => (self.inspected.missing)().is_asked_by(*function),
+            Callee::Builtin(_) => true,
+            Callee::Indirect(_) | Callee::BaseInit(_) | Callee::Op(..) => false,
+        };
+        if asks && let Some(given) = args.iter().find(|arg| self.may_be_or_hold_missing(arg)) {
             return Some((UseReason::Inspected, base_local(given)));
         }
         if !self.local_mentions(dest) {
@@ -899,7 +902,7 @@ impl BodyWalk<'_> {
 
     /// Whether `operand` is, or holds, a `T` that may be missing.
     fn may_be_or_hold_missing(&self, operand: &Operand) -> bool {
-        self.mentions(operand) && self.inspected.may_be_missing(operand)
+        self.mentions(operand) && self.inspected.may_hold_missing(operand)
     }
 
     /// Whether the slot `slot`, of a type that mentions the parameter, holds the

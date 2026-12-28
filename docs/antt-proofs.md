@@ -169,7 +169,8 @@ The proofs do not show that the Rust is correct. Trusted are:
   it answers for runs no code and does not throw, and that a statement or expression it does not list ends the search;
 - for `HeldValues`: which expressions give a value of their type (`gives_typed`) and which operations make a missing one
   (`missing_elements.rs`); that an argument is of the type of its parameter, and in `typed_locals` alone, which decides tests in a body
-  made for the types of one call, that what a function given as one answers is of its type; that every assignment is among the
+  made for the types of one call, that what a function given as one answers is of its type, called by the function or by a closure
+  that captures it; that every assignment is among the
   definitions.
   `MissingFlow` leaves no flow out: an operation counts as passing on what it reads, a function whose body is not known as answering a
   missing value and leaving one in each container it is given, and an expression `gives_typed` does not name as one that may

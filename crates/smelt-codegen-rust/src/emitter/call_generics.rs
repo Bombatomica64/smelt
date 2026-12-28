@@ -1993,6 +1993,27 @@ impl FunctionEmitter<'_> {
         self.turbofish(function, &named, &given, absences)
     }
 
+    /// Whether [`Self::call_turbofish`] names one of them with the erased
+    /// carrier: `maybe()` says nothing of the `T` of `maybe<T>(cb?: (value: T)
+    /// => boolean)`.
+    pub(super) fn names_the_carrier(
+        &self,
+        call: StaticCall<'_>,
+        monomorphization: Option<&CallMonomorphization>,
+    ) -> Result<bool, EmitError> {
+        let given = self.given_types(call, monomorphization)?;
+        let liftable = self.context.lifted_type_params(call.function.id);
+        let named = self.params_named_at(call.function, call.args.len())?;
+        Ok(call
+            .function
+            .type_params
+            .iter()
+            .zip(given)
+            .any(|(param, ty)| {
+                ty.is_none() && liftable.contains(&param.name) && named.contains(&param.name)
+            }))
+    }
+
     /// The type arguments of a call that enters `function`, given `given` for
     /// each type parameter in declaration order: `_` for one the arguments
     /// decide, the type itself for one of `named`, then `absences`.
