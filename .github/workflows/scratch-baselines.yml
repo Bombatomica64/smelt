@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: scratch/borrow-move-copy
-      - run: gh run download 52380376830 -n bin-bm -D target/debug && chmod +x target/debug/smelt
+      - run: gh run download 52384576333 -n bin-bm -D target/debug && chmod +x target/debug/smelt
       - uses: ./.github/actions/corpus-checkout
         with:
           name: ${{ matrix.name }}
@@ -38,4 +38,4 @@ jobs:
         with:
           name: baseline-${{ matrix.name }}
           path: blocker-logs/copies-baseline-${{ matrix.name }}.json
-# baselines 3
+# baselines 4
