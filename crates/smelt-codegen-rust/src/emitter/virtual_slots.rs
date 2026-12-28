@@ -27,35 +27,66 @@ impl FunctionEmitter<'_> {
         ) else {
             return Ok(call_field_text.to_owned());
         };
+        let dropped = source_fields.into_iter().filter(|source_field| {
+            !target_fields.iter().any(|target_field| {
+                self.symbol_source_name(target_field.name).ok()
+                    == self.symbol_source_name(source_field.name).ok()
+            })
+        });
+        self.function_with_properties(call_field_text, source, dropped)
+    }
+
+    /// The erased function `value` of a callable object of type `source`, where
+    /// only a function is asked for: the object is that function, so its own
+    /// members go with it (`toSingle(lazy)` given as an `(...args: any) =>
+    /// unknown` still has its `single`).
+    pub(super) fn function_of_callable_object(
+        &self,
+        object: &RustExpr,
+        source: TypeId,
+        value: &dyn Fn(&RustExpr) -> Result<RustExpr, EmitError>,
+    ) -> Result<RustExpr, EmitError> {
+        let fields = self.structural_record_fields(source).unwrap_or_default();
+        if fields.len() < 2 {
+            return value(object);
+        }
+        let held = RustExpr::path("smelt_struct_value");
+        let function = value(&held)?;
+        let carried = self.function_with_properties(&function, source, fields.into_iter())?;
+        Ok(RustExpr::atom(format!(
+            "{{ let smelt_struct_value = {}; {} }}",
+            object.cloned_value().tight(),
+            carried.delimited()
+        )))
+    }
+
+    /// `function` with `fields` of the callable object `smelt_struct_value`, of
+    /// type `source`, as its own properties.
+    fn function_with_properties(
+        &self,
+        function: &RustExpr,
+        source: TypeId,
+        fields: impl Iterator<Item = MirField>,
+    ) -> Result<RustExpr, EmitError> {
         let mut entries = Vec::new();
-        for source_field in &source_fields {
-            let name = self.symbol_source_name(source_field.name)?;
+        for field in fields {
+            let name = self.symbol_source_name(field.name)?;
             if name == SMELT_CALL {
                 continue;
             }
-            if target_fields.iter().any(|target_field| {
-                self.symbol_source_name(target_field.name)
-                    .is_ok_and(|target_name| target_name == name)
-            }) {
-                continue;
-            }
-            let field_name = self.context.names().field_text(self.mir, source_field.name);
-            let value = self.erase_rendered(
-                &RustExpr::path(format!("smelt_struct_value.{field_name}")).cloned_value(),
-                source_field.ty,
-            )?;
+            let value = self.erase_rendered(&self.copied_value(source, &field)?, field.ty)?;
             entries.push(format!(
                 "({name:?}.to_owned(), {value})",
                 value = value.delimited()
             ));
         }
         if entries.is_empty() {
-            return Ok(call_field_text.to_owned());
+            return Ok(function.to_owned());
         }
         Ok(RustExpr::atom(format!(
-            "({call_field_text}).smelt_with_properties(vec![{}])",
+            "({function}).smelt_with_properties(vec![{}])",
             entries.join(", "),
-            call_field_text = call_field_text.delimited()
+            function = function.delimited()
         )))
     }
 

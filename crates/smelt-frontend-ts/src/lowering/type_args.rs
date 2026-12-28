@@ -12,8 +12,8 @@ mod checker_parts;
 use std::collections::HashMap;
 
 use smelt_hir::{
-    Item, ItemId, Span, Symbol, Type, TypeArgument, TypeArgumentValue, TypeArguments, TypeId,
-    UnresolvedTypeArgument,
+    Item, ItemId, ParameterList, Span, Symbol, Type, TypeArgument, TypeArgumentValue,
+    TypeArguments, TypeId, UnresolvedTypeArgument,
 };
 use smelt_ts_model::{TsTypeId, TsTypeKind};
 
@@ -145,13 +145,17 @@ impl ModuleBuilder<'_> {
             .iter()
             .map(|param| param.name)
             .collect();
-        let mut declared: Vec<TypeId> = function.params.iter().map(|param| param.ty).collect();
-        declared.push(function.return_ty);
+        let params: Vec<TypeId> = function.params.iter().map(|param| param.ty).collect();
+        let declared = ParameterList {
+            types: &params,
+            rest: function.rest,
+        };
+        let result = function.return_ty;
         if names.is_empty() {
             return TypeArguments::Each(Vec::new());
         }
         let before = self.ctx.krate.types.set_mentioning(true);
-        let mut bindings = self.instance_bindings(&declared, function_ty);
+        let mut bindings = self.instance_bindings(declared, result, function_ty);
         let slot = self
             .ts_facts
             .and_then(|facts| facts.generic_value_slot(&self.path, span.start, span.end));
@@ -159,7 +163,7 @@ impl ModuleBuilder<'_> {
             && let Some(slot) = slot
             && let Some(slot_ty) = self.checker_type_spelled(slot)
         {
-            bindings = self.instance_bindings(&declared, slot_ty);
+            bindings = self.instance_bindings(declared, result, slot_ty);
         }
         self.ctx.krate.types.set_mentioning(before);
         // Both `any` and `unknown` lower to the erased type, and only `unknown`
@@ -206,29 +210,22 @@ impl ModuleBuilder<'_> {
         )
     }
 
-    /// What each type parameter in the signature `declared` (its parameters,
-    /// then its result) is in the function type `instance`; none when that is
+    /// What each type parameter in the signature that takes `declared` and
+    /// answers `result` is in the function type `instance`; none when that is
     /// the declared signature itself. An instance may take fewer parameters, as
     /// a callback may be passed more arguments than it declares and the other
     /// way round.
     fn instance_bindings(
         &mut self,
-        declared: &[TypeId],
+        declared: ParameterList<'_>,
+        result: TypeId,
         instance: TypeId,
     ) -> HashMap<Symbol, TypeId> {
         let mut bindings = HashMap::new();
         let Some(Type::Function(value)) = self.ctx.krate.types.get(instance).cloned() else {
             return bindings;
         };
-        let Some((result, params)) = declared.split_last() else {
-            return bindings;
-        };
-        let pairs = params
-            .iter()
-            .copied()
-            .zip(value.params.iter().copied())
-            .chain([(*result, value.return_ty)]);
-        for (own, actual) in pairs {
+        for (own, actual) in self.signature_parts(declared, result, &value) {
             if own != actual {
                 self.collect_instance_bindings(own, actual, &mut bindings);
             }

@@ -623,6 +623,14 @@ impl FunctionEmitter<'_> {
             let erased = self.erase(value)?;
             return self.extract_rendered(&erased, target, scope);
         }
+        // A type parameter takes a dictionary as the object it is: `out as T` is
+        // the `out` that was put in a list before.
+        if matches!(self.mir.types.get(source_ty), Some(Type::Dict(..)))
+            && matches!(self.mir.types.get(target), Some(Type::TypeParam { name }) if scope.spells(*name))
+        {
+            let erased = self.erase(value)?;
+            return self.extract_rendered(&erased, target, scope);
+        }
         let text = self.operand_expr(value)?;
         // A union whose enum misreads an absent value it holds likewise erases
         // by its source type before the extraction reads it, and so does one

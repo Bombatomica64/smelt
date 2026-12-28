@@ -464,3 +464,55 @@ fn a_shared_argument_list_is_one_list_in_an_instance() -> TestResult {
 fn an_element_of_type_void_is_any_value() -> TestResult {
     verified_program("void_elements", &[]).map(drop)
 }
+
+/// Behaviour, against Node: a generic function given as a value to what collects
+/// its arguments (`(...args: never) => unknown`) takes each argument as itself.
+/// `T` is what one argument is, not the list of them, and `never` says nothing
+/// of it. What the function returns is made once.
+#[test]
+fn a_function_value_takes_the_arguments_a_rest_collects() -> TestResult {
+    verified_program("function_values_and_rest_slots", &[]).map(drop)
+}
+
+/// Behaviour, against Node: an element past the last of a `[...T]` is
+/// `undefined`, in an instance as in the generic function.
+#[test]
+fn an_open_tuple_has_no_element_past_its_last() -> TestResult {
+    verified_program("open_tuple_gaps", &[]).map(drop)
+}
+
+/// Behaviour, against Node: an instance takes `null` and `undefined` where its
+/// generic original does, whose body asks for them.
+///
+/// Type preservation: the instance is still typed.
+#[test]
+fn an_instance_takes_the_absent_value_its_body_asks_for() -> TestResult {
+    let program = verified_program("instances_take_absent_values", &[])?;
+    ensure(
+        signatures(&program)
+            .iter()
+            .any(|signature| signature.starts_with("listed_at") && signature.contains("Option<")),
+        format!("`listed` has no typed instance that takes an absent value in:\n{program}"),
+    )
+}
+
+/// Behaviour, against Node: a function with members of its own keeps them where
+/// only a function is asked for.
+#[test]
+fn a_callable_object_keeps_its_members_as_a_function() -> TestResult {
+    verified_program("callable_object_arguments", &[]).map(drop)
+}
+
+/// Behaviour, against Node: the object a generic function returns as its `T` is
+/// the one it put in a list, so a shared part is copied once.
+#[test]
+fn an_object_returned_as_a_type_parameter_is_that_object() -> TestResult {
+    verified_program("shared_copies", &[]).map(drop)
+}
+
+/// Behaviour, against Node: untyped code that holds a generic function may call
+/// it with any value, whichever instance of it the program names first.
+#[test]
+fn a_generic_function_held_untyped_takes_any_value() -> TestResult {
+    verified_program("erased_generic_values", &[]).map(drop)
+}

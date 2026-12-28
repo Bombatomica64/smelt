@@ -30,6 +30,24 @@ impl FunctionEmitter<'_> {
             .ok_or_else(|| EmitError::new("closure rvalue references an unknown closure"))
     }
 
+    /// The wrapper to render where `id` goes to a `dest_ty`: the declared value
+    /// ([`crate::declared_values`]) of a generic function item where that is an
+    /// erased callable, which any code may call with anything.
+    fn untyped_wrapper(
+        &self,
+        id: smelt_mir::ClosureId,
+        dest_ty: TypeId,
+    ) -> Result<smelt_mir::ClosureId, EmitError> {
+        let is_erased = matches!(self.mir.types.get(dest_ty), Some(Type::Function(function))
+            if self.is_erased_unknown_rest_function(function) && !function.may_throw);
+        let declared = self
+            .mir_closure(id)?
+            .function_item_key
+            .filter(|_| is_erased)
+            .and_then(|key| self.mir.declared_item_values.get(&key));
+        Ok(declared.map_or(id, |value| value.closure))
+    }
+
     /// Converts a non-escaping MIR closure into a Rust closure literal.
     pub(super) fn closure_expr(&self, id: smelt_mir::ClosureId) -> Result<RustExpr, EmitError> {
         Ok(RustExpr::atom(
@@ -82,6 +100,7 @@ impl FunctionEmitter<'_> {
         id: smelt_mir::ClosureId,
         dest_ty: TypeId,
     ) -> Result<RustExpr, EmitError> {
+        let id = self.untyped_wrapper(id, dest_ty)?;
         // A JS callback often accepts fewer arguments than the contextual
         // function type provides (e.g. `.map(value => ...)` is called with
         // `(value, index, array)`). The emitted closure appends one ignored

@@ -1,0 +1,10 @@
+[
+  [ 'a', 'b' ],
+  [ 1, 2 ],
+  [ true, false ],
+  [ 32, undefined ],
+  [ 100, undefined ]
+] 5
+[ [ 'a', 'b' ], [ 1, 2 ] ]
+[ [ 'a', 'c' ], [ 'b', undefined ] ] [ false, true ]
+1 undefined undefined

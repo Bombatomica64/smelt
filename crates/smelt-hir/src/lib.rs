@@ -143,7 +143,7 @@ pub use required_records::{collect_required_records, leads_back_to_itself};
 /// type HIR does rather than each reaching for the registry crate.
 pub use smelt_stdlib::TypedArrayElement;
 pub use symbol::{OriginalNameTable, SymbolInterner, SymbolOrigin, SynthesizedName};
-pub use ty::{Absence, AbsentMessage, FunctionType, IntWidth, Type, TypeInterner};
+pub use ty::{Absence, AbsentMessage, FunctionType, IntWidth, ParameterList, Type, TypeInterner};
 pub use type_args::{TypeArgument, TypeArgumentValue, TypeArguments, UnresolvedTypeArgument};
 pub use validate::{ValidationError, validate};
 pub use walk::StmtParts;

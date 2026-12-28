@@ -350,7 +350,29 @@ impl ModuleBuilder<'_> {
         let position = facts
             .type_id_at(&self.path, span.start, span.end)
             .and_then(|id| self.tuple_position(facts, id, span, item));
-        self.tuple_element_at(read, item, position, false, body)
+        let may_miss = self.reads_open_tuple_part(facts, span, receiver_span);
+        self.tuple_element_at(read, item, position, may_miss, body)
+    }
+
+    /// Whether the element read at `span` may be one of the `...T` of the tuple at
+    /// `receiver_span`: how many those are is what `T` says, so one past the last
+    /// is `undefined` as in a list. A type written out before it has an element.
+    fn reads_open_tuple_part(
+        &self,
+        facts: &TsTypeFacts,
+        span: oxc::span::Span,
+        receiver_span: oxc::span::Span,
+    ) -> bool {
+        let read = facts.type_id_at(&self.path, span.start, span.end);
+        facts
+            .type_at(&self.path, receiver_span.start, receiver_span.end)
+            .into_iter()
+            .flat_map(|receiver| match &receiver.kind {
+                TsTypeKind::Tuple { elements, .. } => elements.as_slice(),
+                _ => &[],
+            })
+            .take_while(|element| Some(element.ty) != read)
+            .any(|element| element.kind == TsTupleElementKind::Variadic)
     }
 
     /// `element`, what the array pattern at `pattern` reads at `position` of a
@@ -3754,6 +3776,28 @@ fn signature_parameter(
         .parameters
         .get(index)
         .map(|parameter| parameter.ty)
+}
+
+/// The type the argument at `index` is passed to `signature` at: its
+/// parameter's, or what the rest parameter is a list of. None for an argument
+/// the signature does not take, and for a rest whose type does not say what it
+/// collects (`...args: A`).
+pub(in crate::lowering) fn argument_type(
+    facts: &TsTypeFacts,
+    signature: &TsSignature,
+    index: usize,
+) -> Option<TsTypeId> {
+    let fixed = signature.parameters.len() - usize::from(signature.has_rest);
+    if index < fixed {
+        return signature.parameters.get(index).map(|param| param.ty);
+    }
+    let collected = signature.parameters.get(fixed)?.ty;
+    match &facts.types.get(collected)?.kind {
+        TsTypeKind::Array { element, .. } => Some(*element),
+        TsTypeKind::Tuple { elements, .. } => elements.get(index - fixed).map(|element| element.ty),
+        TsTypeKind::Any => Some(collected),
+        _ => None,
+    }
 }
 
 /// Whether `ty` is a tuple type, or a union of tuple types.

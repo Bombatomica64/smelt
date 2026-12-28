@@ -339,9 +339,14 @@ impl FunctionEmitter<'_> {
             Conversion::Recover
         };
         // A type parameter is erased only where the slot cannot spell it, the
-        // same question every part of a container asks.
+        // same question every part of a container asks. A typed value is erased as
+        // the object it is: `out as T` is the `out` that was put in a list before.
         if matches!(types.get(target), Some(Type::TypeParam { name }) if scope.spells(*name)) {
-            return Ok(recovered);
+            return Ok(if self.is_the_erased_value(source) {
+                Conversion::Recover
+            } else {
+                Conversion::ThroughErased
+            });
         }
         if self.is_erased_slot_type(target) {
             return Ok(if self.is_the_erased_value(source) {

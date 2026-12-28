@@ -8,6 +8,7 @@ use crate::lowering::spread_arguments::CallArg;
 use crate::lowering::{ModuleBuilder, RestParam};
 use crate::{OverloadSignature, SmeltError};
 use oxc::ast::ast::{Argument, Expression};
+use oxc::span::GetSpan;
 use smelt_hir::{Body, ErasureReason, Expr, ExprKind, FunctionType, Item, Type, TypeParamDef};
 use std::collections::HashMap;
 
@@ -168,6 +169,7 @@ impl ModuleBuilder<'_> {
             is_async: callee.is_async,
             may_throw: false,
         };
+        self.note_open_callbacks(call, &function_ty);
         let (mut args, dropped) =
             if rest.is_some() && call.arguments.iter().any(Argument::is_spread) {
                 (
@@ -515,6 +517,34 @@ impl ModuleBuilder<'_> {
             });
         }
         None
+    }
+
+    /// Note the arguments of `call` that `callee` holds as callbacks with an
+    /// untyped parameter (`(value: any) => unknown`, `(...args: any[]) => any`).
+    ///
+    /// What such a callback is passed, and so what it answers, is only a claim:
+    /// `flow(getProp, uniq)` calls `uniq` with whatever `getProp` answered. A
+    /// generic function given for one stays at its own signature
+    /// ([`Self::function_at`]), so the call's result is not read as the claim.
+    fn note_open_callbacks(
+        &mut self,
+        call: &oxc::ast::ast::CallExpression<'_>,
+        callee: &FunctionType,
+    ) {
+        let types = &self.ctx.krate.types;
+        for (index, argument) in call.arguments.iter().enumerate() {
+            let taken = callee
+                .parameters()
+                .argument(index, types)
+                .map(|param| smelt_hir::type_normalize::peel_optional(types, param).0);
+            if let Some(Type::Function(callback)) = taken.and_then(|param| types.get(param))
+                && callback.parameters().takes_untyped(types)
+                && let Some(value) = argument.as_expression()
+            {
+                self.open_callback_arguments
+                    .insert(value.get_inner_expression().span().start);
+            }
+        }
     }
 
     /// Lower a call's arguments against the item's parameters by position.

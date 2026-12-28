@@ -554,6 +554,7 @@ mod tests {
             json_extras_records: Vec::default(),
             inherited_member_types: Vec::new(),
             constructible_function_items: std::collections::BTreeSet::new(),
+            declared_item_values: std::collections::BTreeMap::new(),
             private_functions: std::collections::BTreeSet::new(),
             python_methods: std::collections::BTreeMap::new(),
             test_plans: Vec::new(),

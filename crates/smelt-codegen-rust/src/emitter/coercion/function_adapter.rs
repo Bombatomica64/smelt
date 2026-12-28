@@ -196,6 +196,9 @@ impl FunctionEmitter<'_> {
         lent: bool,
         callee_bindings: Option<&CalleeTypeParamBindings>,
     ) -> Result<Option<RustExpr>, EmitError> {
+        if let Some(declared) = self.declared_item_value(operand, target)? {
+            return Ok(Some(lent_handle(declared, lent)));
+        }
         self.with_adapter(operand, target, lent, callee_bindings, |asked| {
             let site = AdapterSite {
                 function: &asked.function,
@@ -210,6 +213,54 @@ impl FunctionEmitter<'_> {
             let adapter = self.write_adapter(asked.plan, asked.wrapped, asked.wanted, &site)?;
             Ok(lent_handle(adapter, is_stored))
         })
+    }
+
+    /// The declared value ([`crate::declared_values`]) of the generic function
+    /// item `operand` holds at an instance, as a `target`; `None` for any other
+    /// function, and for a target whose every parameter is typed.
+    ///
+    /// A target with an untyped parameter (`(value: any) => unknown`) is called
+    /// with values no type was asked of. The instance would convert them to its
+    /// own types; JavaScript hands them over as they are.
+    pub(in crate::emitter) fn declared_item_value(
+        &self,
+        operand: &Operand,
+        target: TypeId,
+    ) -> Result<Option<RustExpr>, EmitError> {
+        let types = &self.mir.types;
+        let (Some(Type::Function(wanted)), Some(Type::Function(held))) =
+            (types.get(target), types.get(self.operand_ty(operand)?))
+        else {
+            return Ok(None);
+        };
+        if self.held(held, false) == Held::Erased {
+            return Ok(None);
+        }
+        let key = operand
+            .local()
+            .and_then(|local| self.closure_definitions().get(&local).copied())
+            .map(|id| self.mir_closure(id))
+            .transpose()?
+            .and_then(|closure| closure.function_item_key);
+        let declared = key.and_then(|item| self.mir.declared_item_values.get(&item));
+        let Some(value) = declared.filter(|_| {
+            wanted.parameters().takes_untyped(types)
+                && !crate::deep_equality::mentions_type_param(self.mir, target, 0)
+        }) else {
+            return Ok(None);
+        };
+        if self.held(wanted, false) == Held::Erased {
+            return self.closure_expr_for_type(value.closure, target).map(Some);
+        }
+        let Some(accessor) = self.function_item_typed_accessor(value.closure, value.ty)? else {
+            return Ok(None);
+        };
+        let function = RustExpr::from(accessor);
+        if value.ty == target {
+            return Ok(Some(function));
+        }
+        self.adapted_function(&function, (value.ty, target), &self.render_scope())
+            .map(Some)
     }
 
     /// What `then` answers about the adapter
@@ -1128,7 +1179,12 @@ impl FunctionEmitter<'_> {
         let Some(key) = closure.function_item_key else {
             return Ok(None);
         };
-        let source_ty = self.operand_ty(operand)?;
+        // The one value of an item read at several instances is at none of
+        // them: untyped code hands it anything.
+        let (value, source_ty) = match self.mir.declared_item_values.get(&key) {
+            Some(declared) => (declared.closure, declared.ty),
+            None => (closure_id, self.operand_ty(operand)?),
+        };
         let Some(Type::Function(_)) = self.mir.types.get(source_ty) else {
             return Ok(None);
         };
@@ -1140,7 +1196,7 @@ impl FunctionEmitter<'_> {
         let hoisted = HoistedModuleItemScope::enter(self);
         // Self-contained typed wrapper that forwards to the function item by name
         // (no captures, no local reference): `::std::rc::Rc::new(move |..| func1(..))`.
-        let wrapper_text = self.closure_expr_for_type(closure_id, source_ty)?;
+        let wrapper_text = self.closure_expr_for_type(value, source_ty)?;
         // Erased forwarding closure using `smelt_callback` as the bound source.
         let inner = self.erased_rest_forwarding_closure(source_ty)?;
         // Register the source arity on the cached callable: an `Rc<dyn Fn>` cannot

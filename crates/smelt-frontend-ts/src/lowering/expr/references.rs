@@ -2181,13 +2181,18 @@ impl ModuleBuilder<'_> {
     /// declaration: `return lazyEmpty` in a function returning
     /// `LazyEvaluator<S>` is `lazyEmpty` at `S`. A parameter nothing states
     /// stays the declaration's own, and so does the whole signature when one
-    /// is open (half an instance is the type of no use) or when the function
-    /// may answer an element that is not there.
+    /// is open (half an instance is the type of no use), when the function
+    /// may answer an element that is not there, or when the value, read at
+    /// `start`, is given for a callback with an untyped parameter.
     fn function_at(
         &mut self,
         mut function: smelt_hir::Function,
         type_args: &smelt_hir::TypeArguments,
+        start: u32,
     ) -> smelt_hir::Function {
+        if self.open_callback_arguments.contains(&start) {
+            return function;
+        }
         let smelt_hir::TypeArguments::Each(arguments) = type_args else {
             return function;
         };
@@ -2240,7 +2245,7 @@ impl ModuleBuilder<'_> {
         let span = self.span(start, end);
         let item_ty = self.item_expr_type(item, span)?;
         let type_args = self.value_type_args(item, item_ty, span);
-        let function = self.function_at(function, &type_args);
+        let function = self.function_at(function, &type_args, start);
         let wrapped_params_len = function.params.len().min(max_params);
         let truncated = wrapped_params_len < function.params.len();
         let mut closure_body = Body::new(None, span);

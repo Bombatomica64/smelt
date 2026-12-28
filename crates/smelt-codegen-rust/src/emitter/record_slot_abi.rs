@@ -607,7 +607,7 @@ impl FunctionEmitter<'_> {
     }
 
     /// Whether a function of this type is a `SmeltErasedFunction`.
-    fn is_erased_rest_value(&self, function: &FunctionType) -> bool {
+    pub(in crate::emitter) fn is_erased_rest_value(&self, function: &FunctionType) -> bool {
         !function.may_throw && self.is_erased_unknown_rest_function(function)
     }
 

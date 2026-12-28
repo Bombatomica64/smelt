@@ -390,6 +390,9 @@ impl ModuleBuilder<'_> {
                     let (ty, default_initializer) = if let Some(&ty) =
                         shaped.and_then(|own| own.params.get(index))
                     {
+                        // The original takes an absent value where its body
+                        // asks for one or a call passes one, and so does this.
+                        let ty = this.presence_widened_param_type(param, ty);
                         (ty, this.instance_parameter_default(param, ty))
                     } else if omitted {
                         // The calls this body answers leave the parameter out: it
@@ -898,7 +901,9 @@ impl ModuleBuilder<'_> {
     ///
     /// DYNAMIC BOUNDARY: a union with an arm that is not (`unknown`, a type
     /// parameter, a callback over one) is stored erased, and an erased value
-    /// holds `null` and `undefined` as they are: it needs no option.
+    /// holds `null` and `undefined` as they are: it needs no option. An instance
+    /// of a function whose union has a type parameter takes what the function
+    /// does, so its union, though typed, needs none either.
     fn is_typed_union_parameter(
         &self,
         param: &oxc::ast::ast::FormalParameter<'_>,
@@ -916,6 +921,7 @@ impl ModuleBuilder<'_> {
             _ => false,
         };
         arms.iter().all(|arm| self.is_typed_arm(*arm, &is_record))
+            && !self.annotates_type_parameter(param)
     }
 
     /// Whether a value of type `ty`, an arm of a union or a part of one, is
@@ -992,6 +998,23 @@ impl ModuleBuilder<'_> {
         let node = param.type_annotation.as_ref()?.type_annotation.span();
         self.ts_facts?
             .type_node_at(&self.path, node.start, node.end)
+    }
+
+    /// Whether the union `param` is annotated with has an arm that names a type
+    /// parameter.
+    fn annotates_type_parameter(&self, param: &oxc::ast::ast::FormalParameter<'_>) -> bool {
+        let (Some(facts), Some(annotated)) = (self.ts_facts, self.annotated_type(param)) else {
+            return false;
+        };
+        let TsTypeKind::Union { members, .. } = &annotated.kind else {
+            return false;
+        };
+        members.iter().any(|arm| {
+            matches!(
+                facts.types.get(*arm).map(|ty| &ty.kind),
+                Some(TsTypeKind::TypeParameter { .. })
+            )
+        })
     }
 
     /// The implementation parameter type at `index` of the overloaded

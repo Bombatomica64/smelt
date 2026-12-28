@@ -8,7 +8,7 @@ use std::mem::discriminant;
 
 use smelt_ts_model::{TsTypeFacts, TsTypeId, TsTypeKind, model::TsSignature};
 
-use crate::lowering::checker_types::checker_type_children;
+use crate::lowering::checker_types::{argument_type, checker_type_children};
 
 /// The part of `actual` that stands for each type parameter of the generic
 /// function type `declared`, by the parameter's name. A parameter in several
@@ -117,10 +117,17 @@ impl<'facts> Parts<'facts> {
         }
     }
 
-    /// Pair a signature's parameters, then its result.
+    /// Pair a signature's parameters by the arguments they take, then its result.
+    /// A parameter of type `never` takes none, and says nothing of the other's.
     fn pair_signature(&mut self, declared: &TsSignature, actual: &TsSignature) {
-        for (own, given) in declared.parameters.iter().zip(&actual.parameters) {
-            self.pair(own.ty, given.ty);
+        let arguments = declared.parameters.len().max(actual.parameters.len());
+        for index in 0..arguments {
+            if let Some(own) = argument_type(self.facts, declared, index)
+                && let Some(given) = argument_type(self.facts, actual, index)
+                && !matches!(self.kind(given), Some(TsTypeKind::Never))
+            {
+                self.pair(own, given);
+            }
         }
         self.pair(declared.return_type, actual.return_type);
     }

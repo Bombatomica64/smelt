@@ -1910,6 +1910,10 @@ struct ModuleBuilder<'ctx> {
     /// Span starts of the parameters of functions defined in an object
     /// literal cast `as any`, which accept any value; see `unchecked_params`.
     unchecked_params: HashSet<u32>,
+    /// Span starts of the arguments a function holds as callbacks with an
+    /// untyped parameter (`...funcs: ((...args: any[]) => any)[]`), whatever its
+    /// overload says of them.
+    open_callback_arguments: HashSet<u32>,
     /// Function span start to the `Function.prototype.name` that function
     /// reports; see `function_names`.
     function_names: HashMap<u32, String>,

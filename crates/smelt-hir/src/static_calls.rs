@@ -984,6 +984,27 @@ pub fn stored_values(body: &Body) -> Vec<(LocalId, ExprId)> {
     stored
 }
 
+/// Each place of `body` a `let` or an assignment stores into, by its type, with
+/// the value stored: a local, an element of a list, a field.
+#[must_use]
+pub fn stored_places(body: &Body) -> Vec<(TypeId, ExprId)> {
+    let locals = stored_values(body)
+        .into_iter()
+        .filter_map(|(local, value)| {
+            let place = body.locals.get(local.0 as usize)?;
+            Some((place.ty, value))
+        });
+    let parts = body.stmts.iter().filter_map(|stmt| match stmt {
+        Stmt::Assign { target, value } => {
+            let place = body.exprs.get(target.0 as usize)?;
+            let is_part = !matches!(place.kind, ExprKind::Local(_));
+            is_part.then_some((place.ty, *value))
+        }
+        _ => None,
+    });
+    locals.chain(parts).collect()
+}
+
 /// The types of the values `body` returns where it can be reached; none for an
 /// unknown body.
 #[must_use]

@@ -6,9 +6,10 @@
 //! inferred. Nothing here matches arguments against signatures.
 
 use crate::lowering::ModuleBuilder;
+use crate::lowering::checker_types::argument_type;
 use crate::lowering::erasure::NotNewErasure;
 use crate::{CloserResults, OverloadSignature, SmeltError};
-use smelt_hir::{Absence, Type, TypeId};
+use smelt_hir::{Absence, FunctionType, ParameterList, Type, TypeId};
 use smelt_ts_model::{Instantiation, OverloadCall, TsTypeId, TsTypeKind};
 use std::collections::HashMap;
 
@@ -403,21 +404,7 @@ impl ModuleBuilder<'_> {
 
     /// The checker's type for the parameter the argument at `index` reaches.
     fn checker_parameter_at(&self, call: &OverloadCall, index: usize) -> Option<TsTypeId> {
-        let signature = &call.signature;
-        let last = signature.parameters.len().checked_sub(1)?;
-        if !signature.has_rest || index < last {
-            return Some(signature.parameters.get(index)?.ty);
-        }
-        match &self
-            .ts_facts?
-            .types
-            .get(signature.parameters.get(last)?.ty)?
-            .kind
-        {
-            TsTypeKind::Array { element, .. } => Some(*element),
-            TsTypeKind::Tuple { elements, .. } => Some(elements.get(index - last)?.ty),
-            _ => None,
-        }
+        argument_type(self.ts_facts?, &call.signature, index)
     }
 
     /// Whether the checker type `id` is `null`, `undefined` or `void`.
@@ -601,24 +588,11 @@ impl ModuleBuilder<'_> {
             Type::Optional(inner, _) if !matches!(actual_ty, Type::Optional(..)) => {
                 self.collect_instance_bindings(inner, actual, bindings);
             }
-            // An argument list (`(...args: A) => R`) binds to the parameters it
-            // stands for, as the tuple of them: `A` is `[x: number]` for
-            // `(x: number) => number`.
-            Type::Function(function)
-                if let Some(index) = function.rest
-                    && let Some(&list) = function.params.get(index)
-                    && let Some(Type::TypeParam { name }) =
-                        self.ctx.krate.types.get(list).cloned()
-                    && let Type::Function(given) = &actual_ty
-                    && given.rest.is_none()
-                    && let Some(listed) = given.params.get(index..) =>
-            {
-                for (part, instance) in function.params.iter().zip(&given.params).take(index) {
-                    self.collect_instance_bindings(*part, *instance, bindings);
+            Type::Function(function) if let Type::Function(given) = &actual_ty => {
+                let own = function.parameters();
+                for (part, instance) in self.signature_parts(own, function.return_ty, given) {
+                    self.collect_instance_bindings(part, instance, bindings);
                 }
-                let tuple = self.ctx.krate.types.intern(Type::Tuple(listed.to_vec()));
-                bindings.entry(name).or_insert(tuple);
-                self.collect_instance_bindings(function.return_ty, given.return_ty, bindings);
             }
             _ if self.same_shape(declared, actual) => {
                 for (part, instance) in declared_ty.children().zip(actual_ty.children()) {
@@ -627,6 +601,48 @@ impl ModuleBuilder<'_> {
             }
             _ => {}
         }
+    }
+
+    /// The parts of a signature that takes `own` and answers `result`, each with
+    /// what stands for it in `given`: a parameter with the type `given` passes at
+    /// its position, whichever of the two collects its arguments there, and the
+    /// result. In `(value: T) => T` read as an `(...args: number[]) => number`,
+    /// `T` is `number` and not the list. A parameter of type `never` takes no
+    /// argument, so it says nothing of the other's.
+    ///
+    /// An argument list (`...args: A`) stands for the parameters from its
+    /// position on, as the tuple of them: `A` is `[x: number]` for
+    /// `(x: number) => number`.
+    pub(in crate::lowering) fn signature_parts(
+        &mut self,
+        own: ParameterList<'_>,
+        result: TypeId,
+        given: &FunctionType,
+    ) -> Vec<(TypeId, TypeId)> {
+        let types = &mut self.ctx.krate.types;
+        let taken = given.parameters();
+        let mut parts: Vec<(TypeId, TypeId)> = if own.rest == taken.rest {
+            own.types
+                .iter()
+                .copied()
+                .zip(taken.types.iter().copied())
+                .collect()
+        } else {
+            (0..own.types.len().max(taken.types.len()))
+                .filter_map(|index| own.argument(index, types).zip(taken.argument(index, types)))
+                .collect()
+        };
+        parts.retain(|(_, given)| !matches!(types.get(*given), Some(Type::Never)));
+        if let Some(index) = own.rest
+            && let Some(&list) = own.types.get(index)
+            && matches!(types.get(list), Some(Type::TypeParam { .. }))
+            && taken.rest.is_none()
+            && let Some(listed) = taken.types.get(index..)
+        {
+            parts.push((list, types.intern(Type::Tuple(listed.to_vec()))));
+        }
+        parts.push((result, given.return_ty));
+        parts
     }
 
     /// Whether two types are one constructor over as many parts.

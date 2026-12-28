@@ -1124,30 +1124,26 @@ impl ModuleBuilder<'_> {
         Some(self.ctx.krate.types.intern(Type::Future(settled)))
     }
 
-    /// Whether every value `body` stores into a local is one the local's type
-    /// accepts. The signature is a claim about the body, as its return is: a
-    /// `last: S | undefined` assigned an item of `T` nothing narrowed to `S`
-    /// holds a `T` the instance at `S = string` would convert as if erased.
+    /// Whether every value `body` stores into a local, an element or a field is
+    /// one the place's type accepts. The signature is a claim about the body, as
+    /// its return is: a `last: S | undefined` assigned an item of `T` nothing
+    /// narrowed to `S` holds a `T` the instance at `S = string` would convert as
+    /// if erased.
     fn stores_only_accepted(&mut self, body: BodyId) -> bool {
         self.stored_types(body)
             .into_iter()
             .all(|(slot, ty)| self.type_accepts_all_of(slot, ty))
     }
 
-    /// The type of each local `body` stores a value into, and of the value.
+    /// The type of each place `body` stores a value into, and of the value.
     fn stored_types(&mut self, body: BodyId) -> Vec<(TypeId, TypeId)> {
         let index = usize::try_from(body.0).unwrap_or(usize::MAX);
         let Some(lowered) = self.ctx.krate.bodies.get(index) else {
             return Vec::new();
         };
-        let stored = static_calls::stored_values(lowered);
-        let slots: Vec<TypeId> = lowered.locals.iter().map(|local| local.ty).collect();
-        stored
+        static_calls::stored_places(lowered)
             .into_iter()
-            .filter_map(|(local, value)| {
-                let slot = *slots.get(usize::try_from(local.0).ok()?)?;
-                Some((slot, self.value_type(body, value)?))
-            })
+            .filter_map(|(slot, value)| Some((slot, self.value_type(body, value)?)))
             .collect()
     }
 
